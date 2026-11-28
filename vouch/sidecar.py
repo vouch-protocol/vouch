@@ -148,7 +148,24 @@ class _NumberTooLarge(ValueError):
     pass
 
 
+class _RepeatedRequestMember(ValueError):
+    pass
+
+
+def _unique_request_members(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    """Readers differ on which copy of a repeated member wins, so a request
+    that repeats one is refused, as in the Go and TypeScript sidecars."""
+    result: Dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise _RepeatedRequestMember(key)
+        result[key] = value
+    return result
+
+
 def _bounded_int(text: str) -> int:
+    if len(text.lstrip("-")) > 16:  # 2^53-1 has 16 digits
+        raise _NumberTooLarge(text)
     value = int(text)
     if abs(value) > _MAX_SAFE_INTEGER:
         raise _NumberTooLarge(text)
@@ -303,7 +320,7 @@ def _checked_private_jwk(raw: Any) -> str:
         raise SidecarError("the private key must be 32 bytes, base64url-encoded")
     public = _public_from_seed(seed)
     stated = jwk.get("x")
-    if stated:
+    if "x" in jwk:
         try:
             matches = hmac.compare_digest(_b64url_decode(stated), public)
         except (ValueError, TypeError):
@@ -317,18 +334,14 @@ def _checked_private_jwk(raw: Any) -> str:
 
 
 def _identity_from_key_file(path: str, did: Optional[str]) -> ResolvedIdentity:
-    def refuse(name: str) -> Any:
-        raise ValueError(name)
+    from vouch.keys import _check_ed25519_halves, _read_json_file
 
     try:
-        with open(path, "r") as f:
-            data = json.load(f, parse_constant=refuse)
+        data = _read_json_file(path)
     except OSError as e:
         raise SidecarError(f"cannot read the key file: {e.strerror or e}") from None
-    except ValueError:
-        raise SidecarError("the key file is not valid JSON") from None
-    if not isinstance(data, dict):
-        raise SidecarError("the key file is not valid JSON")
+    except IdentityDamagedError as e:
+        raise SidecarError(f"the key file is damaged: {e}") from None
 
     file_did = data.get("id") if isinstance(data.get("id"), str) else None
     if type(data.get("encrypted", False)) is not bool:
@@ -340,6 +353,12 @@ def _identity_from_key_file(path: str, did: Optional[str]) -> ResolvedIdentity:
         )
     private = data["private_key"] if "private_key" in data else data
     private_jwk = _checked_private_jwk(private)
+    if file_did is not None:
+        # An identity file states its public key; it must be this key's.
+        try:
+            _check_ed25519_halves(private_jwk, data.get("public_key"))
+        except IdentityDamagedError as e:
+            raise SidecarError(f"the key file is damaged: {e}") from None
 
     if did and file_did and did != file_did:
         raise SidecarError(f"the key file is for {file_did}, but --did is {did}")
@@ -389,8 +408,18 @@ def _identity_from_keystore(
                 f"several identities found ({', '.join(stored)}): choose one with --did"
             )
         did = stored[0]
-    if km.get_public_key(did) is None:
-        raise _no_key_error(did)
+    try:
+        stored = km._read_file(did)
+    except FileNotFoundError:
+        raise _no_key_error(did) from None
+    except IdentityDamagedError as e:
+        raise SidecarError(f"the identity for {did} is damaged: {e}") from None
+    except ValueError:  # a DID that makes no usable file name
+        raise _no_key_error(did) from None
+    except OSError as e:
+        raise SidecarError(f"cannot read the identity for {did}: {e.strerror or e}") from None
+    if stored.get("id") != did:
+        raise SidecarError(f"the keystore file for {did} names a different identity")
 
     # A passphrase set in the environment is always used, so a locked file
     # swapped for an unlocked one is noticed instead of loaded.
@@ -778,9 +807,12 @@ class Sidecar:
                 parse_int=_bounded_int,
                 parse_float=_bounded_float,
                 parse_constant=_no_constant,
+                object_pairs_hook=_unique_request_members,
             )
         except _NumberTooLarge:
             raise _Refusal(400, _NUMBER_LIMIT_TEXT) from None
+        except _RepeatedRequestMember:
+            raise _Refusal(400, "invalid request: the body repeats a member name") from None
         except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
             raise _Refusal(400, "invalid request: the body is not JSON") from None
         if not isinstance(request, dict):

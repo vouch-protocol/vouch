@@ -1272,3 +1272,34 @@ def test_locked_file_without_its_sealed_key_fails_before_scrypt(tmp_path):
     km, did, _ = _saved(tmp_path, password="pw", edit=lambda d: d.pop("cipher"))
     with pytest.raises(IdentityDamagedError, match="locked key is missing"):
         km.load_identity(did, "pw")
+
+
+def test_repeated_member_names_are_damage(tmp_path):
+    km, did, path = _saved(tmp_path)
+    text = open(path).read().replace('"algo": "Ed25519"', '"algo": "Ed25519", "algo": "x"')
+    open(path, "w").write(text)
+    with pytest.raises(IdentityDamagedError, match="repeats a member name"):
+        km.load_identity(did)
+
+
+def test_scrypt_block_memory_is_limited_too(tmp_path):
+    import time
+
+    def edit(d):
+        d["kdf"]["params"].update({"n": 4, "r": 1, "p": 1 << 22})
+
+    km, did, _ = _saved(tmp_path, password="pw", edit=edit)
+    started = time.monotonic()
+    with pytest.raises(IdentityDamagedError, match="too much memory or time"):
+        km.load_identity(did, "pw")
+    assert time.monotonic() - started < 1
+
+
+def test_fifo_is_refused_without_blocking(tmp_path):
+    import os
+
+    km, did, path = _saved(tmp_path)
+    os.remove(path)
+    os.mkfifo(path)
+    with pytest.raises(IdentityDamagedError, match="regular file"):
+        km.load_identity(did)

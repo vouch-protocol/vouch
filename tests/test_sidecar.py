@@ -537,7 +537,14 @@ def test_key_file_names_its_own_did(temp_keystore, tmp_path):
     keys = generate_identity("agent.example.com")
     path = tmp_path / "identity.json"
     path.write_text(
-        json.dumps({"id": DID, "encrypted": False, "private_key": keys.private_key_jwk})
+        json.dumps(
+            {
+                "id": DID,
+                "encrypted": False,
+                "public_key": keys.public_key_jwk,
+                "private_key": keys.private_key_jwk,
+            }
+        )
     )
 
     identity = sidecar.resolve_identity(key_path=str(path), environ={})
@@ -1045,3 +1052,40 @@ def test_early_refusals_are_logged(temp_keystore):
         server.shutdown()
         server.server_close()
     assert "more than one Host header" in log.getvalue()
+
+
+def test_key_file_must_state_its_own_public_key(temp_keystore, tmp_path):
+    keys = generate_identity("agent.example.com")
+    other = generate_identity("other.example.com")
+    path = tmp_path / "identity.json"
+    for public in (other.public_key_jwk, None):
+        data = {"id": DID, "encrypted": False, "private_key": keys.private_key_jwk}
+        if public:
+            data["public_key"] = public
+        path.write_text(json.dumps(data))
+        with pytest.raises(SidecarError, match="damaged"):
+            sidecar.resolve_identity(key_path=str(path), environ={})
+
+
+def test_repeated_member_names_are_refused():
+    sc, _ = make()
+    raw = b'{"intent":{"action":"a","target":"t","resource":"r"},"intent":{"action":"b","target":"t","resource":"r"}}'
+    response = post(sc, raw)
+    assert response.status == 400 and b"repeats a member name" in response.body
+
+
+def test_very_long_integer_gets_the_number_text():
+    sc, _ = make()
+    raw = ('{"intent":{"action":"a","target":"t","resource":"r","n":1%s}}' % ("0" * 5000)).encode()
+    response = post(sc, raw)
+    assert response.status == 400 and b"numbers in an intent" in response.body
+
+
+def test_keystore_damage_is_named(temp_keystore):
+    keys = generate_identity("agent.example.com")
+    KeyManager().create_identity(keys)
+    path = KeyManager()._get_filename(keys.did)
+    with open(path, "a") as f:
+        f.write(" " * (1 << 20))
+    with pytest.raises(SidecarError, match="damaged"):
+        sidecar.resolve_identity(did=keys.did, environ={})

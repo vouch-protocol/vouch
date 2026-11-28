@@ -251,8 +251,8 @@ def _read_rows(
                     raise ValueError("unlocked key in a locked file")
                 sealed = row["cipher"]
                 private_key = cipher.decrypt(
-                    base64.b64decode(sealed["nonce"], validate=True),
-                    base64.b64decode(sealed["ciphertext"], validate=True),
+                    _canonical_b64(sealed["nonce"], "bad nonce"),
+                    _canonical_b64(sealed["ciphertext"], "bad ciphertext"),
                     _row_binding(data["id"], key_id, alg, public_key),
                 )
             else:
@@ -281,6 +281,21 @@ _MAX_SCRYPT_MEMORY = 256 << 20  # bytes: scrypt needs 128 * N * r
 _MAX_SCRYPT_WORK = 1 << 24  # N * r * p
 
 
+class _RepeatedMember(ValueError):
+    """An object names the same member twice."""
+
+
+def _unique_members(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    """json.loads hook: readers differ on which copy of a repeated member
+    wins, so a repeated member is refused."""
+    result: Dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise _RepeatedMember(key)
+        result[key] = value
+    return result
+
+
 def _is_locked_data(data: Dict[str, Any]) -> bool:
     """Whether a file is locked. "encrypted" must be absent, true or false."""
     encrypted = data.get("encrypted", False)
@@ -299,22 +314,36 @@ def _read_json_file(path: str) -> Dict[str, Any]:
     """
     import stat
 
+    # Open without following a link and without blocking on a FIFO, then
+    # check the file that was opened, so it cannot be swapped in between.
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        info = os.lstat(path)
+        fd = os.open(path, flags)
     except FileNotFoundError:
         raise
-    if not stat.S_ISREG(info.st_mode):
-        raise _damaged("it is not a regular file")
-    if info.st_size > _MAX_IDENTITY_FILE_BYTES:
-        raise _damaged("it is too large")
-    with open(path, "rb") as f:
+    except OSError:
+        if os.path.islink(path):
+            raise _damaged("it is not a regular file") from None
+        raise
+    with os.fdopen(fd, "rb") as f:
+        info = os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise _damaged("it is not a regular file")
+        if info.st_size > _MAX_IDENTITY_FILE_BYTES:
+            raise _damaged("it is too large")
         raw = f.read(_MAX_IDENTITY_FILE_BYTES + 1)
     if len(raw) > _MAX_IDENTITY_FILE_BYTES:
         raise _damaged("it is too large")
     try:
-        data = json.loads(raw.decode("utf-8"), parse_constant=_refuse_constant)
+        data = json.loads(
+            raw.decode("utf-8"),
+            parse_constant=_refuse_constant,
+            object_pairs_hook=_unique_members,
+        )
     except UnicodeDecodeError:
         raise _damaged("it is not UTF-8 text") from None
+    except _RepeatedMember:
+        raise _damaged("it repeats a member name") from None
     except (json.JSONDecodeError, _NotJSON, RecursionError):
         raise _damaged("it is not valid JSON") from None
     if not isinstance(data, dict):
@@ -345,7 +374,13 @@ def _scrypt_settings(params: Any) -> Tuple[bytes, int, int, int]:
         raise _damaged("its passphrase settings are malformed")
     if n < 2 or n & (n - 1) or r < 1 or p < 1:
         raise _damaged("its passphrase settings are malformed")
-    if 128 * n * r > _MAX_SCRYPT_MEMORY or n * r * p > _MAX_SCRYPT_WORK:
+    # scrypt keeps 128 * N * r bytes for its table and 128 * r * p for its
+    # blocks; both are limited, and so is the work N * r * p.
+    if (
+        128 * n * r > _MAX_SCRYPT_MEMORY
+        or 128 * r * p > _MAX_SCRYPT_MEMORY
+        or n * r * p > _MAX_SCRYPT_WORK
+    ):
         raise _damaged("its passphrase settings ask for too much memory or time")
     salt = _canonical_b64(params.get("salt"), "its passphrase settings are malformed")
     return salt, n, r, p
@@ -864,7 +899,7 @@ class KeyManager:
         for filepath in glob.glob(pattern):
             try:
                 data = _read_json_file(filepath)
-                if not isinstance(data.get("id"), str):
+                if not isinstance(data.get("id"), str) or not data["id"]:
                     continue
                 identities.append(
                     {"did": data["id"], "encrypted": _is_locked_data(data), "file": filepath}
