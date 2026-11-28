@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -238,5 +239,72 @@ func TestJWKTextMustBeStrictBase64URL(t *testing.T) {
 		if _, _, _, err := identityFromKeyFile(raw); err == nil {
 			t.Fatalf("%s: accepted", name)
 		}
+	}
+}
+
+func TestRepeatedMemberNamesAreFound(t *testing.T) {
+	for text, want := range map[string]bool{
+		`{"a":1,"a":2}`:                 true,
+		`{"a":{"b":1,"b":2}}`:           true,
+		`{"a":[{"x":1},{"x":2}]}`:       false,
+		`{"a":[{"x":1,"x":2}]}`:         true,
+		`{"a":1,"b":{"a":1}}`:           false,
+		`{"a":"b","b":"a"}`:             false,
+		`{"k":["a","a"],"a":1}`:         false,
+		`{"intent":{},"intent":{}}`:     true,
+		`[1,2,{"q":1}]`:                 false,
+		`{"a":{"c":[1,{"d":2}]},"b":3}`: false,
+		`{"a":{"c":[1,{"d":2}]},"a":3}`: true,
+	} {
+		if got := repeatsMemberName([]byte(text)); got != want {
+			t.Fatalf("%s: %v, want %v", text, got, want)
+		}
+	}
+}
+
+func TestSignRequestsAreReadByExactNames(t *testing.T) {
+	h := localHandler(t, newTestSigner(t), serverConfig{postQuantum: pqNone, defaultValidSeconds: 300, maxValidSeconds: 3600})
+	for name, body := range map[string]string{
+		"repeated intent":    `{"intent":{"action":"read","target":"t","resource":"r","n":9007199254740993},"intent":{"action":"read","target":"t","resource":"r"}}`,
+		"merged intent":      `{"intent":{"action":"admin","target":"t","resource":"r"},"intent":{"target":"t2"}}`,
+		"capital INTENT":     `{"INTENT":{"action":"read","target":"t","resource":"r"}}`,
+		"not UTF-8":          "{\"intent\":{\"action\":\"read\",\"target\":\"\xff\",\"resource\":\"r\"}}",
+		"surrogate bytes":    "{\"intent\":{\"action\":\"read\",\"target\":\"\xed\xa0\x80\",\"resource\":\"r\"}}",
+		"seconds as decimal": `{"intent":{"action":"read","target":"t","resource":"r"},"validSeconds":60.0}`,
+		"seconds as text":    `{"intent":{"action":"read","target":"t","resource":"r"},"validSeconds":"60"}`,
+		"huge number":        `{"intent":{"action":"read","target":"t","resource":"r","n":1e400}}`,
+	} {
+		rec := do(t, h, http.MethodPost, "/sign", body)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+	// ValidSeconds in another case is not the member.
+	rec := do(t, h, http.MethodPost, "/sign", `{"intent":{"action":"read","target":"t","resource":"r"},"ValidSeconds":3599}`)
+	var credential map[string]any
+	json.Unmarshal(rec.Body.Bytes(), &credential)
+	from, _ := time.Parse(time.RFC3339, credential["validFrom"].(string))
+	until, _ := time.Parse(time.RFC3339, credential["validUntil"].(string))
+	if rec.Code != http.StatusOK || until.Sub(from) != 300*time.Second {
+		t.Fatalf("ValidSeconds must be ignored: %d %v", rec.Code, until.Sub(from))
+	}
+	rec = do(t, h, http.MethodPost, "/sign", `{"intent":{"action":"read","target":"t","resource":"r"},"validSeconds":0,"valid_seconds":30}`)
+	json.Unmarshal(rec.Body.Bytes(), &credential)
+	from, _ = time.Parse(time.RFC3339, credential["validFrom"].(string))
+	until, _ = time.Parse(time.RFC3339, credential["validUntil"].(string))
+	if until.Sub(from) != 30*time.Second {
+		t.Fatalf("valid_seconds when validSeconds is 0: %v", until.Sub(from))
+	}
+}
+
+func TestContentTypeParametersAreIgnored(t *testing.T) {
+	h := localHandler(t, newTestSigner(t), serverConfig{postQuantum: pqNone})
+	req := httptest.NewRequest(http.MethodPost, "/sign", strings.NewReader(goodIntent))
+	req.Header.Set("Content-Type", "application/json; foo")
+	req.Host = "127.0.0.1:8877"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
 }

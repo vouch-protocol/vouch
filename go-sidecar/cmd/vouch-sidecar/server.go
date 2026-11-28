@@ -11,7 +11,6 @@ import (
 	"io"
 	"log/slog"
 	"math"
-	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -19,6 +18,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -263,13 +263,189 @@ type serverConfig struct {
 
 // signBody is a signing request. "intent" asks for a Verifiable Credential;
 // "payload" asks for the composite JWS token.
+// decodeSignBody reads a signing request by exact member names, after the
+// shared request rules: UTF-8 text, JSON, no repeated member names, numbers
+// within plus or minus 2^53-1, valid Unicode and at most 64 levels of nesting.
+// It returns the text to refuse with, or "".
+func decodeSignBody(body []byte) (signBody, string) {
+	const notJSON = "invalid request: the body is not JSON"
+	var req signBody
+	if !utf8.Valid(body) {
+		return req, notJSON
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(body, &top); err != nil {
+		if bytes.HasPrefix(bytes.TrimSpace(body), []byte("{")) {
+			if problem := requestProblem(body); problem == numberLimitText {
+				return req, problem
+			}
+			return req, notJSON
+		}
+		return req, "invalid request: the body must be a JSON object"
+	}
+	if top == nil {
+		return req, "invalid request: the body must be a JSON object"
+	}
+	if problem := requestProblem(body); problem == numberLimitText {
+		return req, problem
+	}
+	if repeatsMemberName(body) {
+		return req, "invalid request: the body repeats a member name"
+	}
+	if hasLoneSurrogateEscape(body) {
+		return req, "cannot sign this intent: it contains text that is not valid Unicode"
+	}
+	if problem := requestProblem(body); problem != "" {
+		return req, problem
+	}
+
+	present := func(name string) (json.RawMessage, bool) {
+		raw, ok := top[name]
+		if !ok || string(raw) == "null" {
+			return nil, false
+		}
+		return raw, true
+	}
+	if raw, ok := present("intent"); ok {
+		if json.Unmarshal(raw, &req.Intent) != nil || req.Intent == nil {
+			return req, "the request needs an intent with action, target and resource"
+		}
+	}
+	if raw, ok := present("payload"); ok {
+		if json.Unmarshal(raw, &req.Payload) != nil || req.Payload == nil {
+			return req, "invalid request: payload must be an object"
+		}
+	}
+	// validSeconds, or valid_seconds when that is missing or 0, as in Python.
+	for _, name := range []string{"validSeconds", "valid_seconds"} {
+		raw, ok := present(name)
+		if !ok {
+			continue
+		}
+		seconds, whole := wholeSeconds(raw)
+		if !whole {
+			return req, "validSeconds must be a whole number of seconds"
+		}
+		if seconds != 0 {
+			req.ValidSeconds = seconds
+			break
+		}
+	}
+	if raw, ok := present("reputationScore"); ok {
+		var score int
+		if seconds, whole := wholeSeconds(raw); !whole {
+			return req, "invalid request: reputationScore must be a whole number"
+		} else {
+			score = seconds
+		}
+		req.ReputationScore = &score
+	}
+	if raw, ok := present("delegationChain"); ok {
+		if json.Unmarshal(raw, &req.DelegationChain) != nil {
+			return req, "invalid request: delegationChain must be a list of credentials"
+		}
+	}
+	if raw, ok := present("credentialStatus"); ok {
+		if json.Unmarshal(raw, &req.CredentialStatus) != nil || req.CredentialStatus == nil {
+			return req, "credentialStatus must be an object"
+		}
+	}
+	if raw, ok := present("sensitive"); ok {
+		if json.Unmarshal(raw, &req.Sensitive) != nil {
+			return req, "invalid request: sensitive must be true or false"
+		}
+	}
+	if raw, ok := present("recipient_kem_public_key"); ok {
+		if json.Unmarshal(raw, &req.RecipientKEMPublicKey) != nil {
+			return req, "invalid request: recipient_kem_public_key must be a string"
+		}
+	}
+	if raw, ok := present("expiry_seconds"); ok {
+		seconds, whole := wholeSeconds(raw)
+		if !whole {
+			return req, "validSeconds must be a whole number of seconds"
+		}
+		req.ExpirySeconds = seconds
+	}
+	return req, ""
+}
+
+// wholeSeconds reads a JSON integer token (not 60.0, "60" or true).
+func wholeSeconds(raw json.RawMessage) (int, bool) {
+	text := strings.TrimSpace(string(raw))
+	digits := strings.TrimPrefix(text, "-")
+	if digits == "" || strings.Trim(digits, "0123456789") != "" {
+		return 0, false
+	}
+	value, err := strconv.Atoi(text)
+	return value, err == nil
+}
+
+// repeatsMemberName reports whether any object in a JSON body names the same
+// member twice. Readers differ on which copy wins, so such a body is refused.
+func repeatsMemberName(body []byte) bool {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	type frame struct {
+		object  bool
+		seen    map[string]bool
+		wantKey bool
+	}
+	var stack []*frame
+	// valueDone marks that a whole value ended; inside an object the next
+	// token is a key again.
+	valueDone := func() {
+		if len(stack) > 0 && stack[len(stack)-1].object {
+			stack[len(stack)-1].wantKey = true
+		}
+	}
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return false
+		}
+		if len(stack) > 0 {
+			top := stack[len(stack)-1]
+			if top.object && top.wantKey {
+				if key, ok := token.(string); ok {
+					if top.seen[key] {
+						return true
+					}
+					top.seen[key] = true
+					top.wantKey = false
+					continue
+				}
+			}
+		}
+		switch t := token.(type) {
+		case json.Delim:
+			switch t {
+			case '{':
+				stack = append(stack, &frame{object: true, seen: map[string]bool{}, wantKey: true})
+			case '[':
+				stack = append(stack, &frame{})
+			case '}', ']':
+				stack = stack[:len(stack)-1]
+				if len(stack) == 0 {
+					return false
+				}
+				valueDone()
+			}
+		default:
+			if len(stack) == 0 {
+				return false
+			}
+			valueDone()
+		}
+	}
+}
+
 type signBody struct {
-	Intent            map[string]any   `json:"intent"`
-	ValidSeconds      int              `json:"validSeconds"`
-	ValidSecondsSnake int              `json:"valid_seconds"`
-	ReputationScore   *int             `json:"reputationScore"`
-	DelegationChain   []map[string]any `json:"delegationChain"`
-	CredentialStatus  map[string]any   `json:"credentialStatus"`
+	Intent           map[string]any   `json:"intent"`
+	ValidSeconds     int              `json:"validSeconds"`
+	ReputationScore  *int             `json:"reputationScore"`
+	DelegationChain  []map[string]any `json:"delegationChain"`
+	CredentialStatus map[string]any   `json:"credentialStatus"`
 
 	Payload               map[string]any `json:"payload"`
 	Sensitive             bool           `json:"sensitive"`
@@ -384,29 +560,24 @@ func (h *handler) sign(w http.ResponseWriter, r *http.Request, postQuantum bool)
 		h.refuse(w, r, http.StatusUnauthorized, "a valid bearer token is required")
 		return
 	}
-	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != "application/json" {
+	// Only the media type counts, as in the Python and TypeScript sidecars;
+	// parameters after it are ignored.
+	mediaType, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
+	if strings.ToLower(strings.TrimSpace(mediaType)) != "application/json" {
 		h.refuse(w, r, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
 		return
 	}
 
-	var req signBody
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		h.refuse(w, r, http.StatusBadRequest, "the request is too large")
 		return
 	}
-	if err := json.Unmarshal(body, &req); err != nil {
-		h.refuse(w, r, http.StatusBadRequest, fmt.Sprintf("invalid request: %v", err))
-		return
-	}
 	// The same request rules as the Python and TypeScript sidecars, so all
-	// three sign the same things.
-	if hasLoneSurrogateEscape(body) {
-		h.refuse(w, r, http.StatusBadRequest, "cannot sign this intent: it contains text that is not valid Unicode")
-		return
-	}
-	if problem := requestProblem(body); problem != "" {
+	// three read a body the same way and sign exactly what was sent.
+	req, problem := decodeSignBody(body)
+	if problem != "" {
 		h.refuse(w, r, http.StatusBadRequest, problem)
 		return
 	}
@@ -452,9 +623,6 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, req sig
 		return
 	}
 	requested := req.ValidSeconds
-	if requested == 0 {
-		requested = req.ValidSecondsSnake
-	}
 	validSeconds, ok := h.validity(w, r, requested)
 	if !ok {
 		return
