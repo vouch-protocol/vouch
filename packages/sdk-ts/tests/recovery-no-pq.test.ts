@@ -1,8 +1,7 @@
 /**
  * Without the optional @noble/post-quantum package, a backup holding an
- * ML-DSA-44 key is not made (it could not be shown to recover), while an
- * existing backup still recovers and its key is still checked against its
- * public half (the rho and tr comparison needs no package).
+ * ML-DSA-44 key is made and recovered as usual, and its key is checked in
+ * full: the shared key check needs no post-quantum package.
  */
 
 import * as crypto from 'crypto';
@@ -40,18 +39,22 @@ function craft(secretKey: Uint8Array): string[] {
 }
 
 describe('without @noble/post-quantum', () => {
-  test('a backup with an ML-DSA-44 key is refused, so no backup is made that cannot be checked', () => {
+  test('a backup with an ML-DSA-44 key is made and checked in full', () => {
+    // The check needs no post-quantum package, so the backup is known to recover.
+    const shares = splitIdentity(
+      { privateKeyJwk: jwk, additionalKeys: [{ id: '#key-2', alg: 'ML-DSA-44', publicKey, privateKey: pq.secretKey }] },
+      { threshold: 2, shares: 2 }
+    );
+    expect(Buffer.from(recoverIdentity(shares).additionalKeys[0].privateKey)).toEqual(Buffer.from(pq.secretKey));
+    // A key whose s1 was changed (rho and tr still match) is refused.
+    const changed = new Uint8Array(pq.secretKey);
+    changed[200] ^= 0x01;
     expect(() =>
       splitIdentity(
-        { privateKeyJwk: jwk, additionalKeys: [{ id: '#key-2', alg: 'ML-DSA-44', publicKey, privateKey: pq.secretKey }] },
+        { privateKeyJwk: jwk, additionalKeys: [{ id: '#key-2', alg: 'ML-DSA-44', publicKey, privateKey: changed }] },
         { threshold: 2, shares: 2 }
       )
-    ).toThrow(
-      'checking the ML-DSA-44 key needs @noble/post-quantum; install it before making a backup, ' +
-      'so the backup is known to recover'
-    );
-    // An identity with the Ed25519 key only is backed up as usual.
-    expect(splitIdentity(jwk, { threshold: 2, shares: 2 })).toHaveLength(2);
+    ).toThrow('saved ML-DSA-44 public key does not match its private key');
   });
 
   test('an existing backup still recovers its ML-DSA-44 key', () => {

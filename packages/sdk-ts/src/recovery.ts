@@ -15,7 +15,6 @@
 
 import * as crypto from 'crypto';
 
-import { postQuantumAvailable } from './data-integrity-hybrid';
 import { canonicalize } from './jcs';
 import { checkStoredKey, IdentityError } from './keystore';
 import { encodeEd25519Public } from './multikey';
@@ -160,6 +159,9 @@ export function combineShares(shares: Uint8Array[]): Uint8Array {
 // made before this format (plain base64 of index | 32-byte seed) still recover
 // the Ed25519 key. The format is pinned by test-vectors/recovery/vector.json.
 
+const OLD_SHARES_NEED_DID =
+  'these shares come from an older backup that does not hold the DID; pass the DID to recover them';
+
 /** The text every share in the backup format starts with. */
 export const SHARE_PREFIX = 'vouch-recovery-2:';
 const SET_ID_BYTES = 8;
@@ -237,11 +239,9 @@ function seedFromPrivateJwk(privateKeyJwk: string): Uint8Array {
 
 /**
  * The rules every further key of a backup follows, on split and on recovery.
- *
- * @param requireFullCheck on split, refuse to back up an ML-DSA-44 key that
- *   cannot be fully checked, so a backup is known to recover.
+ * An ML-DSA-44 key gets the full, deterministic check (no package needed).
  */
-function checkRows(keys: RecoveryKey[], requireFullCheck: boolean): void {
+function checkRows(keys: RecoveryKey[]): void {
   for (const key of keys) {
     if (![key.id, key.alg, key.publicKey].every((v) => typeof v === 'string' && v)) {
       throw new Error('a key entry is malformed');
@@ -251,12 +251,6 @@ function checkRows(keys: RecoveryKey[], requireFullCheck: boolean): void {
     }
     if ((key.alg === MLDSA44) !== (key.id === MLDSA44_KEY_ID)) {
       throw new Error('a key entry is malformed');
-    }
-    if (key.alg === MLDSA44 && requireFullCheck && !postQuantumAvailable()) {
-      throw new Error(
-        'checking the ML-DSA-44 key needs @noble/post-quantum; install it before making a ' +
-        'backup, so the backup is known to recover'
-      );
     }
     try {
       checkStoredKey(key);
@@ -322,7 +316,7 @@ export function splitIdentity(keypair: SplittableIdentity, opts: SplitOptions): 
   }
   const seed = seedFromPrivateJwk(privateKeyJwk);
   if (seed.length !== 32) throw new Error('expected a 32-byte Ed25519 seed');
-  checkRows(keys, true);
+  checkRows(keys);
   const pieces = splitSecret(new Uint8Array(backupBytes(seed, did, keys)), opts);
   const setId = crypto.randomBytes(SET_ID_BYTES);
   return pieces.map(
@@ -404,7 +398,7 @@ function parseBackup(body: Uint8Array): { seed: Uint8Array; did: string | null; 
       privateKey: strictBase64(row.private_key, 'a key entry is malformed'),
     });
   }
-  checkRows(keys, false);
+  checkRows(keys);
   return { seed, did: hasDid ? (backup.did as string) : null, keys };
 }
 
@@ -489,7 +483,9 @@ export function recoverIdentity(shares: string[], opts?: { did?: string }): Reco
     return identityFromSeed(backup.seed, backup.did || did || didKeyOf(backup.seed), backup.keys);
   }
   // Shares made before the backup format carry the Ed25519 seed only, with
-  // no check value: too few or wrong shares give a different key.
+  // no check value: too few or wrong shares give a different key. They do
+  // not say which DID they belong to, so the caller must.
+  if (!did) throw new Error(OLD_SHARES_NEED_DID);
   const raw = shares.map((s) =>
     strictBase64(trimShare(s), 'a recovery share is damaged: it is not canonical base64')
   );
@@ -497,5 +493,5 @@ export function recoverIdentity(shares: string[], opts?: { did?: string }): Reco
   if (seed.length !== 32) {
     throw new Error('recovered seed is not 32 bytes; wrong or too few shares');
   }
-  return identityFromSeed(seed, did || didKeyOf(seed), []);
+  return identityFromSeed(seed, did, []);
 }

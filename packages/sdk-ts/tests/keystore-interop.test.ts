@@ -120,10 +120,9 @@ describe('identity files written by the Python keystore', () => {
     expect(ml_dsa44.verify(decode(pq.publicKey).rawKey, message, signature)).toBe(true);
   });
 
-  it('calls a secret key with out-of-range coefficients damaged', async () => {
-    // @noble/post-quantum checks every s1 and s2 coefficient when it reads a
-    // secret key and will not sign with one out of range, so the key cannot
-    // be used here and is reported as damaged.
+  it('refuses a secret key with out-of-range coefficients', async () => {
+    // The shared key check range-checks every s1 and s2 coefficient, as the
+    // Python, Go and Rust readers do.
     const data = fixture('python-unlocked.json') as { keys: Record<string, unknown>[] };
     const raw = pyB64Decode(data.keys[0].private_key, true);
     raw[128] = 0xff; // the first s1 coefficients become 7, outside [0, 4]
@@ -131,7 +130,7 @@ describe('identity files written by the Python keystore', () => {
     data.keys[0].private_key_sha256 = sha256(raw);
     fs.writeFileSync(store().filename(expected.main.did), JSON.stringify(data));
     await expect(store().load(expected.main.did)).rejects.toThrow(
-      'saved ML-DSA-44 private key is damaged'
+      'saved ML-DSA-44 public key does not match its private key'
     );
   });
 

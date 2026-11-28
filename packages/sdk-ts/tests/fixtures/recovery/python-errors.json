@@ -1,7 +1,7 @@
 {
   "too few shares": "this backup needs 2 shares to recover, and 1 were given",
   "a forged share at index 0": "a recovery share is damaged: index 0 is not a share",
-  "index 0 in earlier-format shares": "malformed share: index 0 is not a share",
+  "index 0 in earlier-format shares": "these shares come from an older backup that does not hold the DID; pass the DID to recover them",
   "a threshold header of 1": "a recovery share is damaged: its threshold is below 2",
   "a line break inside a share": "a recovery share is damaged: it is not canonical base64",
   "non-canonical base64 (trailing bits)": "a recovery share is damaged: it is not canonical base64",
@@ -21,6 +21,7 @@
   "shares from two different backups": "these shares come from different backups, or one of them is damaged; use shares from one backup",
   "the same share twice": "the same share was given twice",
   "new and old shares mixed": "these shares come from different backups; use shares from one backup",
+  "shares from before the backup format, with no DID": "these shares come from an older backup that does not hold the DID; pass the DID to recover them",
   "not base64": "a recovery share is damaged: it is not canonical base64",
   "a DID that does not match the shares": "these shares are for did:web:root.example, not did:web:someone-else.example"
 }

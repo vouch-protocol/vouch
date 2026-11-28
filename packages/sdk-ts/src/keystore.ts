@@ -30,7 +30,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { getMlDsa44, postQuantumAvailable } from './data-integrity-hybrid';
+import { mldsa44KeysMatch } from './mldsa44-check';
 import { decode as decodeMultikey } from './multikey';
 import {
   allTextWellFormed,
@@ -422,11 +422,11 @@ function open(key: Uint8Array, nonce: Uint8Array, sealed: Uint8Array, aad?: Uint
 /**
  * Check that a saved key is whole and that its two halves belong together.
  *
- * The private key starts with the public key's seed (rho, bytes 0 to 31) and
- * holds the public key's hash (tr, bytes 64 to 127, SHAKE-256 of the public
- * key), so both are compared first; that needs no post-quantum package. Then
- * a probe is signed with the private key and verified with the public key,
- * which needs `@noble/post-quantum`; when it is missing that step is skipped.
+ * An ML-DSA-44 private key must be exactly the one key generation makes for
+ * its public key: the shared, deterministic check in `./mldsa44-check` (a
+ * port of `vouch/mldsa_check.py`, which the Rust core and the Go sidecar
+ * follow too). It needs no post-quantum package and makes no signature, so
+ * every reader gives the same answer for every key.
  *
  * @throws IdentityDamagedError the key is the wrong size, or its public half
  *   does not belong to its private half.
@@ -446,28 +446,7 @@ export function checkStoredKey(key: StoredKey): void {
   if (key.privateKey.length !== MLDSA44_SECRET_KEY_SIZE) {
     throw new IdentityDamagedError(`saved ${key.alg} private key is the wrong size`);
   }
-  const rho = Buffer.from(key.privateKey.subarray(0, 32));
-  const tr = Buffer.from(key.privateKey.subarray(64, 128));
-  const publicHash = crypto.createHash('shake256', { outputLength: 64 }).update(publicKey).digest();
-  if (!rho.equals(Buffer.from(publicKey.subarray(0, 32))) || !tr.equals(publicHash)) {
-    throw new IdentityDamagedError(`saved ${key.alg} public key does not match its private key`);
-  }
-  if (!postQuantumAvailable()) return;
-  const mlDsa44 = getMlDsa44();
-  const probe = new TextEncoder().encode('vouch-protocol key check');
-  let signature: Uint8Array;
-  try {
-    signature = mlDsa44.sign(key.privateKey, probe);
-  } catch {
-    throw new IdentityDamagedError(`saved ${key.alg} private key is damaged`);
-  }
-  let matches = false;
-  try {
-    matches = mlDsa44.verify(publicKey, probe, signature);
-  } catch {
-    matches = false;
-  }
-  if (!matches) {
+  if (!mldsa44KeysMatch(publicKey, key.privateKey)) {
     throw new IdentityDamagedError(`saved ${key.alg} public key does not match its private key`);
   }
 }

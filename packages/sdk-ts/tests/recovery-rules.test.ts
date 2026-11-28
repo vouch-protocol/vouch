@@ -94,12 +94,18 @@ describe('reading shares', () => {
     const old = splitSecret(new Uint8Array(seed), { threshold: 2, shares: 3 }).map((p) =>
       Buffer.from(p).toString('base64')
     );
-    expect(Buffer.from(JSON.parse(recoverIdentity([old[0], old[2]]).privateKeyJwk).d, 'base64url')).toEqual(seed);
+    const did = { did: 'did:web:old.example' };
+    expect(Buffer.from(JSON.parse(recoverIdentity([old[0], old[2]], did).privateKeyJwk).d, 'base64url')).toEqual(seed);
+    // They hold no DID, so the caller must give it.
+    expect(refusal([old[0], old[2]])).toBe(
+      'these shares come from an older backup that does not hold the DID; pass the DID to recover them'
+    );
+    expect(recoverIdentity([old[0], old[2]], did).did).toBe('did:web:old.example');
     // 33 bytes is 44 characters with no padding; a line break inside or a
     // URL-safe spelling is not canonical.
     const withBreak = old[0].slice(0, 20) + '\n' + old[0].slice(20);
-    expect(refusal([withBreak, old[1]])).toBe('a recovery share is damaged: it is not canonical base64');
-    expect(refusal([old[0] + '==', old[1]])).toBe('a recovery share is damaged: it is not canonical base64');
+    expect(refusal([withBreak, old[1]], 'did:web:old.example')).toBe('a recovery share is damaged: it is not canonical base64');
+    expect(refusal([old[0] + '==', old[1]], 'did:web:old.example')).toBe('a recovery share is damaged: it is not canonical base64');
   });
 
   test('a share must hold its header and a body', () => {
