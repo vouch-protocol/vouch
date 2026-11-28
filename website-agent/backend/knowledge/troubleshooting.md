@@ -193,9 +193,18 @@ across both.
 - Identity file reported as damaged: the Python, Go and TypeScript readers all
   refuse a file when `encrypted` is not true or false, when the stated public key
   does not match the private key, when it is not a regular UTF-8 file of at most
-  1 MiB, or when its scrypt settings ask for too much memory or time. Restore the
-  file from a backup
+  1 MiB, when it repeats a member name, when it is nested more than 64 levels
+  deep, when it holds NaN, Infinity or a number longer than 4300 digits, or when
+  its scrypt settings are malformed or ask for too much memory or time. Restore
+  the file from a backup
 - Run with `--verbose` for startup details
+
+### Sidecar answers 500 "signing failed: the cloud key service did not sign"
+
+The cloud key service refused to sign, or did not answer within 10 seconds. The
+sidecar's log has the service's error. Check that the caller has `kms:Sign` (AWS)
+or `roles/cloudkms.signerVerifier` (Google) on the key, and that the sidecar can
+reach the service.
 
 ### Calls to sidecar hang
 

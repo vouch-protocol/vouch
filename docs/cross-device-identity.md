@@ -106,8 +106,9 @@ KeyManager().create_identity(recovered, password)
 ```
 
 `recover_identity(shares, did=...)` names the identity when the shares carry no
-DID. With no DID in the shares and none from the caller, recovery names the
-identity by its did:key, in every language.
+DID. Shares from before the `vouch-recovery-2:` format do not hold the DID, so
+pass the DID to recover them. `vouch-recovery-2:` shares made without a DID,
+with none from the caller, give the identity's did:key.
 
 In TypeScript, `splitIdentity({ privateKeyJwk, did, additionalKeys }, { threshold, shares })`
 makes the shares and `recoverIdentity(shares)` returns the key, the DID and
@@ -115,7 +116,9 @@ makes the shares and `recoverIdentity(shares)` returns the key, the DID and
 `signer.RecoverBackup` (the older `SplitIdentity` and `RecoverIdentity` make
 seed-only shares). In the Rust core it is `recovery::split_backup` and
 `recover_backup`, and `recovery_json::split_identity_keys` and `recover_identity`.
-The bindings expose `recovery_split_identity_keys` and `recovery_recover_identity`
+For `vouch-recovery-2:` shares made without a DID, `recover_backup` leaves `did`
+as `None`, while `recovery_json::recover_identity` and the bindings give the
+did:key. The bindings expose `recovery_split_identity_keys` and `recovery_recover_identity`
 (`RecoverySplitIdentityKeys` and `RecoveryRecoverIdentity` in .NET,
 `recoverySplitIdentityKeys` and `recoveryRecoverIdentity` in JVM and Swift,
 `vouch_recovery_split_identity_keys` and `vouch_recovery_recover_identity` in C).
@@ -125,14 +128,13 @@ N shares"), a damaged or altered share is an error, shares from two different
 backups are refused, and a DID passed to recovery that disagrees with the shares
 is refused. A share at index 0, a threshold below 2, line breaks inside a share
 and loose base64 are refused. Spaces and line breaks around a share are fine.
-Shares made before the `vouch-recovery-2:` format still recover the Ed25519 key.
-For checked shares, use `split_identity`. `split_secret` and `combine_shares`
+Shares made before the `vouch-recovery-2:` format still recover the Ed25519 key
+when you pass the DID. For checked shares, use `split_identity`. `split_secret` and `combine_shares`
 work on raw bytes.
 
-Fewer shares than the threshold reveal nothing about the keys. A share's length
-does show roughly how long the DID is and whether a post-quantum key is included.
+Fewer shares than the threshold reveal nothing about the keys.
 Splitting refuses a post-quantum key it cannot fully check (Python needs
-`pqcrypto`, TypeScript needs `@noble/post-quantum`) and refuses repeated keys.
+`pqcrypto`) and refuses repeated keys.
 
 The recovered key is identical to the original, so it can enroll new devices and
 carry on as the same identity.

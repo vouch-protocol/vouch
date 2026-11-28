@@ -12,7 +12,7 @@ production**. Pick by use case, not language preference.
 
 | Tier | Language | Use case | Key storage | When to pick |
 |---|---|---|---|---|
-| Production | **Go** | Real deployments | KMS / HSM / file | You will be audited. Small static binary. FIPS 140-3 ready in Pro tier. |
+| Production | **Go** | Real deployments | Cloud KMS / file | You will be audited. Small static binary. HSM keys and the FIPS 140-3 path are in the Pro tier. |
 | Lightweight | **Python** | Self-hosted, non-regulated | File, env or cloud KMS (`--kms`) | Stack is already Python; ops simplicity matters more than minimal attack surface. |
 | Lightweight | **TypeScript** | Self-hosted, non-regulated | File or env | Stack is already Node. |
 | Dev | **Python `dev_sidecar`** | Local development only | Ephemeral, in-memory | Local iteration. Never production. |
@@ -35,20 +35,18 @@ We ship Python and TypeScript sidecars anyway because:
 - Reference implementations in three languages prove the protocol is
   not tied to one runtime.
 
-## What stays out of the lightweight sidecars
+## What the Go sidecar adds
 
-To keep them minimal, the Python and TypeScript sidecars intentionally
-omit:
-- Sensitive-mode JWE wrapping (ML-KEM 768)
-- HSM keys
-- Heartbeat session validation
-- Multi-tenancy (one DID per sidecar process)
+To keep them minimal, the Python and TypeScript sidecars leave out
+sensitive-mode JWE wrapping (ML-KEM 768). If you need it, switch to the Go
+sidecar (`--sensitive`). That switch is the design intent, not a workaround.
 
-Both sign the post-quantum proof set with `--hybrid` and serve `/sign/hybrid`. The Python sidecar
-takes a cloud key with `--kms`. The TypeScript sidecar has no `--kms`.
+All three sign the post-quantum proof set with `--hybrid` and serve
+`/sign/hybrid`. The Python and Go sidecars take a cloud key with `--kms`, and
+the TypeScript sidecar has no `--kms`. Each sidecar process signs as one DID.
 
-If you need any of those, switch to the Go sidecar. That switch is the
-design intent, not a workaround.
+Two things live outside the sidecars. HSM keys are in the Pro tier, and
+heartbeat session validation runs in its own service, `vouch validator`.
 
 ## Cross-language equivalence
 

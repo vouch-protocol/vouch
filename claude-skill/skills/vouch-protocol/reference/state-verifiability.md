@@ -324,7 +324,7 @@ vouch validator --create-identity --agent did:web:agent.example.com
 
 | Flag | Default | Notes |
 |---|---|---|
-| `--agent <DID>` | `did:key` agents only | An agent the validator accepts. Repeat the flag, or set `VOUCH_VALIDATOR_AGENTS` (comma or space separated). A `did:web` agent's key is fetched from its DID document over HTTPS only when that agent is listed. With none listed, the validator accepts `did:key` agents only, and on an address other machines can reach it refuses to start unless you pass `--accept-any-did-key` (or set `VOUCH_VALIDATOR_ACCEPT_ANY_DID_KEY=1`) |
+| `--agent <DID>` | `did:key` agents only | An agent the validator accepts, as a `did:key` or `did:web` DID. Write a `did:web` host that is not plain ASCII in its punycode form (`xn--...`). Repeat the flag, or set `VOUCH_VALIDATOR_AGENTS` (comma or space separated). A `did:web` agent's key is fetched from its DID document over HTTPS only when that agent is listed. With none listed, the validator accepts `did:key` agents only, and on an address other machines can reach it refuses to start unless you pass `--accept-any-did-key` (or set `VOUCH_VALIDATOR_ACCEPT_ANY_DID_KEY=1`) |
 | `--did` | the only saved identity | Picks the validator's own identity from the keystore, as the sidecar does |
 | `--key <file>` | the keystore | Uses a key file instead |
 | `--create-identity` | off | Makes a did:key identity, only when the keystore holds no identity file at all. It is saved locked when `VOUCH_KEY_PASSPHRASE` is set |
@@ -347,8 +347,10 @@ reports `has_active_voucher` as false (and `lapsed`), and `GET /vouchers/...`
 answers 404.
 
 The validator keeps its limits small. Request bodies can be up to 1 MiB, with at
-most 10,000 action leaf hashes. Each agent can hold at most 100 sessions, and an
-idle session is forgotten after about 10 intervals.
+most 10,000 action leaf hashes. Each agent can hold at most 100 sessions. An
+idle session is kept for at least 10 intervals, and long enough that an old
+heartbeat cannot be replayed into it, then forgotten (10 minutes with the
+defaults).
 
 There is a container image, `ghcr.io/vouch-protocol/heartbeat:0.1.0`. It keeps
 its key in `/data` and runs as a non-root user:

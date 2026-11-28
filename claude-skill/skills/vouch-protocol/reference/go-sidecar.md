@@ -38,7 +38,7 @@ Flags:
 | `--did` | the saved identity | The agent DID this sidecar signs as. Needed only when the keystore holds more than one identity, or with `--dev` |
 | `--host` | 127.0.0.1 | Address to listen on. To listen beyond this machine, also set `VOUCH_SIDECAR_TOKEN`; `/sign` then requires `Authorization: Bearer <token>` |
 | `--port` | 8877 | HTTP listen port |
-| `--key` | the keystore | Path to a private Ed25519 JWK file or an identity file, in place of the identity `vouch init` saved under `~/.vouch/keys`. `VOUCH_ED25519_SEED` (64 hex characters) is the alternative. A passphrase-locked file passed with `--key` is refused: keep it in the keystore |
+| `--key` | the keystore | Path to a private Ed25519 JWK file or an identity file, in place of the identity `vouch init` saved under `~/.vouch/keys`. `VOUCH_ED25519_SEED` (64 hex characters) is the alternative. A passphrase-locked file passed with `--key` is refused: keep it in the keystore. The path may be a link, as in a Kubernetes Secret mount: the sidecar follows it and checks the file it points to |
 | `--dev` | off | Local testing: use a random key that lasts for this run only |
 | `--kms` | off | Sign with an Ed25519 key in AWS KMS or Google Cloud KMS, such as `aws:alias/vouch-agent` or `gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1`. Also `VOUCH_SIDECAR_KMS`. Cannot be combined with `--key`, `--dev`, `VOUCH_ED25519_SEED`, `--hybrid` or `-s/--sensitive` |
 | `--allowlist` | sign any action | Path to an allow-list JSON file such as the one `vouch onboard` writes. Only the actions it names are signed |
@@ -110,9 +110,23 @@ With `--hybrid`, `proof` is an array of two proofs, one `eddsa-jcs-2022`
 (`proofValue` in base58btc) and one `mldsa44-jcs-2024` (`proofValue` in
 base64url-nopad multibase), over the same document.
 
-A request is refused with 400 when a number in the intent is above
-9007199254740991 (2^53-1) in size, or when text in it is not valid Unicode, so the
-sidecar signs exactly what was sent.
+The Go sidecar gives the same answer to the same request as the Python and
+TypeScript sidecars. All three refuse, with a 400 answer, a request that holds a
+number beyond plus or minus 9007199254740991 (2^53-1), text that is not valid
+Unicode, objects or lists nested more than 64 levels deep, or an object that
+repeats a member name, so every sidecar signs exactly what was sent. The body
+must be strict JSON. The nesting depth is checked first, and after that the
+first problem in the body decides the answer.
+
+A path must be exactly one of the served paths, so `//sign` gets 404 with no
+redirect. A request sends one Host header, never repeats the Host,
+Content-Type, Content-Length or Authorization header, and sends its body with a
+Content-Length header. A body sent with Transfer-Encoding gets 400, and one
+above 1 MiB gets 413.
+
+`credentialStatus` is signed on `/sign/hybrid` too. When the identity has no
+saved post-quantum key, `/sign/hybrid` answers 409 with the same advice as the
+other sidecars: run `vouch init --did <did> --add-post-quantum-key`.
 
 ### Other endpoints
 
@@ -207,8 +221,9 @@ post-quantum key stays with a saved identity.
 
 AWS keys use key spec `ECC_NIST_EDWARDS25519` with key usage `SIGN_VERIFY`, and
 the caller needs `kms:Sign` and `kms:GetPublicKey`. The region comes from a key
-ARN or from `AWS_REGION`. The sidecar signs with the key ARN the service reports,
-so moving an alias to another key later cannot swap the key it signs with.
+ARN, from `AWS_REGION` or from the AWS config file. The sidecar signs with the
+key ARN the service reports, so moving an alias to another key later cannot
+swap the key it signs with.
 Google keys use purpose `ASYMMETRIC_SIGN` with algorithm `EC_SIGN_ED25519`, name a
 key version, and need `roles/cloudkms.signerVerifier`. Each call to the key
 service is bounded at 10 seconds. Azure Key Vault and Azure Managed HSM do not

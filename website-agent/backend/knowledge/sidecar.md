@@ -110,8 +110,9 @@ npx vouch-sidecar-ts --did did:web:localhost --dev     # a throwaway key for loc
   with `VOUCH_KEY_PASSPHRASE`, or with a passphrase prompt when it runs in a
   terminal.
 - `--key <file>` uses a private Ed25519 JWK file or an identity file instead.
-  `VOUCH_ED25519_SEED` (64 hex characters, with `--did`) and `--dev` also work.
-  With none of these it does not start.
+  A locked identity file passed with `--key` is refused: keep it in the
+  keystore. `VOUCH_ED25519_SEED` (64 hex characters, with `--did`) and `--dev`
+  also work. With none of these it does not start.
 - `--hybrid` needs a post-quantum key in the identity and the
   `@noble/post-quantum` package.
 - It has no `--kms`. For a cloud key, use the Python or Go sidecar.
@@ -121,9 +122,29 @@ npx vouch-sidecar-ts --did did:web:localhost --dev     # a throwaway key for loc
 
 The three sidecars share one HTTP contract: `POST /sign`, `POST /sign/hybrid`,
 `GET /health`, `GET /did`, `GET /pubkey` and `GET /.well-known/did.json`. A
-caller written for one works with the other two. All three refuse, with a 400
-answer, an intent that holds a number above 9007199254740991 (2^53-1) in size,
-or text that is not valid Unicode, so every sidecar signs exactly what was sent.
+caller written for one works with the other two, and the three give the same
+answer to the same request. All three sign `credentialStatus` on `/sign/hybrid`
+as well as on `/sign`. When the identity has no saved post-quantum key, all
+three answer `/sign/hybrid` with 409 and the same advice: run
+`vouch init --did <did> --add-post-quantum-key`.
+
+All three refuse, with a 400 answer, a request that holds a number beyond plus
+or minus 9007199254740991 (2^53-1), text that is not valid Unicode, objects or
+lists nested more than 64 levels deep, or an object that repeats a member name,
+so every sidecar signs exactly what was sent. The body must be strict JSON, so
+NaN and Infinity are refused too. The nesting depth is checked first, and after
+that the first problem in the body decides the answer.
+
+The HTTP side has a few rules of its own:
+
+- A path must be exactly one of the paths above. `//sign`, `/./sign` and
+  `/%73ign` get 404, never a redirect, and a full URL in place of the path gets
+  400.
+- A request sends one Host header. One with no Host header, or one that repeats
+  the Host, Content-Type, Content-Length or Authorization header, gets 400.
+- The body goes with a Content-Length header. A body sent with
+  Transfer-Encoding gets 400, and a Content-Length above the 1 MiB limit gets
+  413 before anything is read.
 
 ## How long a credential lasts
 
@@ -194,7 +215,9 @@ shared token as `Authorization: Bearer <token>`.
 
 Both containers run in the same Pod, sharing localhost. The LLM
 container talks to `127.0.0.1:8877`. The key is mounted as a Secret
-into the sidecar container only.
+into the sidecar container only. Kubernetes mounts each Secret file as a
+link, and `--key` follows it, then checks that the file it points to is a
+regular file of at most 1 MiB.
 
 ```yaml
 spec:
@@ -248,9 +271,9 @@ chain, or Google application default credentials.
   409. The post-quantum key stays with a saved identity.
 - AWS: make the key with key spec `ECC_NIST_EDWARDS25519` and key usage
   `SIGN_VERIFY`. The caller needs `kms:Sign` and `kms:GetPublicKey`. The region
-  comes from a key ARN or from `AWS_REGION`. The sidecar signs with the key ARN
-  the service reports, so moving an alias to another key later cannot swap the
-  key it signs with.
+  comes from a key ARN, from `AWS_REGION` or from the AWS config file. The
+  sidecar signs with the key ARN the service reports, so moving an alias to
+  another key later cannot swap the key it signs with.
 - Google: make the key with purpose `ASYMMETRIC_SIGN` and algorithm
   `EC_SIGN_ED25519`, and name a key version (`.../cryptoKeyVersions/1`). The
   caller needs `roles/cloudkms.signerVerifier`.

@@ -44,8 +44,9 @@ signer.sign(intent={
 ### Signature byte length is wrong
 
 Ed25519 signatures are always exactly 64 bytes (raw). After multibase
-base58btc encoding with the `z` prefix, expect ~88 characters. A Data
-Integrity proof carries this in `proof.proofValue`.
+base58btc encoding with the `z` prefix, expect ~88 characters. If you
+see a different length, check that you are reading the Data Integrity
+proof.proofValue, not a raw or double-encoded signature.
 
 Under the post-quantum profile the credential carries two proof values: a
 64-byte Ed25519 signature in base58btc (`z` prefix) and a 2,420-byte ML-DSA-44
@@ -141,10 +142,8 @@ A link in the chain failed verification. Sub-reasons:
 
 - `delegation_link_tampered`: a link's `parentProofValue` doesn't match
   the signed grant it carries. The chain was reassembled incorrectly.
-- `verifier_budget_exceeded`: the chain crossed this verifier's local cost
-  budget (depth, verification time, or cumulative validity). This is the
-  verifier's own limit, not a fixed protocol cap; narrow earlier or split
-  the work.
+- `verifier_budget_exceeded`: the chain crossed this verifier's own cost
+  budget (depth or cumulative validity). There is no fixed protocol cap.
 - `untrusted_principal`: the chain root isn't in the verifier's trust set.
 - `delegation_signature_invalid`: the signed grant a link carries
   (`parentCredential`) failed signature verification.
@@ -194,9 +193,18 @@ across both.
 - Identity file reported as damaged: the Python, Go and TypeScript readers all
   refuse a file when `encrypted` is not true or false, when the stated public key
   does not match the private key, when it is not a regular UTF-8 file of at most
-  1 MiB, or when its scrypt settings ask for too much memory or time. Restore the
-  file from a backup
+  1 MiB, when it repeats a member name, when it is nested more than 64 levels
+  deep, when it holds NaN, Infinity or a number longer than 4300 digits, or when
+  its scrypt settings are malformed or ask for too much memory or time. Restore
+  the file from a backup
 - Run with `--verbose` for startup details
+
+### Sidecar answers 500 "signing failed: the cloud key service did not sign"
+
+The cloud key service refused to sign, or did not answer within 10 seconds. The
+sidecar's log has the service's error. Check that the caller has `kms:Sign` (AWS)
+or `roles/cloudkms.signerVerifier` (Google) on the key, and that the sidecar can
+reach the service.
 
 ### Calls to sidecar hang
 

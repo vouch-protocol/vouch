@@ -91,7 +91,7 @@ identity.additionalKeys; // [{ id: '#key-2', alg: 'ML-DSA-44', publicKey, privat
 
 The store creates new identity files and never replaces or changes one that is already saved. Saving an identity that is already saved changes nothing, and `Agent.create('agent.example', { password })` keeps and loads the identity it saved on an earlier run, as `vouch init` keeps an existing identity. To add a post-quantum key to a saved identity, run `vouch init --did <your DID> --add-post-quantum-key`.
 
-The store reads identity files by the same rules as the Python and Go readers: a regular file of at most 1 MiB, holding UTF-8 JSON whose stated public key matches its private key.
+The store reads identity files by the same rules as the Python and Go readers: a regular file of at most 1 MiB, holding UTF-8 JSON whose stated public key matches its private key. The JSON must be strict: no repeated member names, no NaN or Infinity, no number longer than 4300 digits, and no nesting deeper than 64 levels.
 
 Identities saved by earlier releases of this store still open here. To use one with `vouch init` or a sidecar, convert it once; the key and the passphrase stay the same:
 
@@ -99,11 +99,11 @@ Identities saved by earlier releases of this store still open here. To use one w
 await new EncryptedFileKeyStore({ password: process.env.VOUCH_KEY_PASSPHRASE }).migrate('did:web:agent.example.com');
 ```
 
-Loading tells the cases apart with typed errors: `IdentityLockedError` (a passphrase is needed), `WrongPasswordError`, `IdentityDamagedError` (the file was changed or is broken; nothing is replaced on its own), `IdentityExistsError` and `IdentityNotFoundError`.
+Loading tells the cases apart with typed errors: `IdentityLockedError` (a passphrase is needed), `WrongPasswordError` (the passphrase is wrong, or one was given for an identity that is not locked), `IdentityDamagedError` (the file was changed or is broken; nothing is replaced on its own), `IdentityExistsError` and `IdentityNotFoundError`.
 
 ## Signing sidecar
 
-The package includes `vouch-sidecar-ts`, a small local HTTP server that holds the agent's signing key in its own process, so the model that asks for signatures never has the key. It answers the same requests as the Python sidecar (`vouch sidecar`) and the Go sidecar, so a tool wrapper written for one works with all three. Its responses match the Python sidecar's byte for byte, and carry the same content as the Go sidecar's.
+The package includes `vouch-sidecar-ts`, a small local HTTP server that holds the agent's signing key in its own process, so the model that asks for signatures never has the key. It answers the same requests as the Python sidecar (`vouch sidecar`) and the Go sidecar, so a tool wrapper written for one works with all three. The three give the same answer to the same request: all three sign `credentialStatus` on `/sign/hybrid`, and all three answer a missing post-quantum key with `409` and the same advice.
 
 After `npm install @vouch-protocol-official/sdk`:
 
@@ -119,7 +119,7 @@ npx vouch-sidecar-ts --did did:web:localhost --dev     # a throwaway key for loc
 
 - By default, the identity `vouch init` saved in `~/.vouch/keys`: the only one there, or the one you name with `--did`.
 - A locked identity opens with `VOUCH_KEY_PASSPHRASE`, or with a passphrase prompt (nothing is shown as you type) when the sidecar runs in a terminal.
-- `--key <file>` uses a private Ed25519 JWK file or an identity file instead.
+- `--key <file>` uses a private Ed25519 JWK file or an identity file instead. A locked identity file passed with `--key` is refused: keep it in the keystore. The path may be a link, as in a Kubernetes Secret mount: the sidecar follows it and checks the file it points to.
 - `VOUCH_ED25519_SEED` (64 hex characters) uses a key from the environment, together with `--did`.
 - `--dev` uses a random key that lasts for this run only.
 
@@ -147,7 +147,13 @@ curl -s http://127.0.0.1:8877/sign -H 'Content-Type: application/json' \
 
 `reputationScore`, `delegationChain` and `credentialStatus` may be added too. The sidecar builds the credential itself, and its dates always come from the sidecar's own clock.
 
-Every number in a request must be between -9007199254740991 and 9007199254740991, all text must be valid Unicode, and objects and lists may nest at most 64 levels deep, so that every sidecar and verifier reads the signed values the same way. A request outside these gets `400`, with the same words from all three sidecars.
+All three refuse, with a `400` answer, a request that holds a number beyond plus or minus 9007199254740991 (2^53-1), text that is not valid Unicode, objects or lists nested more than 64 levels deep, or an object that repeats a member name, so every sidecar signs exactly what was sent. The body must be strict JSON, so NaN and Infinity are refused too. The nesting depth is checked first, and after that the first problem in the body decides the answer, with the same words from all three sidecars.
+
+The HTTP rules are the same in all three:
+
+- A path must be exactly one of the paths in the table. `//sign`, `/./sign` and `/%73ign` get `404`, never a redirect, and a full URL in place of the path gets `400`.
+- A request sends one Host header. One with no Host header, or one that repeats the Host, Content-Type, Content-Length or Authorization header, gets `400`.
+- A signing request sends `Content-Type: application/json`, and its body goes with a Content-Length header. A body sent with Transfer-Encoding gets `400`, and a Content-Length above 1 MiB gets `413` before anything is read.
 
 ### Settings that keep it safe
 
@@ -173,6 +179,8 @@ When the identity has no saved post-quantum key, `--hybrid` does not start and `
 - `encodeEd25519Public`, `encodeMLDSA44Public`, `decodeMultikey`, `multikeyAlgorithm`, Multikey verification methods
 - `buildProof`, `verifyProof`, `eddsa-jcs-2022` Data Integrity primitives
 - `buildHybridProof`, `verifyHybridProof`, `generateMLDSA44KeyPair`, hybrid post-quantum primitives
+- `MemoryKeyStore`, `EncryptedFileKeyStore`, `resolveDefaultStore`, saved identities, with the errors `IdentityError`, `IdentityLockedError`, `WrongPasswordError`, `IdentityDamagedError`, `IdentityExistsError` and `IdentityNotFoundError`
+- `splitIdentity`, `recoverIdentity`, `splitSecret`, `combineShares`, recovery shares, and `RECOVERY_SHARE_PREFIX` (`vouch-recovery-2:`, the text every share starts with)
 - `VouchClient` and the daemon client error types, daemon-delegation client
 
 ## License

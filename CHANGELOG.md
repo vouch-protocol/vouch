@@ -12,29 +12,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Recovery shares carry the whole identity. `split_identity` (and
   `splitIdentity`, `signer.SplitBackup`, `recovery_split_identity` and
   `recovery_split_identity_keys` in the Rust core and its C, C++, .NET, Java and
-  Swift wrappers) now writes `vouch-recovery-2:` shares that hold the DID, the
-  Ed25519 key and the ML-DSA-44 key in `#key-2`, with a check value. Too few
-  shares, a damaged share, a share at index 0 or shares from two backups give an
-  error. Shares from earlier releases still recover; earlier releases cannot read
-  the new shares, so make new backups with the new release. With no DID in the
-  shares or from the caller, recovery names the identity by its did:key in every
-  language.
+  Swift wrappers) now write `vouch-recovery-2:` shares with a check value. They
+  hold the Ed25519 key and, when given (a `KeyPair` or identity, `SplitBackup`,
+  `recovery_split_identity_keys`), the DID and the ML-DSA-44 key in `#key-2`.
+  Too few shares, a damaged share, a share at index 0 or shares from two
+  backups give an error. Shares from earlier releases still recover when you
+  pass the DID, because they do not hold it. Earlier releases cannot read the
+  new shares, so make new backups with the new release. `vouch-recovery-2:`
+  shares made without a DID, with none from the caller, name the identity by
+  its did:key.
 - Identity files are read by the same rules in Python, Go and TypeScript:
   `encrypted` must be true or false, the stated public key must match the
   private key, the file must be a regular UTF-8 file of at most 1 MiB, and the
-  scrypt cost a file asks for is limited. A file that breaks a rule is reported
-  as damaged.
+  scrypt cost a file asks for is limited. The file must be strict JSON: no
+  repeated member names, no NaN or Infinity (in the file or in its key texts),
+  no number longer than 4300 digits, and no nesting deeper than 64 levels,
+  which is checked first. A file that breaks a rule is reported as damaged.
 - The TypeScript keystore reads and writes the identity file `vouch init` writes,
   and never replaces a saved identity. Files in its earlier layout still open,
   and `EncryptedFileKeyStore.migrate(did)` moves one to the new layout. Saving an
   identity that is already saved changes nothing, and `Agent.create` keeps an
   identity already saved for its domain. `getPublicKey` answers for the current
   layout only.
-- The sidecars refuse numbers above 2^53-1 in an intent and text that is not
-  valid Unicode, so all three sign exactly what the caller sent.
+- The Python, Go and TypeScript sidecars give the same answers. All three
+  refuse, with a 400 answer, a request that holds a number beyond plus or minus
+  9007199254740991 (2^53-1), text that is not valid Unicode, objects or lists
+  nested more than 64 levels deep, or an object that repeats a member name, so
+  every sidecar signs exactly what was sent. The nesting depth is checked
+  first, and after that the first problem in the body decides the answer.
+  They serve only their exact paths (`//sign` gets 404, with no redirect), and
+  a request must send one Host header, must not repeat the Host, Content-Type,
+  Content-Length or Authorization header, and must send its body with a
+  Content-Length header. All three sign `credentialStatus` on `/sign/hybrid`,
+  and all three answer a missing post-quantum key with 409 and the same
+  advice: run `vouch init --did <did> --add-post-quantum-key`.
 - The `aws` extra installs boto3 and the `gcp` extra google-cloud-kms; the
   `azure` extra is gone, because Azure Key Vault has no Ed25519 keys.
-
 - `vouch grade`, the Agent Trust Index, and the web grader report the extra
   signals from evidence that checks out. Post-quantum counts a well-formed
   ML-DSA-44 key in `assertionMethod`; revocation counts a `BitstringStatusList`
@@ -72,6 +85,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `vouch.ssrf.fetch_json` and `fetch_bytes`: https-only fetches pinned to the
   validated public address, with every redirect re-checked and limits on size
   and total time. The grader uses them for every document it fetches.
+
+### Fixed
+
+- RFC 8785 canonical form in every language: Python and Go write every number
+  as ECMAScript does (`1e-7`, `1e+21`, `10000000000000000`), TypeScript writes
+  large whole numbers the same way, the Rust core reads every decimal number
+  exactly, and Go orders members by UTF-16 code units and writes U+2028 and
+  U+2029 as themselves, so a credential canonicalizes the same in every
+  language. `test-vectors/jcs` pins the cases.
+
+### Upgrading
+
+- The sidecar image is `ghcr.io/vouch-protocol/sidecar:0.2.0`.
+- `AzureKeyVaultProvider` and `RotatingKeyProvider(backend="azure-kv")` raise
+  `KMSError`, because Azure Key Vault has no Ed25519 keys.
+- `AWSKMSProvider` takes its region from the key ARN, `AWS_REGION` or the AWS
+  config file, instead of defaulting to us-east-1.
+- Recovery shares from before the `vouch-recovery-2:` format need the DID:
+  `recover_identity(shares, did=...)`.
+- `--key` follows symlinks, so a key file mounted from a Kubernetes Secret
+  works. The file it points to must still be a regular file of at most 1 MiB.
+- The TypeScript package (it was 3.0.0):
+  - `EncryptedFileKeyStore` writes the same identity files as the Python CLI.
+    Files it writes cannot be read by 3.0.0.
+  - `load` with a password on an identity that is not locked throws
+    `WrongPasswordError`.
+  - The TypeScript sidecar works like the Python and Go sidecars. It signs
+    intents: the form that signed a caller-supplied credential is gone, and it
+    does not use `validFrom` or `created` from the caller. It needs
+    `Content-Type: application/json`, and it answers errors as text.
+  - It takes `VOUCH_ED25519_SEED` in hex only, and it needs a saved identity or
+    a key to start, in place of making a temporary one.
+  - It listens on 127.0.0.1, and there it answers only requests whose Host
+    names a local host. To listen on another address, pass `--host` and set
+    `VOUCH_SIDECAR_TOKEN`. `/health` reports mode `"standard"`, and an unknown
+    flag exits with code 2.
 
 ## [3.0.0] - 2026-11-10
 
