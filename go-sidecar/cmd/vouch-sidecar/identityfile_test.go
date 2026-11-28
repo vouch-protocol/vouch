@@ -41,7 +41,7 @@ func TestEncryptedMustBeTrueOrFalse(t *testing.T) {
 		raw := []byte(strings.Replace(string(identityFile(t, testDID, seedOf(5))), `"encrypted":false`, `"encrypted":`+value, 1))
 		dir := t.TempDir()
 		writeRaw(t, dir, testDID, raw)
-		_, err := resolveIdentity(keyOptions{keystoreDir: dir})
+		_, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: dir})
 		if err == nil || !strings.Contains(err.Error(), "true or false") {
 			t.Fatalf("encrypted %s: %v", value, err)
 		}
@@ -306,5 +306,72 @@ func TestContentTypeParametersAreIgnored(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// Without --did, a file the reference reader cannot read is not counted as an
+// identity, as in Python.
+func TestUnreadableFilesAreNotCountedAsIdentities(t *testing.T) {
+	dir := t.TempDir()
+	saveIdentity(t, dir, testDID, seedOf(5))
+	bad := []byte(strings.Replace(string(identityFile(t, "did:web:zother.example", seedOf(6))), `"encrypted":false`, `"encrypted":"yes"`, 1))
+	writeRaw(t, dir, "did:web:zother.example", bad)
+	id, err := resolveIdentity(keyOptions{keystoreDir: dir})
+	if err != nil || id.did != testDID {
+		t.Fatalf("the damaged file must not count: %v", err)
+	}
+}
+
+func TestReaderParityDetails(t *testing.T) {
+	jwk := privateJWK(t, seedOf(5))
+	// A keystore file must carry its private JWK as text, as `vouch init` writes it.
+	dir := t.TempDir()
+	writeRaw(t, dir, testDID, editedIdentity(t, func(d map[string]any) { d["private_key"] = jwk }))
+	if _, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: dir}); err == nil {
+		t.Fatal("a private_key object in a keystore file was accepted")
+	}
+	// A repeated member is damage.
+	dir = t.TempDir()
+	writeRaw(t, dir, testDID, []byte(strings.Replace(string(identityFile(t, testDID, seedOf(5))), `"algo":"Ed25519"`, `"algo":"Ed25519","algo":"x"`, 1)))
+	if _, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: dir}); err == nil || !strings.Contains(err.Error(), "repeats a member name") {
+		t.Fatalf("repeated member: %v", err)
+	}
+	// "keys": null reads as a missing key list.
+	dir = t.TempDir()
+	writeRaw(t, dir, testDID, editedIdentity(t, func(d map[string]any) { d["v"] = 2; d["keys"] = nil }))
+	if _, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: dir}); err == nil || !strings.Contains(err.Error(), "key list is missing") {
+		t.Fatalf("null key list: %v", err)
+	}
+	// A --key identity file states its own public key.
+	other := privateJWK(t, seedOf(6))
+	raw := editedIdentity(t, func(d map[string]any) {
+		d["public_key"] = string(mustJSON(t, map[string]string{"kty": "OKP", "crv": "Ed25519", "x": other["x"]}))
+	})
+	if _, _, _, err := identityFromKeyFile(raw); err == nil {
+		t.Fatal("a --key identity file with another key's public key was accepted")
+	}
+}
+
+func TestWrongPassphraseNamesTheIdentity(t *testing.T) {
+	fixtures, _ := loadFixtures(t)
+	want := fixtures["locked-identity.json"]
+	dir := keystoreWith(t, "locked-identity.json", want.DID, nil)
+	_, err := resolveIdentity(keyOptions{keystoreDir: dir, passphrase: "not it"})
+	if err == nil || err.Error() != "wrong passphrase for "+want.DID {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestScryptBlockMemoryIsLimitedToo(t *testing.T) {
+	fixtures, _ := loadFixtures(t)
+	want := fixtures["locked-identity.json"]
+	dir := keystoreWith(t, "locked-identity.json", want.DID, func(d map[string]any) {
+		p := d["kdf"].(map[string]any)["params"].(map[string]any)
+		p["n"], p["r"], p["p"] = 4, 1, 1<<22
+	})
+	started := time.Now()
+	_, err := resolveIdentity(keyOptions{keystoreDir: dir, passphrase: fixturePassphrase})
+	if err == nil || !strings.Contains(err.Error(), "too much memory or time") || time.Since(started) > time.Second {
+		t.Fatalf("%v after %v", err, time.Since(started))
 	}
 }

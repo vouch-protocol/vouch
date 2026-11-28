@@ -380,13 +380,15 @@ func TestStartupMessagesNameTheKeySource(t *testing.T) {
 }
 
 func TestVersionMustBeExactlyOne(t *testing.T) {
+	jwk := privateJWK(t, seedOf(8))
+	public := string(mustJSON(t, string(mustJSON(t, map[string]string{"kty": "OKP", "crv": "Ed25519", "x": jwk["x"]}))))
 	for _, version := range []string{"2", "1.0", "true", `"1"`, "null"} {
-		raw := []byte(`{"v": ` + version + `, "id": "` + testDID + `", "private_key": ` + string(mustJSON(t, string(mustJSON(t, privateJWK(t, seedOf(8)))))) + `}`)
+		raw := []byte(`{"v": ` + version + `, "id": "` + testDID + `", "public_key": ` + public + `, "private_key": ` + string(mustJSON(t, string(mustJSON(t, jwk)))) + `}`)
 		if _, _, _, err := identityFromKeyFile(raw); err == nil {
 			t.Fatalf("v=%s with no key list: accepted", version)
 		}
 	}
-	raw := []byte(`{"v": 1, "id": "` + testDID + `", "private_key": ` + string(mustJSON(t, string(mustJSON(t, privateJWK(t, seedOf(8)))))) + `}`)
+	raw := []byte(`{"v": 1, "id": "` + testDID + `", "public_key": ` + public + `, "private_key": ` + string(mustJSON(t, string(mustJSON(t, jwk)))) + `}`)
 	if _, _, pq, err := identityFromKeyFile(raw); err != nil || pq != nil {
 		t.Fatalf("v=1 one-key file: %v", err)
 	}

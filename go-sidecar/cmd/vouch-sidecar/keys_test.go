@@ -331,7 +331,10 @@ func TestAConfiguredKeyWinsOverDevMode(t *testing.T) {
 func TestIdentityFileLayouts(t *testing.T) {
 	seed := seedOf(9)
 	jwk := privateJWK(t, seed)
-	asObject := mustJSON(t, map[string]any{"id": testDID, "encrypted": false, "private_key": jwk})
+	asObject := mustJSON(t, map[string]any{
+		"id": testDID, "encrypted": false, "private_key": jwk,
+		"public_key": string(mustJSON(t, map[string]string{"kty": "OKP", "crv": "Ed25519", "x": jwk["x"]})),
+	})
 
 	for name, raw := range map[string][]byte{"string": identityFile(t, testDID, seed), "object": asObject} {
 		got, did, _, err := identityFromKeyFile(raw)
