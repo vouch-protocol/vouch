@@ -22,13 +22,18 @@
 //	vouch-sidecar --did did:web:agent.example.com --allowlist vouch-allowlist.json
 //	vouch-sidecar --did did:web:agent.example.com --default-validity 10m --max-validity 2h
 //	vouch-sidecar --did did:web:localhost --dev
+//	vouch-sidecar --kms aws:alias/vouch-agent --did did:web:agent.example.com
 //
 // The sidecar signs as the identity `vouch init` saved in the keystore
 // (~/.vouch/keys): the one for --did, or the only one there when --did is left
 // out. A key can also come from --key (a private Ed25519 JWK file or an
 // identity file) or from the VOUCH_ED25519_SEED environment variable (64 hex
 // characters). With no key the sidecar does not start. For local testing,
-// --dev uses a random key that lasts for this run only.
+// --dev uses a random key that lasts for this run only. A passphrase-locked
+// identity opens from the keystore with VOUCH_KEY_PASSPHRASE, or with a prompt
+// on the terminal. --kms signs with an Ed25519 key held by AWS KMS
+// (aws:<key id, ARN or alias>) or Google Cloud KMS (gcp:<key version name>)
+// instead, using the service's usual credentials.
 //
 // The caller chooses how long each credential lasts with "validSeconds".
 // --default-validity is what a caller gets when it names none, and
@@ -80,7 +85,8 @@ func main() {
 	did := flag.String("did", "", "Agent DID. Optional when the keystore holds exactly one identity")
 	host := flag.String("host", envOr(hostEnv, defaultHost), "Address to listen on")
 	port := flag.Int("port", 8877, "HTTP listen port")
-	keyPath := flag.String("key", "", "Path to a private Ed25519 JWK file or an identity file, in place of the keystore")
+	keyPath := flag.String("key", "", "Path to a private Ed25519 JWK file or an unlocked identity file, in place of "+
+		"the keystore. A locked identity opens from the keystore, with "+passphraseEnv+" or a terminal prompt")
 	dev := flag.Bool("dev", false, "Use a random key for this run only (local testing)")
 	allowlistPath := flag.String("allowlist", "", "Path to an allow-list JSON file; only the actions it names are signed")
 	validity := flag.Duration("default-validity", envDuration(defaultValidityEnv, defaultValidity),
@@ -99,6 +105,13 @@ func main() {
 
 	// Read the secrets once, then drop them from the environment so nothing
 	// started later by this process inherits them.
+	// The Python sidecar also reads these two; this one does not, so it says
+	// so instead of quietly signing as some other identity.
+	if os.Getenv("VOUCH_PRIVATE_KEY") != "" || os.Getenv("VOUCH_DID") != "" {
+		os.Unsetenv("VOUCH_PRIVATE_KEY")
+		fatal(errors.New("VOUCH_PRIVATE_KEY and VOUCH_DID are read by the Python sidecar only; " +
+			"use --key or VOUCH_ED25519_SEED with --did here"))
+	}
 	seedHex := os.Getenv(seedEnv)
 	token := os.Getenv(tokenEnv)
 	passphrase := os.Getenv(passphraseEnv)
@@ -248,6 +261,12 @@ func newSigner(id identity, defaultSeconds int, hybrid bool) (*signer.Signer, st
 		postQuantum = pqPerRun
 	}
 	if hybrid && postQuantum == pqNone {
+		if id.source == keyFromKeystore && id.hasKeyList {
+			// The reference reader gives the same answer: a key list without
+			// the post-quantum key means the file was altered.
+			return nil, "", fmt.Errorf("cannot add the post-quantum key for %s: identity file is damaged: "+
+				"it has a key list but no post-quantum key, so it was altered. Restore it from a backup", id.did)
+		}
 		return nil, "", errors.New(noPQKeyFor(id.source, id.did, id.fileNamesIdentity))
 	}
 	s, err := signer.New(signer.Config{

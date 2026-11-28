@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -8,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -240,9 +243,25 @@ func TestLockedIdentitySignsHybridWithItsSavedKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, postQuantum, err := newSigner(id, 300, true)
+	s, postQuantum, err := newSigner(id, 300, true)
 	if err != nil || postQuantum != pqSaved {
 		t.Fatalf("hybrid signing should use the saved key: %v %v", postQuantum, err)
+	}
+	credential, err := s.SignHybrid(signer.SignOptions{Action: "read", Target: "t", Resource: "https://x/y"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, raw, err := signer.MultikeyDecode(want.MLDSA44Public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mldsaPublic mldsa44.PublicKey
+	if err := mldsaPublic.UnmarshalBinary(raw); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := signer.VerifyDualProof(credential, ed25519.NewKeyFromSeed(id.seed).Public().(ed25519.PublicKey), &mldsaPublic)
+	if !ok || err != nil {
+		t.Fatalf("both proofs must verify with the published keys: %v", err)
 	}
 }
 

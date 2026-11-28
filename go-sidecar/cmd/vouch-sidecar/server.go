@@ -1,23 +1,70 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"math"
 	"mime"
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
+
+// maxSafeInteger is the largest whole number a JSON double holds exactly.
+const maxSafeInteger = 1<<53 - 1
+
+// numberLimitText refuses numbers no sidecar can carry exactly. The Python
+// and TypeScript sidecars send the same text.
+const numberLimitText = "numbers in an intent must be between -9007199254740991 and 9007199254740991"
+
+// numbersFitExactly reports whether every number in a JSON body is within
+// plus or minus 2^53-1, so it is signed as the value the caller sent.
+func numbersFitExactly(body []byte) bool {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	var value any
+	if decoder.Decode(&value) != nil {
+		return false
+	}
+	stack := []any{value}
+	for len(stack) > 0 {
+		item := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		switch v := item.(type) {
+		case json.Number:
+			if i, err := strconv.ParseInt(string(v), 10, 64); err == nil {
+				if i > maxSafeInteger || i < -maxSafeInteger {
+					return false
+				}
+				continue
+			}
+			f, err := strconv.ParseFloat(string(v), 64)
+			if err != nil || math.IsInf(f, 0) || math.Abs(f) > maxSafeInteger {
+				return false
+			}
+		case map[string]any:
+			for _, child := range v {
+				stack = append(stack, child)
+			}
+		case []any:
+			stack = append(stack, v...)
+		}
+	}
+	return true
+}
 
 // maxBodyBytes bounds a /sign request body.
 const maxBodyBytes = 1 << 20
@@ -321,8 +368,23 @@ func (h *handler) sign(w http.ResponseWriter, r *http.Request, postQuantum bool)
 
 	var req signBody
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		h.refuse(w, r, http.StatusBadRequest, "the request is too large")
+		return
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
 		h.refuse(w, r, http.StatusBadRequest, fmt.Sprintf("invalid request: %v", err))
+		return
+	}
+	// The same request rules as the Python and TypeScript sidecars, so all
+	// three sign the same things.
+	if hasLoneSurrogateEscape(body) {
+		h.refuse(w, r, http.StatusBadRequest, "cannot sign this intent: it contains text that is not valid Unicode")
+		return
+	}
+	if !numbersFitExactly(body) {
+		h.refuse(w, r, http.StatusBadRequest, numberLimitText)
 		return
 	}
 

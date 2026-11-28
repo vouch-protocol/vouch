@@ -16,8 +16,10 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"unicode/utf16"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
@@ -28,13 +30,14 @@ import (
 
 const passphraseEnv = "VOUCH_KEY_PASSPHRASE"
 
-// Limits on the scrypt settings a file may ask for. `vouch init` writes
-// N=16384, r=8, p=1. The limits stop a crafted file from making the sidecar
-// spend gigabytes of memory or minutes of time before it can say no.
+// Limits on the scrypt settings a file may ask for, the same in every reader.
+// `vouch init` writes N=16384, r=8, p=1, which needs 16 MiB and well under a
+// second. The limits keep a crafted file to at most 256 MiB of memory
+// (128 * N * r) and a bounded amount of work (N * r * p) before the sidecar can
+// say no.
 const (
-	maxScryptN = 1 << 20
-	maxScryptR = 32
-	maxScryptP = 16
+	maxScryptMemory = 256 << 20
+	maxScryptWork   = 1 << 24
 )
 
 // errWrongPassphrase is returned when the passphrase does not open the file.
@@ -42,17 +45,14 @@ const (
 // reference reader.
 var errWrongPassphrase = errors.New("wrong passphrase, or the file is damaged")
 
-// openLockedIdentity reads the keys of a locked identity file.
+// openLockedIdentity reads the keys of a locked identity file. The cheap
+// checks come first, so a crafted file cannot make the sidecar run scrypt
+// before it can say no.
 func openLockedIdentity(top map[string]json.RawMessage, did, passphrase string) ([]byte, *mldsa44.PrivateKey, error) {
-	key, err := deriveFileKey(top, passphrase)
+	salt, n, r, p, err := scryptSettings(top)
 	if err != nil {
 		return nil, nil, err
 	}
-	aead, err := chacha20poly1305.New(key)
-	if err != nil {
-		return nil, nil, err
-	}
-
 	var box map[string]json.RawMessage
 	if err := json.Unmarshal(top["cipher"], &box); err != nil || box == nil {
 		return nil, nil, damaged("its locked key is missing")
@@ -62,12 +62,21 @@ func openLockedIdentity(top map[string]json.RawMessage, did, passphrase string) 
 	if !ok || !sealedOK {
 		return nil, nil, damaged("its locked key is missing")
 	}
-	nonce, err := base64.StdEncoding.DecodeString(nonceText)
-	if err != nil || len(nonce) != aead.NonceSize() {
-		return nil, nil, errWrongPassphrase
+	nonce, nonceOK := canonicalBase64(nonceText)
+	sealed, sealedOK := canonicalBase64(sealedText)
+	if !nonceOK || !sealedOK {
+		return nil, nil, damaged("its locked key is malformed")
 	}
-	sealed, err := base64.StdEncoding.DecodeString(sealedText)
+
+	key, err := scrypt.Key([]byte(passphrase), salt, n, r, p, chacha20poly1305.KeySize)
 	if err != nil {
+		return nil, nil, err
+	}
+	aead, err := chacha20poly1305.New(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(nonce) != aead.NonceSize() {
 		return nil, nil, errWrongPassphrase
 	}
 	plain, err := aead.Open(nil, nonce, sealed, nil)
@@ -92,29 +101,45 @@ func openLockedIdentity(top map[string]json.RawMessage, did, passphrase string) 
 	return seed, pq, nil
 }
 
-// deriveFileKey runs scrypt with the settings the file names.
-func deriveFileKey(top map[string]json.RawMessage, passphrase string) ([]byte, error) {
-	var kdf struct {
-		Params map[string]json.RawMessage `json:"params"`
+// scryptSettings reads the salt and cost a locked file names, by exact member
+// names, refused when malformed or too costly.
+func scryptSettings(top map[string]json.RawMessage) (salt []byte, n, r, p int, err error) {
+	malformed := damaged("its passphrase settings are malformed")
+	var kdf map[string]json.RawMessage
+	if json.Unmarshal(top["kdf"], &kdf) != nil || kdf == nil {
+		return nil, 0, 0, 0, malformed
 	}
-	if err := json.Unmarshal(top["kdf"], &kdf); err != nil || kdf.Params == nil {
-		return nil, damaged("its passphrase settings are missing")
+	var params map[string]json.RawMessage
+	if json.Unmarshal(kdf["params"], &params) != nil || params == nil {
+		return nil, 0, 0, 0, malformed
 	}
-	n, nOK := wholeNumber(kdf.Params, "n")
-	r, rOK := wholeNumber(kdf.Params, "r")
-	p, pOK := wholeNumber(kdf.Params, "p")
-	saltText, saltOK := stringField(kdf.Params, "salt")
-	if !nOK || !rOK || !pOK || !saltOK {
-		return nil, damaged("its passphrase settings are missing")
+	var nOK, rOK, pOK bool
+	n, nOK = wholeNumber(params, "n")
+	r, rOK = wholeNumber(params, "r")
+	p, pOK = wholeNumber(params, "p")
+	if !nOK || !rOK || !pOK || n < 2 || n&(n-1) != 0 || r < 1 || p < 1 {
+		return nil, 0, 0, 0, malformed
 	}
-	if n < 2 || n > maxScryptN || n&(n-1) != 0 || r < 1 || r > maxScryptR || p < 1 || p > maxScryptP {
-		return nil, damaged("its passphrase settings are out of range")
+	if uint64(128)*uint64(n)*uint64(r) > maxScryptMemory || uint64(n)*uint64(r)*uint64(p) > maxScryptWork {
+		return nil, 0, 0, 0, damaged("its passphrase settings ask for too much memory or time")
 	}
-	salt, err := base64.StdEncoding.DecodeString(saltText)
-	if err != nil {
-		return nil, damaged("its passphrase settings are missing")
+	saltText, ok := stringField(params, "salt")
+	if !ok {
+		return nil, 0, 0, 0, malformed
 	}
-	return scrypt.Key([]byte(passphrase), salt, n, r, p, chacha20poly1305.KeySize)
+	if salt, ok = canonicalBase64(saltText); !ok {
+		return nil, 0, 0, 0, malformed
+	}
+	return salt, n, r, p, nil
+}
+
+// canonicalBase64 decodes standard, padded base64 written the one canonical way.
+func canonicalBase64(text string) ([]byte, bool) {
+	raw, err := base64.StdEncoding.Strict().DecodeString(text)
+	if err != nil || base64.StdEncoding.EncodeToString(raw) != text {
+		return nil, false
+	}
+	return raw, true
 }
 
 // wholeNumber reads a member that must be written as a whole number, such as
@@ -183,17 +208,46 @@ func writePythonJSONString(b *strings.Builder, s string) {
 }
 
 // terminalPassphrase asks for the passphrase of a locked identity on the
-// terminal, without echoing it. It is nil when the sidecar has no terminal to
-// ask on, as in a container or a service.
+// controlling terminal, without echoing it. It is nil when the sidecar has no
+// terminal to ask on, as in a container or a service. Ctrl-C at the prompt
+// puts the terminal back as it was.
 func terminalPassphrase() func(did string) (string, error) {
-	in := int(os.Stdin.Fd())
-	if !term.IsTerminal(in) {
+	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if err != nil {
+		if !term.IsTerminal(int(os.Stdin.Fd())) {
+			return nil
+		}
+		tty = os.Stdin
+	}
+	fd := int(tty.Fd())
+	if !term.IsTerminal(fd) {
 		return nil
 	}
 	return func(did string) (string, error) {
-		fmt.Fprintf(os.Stderr, "Passphrase for %s: ", did)
-		typed, err := term.ReadPassword(in)
-		fmt.Fprintln(os.Stderr)
+		state, err := term.GetState(fd)
+		if err != nil {
+			return "", err
+		}
+		interrupted := make(chan os.Signal, 1)
+		signal.Notify(interrupted, os.Interrupt, syscall.SIGTERM)
+		done := make(chan struct{})
+		go func() {
+			select {
+			case <-interrupted:
+				_ = term.Restore(fd, state)
+				fmt.Fprintln(tty)
+				fmt.Fprintln(os.Stderr, "vouch-sidecar:", errNoPassphraseEntered)
+				os.Exit(1)
+			case <-done:
+			}
+		}()
+		defer func() {
+			signal.Stop(interrupted)
+			close(done)
+		}()
+		fmt.Fprintf(tty, "Passphrase for %s: ", did)
+		typed, err := term.ReadPassword(fd)
+		fmt.Fprintln(tty)
 		if err != nil {
 			return "", err
 		}

@@ -42,6 +42,11 @@ type identity struct {
 	// fileNamesIdentity is true when a --key file names its own DID (an
 	// identity file from the keystore), false for a bare JWK.
 	fileNamesIdentity bool
+
+	// hasKeyList is true when the identity file has a key list. Such a file
+	// without a post-quantum key has been altered, so the upgrade advice does
+	// not apply to it.
+	hasKeyList bool
 }
 
 // keyOptions is everything that can say which identity to use.
@@ -168,26 +173,29 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	if err != nil {
 		return identity{}, err
 	}
-	raw, err := os.ReadFile(path)
+	_, top, err := readIdentityFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return identity{}, noKeyError(did)
 	}
 	if err != nil {
-		return identity{}, fmt.Errorf("read the identity for %s: %w", did, err)
-	}
-	var top map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &top); err != nil || top == nil {
-		return identity{}, fmt.Errorf("identity for %s: %w", did, damaged("it is not valid JSON"))
+		return identity{}, fmt.Errorf("identity for %s: %w", did, err)
 	}
 	// Different DIDs can share a file name, so the file has to name this exact
 	// DID before its key is used for it.
 	if fileDID, _ := stringField(top, "id"); fileDID != did {
 		return identity{}, fmt.Errorf("the keystore file for %s names a different identity", did)
 	}
+	if text, ok := stringField(top, "public_key"); !ok || text == "" {
+		return identity{}, fmt.Errorf("identity for %s: %w", did, damaged("it has no public key"))
+	}
+	locked, err := lockedState(top)
+	if err != nil {
+		return identity{}, fmt.Errorf("identity for %s: %w", did, err)
+	}
 
 	var seed []byte
 	var pq *mldsa44.PrivateKey
-	if isLocked(top) {
+	if locked {
 		if passphrase == "" && ask != nil {
 			if passphrase, err = ask(did); err != nil {
 				return identity{}, fmt.Errorf("read the passphrase for %s: %w", did, err)
@@ -208,12 +216,19 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 					"check it before using it", did, passphraseEnv,
 			)
 		}
+		if _, present := top["private_key"]; !present {
+			return identity{}, fmt.Errorf("identity for %s: %w", did, damaged("it has no private key"))
+		}
 		seed, pq, err = openUnlockedIdentity(top)
+	}
+	if err == nil {
+		err = checkStatedPublicKey(top, seed)
 	}
 	if err != nil {
 		return identity{}, fmt.Errorf("identity for %s: %w", did, err)
 	}
-	return identity{did: did, seed: seed, source: keyFromKeystore, mldsa44: pq}, nil
+	_, hasKeyList := top["keys"]
+	return identity{did: did, seed: seed, source: keyFromKeystore, mldsa44: pq, hasKeyList: hasKeyList}, nil
 }
 
 func noKeyError(did string) error {
@@ -259,12 +274,12 @@ func listKeystore(dir string) []string {
 	seen := map[string]bool{}
 	var dids []string
 	for _, file := range files {
-		raw, err := os.ReadFile(file)
-		if err != nil {
+		// Hidden files are skipped, as the reference reader's glob skips them.
+		if strings.HasPrefix(filepath.Base(file), ".") {
 			continue
 		}
-		var entry map[string]json.RawMessage
-		if json.Unmarshal(raw, &entry) != nil {
+		_, entry, err := readIdentityFile(file)
+		if err != nil {
 			continue
 		}
 		id, ok := stringField(entry, "id")
@@ -312,26 +327,6 @@ func stringField(object map[string]json.RawMessage, name string) (string, bool) 
 	value, _ := field(object, name)
 	text, ok := value.(string)
 	return text, ok
-}
-
-// truthy follows the reference reader: false, null, zero, "" and empty
-// lists or objects count as false.
-func truthy(value any) bool {
-	switch v := value.(type) {
-	case nil:
-		return false
-	case bool:
-		return v
-	case float64:
-		return v != 0
-	case string:
-		return v != ""
-	case []any:
-		return len(v) > 0
-	case map[string]any:
-		return len(v) > 0
-	}
-	return true
 }
 
 // strictBase64 decodes standard base64 and refuses anything the reference
@@ -473,25 +468,22 @@ func openSealedRow(row keyRow, sealed cipher.AEAD, did, public string) ([]byte, 
 	return sealed.Open(nil, nonce, ciphertext, rowBinding(did, mldsa44KeySlot, algMLDSA44, public))
 }
 
-// isLocked reports whether an identity file is locked with a passphrase, read
-// the way the reference reader reads its "encrypted" member.
-func isLocked(top map[string]json.RawMessage) bool {
-	encrypted, _ := field(top, "encrypted")
-	return truthy(encrypted)
-}
-
 // identityFromKeyFile extracts the Ed25519 seed from a key file, checks it
 // against the public key the file states, and returns the DID the file names
 // (empty for a bare JWK) and the saved post-quantum key, if the file has one.
 // A locked file is opened from the keystore only, as the reference sidecar
 // does, so it is refused here.
 func identityFromKeyFile(raw []byte) (seed []byte, did string, pq *mldsa44.PrivateKey, err error) {
-	var top map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &top); err != nil || top == nil {
-		return nil, "", nil, errors.New("key file is not valid JSON")
+	top, err := parseIdentityJSON(raw)
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("key file: %w", err)
 	}
 	did, _ = stringField(top, "id")
-	if isLocked(top) {
+	locked, err := lockedState(top)
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("key file: %w", err)
+	}
+	if locked {
 		return nil, "", nil, fmt.Errorf(
 			"the key file is locked with a passphrase. Keep it in the keystore (~/.vouch/keys) "+
 				"and start the sidecar with --did: it asks for the passphrase, or reads %s", passphraseEnv,
@@ -545,10 +537,8 @@ func ed25519FromKeyFile(top map[string]json.RawMessage) ([]byte, error) {
 	if err != nil || len(seed) != ed25519.SeedSize {
 		return nil, fmt.Errorf("key file private key must be %d bytes, base64url-encoded", ed25519.SeedSize)
 	}
-	if x, _ := stringField(jwk, "x"); x != "" {
-		stated, err := decodeBase64URL(x)
-		derived := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
-		if err != nil || !bytes.Equal(stated, derived) {
+	if _, present := jwk["x"]; present {
+		if x, ok := stringField(jwk, "x"); !ok || x != ed25519X(seed) {
 			return nil, errors.New("key file public key does not match its private key")
 		}
 	}
