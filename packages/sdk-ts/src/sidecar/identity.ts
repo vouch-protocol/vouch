@@ -15,19 +15,19 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 
 import {
+  checkEd25519Halves,
   EncryptedFileKeyStore,
   IdentityDamagedError,
   IdentityLockedError,
   IdentityNotFoundError,
   MLDSA44,
+  readIdentityFile,
   readUnlockedKeys,
   WrongPasswordError,
   type StoredKey,
 } from '../keystore';
 import { decode as decodeMultikey, encodeEd25519Public } from '../multikey';
-import { isJsonObject, parsePyJson, pyTruthy, strictB64url } from '../pycompat';
-
-const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+import { isJsonObject, parsePyJson, strictB64url } from '../pycompat';
 import {
   describeSystemError,
   KEY_EPHEMERAL,
@@ -114,7 +114,8 @@ export function seedFromPrivateJwk(raw: unknown): Uint8Array {
     throw new SidecarError('the private key must be 32 bytes, base64url-encoded');
   }
   const stated = jwk.x;
-  if (pyTruthy(stated)) {
+  // When the JWK states its public half (as text or not), it must match.
+  if (Object.prototype.hasOwnProperty.call(jwk, 'x')) {
     let matches = false;
     try {
       const statedBytes = strictB64url(stated);
@@ -164,20 +165,14 @@ export function noKeyError(did?: string): SidecarError {
 }
 
 function identityFromKeyFile(file: string, did: string | undefined): ResolvedIdentity {
-  let raw: Buffer;
+  // Read by the same rules as an identity file in the keystore.
+  let data: Record<string, unknown>;
   try {
-    raw = fs.readFileSync(file);
+    data = readIdentityFile(file).data;
   } catch (e) {
+    if (e instanceof IdentityDamagedError) throw new SidecarError(`the key file is damaged: ${e.message}`);
     throw new SidecarError(`cannot read the key file: ${describeSystemError(e)}`);
   }
-  let data: unknown;
-  try {
-    // Text that is not UTF-8 is refused, never patched with replacement characters.
-    data = parsePyJson(UTF8.decode(raw));
-  } catch {
-    throw new SidecarError('the key file is not valid JSON');
-  }
-  if (!isJsonObject(data)) throw new SidecarError('the key file is not valid JSON');
 
   const fileDid = typeof data.id === 'string' ? data.id : undefined;
   const encrypted = Object.prototype.hasOwnProperty.call(data, 'encrypted') ? data.encrypted : false;
@@ -192,6 +187,21 @@ function identityFromKeyFile(file: string, did: string | undefined): ResolvedIde
   }
   const privateJwk = Object.prototype.hasOwnProperty.call(data, 'private_key') ? data.private_key : data;
   const seed = seedFromPrivateJwk(privateJwk);
+  if (fileDid !== undefined) {
+    // An identity file states its public key; it must be this key's.
+    const checked = JSON.stringify({
+      kty: 'OKP',
+      crv: 'Ed25519',
+      d: Buffer.from(seed).toString('base64url'),
+      x: Buffer.from(publicFromSeed(seed)).toString('base64url'),
+    });
+    try {
+      checkEd25519Halves(checked, data.public_key);
+    } catch (e) {
+      if (e instanceof IdentityDamagedError) throw new SidecarError(`the key file is damaged: ${e.message}`);
+      throw e;
+    }
+  }
 
   if (did && fileDid && did !== fileDid) {
     throw new SidecarError(`the key file is for ${fileDid}, but --did is ${did}`);
@@ -235,9 +245,27 @@ async function identityFromKeystore(o: ResolveIdentityOptions): Promise<Resolved
     }
     did = stored[0];
   }
-  if (listing.getPublicKey(did) === null) {
-    if (earlier.includes(did)) throw earlierLayoutError([did]);
+  // Read the file first, as the Python sidecar does: a damaged file is
+  // reported as damaged, never as a missing key.
+  let file: string;
+  try {
+    file = listing.filename(did);
+  } catch {
     throw noKeyError(did);
+  }
+  let saved: Record<string, unknown>;
+  try {
+    saved = readIdentityFile(file).data;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw noKeyError(did);
+    if (e instanceof IdentityDamagedError) {
+      throw new SidecarError(`the identity for ${did} is damaged: ${e.message}`);
+    }
+    throw new SidecarError(`cannot read the identity for ${did}: ${describeSystemError(e)}`);
+  }
+  if (saved.id !== did) {
+    if (earlier.includes(did) && saved.did === did) throw earlierLayoutError([did]);
+    throw new SidecarError(`the keystore file for ${did} names a different identity`);
   }
 
   // A passphrase set in the environment is always used, so a locked file

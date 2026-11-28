@@ -2920,7 +2920,7 @@
      "status": 200,
      "contentType": "application/json",
      "wwwAuthenticate": false,
-     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"proof\": [{\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2jmEd3FQMbgDCpMyfWFWVunEgSqHVJpfSm5KvANUqSe6cKoh3XW1Sk9F6Enp5hGt4kkA5B9hd6EBs3KhuBJVQrMd\"}, {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"mldsa44-jcs-2024\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"uuuF97MZXPVKBuCU1KizvX19BRV5HUU2kIwnnW97MxoR0MVhj2GUdBs1usJ_IF0qRpnLIpqQ0nHETVEos8gkX-M6DoWC9zxDEOBMb1HmaRxWqpAHVXQnOnzosea2yACe-wBBveT-gtjRPRupMGZlHZaQyzehJfN1afLy9OlPWRRAq88XJOSNHkw5qsz236wbD46l7cX9-A4kjw4ZUwTQ3ZcA1eNMz0K-Ch4ulKNx8E9BZbhQOmWEQabLzpKP8PPzQX2L3L1SQ04Uj_H_txJUV99QSSfRYC1pdhPYSwwIyUHS1_KFTH8PnYtfvFHA7b4hl-o8c-drF4h_LXivfHQBDRbQf22RfBWgeh9vuXQ9wP7hwBfvF94EJL0SGjQZLjv4El5Sd-eow9f5_DUd7KB4uRPjvjkG8otMLcXEf5SrKPydANGsgoeiY_0dEh6Uh09ERc6lXWUYq5Xp0vTOZGLetBxhheTBoIM8RV0puIQqS4Y8czacI4iouFZLsQp9aPzwtYOkmaCsq_r49QfIMkZixkNhi95DPqEdQDNZtNXdCqm0pB6cvyIhR-COSsM9TfgEeEsKgwOeJGXOTA0C9fVjGPcpQ-KsJN7Bb-Go36Zcp5nCv6bc6ucJ1iEws1Z4EW_ta24qpDF2X8GCHyznaBO1-GRx4qiOsCWyZf_vG5ZsHIRoMHB1EfWkTTGAZ_fnQm8zNGhQFgH6fg04OHx9JhRuxdU0FSqBKb6dELt1XPLrln2LKnLr11k74lTEzcuB2LOyJmNcvUcow9H9FMKG3ArQhsXr-H40rZEf_KZTMCXMSOFcNl45VbK2-6zEZFHv_W9JMomiQCv8pJ_YhCvJlzXN7qU9Uqplhk70qlzuOFfAlCFCQ2XbxS6ksElGrSKeezCjqcFux5oSPj2H9nxGAPqLkPrCgg7fG8KEHcjgGfWuO0ghU3lNEZUPVuYUIxoZ1PwSCz6U_VeUE-KWpFNAeIWWxQDHIxMUKmDP_aHVlJAuO_1hMWhlFX47_64kC0yZXOJwXQ9Jt4zuAmDRCoLg1VRJpYjf2rfMiMhWUPqaQNTBfTjhzUOqKw4HvkGAR2aIITXMluR-EGYQQIgrCTADCLVFHljPVpXhwxY7YKOiHqIimHKX3uw_0l5MlHMeGXwfEm9_fcDRnPi6CZx5XKDDQetNrR0oufscTR0wFnjulGBeoem-lJpMykQArllI89bhBEurgE-NY77USSNHMBId3TDC7C6KihWhxXneb-od8f1g482voOzsZxvNVnnc6FDC96Xb5scYO4jUvFByKfCySVfSEt5e3Bkj8qFvXRIar7Pvjng-btA-AcIOAktZoG6tcVSQ_lt7TSVzhBlslvZjkPngcg6YruKvTB20FDVAp7mH95eayKsZN0ZYZ-xUPgpN4J-GFJ_5TKY2qdp-CutTi_hm6pnw1-a8hDlUY_O02hMLVClNj_WC3P6CoRbRAeYe1viSBJHbzvrm6AcUTn1N1qt-JnI9RSWDoIYtFf2thhDCnB8w7K-whZIrS4UeVQwEgGucN-iN4sg6_Oy7jXZvd9ruuf_utsXUzprDhUOGmk1tiz6YHe2MwPcrhoavKU5Z7ln4n7ZCWTwyNecpsTH3u2W2lGWOH1du2QGu3rD14AXookGAnHTvoxJEtN2yDeE1unkGqJI7mFHjMOBzQ_X-grOHz-0M_DgbAIYJt8yrOufIa4CsfIzilVzFufeGxd0PtB3rBHNwwyRB26n7VDU5ueFRdejsWAx210QAf-Sfm-UpPA81WrjuswIgjh8vfDdnr24NiIOOV8shg64r4zcDBc3UTvrtVshz5P0QuzfxpQK1nT14J9hZyoX1_itRnoV2cHwGULNq59rCGFIsxQB9cmuvhOmGUGk83qN8KkduAy6OHz0DBAeAWafeKMTnH89EGIfIlwrSWCNhs7ixHbqfTMdSMp6NMHxHuI7h_sPvMLC0rd8bKYzkw6Q6un-28veIzZ9Itx34BRNUWS1gxw97p2a3pOSEPA3SRyS7eiZga9n9q00gyRGwlvb61vtbN2BcK-AJBO3Elu6l2rhgs7-Qz-2JpWky-9S0w_xLiGM6eS3HbvNjKNapCo2f3FlRAoObnAHu5DzPfIVAt1VmSDxblx8ULJg0XPXFHzCblY55bxKm2CHJbZ_grlSaz7hX6iAHAEpVyVIw-NEDwn46kJtGOOBvPf7e0fbRRawk_TtnXcwPo3aoOzSHWNHBNwi9gxF-UDjPytLv1Qu6jWnmhWQYSFg61lSo8kOi-ALMHFWf5aZZfdcA8V9G3mlaxrg2toQWcdZM6Z1IaVHog14n48ExYcvMxCxQohdTHMBpJ4bZzk28WbHav1JtA0Xct7yVcJ9jWdw8nAQUnWZEpzO2wjSqv0DhIL25hlYQsq2pA43mB36zlnsRcYOXYVjFhzf80wx7qNOfYzJkKrC6Z0QHPzk7ltS_CN0rAt0XXHkcQy3Tr615NNUNZKh3KYz1VQPEB4k0ujL5WrKJiDHoaKXdPqwod_g-naIE6ClJOzXwCJ4MXo5j5P_SnGyT6mY7YTSedGpORjw6X-6WnfjBBui-H7yYYCQ6Y9FIVhuLh_6FDou8RIxQUkHLVb9uwfWDz7uFOAtn1tbPNbKQUJT5QAqxRwZg_5mmPw_BElWP5u5mPUEVxHyFdMq6x5GA5ywu9Qw3UB1O1tDBRttGVdRsR_tf3b0FJp3cZQGuMz1zxXZ_nXCDvGjaYG7pDVMEGZWCkeTGIhVi6yeme3ZQ6hwrSp8Yw9E7qkX-4bEixLXOPzQRhQNhxyeE9fD5YvqZV615a0PytK3Ut7dxgT-ZYXSsr84a01nLIjM1Onup4qNZEJ4dbh0WJlFLKw_W5qdIL-rk0Z9qMRFsVQ_DC4012401vNrO6AIm8M430D5nwr0watUL-zO8Zsdm8ev0wbBe56jpbxz4holS0rtvdPBZzD0Qz4ROvipHLLuw3YxQZsNFhtI9rHBGEi487PasfOtRnqj3URJsVEnJFrJk7hjKypBmmidzMnH5icueAKzJTysxkck7-Fssi-xuVXqZLA9MWagA_tO9tNY1MZOgjZrXiHueLZtG3Qsu59vlPXn-baMuHVjC7nAjW-AOCW-IBDxgmNj5GXmFleX6Xo660w9LV6fYFEhtJUVlndnh5fqm82wkTFRlETV94j7C2y83W5e3v8PcLNDpLZ2lte5GUttXY4_cAAAAAAAAAAAAAABUjNkU\"}]}\n"
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"proof\": [{\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2jmEd3FQMbgDCpMyfWFWVunEgSqHVJpfSm5KvANUqSe6cKoh3XW1Sk9F6Enp5hGt4kkA5B9hd6EBs3KhuBJVQrMd\"}, {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"mldsa44-jcs-2024\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"uD6J_438z5pTKk2bh98M-0pKLLlX4B6ELL1mDRPKplqMGwjzAtnx159g-EUBHBobK6u6w54c6UnR6jAFW3aKT4IErfsBsgnHqwlDuacVcgs7_jlDM_ZxhWq6_scmVqaXx0koisPMg3eXmXUAfLmYuAqyPSHT3Qu2ukFUQsRSJS2JpEszA7JwouYvubxCwle6VjdCFVDVt_ehhOAN_33IFbzTk4_Bkbbm0z_dyllOfF78f_YG4JUEcfbYkiCLio76WNthhN0Vr1qJzKxojxsqKr4dvYat3CBj3AR3wmgM2xtk4CZpkE__-JV8uVpvNfR1bLJQpgkOyOBFQ2m6kcYsKDHpWWYW_QqUE9SlkOZ8xae69IekxkMq0CNgYR5yRoy3Rb5RATDi9TwmHsE8loMh7ObgX52m1t1MJG4jxO6UQBUh0WukDVSeR3HTXLanT8UqSXw4tGOsoxPlRlbLiyF-6qbyTlgaY0u-BGM6SeXQLNhRxReUcvS5hW0ffKizvQEiRt81XExpViVPwQzyOFowXPXFd9YKgp5JurMS3VxeDeVv3gvE1qMazTzX5FxHPtfTCkCkGF4mlkqB5ZjS5oH-BCMzKkI68acqebNDm5bZyMTp7-3iwQgo9HcX4RBA-UDcFXDnTVeZ14PPGfEpk3-PcX3_Lu7az7hjKA3RFIBg58JgAO-1IHfo6hEvLkJnpKp7eEo5bfCF9wBuUuKN0CLt6pFwDvN1Rh57V5MWvo0InxofXtwe_zlH_0jM0ZxNUOTqhG5393VGMVNtnAv1Z_89DvOX5y7BHChLUyXvWGyEOUtrisbWRkgnVgHJTG34uAr3j_7FigTrG7a3ZjiPn61MVaF85YmXTbMTtyxWNEWpzTfDblghtez7qzutaGd3iYy4mJbgP7oeASITNY9xtXnVyQnyOl1k-uj4zEFuoEIPrC1nbkQ9aurbH3FffdgAaNUIUGwjAzysEfMZwI0_hrm7CTXR8krU-BQzbxL6788wfdLZPVaw-YI-R1YFP5ZXf-xzpoOwhMrIRyvo16YfhOKDT7uUmE1Cuud0KKjYA_8ECIFYugG84D0YUT1lN8MGQ_nXl9S2ZxHDVjzM2I_f2R-n7eKEqWco81TZfb0wzEbATo_VphV1HYUa8PNTmz-srhhv0kqo3SvNZcOMdYZpu9Np98igrWQc9dYZWHuV_FxbhOflTGNJIlhzpOwqEp9p94LMxUSgEBsW7ipzykoUbLfVJd9bqhZMrnr31GeMqvwodxpvX_LGkBv98xt99og7F7qihTYhDw17FZWPfdwrUpbIUL8Hyl9Df4ktNXI13MdMQcGAAYW6QmxgrEFNNTG41Hlkj91zBCrMgZFthvDxt4za8gX5v2ZX4uVbr1gPShMi05BzCOesQvHiFCH9IVg8iBd4F4mperothnsXOcVfNWllCXh-glmLnOBJ3p-44Z6oDv7ifQA7VaCylaWCr1o3Lpz__t4pryUjsDHatawA1QQzaWmNcBaugDir_NaHe1GeBsVn_OINcyhK6pH0sYUrA-S5jLwZ6_SSnYJPgCJxxTK9_KoSd8Q0R0WE47PV8fx8AaJMzbrV4HcPiY3NCYP1AN_VbJ8wrI7w9wstvXwHKwS0OOHVIvVs-gD5CpgmneEiJJKUImdeTwk7xPPLws_KX-1q46-VuBOFoeIp9fzBEO5CA6IXIDE6DqmCN8vdyuCQpMQqPa-OS-QYI78poCrRGt54WUcJhcTas6_r_1IlY_gA4MxOB-jiDBo5cm5rim6Xu3zXJfa2zJqBYsu63Zzowiwm-Fa7Ugm52Qdz5YzN4UcSoxqUugLjeYF51I145tfvixYgQTKfyv99Mt4nbrVFyzjySbOw50l4zqru2d5wabTPVXbZPMFeUYkhdpE9aXOwzo2YvhkD3e50lItspxxHGlSVs-TvRZy5OWAvXF4sX3zkfF2jn2wE8scrQZ6rNRig9kw7dYvMxvnLUhzETjEamC0OI_ymTZE7Vvh2B7SaFqbF6J5PXoIRAI5eTyVj-LxNErihuyKHg3kcUhqQmXgXi_qLg_WLXSEYdeXdsK9RIu2pDs5YukhvkrxZVHcsMo0TcUKB-bGxTHdk83g8UrxlvwIDawjToiEqpQatoCUY1CXMVSbT28Vr_6tWu7FysSrEKkrpxmsQR1klPJYHYTOJTAjj0uP-DFrKcw4Skpv87Yp8okyB4C4IrPYUNhl7Q04qdGJFvTDzCP3Z516naou4ADSvnGg2Z1Koh2LtRd1sAUzTeC3RdlDhNMRgSX_AME9a4j_5qxoFYAioGboNGXytv55kPbGELkOgZQdiUtLBtnXM6QMnnqFVkrTuzBWTU9_zEAaEqr_Ferq-RtdSntpF1XmoTeBwbVrtjep1XDrWiFPmYrfwxGwbGBXRN8KvpSE03Jo-rKVB7ArtyesQ4BiHAjwj7rDs7R4H_kh9mH-evoLGxnPamMcGLChqE2lSVP7h1wB-W1P9yZYvQZaVlMXxy-v-SLEOuyS7Kk50Avap_6m3d9ys6FSD_BZjcztxMzpnm5xasNNcIVAYHiRFFT49W3g7Y9Oe2dcAKInKkDAzWOUM8HtGTJeC68GBvD4Pqz2_y3GYTSOilgk-ybMHUInO9KcVr_mIpkDBqdH0NdCGJTgnnbQEP9AvB_M8dBvoyLXod-d7C4d77DyxZlfK0LODcaGIXmf_Dze0Xwa3BBqu5NkreaIK6ZJyr0b9BqLxTVjsvY_6f1tW9Uf9HJpYcr9DhD0DkSxm_7ydJJQDCxa4ATSfsSTvIBm1L29j4KX8tVwC8QGzMxczwVMy5b3OxaS8oebIa5d5YBpuuyz2Dl5uuV5Zax4G5cex6UVfK4E8pbEKtjJ-xjsaCXdAGXPmmxtFg1qf7ayEY77i4caVq4RVE9hRD55NSgtLqY0GgPudsQ8QkW8al6beCudwADsc9LRUTiHQBbVAbLvtS4GVhdO5UG3Hnz9eqiYbXzVlprqCeJZOzuwdWYDjUJJOdo8u_0v_6e3SYq4VhQFIhm_qcN_3IgKWK4r8xpDe4HSA9N8WpzZm1bqDHN6pdJEoc2g5JF5dC2ooY0xSYW_Y_9FJP3eh2WeAtn2Zv2_yjFpFgsrcmLry3qe0fLEhldnmLjpKaoKi3vsTGytfxGik7VWNvc5Ozzc7o8fQvO1VcZWp6f4uPm6Ksr8DMzeDl5vX-_w8dKTlGT1hhaXd5iZuftba-xdfqAAAAABMhOEw\"}]}\n"
     }
    ],
    "log": [
@@ -2949,7 +2949,7 @@
      "status": 200,
      "contentType": "application/json",
      "wwwAuthenticate": false,
-     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"proof\": [{\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2jmEd3FQMbgDCpMyfWFWVunEgSqHVJpfSm5KvANUqSe6cKoh3XW1Sk9F6Enp5hGt4kkA5B9hd6EBs3KhuBJVQrMd\"}, {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"mldsa44-jcs-2024\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"uBD4gLDDyVNXGMDTGdMz-X6Rz8sCl3deD-ZS6fyYMUIDcUWZ92cz41an4ETpqRRNqZRUhznXXfOGfdbamvlizzFQxcHcIIt2bxor9gQgw2knoiNz8o1Gm5f45f3MqtRDjzsJP0I__E0TyTAxrOk4vDXRBAhj_SpwHs6puHrvA0NAsH_6Uo3WwAouRGafMVVdyVIsxtotLknjMblUM0gXvfsFFnUZkcTAcQpK46b3xxa_fq8P1zSadsCgd4Cn-q4kEd0kJrbWBE9WoaxbngQ_1x9FJbPOIzWveVlzx2CKfAwGcE4yiAZbbgBlTRa_0qnvx3NeUHEu7Et1LrPUBkwwBtzppJ9GzQhOuDJeFb582VRnACppevtwPT6zu8SXhWIa1OiwQFFk4PIIBWoZbHS-4MKO6dpBPXP7Sx88bc6onZEIXjv80eViYLRjjeuV9Bn_s9RBmeyUFFs7bWSCHAkU0cznmwk54jTQY0HXuPYxW0h1PbOuO89QaJuMs9QTMMwMDzD1Z8zFXEfucMPVLqmJh-A1R4QuMOfrxyiP83_Z0BQgIuglSdVvVxOBelgMGSYenI1UtlfYlHm2M6EiXnn_Ior7Mvu-_q0AO_Q2hi2PaqG7yo8YebFCX6NI_-GAcBSj6FbMU9ePJN-TqNfC91_V4KQnEV_rIJpHqBpwRyAcVB1fNtsLZBzoRp12Z3aCRJXUjFUFxkGZgIPaoBJuuSLcmv8inm9PAE4u-e7r-O_XJv4qjZjCsE5JMGZBnbR-Tg8kl6y8i07apOBpAGTNOT8zv8qnUGNF3Bck8NA1Q3hXVxdFpVwYmpX00eBxO11dSjImvAQEcd1x_2QCVXJj8RmRNUneaG9DRLXR6vOgJ7MhxYLiPl3jqLp7tCjg56npEUYqCuyQCQjEi6C9SuTINL38btO8m7nq9kGp9s6rBgmc8lPjZCS8eGiueUYW4qHH2ezldV9tH1KvoWP2jEhXVeBJ8vyd10JuoRewZjpSl3ncLuS_nDWgKx11LbRKlbUY2_ywAkHBBEK43rVWNp-FPMWaRmakMet_l20qeB_a2pl6Puv54oaafNrKmlCnWSrUzYcKs7r6Ts1KxjWsm6agO1rdVfOYFChbaS2EEID9zypGXKTYtXlAaqOHuPzU1ymlyixMUG8maFDDy8YO2FOb5b1UQE-8UgKovN5_0sQQJ8XO9t78xAu0zhAcUcIlc10yZMhbwq_ZOjBbgr1RCLwP23rkyPSYV-OpNoz_NDYbjtFIXmvrnxUCvq454lPKb6AYYSztN_ku_Pe8WfEUuv4jTJFrm8mJoiImmS1qPjxZfHLw8mkGe3uc5gceFwJ24BfBlBW46tqqRRTLnoTlqW7ISROY-_C6g_gleLWBW_CnK8_3UBTX7zxKyt_3wlgoBcnI70dp0LEYiD5i7RyQzRZl2QdYIXorRThlDodic4qviFdRDqTqpcmIP06cqhAK2Ctref9MBdJX6hoePoT5ZBFxTSnev6O7o7M8G6VNrOEpnvt7ZJ9zPfMR5h4O6wfUm9izWxd--_WXQF6Rlnn2HCWnKFlWoPIDA0Ch0zY4eXpXF3fzshmFKRSKQd6XRGN4IpEw-YmonyynYVIJnibOzpIziGTMSMF54bul47sR2lT1KnQDEHDLJCb49cqWtG9EdkrO4FK05FnXzSUZLFez8m88KQ2MIGoXJudcJueiyXPSKcaZwETIx0RWCHxOSfnrdQx5oSQqeFEkBlVrPW2niTx7n3N8Ru1V9VoMczl4uNC-RSXDiIG3Km3cGzLUD-p21YKfYihnuSMg47qG5S8gKCSVQlW7wtd2G4TfwuwwYCm9DNA-3YPhAQZvKv-J0fVoGHlCIa-jPZb8qNJclvgSPhxNkWtfbuigm0qP8Xr40c-xTJNSVEaHdpafuLigV-aPvfP0t1uUOnvtq9rn6b7hDGXE8bEtH8XwlaQFvJiRpnBjDuYk7VQapNbphHDfdjyZG0BcNMIVwndEAib7c9SPy8YO8J7uk0NsO85THZ_coXdmTiwH5C1Qk2SUKk9NFX7T6CyCJ0y3X8jRanaiI5mR_fILqmcA02t7F_n7TykDPhCHX_vvw0jgFeUO-aI2pEaf_sv_dEsQa1dayqty23D7OQNJ-OxPy_ktRUy2_zBAhvyzYvvt-5gCH0Bsfdn0j613BBH4mNW71JkNsuWykyoEWtQ3ENH0ROFb3OoKK3e7tFbTp2jSXxmxmYfiUL-u5fIrh9S4VqzrRBZZq-y-8nQNW_s4ZzOlCZjCZiaogQK-Es-JarTpcShmtV7K2lF6kiVbkEM-FHmCrQRQ67_hXVMNwPo60olEEpU6YsbrzNX0czFPlVH4IB83uHouuIx6ORQ9Oit98FJXCcFuo67-pfKIcKCOidcNuXR1eA8pFpYEztMtEp7Zt2YthB955llOh0q-1w0s6HB1aoELrVegaXYr10Anw1aTCvF0aeAkugCan8IXcxvdDkR5X17iFjstlS9isBxXHQM8tVO-iNn3HDddHyELUm1vDKa2JBlXWTiMRFVhiSfCYdW1SsrtdeB_CpkokO4tqEYKvKauoxVIHlfVX4J2mz6nh-BPromyYtqhqkvDlw-oM1PVjR77n1f4cOzhCUqiseD_H7SurAlu044Wyf9GALzMWT6qbhIhlTGO8zku_89viQIE3hElllXRg6xIRIvvdpuzkBJsQ8S8SiO934624TXdw2r8IXoatMKxiJ8QQvsZVQvvpY8pWMrmJZ8N1x43iWArTtOsXI1wQizhQ8mi8zI1UjmJ2r7okfTa_YlsXbHdA5ASM4ijLSjT_iFs4NkDxNsIsj0Pjw3coiWTpU5ztCBe9mKDvIlBNlO3kiwkN6P9spr5RkOte2Flcj0FPsOs_JnUPLFEHz6moA74MDwoTrfWhJwIZ0HvsrgE9qckZFhUBovdN9YwOQkiF92XlDNhkfKW4X9NKUCHpoW_388_qOUW7H9qJ8_xF_gNHhX61xEH2YZ4yd_81BlYgE9f4MNvCYME5CJPTsBLBWJxQ7-CRMdIcikuzhREqdJwDwaR5xuCVfkW9MzBvdfCzKqQKe85UQ6qsdfbdY5QGN7v0w8P4AGIMdYCjdEb0rfszG2V-EGzXeygLFjU_SUpQYnOMzeHi8fshLTxmcXZ_hJKTm6nH3eAVGlFla4ug2eT5-v0HGSlQUVVwhoiMxM3X2OMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8eKjk\"}]}\n"
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"proof\": [{\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2jmEd3FQMbgDCpMyfWFWVunEgSqHVJpfSm5KvANUqSe6cKoh3XW1Sk9F6Enp5hGt4kkA5B9hd6EBs3KhuBJVQrMd\"}, {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"mldsa44-jcs-2024\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"udrjItCWIPCkBnEMTKvlxLdPki03MOpSPlsYi_XSDxQS0OImBaaG46TwBNAlhMdK2ZWehE6tJ2EaIN5iPQia22Dx_QGehrj0ZQkR9e4YPLpg5zGyNL56batbUzmakNNbKs_xzTbCOOQGJVaSoymTd55sBTEleRK1jxB6aoMbYZu347nYyCsypAaWR4g4Hf-P74gy2gjOFrZFnecdr9YmCo94P5-76VkWcfkr8ntRYE_xca0HsE1HcT_uHvvC4fv7KtmuF8klb_WFD0-xJde_U60FbB5Tjmj0u1zd_wTrEWd3-zrC8KZ6Op7fZ9UNEVAXRVtcXInduFstheF9wNQt7X5UwdyXiKB166hVK4Hz2iGCEtczon7YYTor5Y1YlwJx3Qx0sNqEQIMTfGjrcXqpuaDRNQnuYXOuajJuwTIe_d6G6Q6HoC-DoVEK3Az2P-QD4FtBv6mDYl6mBAb_3I6nZHHW_V0obRC1TvhpdyCdfVNMprrpXJhYcYKbVnYNP_eWwLi8VJRf5XZmQ7pVAZUQAZuJZBZhaccZUI_B_qaShBTh1a5Y9D7pAu2XYf31lvgecBppzQl7aawDb9aTYOkOYmXHGxzGOWZ8ze8lWdnchS29HsrnfdkvpLqz03Z2LJj9-Fb6fyTV-KLLbbFTKjhHcXIrHA-FdP5Kk0W-tUBC8ULnpasmNypW6uN_vKuB0x1MUZgKBWxOWXPNsfUDfZbOJjv1u75acCSsmuREgs4ahfVvC5Sb1UVbKvxak5FwEFb1lgaW5MzzlpQPveL5hhGO1mi1au0n2byamghajk9Xa-W7xgVoPBDiof-xUwfg9zLh8rfnMmK2ZrQjmY1LbSyJqkK-h2aWLrfuxinCQd_daBjxsgyBFuKyn0k9QlGh61uE3w5HCLBmY3pS6Gq6KUb_kJ67QoA2S8VaCoON3Qu1s9QgSW20ky1cdTaaaDLKjggPdvARW60Qy50-i6rRWtw-etYW8_lTrdeQ-BCp0NtXHHX6SMt8uHsmEQvPsIvmZWPs5oblO7Dg9spX5DvoBCFcinT-gtwmBPK1vKzfEOODQWIZeonG4YhCDjhJc6IfKry5_LfdimW53EVyb_m406z2WHcW1e7L95ri4Bz4lvo77W4WVRmIIvQLEMFg5UqVJXNMW7oOQU1bVtqT4uFjXOvvRy7-zYutiXttJkLm7ariN9L8tdrAxyCLyGHSidZrUY0MIMxGClxtif4mTyqxUlwiGhEm29pcf2DNskrDFV0XCXdVIabEZUKSdlyoBBDzw19V_ru4s699Wgz2kcBzNaykfOGYKwrFMsoC4_uGLEaJhZG2LksFvmOymZrbObMUXGn1dBOkTgPDO3BUmW0ZhMPXaqt3qkF1MgxkeVGxbQ-aVeONnBzO81zo1Lj1EmpWgdrLC6xdazzq1fR9McxJiz5KhD4ynub4uxPtpzXxEJDDn-WCqN1OSapyqVS7uPusHQoZBAdnfYoeTWtrwtUlbguR0A4vMBrPXVDAy6VrZRuC10RDC0VstbjeNjmSQOISh2BLOxvyWHppKtAtqqUpBd0q9tVQuYHb85GJIbWw2Ipwecua751LrSLtfpLJoydCWy2yMvxRq2PnAvby22VTO5Dl6AVIXeJII2Ls1ryn-nZYLEROhnu7XsQbh51Grw5-gYTgZ9ahw8gb16sGLf8xSCljO0TO0uI_efNwyt2rXTXsoKlaOnOXcdnMRHceZ3iVoph_05_8v-DW34AFEobWzEraioHJDRHA_JTusiv0l3Jov9stToLFnFfHVFP6FFOsEm1ONGI3qhu6SBK5s2SwsCGImym4E2z-SzLvCkJiy64yowIEmdFulZEGCaQzrDEqfG552gFjjfK0BHCyrd2mp6AG-ShrafNIBXbTE0e7DoEvoZzzjSXKacRTM7fEthalFcw2FuqipS_Q2KzqKmQYoTWVydA8zVIQ3JuZExAsRz0bDQMoVkYapCDX5jkeyacOrPpGHq9mFMryF7Ye_0N9R9RIMOpcS2zLXSCLtK83Jx88fie0KOXMzSrVsKEoyrZctpS4v9MXqN4Njjb9Mb73XobHwsl0nRsn5lLgo6uv_zuJiWURetgLAbcg5oFikggLGVESrmaPMjVqv1MYMetc9BYdmZYtlJtaLr3w0M0KZsEagj-DOIGDsGxkxQc6Sj13xxtIpg_hlBI82mp4Ku0Cq98xkuMAmaTrzoPFGgCGpIpXFUnX3yvk8H7Vg6SFsINnck3mPLdY78lm7JEPR22xfKK5TaAh6-m5-3o-U4XsPu6lQCQwR4EFPI3u0GIA-5-OwQOJS78jdMtqz93nyP84Wdv2WGZU99xflA6us7J9c_mgGtwfq4oMzxc5v7H4Fa3piuZ6Co0S57HR069P4XTYOQFW6mvxXICXEDXj6Uok-7fYdXzyAKghtb00kxcpv_9Lw5QPKRvWgZ9qPpurchHw4-XmT3HEYMoI4mvAh6Jam7yt0SFq59NtHVY_zmmFglb6ruCix_K6Ss7_b0z24ML-leacKJopl1nVO5CTUHUandFtj_KLPmktAVtFGh6kcBR6N8okBEJoHnY6qg5m26TrPX6KMyF72i4jnmJVRJO498tm50ERK2Ule8P0V0SMW825dh52JLEJixD9eOu9aCFhKH0bdPZBcFUetnZVtiLlfZ5pqxh5GWH6AG7pxTfQLOBb45M5V_CSUQS8r3Ag1tMwFmeC-Jd49XWm7R6Rrm1cvkBZXbyJ7XHPpBCIA0w21X0hb_AuY2QFm3YLfK3UDZs3E1Ost4rRjAhFyGa0u_mUategpGODtBrMCJ9MOU7HZX2jzkFNB3DuNUwZB3tSmV9psdfyAgk4etqDUarseuoqAuRUkf8oLmzGm_lybKcJrYXw0FzMdfUd4k1Su3AaGuu9TBLk-9puhA0hoymvL6h_IMyGeKGfrPlRv4_KGnbb3Q8wEtz_R7geTMWPIRbIKTWY8EOxEY-ET49uyP_awob9DJm0fnC0G0tqjhliybV6rOJs6g84KJGtJ6KuTWpPSmJzDGaVHw1OV3sJlSOsQ8dPpAcOZHNjPDfH81x5WCG7Zf37OmTjJdlHmwcBFlKsdC4Z_Emw2TLvoBJ2c1Clm20GT3c1q7q8BMDIzWF9jZ3F-kp2ewcnfAgMhJClabHCTlZmps7S2yvH7AgQZJC45P0FJTmRvfYSRl6fe5vMSU2N9io6ZAAAAAAAAAAAAAAAAAAAAAAAAABAiNj0\"}]}\n"
     }
    ],
    "log": [
@@ -4480,15 +4480,479 @@
    ],
    "responses": [
     {
-     "status": 409,
+     "status": 400,
      "contentType": "text/plain; charset=utf-8",
      "wwwAuthenticate": false,
-     "body": "this identity has no saved post-quantum key. Start the sidecar with --hybrid on the identity `vouch init` saved, or with an identity file that carries one\n"
+     "body": "the request needs an intent with action, target and resource\n"
     }
    ],
    "log": [
-    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign/hybrid\", \"status\": 409}",
-    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 409, \"reason\": \"this identity has no saved post-quantum key. Start the sidecar with --hybrid on the identity `vouch init` saved, or with an identity file that carries one\", \"action\": \"\"}"
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign/hybrid\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"the request needs an intent with action, target and resource\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a repeated member at the top",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}, \"validSeconds\": 60, \"validSeconds\": 61}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "invalid request: the body repeats a member name\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"invalid request: the body repeats a member name\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a repeated member in the intent",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"action\": \"write.file\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "invalid request: the body repeats a member name\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"invalid request: the body repeats a member name\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a repeated member deep inside",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"x\": [{\"a\": 1, \"a\": 1}]}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "invalid request: the body repeats a member name\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"invalid request: the body repeats a member name\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a repeated member, then a big number",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"x\": {\"a\": 1, \"a\": 2}, \"n\": 1e400, \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "invalid request: the body repeats a member name\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"invalid request: the body repeats a member name\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a big number, then a repeated member",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"n\": 1e400, \"x\": {\"a\": 1, \"a\": 2}, \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "numbers in an intent must be between -9007199254740991 and 9007199254740991\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"numbers in an intent must be between -9007199254740991 and 9007199254740991\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a repeated member, then a syntax error in its object",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"a\": 1, \"a\": 2, }}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "invalid request: the body is not JSON\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"invalid request: the body is not JSON\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a repeated member, then a syntax error after it",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"x\": {\"a\": 1, \"a\": 2}, \"intent\": }"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "invalid request: the body repeats a member name\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"invalid request: the body repeats a member name\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a repeated member with the same value",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}, \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "invalid request: the body repeats a member name\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"invalid request: the body repeats a member name\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a 17-digit integer",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 11111111111111111}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "numbers in an intent must be between -9007199254740991 and 9007199254740991\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"numbers in an intent must be between -9007199254740991 and 9007199254740991\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a 5000-digit integer",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "numbers in an intent must be between -9007199254740991 and 9007199254740991\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"numbers in an intent must be between -9007199254740991 and 9007199254740991\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a 5000-digit negative integer",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": -99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "numbers in an intent must be between -9007199254740991 and 9007199254740991\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"numbers in an intent must be between -9007199254740991 and 9007199254740991\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a 16-digit integer",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 1000000000000000}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 1000000000000000}}, \"proof\": {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z26SxoPw5bPQBZ79dKZF63HzLXZ4Ak6a4BgoDTviW1KF2bC64ix5uEbJ9FiAyHcWHPBwJkT1BaE1Qfa9a5na21Z87\"}}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 200}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"INFO\", \"msg\": \"signed\", \"did\": \"did:web:sidecar.example\", \"action\": \"read.file\", \"credential_id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"valid_until\": \"2026-01-02T03:09:05Z\", \"proof\": \"eddsa-jcs-2022\"}"
+   ]
+  },
+  {
+   "name": "a Content-Type with parameters",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json; charset=utf-8; boundary=x"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"proof\": {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2jmEd3FQMbgDCpMyfWFWVunEgSqHVJpfSm5KvANUqSe6cKoh3XW1Sk9F6Enp5hGt4kkA5B9hd6EBs3KhuBJVQrMd\"}}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 200}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"INFO\", \"msg\": \"signed\", \"did\": \"did:web:sidecar.example\", \"action\": \"read.file\", \"credential_id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"valid_until\": \"2026-01-02T03:09:05Z\", \"proof\": \"eddsa-jcs-2022\"}"
+   ]
+  },
+  {
+   "name": "a Content-Type with an empty parameter",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json;"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"proof\": {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2jmEd3FQMbgDCpMyfWFWVunEgSqHVJpfSm5KvANUqSe6cKoh3XW1Sk9F6Enp5hGt4kkA5B9hd6EBs3KhuBJVQrMd\"}}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 200}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"INFO\", \"msg\": \"signed\", \"did\": \"did:web:sidecar.example\", \"action\": \"read.file\", \"credential_id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"valid_until\": \"2026-01-02T03:09:05Z\", \"proof\": \"eddsa-jcs-2022\"}"
+   ]
+  },
+  {
+   "name": "a Content-Type with spaces",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": " Application/JSON ; x=1"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"proof\": {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2jmEd3FQMbgDCpMyfWFWVunEgSqHVJpfSm5KvANUqSe6cKoh3XW1Sk9F6Enp5hGt4kkA5B9hd6EBs3KhuBJVQrMd\"}}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 200}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"INFO\", \"msg\": \"signed\", \"did\": \"did:web:sidecar.example\", \"action\": \"read.file\", \"credential_id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"valid_until\": \"2026-01-02T03:09:05Z\", \"proof\": \"eddsa-jcs-2022\"}"
+   ]
+  },
+  {
+   "name": "a Content-Type naming another JSON type",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/ld+json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 415,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "Content-Type must be application/json\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 415}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 415, \"reason\": \"Content-Type must be application/json\", \"action\": \"\"}"
    ]
   }
  ]

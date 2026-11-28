@@ -7,7 +7,7 @@
  * sidecar-parity.test.ts.
  */
 
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
@@ -125,13 +125,18 @@ describe('finding the identity', () => {
 
   it('never falls back to a random key', async () => {
     fs.writeFileSync(path.join(keyDir, 'did-web-agent.example.json'), '{"broken"');
-    expect(await startupError(['--did', 'did:web:agent.example'])).toMatch(/^no signing key for did:web:agent\.example/);
+    // A damaged file is reported as damaged, never as a missing key.
+    expect(await startupError(['--did', 'did:web:agent.example'])).toBe(
+      'the identity for did:web:agent.example is damaged: identity file is damaged: it is not valid JSON'
+    );
   });
 
   it('does not use a file that names another DID', async () => {
     // "did-web-python.example" maps to the same file name as did:web:python.example.
     place('python-unlocked.json', PY_DID);
-    expect(await startupError(['--did', 'did-web-python.example'])).toMatch(/^no signing key for did-web-python\.example/);
+    expect(await startupError(['--did', 'did-web-python.example'])).toBe(
+      'the keystore file for did-web-python.example names a different identity'
+    );
   });
 
   it('opens a locked identity with the passphrase from the environment', async () => {
@@ -235,8 +240,12 @@ describe('a key file', () => {
       'the key file is locked with a passphrase. Keep it in the keystore and start the sidecar ' +
       'with --did, which asks for the passphrase'
     );
-    expect(await startupError(['--key', writeKey('{')])).toBe('the key file is not valid JSON');
-    expect(await startupError(['--key', writeKey('[1]')])).toBe('the key file is not valid JSON');
+    expect(await startupError(['--key', writeKey('{')])).toBe(
+      'the key file is damaged: identity file is damaged: it is not valid JSON'
+    );
+    expect(await startupError(['--key', writeKey('[1]')])).toBe(
+      'the key file is damaged: identity file is damaged: it is not a JSON object'
+    );
     expect(await startupError(['--key', path.join(home, 'missing.json')])).toBe(
       'cannot read the key file: No such file or directory'
     );
@@ -733,7 +742,9 @@ describe('reading a --key file', () => {
     const jwk = JSON.parse(PY.main.private_key_jwk);
     // A stray byte inside a member the sidecar does not use.
     fs.writeFileSync(file, Buffer.concat([Buffer.from(JSON.stringify({ ...jwk, note: 'X' }).replace('"X"', '"')), Buffer.from([0xff]), Buffer.from('"}')]));
-    expect(await startupError(['--key', file, '--did', 'did:web:x'])).toBe('the key file is not valid JSON');
+    expect(await startupError(['--key', file, '--did', 'did:web:x'])).toBe(
+      'the key file is damaged: identity file is damaged: it is not UTF-8 text'
+    );
   });
 
   it("refuses an 'encrypted' member that is not true or false", async () => {
@@ -1018,5 +1029,64 @@ describe('refusals before a request is answered', () => {
       { level: 'WARN', msg: 'refused', status: 400, reason: 'the request target must be a path', path: 'http://127.0.0.1/sign' },
       { level: 'WARN', msg: 'refused', status: 400, reason: 'the request is too large', path: '/sign' },
     ]);
+  });
+});
+
+describe('a --key file, read as an identity file is read', () => {
+  const data = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'python-unlocked.json'), 'utf8'));
+  const jwk = JSON.parse(PY.main.private_key_jwk) as Record<string, unknown>;
+  const write = (content: string | object): string => {
+    const file = path.join(home, 'key.json');
+    fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
+    return file;
+  };
+
+  it('must state the public key of its private key when it names its identity', async () => {
+    const other = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'ts-unlocked.json'), 'utf8')).public_key;
+    expect(await startupError(['--key', write({ ...data(), public_key: other })])).toBe(
+      'the key file is damaged: identity file is damaged: its public key does not match its private key'
+    );
+    const { public_key: _dropped, ...withoutPublic } = data();
+    expect(await startupError(['--key', write(withoutPublic)])).toBe(
+      'the key file is damaged: identity file is damaged: its Ed25519 key cannot be read'
+    );
+    // A bare JWK names no identity and states no separate public key.
+    expect((await build(['--key', write(jwk), '--did', 'did:web:x'])).did).toBe('did:web:x');
+  });
+
+  it('refuses a stated x that is not text, or empty', async () => {
+    for (const x of [7, '', null]) {
+      expect([x, await startupError(['--key', write({ ...jwk, x }), '--did', 'did:web:x'])]).toEqual([
+        x,
+        'the public key in the key file does not match its private key',
+      ]);
+    }
+  });
+
+  it('refuses a repeated member name', async () => {
+    const text = JSON.stringify(jwk).replace('"kty":"OKP"', '"kty":"OKP","kty":"OKP"');
+    expect(await startupError(['--key', write(text), '--did', 'did:web:x'])).toBe(
+      'the key file is damaged: identity file is damaged: it repeats a member name'
+    );
+  });
+
+  it('refuses a link, and a FIFO without waiting on it', async () => {
+    if (process.platform === 'win32') return;
+    const target = write(jwk);
+    const link = path.join(home, 'link.json');
+    fs.symlinkSync(target, link);
+    expect(await startupError(['--key', link, '--did', 'did:web:x'])).toBe(
+      'the key file is damaged: identity file is damaged: it is not a regular file'
+    );
+    const fifo = path.join(home, 'fifo.json');
+    if (spawnSync('mkfifo', [fifo]).status !== 0) return;
+    expect(await startupError(['--key', fifo, '--did', 'did:web:x'])).toBe(
+      'the key file is damaged: identity file is damaged: it is not a regular file'
+    );
+    // The same for an identity in the keystore.
+    fs.renameSync(fifo, path.join(keyDir, 'did-web-fifo.example.json'));
+    expect(await startupError(['--did', 'did:web:fifo.example'])).toBe(
+      'the identity for did:web:fifo.example is damaged: identity file is damaged: it is not a regular file'
+    );
   });
 });

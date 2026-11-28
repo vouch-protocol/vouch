@@ -155,13 +155,6 @@ const DIFFERENCES: Record<string, { why: string; status: number; body: string | 
     status: 409,
     body: GO_ADVICE,
   },
-  'sign/hybrid without a saved key, no intent': {
-    why:
-      'As in the Go sidecar, a request with no intent object is refused for that before the ' +
-      'post-quantum key is looked at. The Python sidecar checks the key first.',
-    status: 400,
-    body: 'the request needs an intent with action, target and resource\n',
-  },
   'sign/hybrid with credential status': {
     why:
       'As in the Go sidecar, the status entry goes into the credential under the proof set. ' +

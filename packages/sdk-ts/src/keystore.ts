@@ -37,6 +37,7 @@ import {
   isJsonInteger,
   isJsonObject,
   parsePyJson,
+  PyRepeatedMember,
   pyB64Decode,
   pyB64Encode,
   pyJsonDumps,
@@ -229,7 +230,13 @@ function scryptSettings(params: unknown): ScryptSettings {
   const [n, r, p] = values.map((v) => BigInt(v as number | bigint));
   const one = BigInt(1);
   if (n < BigInt(2) || (n & (n - one)) !== BigInt(0) || r < one || p < one) throw damaged(malformed);
-  if (BigInt(128) * n * r > MAX_SCRYPT_MEMORY || n * r * p > MAX_SCRYPT_WORK) {
+  // scrypt keeps 128 * N * r bytes for its table and 128 * r * p for its
+  // blocks; both are limited, and so is the work N * r * p.
+  if (
+    BigInt(128) * n * r > MAX_SCRYPT_MEMORY ||
+    BigInt(128) * r * p > MAX_SCRYPT_MEMORY ||
+    n * r * p > MAX_SCRYPT_WORK
+  ) {
     throw damaged('its passphrase settings ask for too much memory or time');
   }
   const salt = canonicalB64(get(params, 'salt'), malformed);
@@ -252,7 +259,7 @@ function ed25519PublicX(seed: Uint8Array): string {
 }
 
 /** The stated public key must be the one the private key makes. */
-function checkEd25519Halves(privateJwk: unknown, publicJwk: unknown): void {
+export function checkEd25519Halves(privateJwk: unknown, publicJwk: unknown): void {
   let priv: unknown;
   let pub: unknown;
   let x: string;
@@ -280,18 +287,37 @@ function checkEd25519Halves(privateJwk: unknown, publicJwk: unknown): void {
 
 /**
  * Read an identity file: a regular file (not a link) of at most 1 MiB, holding
- * UTF-8 JSON text that is an object, with no lone surrogate in any string.
+ * UTF-8 JSON text that is an object, with no repeated member name and no lone
+ * surrogate in any string. The file is opened without following a link and
+ * without waiting on a FIFO, and the opened file is what is checked, so it
+ * cannot be swapped in between (Python's `_read_json_file`).
  *
- * @throws NodeJS.ErrnoException with code ENOENT when there is no file.
+ * @throws NodeJS.ErrnoException with code ENOENT when there is no file, or
+ *   another system error when it cannot be opened.
  * @throws IdentityDamagedError for anything else wrong with it.
  */
-function readIdentityFile(file: string): { data: Record<string, unknown>; raw: Buffer } {
-  const info = fs.lstatSync(file);
-  if (!info.isFile()) throw damaged('it is not a regular file');
-  if (info.size > MAX_IDENTITY_FILE_BYTES) throw damaged('it is too large');
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+export function readIdentityFile(file: string): { data: Record<string, unknown>; raw: Buffer } {
+  const flags =
+    fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
+  let fd: number;
+  try {
+    fd = fs.openSync(file, flags);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw e;
+    let isLink = false;
+    try {
+      isLink = fs.lstatSync(file).isSymbolicLink();
+    } catch {
+      isLink = false;
+    }
+    if (isLink) throw damaged('it is not a regular file');
+    throw e;
+  }
   let raw: Buffer;
   try {
+    const info = fs.fstatSync(fd);
+    if (!info.isFile()) throw damaged('it is not a regular file');
+    if (info.size > MAX_IDENTITY_FILE_BYTES) throw damaged('it is too large');
     const buffer = Buffer.alloc(MAX_IDENTITY_FILE_BYTES + 1);
     let length = 0;
     while (length < buffer.length) {
@@ -312,8 +338,9 @@ function readIdentityFile(file: string): { data: Record<string, unknown>; raw: B
   }
   let data: unknown;
   try {
-    data = parsePyJson(text);
-  } catch {
+    data = parsePyJson(text, { uniqueMembers: true });
+  } catch (e) {
+    if (e instanceof PyRepeatedMember) throw damaged('it repeats a member name');
     throw damaged('it is not valid JSON');
   }
   if (!isJsonObject(data)) throw damaged('it is not a JSON object');
@@ -494,8 +521,8 @@ function readRows(
         privateKey = new Uint8Array(
           open(
             key,
-            pyB64Decode(member(sealed, 'nonce'), true),
-            pyB64Decode(member(sealed, 'ciphertext'), true),
+            canonicalB64(member(sealed, 'nonce'), 'bad nonce'),
+            canonicalB64(member(sealed, 'ciphertext'), 'bad ciphertext'),
             rowBinding(member(data, 'id'), keyId, alg, publicKey)
           )
         );

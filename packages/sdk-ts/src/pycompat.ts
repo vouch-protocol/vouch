@@ -28,6 +28,12 @@ export class PyFloat {
 /** Raised for text Python's `json.loads` refuses. */
 export class PyJsonError extends Error {}
 
+/**
+ * Raised when `uniqueMembers` is set and an object names a member twice, when
+ * that object closes (where Python's `object_pairs_hook` sees it).
+ */
+export class PyRepeatedMember extends Error {}
+
 export interface ParsePyJsonOptions {
   /** Accept `NaN`, `Infinity` and `-Infinity`, as `json.loads` does by default. */
   constants?: boolean;
@@ -42,6 +48,11 @@ export interface ParsePyJsonOptions {
    * Python's decoder refuses it (CPython 3.12 stops at 9997 levels).
    */
   maxDepth?: number;
+  /**
+   * Refuse an object that names the same member twice, as the Python readers
+   * do with an `object_pairs_hook`: readers differ on which copy wins.
+   */
+  uniqueMembers?: boolean;
 }
 
 /** The nesting CPython 3.12's json decoder reaches before it gives up. */
@@ -184,6 +195,7 @@ export function parsePyJson(text: string, opts: ParsePyJsonOptions = {}): unknow
       at++;
       const obj: Record<string, unknown> = {};
       const order: string[] = [];
+      let repeated: string | null = null;
       Object.defineProperty(obj, PY_KEY_ORDER, { value: order, enumerable: false });
       skip();
       if (text[at] === '}') {
@@ -201,12 +213,14 @@ export function parsePyJson(text: string, opts: ParsePyJsonOptions = {}): unknow
         const item = value();
         // A repeated key keeps its first place and its last value, as in Python.
         if (!Object.prototype.hasOwnProperty.call(obj, key)) order.push(key);
+        else if (repeated === null) repeated = key;
         // Own data property, so a key such as "__proto__" is kept as data.
         Object.defineProperty(obj, key, { value: item, writable: true, enumerable: true, configurable: true });
         skip();
         if (text[at] === '}') {
           at++;
           depth--;
+          if (repeated !== null && opts.uniqueMembers) throw new PyRepeatedMember(repeated);
           return obj;
         }
         if (text[at] !== ',') fail("Expecting ',' delimiter");

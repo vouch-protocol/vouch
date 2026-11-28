@@ -112,6 +112,7 @@ def apply_ops(data, ops):
     """Apply the changes in ``ops`` to a parsed file. Returns the new file
     content: text, or bytes for the "raw_b64" change."""
     prefix = ""
+    replacements = []
     for op in ops:
         kind = op[0]
         if kind == "raw":
@@ -120,6 +121,8 @@ def apply_ops(data, ops):
             return base64.b64decode(op[1])
         if kind == "prefix":
             prefix = op[1]
+        elif kind == "text_replace":
+            replacements.append((op[1], op[2]))
         elif kind == "non_canonical":
             parent, last = _walk(data, op[1])
             parent[last] = _non_canonical(parent[last])
@@ -182,7 +185,11 @@ def apply_ops(data, ops):
             ).hexdigest()
         else:
             raise ValueError(f"unknown op {kind}")
-    return prefix + json.dumps(data, indent=2)
+    text = json.dumps(data, indent=2)
+    for old, new in replacements:
+        assert old in text, old
+        text = text.replace(old, new, 1)
+    return prefix + text
 
 
 def _other_mldsa_public():
@@ -343,6 +350,35 @@ def cases():
         ("a byte order mark", [["prefix", "\ufeff"]]),
         ("Infinity", [["raw", '{"v": Infinity}']]),
         ("a big number", [["set", ["v"], 10**30]]),
+        (
+            "a repeated member at the top",
+            [["text_replace", '"algo": "Ed25519",', '"algo": "Ed25519",\n  "algo": "Ed25519",']],
+        ),
+        (
+            "a repeated member with another value",
+            [["text_replace", '"algo": "Ed25519",', '"algo": "X",\n  "algo": "Ed25519",']],
+        ),
+        (
+            "a repeated member in a key row",
+            [
+                [
+                    "text_replace",
+                    '"alg": "ML-DSA-44",',
+                    '"alg": "ML-DSA-44",\n      "alg": "ML-DSA-44",',
+                ]
+            ],
+        ),
+        (
+            "a repeated member, then NaN",
+            [
+                [
+                    "text_replace",
+                    '"alg": "ML-DSA-44",',
+                    '"alg": "ML-DSA-44",\n      "alg": "ML-DSA-44",',
+                ],
+                ["text_replace", '"v": 2,', '"v": NaN,'],
+            ],
+        ),
     ]
 
     locked = [
@@ -417,7 +453,22 @@ def cases():
         ("scrypt memory over the limit", [["set", ["kdf", "params", "n"], 2**20]]),
         ("scrypt memory at the limit", [["set", ["kdf", "params", "n"], 2**18]]),
         ("scrypt work over the limit", [["set", ["kdf", "params", "p"], 2**20]]),
+        (
+            "scrypt blocks over the limit",
+            [
+                ["set", ["kdf", "params", "n"], 2],
+                ["set", ["kdf", "params", "r"], 2**16],
+                ["set", ["kdf", "params", "p"], 128],
+            ],
+        ),
+        (
+            "a repeated scrypt setting",
+            [["text_replace", '"n": 16384,', '"n": 16384,\n      "n": 16384,']],
+        ),
         ("a lone surrogate in the DID", [["set", ["id"], "did:web:x\ud800"]]),
+        # The same bytes, spelled another way: decrypting would work, so only the
+        # canonical spelling rule refuses it.
+        ("row ciphertext non-canonical", [["non_canonical", k0 + ["cipher", "ciphertext"]]]),
     ]
 
     out = []

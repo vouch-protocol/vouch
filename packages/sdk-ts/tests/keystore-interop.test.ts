@@ -190,12 +190,17 @@ const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 /** The same changes make_python_fixtures.py applies, applied here. */
 function applyOps(data: Record<string, unknown>, ops: Op[]): string | Buffer {
   let prefix = '';
+  const replacements: [string, string][] = [];
   for (const op of ops) {
     const [kind, ...args] = op;
     if (kind === 'raw') return args[0] as string;
     if (kind === 'raw_b64') return Buffer.from(args[0] as string, 'base64');
     if (kind === 'prefix') {
       prefix = args[0] as string;
+      continue;
+    }
+    if (kind === 'text_replace') {
+      replacements.push([args[0] as string, args[1] as string]);
       continue;
     }
     if (kind === 'fix_digest') {
@@ -271,7 +276,12 @@ function applyOps(data: Record<string, unknown>, ops: Op[]): string | Buffer {
     }
   }
   // Written as Python's json.dumps(data, indent=2) writes it.
-  return prefix + pyJsonDumps(data, { indent: 2 });
+  let text = pyJsonDumps(data, { indent: 2 });
+  for (const [from, to] of replacements) {
+    if (!text.includes(from)) throw new Error(`no ${from} to replace`);
+    text = text.replace(from, to);
+  }
+  return prefix + text;
 }
 
 /** A fixture read as Python reads it: floats and big integers kept. */
@@ -656,6 +666,8 @@ describe('listing and removing', () => {
     fs.writeFileSync(path.join(dir, '.hidden.json'), '{"id":"did:web:hidden.example"}');
     fs.writeFileSync(path.join(dir, 'notes.txt'), '{"id":"did:web:notes.example"}');
     fs.writeFileSync(path.join(dir, 'copy.json'), '{"id":"did:web:a.example"}');
+    fs.writeFileSync(path.join(dir, 'empty-id.json'), '{"id":""}');
+    fs.writeFileSync(path.join(dir, 'twice.json'), '{"id":"did:web:twice.example","id":"did:web:twice.example"}');
     expect(await store().list()).toEqual(['did:web:a.example', 'did:web:b.example']);
   });
 

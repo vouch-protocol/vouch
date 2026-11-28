@@ -783,6 +783,106 @@ CASES += [
     ("a target that is not a path", "default", [get("*")]),
     ("an empty target", "default", [get("")]),
     ("sign/hybrid without a saved key, no intent", "no-pq", [post("/sign/hybrid", body({}))]),
+    # A repeated member name is refused: readers differ on which copy wins.
+    (
+        "a repeated member at the top",
+        "default",
+        [
+            post(
+                "/sign",
+                {
+                    "text": '{"intent": %s, "validSeconds": 60, "validSeconds": 61}'
+                    % json.dumps(INTENT)
+                },
+            )
+        ],
+    ),
+    (
+        "a repeated member in the intent",
+        "default",
+        [post("/sign", {"text": '{"intent": {%s, "action": "write.file"}}' % _I})],
+    ),
+    (
+        "a repeated member deep inside",
+        "default",
+        [post("/sign", {"text": '{"intent": {%s, "x": [{"a": 1, "a": 1}]}}' % _I})],
+    ),
+    (
+        "a repeated member, then a big number",
+        "default",
+        [
+            post(
+                "/sign",
+                {"text": '{"x": {"a": 1, "a": 2}, "n": 1e400, "intent": %s}' % json.dumps(INTENT)},
+            )
+        ],
+    ),
+    (
+        "a big number, then a repeated member",
+        "default",
+        [
+            post(
+                "/sign",
+                {"text": '{"n": 1e400, "x": {"a": 1, "a": 2}, "intent": %s}' % json.dumps(INTENT)},
+            )
+        ],
+    ),
+    (
+        "a repeated member, then a syntax error in its object",
+        "default",
+        [post("/sign", {"text": '{"intent": {"a": 1, "a": 2, }}'})],
+    ),
+    (
+        "a repeated member, then a syntax error after it",
+        "default",
+        [post("/sign", {"text": '{"x": {"a": 1, "a": 2}, "intent": }'})],
+    ),
+    (
+        "a repeated member with the same value",
+        "default",
+        [
+            post(
+                "/sign",
+                {"text": '{"intent": %s, "intent": %s}' % (json.dumps(INTENT), json.dumps(INTENT))},
+            )
+        ],
+    ),
+    # Long integers get the number text, however long.
+    ("a 17-digit integer", "default", [post("/sign", {"text": INTENT_TEXT % ("1" * 17)})]),
+    ("a 5000-digit integer", "default", [post("/sign", {"text": INTENT_TEXT % ("9" * 5000)})]),
+    (
+        "a 5000-digit negative integer",
+        "default",
+        [post("/sign", {"text": INTENT_TEXT % ("-" + "9" * 5000)})],
+    ),
+    ("a 16-digit integer", "default", [post("/sign", {"text": INTENT_TEXT % "1000000000000000"})]),
+    # Only the media type of Content-Type counts.
+    (
+        "a Content-Type with parameters",
+        "default",
+        [
+            post(
+                "/sign",
+                with_intent(),
+                {**LOCAL, "Content-Type": "application/json; charset=utf-8; boundary=x"},
+            )
+        ],
+    ),
+    (
+        "a Content-Type with an empty parameter",
+        "default",
+        [post("/sign", with_intent(), {**LOCAL, "Content-Type": "application/json;"})],
+    ),
+    (
+        "a Content-Type with spaces",
+        "default",
+        [post("/sign", with_intent(), {**LOCAL, "Content-Type": " Application/JSON ; x=1"})],
+    ),
+    (
+        "a Content-Type naming another JSON type",
+        "default",
+        [post("/sign", with_intent(), {**LOCAL, "Content-Type": "application/ld+json"})],
+    ),
 ]
 
 

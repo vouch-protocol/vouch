@@ -47,6 +47,7 @@ import {
   isJsonObject,
   parsePyJson,
   plainJson,
+  PyRepeatedMember,
   pyJsonDumps,
   pyTruthy,
   requestProblem,
@@ -644,9 +645,11 @@ export class Sidecar {
     // can be rounded, and floats stay floats.
     let request: unknown;
     try {
-      request = parsePyJson(UTF8.decode(body), { onNumber: checkNumber });
+      request = parsePyJson(UTF8.decode(body), { onNumber: checkNumber, uniqueMembers: true });
     } catch (e) {
       if (e instanceof NumberTooLarge) throw new Refusal(400, NUMBER_LIMIT_TEXT);
+      // Readers differ on which copy of a repeated member wins, so none is signed.
+      if (e instanceof PyRepeatedMember) throw new Refusal(400, 'invalid request: the body repeats a member name');
       throw new Refusal(400, 'invalid request: the body is not JSON');
     }
     if (!isJsonObject(request)) {
