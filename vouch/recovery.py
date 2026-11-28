@@ -438,6 +438,12 @@ def _recover_backup(shares: List[str]) -> tuple:
         raise ValueError(f"the recovered backup cannot be read: {e}") from None
 
 
+_OLD_SHARES_NEED_DID = (
+    "these shares come from an older backup that does not hold the DID; "
+    "pass the DID to recover them"
+)
+
+
 def recover_identity(shares: List[str], *, did: Optional[str] = None) -> KeyPair:
     """Recover an identity from `threshold` recovery shares.
 
@@ -445,12 +451,14 @@ def recover_identity(shares: List[str], *, did: Optional[str] = None) -> KeyPair
     DID the shares were made for, and any further keys the shares carry (such
     as the ML-DSA-44 key in "#key-2"). The rebuilt keys are identical to the
     originals. Pass ``did`` to name the identity when the shares do not; when
-    they do, it must match. With no DID from either, the identity is named by
-    the did:key of its Ed25519 key.
+    they do, it must match. "vouch-recovery-2:" shares made without a DID give
+    the did:key of the Ed25519 key. Shares from before that format hold only
+    the Ed25519 key, so they need ``did``.
 
     Raises:
       ValueError: too few shares, shares from different backups, a damaged or
-        altered share, or a ``did`` that does not match the shares.
+        altered share, a ``did`` that does not match the shares, or shares
+        from before the backup format with no ``did``.
     """
     if not isinstance(shares, (list, tuple)) or not shares:
         raise ValueError("no recovery shares were given")
@@ -468,7 +476,10 @@ def recover_identity(shares: List[str], *, did: Optional[str] = None) -> KeyPair
         return _keypair_from_seed(seed, saved_did or did or _did_key_of(seed), keys)
 
     # Shares made before the backup format carry the Ed25519 seed only, with
-    # no check value: too few or wrong shares give a different key.
+    # no check value: too few or wrong shares give a different key. They do
+    # not say which DID they belong to, so the caller must.
+    if not did:
+        raise ValueError(_OLD_SHARES_NEED_DID)
     raw = [
         _strict_b64(s.strip(_WHITESPACE), "a recovery share is damaged: it is not canonical base64")
         for s in shares
@@ -476,7 +487,7 @@ def recover_identity(shares: List[str], *, did: Optional[str] = None) -> KeyPair
     seed = combine_shares(raw)
     if len(seed) != 32:
         raise ValueError("recovered seed is not 32 bytes; wrong or too few shares")
-    return _keypair_from_seed(seed, did or _did_key_of(seed), [])
+    return _keypair_from_seed(seed, did, [])
 
 
 __all__ = [

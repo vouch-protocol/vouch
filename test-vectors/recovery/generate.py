@@ -238,6 +238,7 @@ def main() -> None:
         "shares from two different backups": [pq_shares[0], plain_shares[0], plain_shares[1]],
         "the same share twice": [pq_shares[0], pq_shares[0]],
         "new and old shares mixed": [pq_shares[0], old_shares[0]],
+        "shares from before the backup format, with no DID": old_shares[:2],
         "not base64": [pq_shares[0], SHARE_PREFIX + "%%%%"],
     }
     for name, shares in failures.items():
@@ -271,12 +272,13 @@ def main() -> None:
             "its own JCS (RFC 8785) form, with members v (the integer 2), seed, keys and an "
             "optional non-empty did, and each key row exactly id, alg, public_key, private_key "
             "(strings); no slot or algorithm repeats. Plain base64 shares (index | 32-byte seed) "
-            "are the earlier format and recover the Ed25519 seed only. With no DID in the shares "
-            "or from the caller, the identity is the did:key of its Ed25519 key. public_key is "
-            "the raw Ed25519 public key in base64."
+            "are the earlier format: they recover the Ed25519 seed only and need the DID from "
+            "the caller. For vouch-recovery-2 shares with no DID in the shares or from the "
+            "caller, the identity is the did:key of its Ed25519 key. public_key is the raw "
+            "Ed25519 public key in base64."
         ),
         "module": "vouch.recovery",
-        "version": "2.1",
+        "version": "2.2",
         "cases": cases,
     }
     out = os.path.join(os.path.dirname(__file__), "vector.json")

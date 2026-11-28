@@ -294,3 +294,12 @@ def test_recovery_vector(case):
         }
         for k in recovered.additional_keys
     ] == want["keys"]
+
+
+def test_old_shares_need_the_did():
+    keys = generate_identity("root.example")
+    seed = base64.urlsafe_b64decode(json.loads(keys.private_key_jwk)["d"] + "==")
+    old = [base64.b64encode(s).decode() for s in split_secret(seed, threshold=2, shares=3)]
+    for did in (None, ""):
+        with pytest.raises(ValueError, match="pass the DID"):
+            recover_identity(old[:2], did=did)
