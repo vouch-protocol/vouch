@@ -151,8 +151,9 @@ distinct from threshold signing, where the key is never reassembled.
   `split_identity`.
   `split_secret` and `combine_shares` work on raw bytes.
 - Fewer shares than the threshold reveal nothing about the keys.
-- Splitting refuses a post-quantum key it cannot fully check (Python needs
-  `pqcrypto`) and refuses repeated keys.
+- Splitting checks that the ML-DSA-44 private key belongs to its public key,
+  with no post-quantum library needed, and refuses a key that does not, or
+  the same key given twice.
 
 ## API summary
 

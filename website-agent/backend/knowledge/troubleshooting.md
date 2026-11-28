@@ -190,13 +190,19 @@ across both.
 - Port already in use: `netstat -an | grep 8877`
 - DID not resolvable: see "DID resolution failed" above
 - Key file unreadable: check permissions and ownership
-- Identity file reported as damaged: the Python, Go and TypeScript readers all
-  refuse a file when `encrypted` is not true or false, when the stated public key
-  does not match the private key, when it is not a regular UTF-8 file of at most
-  1 MiB, when it repeats a member name, when it is nested more than 64 levels
-  deep, when it holds NaN, Infinity or a number longer than 4300 digits, or when
-  its scrypt settings are malformed or ask for too much memory or time. Restore
-  the file from a backup
+- Identity file reported as damaged: restore the file from a backup. The
+  Python, Go and TypeScript readers all refuse the same files, and the message
+  says why:
+  - "its 'encrypted' member is not true or false"
+  - "its public key does not match its private key"
+  - "it is not a regular file", "it is too large" (over 1 MiB) or "it is not
+    UTF-8 text"
+  - "it is not valid JSON", which includes NaN and Infinity
+  - "it repeats a member name"
+  - "it is nested too deeply (more than 64 levels)"
+  - "it holds a number that is too long" (more than 4300 digits)
+  - "its passphrase settings are malformed" or "its passphrase settings ask
+    for too much memory or time"
 - Run with `--verbose` for startup details
 
 ### Sidecar answers 500 "signing failed: the cloud key service did not sign"

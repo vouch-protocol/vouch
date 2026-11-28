@@ -23,11 +23,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its did:key.
 - Identity files are read by the same rules in Python, Go and TypeScript:
   `encrypted` must be true or false, the stated public key must match the
-  private key, the file must be a regular UTF-8 file of at most 1 MiB, and the
-  scrypt cost a file asks for is limited. The file must be strict JSON: no
-  repeated member names, no NaN or Infinity (in the file or in its key texts),
-  no number longer than 4300 digits, and no nesting deeper than 64 levels,
-  which is checked first. A file that breaks a rule is reported as damaged.
+  private key, the file must be a regular UTF-8 file of at most 1 MiB, and its
+  scrypt settings must be well formed and within limits. The file must be
+  strict JSON: no repeated member names, no NaN or Infinity (in the file or in
+  its key texts), no number longer than 4300 digits, and no nesting deeper than
+  64 levels, which is checked first. A file that breaks a rule is reported as
+  damaged, with the reason ("it is nested too deeply (more than 64 levels)",
+  "it holds a number that is too long").
+- Making and reading recovery shares needs no post-quantum library. The
+  ML-DSA-44 key check recomputes the public key from the private key (FIPS
+  204) the same way in Python, TypeScript, Go and the Rust core. Signing with
+  ML-DSA-44 in Python still uses `pqcrypto`.
 - The TypeScript keystore reads and writes the identity file `vouch init` writes,
   and never replaces a saved identity. Files in its earlier layout still open,
   and `EncryptedFileKeyStore.migrate(did)` moves one to the new layout. Saving an

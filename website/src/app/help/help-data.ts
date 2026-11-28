@@ -880,8 +880,9 @@ when you pass the DID. For checked shares, use \`split_identity\`. \`split_secre
 work on raw bytes.
 
 Fewer shares than the threshold reveal nothing about the keys.
-Splitting refuses a post-quantum key it cannot fully check (Python needs
-\`pqcrypto\`) and refuses repeated keys.
+Splitting checks that the ML-DSA-44 private key belongs to its public key,
+with no post-quantum library needed, and refuses a key that does not, or the
+same key given twice.
 
 Every SDK (Python, TypeScript, Go, JVM, .NET, C, Swift) exposes the same helpers. See the runnable example in \`examples/cross_device_identity.py\`.
 `,
