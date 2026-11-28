@@ -13,7 +13,7 @@ production**. Pick by use case, not language preference.
 | Tier | Language | Use case | Key storage | When to pick |
 |---|---|---|---|---|
 | Production | **Go** | Real deployments | KMS / HSM / file | You will be audited. Small static binary. FIPS 140-3 ready in Pro tier. |
-| Lightweight | **Python** | Self-hosted, non-regulated | File, env or cloud KMS | Stack is already Python; ops simplicity matters more than minimal attack surface. |
+| Lightweight | **Python** | Self-hosted, non-regulated | File, env or cloud KMS (`--kms`) | Stack is already Python; ops simplicity matters more than minimal attack surface. |
 | Lightweight | **TypeScript** | Self-hosted, non-regulated | File or env | Stack is already Node. |
 | Dev | **Python `dev_sidecar`** | Local development only | Ephemeral, in-memory | Local iteration. Never production. |
 
@@ -39,11 +39,13 @@ We ship Python and TypeScript sidecars anyway because:
 
 To keep them minimal, the Python and TypeScript sidecars intentionally
 omit:
-- Post-quantum signing (the `eddsa-jcs-2022` plus `mldsa44-jcs-2024` proof set)
-- HSM key integration
 - Sensitive-mode JWE wrapping (ML-KEM 768)
+- HSM keys
 - Heartbeat session validation
 - Multi-tenancy (one DID per sidecar process)
+
+Both sign the post-quantum proof set with `--hybrid` and serve `/sign/hybrid`. The Python sidecar
+takes a cloud key with `--kms`. The TypeScript sidecar has no `--kms`.
 
 If you need any of those, switch to the Go sidecar. That switch is the
 design intent, not a workaround.

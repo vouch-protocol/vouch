@@ -40,7 +40,7 @@ Flags:
 | `--port` | 8877 | HTTP listen port |
 | `--key` | the keystore | Path to a private Ed25519 JWK file or an identity file, in place of the identity `vouch init` saved under `~/.vouch/keys`. `VOUCH_ED25519_SEED` (64 hex characters) is the alternative. A passphrase-locked file passed with `--key` is refused: keep it in the keystore |
 | `--dev` | off | Local testing: use a random key that lasts for this run only |
-| `--kms` | off | Sign with an Ed25519 key in AWS KMS or Google Cloud KMS, such as `aws:alias/vouch-agent` or `gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1`. Also `VOUCH_SIDECAR_KMS`. Cannot be combined with `--key`, `--dev`, `VOUCH_ED25519_SEED` or `--hybrid` |
+| `--kms` | off | Sign with an Ed25519 key in AWS KMS or Google Cloud KMS, such as `aws:alias/vouch-agent` or `gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1`. Also `VOUCH_SIDECAR_KMS`. Cannot be combined with `--key`, `--dev`, `VOUCH_ED25519_SEED`, `--hybrid` or `-s/--sensitive` |
 | `--allowlist` | sign any action | Path to an allow-list JSON file such as the one `vouch onboard` writes. Only the actions it names are signed |
 | `--default-validity` | 5m | How long a credential lasts when the caller sends no `validSeconds`. Also `VOUCH_SIDECAR_DEFAULT_VALIDITY` |
 | `--max-validity` | 1h | Longest validity a caller may ask for. Also `VOUCH_SIDECAR_MAX_VALIDITY` |
@@ -109,6 +109,10 @@ Response (`200 OK`):
 With `--hybrid`, `proof` is an array of two proofs, one `eddsa-jcs-2022`
 (`proofValue` in base58btc) and one `mldsa44-jcs-2024` (`proofValue` in
 base64url-nopad multibase), over the same document.
+
+A request is refused with 400 when a number in the intent is above
+9007199254740991 (2^53-1) in size, or when text in it is not valid Unicode, so the
+sidecar signs exactly what was sent.
 
 ### Other endpoints
 
@@ -195,14 +199,19 @@ vouch-sidecar --kms gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/ag
 
 `VOUCH_SIDECAR_KMS` works in place of the flag. The sidecar uses the usual AWS
 credential chain, or Google application default credentials. Without `--did`
-it signs as a `did:key` of the key's public half. `--kms` cannot be combined
-with `--key`, `--dev`, `VOUCH_ED25519_SEED` or `--hybrid`: a cloud key signs
-Ed25519 proofs only, and the post-quantum key stays with a saved identity.
+it signs as a `did:key` of the key's public half, and a `--did` that is the
+did:key of a different key is refused. `--kms` cannot be combined with `--key`,
+`--dev`, `VOUCH_ED25519_SEED`, `--hybrid` or `-s/--sensitive`. A cloud key signs
+Ed25519 proofs only, so `/sign/hybrid` with a cloud key answers 409, and the
+post-quantum key stays with a saved identity.
 
 AWS keys use key spec `ECC_NIST_EDWARDS25519` with key usage `SIGN_VERIFY`, and
-the caller needs `kms:Sign` and `kms:GetPublicKey`. Google keys use purpose
-`ASYMMETRIC_SIGN` with algorithm `EC_SIGN_ED25519`, name a key version, and need
-`roles/cloudkms.signerVerifier`. Azure Key Vault and Azure Managed HSM do not
+the caller needs `kms:Sign` and `kms:GetPublicKey`. The region comes from a key
+ARN or from `AWS_REGION`. The sidecar signs with the key ARN the service reports,
+so moving an alias to another key later cannot swap the key it signs with.
+Google keys use purpose `ASYMMETRIC_SIGN` with algorithm `EC_SIGN_ED25519`, name a
+key version, and need `roles/cloudkms.signerVerifier`. Each call to the key
+service is bounded at 10 seconds. Azure Key Vault and Azure Managed HSM do not
 offer Ed25519 keys, so they cannot sign these credentials.
 
 ## Go API surface (for direct use)

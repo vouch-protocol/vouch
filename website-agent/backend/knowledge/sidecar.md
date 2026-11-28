@@ -91,6 +91,40 @@ it has one. `vouch-bridge --did did:web:agent.example.com --port 8877`
 Same endpoint shape as the Go sidecar. Convenient when you don't want
 to install the Go toolchain.
 
+### TypeScript (for Node stacks)
+
+`vouch-sidecar-ts` comes with the `@vouch-protocol-official/sdk` package. It is
+a small local HTTP server that holds the agent's key in its own process.
+
+```bash
+npm install @vouch-protocol-official/sdk
+npx vouch-sidecar-ts                                   # the identity `vouch init` saved
+npx vouch-sidecar-ts --allowlist vouch-allowlist.json  # sign only the actions it lists
+npx vouch-sidecar-ts --default-validity 10m --max-validity 2h
+npx vouch-sidecar-ts --hybrid                          # the post-quantum proof set
+npx vouch-sidecar-ts --did did:web:localhost --dev     # a throwaway key for local testing
+```
+
+- By default it signs as the identity `vouch init` saved in `~/.vouch/keys`:
+  the only one there, or the one you name with `--did`. A locked identity opens
+  with `VOUCH_KEY_PASSPHRASE`, or with a passphrase prompt when it runs in a
+  terminal.
+- `--key <file>` uses a private Ed25519 JWK file or an identity file instead.
+  `VOUCH_ED25519_SEED` (64 hex characters, with `--did`) and `--dev` also work.
+  With none of these it does not start.
+- `--hybrid` needs a post-quantum key in the identity and the
+  `@noble/post-quantum` package.
+- It has no `--kms`. For a cloud key, use the Python or Go sidecar.
+- It listens on `127.0.0.1`. To listen on another address (`--host`), set
+  `VOUCH_SIDECAR_TOKEN`, and the signing endpoints then need
+  `Authorization: Bearer <token>`. Request bodies are limited to 1 MiB.
+
+The three sidecars share one HTTP contract: `POST /sign`, `POST /sign/hybrid`,
+`GET /health`, `GET /did`, `GET /pubkey` and `GET /.well-known/did.json`. A
+caller written for one works with the other two. All three refuse, with a 400
+answer, an intent that holds a number above 9007199254740991 (2^53-1) in size,
+or text that is not valid Unicode, so every sidecar signs exactly what was sent.
+
 ## How long a credential lasts
 
 The caller decides, by sending `validSeconds` with the request:
@@ -110,7 +144,7 @@ with `VOUCH_SIDECAR_DEFAULT_VALIDITY` and `VOUCH_SIDECAR_MAX_VALIDITY`:
 vouch sidecar --default-validity 10m --max-validity 2h
 ```
 
-Both sidecars work the same way. From the command line,
+All three sidecars work the same way. From the command line,
 `vouch sign "approve order 42" --valid-for 2h` sets the validity of a
 single credential.
 
@@ -133,7 +167,7 @@ services:
             - vouch-sidecar
 
     vouch-sidecar:
-        image: ghcr.io/vouch-protocol/sidecar:0.1.0
+        image: ghcr.io/vouch-protocol/sidecar:0.2.0
         user: "1000:1000" # your own user and group ids, from `id -u` and `id -g`
         command: --did did:web:agent.example.com --key /keys/agent.jwk --host 0.0.0.0
         environment:
@@ -147,10 +181,10 @@ The llm-app container has no access to `/keys/`. Key files are readable
 only by their owner, so the sidecar container runs as your own user.
 
 The image is published at `ghcr.io/vouch-protocol/sidecar`, with a tag
-for each release (such as `0.1.0`) and `latest`. It works on Intel and
+for each release (such as `0.2.0`) and `latest`. It works on Intel and
 Arm machines, runs one static binary, and is signed with cosign and a
 build provenance record. Check an image with
-`gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.1.0 --owner vouch-protocol`.
+`gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.2.0 --repo vouch-protocol/vouch`.
 
 The sidecar listens on `127.0.0.1` by default. Here the app reaches it from
 another container, so it listens on all addresses and `/sign` requires the
@@ -168,7 +202,7 @@ spec:
         - name: llm-app
           image: your-llm-app
         - name: vouch-sidecar
-          image: ghcr.io/vouch-protocol/sidecar:0.1.0
+          image: ghcr.io/vouch-protocol/sidecar:0.2.0
           args: ["--did", "did:web:agent.example.com", "--key", "/keys/agent.jwk"]
           volumeMounts:
               - name: vouch-key
@@ -201,19 +235,26 @@ vouch sidecar --kms aws:alias/vouch-agent --did did:web:agent.example.com
 .\vouch-sidecar.exe --kms gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1
 ```
 
-Both sidecars take the same flag. You can also set the `VOUCH_SIDECAR_KMS`
-environment variable. They use the usual AWS credential chain, or Google
-application default credentials.
+The Python (`vouch sidecar`) and Go (`vouch-sidecar`) sidecars take the same
+flag. The TypeScript sidecar has no `--kms`. You can also set the
+`VOUCH_SIDECAR_KMS` environment variable. They use the usual AWS credential
+chain, or Google application default credentials.
 
-- Without `--did`, the cloud key signs as a `did:key` of its public key.
+- Without `--did`, the cloud key signs as a `did:key` of its public key. A
+  `--did` that is the did:key of a different key is refused.
 - `--kms` cannot be combined with `--key`, `--dev`, `VOUCH_ED25519_SEED` or
-  `--hybrid`. A cloud key signs Ed25519 proofs only. The post-quantum key
-  stays with a saved identity.
+  `--hybrid`, and in the Go sidecar not with `-s/--sensitive` either. A cloud
+  key signs Ed25519 proofs only, so `/sign/hybrid` with a cloud key answers
+  409. The post-quantum key stays with a saved identity.
 - AWS: make the key with key spec `ECC_NIST_EDWARDS25519` and key usage
-  `SIGN_VERIFY`. The caller needs `kms:Sign` and `kms:GetPublicKey`.
+  `SIGN_VERIFY`. The caller needs `kms:Sign` and `kms:GetPublicKey`. The region
+  comes from a key ARN or from `AWS_REGION`. The sidecar signs with the key ARN
+  the service reports, so moving an alias to another key later cannot swap the
+  key it signs with.
 - Google: make the key with purpose `ASYMMETRIC_SIGN` and algorithm
   `EC_SIGN_ED25519`, and name a key version (`.../cryptoKeyVersions/1`). The
   caller needs `roles/cloudkms.signerVerifier`.
+- Each call to the key service is bounded at 10 seconds.
 - Azure Key Vault and Azure Managed HSM do not offer Ed25519 keys, so they
   cannot sign these credentials. On Azure, use a passphrase-locked identity
   file from `vouch init`, or a key in AWS KMS or Google Cloud KMS.

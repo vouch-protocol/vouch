@@ -569,22 +569,24 @@ Azure Key Vault does not offer Ed25519 keys, so it cannot sign these credentials
 
 ## Key rotation
 
-\`vouch/kms.py\` exposes \`RotatingKeyProvider\`. Configure the rotation window:
+How you rotate depends on where the key lives.
+
+With a cloud key (AWS KMS or Google Cloud KMS), rotate in the key service: point the alias at a new key, or name the new key version. Then publish the new public key in your DID document.
+
+With local keys, \`RotatingKeyProvider\` works through the keys you give it:
 
 \`\`\`python
 from vouch.kms import RotatingKeyProvider, KeyConfig
-from datetime import timedelta
 
 provider = RotatingKeyProvider(
-  backend="aws-kms",
-  key_id="alias/vouch-agent",
-  did="did:web:agent.example.com",
-  rotation_period=timedelta(days=90),
+  keys=[
+    KeyConfig(private_key_jwk=current_jwk, did="did:web:agent.example.com", key_id="key-2"),
+    KeyConfig(private_key_jwk=next_jwk, did="did:web:agent.example.com", key_id="key-3"),
+  ],
+  rotation_interval_hours=24,
 )
 signer = provider.get_signer()
 \`\`\`
-
-The DID Document publishes both the current and the previous keys during the overlap window, so in-flight credentials remain verifiable.
 `,
       },
       {
@@ -848,9 +850,34 @@ recovered = recover_identity([shares[0], shares[2]])
 KeyManager().create_identity(recovered, password)
 \`\`\`
 
-\`recover_identity(shares, did=...)\` names the identity when the shares carry no DID. In TypeScript, \`splitIdentity({ privateKeyJwk, did, additionalKeys }, { threshold, shares })\` makes the shares and \`recoverIdentity(shares)\` returns the key, the DID and \`additionalKeys\`. In Go it is \`signer.SplitBackup\`. In the Rust core and its wrappers it is \`recovery_split_identity\` and \`recovery_split_identity_keys\` (\`RecoverySplitIdentityKeys\` in .NET, \`recoverySplitIdentityKeys\` in JVM and Swift).
+\`recover_identity(shares, did=...)\` names the identity when the shares carry no
+DID. With no DID in the shares and none from the caller, recovery names the
+identity by its did:key, in every language.
 
-Recovery checks its input. Too few shares give a clear error ("this backup needs N shares"), a damaged or altered share is an error, shares from two different backups are refused, and a DID passed to recovery that disagrees with the shares is refused. Shares made before this format still recover the Ed25519 key.
+In TypeScript, \`splitIdentity({ privateKeyJwk, did, additionalKeys }, { threshold, shares })\`
+makes the shares and \`recoverIdentity(shares)\` returns the key, the DID and
+\`additionalKeys\`. In Go the whole-identity pair is \`signer.SplitBackup\` and
+\`signer.RecoverBackup\` (the older \`SplitIdentity\` and \`RecoverIdentity\` make
+seed-only shares). In the Rust core it is \`recovery::split_backup\` and
+\`recover_backup\`, and \`recovery_json::split_identity_keys\` and \`recover_identity\`.
+The bindings expose \`recovery_split_identity_keys\` and \`recovery_recover_identity\`
+(\`RecoverySplitIdentityKeys\` and \`RecoveryRecoverIdentity\` in .NET,
+\`recoverySplitIdentityKeys\` and \`recoveryRecoverIdentity\` in JVM and Swift,
+\`vouch_recovery_split_identity_keys\` and \`vouch_recovery_recover_identity\` in C).
+
+Recovery checks its input. Too few shares give a clear error ("this backup needs
+N shares"), a damaged or altered share is an error, shares from two different
+backups are refused, and a DID passed to recovery that disagrees with the shares
+is refused. A share at index 0, a threshold below 2, line breaks inside a share
+and loose base64 are refused. Spaces and line breaks around a share are fine.
+Shares made before the \`vouch-recovery-2:\` format still recover the Ed25519 key.
+For checked shares, use \`split_identity\`. \`split_secret\` and \`combine_shares\`
+work on raw bytes.
+
+Fewer shares than the threshold reveal nothing about the keys. A share's length
+does show roughly how long the DID is and whether a post-quantum key is included.
+Splitting refuses a post-quantum key it cannot fully check (Python needs
+\`pqcrypto\`, TypeScript needs \`@noble/post-quantum\`) and refuses repeated keys.
 
 Every SDK (Python, TypeScript, Go, JVM, .NET, C, Swift) exposes the same helpers. See the runnable example in \`examples/cross_device_identity.py\`.
 `,
@@ -1043,7 +1070,7 @@ The sidecar is published as a ready-made image for Intel and Arm machines:
 docker pull ghcr.io/vouch-protocol/sidecar:latest
 \`\`\`
 
-Each release also has its own version tag, such as \`ghcr.io/vouch-protocol/sidecar:0.1.0\`. Pin a version in production. The image holds one static binary and runs as a non-root user.
+Each release also has its own version tag, such as \`ghcr.io/vouch-protocol/sidecar:0.2.0\`. Pin a version in production. The image holds one static binary and runs as a non-root user.
 
 Run it next to your agent with your identity folder mounted read-only:
 
@@ -1052,7 +1079,7 @@ docker run --rm -p 127.0.0.1:8877:8877 \\
   --user "$(id -u):$(id -g)" -e HOME=/home/vouch \\
   -e VOUCH_SIDECAR_TOKEN \\
   -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \\
-  ghcr.io/vouch-protocol/sidecar:0.1.0 --host 0.0.0.0
+  ghcr.io/vouch-protocol/sidecar:0.2.0 --host 0.0.0.0
 \`\`\`
 
 \`vouch init\` saves identity files so only you can read them, so the container runs as your own user. It finds the identity in the mounted folder the same way the sidecar does on your machine.
@@ -1064,7 +1091,7 @@ Inside a container the sidecar listens on all addresses so the port mapping can 
 Every published image is signed with cosign and carries a build provenance record. To check an image came from this repository's release workflow:
 
 \`\`\`bash
-gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.1.0 --owner vouch-protocol
+gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.2.0 --repo vouch-protocol/vouch
 \`\`\`
 
 To build the image yourself, run \`docker build -t vouch-sidecar .\` inside the \`go-sidecar\` folder.
@@ -1159,14 +1186,16 @@ provider = RotatingKeyProvider(
 signer = provider.get_signer()
 \`\`\`
 
-## Both sidecars
+## The sidecars
 
 \`\`\`bash
 vouch sidecar --kms aws:alias/vouch-agent --did did:web:agent.example.com
 vouch-sidecar --kms gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1
 \`\`\`
 
-You can also set \`VOUCH_SIDECAR_KMS\`. The sidecars use the usual AWS credential chain, or Google application default credentials. \`--kms\` cannot be combined with \`--key\`, \`--dev\`, \`VOUCH_ED25519_SEED\` or \`--hybrid\`: a cloud key signs Ed25519 proofs only, and the post-quantum key stays with a saved identity.
+The Python (\`vouch sidecar\`) and Go (\`vouch-sidecar\`) sidecars take \`--kms\`. The TypeScript sidecar does not. You can also set \`VOUCH_SIDECAR_KMS\`. They use the usual AWS credential chain, or Google application default credentials. AWS takes its region from a key ARN or from \`AWS_REGION\`, and the sidecar signs with the key ARN the service reports, so moving an alias later cannot swap keys. A \`--did\` that is the did:key of a different key is refused, and each call to the key service is bounded at 10 seconds.
+
+\`--kms\` cannot be combined with \`--key\`, \`--dev\`, \`VOUCH_ED25519_SEED\` or \`--hybrid\` (and in the Go sidecar not with \`-s/--sensitive\`). A cloud key signs Ed25519 proofs only, so \`/sign/hybrid\` with a cloud key answers 409, and the post-quantum key stays with a saved identity.
 `,
       },
       {
@@ -1890,12 +1919,12 @@ Run the signing sidecar: a small local server that holds your agent's key and si
 
 Run one heartbeat validator as a small web service (needs \`pip install "vouch-protocol[server]"\`). Agents send a signed heartbeat at every interval and get back a short-lived SessionVoucher signed by the validator's own key.
 
-- \`--agent <DID>\` an agent to accept. Repeat the flag, or set \`VOUCH_VALIDATOR_AGENTS\` (comma or space separated). With none, only \`did:key\` agents are accepted
-- \`--did <DID>\` and \`--key <FILE>\` pick the validator's own identity from the keystore, as the sidecar does
-- \`--create-identity\` make and keep a did:key identity when the keystore is empty
-- \`--dev\` use a throwaway key
+- \`--agent <DID>\` an agent to accept. Repeat the flag, or set \`VOUCH_VALIDATOR_AGENTS\` (comma or space separated). With none, only \`did:key\` agents are accepted, and on an address other machines can reach the validator refuses to start unless you pass \`--accept-any-did-key\` (or set \`VOUCH_VALIDATOR_ACCEPT_ANY_DID_KEY=1\`)
+- \`--did <DID>\` picks the validator's own identity from the keystore, and \`--key <FILE>\` uses a key file instead. A locked identity opens only with \`VOUCH_KEY_PASSPHRASE\`, because the validator never prompts
+- \`--create-identity\` make and keep a did:key identity, only when the keystore holds no identity file at all (saved locked when \`VOUCH_KEY_PASSPHRASE\` is set)
+- \`--dev\` use a throwaway key. Needs \`--did\`, as in \`--dev --did <DID>\`
 - \`--host <ADDRESS>\` (default 127.0.0.1, also \`VOUCH_VALIDATOR_HOST\`) and \`--port <PORT>\` (default 8088)
-- \`--interval <DURATION>\` (default 60s), \`--max-missed <N>\` (default 2) and \`--voucher-validity <DURATION>\` (default 2m)
+- \`--interval <DURATION>\` (default 60s), \`--max-missed <N>\` (default 2, the intervals that may be missed before a session lapses) and \`--voucher-validity <DURATION>\` (default 2m, at least the interval)
 
 ## Git
 
@@ -2095,11 +2124,13 @@ vouch validator --create-identity --agent did:web:agent.example.com
 
 The agent does the calling: at every interval it sends a signed heartbeat (\`POST /heartbeat\`), and the validator answers with a short-lived SessionVoucher signed by the validator's own key. Validators do not poll agents.
 
-- \`--agent <DID>\` names an agent the validator accepts. Repeat it, or set \`VOUCH_VALIDATOR_AGENTS\` (comma or space separated). With none, it accepts only \`did:key\` agents. A \`did:web\` agent's key is fetched from its DID document over HTTPS only when that agent is listed.
-- \`--did\` and \`--key\` pick the validator's own identity from the keystore, \`--create-identity\` makes and keeps a did:key identity when the keystore is empty, and \`--dev\` uses a throwaway key.
-- \`--host\` (default 127.0.0.1, also \`VOUCH_VALIDATOR_HOST\`), \`--port\` (8088), \`--interval\` (60s), \`--max-missed\` (2) and \`--voucher-validity\` (2m) tune it.
+- \`--agent <DID>\` names an agent the validator accepts. Repeat it, or set \`VOUCH_VALIDATOR_AGENTS\` (comma or space separated). A \`did:web\` agent's key is fetched from its DID document over HTTPS only when that agent is listed. With none listed, it accepts \`did:key\` agents only, and on an address other machines can reach it refuses to start unless you pass \`--accept-any-did-key\` (or set \`VOUCH_VALIDATOR_ACCEPT_ANY_DID_KEY=1\`).
+- \`--did\` picks the validator's own identity from the keystore, and \`--key <file>\` uses a key file instead. A locked identity opens only with \`VOUCH_KEY_PASSPHRASE\`. The validator never prompts.
+- \`--create-identity\` makes a did:key identity, only when the keystore holds no identity file at all. It is saved locked when \`VOUCH_KEY_PASSPHRASE\` is set. \`--dev --did <DID>\` uses a throwaway key.
+- \`--host\` (default 127.0.0.1, also \`VOUCH_VALIDATOR_HOST\`), \`--port\` (8088), \`--interval\` (60s), \`--max-missed\` (2, the intervals that may be missed before a session lapses) and \`--voucher-validity\` (2m, at least the interval) tune it.
 - \`POST /revoke\` works only when \`VOUCH_VALIDATOR_REVOKE_TOKEN\` is set, with \`Authorization: Bearer <token>\`.
-- Other endpoints: \`GET /sessions/{did}/{session_id}\`, \`GET /vouchers/{did}/{session_id}\` and \`GET /healthz\`.
+- Other endpoints: \`GET /sessions/{did}/{session_id}\`, \`GET /vouchers/{did}/{session_id}\` and \`GET /healthz\`. Once a voucher has expired, the session has lapsed or the DID was revoked, the sessions endpoint reports \`has_active_voucher\` as false (and \`lapsed\`), and the vouchers endpoint answers 404.
+- Limits: request bodies up to 1 MiB with at most 10,000 action leaf hashes, at most 100 sessions per agent, and idle sessions are forgotten after about 10 intervals.
 
 A container image is published as \`ghcr.io/vouch-protocol/heartbeat:0.1.0\`. It keeps its key in \`/data\` and runs as a non-root user:
 
@@ -2108,7 +2139,9 @@ docker run -p 8088:8088 -v vouch-heartbeat:/data ghcr.io/vouch-protocol/heartbea
   --host 0.0.0.0 --create-identity --agent did:web:agent.example.com
 \`\`\`
 
-The \`vouch-heartbeat.yaml\` that \`vouch onboard\` writes is a Kubernetes StatefulSet: one validator per pod, each with its own key on its own volume and its own address (\`vouch-heartbeat-0.vouch-heartbeat:8088\`, and so on). For the Regulated tier it runs three. The advice is to trust a long-running session only while it holds a current voucher from every one of them.
+For a local trial on your own machine, publish the port on 127.0.0.1 and use \`--accept-any-did-key\` in place of \`--agent\`. Give the trial agent a did:key identity: a \`did:web:localhost\` agent never resolves, while a did:key agent works with no DID document.
+
+The \`vouch-heartbeat.yaml\` that \`vouch onboard\` writes is a Kubernetes Service and StatefulSet: one validator per pod, each with its own key on its own volume and its own address (\`vouch-heartbeat-0.vouch-heartbeat:8088\`, and so on). For the Regulated tier it runs three, and each returns its own voucher. A verifier can require current vouchers from at least 2 of the 3, checking each one with \`vouch.trust_entropy.verify_session_voucher\` and that validator's key (its DID is on \`GET /healthz\`).
 
 ## Validator quorum: M-of-N approval
 
@@ -2714,7 +2747,7 @@ Three reference sidecars ship with the protocol. They are not interchangeable in
 |---|---|---|---|
 | **Production** | Go (\`go-sidecar/\`) | Audited, regulated, high-throughput | Cloud KMS / HSM / file |
 | **Lightweight** | Python (\`vouch.sidecar.*\`) | Self-hosted Python stacks | File, env or cloud KMS |
-| **Lightweight** | TypeScript (\`packages/sdk-ts/sidecar/\`) | Self-hosted Node stacks | File or env |
+| **Lightweight** | TypeScript (\`packages/sdk-ts/src/sidecar/\`) | Self-hosted Node stacks | File or env |
 | **Development** | Python \`dev_sidecar\` | Local dev only | Ephemeral, in-memory |
 
 **Rule of thumb**: if your auditor will ask about the sidecar, run the Go one.
@@ -2723,11 +2756,12 @@ Three reference sidecars ship with the protocol. They are not interchangeable in
 
 The sidecar is security-critical, so smaller code surface is safer. The Python and TS sidecars intentionally omit:
 
-- Post-quantum signing (the \`eddsa-jcs-2022\` plus \`mldsa44-jcs-2024\` proof set)
-- HSM integration
+- HSM keys
 - Sensitive-mode JWE wrapping
 - Heartbeat session validation
 - Multi-tenancy
+
+Both sign the post-quantum proof set with \`--hybrid\` and serve \`/sign/hybrid\`. The Python sidecar takes a cloud key with \`--kms\`, and the TypeScript sidecar has no \`--kms\`.
 
 When you need any of those, switch to the Go sidecar. The wire format is identical, so the client only changes one environment variable.
 

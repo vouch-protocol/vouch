@@ -111,12 +111,19 @@ KeyManager().create_identity(recovered, password)
 ```
 
 `recover_identity(shares, did=...)` names the identity when the shares carry no
-DID. In TypeScript, `splitIdentity({ privateKeyJwk, did, additionalKeys }, { threshold, shares })`
+DID. With no DID in the shares and none from the caller, recovery names the
+identity by its did:key, in every language.
+
+In TypeScript, `splitIdentity({ privateKeyJwk, did, additionalKeys }, { threshold, shares })`
 makes the shares and `recoverIdentity(shares)` returns the key, the DID and
-`additionalKeys`. In Go it is `signer.SplitBackup`. In the Rust core and its
-wrappers it is `recovery_split_identity` and `recovery_split_identity_keys`
-(`RecoverySplitIdentityKeys` in .NET, `recoverySplitIdentityKeys` in JVM and
-Swift).
+`additionalKeys`. In Go the whole-identity pair is `signer.SplitBackup` and
+`signer.RecoverBackup` (the older `SplitIdentity` and `RecoverIdentity` make
+seed-only shares). In the Rust core it is `recovery::split_backup` and
+`recover_backup`, and `recovery_json::split_identity_keys` and `recover_identity`.
+The bindings expose `recovery_split_identity_keys` and `recovery_recover_identity`
+(`RecoverySplitIdentityKeys` and `RecoveryRecoverIdentity` in .NET,
+`recoverySplitIdentityKeys` and `recoveryRecoverIdentity` in JVM and Swift,
+`vouch_recovery_split_identity_keys` and `vouch_recovery_recover_identity` in C).
 
 This is the recovery and escrow path. The key is reconstructed only during a
 deliberate recovery, so do it on a trusted device and re-seal afterwards. It is
@@ -134,9 +141,16 @@ distinct from threshold signing, where the key is never reassembled.
 - Recovery checks its input. Too few shares give a clear error ("this backup
   needs N shares"), a damaged or altered share is an error, shares from two
   different backups are refused, and a DID passed to recovery that disagrees
-  with the shares is refused. Shares made before the `vouch-recovery-2:` format
-  still recover the Ed25519 key. The byte-level `split_secret` and
-  `combine_shares` carry no check value of their own.
+  with the shares is refused. A share at index 0, a threshold below 2, line
+  breaks inside a share and loose base64 are refused. Spaces and line breaks
+  around a share are fine. Shares made before the `vouch-recovery-2:` format
+  still recover the Ed25519 key. For checked shares, use `split_identity`.
+  `split_secret` and `combine_shares` work on raw bytes.
+- Fewer shares than the threshold reveal nothing about the keys. A share's
+  length does show roughly how long the DID is and whether a post-quantum key
+  is included.
+- Splitting refuses a post-quantum key it cannot fully check (Python needs
+  `pqcrypto`, TypeScript needs `@noble/post-quantum`) and refuses repeated keys.
 
 ## API summary
 

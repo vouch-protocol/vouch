@@ -174,9 +174,16 @@ allow-list. One snippet per major web framework (FastAPI, Express, Gin).
 
 ### 5.5 Heartbeat manifest
 
-Docker Compose or Kubernetes manifest that stands up one (or three, for
-regulated tier) heartbeat validators pointing at the issuer DID. Includes a
-sample policy that flags sessions whose action rate exceeds a threshold.
+A Kubernetes Service and StatefulSet (`vouch-heartbeat.yaml`) that stands up
+one validator per pod: one for the standard tier, three for the regulated tier.
+Each validator has its own key on its own volume and its own address, and
+accepts heartbeats from the issuer DID (`--agent`). In the regulated tier each of
+the three returns its own voucher, and a verifier can require vouchers from at
+least 2 of the 3.
+
+For a local trial, run one validator on your machine with `--accept-any-did-key`
+and give the dev agent a did:key identity. A `did:web:localhost` agent never
+resolves, while a did:key agent works with no DID document.
 
 ## 6. Non-goals
 
@@ -186,7 +193,7 @@ sample policy that flags sessions whose action rate exceeds a threshold.
   the generated `did.json` to their web server's `.well-known/` directory.
 - The wizard does not configure cloud KMS. Step 1 generates a software key by
   default; the printed next-step guidance points at the KMS integration docs
-  for production migration.
+  for production migration (the sidecar takes an AWS or Google key with `--kms`).
 
 ## 7. Success criteria
 

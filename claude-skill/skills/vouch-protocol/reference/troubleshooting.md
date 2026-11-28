@@ -191,6 +191,11 @@ across both.
 - Port already in use: `netstat -an | grep 8877`
 - DID not resolvable: see "DID resolution failed" above
 - Key file unreadable: check permissions and ownership
+- Identity file reported as damaged: the Python, Go and TypeScript readers all
+  refuse a file when `encrypted` is not true or false, when the stated public key
+  does not match the private key, when it is not a regular UTF-8 file of at most
+  1 MiB, or when its scrypt settings ask for too much memory or time. Restore the
+  file from a backup
 - Run with `--verbose` for startup details
 
 ### Calls to sidecar hang

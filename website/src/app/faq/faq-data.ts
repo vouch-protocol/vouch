@@ -160,9 +160,9 @@ The credential format for these renewals is called SessionVoucher, and the runti
 vouch validator --create-identity --agent did:web:agent.example.com
 \`\`\`
 
-Use \`--agent <DID>\` (repeat it, or set \`VOUCH_VALIDATOR_AGENTS\`) to name the agents it accepts. With none, it accepts only \`did:key\` agents. A \`did:web\` agent's key is fetched from its DID document over HTTPS only when that agent is listed. \`--host\` (default 127.0.0.1), \`--port\` (8088), \`--interval\` (60s), \`--max-missed\` (2) and \`--voucher-validity\` (2m) tune it. \`POST /revoke\` works only when \`VOUCH_VALIDATOR_REVOKE_TOKEN\` is set.
+Use \`--agent <DID>\` (repeat it, or set \`VOUCH_VALIDATOR_AGENTS\`) to name the agents it accepts. With none, it accepts \`did:key\` agents only, and on an address other machines can reach it refuses to start unless you pass \`--accept-any-did-key\`. A \`did:web\` agent's key is fetched from its DID document over HTTPS only when that agent is listed. \`--did\` picks the validator's own identity from the keystore (\`--key <file>\` uses a key file instead), and a locked identity opens only with \`VOUCH_KEY_PASSPHRASE\`, because the validator never prompts. \`--create-identity\` makes a did:key identity only when the keystore holds no identity file at all. \`--dev --did <DID>\` uses a throwaway key. \`--host\` (default 127.0.0.1), \`--port\` (8088), \`--interval\` (60s), \`--max-missed\` (2) and \`--voucher-validity\` (2m, at least the interval) tune it. \`POST /revoke\` works only when \`VOUCH_VALIDATOR_REVOKE_TOKEN\` is set.
 
-It also ships as a container image, \`ghcr.io/vouch-protocol/heartbeat:0.1.0\`, which keeps its key in \`/data\` and runs as a non-root user. The \`vouch-heartbeat.yaml\` from \`vouch onboard\` is a Kubernetes StatefulSet with one validator per pod, each with its own key and address. For the Regulated tier it runs three, and the advice is to trust a long-running session only while it holds a current voucher from every one of them.`,
+It also ships as a container image, \`ghcr.io/vouch-protocol/heartbeat:0.1.0\`, which keeps its key in \`/data\` and runs as a non-root user. The \`vouch-heartbeat.yaml\` from \`vouch onboard\` is a Kubernetes Service and StatefulSet with one validator per pod, each with its own key and address. For the Regulated tier it runs three, and each returns its own voucher. A verifier can require current vouchers from at least 2 of the 3, checking each with \`vouch.trust_entropy.verify_session_voucher\` and that validator's key (its DID is on \`GET /healthz\`).`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
@@ -1240,7 +1240,7 @@ result = verify_delegated_chain([grant, action],
                                 trusted_roots={root.did: root.public_key_jwk})
 \`\`\`
 
-Lose a device and you revoke it with a \`DeviceRegistry\`; lose the root and you rebuild it from a threshold of Shamir shares with \`split_identity\` and \`recover_identity\`. The shares carry the whole identity: the DID, the Ed25519 key and any further keys such as the post-quantum key, plus a check value. Too few shares, a damaged share, or shares from two different backups give a clear error instead of a wrong key. Every SDK (Python, TypeScript, Go, JVM, .NET, C, Swift) exposes the same helpers.`,
+Lose a device and you revoke it with a \`DeviceRegistry\`; lose the root and you rebuild it from a threshold of Shamir shares with \`split_identity\` and \`recover_identity\`. The shares carry the whole identity: the DID, the Ed25519 key and any further keys such as the post-quantum key, plus a check value. Too few shares, a damaged share, or shares from two different backups give a clear error instead of a wrong key. In Go the whole-identity pair is \`signer.SplitBackup\` and \`signer.RecoverBackup\`; the older \`SplitIdentity\` and \`RecoverIdentity\` make seed-only shares. Every SDK (Python, TypeScript, Go, JVM, .NET, C, Swift) exposes the same helpers.`,
         meta: 'Cross-device identity',
         helpLinks: [
           { label: 'See it: enroll and revoke a device', href: '/demos/identity/#enrollment' },
@@ -1486,9 +1486,9 @@ signer = AWSKMSProvider(
 ).signer()
 \`\`\`
 
-Without \`did\`, a cloud key signs as a \`did:key\` of its public key. The \`RotatingKeyProvider\` class picks a backend by name (\`aws-kms\`, \`gcp-kms\` or \`local-file\`) and hands you a signer with \`get_signer()\`. Both sidecars take a cloud key with \`--kms\`, for example \`vouch sidecar --kms aws:alias/vouch-agent\`.`,
+Without \`did\`, a cloud key signs as a \`did:key\` of its public key. The \`RotatingKeyProvider\` class picks a backend by name (\`aws-kms\`, \`gcp-kms\` or \`local-file\`) and hands you a signer with \`get_signer()\`. The Python and Go sidecars take a cloud key with \`--kms\`, for example \`vouch sidecar --kms aws:alias/vouch-agent\`. The TypeScript sidecar has no \`--kms\`. AWS takes its region from a key ARN or from \`AWS_REGION\`, and a \`did\` that is the did:key of a different key is refused.`,
         helpLinks: [{ label: 'KMS integration guide', href: '/help/#kms-integration' }],
-        meta: 'Shipped v1.2.0 - vouch/kms.py',
+        meta: 'Unreleased - vouch/kms.py',
       },
       {
         q: 'What storage backends does the revocation registry support?',
@@ -2118,7 +2118,7 @@ Rule of thumb: if your auditor will ask about the sidecar, run the Go one. For e
       },
       {
         q: 'Why are the Python and TypeScript sidecars minimal?',
-        a: `The sidecar is security-critical, so smaller code surface is safer. Python and TS sidecars implement the bare minimum to be useful (sign intents with Ed25519, return the credential) and intentionally leave out the post-quantum profile, sensitive-mode JWE wrapping, Heartbeat validation, and multi-tenancy. When you need those, switch to the Go sidecar. That switch is the design intent, not a workaround.`,
+        a: `The sidecar is security-critical, so smaller code surface is safer. Python and TS sidecars keep to what most stacks need: they sign intents with Ed25519 (or the post-quantum proof set with \`--hybrid\`) and return the credential. They intentionally leave out sensitive-mode JWE wrapping, HSM keys, Heartbeat session validation, and multi-tenancy, and the TypeScript sidecar has no \`--kms\`. When you need those, switch to the Go sidecar. That switch is the design intent, not a workaround.`,
       },
       {
         q: 'Can the Go sidecar open a passphrase-locked identity?',
@@ -2126,14 +2126,14 @@ Rule of thumb: if your auditor will ask about the sidecar, run the Go one. For e
       },
       {
         q: 'Can the sidecar sign with a key in AWS KMS or Google Cloud KMS?',
-        a: `Yes. Both sidecars take \`--kms\` (or the \`VOUCH_SIDECAR_KMS\` environment variable):
+        a: `Yes. The Python (\`vouch sidecar\`) and Go (\`vouch-sidecar\`) sidecars take \`--kms\` (or the \`VOUCH_SIDECAR_KMS\` environment variable). The TypeScript sidecar has no \`--kms\`:
 
 \`\`\`bash
 vouch sidecar --kms aws:alias/vouch-agent --did did:web:agent.example.com
 vouch-sidecar --kms gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1
 \`\`\`
 
-They use the usual AWS credential chain, or Google application default credentials. \`--kms\` cannot be combined with \`--key\`, \`--dev\`, \`VOUCH_ED25519_SEED\` or \`--hybrid\`. A cloud key signs Ed25519 proofs only, and the post-quantum key stays with a saved identity.`,
+They use the usual AWS credential chain, or Google application default credentials. AWS takes its region from a key ARN or from \`AWS_REGION\`, and the sidecar signs with the key ARN the service reports, so moving an alias later cannot swap keys. A \`--did\` that is the did:key of a different key is refused, and each call to the key service is bounded at 10 seconds. \`--kms\` cannot be combined with \`--key\`, \`--dev\`, \`VOUCH_ED25519_SEED\` or \`--hybrid\` (and in the Go sidecar not with \`-s/--sensitive\`). A cloud key signs Ed25519 proofs only, so \`/sign/hybrid\` with a cloud key answers 409, and the post-quantum key stays with a saved identity.`,
         helpLinks: [{ label: 'KMS integration guide', href: '/help/#kms-integration' }],
       },
       {
