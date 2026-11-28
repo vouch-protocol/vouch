@@ -179,6 +179,30 @@ class VouchTest {
                 () -> Vouch.recoveryRecoverIdentity(toJsonArray(shares.subList(0, 2)), "did:web:other.example"));
     }
 
+    @Test
+    void recoveryOldSharesNeedTheDid() {
+        // Shares from before the backup format: plain base64 of index | seed.
+        String kp = Vouch.generateEd25519();
+        String seedB64 = field(kp, "seed_b64");
+        List<String> shares = extractStringArray(Vouch.recoverySplitSecret(seedB64, 2, 3));
+        String subset = toJsonArray(shares.subList(0, 2));
+        Vouch.VouchException e = assertThrows(Vouch.VouchException.class, () -> Vouch.recoveryRecoverIdentity(subset, ""));
+        assertTrue(e.getMessage().contains(
+                "these shares come from an older backup that does not hold the DID; pass the DID to recover them"),
+                e.getMessage());
+        String recovered = Vouch.recoveryRecoverIdentity(subset, "did:web:old.example");
+        assertEquals("did:web:old.example", field(recovered, "did"));
+        assertEquals(seedB64, field(recovered, "seed"));
+    }
+
+    @Test
+    void recoveryBackupSharesWithNoDidGiveTheDidKey() {
+        String kp = Vouch.generateEd25519();
+        List<String> shares = extractStringArray(Vouch.recoverySplitIdentity(field(kp, "seed_b64"), 2, 3));
+        String recovered = Vouch.recoveryRecoverIdentity(toJsonArray(shares.subList(1, 3)), "");
+        assertEquals(field(kp, "did_key"), field(recovered, "did"));
+    }
+
     private static List<String> extractStringArray(String json) {
         List<String> out = new ArrayList<>();
         Matcher m = Pattern.compile("\"([^\"]*)\"").matcher(json);

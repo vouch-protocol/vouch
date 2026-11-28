@@ -186,4 +186,34 @@ public class VouchTests
         Assert.Equal(seedB64, recovered.RootElement.GetProperty("seed").GetString());
         Assert.ThrowsAny<Exception>(() => Vouch.RecoveryRecoverIdentity(JsonSerializer.Serialize(shares.Take(2)), "did:web:other.example"));
     }
+
+    [Fact]
+    public void RecoveryOldSharesNeedTheDid()
+    {
+        // Shares from before the backup format: plain base64 of index | seed.
+        using var kp = JsonDocument.Parse(Vouch.GenerateEd25519());
+        string seedB64 = kp.RootElement.GetProperty("seed_b64").GetString()!;
+        using var sharesDoc = JsonDocument.Parse(Vouch.RecoverySplitSecret(seedB64, 2, 3));
+        var shares = sharesDoc.RootElement.EnumerateArray().Select(e => e.GetString()!).ToList();
+        string subset = JsonSerializer.Serialize(shares.Take(2));
+        var err = Assert.Throws<VouchException>(() => Vouch.RecoveryRecoverIdentity(subset, ""));
+        Assert.Contains(
+            "these shares come from an older backup that does not hold the DID; pass the DID to recover them",
+            err.Message);
+        using var recovered = JsonDocument.Parse(Vouch.RecoveryRecoverIdentity(subset, "did:web:old.example"));
+        Assert.Equal("did:web:old.example", recovered.RootElement.GetProperty("did").GetString());
+        Assert.Equal(seedB64, recovered.RootElement.GetProperty("seed").GetString());
+    }
+
+    [Fact]
+    public void RecoveryBackupSharesWithNoDidGiveTheDidKey()
+    {
+        using var kp = JsonDocument.Parse(Vouch.GenerateEd25519());
+        string seedB64 = kp.RootElement.GetProperty("seed_b64").GetString()!;
+        string didKey = kp.RootElement.GetProperty("did_key").GetString()!;
+        using var sharesDoc = JsonDocument.Parse(Vouch.RecoverySplitIdentity(seedB64, 2, 3));
+        var shares = sharesDoc.RootElement.EnumerateArray().Select(e => e.GetString()!).ToList();
+        using var recovered = JsonDocument.Parse(Vouch.RecoveryRecoverIdentity(JsonSerializer.Serialize(shares.Skip(1)), ""));
+        Assert.Equal(didKey, recovered.RootElement.GetProperty("did").GetString());
+    }
 }

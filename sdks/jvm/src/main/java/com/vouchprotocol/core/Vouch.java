@@ -149,7 +149,9 @@ public final class Vouch {
     // The aggregated signature is a standard Ed25519 signature, verifiable with
     // verify()/verifyProof() like any other; no new proof type. See
     // vouch_core::threshold for the ceremony and why the full private key is
-    // never reconstructed. Prefer VouchThreshold for the ergonomic layer.
+    // never reconstructed. The ceremony is thresholdGenerateKey, then
+    // thresholdCommit and thresholdSignShare for each signer, then
+    // thresholdAggregate.
 
     public static String thresholdGenerateKey(int minSigners, int maxSigners) {
         PointerByReference err = new PointerByReference();
@@ -174,7 +176,9 @@ public final class Vouch {
     // -- Root-identity recovery by Shamir secret sharing -----------------------
     // Distinct from FROST above: the seed IS reconstructed here, deliberately,
     // for cold recovery of a root identity, not for hot signing. See
-    // vouch_core::recovery. Prefer VouchRecovery for the ergonomic layer.
+    // vouch_core::recovery. Back up a whole identity (its DID, Ed25519 seed and
+    // ML-DSA-44 key) with recoverySplitIdentityKeys, and bring it back with
+    // recoveryRecoverIdentity.
 
     // Refuse values the native call would truncate, so 65538 never turns into 2.
     private static void checkSplit(int threshold, int shares) {
@@ -210,6 +214,13 @@ public final class Vouch {
         return take(LIB.vouch_recovery_split_identity_keys(identityJson, (short) threshold, (short) shares, err), err);
     }
 
+    /**
+     * Recover an identity from a JSON array of recovery shares. Pass an empty {@code did} to use
+     * the DID the shares carry, or the did:key of the recovered key when they carry none; a DID
+     * that disagrees with the shares is an error. Shares from before the "vouch-recovery-2:"
+     * format do not hold the DID, so they need {@code did}: with an empty one they are refused.
+     * Returns JSON {did, seed, public_key, keys}.
+     */
     public static String recoveryRecoverIdentity(String sharesJson, String did) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_recovery_recover_identity(sharesJson, did, err), err);

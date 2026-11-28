@@ -164,6 +164,11 @@ public static class Vouch
         return Take(vouch_recovery_split_identity_keys(identityJson, (ushort)threshold, (ushort)shares, out var err), err);
     }
 
+    // Recover an identity from a JSON array of recovery shares. Pass an empty did to use the
+    // DID the shares carry, or the did:key of the recovered key when they carry none; a DID
+    // that disagrees with the shares is an error. Shares from before the "vouch-recovery-2:"
+    // format do not hold the DID, so they need did: with an empty one they are refused.
+    // Returns JSON {did, seed, public_key, keys}.
     public static string RecoveryRecoverIdentity(string sharesJson, string did)
         => Take(vouch_recovery_recover_identity(sharesJson, did, out var err), err);
 }

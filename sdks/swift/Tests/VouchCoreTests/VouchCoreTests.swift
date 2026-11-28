@@ -163,6 +163,31 @@ final class VouchCoreTests: XCTestCase {
         XCTAssertThrowsError(try Vouch.recoveryRecoverIdentity(try jsonString(Array(shares[0..<2])), did: "did:web:other.example"))
     }
 
+    func testRecoveryOldSharesNeedTheDid() throws {
+        // Shares from before the backup format: plain base64 of index | seed.
+        let kp = try Vouch.generateEd25519()
+        let seedB64 = kp.seed.base64EncodedString()
+        let shares = try jsonStringArray(try Vouch.recoverySplitSecret(seedB64, threshold: 2, shares: 3))
+        let subset = try jsonString(Array(shares[0..<2]))
+        XCTAssertThrowsError(try Vouch.recoveryRecoverIdentity(subset, did: "")) { error in
+            XCTAssertTrue(
+                String(describing: error).contains(
+                    "these shares come from an older backup that does not hold the DID; pass the DID to recover them"),
+                String(describing: error))
+        }
+        let recovered = try jsonObject(try Vouch.recoveryRecoverIdentity(subset, did: "did:web:old.example"))
+        XCTAssertEqual(recovered["did"] as? String, "did:web:old.example")
+        XCTAssertEqual(recovered["seed"] as? String, seedB64)
+    }
+
+    func testRecoveryBackupSharesWithNoDidGiveTheDidKey() throws {
+        let kp = try Vouch.generateEd25519()
+        let shares = try jsonStringArray(
+            try Vouch.recoverySplitIdentity(kp.seed.base64EncodedString(), threshold: 2, shares: 3))
+        let recovered = try jsonObject(try Vouch.recoveryRecoverIdentity(try jsonString(Array(shares[1..<3])), did: ""))
+        XCTAssertEqual(recovered["did"] as? String, kp.didKey)
+    }
+
     private func jsonObject(_ json: String) throws -> [String: Any] {
         try JSONSerialization.jsonObject(with: json.data(using: .utf8)!) as! [String: Any]
     }

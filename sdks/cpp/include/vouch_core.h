@@ -195,8 +195,10 @@ char *vouch_recovery_split_identity_keys(const char *identity_json,
  * "vouch-recovery-2:" format, or the earlier base64 seed-only format). Pass
  * an empty string for `did` to use the DID the shares carry, or a did:key of
  * the recovered public key when they carry none; a DID that disagrees with
- * the shares is an error. Returns JSON {did, seed, public_key, keys} (seed,
- * public_key and each key's private_key are base64).
+ * the shares is an error. Shares in the earlier format do not hold the DID,
+ * so they need `did`; with an empty one they are refused. Returns JSON
+ * {did, seed, public_key, keys} (seed, public_key and each key's private_key
+ * are base64).
  */
 char *vouch_recovery_recover_identity(const char *shares_json, const char *did, char **err_out);
 
