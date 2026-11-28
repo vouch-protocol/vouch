@@ -135,18 +135,34 @@ public static class Vouch
     // vouch_core::recovery.
 
     public static string RecoverySplitSecret(string secretB64, int threshold, int shares)
-        => Take(vouch_recovery_split_secret(secretB64, (ushort)threshold, (ushort)shares, out var err), err);
+    {
+        CheckSplit(threshold, shares);
+        return Take(vouch_recovery_split_secret(secretB64, (ushort)threshold, (ushort)shares, out var err), err);
+    }
+
+    // Refuse values the native call would truncate, so 65538 never turns into 2.
+    private static void CheckSplit(int threshold, int shares)
+    {
+        if (threshold < 2 || shares < threshold || shares > 255)
+            throw new ArgumentOutOfRangeException(nameof(threshold), "require 2 <= threshold <= shares <= 255");
+    }
 
     public static string RecoveryCombineShares(string sharesJson)
         => Take(vouch_recovery_combine_shares(sharesJson, out var err), err);
 
     public static string RecoverySplitIdentity(string seedB64, int threshold, int shares)
-        => Take(vouch_recovery_split_identity(seedB64, (ushort)threshold, (ushort)shares, out var err), err);
+    {
+        CheckSplit(threshold, shares);
+        return Take(vouch_recovery_split_identity(seedB64, (ushort)threshold, (ushort)shares, out var err), err);
+    }
 
     // Split a whole identity: identityJson is {"did"?, "seed", "keys"?: [{"id", "alg",
     // "public_key", "private_key"}]}, so the DID and the ML-DSA-44 key come back too.
     public static string RecoverySplitIdentityKeys(string identityJson, int threshold, int shares)
-        => Take(vouch_recovery_split_identity_keys(identityJson, (ushort)threshold, (ushort)shares, out var err), err);
+    {
+        CheckSplit(threshold, shares);
+        return Take(vouch_recovery_split_identity_keys(identityJson, (ushort)threshold, (ushort)shares, out var err), err);
+    }
 
     public static string RecoveryRecoverIdentity(string sharesJson, string did)
         => Take(vouch_recovery_recover_identity(sharesJson, did, out var err), err);

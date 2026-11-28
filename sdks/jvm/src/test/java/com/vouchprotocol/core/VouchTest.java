@@ -150,6 +150,12 @@ class VouchTest {
     }
 
     @Test
+    void recoveryRefusesAThresholdThatWouldBeTruncated() {
+        String seedB64 = field(Vouch.generateEd25519(), "seed_b64");
+        assertThrows(IllegalArgumentException.class, () -> Vouch.recoverySplitIdentity(seedB64, 65538, 3));
+    }
+
+    @Test
     void recoveryTooFewSharesIsAnError() {
         String kp = Vouch.generateEd25519();
         String seedB64 = field(kp, "seed_b64");

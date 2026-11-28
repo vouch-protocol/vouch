@@ -42,16 +42,12 @@ fn share_strings(shares_json: &str) -> Result<Vec<String>> {
 }
 
 fn shares_from_json(shares_json: &str) -> Result<Vec<Vec<u8>>> {
-    let v: Value =
-        serde_json::from_str(shares_json).map_err(|e| CoreError::Json(format!("json: {e}")))?;
-    let arr = v
-        .as_array()
-        .ok_or_else(|| CoreError::Json("expected a JSON array of base64 shares".into()))?;
-    arr.iter()
+    share_strings(shares_json)?
+        .iter()
         .map(|item| {
-            item.as_str()
-                .ok_or_else(|| CoreError::Json("each share must be a base64 string".into()))
-                .and_then(unb64)
+            r::strict_base64(r::trim_share(item)).ok_or_else(|| {
+                CoreError::Crypto("a recovery share is damaged: it is not canonical base64".into())
+            })
         })
         .collect()
 }

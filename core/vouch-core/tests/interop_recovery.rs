@@ -3,7 +3,8 @@
 //! Recovers every case of `test-vectors/recovery/vector.json`, written by the
 //! Python reference, and checks the rebuilt identity: DID, Ed25519 seed and
 //! public key, and every further key such as the ML-DSA-44 key in "#key-2".
-//! Also round-trips the Rust split through the Python format rules.
+//! Also checks that what the Rust core splits, it recovers, with the same
+//! rules the vector pins.
 
 use serde_json::{json, Value};
 use std::fs;
@@ -117,4 +118,10 @@ fn seed_only_split_uses_the_backup_format() {
     assert_eq!(back["seed"], json!(seed));
     assert_eq!(back["did"], json!("did:web:x.example"));
     assert!(recover_identity(&json!([shares[0], shares[1]]).to_string(), "").is_err());
+}
+
+#[test]
+fn index_zero_is_never_a_share() {
+    use vouch_core::recovery::combine_shares;
+    assert!(combine_shares(&[vec![0, 1, 2], vec![1, 3, 4]]).is_err());
 }

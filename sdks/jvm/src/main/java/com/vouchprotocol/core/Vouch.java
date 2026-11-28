@@ -176,7 +176,15 @@ public final class Vouch {
     // for cold recovery of a root identity, not for hot signing. See
     // vouch_core::recovery. Prefer VouchRecovery for the ergonomic layer.
 
+    // Refuse values the native call would truncate, so 65538 never turns into 2.
+    private static void checkSplit(int threshold, int shares) {
+        if (threshold < 2 || shares < threshold || shares > 255) {
+            throw new IllegalArgumentException("require 2 <= threshold <= shares <= 255");
+        }
+    }
+
     public static String recoverySplitSecret(String secretB64, int threshold, int shares) {
+        checkSplit(threshold, shares);
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_recovery_split_secret(secretB64, (short) threshold, (short) shares, err), err);
     }
@@ -187,6 +195,7 @@ public final class Vouch {
     }
 
     public static String recoverySplitIdentity(String seedB64, int threshold, int shares) {
+        checkSplit(threshold, shares);
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_recovery_split_identity(seedB64, (short) threshold, (short) shares, err), err);
     }
@@ -196,6 +205,7 @@ public final class Vouch {
      * "public_key", "private_key"}]}, so the DID and the ML-DSA-44 key come back on recovery.
      */
     public static String recoverySplitIdentityKeys(String identityJson, int threshold, int shares) {
+        checkSplit(threshold, shares);
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_recovery_split_identity_keys(identityJson, (short) threshold, (short) shares, err), err);
     }

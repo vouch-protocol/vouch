@@ -151,6 +151,11 @@ pub fn combine_shares(shares: &[Vec<u8>]) -> Result<Vec<u8>> {
         if s.len() < 2 {
             return Err(recovery_err("malformed share"));
         }
+        if s[0] == 0 {
+            // x = 0 is where the secret sits: a share there would be taken as
+            // the secret itself, whatever the other shares say.
+            return Err(recovery_err("malformed share: index 0 is not a share"));
+        }
         if !seen.insert(s[0]) {
             return Err(recovery_err("shares must have distinct indices"));
         }
@@ -248,8 +253,8 @@ const MLDSA44: &str = "ML-DSA-44";
 const MLDSA44_KEY_ID: &str = "#key-2";
 
 /// A further key of an identity carried in a backup, such as its ML-DSA-44
-/// key in the "#key-2" slot.
-#[derive(Clone, PartialEq, Eq)]
+/// key in the "#key-2" slot. The private key is wiped from memory on drop.
+#[derive(Clone)]
 pub struct BackupKey {
     pub id: String,
     pub alg: String,
@@ -257,6 +262,13 @@ pub struct BackupKey {
     pub public_key: String,
     /// The raw private key bytes.
     pub private_key: Vec<u8>,
+}
+
+impl Drop for BackupKey {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.private_key.zeroize();
+    }
 }
 
 impl std::fmt::Debug for BackupKey {
@@ -278,36 +290,76 @@ pub struct RecoveredBackup {
     pub keys: Vec<BackupKey>,
 }
 
-/// Checks that a further key is whole and that its halves belong together.
-fn check_backup_key(key: &BackupKey) -> Result<()> {
+impl Drop for RecoveredBackup {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.seed.zeroize();
+    }
+}
+
+/// Checks one further key: slot and algorithm agree, and an ML-DSA-44 key's
+/// halves belong together (its rho and tr match the public key, and a probe it
+/// signs verifies under the public key).
+fn check_backup_key(key: &BackupKey) -> std::result::Result<(), String> {
+    use sha3::digest::{ExtendableOutput, Update, XofReader};
+
+    if key.id.is_empty()
+        || key.alg.is_empty()
+        || key.public_key.is_empty()
+        || key.private_key.is_empty()
+    {
+        return Err("a key entry is malformed".into());
+    }
     if (key.alg == MLDSA44) != (key.id == MLDSA44_KEY_ID) {
-        return Err(recovery_err("a key entry is malformed"));
+        return Err("a key entry is malformed".into());
     }
     if key.alg != MLDSA44 {
         return Ok(());
     }
     let decoded = crate::multikey::decode(&key.public_key)
-        .map_err(|_| recovery_err("the ML-DSA-44 public key is not a Multikey"))?;
+        .map_err(|_| "the ML-DSA-44 public key is not a Multikey".to_string())?;
     if decoded.algorithm != MLDSA44 || decoded.raw_key.len() != crate::pq::MLDSA44_PUBLIC_LEN {
-        return Err(recovery_err(
-            "the ML-DSA-44 public key is not an ML-DSA-44 key",
-        ));
+        return Err("the ML-DSA-44 public key is not an ML-DSA-44 key".into());
+    }
+    if key.private_key.len() != crate::pq::MLDSA44_SECRET_LEN {
+        return Err("the ML-DSA-44 private key is the wrong size".into());
+    }
+    let mut tr = [0u8; 64];
+    let mut hasher = sha3::Shake256::default();
+    hasher.update(&decoded.raw_key);
+    hasher.finalize_xof().read(&mut tr);
+    if key.private_key[..32] != decoded.raw_key[..32] || key.private_key[64..128] != tr {
+        return Err("the ML-DSA-44 public key does not match its private key".into());
     }
     let pair = crate::pq::MlDsa44KeyPair::from_bytes(&key.private_key, &decoded.raw_key)
-        .map_err(|_| recovery_err("the ML-DSA-44 private key is damaged"))?;
+        .map_err(|_| "the ML-DSA-44 private key is damaged".to_string())?;
     let probe = b"vouch-protocol key check";
-    let signature = pair.sign(probe)?;
-    if !crate::pq::verify(&decoded.raw_key, probe, &signature)? {
-        return Err(recovery_err(
-            "the ML-DSA-44 public key does not match its private key",
-        ));
+    let matches = pair
+        .sign(probe)
+        .ok()
+        .and_then(|signature| crate::pq::verify(&decoded.raw_key, probe, &signature).ok())
+        .unwrap_or(false);
+    if !matches {
+        return Err("the ML-DSA-44 public key does not match its private key".into());
+    }
+    Ok(())
+}
+
+/// The rules every set of further keys follows, on split and on recovery.
+fn check_backup_keys(keys: &[BackupKey]) -> std::result::Result<(), String> {
+    for (i, key) in keys.iter().enumerate() {
+        check_backup_key(key)?;
+        if keys[..i].iter().any(|k| k.id == key.id || k.alg == key.alg) {
+            return Err("it repeats a key: one key per slot and per algorithm".into());
+        }
     }
     Ok(())
 }
 
 /// Splits an identity into backup shares, any `threshold` of which bring it
 /// back with [`recover_backup`]: its Ed25519 seed, its DID when given, and its
-/// further keys, such as the ML-DSA-44 key in "#key-2".
+/// further keys, such as the ML-DSA-44 key in "#key-2". Keys are checked with
+/// the same rules recovery uses, so a backup that splits also recovers.
 pub fn split_backup(
     seed: &[u8],
     did: Option<&str>,
@@ -317,6 +369,7 @@ pub fn split_backup(
 ) -> Result<Vec<String>> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     use sha2::{Digest, Sha256};
+    use zeroize::Zeroizing;
 
     if seed.len() != ED25519_SEED_LEN {
         return Err(CoreError::InvalidKeyLength {
@@ -324,9 +377,7 @@ pub fn split_backup(
             got: seed.len(),
         });
     }
-    for key in keys {
-        check_backup_key(key)?;
-    }
+    check_backup_keys(keys).map_err(recovery_err)?;
     let mut backup = serde_json::Map::new();
     backup.insert("v".into(), serde_json::json!(BACKUP_VERSION));
     if let Some(d) = did.filter(|d| !d.is_empty()) {
@@ -345,8 +396,8 @@ pub fn split_backup(
         })
         .collect();
     backup.insert("keys".into(), serde_json::Value::Array(rows));
-    let body = crate::jcs::canonicalize(&serde_json::Value::Object(backup));
-    let mut data = Sha256::digest(&body).to_vec();
+    let body = Zeroizing::new(crate::jcs::canonicalize(&serde_json::Value::Object(backup)));
+    let mut data = Zeroizing::new(Sha256::digest(&*body).to_vec());
     data.extend_from_slice(&body);
 
     let pieces = split_secret(&data, threshold, shares)?;
@@ -363,44 +414,137 @@ pub fn split_backup(
         .collect())
 }
 
+/// Spaces, tabs and line breaks around a share are not part of it.
+pub fn trim_share(share: &str) -> &str {
+    share.trim_matches(|c| matches!(c, ' ' | '\t' | '\r' | '\n'))
+}
+
 /// True when `share` is in the backup format rather than the earlier one.
 pub fn is_backup_share(share: &str) -> bool {
-    share.starts_with(SHARE_PREFIX)
+    trim_share(share).starts_with(SHARE_PREFIX)
+}
+
+/// Standard, padded base64 written the one canonical way.
+pub fn strict_base64(text: &str) -> Option<Vec<u8>> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let raw = STANDARD.decode(text).ok()?;
+    (STANDARD.encode(&raw) == text).then_some(raw)
+}
+
+fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// Reads J, which must be exactly its own canonical JSON with the known members.
+fn parse_backup(body: &[u8]) -> std::result::Result<RecoveredBackup, String> {
+    let backup: serde_json::Value =
+        serde_json::from_slice(body).map_err(|_| "it is not valid JSON text".to_string())?;
+    if crate::jcs::canonicalize(&backup) != body {
+        return Err("it is not in canonical form".into());
+    }
+    let object = backup.as_object().ok_or("it has unexpected members")?;
+    let allowed = ["v", "seed", "keys", "did"];
+    if !object.keys().all(|k| allowed.contains(&k.as_str()))
+        || !["v", "seed", "keys"]
+            .iter()
+            .all(|k| object.contains_key(*k))
+    {
+        return Err("it has unexpected members".into());
+    }
+    if object["v"].as_u64() != Some(BACKUP_VERSION) {
+        return Err("unknown backup version".into());
+    }
+    let seed_vec = object["seed"]
+        .as_str()
+        .and_then(strict_base64)
+        .ok_or("the seed is not canonical base64")?;
+    let seed: [u8; ED25519_SEED_LEN] = seed_vec
+        .try_into()
+        .map_err(|_| "the seed is not 32 bytes".to_string())?;
+    let did = match object.get("did") {
+        None => None,
+        Some(serde_json::Value::String(d)) if !d.is_empty() => Some(d.clone()),
+        Some(_) => return Err("its DID is not a DID".into()),
+    };
+    let rows = object["keys"]
+        .as_array()
+        .ok_or("its key list is not a list")?;
+    let mut keys = Vec::with_capacity(rows.len());
+    for row in rows {
+        let fields = row.as_object().ok_or("a key entry is malformed")?;
+        let names = ["id", "alg", "public_key", "private_key"];
+        if fields.len() != names.len()
+            || !names
+                .iter()
+                .all(|n| fields.get(*n).is_some_and(|v| v.is_string()))
+        {
+            return Err("a key entry is malformed".into());
+        }
+        let text = |n: &str| fields[n].as_str().unwrap_or_default().to_string();
+        let private_key = strict_base64(&text("private_key")).ok_or("a key entry is malformed")?;
+        keys.push(BackupKey {
+            id: text("id"),
+            alg: text("alg"),
+            public_key: text("public_key"),
+            private_key,
+        });
+    }
+    check_backup_keys(&keys)?;
+    let public_key = Ed25519KeyPair::from_seed(&seed).public_key();
+    Ok(RecoveredBackup {
+        did,
+        seed,
+        public_key,
+        keys,
+    })
 }
 
 /// Rebuilds an identity from backup shares.
 ///
 /// Errors on too few shares, shares from different backups, the same share
-/// twice, or a damaged or altered share.
+/// twice, a share at index 0, or a damaged or altered share.
 pub fn recover_backup(shares: &[String]) -> Result<RecoveredBackup> {
-    use base64::{engine::general_purpose::STANDARD, Engine};
     use sha2::{Digest, Sha256};
+    use zeroize::Zeroizing;
 
     if shares.is_empty() {
         return Err(recovery_err("no recovery shares were given"));
     }
     let mut set_id: Option<Vec<u8>> = None;
     let mut threshold: Option<u8> = None;
-    let mut pieces = Vec::with_capacity(shares.len());
+    let mut pieces: Vec<Zeroizing<Vec<u8>>> = Vec::with_capacity(shares.len());
     for share in shares {
-        let text = share.strip_prefix(SHARE_PREFIX).ok_or_else(|| {
-            recovery_err("these shares come from different backups; use shares from one backup")
-        })?;
-        let raw = STANDARD
-            .decode(text.trim())
-            .map_err(|_| recovery_err("a recovery share is damaged: it is not base64"))?;
+        let text = trim_share(share)
+            .strip_prefix(SHARE_PREFIX)
+            .ok_or_else(|| {
+                recovery_err("these shares come from different backups; use shares from one backup")
+            })?;
+        let raw = Zeroizing::new(strict_base64(text).ok_or_else(|| {
+            recovery_err("a recovery share is damaged: it is not canonical base64")
+        })?);
         if raw.len() < SET_ID_LEN + 3 {
             return Err(recovery_err("a recovery share is damaged: it is too short"));
+        }
+        if raw[SET_ID_LEN] < 2 {
+            return Err(recovery_err(
+                "a recovery share is damaged: its threshold is below 2",
+            ));
+        }
+        if raw[SET_ID_LEN + 1] == 0 {
+            return Err(recovery_err(
+                "a recovery share is damaged: index 0 is not a share",
+            ));
         }
         let (id, rest) = raw.split_at(SET_ID_LEN);
         if set_id.get_or_insert_with(|| id.to_vec()) != id
             || *threshold.get_or_insert(rest[0]) != rest[0]
         {
             return Err(recovery_err(
-                "these shares come from different backups; use shares from one backup",
+                "these shares come from different backups, or one of them is damaged; \
+                 use shares from one backup",
             ));
         }
-        pieces.push(rest[1..].to_vec());
+        pieces.push(Zeroizing::new(rest[1..].to_vec()));
     }
     let mut indices = std::collections::HashSet::new();
     if !pieces.iter().all(|p| indices.insert(p[0])) {
@@ -413,72 +557,20 @@ pub fn recover_backup(shares: &[String]) -> Result<RecoveredBackup> {
             pieces.len()
         )));
     }
-    let data = combine_shares(&pieces)?;
-    if data.len() < 33 || Sha256::digest(&data[32..]).as_slice() != &data[..32] {
+    let plain: Vec<Vec<u8>> = pieces.iter().map(|p| p.to_vec()).collect();
+    let combined = combine_shares(&plain);
+    for mut p in plain {
+        use zeroize::Zeroize;
+        p.zeroize();
+    }
+    let data = Zeroizing::new(combined?);
+    if data.len() < 33 || !same_bytes(Sha256::digest(&data[32..]).as_slice(), &data[..32]) {
         return Err(recovery_err(
             "the shares do not recover a backup: one of them is damaged or altered",
         ));
     }
-    let unreadable =
-        |why: &str| recovery_err(format!("the recovered backup cannot be read: {why}"));
-    let backup: serde_json::Value =
-        serde_json::from_slice(&data[32..]).map_err(|_| unreadable("it is not JSON"))?;
-    if backup.get("v").and_then(|v| v.as_u64()) != Some(BACKUP_VERSION) {
-        return Err(unreadable("unknown backup version"));
-    }
-    let seed_vec = backup
-        .get("seed")
-        .and_then(|v| v.as_str())
-        .and_then(|s| STANDARD.decode(s).ok())
-        .ok_or_else(|| unreadable("it has no seed"))?;
-    let seed: [u8; ED25519_SEED_LEN] = seed_vec
-        .try_into()
-        .map_err(|_| unreadable("the seed is not 32 bytes"))?;
-    let did = match backup.get("did") {
-        None => None,
-        Some(serde_json::Value::String(d)) => Some(d.clone()),
-        Some(_) => return Err(unreadable("its DID is not a string")),
-    };
-    let rows = backup
-        .get("keys")
-        .and_then(|v| v.as_array())
-        .ok_or_else(|| unreadable("it has no key list"))?;
-    let mut keys = Vec::with_capacity(rows.len());
-    for row in rows {
-        let text = |name: &str| row.get(name).and_then(|v| v.as_str()).map(str::to_string);
-        let (Some(id), Some(alg), Some(public_key), Some(private)) = (
-            text("id"),
-            text("alg"),
-            text("public_key"),
-            text("private_key"),
-        ) else {
-            return Err(unreadable("a key entry is malformed"));
-        };
-        let private_key = STANDARD
-            .decode(private)
-            .map_err(|_| unreadable("a key entry is malformed"))?;
-        let key = BackupKey {
-            id,
-            alg,
-            public_key,
-            private_key,
-        };
-        check_backup_key(&key).map_err(|e| unreadable(&e.to_string()))?;
-        if keys
-            .iter()
-            .any(|k: &BackupKey| k.id == key.id || k.alg == key.alg)
-        {
-            return Err(unreadable("it repeats a key"));
-        }
-        keys.push(key);
-    }
-    let public_key = Ed25519KeyPair::from_seed(&seed).public_key();
-    Ok(RecoveredBackup {
-        did,
-        seed,
-        public_key,
-        keys,
-    })
+    parse_backup(&data[32..])
+        .map_err(|why| recovery_err(format!("the recovered backup cannot be read: {why}")))
 }
 
 #[cfg(test)]
