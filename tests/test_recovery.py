@@ -13,7 +13,7 @@ import os
 
 import pytest
 
-from vouch.keys import KeyManager
+from vouch.keys import IdentityError, KeyManager
 from vouch.recovery import SHARE_PREFIX
 from vouch import (
     Verifier,
@@ -115,6 +115,7 @@ def test_too_few_shares_does_not_recover_identity():
 # Backups carry the whole identity, post-quantum key included
 # ---------------------------------------------------------------------------
 
+
 def _pq_identity():
     pytest.importorskip("pqcrypto")
     return generate_identity("root.example", post_quantum=True)
@@ -209,16 +210,14 @@ def test_old_shares_still_recover_the_ed25519_key():
 def test_damaged_post_quantum_key_is_refused_on_split():
     keys = _pq_identity()
     keys.additional_keys[0].private_key = b"\x00" * len(keys.additional_keys[0].private_key)
-    with pytest.raises(Exception):
+    with pytest.raises(IdentityError):
         split_identity(keys, threshold=2, shares=2)
 
 
 _VECTOR = os.path.join(os.path.dirname(__file__), "..", "test-vectors", "recovery", "vector.json")
 
 
-@pytest.mark.parametrize(
-    "case", json.load(open(_VECTOR))["cases"], ids=lambda c: c["name"]
-)
+@pytest.mark.parametrize("case", json.load(open(_VECTOR))["cases"], ids=lambda c: c["name"])
 def test_recovery_vector(case):
     shares, did = case["input"]["shares"], case["input"]["did"] or None
     if case["expected"].get("error"):

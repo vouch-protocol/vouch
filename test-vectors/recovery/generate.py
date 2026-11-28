@@ -24,7 +24,9 @@ from cryptography.hazmat.primitives import serialization  # noqa: E402
 
 def keypair(seed: bytes, did, post_quantum: bool) -> KeyPair:
     key = jwk.JWK.from_pyca(Ed25519PrivateKey.from_private_bytes(seed))
-    pair = KeyPair(private_key_jwk=key.export_private(), public_key_jwk=key.export_public(), did=did)
+    pair = KeyPair(
+        private_key_jwk=key.export_private(), public_key_jwk=key.export_public(), did=did
+    )
     if post_quantum:
         pair.additional_keys.append(new_post_quantum_key())
     return pair
@@ -72,7 +74,9 @@ def main() -> None:
     pq_shares = split_identity(pq, threshold=2, shares=3)
     plain = keypair(seed_plain, None, False)
     plain_shares = split_identity(plain, threshold=3, shares=5)
-    old_shares = [base64.b64encode(s).decode() for s in split_secret(seed_old, threshold=2, shares=3)]
+    old_shares = [
+        base64.b64encode(s).decode() for s in split_secret(seed_old, threshold=2, shares=3)
+    ]
 
     cases = []
     for subset in ([0, 1], [1, 2], [2, 0], [0, 1, 2]):

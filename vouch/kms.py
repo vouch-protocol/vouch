@@ -550,6 +550,4 @@ def provider_for(
         return GCPKMSProvider(key_name=key_id, did=did, credentials_path=credentials_path)
     if backend == "azure-kv":
         raise KMSError(_AZURE_HAS_NO_ED25519)
-    raise ValueError(
-        f"unknown key backend {backend!r}: use aws-kms, gcp-kms or local-file"
-    )
+    raise ValueError(f"unknown key backend {backend!r}: use aws-kms, gcp-kms or local-file")

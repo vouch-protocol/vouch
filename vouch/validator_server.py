@@ -418,7 +418,7 @@ def run(args: Any) -> int:
         import uvicorn
     except ImportError:
         print(
-            "vouch validator needs the server packages: pip install \"vouch-protocol[server]\"",
+            'vouch validator needs the server packages: pip install "vouch-protocol[server]"',
             file=sys.stderr,
         )
         return 1

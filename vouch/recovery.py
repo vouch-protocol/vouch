@@ -251,8 +251,7 @@ def split_identity(
     set_id = secrets.token_bytes(_SET_ID_BYTES)
     pieces = split_secret(_backup_bytes(seed, did, keys), threshold=threshold, shares=shares)
     return [
-        SHARE_PREFIX
-        + base64.b64encode(set_id + bytes([threshold]) + piece).decode("ascii")
+        SHARE_PREFIX + base64.b64encode(set_id + bytes([threshold]) + piece).decode("ascii")
         for piece in pieces
     ]
 
@@ -302,7 +301,11 @@ def _recover_backup(shares: List[str]) -> tuple:
         raise ValueError("the shares do not recover a backup: one of them is damaged or altered")
     try:
         backup = json.loads(body.decode("utf-8"))
-        if not isinstance(backup, dict) or type(backup.get("v")) is not int or backup["v"] != _BACKUP_VERSION:
+        if (
+            not isinstance(backup, dict)
+            or type(backup.get("v")) is not int
+            or backup["v"] != _BACKUP_VERSION
+        ):
             raise ValueError("unknown backup version")
         seed = base64.b64decode(backup["seed"], validate=True)
         did = backup.get("did")

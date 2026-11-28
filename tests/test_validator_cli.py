@@ -22,7 +22,9 @@ def keystore(tmp_path, monkeypatch):
     keys = tmp_path / "keys"
     keys.mkdir()
     orig = KeyManager.__init__
-    monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=str(keys): orig(self, str(keys)))
+    monkeypatch.setattr(
+        KeyManager, "__init__", lambda self, key_dir=str(keys): orig(self, str(keys))
+    )
     for name in (
         "VOUCH_ED25519_SEED",
         "VOUCH_PRIVATE_KEY",
@@ -44,7 +46,9 @@ def parse(*argv):
 def did_key_agent():
     """An agent whose DID is a did:key of its own key."""
     identity = generate_identity()
-    multikey = Signer(private_key=identity.private_key_jwk, did="did:key:x").get_public_key_multikey()
+    multikey = Signer(
+        private_key=identity.private_key_jwk, did="did:key:x"
+    ).get_public_key_multikey()
     return Signer(private_key=identity.private_key_jwk, did="did:key:" + multikey)
 
 
@@ -176,5 +180,7 @@ def test_revocation_token_comes_from_the_environment(keystore, monkeypatch):
 
 
 def test_agents_from_the_environment(keystore, monkeypatch):
-    monkeypatch.setenv(validator_server.VALIDATOR_AGENTS_ENV, "did:web:a.example, did:web:b.example")
+    monkeypatch.setenv(
+        validator_server.VALIDATOR_AGENTS_ENV, "did:web:a.example, did:web:b.example"
+    )
     assert parse().agents == ["did:web:a.example", "did:web:b.example"]
