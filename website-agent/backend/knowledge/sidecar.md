@@ -368,11 +368,13 @@ script without an LLM doesn't have that threat vector. Use the
 SDK signer directly.
 
 **Q: Can I run one sidecar for many agents?**
-A: Yes, with care. Configure the sidecar with multiple DID/key pairs,
-keyed by an `X-Agent-DID` header on incoming requests. The sidecar
-selects the right key per request. Operational complexity goes up;
-isolation goes down. For high-assurance deployments, one sidecar per
-agent.
+A: Run one sidecar per agent identity. Each sidecar process signs as one
+DID: the identity it starts with, from the keystore (the only one there,
+or the one you name with `--did`), a `--key` file, `VOUCH_ED25519_SEED`
+or a cloud key (`--kms`). For several agents, start one sidecar each, for
+example one container per agent, each with its own key mount or its own
+`--did`. On one host, give each its own `--port`. That way each agent's
+key sits in its own process, away from the other agents.
 
 ## Audit checklist
 
