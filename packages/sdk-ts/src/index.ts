@@ -59,7 +59,7 @@ export {
   splitIdentity,
   recoverIdentity,
 } from './recovery';
-export type { SplitOptions, RecoveredIdentity } from './recovery';
+export type { SplitOptions, RecoveredIdentity, RecoveryKey, SplittableIdentity } from './recovery';
 export {
   ThresholdError,
   ThresholdSigner,
