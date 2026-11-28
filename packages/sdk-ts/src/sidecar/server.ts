@@ -44,7 +44,15 @@ import {
 import { encodeEd25519Public, encodeMLDSA44Public } from '../multikey';
 import { canonicalize } from '../jcs';
 import {
+  JsonTextProblem,
+  loadJsonText,
+  MAX_FILE_DEPTH,
+  NOT_JSON_TEXT,
+  TOO_DEEP_TEXT as TOO_DEEP_FILE_TEXT,
+} from '../keystore';
+import {
   isJsonObject,
+  nestingTooDeep,
   parsePyJson,
   plainJson,
   PyRepeatedMember,
@@ -229,28 +237,38 @@ export function describeSystemError(error: unknown): string {
  * issuer, it must be the DID this sidecar signs as.
  */
 export function loadAllowlist(file: string, did: string): Set<string> {
-  let text: string;
+  let raw: Buffer;
   try {
-    text = fs.readFileSync(file, 'utf8');
+    raw = fs.readFileSync(file);
   } catch (e) {
     throw new SidecarError(`cannot read the allow-list: ${describeSystemError(e)}`);
   }
+  // The same strict reading as identity files: depth first, then no NaN or
+  // Infinity, and no integer longer than every reader can hold.
+  if (nestingTooDeep(raw, MAX_FILE_DEPTH)) {
+    throw new SidecarError(`${file} cannot be used: ${TOO_DEEP_FILE_TEXT}`);
+  }
   let doc: unknown;
   try {
-    doc = JSON.parse(text);
-  } catch {
-    throw new SidecarError(`${file} is not valid JSON`);
+    doc = loadJsonText(UTF8.decode(raw));
+  } catch (e) {
+    if (!(e instanceof JsonTextProblem) || e.message === NOT_JSON_TEXT) {
+      throw new SidecarError(`${file} is not valid JSON`);
+    }
+    throw new SidecarError(`${file} cannot be used: ${e.message}`);
   }
   if (!isJsonObject(doc)) throw new SidecarError(`${file} is not an allow-list`);
-  const issuer = doc.issuer;
+  const issuer = member(doc, 'issuer');
   if (pyTruthy(issuer) && issuer !== did) {
     throw new SidecarError(`${file} is for ${String(issuer)}, but this sidecar signs as ${did}`);
   }
+  // Exact member names; entries that are not objects, and names that are not
+  // text, are passed over.
   const names = new Set<string>();
-  for (const action of Array.isArray(doc.actions) ? doc.actions : []) {
-    if (isJsonObject(action) && typeof action.name === 'string' && action.name) {
-      names.add(action.name);
-    }
+  const actions = member(doc, 'actions');
+  for (const action of Array.isArray(actions) ? actions : []) {
+    const name = isJsonObject(action) ? member(action, 'name') : undefined;
+    if (typeof name === 'string' && name) names.add(name);
   }
   if (names.size === 0) throw new SidecarError(`${file} names no actions`);
   return names;
@@ -364,20 +382,40 @@ interface RequestInfo {
 
 const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
-/** Python's `urlsplit(target).path`. */
+/**
+ * The path of a request target: the raw target up to any query, compared as
+ * it is. Nothing is decoded or tidied, so "//sign", "/./sign" and "/%73ign"
+ * are not "/sign".
+ */
 function pathOf(target: string): string {
-  let rest = target;
-  for (const mark of ['#', '?']) {
-    const at = rest.indexOf(mark);
-    if (at >= 0) rest = rest.slice(0, at);
+  const at = target.indexOf('?');
+  return at >= 0 ? target.slice(0, at) : target;
+}
+
+/**
+ * The host name a Host header names, or null when the header is malformed.
+ * A port, when there is one, must be exactly ":" and 1 to 5 digits up to
+ * 65535. A zone id ([::1%25lo]) is refused: it names an interface, which a
+ * local request has no reason to send.
+ */
+function hostName(header: string): string | null {
+  let host = header;
+  let rest = '';
+  if (host.startsWith('[')) {
+    // [::1]:8877
+    const close = host.indexOf(']', 1);
+    if (close < 0) return null;
+    rest = host.slice(close + 1);
+    host = host.slice(1, close);
+  } else if (host.split(':').length === 2) {
+    // name:port
+    const colon = host.indexOf(':');
+    rest = host.slice(colon);
+    host = host.slice(0, colon);
   }
-  const scheme = /^[A-Za-z][A-Za-z0-9+.-]*:/.exec(rest);
-  if (scheme) rest = rest.slice(scheme[0].length);
-  if (rest.startsWith('//')) {
-    const slash = rest.indexOf('/', 2);
-    rest = slash >= 0 ? rest.slice(slash) : '';
-  }
-  return rest;
+  if (rest && !(/^:[0-9]{1,5}$/.test(rest) && Number(rest.slice(1)) <= 65535)) return null;
+  if (host.includes('%')) return null;
+  return host;
 }
 
 /** Cut caller-supplied text before it is logged. */
@@ -504,7 +542,9 @@ export class Sidecar {
     const lowered: Record<string, string> = {};
     for (const [name, value] of Object.entries(headers)) {
       if (value === undefined) continue;
-      lowered[name.toLowerCase()] = Array.isArray(value) ? value[0] ?? '' : value;
+      // Values are used without the spaces and tabs around them.
+      const text = Array.isArray(value) ? value[0] ?? '' : value;
+      lowered[name.toLowerCase()] = text.replace(/^[ \t]+|[ \t]+$/g, '');
     }
     const path = pathOf(target);
     const signing = path === '/sign' || path === '/sign/hybrid';
@@ -549,6 +589,11 @@ export class Sidecar {
   /** The request handler for a Node HTTP server. */
   get listener(): (req: IncomingMessage, res: ServerResponse) => void {
     return (req, res) => this.serve(req, res);
+  }
+
+  /** Log a request refused before it was answered (used by the HTTP server). */
+  logRefusal(status: number, reason: string, target: string): void {
+    this.writeLog('WARN', 'refused', { status, reason, path: clip(target) });
   }
 
   /** Write the startup log line. */
@@ -597,19 +642,10 @@ export class Sidecar {
 
   private guardHost(hostHeader: string): void {
     if (!this.loopbackOnly) return;
-    let host = hostHeader.trim();
-    if (host.startsWith('[')) {
-      // [::1] or [::1]:8877, and nothing else after the bracket.
-      const close = host.indexOf(']');
-      const rest = close >= 0 ? host.slice(close + 1) : '';
-      host = close >= 0 ? host.slice(1, close) : host.slice(1);
-      if (rest && !/^:[0-9]{1,5}$/.test(rest)) {
-        throw new Refusal(403, 'this sidecar only answers local requests');
-      }
-    } else if (host.split(':').length === 2) {
-      host = host.slice(0, host.lastIndexOf(':'));
+    const host = hostName(hostHeader);
+    if (host === null || !isLoopbackHost(host)) {
+      throw new Refusal(403, 'this sidecar only answers local requests');
     }
-    if (!isLoopbackHost(host)) throw new Refusal(403, 'this sidecar only answers local requests');
   }
 
   private authorized(headers: Record<string, string>): boolean {
@@ -639,10 +675,14 @@ export class Sidecar {
     if (mediaType !== 'application/json') {
       throw new Refusal(415, 'Content-Type must be application/json');
     }
-    if (body.length > MAX_BODY_BYTES) throw new Refusal(400, 'the request is too large');
-    // Read the raw text in order, as Python's json.loads with bounded number
-    // hooks does: a number no sidecar can hold exactly is refused before it
-    // can be rounded, and floats stay floats.
+    if (body.length > MAX_BODY_BYTES) throw new Refusal(413, 'the request is too large');
+    // Depth first, from the raw bytes, whatever else is wrong with the body,
+    // so the answer never depends on a reader's stack.
+    if (nestingTooDeep(body, MAX_REQUEST_DEPTH)) throw new Refusal(400, TOO_DEEP_TEXT);
+    // Then the text is read in order, as Python's json.loads with bounded
+    // number hooks reads it: the first problem met decides the answer. A
+    // number no sidecar can hold exactly is refused before it can be rounded,
+    // and floats stay floats.
     let request: unknown;
     try {
       request = parsePyJson(UTF8.decode(body), { onNumber: checkNumber, uniqueMembers: true });
@@ -652,14 +692,12 @@ export class Sidecar {
       if (e instanceof PyRepeatedMember) throw new Refusal(400, 'invalid request: the body repeats a member name');
       throw new Refusal(400, 'invalid request: the body is not JSON');
     }
+    // Text that is not valid Unicode, anywhere, keys included. (Depth was
+    // checked on the raw body already.)
+    if (requestProblem(request, Infinity) !== null) throw new Refusal(400, NOT_UNICODE_TEXT);
     if (!isJsonObject(request)) {
       throw new Refusal(400, 'invalid request: the body must be a JSON object');
     }
-    // Text that is not valid Unicode, or nesting deeper than every sidecar
-    // reads, in one walk, reporting whichever it meets first (as Python does).
-    const problem = requestProblem(request, MAX_REQUEST_DEPTH);
-    if (problem === 'text') throw new Refusal(400, NOT_UNICODE_TEXT);
-    if (problem === 'depth') throw new Refusal(400, TOO_DEEP_TEXT);
 
     // The credential is always built here, from the intent. A caller-built
     // credential, or caller-chosen dates, are not read.
@@ -870,35 +908,16 @@ export class Sidecar {
   }
 
   private serve(req: IncomingMessage, res: ServerResponse): void {
-    let target = req.url ?? '/';
-    // As Python's http.server does: "//x/sign" is the path "/x/sign", never a
-    // host name followed by a path.
-    if (target.startsWith('//')) target = '/' + target.replace(/^\/+/, '');
+    const target = req.url ?? '';
     // Refusals made before the request is answered are logged like the
     // others, with the target, as the Python sidecar logs them.
-    const refuse = (reason: string): void => {
-      this.writeLog('WARN', 'refused', { status: 400, reason, path: clip(target) });
-      refuseEarly(req, res, reason);
+    const refuse = (reason: string, status = 400): void => {
+      this.writeLog('WARN', 'refused', { status, reason, path: clip(target) });
+      refuseEarly(req, res, reason, status);
     };
-    // Node keeps only the first of several Host headers; count them as sent.
-    let hosts = 0;
-    for (let i = 0; i < req.rawHeaders.length; i += 2) {
-      if (req.rawHeaders[i].toLowerCase() === 'host') hosts++;
-    }
-    if (hosts > 1) {
-      refuse('the request has more than one Host header');
-      return;
-    }
-    if (!target.startsWith('/')) {
-      // An absolute-form target (http://host/sign) names its own host; only
-      // paths are served here.
-      refuse('the request target must be a path');
-      return;
-    }
-    const declared = req.headers['content-length'];
-    const length = declared === undefined ? 0 : /^\d+$/.test(declared) ? Number(declared) : -1;
-    if (length < 0 || length > MAX_BODY_BYTES) {
-      refuse('the request is too large');
+    const problem = transportProblem(req.rawHeaders, target);
+    if (problem) {
+      refuse(problem.reason, problem.status);
       return;
     }
     const chunks: Buffer[] = [];
@@ -907,9 +926,11 @@ export class Sidecar {
     req.on('data', (chunk: Buffer) => {
       if (refused) return;
       received += chunk.length;
+      // The Content-Length was checked already; this keeps the bound if a
+      // body ever arrives some other way.
       if (received > MAX_BODY_BYTES) {
         refused = true;
-        refuse('the request is too large');
+        refuse('the request is too large', 413);
         return;
       }
       chunks.push(chunk);
@@ -943,10 +964,10 @@ function send(res: ServerResponse, response: SidecarResponse): void {
 }
 
 /** Refuse a request before reading its body, and close the connection. */
-function refuseEarly(req: IncomingMessage, res: ServerResponse, reason: string): void {
+function refuseEarly(req: IncomingMessage, res: ServerResponse, reason: string, status = 400): void {
   res.setHeader('Connection', 'close');
   send(res, {
-    status: 400,
+    status,
     body: Buffer.from(reason + '\n', 'utf8'),
     contentType: 'text/plain; charset=utf-8',
     wwwAuthenticate: false,
@@ -955,14 +976,88 @@ function refuseEarly(req: IncomingMessage, res: ServerResponse, reason: string):
 }
 
 
+// Headers a request may send once only.
+const SINGLE_HEADERS: Array<[string, string]> = [
+  ['host', 'Host'],
+  ['content-type', 'Content-Type'],
+  ['content-length', 'Content-Length'],
+  ['authorization', 'Authorization'],
+];
+
+/**
+ * Why a request is refused before its body is read, from its raw header list
+ * (name, value, name, value...) and its request target, or null. The checks
+ * run in the Python sidecar's order: Host, repeated headers, Transfer-Encoding,
+ * the target, then Content-Length.
+ */
+function transportProblem(rawHeaders: string[], target: string): { status: number; reason: string } | null {
+  const counts = new Map<string, number>();
+  let declared = '';
+  for (let i = 0; i < rawHeaders.length; i += 2) {
+    const name = rawHeaders[i].toLowerCase();
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+    if (name === 'content-length') declared = (rawHeaders[i + 1] ?? '').replace(/^[ \t]+|[ \t]+$/g, '');
+  }
+  if (!counts.has('host')) return { status: 400, reason: 'invalid request: the request has no Host header' };
+  // Readers differ on which copy of a repeated header counts.
+  for (const [name, shown] of SINGLE_HEADERS) {
+    if ((counts.get(name) ?? 0) > 1) {
+      return { status: 400, reason: `invalid request: the request repeats the ${shown} header` };
+    }
+  }
+  if (counts.has('transfer-encoding')) {
+    return { status: 400, reason: 'invalid request: send the body with a Content-Length header' };
+  }
+  if (!target.startsWith('/')) {
+    // An absolute-form target (http://host/sign) names its own host; only
+    // paths are served here.
+    return { status: 400, reason: 'the request target must be a path' };
+  }
+  if (declared && !/^[0-9]+$/.test(declared)) {
+    return { status: 400, reason: 'invalid request: the Content-Length header is not a number' };
+  }
+  if (declared.length > 16 || Number(declared || 0) > MAX_BODY_BYTES) {
+    // Refused before any of the body is read.
+    return { status: 413, reason: 'the request is too large' };
+  }
+  return null;
+}
+
 /**
  * Create (but do not start) a Node HTTP server for a sidecar. The caller is
  * responsible for `.listen()` and `.close()`.
  */
 export function createSidecarServer(sidecar: Sidecar | SidecarConfig): Server {
   const instance = sidecar instanceof Sidecar ? sidecar : new Sidecar(sidecar);
-  const server = createServer(instance.listener);
+  // The sidecar answers a request with no Host header itself, with its own text.
+  const server = createServer({ requireHostHeader: false }, instance.listener);
   server.headersTimeout = 5_000;
   server.requestTimeout = 15_000;
+  // Node's parser refuses some requests before any handler sees them (a
+  // repeated Content-Length, Transfer-Encoding with Content-Length). Answer
+  // those with the same texts the handler gives.
+  server.on('clientError', (err: NodeJS.ErrnoException & { rawPacket?: Buffer }, socket) => {
+    if (!socket.writable) {
+      socket.destroy();
+      return;
+    }
+    const head = (err.rawPacket?.toString('latin1') ?? '').split('\r\n\r\n')[0].split('\r\n');
+    const rawHeaders: string[] = [];
+    for (const line of head.slice(1)) {
+      const colon = line.indexOf(':');
+      if (colon > 0) rawHeaders.push(line.slice(0, colon), line.slice(colon + 1).replace(/^[ \t]+|[ \t]+$/g, ''));
+    }
+    const target = head[0]?.split(' ')[1] ?? '';
+    const problem = err.code?.startsWith('HPE_') ? transportProblem(rawHeaders, target) : null;
+    const reason = problem?.reason ?? 'invalid request: the request is not HTTP';
+    const status = problem?.status ?? 400;
+    instance.logRefusal(status, reason, target);
+    const body = reason + '\n';
+    socket.end(
+      `HTTP/1.1 ${status} ${status === 413 ? 'Payload Too Large' : 'Bad Request'}\r\n` +
+      'Content-Type: text/plain; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\n' +
+      `Content-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`
+    );
+  });
   return server;
 }

@@ -236,11 +236,55 @@ describe.skipIf(!ready)('the TypeScript and Python sidecars on one identity', ()
       `GET //127.0.0.1/health HTTP/1.1\r\n${host}Connection: close\r\n\r\n`,
       `POST /sign HTTP/1.1\r\n${host}Content-Type: application/json\r\nContent-Length: 2000000\r\nConnection: close\r\n\r\n{`,
       `GET /health HTTP/1.1\r\nHost: [::1]evil.example\r\nConnection: close\r\n\r\n`,
+      // Host forms.
+      ...['[::1%25lo]', '[::1]]', '[[::1]]', '[::1]:', '[::1]:123456', '[::1]:+80', '[::1', 'localhost:', 'localhost:65536',
+        'localhost:65535', '[::1]:8877', '::1', 'localhost:00080', 'localhost:80:80'].map(
+        (h) => `GET /health HTTP/1.1\r\nHost: ${h}\r\nConnection: close\r\n\r\n`
+      ),
+      // No Host, repeated headers, Transfer-Encoding, Content-Length, in that order.
+      'GET /health HTTP/1.1\r\nConnection: close\r\n\r\n',
+      'GET /health HTTP/1.0\r\n\r\n',
+      `POST /sign HTTP/1.1\r\n${host}Content-Type: application/json\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`,
+      `POST /sign HTTP/1.1\r\n${host}Content-Type: application/json\r\nContent-Length: 2\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`,
+      `POST /sign HTTP/1.1\r\n${host}Content-Type: application/json\r\nAuthorization: Bearer a\r\nAuthorization: Bearer b\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`,
+      `POST /sign HTTP/1.1\r\n${host}Content-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n2\r\n{}\r\n0\r\n\r\n`,
+      `POST /sign HTTP/1.1\r\n${host}Content-Type: application/json\r\nTransfer-Encoding: identity\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`,
+      `POST /sign HTTP/1.1\r\n${host}Content-Type: application/json\r\nContent-Length: abc\r\nConnection: close\r\n\r\n`,
+      `POST /sign HTTP/1.1\r\n${host}Content-Type: application/json\r\nContent-Length: -1\r\nConnection: close\r\n\r\n`,
+      `POST /sign HTTP/1.1\r\n${host}Content-Type: application/json\r\nContent-Length: 00000000000000002\r\nConnection: close\r\n\r\n`,
+      'POST http://x/sign HTTP/1.1\r\nContent-Type: a\r\nContent-Type: b\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n',
+      `POST http://x/sign HTTP/1.1\r\n${host}Content-Type: a\r\nContent-Type: b\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n`,
+      `POST http://x/sign HTTP/1.1\r\n${host}Content-Length: abc\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n`,
+      `POST http://x/sign HTTP/1.1\r\n${host}Content-Length: 99999999\r\nConnection: close\r\n\r\n`,
+      // Paths are compared as sent.
+      ...['//sign', '/./sign', '/%73ign', '/sign/', '/sign#x', '/SIGN'].map((target) => {
+        const body = JSON.stringify({ intent: INTENT });
+        return `POST ${target} HTTP/1.1\r\n${host}Content-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`;
+      }),
+      ...['/health?x=1', '//health', '/%68ealth'].map((target) => `GET ${target} HTTP/1.1\r\n${host}Connection: close\r\n\r\n`),
+      // Header values without the spaces and tabs around them.
+      'POST /sign HTTP/1.1\r\nHost:  127.0.0.1 \t\r\nContent-Type: \t application/json \r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]',
+      // The body: depth first, then the parse in document order, then Unicode, then the shape.
+      ...[
+        '[' + '['.repeat(70) + ' NaN',
+        '{"a": 1, "a": ' + '['.repeat(70),
+        '{"a": "\\ud800", "a": 1}',
+        '{"a": 1e400, "a": 1}',
+        '["\\ud800"]',
+        '"\\udfff"',
+        '{"intent": {"action": "a", "target": "t", "resource": "r"}, "x": "\\ud800"}',
+      ].map((body) => {
+        const bytes = Buffer.byteLength(body);
+        return `POST /sign HTTP/1.1\r\n${host}Content-Type: application/json\r\nContent-Length: ${bytes}\r\nConnection: close\r\n\r\n${body}`;
+      }),
     ];
     for (const text of requests) {
       const [pyStatus, pyBody] = statusAndBody(await rawRequest(py.base, text));
       const [tsStatus, tsBody] = statusAndBody(await rawRequest(ts.base, text));
       expect([text.split('\r\n')[0], tsStatus.slice(0, 3), tsBody]).toEqual([text.split('\r\n')[0], pyStatus.slice(0, 3), pyBody]);
+      // Every request gets an answer, not a closed connection.
+      expect([text, pyStatus]).toEqual([text, expect.stringMatching(/^[1-5][0-9][0-9] /)]);
+      expect([text, pyBody]).toEqual([text, expect.stringMatching(/./)]);
     }
     // And log the refusals made before answering the same way (time aside).
     await new Promise((r) => setTimeout(r, 200));
@@ -298,4 +342,148 @@ describe.skipIf(!ready)('the TypeScript and Python sidecars on one identity', ()
       }
     }
   }, 30_000);
+});
+
+describe.skipIf(!ready)('the TypeScript and Python sidecars on the same key files and allow-lists', () => {
+  const unlocked = fs.readFileSync(path.join(FIXTURES, 'python-unlocked.json'), 'utf8');
+  const jwkText = (
+    JSON.parse(fs.readFileSync(path.join(FIXTURES, 'python-identity.json'), 'utf8')) as {
+      main: { private_key_jwk: string };
+    }
+  ).main.private_key_jwk;
+  const jwk = JSON.parse(jwkText) as Record<string, string>;
+  const identity = JSON.parse(unlocked) as Record<string, unknown>;
+  const { public_key: _pk, ...noPublic } = identity;
+  const { public_key: _pk1, keys: _keys, v: _v, ...versionOne } = identity;
+  const deep = (n: number) => '['.repeat(n) + ']'.repeat(n);
+  const long = '7'.repeat(4301);
+
+  /** Ask Python the same question for each file: the DID it signs as, or why not. */
+  function pythonAnswers(cases: { kind: 'key' | 'allow'; path: string; did: string }[]): string[] {
+    const script = `
+import json, sys
+from vouch.sidecar import SidecarError, _identity_from_key_file, load_allowlist
+out = []
+for c in json.load(sys.stdin):
+    try:
+        if c["kind"] == "key":
+            out.append("ok:" + _identity_from_key_file(c["path"], c["did"] or None).did)
+        else:
+            out.append("ok:" + ",".join(sorted(load_allowlist(c["path"], c["did"]))))
+    except SidecarError as e:
+        out.append("error:" + str(e))
+print(json.dumps(out))
+`;
+    const result = spawnSync(python, ['-c', script], { env: pythonEnv, input: JSON.stringify(cases) });
+    if (result.status !== 0) throw new Error(result.stderr.toString());
+    return JSON.parse(result.stdout.toString()) as string[];
+  }
+
+  it('give the same answer for every key file', async () => {
+    const { resolveIdentity } = await import('../src/sidecar/identity');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-keyfiles-'));
+    try {
+      const files: Record<string, string | object> = {
+        'jwk.json': jwk,
+        'x-padded.json': { ...jwk, x: jwk.x + '=' },
+        'x-number.json': { ...jwk, x: 7 },
+        'x-empty.json': { ...jwk, x: '' },
+        'x-missing.json': { kty: 'OKP', crv: 'Ed25519', d: jwk.d },
+        'd-padded.json': { ...jwk, d: jwk.d + '=' },
+        'identity.json': unlocked,
+        'no-public.json': noPublic,
+        'public-empty.json': { ...identity, public_key: '' },
+        'public-number.json': { ...identity, public_key: 7 },
+        'id-number.json': { ...versionOne, id: 5 },
+        'private-deep.json': { private_key: deep(65) },
+        'private-long.json': { private_key: `{"n": ${long}}` },
+        'private-nan.json': { private_key: '{"n": NaN}' },
+        'private-number.json': { private_key: 5 },
+        'private-list.json': { private_key: deep(64) },
+        'file-deep.json': `{"x": ${deep(64)}}`,
+        'file-long.json': `{"x": ${long}}`,
+        'file-repeat.json': '{"kty": "OKP", "kty": "OKP"}',
+        'file-nan.json': '{"x": NaN}',
+      };
+      for (const [name, content] of Object.entries(files)) {
+        fs.writeFileSync(path.join(dir, name), typeof content === 'string' ? content : JSON.stringify(content), { mode: 0o600 });
+      }
+      // Links: a Secret volume, one that leads nowhere, a loop, one to a folder.
+      fs.mkdirSync(path.join(dir, '..2026_11_28'));
+      fs.copyFileSync(path.join(dir, 'identity.json'), path.join(dir, '..2026_11_28', 'key.json'));
+      fs.symlinkSync('..2026_11_28', path.join(dir, '..data'));
+      fs.symlinkSync(path.join('..data', 'key.json'), path.join(dir, 'secret.json'));
+      fs.symlinkSync(path.join(dir, 'missing.json'), path.join(dir, 'dangling.json'));
+      fs.symlinkSync(path.join(dir, 'loop.json'), path.join(dir, 'loop.json'));
+      fs.symlinkSync(path.join(dir, '..2026_11_28'), path.join(dir, 'folder.json'));
+      const names = [...Object.keys(files), 'secret.json', 'dangling.json', 'loop.json', 'folder.json', '..2026_11_28', 'none.json'];
+      const cases = names.flatMap((name) =>
+        ['', 'did:web:python.example'].map((did) => ({ kind: 'key' as const, path: path.join(dir, name), did }))
+      );
+      const ours: string[] = [];
+      for (const c of cases) {
+        try {
+          ours.push('ok:' + (await resolveIdentity({ keyPath: c.path, did: c.did })).did);
+        } catch (e) {
+          ours.push('error:' + (e as Error).message);
+        }
+      }
+      const theirs = pythonAnswers(cases);
+      expect(cases.map((c, i) => [path.basename(c.path), c.did, ours[i]])).toEqual(
+        cases.map((c, i) => [path.basename(c.path), c.did, theirs[i]])
+      );
+      // Both kinds of answer are in the set.
+      expect(ours.filter((a) => a.startsWith('ok:')).length).toBeGreaterThanOrEqual(6);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('give the same answer for every allow-list', async () => {
+    const { loadAllowlist } = await import('../src/sidecar/server');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-allowlists-'));
+    try {
+      const ok = '"actions": [{"name": "read.file"}]';
+      const lists: Record<string, string | Buffer> = {
+        'plain.json': `{${ok}}`,
+        'issuer.json': `{"issuer": "did:web:python.example", ${ok}}`,
+        'other-issuer.json': `{"issuer": "did:web:other", ${ok}}`,
+        'deep.json': `{${ok}, "x": ${deep(64)}}`,
+        'deep-ok.json': `{${ok}, "x": ${deep(63)}}`,
+        'deep-broken.json': '[' + '['.repeat(70) + ' NaN',
+        'long.json': `{${ok}, "n": ${long}}`,
+        'long-ok.json': `{${ok}, "n": ${'7'.repeat(4300)}}`,
+        'nan.json': `{${ok}, "n": NaN}`,
+        'infinity.json': `{${ok}, "n": -Infinity}`,
+        'bom.json': `﻿{${ok}}`,
+        'not-utf8.json': Buffer.from([0x7b, 0xff, 0x7d]),
+        'deep-not-utf8.json': Buffer.concat([Buffer.from('['.repeat(70)), Buffer.from([0xff])]),
+        'list.json': '[]',
+        'names.json': '{"actions": [{"Name": "a"}, {"name": 5}, ["name", "b"], {"name": "c"}, null, {"name": ""}]}',
+        'actions-object.json': '{"actions": {"name": "a"}}',
+        'empty.json': '{}',
+        'repeat.json': '{"actions": [{"name": "a"}], "actions": [{"name": "b"}]}',
+        'broken.json': '{',
+      };
+      for (const [name, content] of Object.entries(lists)) fs.writeFileSync(path.join(dir, name), content);
+      const cases = [...Object.keys(lists), 'none.json'].map((name) => ({
+        kind: 'allow' as const,
+        path: path.join(dir, name),
+        did: 'did:web:python.example',
+      }));
+      const ours = cases.map((c) => {
+        try {
+          return 'ok:' + [...loadAllowlist(c.path, c.did)].sort().join(',');
+        } catch (e) {
+          return 'error:' + (e as Error).message;
+        }
+      });
+      const theirs = pythonAnswers(cases);
+      expect(cases.map((c, i) => [path.basename(c.path), ours[i]])).toEqual(
+        cases.map((c, i) => [path.basename(c.path), theirs[i]])
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

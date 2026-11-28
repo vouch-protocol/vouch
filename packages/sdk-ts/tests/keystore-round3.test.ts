@@ -245,6 +245,48 @@ describe('the shared reader limits', () => {
     await expect(store().load(PY.main.did)).rejects.toThrow('its Ed25519 key cannot be read');
     editJwk('extra', '1'.repeat(4301));
     await expect(store().load(PY.main.did)).rejects.toThrow('identity file is damaged: it holds a number that is too long');
+    // Depth is checked in the JWK text before it is parsed, as in the file.
+    editJwk('extra', nested(64));
+    await expect(store().load(PY.main.did)).rejects.toThrow(
+      'identity file is damaged: it is nested too deeply (more than 64 levels)'
+    );
+    editJwk('extra', nested(63));
+    expect((await store().load(PY.main.did)).did).toBe(PY.main.did);
+    // Only text is a JWK.
+    for (const value of [5, null, { kty: 'OKP' }, ['x']]) {
+      writeUnlockedPython((t) => JSON.stringify({ ...JSON.parse(t), private_key: value }, null, 2));
+      await expect(store().load(PY.main.did)).rejects.toThrow('identity file is damaged: its Ed25519 key cannot be read');
+    }
+  });
+
+  it('checks that a file named on purpose is still the one it resolved when it opens it', async () => {
+    const { readIdentityFile } = await import('../src/keystore');
+    const file = path.join(dir, 'key.json');
+    const other = path.join(dir, 'other.json');
+    fs.writeFileSync(file, '{"x": 1}');
+    fs.writeFileSync(other, '{"x": 2}');
+    const nodeFs = createRequire(__filename)('fs') as typeof fs;
+    const realOpen = nodeFs.openSync;
+    let swapped = false;
+    nodeFs.openSync = ((p: fs.PathLike, ...rest: unknown[]) => {
+      // Another program replaces the file between the check and the open.
+      if (!swapped && String(p) === file) {
+        swapped = true;
+        nodeFs.renameSync(other, file);
+      }
+      return (realOpen as (...args: unknown[]) => number)(p, ...rest);
+    }) as typeof fs.openSync;
+    syncBuiltinESMExports();
+    try {
+      expect(() => readIdentityFile(file, { followLinks: true })).toThrow(
+        'identity file is damaged: it was replaced while it was being read'
+      );
+    } finally {
+      nodeFs.openSync = realOpen;
+      syncBuiltinESMExports();
+    }
+    expect(swapped).toBe(true);
+    expect(readIdentityFile(file, { followLinks: true }).data).toEqual({ x: 2 });
   });
 
   it('refuses scrypt settings with N of 2^(16r) or more', async () => {

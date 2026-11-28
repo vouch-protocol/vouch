@@ -886,6 +886,142 @@ CASES += [
 ]
 
 
+def _host(host):
+    return {"Host": host}
+
+
+# The shared request rules: header values trimmed, exact Host forms, paths
+# compared as sent, the order body problems are found in, and the members
+# that count as absent.
+CASES += [
+    (
+        "token with a trailing tab",
+        "token",
+        [post("/sign", with_intent(), {**JSON_LOCAL, "Authorization": "Bearer " + TOKEN + "\t"})],
+    ),
+    (
+        "token with spaces around it",
+        "token",
+        [post("/sign", with_intent(), {**JSON_LOCAL, "Authorization": "  Bearer " + TOKEN + " "})],
+    ),
+    (
+        "token after two spaces",
+        "token",
+        [post("/sign", with_intent(), {**JSON_LOCAL, "Authorization": "Bearer  " + TOKEN})],
+    ),
+    (
+        "a host with spaces and tabs around it",
+        "default",
+        [get("/health", _host(" \t127.0.0.1:8877\t "))],
+    ),
+    ("a host after a vertical tab", "default", [get("/health", _host("\x0b127.0.0.1"))]),
+    (
+        "a Content-Type with tabs around it",
+        "default",
+        [post("/sign", with_intent(), {**LOCAL, "Content-Type": "\tapplication/json\t"})],
+    ),
+]
+CASES += [
+    ("host " + host, "default", [get("/health", _host(host))])
+    for host in (
+        "[::1%25lo]",
+        "[::1%lo]:8877",
+        "[::1]]",
+        "[[::1]]",
+        "[::1]:+80",
+        "[::1]:65536",
+        "[::1]:65535",
+        "localhost:",
+        "localhost:65536",
+        "localhost:00080",
+        "localhost:+80",
+        "localhost:80:80",
+        "localhost:٨٠",
+        "127.0.0.1: 80",
+        "::1",
+        "localhost%25lo",
+    )
+]
+CASES += [
+    ("path " + target, "default", [post(target, with_intent())])
+    for target in ("//sign", "/./sign", "/%73ign", "/sign#x", "/sign/../sign", "/sign/hybrid/")
+]
+CASES += [
+    ("path " + target, "default", [get(target)])
+    for target in ("/health#x", "/health?#", "/%68ealth", "?x", "#", "health")
+]
+CASES += [
+    (
+        "too deep, then NaN, in a body that never ends",
+        "default",
+        [post("/sign", {"text": "[" + "[" * 70 + " NaN"})],
+    ),
+    (
+        "a repeated member, then too deep",
+        "default",
+        [post("/sign", {"text": '{"a": 1, "a": ' + "[" * 70})],
+    ),
+    ("a list holding a lone surrogate", "default", [post("/sign", {"text": '["\\ud800"]'})]),
+    ("a string that is a lone surrogate", "default", [post("/sign", {"text": '"\\udfff"'})]),
+    (
+        "brackets inside a string are not nesting",
+        "default",
+        [post("/sign", {"text": '{"intent": {%s, "n": "%s"}}' % (_I, "[{" * 70)})],
+    ),
+    (
+        "brackets after an escaped quote are still inside the string",
+        "default",
+        [post("/sign", {"text": '{"intent": {%s, "n": "\\"%s"}}' % (_I, "[" * 70)})],
+    ),
+    (
+        "brackets in a string that never ends",
+        "default",
+        [post("/sign", {"text": '{"intent": "' + "[" * 70})],
+    ),
+    (
+        "closing brackets first, then deep",
+        "default",
+        [post("/sign", {"text": "]" * 10 + "[" * 70})],
+    ),
+    ("just too deep", "default", [post("/sign", {"text": "[" * 65})]),
+    ("validSeconds empty text is absent", "default", [post("/sign", with_intent(validSeconds=""))]),
+    (
+        "validSeconds an empty list is absent",
+        "default",
+        [post("/sign", with_intent(validSeconds=[]))],
+    ),
+    (
+        "validSeconds an empty object falls back to valid_seconds",
+        "default",
+        [post("/sign", with_intent(validSeconds={}, valid_seconds=45))],
+    ),
+    ("valid_seconds a list", "default", [post("/sign", with_intent(valid_seconds=[60]))]),
+    ("delegation chain empty text", "default", [post("/sign", with_intent(delegationChain=""))]),
+    ("delegation chain zero", "default", [post("/sign", with_intent(delegationChain=0))]),
+    ("delegation chain false", "default", [post("/sign", with_intent(delegationChain=False))]),
+    ("delegation chain null", "default", [post("/sign", with_intent(delegationChain=None))]),
+    (
+        "delegation chain with a list link",
+        "default",
+        [post("/sign", with_intent(delegationChain=[{"iss": "did:web:a"}, []]))],
+    ),
+    ("delegation chain true", "default", [post("/sign", with_intent(delegationChain=True))]),
+    (
+        "payload-only members are not read for an intent",
+        "default",
+        [
+            post(
+                "/sign",
+                with_intent(sensitive="yes", recipient_kem_public_key=5, expiry_seconds="soon"),
+            )
+        ],
+    ),
+    ("payload false next to an intent", "default", [post("/sign", with_intent(payload=False))]),
+    ("payload zero next to an intent", "default", [post("/sign", with_intent(payload=0))]),
+    ("payload empty next to an intent", "default", [post("/sign", with_intent(payload={}))]),
+]
+
+
 def _request_body(spec):
     if spec is None:
         return b""

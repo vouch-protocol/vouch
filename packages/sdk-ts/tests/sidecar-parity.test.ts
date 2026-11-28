@@ -9,8 +9,7 @@
  * that cannot match byte for byte is an ML-DSA-44 signature, because signing
  * it is randomized; those are checked by verifying them instead.
  *
- * A few answers differ on purpose; they are listed in DIFFERENCES with the
- * reason.
+ * No answer differs: every recorded case must match.
  */
 
 import * as crypto from 'crypto';
@@ -130,40 +129,6 @@ function edPublicKey(): crypto.KeyObject {
   return crypto.createPublicKey(priv);
 }
 
-/**
- * Answers that differ from the Python sidecar on purpose. Each gives what the
- * TypeScript sidecar answers instead, and why.
- */
-// The Go sidecar's advice, word for word (go-sidecar/cmd/vouch-sidecar/server.go).
-const GO_ADVICE =
-  'this identity has no saved post-quantum key. Upgrade the Python package ' +
-  '(pip install -U vouch-protocol), then run `vouch init --did did:web:sidecar.example ' +
-  '--add-post-quantum-key`: it keeps your key and adds the post-quantum one\n';
-
-const DIFFERENCES: Record<string, { why: string; status: number; body: string | RegExp }> = {
-  'sign/hybrid without a saved key': {
-    why:
-      'The advice is the Go sidecar\'s: run `vouch init --did <DID> --add-post-quantum-key`. ' +
-      'The Python sidecar can add the key itself; this one never changes a saved identity.',
-    status: 409,
-    body: GO_ADVICE,
-  },
-  'sign/hybrid without a saved key, bad intent': {
-    why:
-      'The same status at the same point as the Python sidecar (the key is checked before the ' +
-      'intent fields); the advice is the Go sidecar\'s, as above.',
-    status: 409,
-    body: GO_ADVICE,
-  },
-  'sign/hybrid with credential status': {
-    why:
-      'As in the Go sidecar, the status entry goes into the credential under the proof set. ' +
-      'The Python signer has no status entry for that form.',
-    status: 200,
-    body: /"credentialStatus": \{"id": "https:\/\/status\.example\/1#5"\}/,
-  },
-};
-
 describe('the TypeScript sidecar answers as the Python sidecar does', () => {
   it('replays every recorded case', () => {
     expect(recording.cases.length).toBeGreaterThan(100);
@@ -177,15 +142,6 @@ describe('the TypeScript sidecar answers as the Python sidecar does', () => {
         sidecar.handle(r.method, r.target, r.headers, requestBody(r.body))
       );
 
-      const difference = DIFFERENCES[c.name];
-      if (difference) {
-        const last = responses[responses.length - 1];
-        expect(last.status).toBe(difference.status);
-        const text = last.body.toString('utf8');
-        if (typeof difference.body === 'string') expect(text).toBe(difference.body);
-        else expect(text).toMatch(difference.body);
-        return;
-      }
 
       responses.forEach((got, i) => {
         const want = c.responses[i];
@@ -217,14 +173,7 @@ describe('the TypeScript sidecar answers as the Python sidecar does', () => {
   }
 });
 
-describe('the answers that differ on purpose still hold their guards', () => {
-  it('lists a reason for each', () => {
-    for (const [name, d] of Object.entries(DIFFERENCES)) {
-      expect(recording.cases.some((c) => c.name === name), name).toBe(true);
-      expect(d.why.length).toBeGreaterThan(20);
-    }
-  });
-
+describe('the proof set', () => {
   it('signs a proof set with a status entry that both proofs cover', () => {
     const sidecar = makeSidecar('default', []);
     const response = sidecar.handle(

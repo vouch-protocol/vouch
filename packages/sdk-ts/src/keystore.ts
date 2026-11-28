@@ -265,6 +265,41 @@ function ed25519PublicX(seed: Uint8Array): string {
   return crypto.createPublicKey(key).export({ format: 'jwk' }).x as string;
 }
 
+/** Why a JSON text cannot be read, in the words a damaged file is described with. */
+export class JsonTextProblem extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'JsonTextProblem';
+  }
+}
+
+export const NOT_JSON_TEXT = 'it is not valid JSON';
+export const TOO_DEEP_TEXT = `it is nested too deeply (more than ${MAX_FILE_DEPTH} levels)`;
+export const NUMBER_TOO_LONG_TEXT = 'it holds a number that is too long';
+
+/**
+ * Parse JSON text the strict way every identity reader shares (Python's
+ * `_load_json_text`): depth first, from the raw text, then a parse that
+ * refuses NaN and Infinity, integers longer than 4300 digits and, with
+ * `uniqueMembers`, repeated member names. The first problem met in the text
+ * decides.
+ *
+ * Used for identity files, `--key` files, the JWK texts inside them and
+ * allow-list files.
+ *
+ * @throws JsonTextProblem with the reason.
+ */
+export function loadJsonText(text: string, uniqueMembers = false): unknown {
+  if (nestingTooDeep(text, MAX_FILE_DEPTH)) throw new JsonTextProblem(TOO_DEEP_TEXT);
+  try {
+    return parsePyJson(text, { uniqueMembers, maxIntDigits: PY_INT_MAX_DIGITS });
+  } catch (e) {
+    if (e instanceof PyNumberTooLong) throw new JsonTextProblem(NUMBER_TOO_LONG_TEXT);
+    if (e instanceof PyRepeatedMember) throw new JsonTextProblem('it repeats a member name');
+    throw new JsonTextProblem(NOT_JSON_TEXT);
+  }
+}
+
 /** The stated public key must be the one the private key makes. */
 export function checkEd25519Halves(privateJwk: unknown, publicJwk: unknown): void {
   let priv: unknown;
@@ -272,13 +307,14 @@ export function checkEd25519Halves(privateJwk: unknown, publicJwk: unknown): voi
   let x: string;
   try {
     if (typeof privateJwk !== 'string' || typeof publicJwk !== 'string') throw new Error('not text');
-    priv = parsePyJson(privateJwk, { maxIntDigits: PY_INT_MAX_DIGITS });
-    pub = parsePyJson(publicJwk, { maxIntDigits: PY_INT_MAX_DIGITS });
+    // The JWK texts are read as strictly as the file around them.
+    priv = loadJsonText(privateJwk);
+    pub = loadJsonText(publicJwk);
     const seed = strictB64url(member(priv, 'd'));
     if (seed.length !== 32) throw new Error('not a 32-byte seed');
     x = ed25519PublicX(seed);
   } catch (e) {
-    if (e instanceof PyNumberTooLong) throw damaged('it holds a number that is too long');
+    if (e instanceof JsonTextProblem && e.message !== NOT_JSON_TEXT) throw damaged(e.message);
     throw damaged('its Ed25519 key cannot be read');
   }
   const privateObj = priv as Record<string, unknown>;
@@ -294,11 +330,17 @@ export function checkEd25519Halves(privateJwk: unknown, publicJwk: unknown): voi
 }
 
 /**
- * Read an identity file: a regular file (not a link) of at most 1 MiB, holding
- * UTF-8 JSON text that is an object, with no repeated member name and no lone
- * surrogate in any string. The file is opened without following a link and
- * without waiting on a FIFO, and the opened file is what is checked, so it
- * cannot be swapped in between (Python's `_read_json_file`).
+ * Read an identity file: a regular file of at most 1 MiB, holding UTF-8 JSON
+ * text that is an object, nested at most 64 levels, with no repeated member
+ * name, no integer longer than 4300 digits and no lone surrogate in any
+ * string. The file is opened without following a link and without waiting on
+ * a FIFO, and the opened file is what is checked, so it cannot be swapped in
+ * between (Python's `_read_json_file`).
+ *
+ * Files found in the keystore are never read through a link. A path the user
+ * names (`followLinks`), such as a Kubernetes Secret volume where every file
+ * is a link, is resolved first; the file it leads to gets the same checks,
+ * and must still be that file when it is opened.
  *
  * @throws NodeJS.ErrnoException with code ENOENT when there is no file, or
  *   another system error when it cannot be opened.
@@ -316,8 +358,17 @@ export function readIdentityFile(
   let target = file;
   let resolved: fs.Stats | undefined;
   if (opts.followLinks) {
-    target = fs.realpathSync(file);
-    resolved = fs.statSync(target);
+    try {
+      target = fs.realpathSync(file);
+    } catch (e) {
+      // A loop of links leads to no file; Python's realpath gives the link
+      // back, which is not a regular file.
+      if ((e as NodeJS.ErrnoException).code === 'ELOOP') throw damaged('it is not a regular file');
+      throw e;
+    }
+    resolved = fs.lstatSync(target);
+    // Not even opened: opening a device or a FIFO can have effects.
+    if (!resolved.isFile()) throw damaged('it is not a regular file');
   }
   let fd: number;
   try {
@@ -326,7 +377,7 @@ export function readIdentityFile(
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw e;
     let isLink = false;
     try {
-      isLink = fs.lstatSync(file).isSymbolicLink();
+      isLink = fs.lstatSync(target).isSymbolicLink();
     } catch {
       isLink = false;
     }
@@ -338,7 +389,7 @@ export function readIdentityFile(
     const info = fs.fstatSync(fd);
     if (!info.isFile()) throw damaged('it is not a regular file');
     if (resolved && (info.dev !== resolved.dev || info.ino !== resolved.ino)) {
-      throw damaged('it changed while it was being read');
+      throw damaged('it was replaced while it was being read');
     }
     if (info.size > MAX_IDENTITY_FILE_BYTES) throw damaged('it is too large');
     const buffer = Buffer.alloc(MAX_IDENTITY_FILE_BYTES + 1);
@@ -354,9 +405,7 @@ export function readIdentityFile(
   }
   if (raw.length > MAX_IDENTITY_FILE_BYTES) throw damaged('it is too large');
   // Depth first, from the raw text, whatever else is wrong with it.
-  if (nestingTooDeep(raw, MAX_FILE_DEPTH)) {
-    throw damaged(`it is nested too deeply (more than ${MAX_FILE_DEPTH} levels)`);
-  }
+  if (nestingTooDeep(raw, MAX_FILE_DEPTH)) throw damaged(TOO_DEEP_TEXT);
   let text: string;
   try {
     text = UTF8.decode(raw);
@@ -365,11 +414,9 @@ export function readIdentityFile(
   }
   let data: unknown;
   try {
-    data = parsePyJson(text, { uniqueMembers: true, maxIntDigits: PY_INT_MAX_DIGITS });
+    data = loadJsonText(text, true);
   } catch (e) {
-    if (e instanceof PyRepeatedMember) throw damaged('it repeats a member name');
-    if (e instanceof PyNumberTooLong) throw damaged('it holds a number that is too long');
-    throw damaged('it is not valid JSON');
+    throw damaged((e as JsonTextProblem).message);
   }
   if (!isJsonObject(data)) throw damaged('it is not a JSON object');
   if (!allTextWellFormed(data)) throw damaged('it holds text that is not valid Unicode');

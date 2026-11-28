@@ -12,7 +12,6 @@
  */
 
 import * as crypto from 'node:crypto';
-import * as fs from 'node:fs';
 
 import {
   checkEd25519Halves,
@@ -20,14 +19,16 @@ import {
   IdentityDamagedError,
   IdentityLockedError,
   IdentityNotFoundError,
+  loadJsonText,
   MLDSA44,
+  NOT_JSON_TEXT,
   readIdentityFile,
   readUnlockedKeys,
   WrongPasswordError,
   type StoredKey,
 } from '../keystore';
 import { decode as decodeMultikey, encodeEd25519Public } from '../multikey';
-import { isJsonObject, parsePyJson, strictB64url } from '../pycompat';
+import { isJsonObject, strictB64url } from '../pycompat';
 import {
   describeSystemError,
   KEY_EPHEMERAL,
@@ -92,9 +93,12 @@ export function seedFromPrivateJwk(raw: unknown): Uint8Array {
   let jwk: unknown = raw;
   if (typeof raw === 'string') {
     try {
-      jwk = parsePyJson(raw, { constants: true });
-    } catch {
-      throw new SidecarError('the private key is not a JWK');
+      // As strict as an identity file: no NaN, no 4301-digit integers.
+      jwk = loadJsonText(raw);
+    } catch (e) {
+      const problem = (e as Error).message;
+      if (problem === NOT_JSON_TEXT) throw new SidecarError('the private key is not a JWK');
+      throw new SidecarError(`the private key is not a JWK: ${problem}`);
     }
   }
   if (!isJsonObject(jwk) || jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519') {
@@ -113,22 +117,13 @@ export function seedFromPrivateJwk(raw: unknown): Uint8Array {
   if (seed.length !== 32) {
     throw new SidecarError('the private key must be 32 bytes, base64url-encoded');
   }
-  const stated = jwk.x;
-  // When the JWK states its public half (as text or not), it must match.
-  if (Object.prototype.hasOwnProperty.call(jwk, 'x')) {
-    let matches = false;
-    try {
-      const statedBytes = strictB64url(stated);
-      const derived = publicFromSeed(seed);
-      matches =
-        statedBytes.length === derived.length &&
-        crypto.timingSafeEqual(Buffer.from(statedBytes), Buffer.from(derived));
-    } catch {
-      matches = false;
-    }
-    if (!matches) {
-      throw new SidecarError('the public key in the key file does not match its private key');
-    }
+  // "x", when stated, is compared as exact unpadded base64url text, as every
+  // reader does. It is a public value, so a plain comparison is fine.
+  if (
+    Object.prototype.hasOwnProperty.call(jwk, 'x') &&
+    jwk.x !== Buffer.from(publicFromSeed(seed)).toString('base64url')
+  ) {
+    throw new SidecarError('the public key in the key file does not match its private key');
   }
   return seed;
 }
@@ -165,10 +160,12 @@ export function noKeyError(did?: string): SidecarError {
 }
 
 function identityFromKeyFile(file: string, did: string | undefined): ResolvedIdentity {
-  // Read by the same rules as an identity file in the keystore.
+  // Read by the same rules as an identity file in the keystore. A path named
+  // on the command line may be a link (a Kubernetes Secret volume): it is
+  // followed, and the file it leads to is checked.
   let data: Record<string, unknown>;
   try {
-    data = readIdentityFile(file).data;
+    data = readIdentityFile(file, { followLinks: true }).data;
   } catch (e) {
     if (e instanceof IdentityDamagedError) throw new SidecarError(`the key file is damaged: ${e.message}`);
     throw new SidecarError(`cannot read the key file: ${describeSystemError(e)}`);
@@ -186,6 +183,17 @@ function identityFromKeyFile(file: string, did: string | undefined): ResolvedIde
     );
   }
   const privateJwk = Object.prototype.hasOwnProperty.call(data, 'private_key') ? data.private_key : data;
+  if (typeof privateJwk === 'string') {
+    // The JWK text inside the file is held to the same rules as the file.
+    try {
+      loadJsonText(privateJwk);
+    } catch (e) {
+      const problem = (e as Error).message;
+      if (problem !== NOT_JSON_TEXT) {
+        throw new SidecarError(`the key file is damaged: identity file is damaged: ${problem}`);
+      }
+    }
+  }
   const seed = seedFromPrivateJwk(privateJwk);
   if (fileDid !== undefined) {
     // An identity file states its public key; it must be this key's.
@@ -195,8 +203,12 @@ function identityFromKeyFile(file: string, did: string | undefined): ResolvedIde
       d: Buffer.from(seed).toString('base64url'),
       x: Buffer.from(publicFromSeed(seed)).toString('base64url'),
     });
+    const publicKey = Object.prototype.hasOwnProperty.call(data, 'public_key') ? data.public_key : undefined;
     try {
-      checkEd25519Halves(checked, data.public_key);
+      if (typeof publicKey !== 'string' || !publicKey) {
+        throw new IdentityDamagedError('identity file is damaged: it has no public key');
+      }
+      checkEd25519Halves(checked, publicKey);
     } catch (e) {
       if (e instanceof IdentityDamagedError) throw new SidecarError(`the key file is damaged: ${e.message}`);
       throw e;

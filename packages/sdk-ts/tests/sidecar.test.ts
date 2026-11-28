@@ -394,6 +394,43 @@ describe('startup settings', () => {
       'cannot read the allow-list: No such file or directory'
     );
     write({ actions: [{ name: 'read.file' }] });
+    const message = (text: string): string => {
+      write(text);
+      try {
+        loadAllowlist(file, 'did:web:localhost');
+        return 'read';
+      } catch (e) {
+        return (e as Error).message;
+      }
+    };
+    // The same strict reading as identity files: depth first, whatever else is wrong.
+    expect(message('{"actions": [{"name": "a"}], "x": ' + '['.repeat(64) + ']'.repeat(64) + '}')).toBe(
+      `${file} cannot be used: it is nested too deeply (more than 64 levels)`
+    );
+    expect(message('{"actions": [{"name": "a"}], "x": ' + '['.repeat(63) + ']'.repeat(63) + '}')).toBe('read');
+    expect(message('[' + '['.repeat(70) + ' NaN')).toBe(`${file} cannot be used: it is nested too deeply (more than 64 levels)`);
+    // Before the text is decoded, too.
+    fs.writeFileSync(file, Buffer.concat([Buffer.from('['.repeat(70)), Buffer.from([0xff])]));
+    expect(() => loadAllowlist(file, 'did:web:localhost')).toThrow(
+      `${file} cannot be used: it is nested too deeply (more than 64 levels)`
+    );
+    expect(message('{"actions": [{"name": "a"}], "n": ' + '9'.repeat(4301) + '}')).toBe(
+      `${file} cannot be used: it holds a number that is too long`
+    );
+    expect(message('{"actions": [{"name": "a"}], "n": ' + '9'.repeat(4300) + '}')).toBe('read');
+    for (const constant of ['NaN', 'Infinity', '-Infinity']) {
+      expect(message(`{"actions": [{"name": "a"}], "n": ${constant}}`)).toBe(`${file} is not valid JSON`);
+    }
+    expect(message('﻿{"actions": [{"name": "a"}]}')).toBe(`${file} is not valid JSON`);
+    fs.writeFileSync(file, Buffer.from([0x7b, 0xff, 0x7d]));
+    expect(() => loadAllowlist(file, 'did:web:localhost')).toThrow(`${file} is not valid JSON`);
+    // Exact member names only; entries that are not objects, and names that
+    // are not text, are passed over.
+    write('{"actions": [{"Name": "a"}, {"name": 5}, ["name", "b"], {"name": "c"}, null], "Issuer": "did:web:other"}');
+    expect([...loadAllowlist(file, 'did:web:localhost')]).toEqual(['c']);
+    write('{"actions": {"name": "a"}}');
+    expect(() => loadAllowlist(file, 'did:web:localhost')).toThrow(`${file} names no actions`);
+    write({ actions: [{ name: 'read.file' }] });
     const sidecar = await build(['--did', 'did:web:localhost', '--dev', '--allowlist', file]);
     const refused = sidecar.handle('POST', '/sign', { host: 'localhost', 'content-type': 'application/json' },
       Buffer.from(JSON.stringify({ intent: { ...INTENT, action: 'write.file' } })));
@@ -473,9 +510,12 @@ function request(
   port: number,
   opts: { method?: string; path?: string; headers?: Record<string, string>; body?: string }
 ): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
+  // A body goes with its Content-Length: the sidecars refuse chunked bodies.
+  const headers =
+    opts.body === undefined ? opts.headers : { 'Content-Length': String(Buffer.byteLength(opts.body)), ...opts.headers };
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { host: '127.0.0.1', port, method: opts.method ?? 'GET', path: opts.path ?? '/', headers: opts.headers },
+      { host: '127.0.0.1', port, method: opts.method ?? 'GET', path: opts.path ?? '/', headers },
       (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (c: Buffer) => chunks.push(c));
@@ -519,14 +559,14 @@ describe('the HTTP server', () => {
         port,
         `POST /sign HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: ${MAX_BODY_BYTES + 1}\r\n\r\n{`
       );
-      expect(answer).toMatch(/^HTTP\/1\.1 400 /);
-      expect(answer).toContain('the request is too large');
+      expect(answer).toMatch(/^HTTP\/1\.1 413 /);
+      expect(answer).toContain('\r\n\r\nthe request is too large\n');
     } finally {
       await close();
     }
   });
 
-  it('refuses a streamed body that grows past the limit', async () => {
+  it('refuses a chunked body, asking for a Content-Length', async () => {
     const { port, close } = await serve(devSidecar());
     try {
       const chunk = 'x'.repeat(256 * 1024);
@@ -534,7 +574,7 @@ describe('the HTTP server', () => {
       for (let i = 0; i < 5; i++) text += `${chunk.length.toString(16)}\r\n${chunk}\r\n`;
       const answer = await raw(port, text + '0\r\n\r\n');
       expect(answer).toMatch(/^HTTP\/1\.1 400 /);
-      expect(answer).toContain('the request is too large');
+      expect(answer).toContain('\r\n\r\ninvalid request: send the body with a Content-Length header\n');
     } finally {
       await close();
     }
@@ -795,12 +835,158 @@ describe('the passphrase prompt', () => {
 // ---------------------------------------------------------------------------
 
 describe('requests the server refuses before answering them', () => {
-  it('refuses more than one Host header', async () => {
+  /** The status line and body of the answer to one raw request. */
+  async function answerTo(port: number, text: string): Promise<[string, string]> {
+    const answer = await raw(port, text);
+    return [answer.split('\r\n')[0], answer.slice(answer.indexOf('\r\n\r\n') + 4)];
+  }
+  const BAD = 'HTTP/1.1 400 Bad Request';
+  const SIGN_HEAD = 'POST /sign HTTP/1.1\r\nContent-Type: application/json\r\n';
+
+  it('refuses a request with no Host header, in HTTP/1.1 and HTTP/1.0', async () => {
     const { port, close } = await serve(devSidecar());
     try {
-      const answer = await raw(port, 'GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: evil.example\r\n\r\n');
-      expect(answer).toMatch(/^HTTP\/1\.1 400 /);
-      expect(answer).toContain('\r\n\r\nthe request has more than one Host header\n');
+      for (const version of ['1.1', '1.0']) {
+        expect(await answerTo(port, `GET /health HTTP/${version}\r\n\r\n`)).toEqual([
+          BAD,
+          'invalid request: the request has no Host header\n',
+        ]);
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it('refuses a repeated Host, Content-Type, Content-Length or Authorization header', async () => {
+    const { port, close } = await serve(devSidecar());
+    try {
+      const cases: Array<[string, string]> = [
+        ['GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: evil.example\r\n\r\n', 'Host'],
+        ['GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nhost: 127.0.0.1\r\n\r\n', 'Host'],
+        [`${SIGN_HEAD}Host: 127.0.0.1\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\n{}`, 'Content-Type'],
+        [`${SIGN_HEAD}Host: 127.0.0.1\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\n{}`, 'Content-Length'],
+        [`${SIGN_HEAD}Host: 127.0.0.1\r\nContent-Length: 2\r\nContent-Length: 3\r\n\r\n{} `, 'Content-Length'],
+        [`${SIGN_HEAD}Host: 127.0.0.1\r\nAuthorization: Bearer a\r\nAuthorization: Bearer b\r\nContent-Length: 2\r\n\r\n{}`, 'Authorization'],
+      ];
+      for (const [text, name] of cases) {
+        expect([name, ...(await answerTo(port, text))]).toEqual([
+          name,
+          BAD,
+          `invalid request: the request repeats the ${name} header\n`,
+        ]);
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it('refuses any Transfer-Encoding, with or without a Content-Length', async () => {
+    const { port, close } = await serve(devSidecar());
+    try {
+      for (const extra of [
+        'Transfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n',
+        'Transfer-Encoding: identity\r\nContent-Length: 2\r\n\r\n{}',
+        'Transfer-Encoding: chunked\r\nContent-Length: 2\r\n\r\n{}',
+        'Transfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n',
+      ]) {
+        expect([extra.split('\r\n')[0], ...(await answerTo(port, `${SIGN_HEAD}Host: 127.0.0.1\r\n${extra}`))]).toEqual([
+          extra.split('\r\n')[0],
+          BAD,
+          'invalid request: send the body with a Content-Length header\n',
+        ]);
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it('refuses a Content-Length that is not a number, and one too large at once', async () => {
+    const { port, close } = await serve(devSidecar());
+    try {
+      for (const value of ['abc', '-1', '+2', '2.0', '0x2', '2 2']) {
+        expect([value, ...(await answerTo(port, `${SIGN_HEAD}Host: 127.0.0.1\r\nContent-Length: ${value}\r\n\r\n{}`))]).toEqual([
+          value,
+          BAD,
+          'invalid request: the Content-Length header is not a number\n',
+        ]);
+      }
+      // More than 16 digits is too large even when the value is small. Nothing
+      // of the body is sent, so only an answer given before reading it arrives.
+      for (const value of [String(MAX_BODY_BYTES + 1), '00000000000000002', '99999999999999999999999']) {
+        expect([value, ...(await answerTo(port, `${SIGN_HEAD}Host: 127.0.0.1\r\nContent-Length: ${value}\r\n\r\n`))]).toEqual([
+          value,
+          'HTTP/1.1 413 Payload Too Large',
+          'the request is too large\n',
+        ]);
+      }
+      // Sixteen digits within the limit is a length like any other.
+      const body = JSON.stringify({ intent: INTENT });
+      const [status] = await answerTo(
+        port,
+        `${SIGN_HEAD}Host: 127.0.0.1\r\nContent-Length: ${String(body.length).padStart(16, '0')}\r\n\r\n${body}`
+      );
+      expect(status).toBe('HTTP/1.1 200 OK');
+    } finally {
+      await close();
+    }
+  });
+
+  it('checks Host, repeats, Transfer-Encoding, the target and Content-Length in that order', async () => {
+    const { port, close } = await serve(devSidecar());
+    try {
+      const cases: Array<[string, string]> = [
+        ['POST http://x/sign HTTP/1.1\r\nContent-Type: a\r\nContent-Type: b\r\nTransfer-Encoding: chunked\r\n\r\n', 'invalid request: the request has no Host header'],
+        ['POST http://x/sign HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: a\r\nContent-Type: b\r\nTransfer-Encoding: chunked\r\n\r\n', 'invalid request: the request repeats the Content-Type header'],
+        ['POST http://x/sign HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: abc\r\nTransfer-Encoding: chunked\r\n\r\n', 'invalid request: send the body with a Content-Length header'],
+        ['POST http://x/sign HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: abc\r\n\r\n', 'the request target must be a path'],
+        ['POST http://x/sign HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 99999999\r\n\r\n', 'the request target must be a path'],
+      ];
+      for (const [text, reason] of cases) {
+        expect([text, (await answerTo(port, text))[1]]).toEqual([text, reason + '\n']);
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it('serves only the exact paths, compared as sent', async () => {
+    const { port, close } = await serve(devSidecar());
+    try {
+      const body = JSON.stringify({ intent: INTENT });
+      for (const target of ['//sign', '/./sign', '/%73ign', '/sign/', '/sign#x', '/SIGN', '/sign/../sign']) {
+        const [status, text] = await answerTo(
+          port,
+          `POST ${target} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`
+        );
+        expect([target, status, text]).toEqual([target, 'HTTP/1.1 404 Not Found', 'not found\n']);
+      }
+      for (const target of ['/health?x=1', '/health?', '//health', '/%68ealth']) {
+        const [status] = await answerTo(port, `GET ${target} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n`);
+        expect([target, status]).toEqual([target, target.startsWith('/health') ? 'HTTP/1.1 200 OK' : 'HTTP/1.1 404 Not Found']);
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it('takes a Host only in its exact forms', async () => {
+    const { port, close } = await serve(devSidecar());
+    const denied = 'this sidecar only answers local requests\n';
+    try {
+      for (const host of ['[::1]', '[::1]:8877', '::1', 'localhost:65535', '127.0.0.1:1', 'localhost:00080']) {
+        expect([host, (await answerTo(port, `GET /health HTTP/1.1\r\nHost: ${host}\r\n\r\n`))[0]]).toEqual([host, 'HTTP/1.1 200 OK']);
+      }
+      for (const host of [
+        '[::1%25lo]', '[::1%lo]:8877', '[::1]]', '[[::1]]', '[::1]:', '[::1]:123456', '[::1]:+80', '[::1]:65536',
+        '[::1', 'localhost:', 'localhost:65536', 'localhost:+80', 'localhost:0x50', '127.0.0.1:123456', '[::1]evil',
+        'localhost:80:80',
+      ]) {
+        expect([host, ...(await answerTo(port, `GET /health HTTP/1.1\r\nHost: ${host}\r\n\r\n`))]).toEqual([
+          host,
+          'HTTP/1.1 403 Forbidden',
+          denied,
+        ]);
+      }
     } finally {
       await close();
     }
@@ -829,30 +1015,15 @@ describe('requests the server refuses before answering them', () => {
     }
   });
 
-  it('stops reading a streamed body as soon as it passes the limit', async () => {
+  it('answers a chunked request before reading any of its body', async () => {
     const { port, close } = await serve(devSidecar());
-    const socket = net.connect(port, '127.0.0.1');
-    let answer = '';
-    socket.on('data', (d) => (answer += d.toString('utf8')));
-    socket.on('error', () => undefined);
     try {
-      await new Promise<void>((resolve) => socket.on('connect', () => resolve()));
-      socket.write('POST /sign HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n');
-      const chunk = 'x'.repeat(64 * 1024);
-      // Keep sending without ever ending the body: only a server that stops at
-      // the limit answers.
-      let sent = 0;
-      while (!answer && sent < 8 * MAX_BODY_BYTES && !socket.destroyed) {
-        await new Promise<void>((resolve) => socket.write(`${chunk.length.toString(16)}\r\n${chunk}\r\n`, () => resolve()));
-        sent += chunk.length;
-        await new Promise((r) => setImmediate(r));
-      }
-      for (let i = 0; i < 50 && !answer; i++) await new Promise((r) => setTimeout(r, 20));
-      expect(answer).toMatch(/^HTTP\/1\.1 400 /);
-      expect(answer).toContain('the request is too large');
-      expect(sent).toBeLessThan(8 * MAX_BODY_BYTES);
+      // The body never comes: only a server that refuses at once answers.
+      expect(await answerTo(port, `${SIGN_HEAD}Host: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n`)).toEqual([
+        BAD,
+        'invalid request: send the body with a Content-Length header\n',
+      ]);
     } finally {
-      socket.destroy();
       await close();
     }
   });
@@ -991,9 +1162,12 @@ describe('base64url in a key file', () => {
     return text.slice(0, -1) + url[url.indexOf(text[text.length - 1]) + 1];
   };
 
-  it('takes d and x with or without up to two padding characters', async () => {
+  it('takes d with or without up to two padding characters, and x only as exact unpadded text', async () => {
     expect(await startWith({ d: jwk.d + '=' })).toBe('started');
-    expect(await startWith({ d: jwk.d + '==', x: jwk.x + '=' })).toBe('started');
+    expect(await startWith({ d: jwk.d + '==', x: jwk.x })).toBe('started');
+    for (const x of [jwk.x + '=', jwk.x + '==']) {
+      expect([x, await startWith({ x })]).toEqual([x, 'the public key in the key file does not match its private key']);
+    }
   });
 
   it('refuses d that is not strict base64url', async () => {
@@ -1017,6 +1191,10 @@ describe('refusals before a request is answered', () => {
       await raw(port, 'GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: evil.example\r\n\r\n');
       await raw(port, 'GET http://127.0.0.1/sign HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n');
       await raw(port, `POST /sign HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: ${MAX_BODY_BYTES + 1}\r\n\r\n{`);
+      // Refusals made by Node's own parser are logged the same way.
+      await raw(port, 'POST /sign?x=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\nContent-Length: 3\r\n\r\n{}');
+      await raw(port, 'POST //sign HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: abc\r\n\r\n');
+      await raw(port, 'GET /health HTTP/1.1\r\n\r\n');
     } finally {
       await close();
     }
@@ -1025,9 +1203,12 @@ describe('refusals before a request is answered', () => {
       expect(time).toMatch(/Z$/);
       return rest;
     })).toEqual([
-      { level: 'WARN', msg: 'refused', status: 400, reason: 'the request has more than one Host header', path: '/health' },
+      { level: 'WARN', msg: 'refused', status: 400, reason: 'invalid request: the request repeats the Host header', path: '/health' },
       { level: 'WARN', msg: 'refused', status: 400, reason: 'the request target must be a path', path: 'http://127.0.0.1/sign' },
-      { level: 'WARN', msg: 'refused', status: 400, reason: 'the request is too large', path: '/sign' },
+      { level: 'WARN', msg: 'refused', status: 413, reason: 'the request is too large', path: '/sign' },
+      { level: 'WARN', msg: 'refused', status: 400, reason: 'invalid request: the request repeats the Content-Length header', path: '/sign?x=1' },
+      { level: 'WARN', msg: 'refused', status: 400, reason: 'invalid request: the Content-Length header is not a number', path: '//sign' },
+      { level: 'WARN', msg: 'refused', status: 400, reason: 'invalid request: the request has no Host header', path: '/health' },
     ]);
   });
 });
@@ -1048,8 +1229,17 @@ describe('a --key file, read as an identity file is read', () => {
     );
     const { public_key: _dropped, ...withoutPublic } = data();
     expect(await startupError(['--key', write(withoutPublic)])).toBe(
-      'the key file is damaged: identity file is damaged: its Ed25519 key cannot be read'
+      'the key file is damaged: identity file is damaged: it has no public key'
     );
+    for (const publicKey of ['', 7, null, { kty: 'OKP' }]) {
+      expect([publicKey, await startupError(['--key', write({ ...data(), public_key: publicKey })])]).toEqual([
+        publicKey,
+        'the key file is damaged: identity file is damaged: it has no public key',
+      ]);
+    }
+    // Only a file that names its identity (a text "id") must state one.
+    const { public_key: _also, keys: _rows, v: _v, ...plain } = data();
+    expect((await build(['--key', write({ ...plain, id: 5 }), '--did', 'did:web:x'])).did).toBe('did:web:x');
     // A bare JWK names no identity and states no separate public key.
     expect((await build(['--key', write(jwk), '--did', 'did:web:x'])).did).toBe('did:web:x');
   });
@@ -1070,23 +1260,99 @@ describe('a --key file, read as an identity file is read', () => {
     );
   });
 
-  it('refuses a link, and a FIFO without waiting on it', async () => {
+  it('follows a link it is given, as a Kubernetes Secret volume holds, and checks the file it leads to', async () => {
     if (process.platform === 'win32') return;
     const target = write(jwk);
-    const link = path.join(home, 'link.json');
-    fs.symlinkSync(target, link);
-    expect(await startupError(['--key', link, '--did', 'did:web:x'])).toBe(
-      'the key file is damaged: identity file is damaged: it is not a regular file'
+    // A Secret volume: key.json -> ..data/key.json -> ..2026_11_28/key.json.
+    const versioned = path.join(home, '..2026_11_28');
+    fs.mkdirSync(versioned, { recursive: true });
+    fs.renameSync(target, path.join(versioned, 'key.json'));
+    fs.symlinkSync('..2026_11_28', path.join(home, '..data'));
+    const link = path.join(home, 'secret-key.json');
+    fs.symlinkSync(path.join('..data', 'key.json'), link);
+    expect((await build(['--key', link, '--did', 'did:web:x'])).did).toBe('did:web:x');
+
+    // A link that leads nowhere, to a folder, or round in a loop.
+    const dangling = path.join(home, 'dangling.json');
+    fs.symlinkSync(path.join(home, 'missing.json'), dangling);
+    expect(await startupError(['--key', dangling, '--did', 'did:web:x'])).toBe(
+      'cannot read the key file: No such file or directory'
     );
+    const toFolder = path.join(home, 'folder.json');
+    fs.symlinkSync(versioned, toFolder);
+    const loop = path.join(home, 'loop.json');
+    fs.symlinkSync(loop, loop);
+    for (const file of [toFolder, loop, versioned]) {
+      expect([file, await startupError(['--key', file, '--did', 'did:web:x'])]).toEqual([
+        file,
+        'the key file is damaged: identity file is damaged: it is not a regular file',
+      ]);
+    }
+  });
+
+  it('refuses a FIFO, directly or through a link, without opening it', async () => {
+    if (process.platform === 'win32') return;
     const fifo = path.join(home, 'fifo.json');
     if (spawnSync('mkfifo', [fifo]).status !== 0) return;
-    expect(await startupError(['--key', fifo, '--did', 'did:web:x'])).toBe(
-      'the key file is damaged: identity file is damaged: it is not a regular file'
-    );
-    // The same for an identity in the keystore.
+    const link = path.join(home, 'fifo-link.json');
+    fs.symlinkSync(fifo, link);
+    // A writer waits on the FIFO: it gets through only if someone opens it.
+    const opened = path.join(home, 'opened');
+    const writer = spawn('sh', ['-c', `exec 3>"${fifo}"; echo yes > "${opened}"`], { stdio: 'ignore' });
+    try {
+      await new Promise((r) => setTimeout(r, 100));
+      for (const file of [fifo, link]) {
+        expect([file, await startupError(['--key', file, '--did', 'did:web:x'])]).toEqual([
+          file,
+          'the key file is damaged: identity file is damaged: it is not a regular file',
+        ]);
+      }
+      await new Promise((r) => setTimeout(r, 300));
+      expect(fs.existsSync(opened)).toBe(false);
+    } finally {
+      writer.kill('SIGKILL');
+    }
+    // A file found in the keystore is never read through a link, nor a FIFO.
     fs.renameSync(fifo, path.join(keyDir, 'did-web-fifo.example.json'));
     expect(await startupError(['--did', 'did:web:fifo.example'])).toBe(
       'the identity for did:web:fifo.example is damaged: identity file is damaged: it is not a regular file'
     );
+    const pyDid = data().id as string;
+    const name = new EncryptedFileKeyStore({ keyDir }).filename(pyDid);
+    const inside = path.join(keyDir, 'saved.data');
+    fs.copyFileSync(path.join(FIXTURES, 'python-unlocked.json'), inside);
+    fs.symlinkSync(inside, name);
+    expect(await startupError(['--did', pyDid])).toBe(
+      `the identity for ${pyDid} is damaged: identity file is damaged: it is not a regular file`
+    );
+    // A link that leads out of the keystore names no file of it, as in Python.
+    fs.rmSync(name);
+    const outside = path.join(home, 'saved.json');
+    fs.copyFileSync(path.join(FIXTURES, 'python-unlocked.json'), outside);
+    fs.symlinkSync(outside, name);
+    expect(await startupError(['--did', pyDid])).toMatch(new RegExp(`^no signing key for ${pyDid}: `));
+    fs.rmSync(name);
+  });
+
+  it('holds the JWK text inside the file to the rules of the file', async () => {
+    const deep = '['.repeat(65) + ']'.repeat(65);
+    const long = '1'.repeat(4301);
+    const cases: Array<[string, string]> = [
+      [deep, 'the key file is damaged: identity file is damaged: it is nested too deeply (more than 64 levels)'],
+      [`{"n": ${long}}`, 'the key file is damaged: identity file is damaged: it holds a number that is too long'],
+      [`{"n": -${long}}`, 'the key file is damaged: identity file is damaged: it holds a number that is too long'],
+      ['{"n": NaN}', 'the private key is not a JWK'],
+      ['{"n": Infinity}', 'the private key is not a JWK'],
+      ['not json', 'the private key is not a JWK'],
+      [`{"n": ${'1'.repeat(4300)}}`, 'the key must be an Ed25519 JWK (kty OKP, crv Ed25519)'],
+      ['['.repeat(64) + ']'.repeat(64), 'the key must be an Ed25519 JWK (kty OKP, crv Ed25519)'],
+    ];
+    for (const [privateKey, reason] of cases) {
+      const file = write({ private_key: privateKey });
+      expect([privateKey.slice(0, 20), await startupError(['--key', file, '--did', 'did:web:x'])]).toEqual([
+        privateKey.slice(0, 20),
+        reason,
+      ]);
+    }
   });
 });
