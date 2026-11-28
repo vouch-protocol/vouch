@@ -775,3 +775,69 @@ def test_over_real_http(running):
     except urllib.error.URLError:
         pass
     assert http(f"{base}/health")[0] == 200
+
+
+# ---------------------------------------------------------------------------
+# Signing with a cloud key (--kms)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def fake_aws(monkeypatch):
+    """A stand-in boto3 whose KMS client holds a local Ed25519 key."""
+    from tests.test_kms import FakeAWS
+
+    fake = FakeAWS()
+    monkeypatch.setitem(
+        __import__("sys").modules, "boto3", types.SimpleNamespace(client=lambda *a, **k: fake)
+    )
+    monkeypatch.delenv(sidecar.KMS_ENV, raising=False)
+    return fake
+
+
+def test_sidecar_signs_with_a_cloud_key(temp_keystore, fake_aws):
+    from tests.test_kms import _public_jwk
+
+    sc = sidecar.build_sidecar(parse("--kms", "aws:alias/agent", "--did", DID))
+    assert sc.config.key_source == "cloud key" and sc.config.did == DID
+    credential = post(sc, {"intent": INTENT}).json()
+    ok, passport = vouch.Verifier.verify(credential, public_key=_public_jwk(fake_aws.key))
+    assert ok and passport.issuer == DID
+    assert get(sc, "/health").json()["key"] == "cloud key"
+    document = get(sc, "/.well-known/did.json").json()
+    assert document["id"] == DID
+
+
+def test_cloud_key_without_did_signs_as_did_key(temp_keystore, fake_aws, monkeypatch):
+    monkeypatch.setenv(sidecar.KMS_ENV, "aws:alias/agent")
+    sc = sidecar.build_sidecar(parse())
+    assert sc.config.did.startswith("did:key:")
+    ok, _ = vouch.Verifier.verify(post(sc, {"intent": INTENT}).json())
+    assert ok
+
+
+@pytest.mark.parametrize(
+    "argv, message",
+    [
+        (["--kms", "aws:k", "--dev", "--did", DID], "leave out --dev"),
+        (["--kms", "aws:k", "--hybrid"], "post-quantum"),
+        (["--kms", "azure:https://v.vault.azure.net/keys/k"], "Ed25519"),
+        (["--kms", "vault:k"], "unknown service"),
+        (["--kms", "aws"], "aws:<key id>"),
+        (["--kms", "gcp:projects/p/locations/l/keyRings/r/cryptoKeys/k"], "cryptoKeyVersions"),
+    ],
+)
+def test_cloud_key_settings_that_cannot_work_are_refused(temp_keystore, fake_aws, argv, message):
+    with pytest.raises(SidecarError, match=message):
+        sidecar.build_sidecar(parse(*argv))
+
+
+def test_cloud_key_that_is_not_ed25519_stops_startup(temp_keystore, monkeypatch):
+    from tests.test_kms import FakeAWS
+
+    fake = FakeAWS(key_spec="ECC_NIST_P256")
+    monkeypatch.setitem(
+        __import__("sys").modules, "boto3", types.SimpleNamespace(client=lambda *a, **k: fake)
+    )
+    with pytest.raises(SidecarError, match="ECC_NIST_EDWARDS25519"):
+        sidecar.build_sidecar(parse("--kms", "aws:alias/agent"))

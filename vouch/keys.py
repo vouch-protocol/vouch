@@ -267,6 +267,103 @@ def _read_rows(
     return loaded, unknown
 
 
+def _identity_from_data(data: Dict[str, Any], did: str, password: Optional[str]) -> KeyPair:
+    """Open the keys of an identity file already read as JSON (see
+    KeyManager.load_identity for the rules and the errors)."""
+
+    cipher: Optional[ChaCha20Poly1305] = None
+    if data.get("encrypted"):
+        if not password:
+            raise IdentityLockedError("Password required to decrypt identity")
+
+        try:
+            # Extract KDF params
+            kdf_params = data["kdf"]["params"]
+            salt = base64.b64decode(kdf_params["salt"])
+
+            # Derive key
+            kdf = Scrypt(
+                salt=salt,
+                length=32,
+                n=kdf_params["n"],
+                r=kdf_params["r"],
+                p=kdf_params["p"],
+            )
+            key = kdf.derive(password.encode())
+
+            # Decrypt
+            cipher_info = data["cipher"]
+            nonce = base64.b64decode(cipher_info["nonce"])
+            ciphertext = base64.b64decode(cipher_info["ciphertext"])
+
+            cipher = ChaCha20Poly1305(key)
+            private_key_jwk = cipher.decrypt(nonce, ciphertext, None).decode("utf-8")
+
+        except Exception as e:
+            raise WrongPasswordError(
+                "Decryption failed. Invalid password or corrupted file."
+            ) from e
+    else:
+        if password:
+            raise WrongPasswordError(
+                f"the identity file for {did} is not locked, but a passphrase was given. "
+                "If it was saved without a passphrase, unset VOUCH_KEY_PASSPHRASE. Otherwise "
+                "it may have been replaced; check it before using it"
+            )
+        try:
+            private_key_jwk = data["private_key"]
+        except KeyError:
+            raise _damaged("it has no private key") from None
+
+    rows, others = _read_rows(data, cipher)
+    try:
+        return KeyPair(
+            did=data["id"],
+            public_key_jwk=data["public_key"],
+            private_key_jwk=private_key_jwk,
+            additional_keys=rows,
+            other_keys=others,
+        )
+    except KeyError as e:
+        raise _damaged(f"it has no {e.args[0]!r} field") from None
+
+
+def load_identity_file(path: str, password: Optional[str] = None) -> KeyPair:
+    """
+    Open an identity file by its path, such as one copied out of the keystore.
+
+    Reads what `vouch init` writes (locked or unlocked, with its key list), with
+    the same checks as KeyManager.load_identity. A file holding only a private
+    Ed25519 JWK is accepted too, and gives a KeyPair without a DID.
+
+    Raises:
+      FileNotFoundError: there is no file at ``path``.
+      IdentityError: locked without a password, wrong password, or damaged.
+    """
+    try:
+        with open(path, "r") as f:
+            data = json.load(f, parse_constant=_refuse_constant)
+    except (json.JSONDecodeError, _NotJSON):
+        raise _damaged("it is not valid JSON") from None
+    if not isinstance(data, dict):
+        raise _damaged("it is not a JSON object")
+    if "id" not in data:
+        if data.get("kty") != "OKP" or data.get("crv") != "Ed25519" or not data.get("d"):
+            raise _damaged("it is neither an identity file nor an Ed25519 private JWK")
+        if password:
+            raise WrongPasswordError("a passphrase was given for a key file that is not locked")
+        key = jwk.JWK(**data)
+        derived = json.loads(jwk.JWK.from_pyca(key.get_op_key("sign")).export_public())["x"]
+        if data.get("x") is not None and data["x"] != derived:
+            raise _damaged("its public key does not match its private key")
+        return KeyPair(
+            private_key_jwk=key.export_private(), public_key_jwk=key.export_public(), did=None
+        )
+    if not isinstance(data["id"], str):
+        raise _damaged("its 'id' is not a DID")
+    return _identity_from_data(data, data["id"], password)
+
+
 def _try_lock(fd: int) -> None:
     """Take an exclusive lock on an open file without waiting. The operating
     system drops it when the holder exits, so a stopped program never leaves
@@ -488,63 +585,7 @@ class KeyManager:
           IdentityDamagedError: the file or a saved key is damaged. A damaged
             key is never replaced with a new one on its own.
         """
-        data = self._read_file(did)
-
-        cipher: Optional[ChaCha20Poly1305] = None
-        if data.get("encrypted"):
-            if not password:
-                raise IdentityLockedError("Password required to decrypt identity")
-
-            try:
-                # Extract KDF params
-                kdf_params = data["kdf"]["params"]
-                salt = base64.b64decode(kdf_params["salt"])
-
-                # Derive key
-                kdf = Scrypt(
-                    salt=salt,
-                    length=32,
-                    n=kdf_params["n"],
-                    r=kdf_params["r"],
-                    p=kdf_params["p"],
-                )
-                key = kdf.derive(password.encode())
-
-                # Decrypt
-                cipher_info = data["cipher"]
-                nonce = base64.b64decode(cipher_info["nonce"])
-                ciphertext = base64.b64decode(cipher_info["ciphertext"])
-
-                cipher = ChaCha20Poly1305(key)
-                private_key_jwk = cipher.decrypt(nonce, ciphertext, None).decode("utf-8")
-
-            except Exception as e:
-                raise WrongPasswordError(
-                    "Decryption failed. Invalid password or corrupted file."
-                ) from e
-        else:
-            if password:
-                raise WrongPasswordError(
-                    f"the identity file for {did} is not locked, but a passphrase was given. "
-                    "If it was saved without a passphrase, unset VOUCH_KEY_PASSPHRASE. Otherwise "
-                    "it may have been replaced; check it before using it"
-                )
-            try:
-                private_key_jwk = data["private_key"]
-            except KeyError:
-                raise _damaged("it has no private key") from None
-
-        rows, others = _read_rows(data, cipher)
-        try:
-            return KeyPair(
-                did=data["id"],
-                public_key_jwk=data["public_key"],
-                private_key_jwk=private_key_jwk,
-                additional_keys=rows,
-                other_keys=others,
-            )
-        except KeyError as e:
-            raise _damaged(f"it has no {e.args[0]!r} field") from None
+        return _identity_from_data(self._read_file(did), did, password)
 
     @contextlib.contextmanager
     def _identity_lock(self, did: str, timeout: float = 10.0) -> Iterator[None]:

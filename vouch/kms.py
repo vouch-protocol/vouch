@@ -10,7 +10,7 @@ import logging
 import json
 import base64
 from abc import ABC, abstractmethod
-from typing import List, Dict, Optional, Callable
+from typing import Any, List, Dict, Optional, Callable
 from dataclasses import dataclass
 
 from jwcrypto import jwk, jws
@@ -49,11 +49,48 @@ class RotatingKeyProvider:
 
     def __init__(
         self,
-        keys: List[KeyConfig],
+        keys: Optional[List[KeyConfig]] = None,
         rotation_interval_hours: int = 24,
         on_rotation: Optional[Callable[[str], None]] = None,
+        *,
+        backend: Optional[str] = None,
+        key_id: Optional[str] = None,
+        did: Optional[str] = None,
+        region: Optional[str] = None,
+        passphrase: Optional[str] = None,
+        credentials_path: Optional[str] = None,
     ):
-        if not keys:
+        """
+        Either rotate through local ``keys``, or sign with one key held by a
+        ``backend``:
+
+        - ``"aws-kms"``: ``key_id`` is the KMS key ID, ARN or alias; ``region``
+          picks the region.
+        - ``"gcp-kms"``: ``key_id`` is the full key version name;
+          ``credentials_path`` is an optional service account file.
+        - ``"local-file"``: ``key_id`` is the path of an identity file made by
+          `vouch init` (``passphrase`` opens a locked one) or of a private JWK.
+        - ``"azure-kv"``: refused, because Azure has no Ed25519 keys.
+
+        ``did`` names the identity; without it a cloud key signs as a did:key
+        of its public key, and an identity file as the DID it names.
+        """
+        self._backend: Optional[CloudKMSProvider] = None
+        self._backend_key_id: Optional[str] = None
+        if backend is not None:
+            if keys:
+                raise ValueError("pass either keys or a backend, not both")
+            if not key_id:
+                raise ValueError(f"the {backend} backend needs a key_id")
+            self._backend_key_id = key_id
+            if backend == "local-file":
+                keys = [_key_config_from_file(key_id, did, passphrase)]
+            else:
+                self._backend = provider_for(
+                    backend, key_id, did=did, region=region, credentials_path=credentials_path
+                )
+                keys = []
+        elif not keys:
             raise ValueError("At least one key configuration is required")
 
         self._keys = keys
@@ -70,6 +107,10 @@ class RotatingKeyProvider:
                 raise ValueError(f"Invalid key at index {i}: {e}")
 
     def get_active_key(self) -> KeyConfig:
+        if self._backend is not None:
+            raise ValueError(
+                "a cloud key never leaves its service; use get_signer() to sign with it"
+            )
         now = int(time.time())
 
         for key in self._keys:
@@ -92,12 +133,17 @@ class RotatingKeyProvider:
         return active_key
 
     def get_signer(self):
+        """A Signer for the active key, or for the backend key."""
         from vouch.signer import Signer
 
+        if self._backend is not None:
+            return self._backend.signer()
         active_key = self.get_active_key()
         return Signer(private_key=active_key.private_key_jwk, did=active_key.did)
 
     def add_key(self, key_config: KeyConfig) -> None:
+        if self._backend is not None:
+            raise ValueError("a backend provider holds one key; rotate it in the key service")
         try:
             key = jwk.JWK.from_json(key_config.private_key_jwk)
             if key.key_type != "OKP":
@@ -120,63 +166,157 @@ class RotatingKeyProvider:
 
     @property
     def key_count(self) -> int:
-        return len(self._keys)
+        return 1 if self._backend is not None else len(self._keys)
 
     @property
     def active_key_id(self) -> Optional[str]:
+        if self._backend is not None:
+            return self._backend_key_id
         return self.get_active_key().key_id
 
 
+def _key_config_from_file(path: str, did: Optional[str], passphrase: Optional[str]) -> KeyConfig:
+    """A KeyConfig from an identity file or a private JWK file."""
+    from .keys import load_identity_file
+    from .multikey import encode_ed25519_public
+
+    identity = load_identity_file(path, passphrase)
+    if did and identity.did and did != identity.did:
+        raise ValueError(f"the key file is for {identity.did}, but did is {did}")
+    chosen = did or identity.did
+    if not chosen:
+        x = json.loads(identity.public_key_jwk)["x"]
+        raw = base64.urlsafe_b64decode(x + "=" * (-len(x) % 4))
+        chosen = "did:key:" + encode_ed25519_public(raw)
+    return KeyConfig(private_key_jwk=identity.private_key_jwk, did=chosen, key_id=path)
+
+
 # =============================================================================
-# Cloud KMS Providers - Abstract Interface
+# Cloud KMS Providers
 # =============================================================================
+#
+# A cloud key never leaves the provider: the provider signs the bytes it is
+# sent with pure Ed25519 and returns the 64-byte signature, which is checked
+# against the key's public half before it is used. Vouch Protocol credentials
+# carry eddsa-jcs-2022 proofs, so the key must be an Ed25519 key:
+#
+#   AWS KMS:          key spec ECC_NIST_EDWARDS25519, signed with ED25519_SHA_512
+#                     over the RAW message.
+#   Google Cloud KMS: algorithm EC_SIGN_ED25519, signed over the raw data.
+#   Azure Key Vault:  has no Ed25519 keys, so it cannot sign these credentials.
+
+
+class KMSError(ValueError):
+    """A cloud key cannot be used to sign Vouch Protocol credentials."""
+
+
+def _ed25519_raw(public_key: Any) -> bytes:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    if not isinstance(public_key, Ed25519PublicKey):
+        raise KMSError("the cloud key is not an Ed25519 key")
+    return public_key.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+
+
+def _jwk_from_raw(raw: bytes) -> str:
+    return json.dumps(
+        {
+            "kty": "OKP",
+            "crv": "Ed25519",
+            "x": base64.urlsafe_b64encode(raw).rstrip(b"=").decode(),
+        }
+    )
 
 
 class CloudKMSProvider(ABC):
     """
-    Abstract interface for Cloud KMS providers.
+    A signing key held by a cloud key service.
 
-    Cloud KMS providers keep the private key in the cloud HSM.
-    The key never leaves the secure boundary.
+    Subclasses implement ``sign_bytes`` (pure Ed25519 over the given bytes) and
+    ``public_key_bytes`` (the raw 32-byte public key). Every signature the
+    service returns is checked against the public key before it is handed
+    back, so a wrong key or a wrong algorithm is an error, never a credential
+    that fails later.
     """
 
+    _did: Optional[str] = None
+    _public_raw: Optional[bytes] = None
+
     @abstractmethod
+    def _fetch_public_key(self) -> Any:
+        """Return the key's public half as a cryptography public key object."""
+
+    @abstractmethod
+    def _sign_remote(self, payload: bytes) -> bytes:
+        """Ask the service to sign ``payload`` and return its raw signature."""
+
+    def public_key_bytes(self) -> bytes:
+        """The key's raw 32-byte Ed25519 public key (fetched once)."""
+        if self._public_raw is None:
+            self._public_raw = _ed25519_raw(self._fetch_public_key())
+        return self._public_raw
+
+    def sign_bytes(self, payload: bytes) -> bytes:
+        """Sign ``payload`` with the cloud key and return the 64-byte signature.
+
+        Raises:
+          KMSError: the service returned a signature that the key's public half
+            does not verify.
+        """
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+        signature = bytes(self._sign_remote(bytes(payload)))
+        try:
+            Ed25519PublicKey.from_public_bytes(self.public_key_bytes()).verify(signature, payload)
+        except (InvalidSignature, ValueError):
+            raise KMSError(
+                "the cloud key returned a signature that its public key does not verify"
+            ) from None
+        return signature
+
     async def sign(self, payload: bytes) -> bytes:
-        """
-        Sign payload using cloud-hosted key.
+        """Async form of :meth:`sign_bytes`."""
+        import asyncio
 
-        Args:
-            payload: Bytes to sign.
+        return await asyncio.get_running_loop().run_in_executor(None, self.sign_bytes, payload)
 
-        Returns:
-            Signature bytes.
-        """
-        pass
-
-    @abstractmethod
     async def get_public_key(self) -> str:
-        """
-        Get public key in JWK format.
+        """The key's public half as an Ed25519 JWK JSON string."""
+        import asyncio
 
-        Returns:
-            JWK JSON string of public key.
-        """
-        pass
+        raw = await asyncio.get_running_loop().run_in_executor(None, self.public_key_bytes)
+        return _jwk_from_raw(raw)
 
-    @abstractmethod
+    def public_key_jwk(self) -> str:
+        """The key's public half as an Ed25519 JWK JSON string."""
+        return _jwk_from_raw(self.public_key_bytes())
+
     def get_did(self) -> str:
-        """Get the DID associated with this key."""
-        pass
+        """The DID this key signs for: the one given, or a did:key of the key."""
+        if self._did:
+            return self._did
+        from .multikey import encode_ed25519_public
+
+        return "did:key:" + encode_ed25519_public(self.public_key_bytes())
+
+    def signer(self, default_expiry_seconds: int = 300) -> Any:
+        """A :class:`~vouch.signer.Signer` that signs Vouch Protocol credentials
+        with this cloud key. The private key never enters this process."""
+        from .signer import Signer
+
+        return Signer.from_backend(
+            did=self.get_did(),
+            public_key=self.public_key_jwk(),
+            sign=self.sign_bytes,
+            default_expiry_seconds=default_expiry_seconds,
+        )
 
     async def sign_token(self, claims: dict) -> str:
         """
-        Sign a complete Vouch token using cloud KMS.
-
-        Args:
-            claims: JWT claims to sign.
-
-        Returns:
-            JWS compact serialization.
+        Sign a legacy Vouch JWS token with the cloud key. New work should use
+        :meth:`signer`, which issues Data Integrity credentials.
         """
         import uuid
 
@@ -186,26 +326,16 @@ class CloudKMSProvider(ABC):
             "iss": self.get_did(),
             "sub": self.get_did(),
             "iat": now,
-            "exp": now + 300,  # 5 min default
+            "exp": now + 300,
             "vouch": {"payload": claims},
         }
-
-        payload = json.dumps(full_claims).encode("utf-8")
-
-        # Create JWS header
         header = {"alg": "EdDSA", "typ": "JWT", "kid": self.get_did()}
-
-        # Base64url encode header and payload
         header_b64 = base64.urlsafe_b64encode(json.dumps(header).encode()).rstrip(b"=").decode()
-
-        payload_b64 = base64.urlsafe_b64encode(payload).rstrip(b"=").decode()
-
-        # Sign
-        signing_input = f"{header_b64}.{payload_b64}".encode()
-        signature = await self.sign(signing_input)
-
+        payload_b64 = (
+            base64.urlsafe_b64encode(json.dumps(full_claims).encode()).rstrip(b"=").decode()
+        )
+        signature = await self.sign(f"{header_b64}.{payload_b64}".encode())
         sig_b64 = base64.urlsafe_b64encode(signature).rstrip(b"=").decode()
-
         return f"{header_b64}.{payload_b64}.{sig_b64}"
 
 
@@ -216,103 +346,84 @@ class CloudKMSProvider(ABC):
 
 class AWSKMSProvider(CloudKMSProvider):
     """
-    AWS KMS provider for Ed25519 signing.
+    An Ed25519 key in AWS KMS.
 
-    Requires: pip install aioboto3
+    Create the key with key spec ``ECC_NIST_EDWARDS25519`` and key usage
+    ``SIGN_VERIFY``. The caller needs ``kms:Sign`` and ``kms:GetPublicKey`` on
+    it. Requires ``pip install "vouch-protocol[aws]"`` (boto3).
 
     Example:
-        >>> provider = AWSKMSProvider(
-        ...     key_id="alias/vouch-signing-key",
-        ...     region="us-east-1",
-        ...     did="did:web:my-agent.com"
-        ... )
-        >>> token = await provider.sign_token({"action": "test"})
+        >>> provider = AWSKMSProvider(key_id="alias/vouch-agent", region="us-east-1",
+        ...                           did="did:web:my-agent.example.com")
+        >>> credential = provider.signer().sign(action="read", target="api",
+        ...                                     resource="https://api.example.com/v1")
     """
 
     def __init__(
         self,
         key_id: str,
-        did: str,
-        region: str = "us-east-1",
+        did: Optional[str] = None,
+        region: Optional[str] = None,
         aws_access_key_id: Optional[str] = None,
         aws_secret_access_key: Optional[str] = None,
+        client: Any = None,
     ):
         """
-        Initialize AWS KMS provider.
-
         Args:
             key_id: KMS key ID, ARN, or alias.
-            did: DID to use for this key.
-            region: AWS region.
-            aws_access_key_id: Optional explicit credentials.
-            aws_secret_access_key: Optional explicit credentials.
+            did: the DID this key signs for. Without one, a did:key of the key.
+            region: AWS region. Without one, the usual AWS configuration decides.
+            aws_access_key_id / aws_secret_access_key: explicit credentials;
+                without them the usual AWS credential chain is used.
+            client: a ready boto3 KMS client, in place of making one.
         """
+        if not key_id:
+            raise ValueError("AWSKMSProvider needs a key_id")
         self._key_id = key_id
         self._did = did
         self._region = region
         self._access_key = aws_access_key_id
         self._secret_key = aws_secret_access_key
-        self._public_key_cache: Optional[str] = None
+        self._client = client
+        self._public_raw = None
 
-    def get_did(self) -> str:
-        return self._did
-
-    async def sign(self, payload: bytes) -> bytes:
-        """Sign using AWS KMS."""
-        try:
-            import aioboto3
-        except ImportError:
-            raise ImportError("AWS KMS support requires: pip install aioboto3")
-
-        session = aioboto3.Session(
-            aws_access_key_id=self._access_key,
-            aws_secret_access_key=self._secret_key,
-            region_name=self._region,
-        )
-
-        async with session.client("kms") as kms:
-            response = await kms.sign(
-                KeyId=self._key_id,
-                Message=payload,
-                MessageType="RAW",
-                SigningAlgorithm="ECDSA_SHA_256",  # AWS doesn't support EdDSA yet
+    def _kms(self) -> Any:
+        if self._client is None:
+            try:
+                import boto3
+            except ImportError:
+                raise ImportError(
+                    'AWS KMS support requires boto3: pip install "vouch-protocol[aws]"'
+                ) from None
+            self._client = boto3.client(
+                "kms",
+                region_name=self._region,
+                aws_access_key_id=self._access_key,
+                aws_secret_access_key=self._secret_key,
             )
-            return response["Signature"]
+        return self._client
 
-    async def get_public_key(self) -> str:
-        """Get public key from AWS KMS."""
-        if self._public_key_cache:
-            return self._public_key_cache
+    def _fetch_public_key(self) -> Any:
+        from cryptography.hazmat.primitives.serialization import load_der_public_key
 
-        try:
-            import aioboto3
-        except ImportError:
-            raise ImportError("AWS KMS support requires: pip install aioboto3")
+        response = self._kms().get_public_key(KeyId=self._key_id)
+        if response.get("KeySpec") != "ECC_NIST_EDWARDS25519" or "ED25519_SHA_512" not in (
+            response.get("SigningAlgorithms") or []
+        ):
+            raise KMSError(
+                f"AWS KMS key {self._key_id} is not an Ed25519 signing key. Create one with "
+                "key spec ECC_NIST_EDWARDS25519 and key usage SIGN_VERIFY"
+            )
+        return load_der_public_key(response["PublicKey"])
 
-        session = aioboto3.Session(
-            aws_access_key_id=self._access_key,
-            aws_secret_access_key=self._secret_key,
-            region_name=self._region,
+    def _sign_remote(self, payload: bytes) -> bytes:
+        response = self._kms().sign(
+            KeyId=self._key_id,
+            Message=payload,
+            MessageType="RAW",
+            SigningAlgorithm="ED25519_SHA_512",
         )
-
-        async with session.client("kms") as kms:
-            response = await kms.get_public_key(KeyId=self._key_id)
-
-            # Convert DER to JWK
-            from cryptography.hazmat.primitives.serialization import load_der_public_key
-
-            _pub_key = load_der_public_key(response["PublicKey"])  # noqa: F841
-
-            # This is a simplified conversion - actual implementation
-            # would depend on key type
-            jwk_dict = {
-                "kty": "OKP",
-                "crv": "Ed25519",
-                "x": base64.urlsafe_b64encode(response["PublicKey"][-32:]).rstrip(b"=").decode(),
-            }
-
-            self._public_key_cache = json.dumps(jwk_dict)
-            return self._public_key_cache
+        return response["Signature"]
 
 
 # =============================================================================
@@ -322,197 +433,123 @@ class AWSKMSProvider(CloudKMSProvider):
 
 class GCPKMSProvider(CloudKMSProvider):
     """
-    Google Cloud KMS provider for Ed25519 signing.
+    An Ed25519 key in Google Cloud KMS.
 
-    Requires: pip install google-cloud-kms
+    Create the key with purpose ``ASYMMETRIC_SIGN`` and algorithm
+    ``EC_SIGN_ED25519``, and name one of its versions. The caller needs the
+    ``roles/cloudkms.signerVerifier`` role on it (sign and read the public key).
+    Requires ``pip install "vouch-protocol[gcp]"`` (google-cloud-kms).
 
     Example:
         >>> provider = GCPKMSProvider(
-        ...     key_name="projects/my-project/locations/global/keyRings/vouch/cryptoKeys/signing/cryptoKeyVersions/1",
-        ...     did="did:web:my-agent.com"
-        ... )
-        >>> token = await provider.sign_token({"action": "test"})
+        ...     key_name="projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1",
+        ...     did="did:web:my-agent.example.com")
+        >>> signer = provider.signer()
     """
 
-    def __init__(self, key_name: str, did: str, credentials_path: Optional[str] = None):
+    def __init__(
+        self,
+        key_name: str,
+        did: Optional[str] = None,
+        credentials_path: Optional[str] = None,
+        client: Any = None,
+    ):
         """
-        Initialize GCP KMS provider.
-
         Args:
-            key_name: Full resource name of the crypto key version.
-            did: DID to use for this key.
-            credentials_path: Optional path to service account JSON.
+            key_name: full resource name of the key version.
+            did: the DID this key signs for. Without one, a did:key of the key.
+            credentials_path: a service account JSON file; without it the usual
+                Google application default credentials are used.
+            client: a ready KeyManagementServiceClient, in place of making one.
         """
+        if not key_name or "/cryptoKeyVersions/" not in key_name:
+            raise ValueError(
+                "GCPKMSProvider needs the full name of a key version, ending in "
+                "/cryptoKeyVersions/<n>"
+            )
         self._key_name = key_name
         self._did = did
         self._credentials_path = credentials_path
-        self._public_key_cache: Optional[str] = None
+        self._client = client
+        self._public_raw = None
 
-    def get_did(self) -> str:
-        return self._did
+    def _kms(self) -> Any:
+        if self._client is None:
+            try:
+                from google.cloud import kms
+            except ImportError:
+                raise ImportError(
+                    'Google Cloud KMS support requires google-cloud-kms: pip install "vouch-protocol[gcp]"'
+                ) from None
+            if self._credentials_path:
+                self._client = kms.KeyManagementServiceClient.from_service_account_file(
+                    self._credentials_path
+                )
+            else:
+                self._client = kms.KeyManagementServiceClient()
+        return self._client
 
-    async def sign(self, payload: bytes) -> bytes:
-        """Sign using Google Cloud KMS."""
-        try:
-            from google.cloud import kms
-        except ImportError:
-            raise ImportError("GCP KMS support requires: pip install google-cloud-kms")
-
-        import asyncio
-
-        def _sign_sync():
-            client = kms.KeyManagementServiceClient()
-
-            # Create digest
-            import hashlib
-
-            digest = hashlib.sha256(payload).digest()
-
-            response = client.asymmetric_sign(
-                request={"name": self._key_name, "digest": {"sha256": digest}}
-            )
-            return response.signature
-
-        return await asyncio.get_event_loop().run_in_executor(None, _sign_sync)
-
-    async def get_public_key(self) -> str:
-        """Get public key from GCP KMS."""
-        if self._public_key_cache:
-            return self._public_key_cache
-
-        try:
-            from google.cloud import kms
-        except ImportError:
-            raise ImportError("GCP KMS support requires: pip install google-cloud-kms")
-
-        import asyncio
-
-        def _get_pub_key_sync():
-            client = kms.KeyManagementServiceClient()
-            response = client.get_public_key(request={"name": self._key_name})
-            return response.pem
-
-        pem = await asyncio.get_event_loop().run_in_executor(None, _get_pub_key_sync)
-
-        # Convert PEM to JWK
+    def _fetch_public_key(self) -> Any:
         from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
-        pub_key = load_pem_public_key(pem.encode())
+        response = self._kms().get_public_key(request={"name": self._key_name})
+        algorithm = getattr(response.algorithm, "name", str(response.algorithm))
+        if not str(algorithm).endswith("EC_SIGN_ED25519"):
+            raise KMSError(
+                f"Google Cloud KMS key {self._key_name} is not an Ed25519 signing key. "
+                "Create one with algorithm EC_SIGN_ED25519"
+            )
+        return load_pem_public_key(response.pem.encode("utf-8"))
 
-        # Convert to JWK (simplified)
-        raw_bytes = pub_key.public_bytes_raw()
-        jwk_dict = {
-            "kty": "OKP",
-            "crv": "Ed25519",
-            "x": base64.urlsafe_b64encode(raw_bytes).rstrip(b"=").decode(),
-        }
-
-        self._public_key_cache = json.dumps(jwk_dict)
-        return self._public_key_cache
+    def _sign_remote(self, payload: bytes) -> bytes:
+        response = self._kms().asymmetric_sign(request={"name": self._key_name, "data": payload})
+        return response.signature
 
 
 # =============================================================================
-# Azure Key Vault Provider
+# Azure Key Vault
 # =============================================================================
+
+
+_AZURE_HAS_NO_ED25519 = (
+    "Azure Key Vault and Azure Managed HSM do not offer Ed25519 keys, and Vouch Protocol "
+    "credentials are signed with Ed25519. Use AWS KMS or Google Cloud KMS, or keep the key "
+    "in a passphrase-locked identity file made by `vouch init`"
+)
 
 
 class AzureKeyVaultProvider(CloudKMSProvider):
     """
-    Azure Key Vault provider for Ed25519 signing.
-
-    Requires: pip install azure-keyvault-keys azure-identity
-
-    Example:
-        >>> provider = AzureKeyVaultProvider(
-        ...     vault_url="https://my-vault.vault.azure.net/",
-        ...     key_name="vouch-signing-key",
-        ...     did="did:web:my-agent.com"
-        ... )
-        >>> token = await provider.sign_token({"action": "test"})
+    Azure Key Vault. Azure offers RSA and NIST-curve keys only, so it cannot
+    sign Vouch Protocol credentials; constructing this raises :class:`KMSError`
+    with the alternatives.
     """
 
-    def __init__(self, vault_url: str, key_name: str, did: str, key_version: Optional[str] = None):
-        """
-        Initialize Azure Key Vault provider.
+    def __init__(self, *args: Any, **kwargs: Any):
+        raise KMSError(_AZURE_HAS_NO_ED25519)
 
-        Args:
-            vault_url: Key Vault URL.
-            key_name: Name of the key.
-            did: DID to use for this key.
-            key_version: Optional specific version.
-        """
-        self._vault_url = vault_url
-        self._key_name = key_name
-        self._key_version = key_version
-        self._did = did
-        self._public_key_cache: Optional[str] = None
+    def _fetch_public_key(self) -> Any:  # pragma: no cover - never constructed
+        raise KMSError(_AZURE_HAS_NO_ED25519)
 
-    def get_did(self) -> str:
-        return self._did
+    def _sign_remote(self, payload: bytes) -> bytes:  # pragma: no cover - never constructed
+        raise KMSError(_AZURE_HAS_NO_ED25519)
 
-    async def sign(self, payload: bytes) -> bytes:
-        """Sign using Azure Key Vault."""
-        try:
-            from azure.keyvault.keys.crypto.aio import CryptographyClient
-            from azure.keyvault.keys.aio import KeyClient
-            from azure.identity.aio import DefaultAzureCredential
-            from azure.keyvault.keys.crypto import SignatureAlgorithm
-        except ImportError:
-            raise ImportError(
-                "Azure Key Vault support requires: pip install azure-keyvault-keys azure-identity"
-            )
 
-        credential = DefaultAzureCredential()
-
-        try:
-            key_client = KeyClient(vault_url=self._vault_url, credential=credential)
-            key = await key_client.get_key(self._key_name, self._key_version)
-
-            crypto_client = CryptographyClient(key, credential=credential)
-
-            # Create digest
-            import hashlib
-
-            digest = hashlib.sha256(payload).digest()
-
-            result = await crypto_client.sign(SignatureAlgorithm.es256, digest)
-            return result.signature
-        finally:
-            await credential.close()
-
-    async def get_public_key(self) -> str:
-        """Get public key from Azure Key Vault."""
-        if self._public_key_cache:
-            return self._public_key_cache
-
-        try:
-            from azure.keyvault.keys.aio import KeyClient
-            from azure.identity.aio import DefaultAzureCredential
-        except ImportError:
-            raise ImportError(
-                "Azure Key Vault support requires: pip install azure-keyvault-keys azure-identity"
-            )
-
-        credential = DefaultAzureCredential()
-
-        try:
-            key_client = KeyClient(vault_url=self._vault_url, credential=credential)
-            key = await key_client.get_key(self._key_name, self._key_version)
-
-            # Convert to JWK
-            jwk_dict = {
-                "kty": key.key.kty,
-                "crv": key.key.crv if hasattr(key.key, "crv") else "P-256",
-                "x": base64.urlsafe_b64encode(key.key.x).rstrip(b"=").decode(),
-                "y": base64.urlsafe_b64encode(key.key.y).rstrip(b"=").decode()
-                if key.key.y
-                else None,
-            }
-
-            # Remove None values
-            jwk_dict = {k: v for k, v in jwk_dict.items() if v is not None}
-
-            self._public_key_cache = json.dumps(jwk_dict)
-            return self._public_key_cache
-        finally:
-            await credential.close()
+def provider_for(
+    backend: str,
+    key_id: str,
+    did: Optional[str] = None,
+    region: Optional[str] = None,
+    credentials_path: Optional[str] = None,
+) -> CloudKMSProvider:
+    """Make the cloud provider for a backend name: "aws-kms", "gcp-kms" or
+    "azure-kv"."""
+    if backend == "aws-kms":
+        return AWSKMSProvider(key_id=key_id, did=did, region=region)
+    if backend == "gcp-kms":
+        return GCPKMSProvider(key_name=key_id, did=did, credentials_path=credentials_path)
+    if backend == "azure-kv":
+        raise KMSError(_AZURE_HAS_NO_ED25519)
+    raise ValueError(
+        f"unknown key backend {backend!r}: use aws-kms, gcp-kms or local-file"
+    )

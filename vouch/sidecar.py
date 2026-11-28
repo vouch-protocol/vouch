@@ -74,6 +74,7 @@ TOKEN_ENV = "VOUCH_SIDECAR_TOKEN"
 HOST_ENV = "VOUCH_SIDECAR_HOST"
 DEFAULT_VALIDITY_ENV = "VOUCH_SIDECAR_DEFAULT_VALIDITY"
 MAX_VALIDITY_ENV = "VOUCH_SIDECAR_MAX_VALIDITY"
+KMS_ENV = "VOUCH_SIDECAR_KMS"
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8877
@@ -87,6 +88,7 @@ KEY_FROM_FILE = "key file"
 KEY_FROM_ENV = "environment"
 KEY_FROM_KEYSTORE = "keystore"
 KEY_EPHEMERAL = "ephemeral"
+KEY_FROM_CLOUD = "cloud key"
 
 PQ_SAVED = "saved"
 PQ_PER_RUN = "per-run"
@@ -930,7 +932,61 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="Sign with the post-quantum proof set (Ed25519 plus ML-DSA-44)",
     )
+    parser.add_argument(
+        "--kms",
+        default=env.get(KMS_ENV) or None,
+        help="Sign with a cloud key instead of a saved identity: aws:<key id, ARN or alias> "
+        "or gcp:<key version name>. The key must be Ed25519",
+    )
     parser.add_argument("--verbose", action="store_true", help="Log every request")
+
+
+def cloud_provider(spec: str, did: Optional[str]) -> Any:
+    """The cloud key provider for a --kms value: "aws:<key>" or "gcp:<key version>".
+
+    Raises:
+      SidecarError: the value names no supported service.
+    """
+    from . import kms
+
+    service, _, key = spec.partition(":")
+    if not key:
+        raise SidecarError("--kms needs aws:<key id> or gcp:<key version name>")
+    try:
+        if service == "aws":
+            return kms.AWSKMSProvider(key_id=key, did=did)
+        if service == "gcp":
+            return kms.GCPKMSProvider(key_name=key, did=did)
+        if service == "azure":
+            raise kms.KMSError(kms._AZURE_HAS_NO_ED25519)
+    except ValueError as e:
+        raise SidecarError(str(e)) from None
+    raise SidecarError(f"--kms names an unknown service {service!r}: use aws: or gcp:")
+
+
+def _build_cloud_signer(args: argparse.Namespace, default_seconds: int) -> Tuple[Any, str]:
+    """A Signer backed by the cloud key named by --kms, and the DID it signs as."""
+    from . import kms
+
+    clashes = [name for name, given in (("--key", args.key), ("--dev", args.dev)) if given]
+    clashes += [name for name in (SEED_ENV, PRIVATE_KEY_ENV) if os.environ.get(name)]
+    if clashes:
+        raise SidecarError(f"--kms signs with a cloud key, so leave out {' and '.join(clashes)}")
+    if args.hybrid:
+        raise SidecarError(
+            "--hybrid needs the post-quantum key saved with an identity; a cloud key signs "
+            "Ed25519 proofs only. Leave out --kms to sign with the saved identity"
+        )
+    provider = cloud_provider(args.kms, args.did)
+    try:
+        signer = provider.signer(default_expiry_seconds=default_seconds)
+    except ImportError as e:
+        raise SidecarError(str(e)) from None
+    except kms.KMSError as e:
+        raise SidecarError(str(e)) from None
+    except Exception as e:  # noqa: BLE001 - a cloud SDK error, shown as it is
+        raise SidecarError(f"cannot reach the cloud key: {e}") from None
+    return signer, signer.did
 
 
 def _ask_passphrase(did: str) -> str:
@@ -948,6 +1004,26 @@ def build_sidecar(args: argparse.Namespace, log_stream: Optional[TextIO] = None)
     token = os.environ.get(TOKEN_ENV, "")
     check_exposure(args.host, token)
     default_seconds, max_seconds = validity_window(args.default_validity, args.max_validity)
+    if getattr(args, "kms", None):
+        signer, did = _build_cloud_signer(args, default_seconds)
+        for name in (PASSPHRASE_ENV, TOKEN_ENV):
+            os.environ.pop(name, None)
+        return Sidecar(
+            signer,
+            SidecarConfig(
+                did=did,
+                key_source=KEY_FROM_CLOUD,
+                token=token,
+                allowed_actions=load_allowlist(args.allowlist, did) if args.allowlist else None,
+                default_valid_seconds=default_seconds,
+                max_valid_seconds=max_seconds,
+                hybrid=False,
+                post_quantum=PQ_NONE,
+                loopback_only=is_loopback_host(args.host),
+                verbose=args.verbose,
+            ),
+            log_stream=log_stream,
+        )
     identity = resolve_identity(
         did=args.did,
         key_path=args.key,
