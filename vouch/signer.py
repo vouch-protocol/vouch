@@ -120,8 +120,8 @@ class Signer:
         """Construct a Signer whose private key lives outside this process.
 
         Instead of a private JWK, you supply the agent's public key and a
-        callable ``sign(digest: bytes) -> bytes`` that returns the Ed25519
-        signature over the digest. The raw key never enters this process, so it
+        callable ``sign(signing_input: bytes) -> bytes`` that returns the Ed25519
+        signature over the 64-byte Data Integrity signing input. The raw key never enters this process, so it
         can live in an OS secure element, a sidecar, a cloud KMS/HSM, or an MPC
         quorum. This Signer issues Data Integrity credentials (the modern path);
         the legacy JWS ``sign()`` is not available without the private key.
@@ -130,8 +130,8 @@ class Signer:
           did: the agent's DID.
           public_key: the agent's public key as a JWK JSON string or a Multikey
             (z-prefixed) string.
-          sign: callable that signs a 32-byte digest and returns the 64-byte
-            Ed25519 signature.
+          sign: callable that signs the 64-byte signing input and returns the
+            64-byte Ed25519 signature.
           default_expiry_seconds: token validity period (default 5 minutes).
         """
         if not did:

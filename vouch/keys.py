@@ -352,9 +352,15 @@ def load_identity_file(path: str, password: Optional[str] = None) -> KeyPair:
             raise _damaged("it is neither an identity file nor an Ed25519 private JWK")
         if password:
             raise WrongPasswordError("a passphrase was given for a key file that is not locked")
-        key = jwk.JWK(**data)
-        derived = json.loads(jwk.JWK.from_pyca(key.get_op_key("sign")).export_public())["x"]
-        if data.get("x") is not None and data["x"] != derived:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        try:
+            seed = base64.urlsafe_b64decode(data["d"] + "=" * (-len(data["d"]) % 4))
+            key = jwk.JWK.from_pyca(Ed25519PrivateKey.from_private_bytes(seed))
+        except (ValueError, TypeError):
+            raise _damaged("its private key is not a 32-byte Ed25519 key") from None
+        derived = json.loads(key.export_public())["x"]
+        if "x" in data and data["x"] != derived:
             raise _damaged("its public key does not match its private key")
         return KeyPair(
             private_key_jwk=key.export_private(), public_key_jwk=key.export_public(), did=None

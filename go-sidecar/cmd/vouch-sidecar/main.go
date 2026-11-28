@@ -118,7 +118,7 @@ func main() {
 	var s *signer.Signer
 	var postQuantum string
 	if *kms != "" {
-		if err := cloudKeyConflicts(*keyPath, seedHex, *dev, *hybrid); err != nil {
+		if err := cloudKeyConflicts(*keyPath, seedHex, *dev, *hybrid, *sensitive); err != nil {
 			fatal(err)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), cloudTimeout)

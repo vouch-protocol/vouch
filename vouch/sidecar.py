@@ -12,6 +12,7 @@ Run it::
     vouch sidecar --allowlist vouch-allowlist.json  # only sign the listed actions
     vouch sidecar --default-validity 10m --max-validity 2h
     vouch sidecar --did did:web:localhost --dev     # throwaway key, local testing
+    vouch sidecar --kms aws:alias/vouch-agent       # sign with an Ed25519 key in AWS KMS
 
 Endpoints:
 
@@ -93,6 +94,12 @@ KEY_FROM_CLOUD = "cloud key"
 PQ_SAVED = "saved"
 PQ_PER_RUN = "per-run"
 PQ_NONE = "none"
+# The Go sidecar sends the same text.
+_NO_PQ_WITH_CLOUD_KEY = (
+    "this sidecar signs with a cloud key, which has no post-quantum key. "
+    "Use /sign, or start the sidecar on a saved identity with --hybrid for post-quantum proofs"
+)
+
 _NO_SAVED_PQ_KEY = (
     "this identity has no saved post-quantum key. Start the sidecar with --hybrid on the "
     "identity `vouch init` saved, or with an identity file that carries one"
@@ -578,6 +585,10 @@ class Sidecar:
                 www_authenticate=refusal.challenge,
             )
             info["reason"] = refusal.reason
+        except Exception as e:  # noqa: BLE001 - never drop the connection without an answer
+            reason = f"internal error: {type(e).__name__}"
+            response = Response(500, (reason + "\n").encode("utf-8"), "text/plain; charset=utf-8")
+            info["reason"] = reason
 
         if self._cfg.verbose:
             self._log("DEBUG", "request", method=method, path=_clip(path), status=response.status)
@@ -706,7 +717,12 @@ class Sidecar:
                 raise _Refusal(400, "credentialStatus is not available with the proof set here")
             options["credential_status"] = status
         if post_quantum and self._cfg.post_quantum == PQ_NONE:
-            raise _Refusal(409, _NO_SAVED_PQ_KEY)
+            raise _Refusal(
+                409,
+                _NO_PQ_WITH_CLOUD_KEY
+                if self._cfg.key_source == KEY_FROM_CLOUD
+                else _NO_SAVED_PQ_KEY,
+            )
 
         try:
             if post_quantum:
@@ -721,7 +737,14 @@ class Sidecar:
                 501, "post-quantum signing needs the pqcrypto package on the sidecar"
             ) from None
         except ValueError as e:
+            from .kms import KMSError
+
+            if isinstance(e, KMSError) or self._cfg.key_source == KEY_FROM_CLOUD:
+                # The key service failed, not the request.
+                raise _Refusal(500, f"signing failed: {_clip(str(e))}") from None
             raise _Refusal(400, f"cannot sign this intent: {e}") from None
+        except Exception as e:  # noqa: BLE001 - a cloud SDK error, reported as a server fault
+            raise _Refusal(500, f"signing failed: {type(e).__name__}: {_clip(str(e))}") from None
 
         info["credential_id"] = credential.get("id", "")
         info["valid_until"] = credential.get("validUntil", "")
@@ -936,7 +959,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--kms",
         default=env.get(KMS_ENV) or None,
         help="Sign with a cloud key instead of a saved identity: aws:<key id, ARN or alias> "
-        "or gcp:<key version name>. The key must be Ed25519",
+        "or gcp:<key version name>. The key must be Ed25519. AWS takes its region from a key "
+        "ARN or from AWS_REGION; both use the service's usual credentials",
     )
     parser.add_argument("--verbose", action="store_true", help="Log every request")
 
@@ -985,7 +1009,7 @@ def _build_cloud_signer(args: argparse.Namespace, default_seconds: int) -> Tuple
     except kms.KMSError as e:
         raise SidecarError(str(e)) from None
     except Exception as e:  # noqa: BLE001 - a cloud SDK error, shown as it is
-        raise SidecarError(f"cannot reach the cloud key: {e}") from None
+        raise SidecarError(f"cannot use the cloud key: {e}") from None
     return signer, signer.did
 
 

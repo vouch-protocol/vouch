@@ -180,11 +180,20 @@ func (s *Signer) PublicKeyMultikey() (string, error) {
 // format. Used in DID Documents alongside the Ed25519 entry when the
 // hybrid post-quantum profile is active (Specification §13.2).
 func (s *Signer) PublicKeyMLDSA44Multikey() (string, error) {
+	if s.mldsa44Public == nil {
+		return "", errors.New("vouch: this signer has no ML-DSA-44 key")
+	}
 	pubBytes, err := s.mldsa44Public.MarshalBinary()
 	if err != nil {
 		return "", fmt.Errorf("marshal ML-DSA-44 public: %w", err)
 	}
 	return EncodeMLDSA44Public(pubBytes)
+}
+
+// HoldsPrivateKey reports whether the Ed25519 private key is in this process.
+// It is false for a backend Signer (NewBackend), whose key lives elsewhere.
+func (s *Signer) HoldsPrivateKey() bool {
+	return s.signFunc == nil
 }
 
 // PublicKeyEd25519 returns the raw Ed25519 public key bytes (32 bytes).

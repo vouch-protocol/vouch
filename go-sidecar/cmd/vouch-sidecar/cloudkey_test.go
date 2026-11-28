@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"cloud.google.com/go/kms/apiv1/kmspb"
+	"github.com/aws/aws-sdk-go-v2/aws"
 	awskms "github.com/aws/aws-sdk-go-v2/service/kms"
 	awstypes "github.com/aws/aws-sdk-go-v2/service/kms/types"
 	"github.com/googleapis/gax-go/v2"
@@ -51,7 +52,8 @@ func (f *fakeAWS) GetPublicKey(_ context.Context, in *awskms.GetPublicKeyInput, 
 	if err != nil {
 		return nil, err
 	}
-	return &awskms.GetPublicKeyOutput{KeyId: in.KeyId, KeySpec: f.spec, SigningAlgorithms: algorithms, PublicKey: der}, nil
+	// The service answers with the key's full ARN, whatever name was asked for.
+	return &awskms.GetPublicKeyOutput{KeyId: aws.String(testKeyARN), KeySpec: f.spec, SigningAlgorithms: algorithms, PublicKey: der}, nil
 }
 
 func (f *fakeAWS) Sign(_ context.Context, in *awskms.SignInput, _ ...func(*awskms.Options)) (*awskms.SignOutput, error) {
@@ -93,6 +95,8 @@ func (f *fakeGCP) AsymmetricSign(_ context.Context, req *kmspb.AsymmetricSignReq
 	return &kmspb.AsymmetricSignResponse{Signature: ed25519.Sign(f.private, req.Data)}, nil
 }
 
+const testKeyARN = "arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+
 const gcpKeyName = "projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1"
 
 func signThrough(t *testing.T, s *signer.Signer) map[string]any {
@@ -110,7 +114,7 @@ func signThrough(t *testing.T, s *signer.Signer) map[string]any {
 
 func TestAWSCloudKeySignsCredentialsThatVerify(t *testing.T) {
 	fake := newFakeAWS(t)
-	s, did, err := cloudSigner(awsKey{client: fake, keyID: "alias/agent"}, testDID, 300)
+	s, did, err := cloudSigner(&awsKey{client: fake, keyID: "alias/agent"}, testDID, 300)
 	if err != nil || did != testDID {
 		t.Fatalf("%s %v", did, err)
 	}
@@ -119,7 +123,8 @@ func TestAWSCloudKeySignsCredentialsThatVerify(t *testing.T) {
 	if !ok || err != nil {
 		t.Fatalf("a cloud-signed credential must verify with the cloud key: %v", err)
 	}
-	if len(fake.signed) != 1 || *fake.signed[0].KeyId != "alias/agent" {
+	// Signing names the key's ARN, so moving the alias later cannot swap keys.
+	if len(fake.signed) != 1 || *fake.signed[0].KeyId != testKeyARN {
 		t.Fatalf("sign calls: %d", len(fake.signed))
 	}
 }
@@ -143,7 +148,7 @@ func TestGCPCloudKeySignsTheRawData(t *testing.T) {
 func TestCloudKeyThatIsNotEd25519IsRefused(t *testing.T) {
 	fake := newFakeAWS(t)
 	fake.spec = awstypes.KeySpecEccNistP256
-	if _, _, err := cloudSigner(awsKey{client: fake, keyID: "k"}, testDID, 300); err == nil || !strings.Contains(err.Error(), "ECC_NIST_EDWARDS25519") {
+	if _, _, err := cloudSigner(&awsKey{client: fake, keyID: "k"}, testDID, 300); err == nil || !strings.Contains(err.Error(), "ECC_NIST_EDWARDS25519") {
 		t.Fatalf("a P-256 key must be refused: %v", err)
 	}
 	_, private, _ := ed25519.GenerateKey(rand.Reader)
@@ -162,7 +167,7 @@ func TestBadOrMissingCloudSignatureGivesNoCredential(t *testing.T) {
 	} {
 		fake := newFakeAWS(t)
 		edit(fake)
-		s, _, err := cloudSigner(awsKey{client: fake, keyID: "k"}, testDID, 300)
+		s, _, err := cloudSigner(&awsKey{client: fake, keyID: "k"}, testDID, 300)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -175,7 +180,7 @@ func TestBadOrMissingCloudSignatureGivesNoCredential(t *testing.T) {
 
 func TestCloudKeyWithoutDIDSignsAsDIDKey(t *testing.T) {
 	fake := newFakeAWS(t)
-	_, did, err := cloudSigner(awsKey{client: fake, keyID: "k"}, "", 300)
+	_, did, err := cloudSigner(&awsKey{client: fake, keyID: "k"}, "", 300)
 	want, _ := signer.DIDKeyFromEd25519(fake.private.Public().(ed25519.PublicKey))
 	if err != nil || did != want {
 		t.Fatalf("did %s, want %s (%v)", did, want, err)
@@ -184,16 +189,17 @@ func TestCloudKeyWithoutDIDSignsAsDIDKey(t *testing.T) {
 
 func TestCloudKeySettingsThatCannotWorkAreRefused(t *testing.T) {
 	for _, c := range []struct {
-		key, seed  string
-		dev, hyb   bool
-		wantInText string
+		key, seed      string
+		dev, hyb, sens bool
+		wantInText     string
 	}{
 		{key: "agent.jwk", wantInText: "--key"},
 		{seed: "00", wantInText: seedEnv},
 		{dev: true, wantInText: "--dev"},
 		{hyb: true, wantInText: "post-quantum"},
+		{sens: true, wantInText: "--sensitive"},
 	} {
-		if err := cloudKeyConflicts(c.key, c.seed, c.dev, c.hyb); err == nil || !strings.Contains(err.Error(), c.wantInText) {
+		if err := cloudKeyConflicts(c.key, c.seed, c.dev, c.hyb, c.sens); err == nil || !strings.Contains(err.Error(), c.wantInText) {
 			t.Fatalf("expected a refusal naming %s: %v", c.wantInText, err)
 		}
 	}
@@ -205,6 +211,56 @@ func TestCloudKeySettingsThatCannotWorkAreRefused(t *testing.T) {
 	} {
 		if _, err := cloudKeyFor(context.Background(), spec); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%s: expected %q: %v", spec, want, err)
+		}
+	}
+}
+
+// Every read-only endpoint answers for a cloud signer, with no post-quantum key.
+func TestCloudSignerServesItsPublicEndpoints(t *testing.T) {
+	fake := newFakeAWS(t)
+	s, did, err := cloudSigner(&awsKey{client: fake, keyID: "k"}, "", 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHandler(s, serverConfig{did: did, postQuantum: pqNone, keySource: keyFromCloud, loopbackOnly: true})
+	for _, path := range []string{"/pubkey", "/.well-known/did.json", "/did", "/health"} {
+		rec := do(t, h, http.MethodGet, path, "")
+		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "mldsa44") || strings.Contains(rec.Body.String(), "#key-2") {
+			t.Fatalf("%s: status %d: %s", path, rec.Code, rec.Body.String())
+		}
+	}
+	rec := do(t, h, http.MethodPost, "/sign/hybrid", goodIntent)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "cloud key") {
+		t.Fatalf("/sign/hybrid: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = do(t, h, http.MethodPost, "/sign", `{"payload":{"action":"read"}}`)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "cloud key signs intents only") {
+		t.Fatalf("payload form: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDIDKeyOfAnotherKeyIsRefused(t *testing.T) {
+	fake := newFakeAWS(t)
+	other, _, _ := ed25519.GenerateKey(rand.Reader)
+	otherDID, _ := signer.DIDKeyFromEd25519(other)
+	if _, _, err := cloudSigner(&awsKey{client: fake, keyID: "k"}, otherDID, 300); err == nil || !strings.Contains(err.Error(), "different key") {
+		t.Fatalf("a did:key of another key must be refused: %v", err)
+	}
+	own, _ := signer.DIDKeyFromEd25519(fake.private.Public().(ed25519.PublicKey))
+	if _, did, err := cloudSigner(&awsKey{client: fake, keyID: "k"}, own, 300); err != nil || did != own {
+		t.Fatalf("its own did:key must be accepted: %v", err)
+	}
+}
+
+func TestRegionComesFromAKeyARN(t *testing.T) {
+	for key, want := range map[string]string{
+		testKeyARN:            "eu-west-1",
+		"alias/agent":         "",
+		"1234abcd-12ab-34cd":  "",
+		"arn:aws:s3:::bucket": "",
+	} {
+		if got := arnRegion(key); got != want {
+			t.Fatalf("%s: %q, want %q", key, got, want)
 		}
 	}
 }

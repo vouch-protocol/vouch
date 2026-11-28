@@ -9,7 +9,6 @@ import time
 import logging
 import json
 import base64
-from abc import ABC, abstractmethod
 from typing import Any, List, Dict, Optional, Callable
 from dataclasses import dataclass
 
@@ -183,11 +182,11 @@ def _key_config_from_file(path: str, did: Optional[str], passphrase: Optional[st
     identity = load_identity_file(path, passphrase)
     if did and identity.did and did != identity.did:
         raise ValueError(f"the key file is for {identity.did}, but did is {did}")
-    chosen = did or identity.did
-    if not chosen:
-        x = json.loads(identity.public_key_jwk)["x"]
-        raw = base64.urlsafe_b64decode(x + "=" * (-len(x) % 4))
-        chosen = "did:key:" + encode_ed25519_public(raw)
+    x = json.loads(identity.public_key_jwk)["x"]
+    own = "did:key:" + encode_ed25519_public(base64.urlsafe_b64decode(x + "=" * (-len(x) % 4)))
+    chosen = did or identity.did or own
+    if chosen.startswith("did:key:") and chosen != own:
+        raise ValueError(f"{chosen} is the did:key of a different key; this key's did:key is {own}")
     return KeyConfig(private_key_jwk=identity.private_key_jwk, did=chosen, key_id=path)
 
 
@@ -210,6 +209,18 @@ class KMSError(ValueError):
     """A cloud key cannot be used to sign Vouch Protocol credentials."""
 
 
+# How long one call to a key service may take.
+_CLOUD_TIMEOUT_SECONDS = 10
+
+
+def _arn_region(key_id: str) -> Optional[str]:
+    """The region a key ARN names (arn:aws:kms:<region>:...), or None."""
+    parts = key_id.split(":")
+    if len(parts) >= 6 and parts[0] == "arn" and parts[2] == "kms" and parts[3]:
+        return parts[3]
+    return None
+
+
 def _ed25519_raw(public_key: Any) -> bytes:
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -229,7 +240,7 @@ def _jwk_from_raw(raw: bytes) -> str:
     )
 
 
-class CloudKMSProvider(ABC):
+class CloudKMSProvider:
     """
     A signing key held by a cloud key service.
 
@@ -243,13 +254,15 @@ class CloudKMSProvider(ABC):
     _did: Optional[str] = None
     _public_raw: Optional[bytes] = None
 
-    @abstractmethod
+    # Subclasses written before these two hooks existed override the async
+    # sign/get_public_key/get_did instead, so the hooks are not abstract.
     def _fetch_public_key(self) -> Any:
         """Return the key's public half as a cryptography public key object."""
+        raise NotImplementedError("this provider does not implement _fetch_public_key")
 
-    @abstractmethod
     def _sign_remote(self, payload: bytes) -> bytes:
         """Ask the service to sign ``payload`` and return its raw signature."""
+        raise NotImplementedError("this provider does not implement _sign_remote")
 
     def public_key_bytes(self) -> bytes:
         """The key's raw 32-byte Ed25519 public key (fetched once)."""
@@ -294,12 +307,22 @@ class CloudKMSProvider(ABC):
         return _jwk_from_raw(self.public_key_bytes())
 
     def get_did(self) -> str:
-        """The DID this key signs for: the one given, or a did:key of the key."""
-        if self._did:
-            return self._did
+        """The DID this key signs for: the one given, or a did:key of the key.
+
+        Raises:
+          KMSError: the given DID is the did:key of a different key, so every
+            credential would fail to verify.
+        """
         from .multikey import encode_ed25519_public
 
-        return "did:key:" + encode_ed25519_public(self.public_key_bytes())
+        own = "did:key:" + encode_ed25519_public(self.public_key_bytes())
+        if not self._did:
+            return own
+        if self._did.startswith("did:key:") and self._did != own:
+            raise KMSError(
+                f"{self._did} is the did:key of a different key; this cloud key's did:key is {own}"
+            )
+        return self._did
 
     def signer(self, default_expiry_seconds: int = 300) -> Any:
         """A :class:`~vouch.signer.Signer` that signs Vouch Protocol credentials
@@ -318,18 +341,20 @@ class CloudKMSProvider(ABC):
         Sign a legacy Vouch JWS token with the cloud key. New work should use
         :meth:`signer`, which issues Data Integrity credentials.
         """
+        import asyncio
         import uuid
 
+        did = await asyncio.get_running_loop().run_in_executor(None, self.get_did)
         now = int(time.time())
         full_claims = {
             "jti": str(uuid.uuid4()),
-            "iss": self.get_did(),
-            "sub": self.get_did(),
+            "iss": did,
+            "sub": did,
             "iat": now,
             "exp": now + 300,
             "vouch": {"payload": claims},
         }
-        header = {"alg": "EdDSA", "typ": "JWT", "kid": self.get_did()}
+        header = {"alg": "EdDSA", "typ": "JWT", "kid": did}
         header_b64 = base64.urlsafe_b64encode(json.dumps(header).encode()).rstrip(b"=").decode()
         payload_b64 = (
             base64.urlsafe_b64encode(json.dumps(full_claims).encode()).rstrip(b"=").decode()
@@ -372,7 +397,8 @@ class AWSKMSProvider(CloudKMSProvider):
         Args:
             key_id: KMS key ID, ARN, or alias.
             did: the DID this key signs for. Without one, a did:key of the key.
-            region: AWS region. Without one, the usual AWS configuration decides.
+            region: AWS region. Without one, a key ARN's own region, else the
+                usual AWS configuration (AWS_REGION, the shared config file).
             aws_access_key_id / aws_secret_access_key: explicit credentials;
                 without them the usual AWS credential chain is used.
             client: a ready boto3 KMS client, in place of making one.
@@ -380,8 +406,12 @@ class AWSKMSProvider(CloudKMSProvider):
         if not key_id:
             raise ValueError("AWSKMSProvider needs a key_id")
         self._key_id = key_id
+        # The key ARN GetPublicKey reports. Signing names it, so an alias
+        # moved to another key later cannot change which key signs under the
+        # public key already fetched.
+        self._key_arn: Optional[str] = None
         self._did = did
-        self._region = region
+        self._region = region or _arn_region(key_id)
         self._access_key = aws_access_key_id
         self._secret_key = aws_secret_access_key
         self._client = client
@@ -395,11 +425,20 @@ class AWSKMSProvider(CloudKMSProvider):
                 raise ImportError(
                     'AWS KMS support requires boto3: pip install "vouch-protocol[aws]"'
                 ) from None
+            from botocore.config import Config  # installed with boto3
+
             self._client = boto3.client(
                 "kms",
                 region_name=self._region,
                 aws_access_key_id=self._access_key,
                 aws_secret_access_key=self._secret_key,
+                # Bound each call, as the Go sidecar does, so a slow service
+                # cannot hold a request for minutes.
+                config=Config(
+                    connect_timeout=5,
+                    read_timeout=_CLOUD_TIMEOUT_SECONDS,
+                    retries={"max_attempts": 2, "mode": "standard"},
+                ),
             )
         return self._client
 
@@ -414,11 +453,14 @@ class AWSKMSProvider(CloudKMSProvider):
                 f"AWS KMS key {self._key_id} is not an Ed25519 signing key. Create one with "
                 "key spec ECC_NIST_EDWARDS25519 and key usage SIGN_VERIFY"
             )
+        if response.get("KeyId"):
+            self._key_arn = response["KeyId"]
         return load_der_public_key(response["PublicKey"])
 
     def _sign_remote(self, payload: bytes) -> bytes:
+        self.public_key_bytes()  # learns the key ARN first
         response = self._kms().sign(
-            KeyId=self._key_id,
+            KeyId=self._key_arn or self._key_id,
             Message=payload,
             MessageType="RAW",
             SigningAlgorithm="ED25519_SHA_512",
@@ -492,7 +534,9 @@ class GCPKMSProvider(CloudKMSProvider):
     def _fetch_public_key(self) -> Any:
         from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
-        response = self._kms().get_public_key(request={"name": self._key_name})
+        response = self._kms().get_public_key(
+            request={"name": self._key_name}, timeout=_CLOUD_TIMEOUT_SECONDS
+        )
         algorithm = getattr(response.algorithm, "name", str(response.algorithm))
         if not str(algorithm).endswith("EC_SIGN_ED25519"):
             raise KMSError(
@@ -502,7 +546,9 @@ class GCPKMSProvider(CloudKMSProvider):
         return load_pem_public_key(response.pem.encode("utf-8"))
 
     def _sign_remote(self, payload: bytes) -> bytes:
-        response = self._kms().asymmetric_sign(request={"name": self._key_name, "data": payload})
+        response = self._kms().asymmetric_sign(
+            request={"name": self._key_name, "data": payload}, timeout=_CLOUD_TIMEOUT_SECONDS
+        )
         return response.signature
 
 

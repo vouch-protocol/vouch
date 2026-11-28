@@ -60,12 +60,19 @@ type awsKMS interface {
 type awsKey struct {
 	client awsKMS
 	keyID  string
+	// arn is the key's full ARN, learned from GetPublicKey. Signing names the
+	// ARN, so an alias moved to another key later cannot change which key
+	// signs under the public key this sidecar publishes.
+	arn *string
 }
 
-func (k awsKey) publicKey(ctx context.Context) (ed25519.PublicKey, error) {
+func (k *awsKey) publicKey(ctx context.Context) (ed25519.PublicKey, error) {
 	out, err := k.client.GetPublicKey(ctx, &awskms.GetPublicKeyInput{KeyId: &k.keyID})
 	if err != nil {
 		return nil, err
+	}
+	if out.KeyId != nil && *out.KeyId != "" {
+		k.arn = out.KeyId
 	}
 	if out.KeySpec != awstypes.KeySpecEccNistEdwards25519 ||
 		!slices.Contains(out.SigningAlgorithms, awstypes.SigningAlgorithmSpecEd25519Sha512) {
@@ -75,9 +82,13 @@ func (k awsKey) publicKey(ctx context.Context) (ed25519.PublicKey, error) {
 	return ed25519FromDER(out.PublicKey)
 }
 
-func (k awsKey) sign(ctx context.Context, message []byte) ([]byte, error) {
+func (k *awsKey) sign(ctx context.Context, message []byte) ([]byte, error) {
+	keyID := &k.keyID
+	if k.arn != nil {
+		keyID = k.arn
+	}
 	out, err := k.client.Sign(ctx, &awskms.SignInput{
-		KeyId:            &k.keyID,
+		KeyId:            keyID,
 		Message:          message,
 		MessageType:      awstypes.MessageTypeRaw,
 		SigningAlgorithm: awstypes.SigningAlgorithmSpecEd25519Sha512,
@@ -123,6 +134,15 @@ func (k gcpKey) sign(ctx context.Context, message []byte) ([]byte, error) {
 	return out.GetSignature(), nil
 }
 
+// arnRegion returns the region of a key ARN (arn:aws:kms:<region>:...), or "".
+func arnRegion(key string) string {
+	parts := strings.Split(key, ":")
+	if len(parts) >= 6 && parts[0] == "arn" && parts[2] == "kms" {
+		return parts[3]
+	}
+	return ""
+}
+
 func ed25519FromDER(der []byte) (ed25519.PublicKey, error) {
 	parsed, err := x509.ParsePKIXPublicKey(der)
 	if err != nil {
@@ -145,11 +165,20 @@ func cloudKeyFor(ctx context.Context, spec string) (cloudKey, error) {
 	}
 	switch service {
 	case "aws":
-		cfg, err := config.LoadDefaultConfig(ctx)
+		var options []func(*config.LoadOptions) error
+		// A key ARN names its own region; otherwise the usual AWS settings
+		// (AWS_REGION, the shared config file) decide.
+		if region := arnRegion(key); region != "" {
+			options = append(options, config.WithRegion(region))
+		}
+		cfg, err := config.LoadDefaultConfig(ctx, options...)
 		if err != nil {
 			return nil, fmt.Errorf("AWS configuration: %w", err)
 		}
-		return awsKey{client: awskms.NewFromConfig(cfg), keyID: key}, nil
+		if cfg.Region == "" {
+			return nil, errors.New("no AWS region is set: set AWS_REGION, or name the key by its full ARN")
+		}
+		return &awsKey{client: awskms.NewFromConfig(cfg), keyID: key}, nil
 	case "gcp":
 		if !strings.Contains(key, "/cryptoKeyVersions/") {
 			return nil, errors.New("--kms gcp: needs the full name of a key version, ending in /cryptoKeyVersions/<n>")
@@ -167,7 +196,7 @@ func cloudKeyFor(ctx context.Context, spec string) (cloudKey, error) {
 }
 
 // cloudKeyConflicts refuses settings that cannot go with a cloud key.
-func cloudKeyConflicts(keyPath, seedHex string, dev, hybrid bool) error {
+func cloudKeyConflicts(keyPath, seedHex string, dev, hybrid, sensitive bool) error {
 	var clashes []string
 	if keyPath != "" {
 		clashes = append(clashes, "--key")
@@ -185,6 +214,10 @@ func cloudKeyConflicts(keyPath, seedHex string, dev, hybrid bool) error {
 		return errors.New("--hybrid needs the post-quantum key saved with an identity; a cloud key " +
 			"signs Ed25519 proofs only. Leave out --kms to sign with the saved identity")
 	}
+	if sensitive {
+		return errors.New("-s/--sensitive signs the payload form, which needs the private key in " +
+			"this process; a cloud key signs intents only. Leave out --kms or -s")
+	}
 	return nil
 }
 
@@ -197,11 +230,18 @@ func cloudSigner(key cloudKey, did string, defaultSeconds int) (*signer.Signer, 
 	if err != nil {
 		return nil, "", fmt.Errorf("cloud key: %w", err)
 	}
-	if did == "" {
-		if did, err = signer.DIDKeyFromEd25519(public); err != nil {
-			return nil, "", err
-		}
+	own, err := signer.DIDKeyFromEd25519(public)
+	if err != nil {
+		return nil, "", err
 	}
+	switch {
+	case did == "":
+		did = own
+	case strings.HasPrefix(did, "did:key:") && did != own:
+		return nil, "", fmt.Errorf("--did %s is the did:key of a different key; this cloud key's did:key is %s", did, own)
+	}
+	// The signer's callback has no request context, so each call is bounded by
+	// cloudTimeout instead of by the HTTP request.
 	sign := func(message []byte) []byte {
 		ctx, cancel := context.WithTimeout(context.Background(), cloudTimeout)
 		defer cancel()

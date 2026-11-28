@@ -39,6 +39,12 @@ const noSavedPQKey = "this identity has no saved post-quantum key. Upgrade the P
 	"(pip install -U vouch-protocol), then run `vouch init --did <your DID> --add-post-quantum-key`: " +
 	"it keeps your key and adds the post-quantum one"
 
+// noPQWithCloudKey answers a post-quantum request when the signing key is in a
+// cloud key service, which holds no post-quantum key. The Python sidecar sends
+// the same text.
+const noPQWithCloudKey = "this sidecar signs with a cloud key, which has no post-quantum key. " +
+	"Use /sign, or start the sidecar on a saved identity with --hybrid for post-quantum proofs"
+
 // upgradeAdvice is noSavedPQKey with the identity's own DID filled in.
 func upgradeAdvice(did string) string {
 	if did == "" {
@@ -342,7 +348,11 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, req sig
 		return
 	}
 	if postQuantum && h.cfg.postQuantum == pqNone {
-		h.refuse(w, r, http.StatusConflict, upgradeAdvice(h.cfg.did))
+		if h.cfg.keySource == keyFromCloud {
+			h.refuse(w, r, http.StatusConflict, noPQWithCloudKey)
+		} else {
+			h.refuse(w, r, http.StatusConflict, upgradeAdvice(h.cfg.did))
+		}
 		return
 	}
 	for _, field := range []string{"action", "target", "resource"} {
@@ -404,6 +414,12 @@ func (h *handler) signToken(w http.ResponseWriter, r *http.Request, req signBody
 	}
 	validSeconds, ok := h.validity(w, r, req.ExpirySeconds)
 	if !ok {
+		return
+	}
+
+	if !h.signer.HoldsPrivateKey() {
+		h.refuse(w, r, http.StatusBadRequest,
+			"the payload form needs the private key in this process; a cloud key signs intents only")
 		return
 	}
 
@@ -493,7 +509,11 @@ func (h *handler) pubkey(w http.ResponseWriter, r *http.Request) {
 		"verificationMethod": h.signer.VerificationMethodID(),
 		"publicKeyMultibase": multikey,
 	}
-	if pq, err := h.signer.PublicKeyMLDSA44Multikey(); err == nil && h.cfg.postQuantum != pqNone {
+	if h.cfg.postQuantum == pqNone {
+		writeJSON(w, out)
+		return
+	}
+	if pq, err := h.signer.PublicKeyMLDSA44Multikey(); err == nil {
 		out["mldsa44"] = map[string]string{
 			"verificationMethod": h.signer.MLDSA44VerificationMethodID(),
 			"publicKeyMultibase": pq,

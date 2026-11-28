@@ -123,6 +123,11 @@ def build_proof(
         signature = private_key.sign(signing_input)
     elif callable(private_key):
         signature = private_key(signing_input)
+        # A backend that failed hands back nothing usable. Never emit a proof
+        # without a signature.
+        if not isinstance(signature, (bytes, bytearray)) or len(signature) != 64:
+            raise ValueError("the signing backend returned no valid Ed25519 signature")
+        signature = bytes(signature)
     else:
         raise TypeError(
             "private_key must be an Ed25519PrivateKey or a sign(signing_input) callable"

@@ -787,6 +787,11 @@ def fake_aws(monkeypatch):
     """A stand-in boto3 whose KMS client holds a local Ed25519 key."""
     from tests.test_kms import FakeAWS
 
+    config_module = types.SimpleNamespace(Config=lambda **kwargs: kwargs)
+    monkeypatch.setitem(
+        __import__("sys").modules, "botocore", types.SimpleNamespace(config=config_module)
+    )
+    monkeypatch.setitem(__import__("sys").modules, "botocore.config", config_module)
     fake = FakeAWS()
     monkeypatch.setitem(
         __import__("sys").modules, "boto3", types.SimpleNamespace(client=lambda *a, **k: fake)
@@ -809,11 +814,47 @@ def test_sidecar_signs_with_a_cloud_key(temp_keystore, fake_aws):
 
 
 def test_cloud_key_without_did_signs_as_did_key(temp_keystore, fake_aws, monkeypatch):
+    from vouch.verifier import verify
+
     monkeypatch.setenv(sidecar.KMS_ENV, "aws:alias/agent")
     sc = sidecar.build_sidecar(parse())
     assert sc.config.did.startswith("did:key:")
-    ok, _ = vouch.Verifier.verify(post(sc, {"intent": INTENT}).json())
+    ok, _ = verify(post(sc, {"intent": INTENT}).json())
     assert ok
+
+
+def test_cloud_key_endpoints_and_post_quantum_answer(temp_keystore, fake_aws):
+    sc = sidecar.build_sidecar(parse("--kms", "aws:alias/agent", "--did", DID))
+    assert get(sc, "/pubkey").status == 200
+    assert "#key-2" not in json.dumps(get(sc, "/.well-known/did.json").json())
+    response = post(sc, {"intent": INTENT}, path="/sign/hybrid")
+    assert response.status == 409 and b"cloud key" in response.body
+
+
+@pytest.mark.parametrize("failure", ["service", "bad signature"])
+def test_cloud_failure_while_signing_is_a_server_error(temp_keystore, fake_aws, failure):
+    sc = sidecar.build_sidecar(parse("--kms", "aws:alias/agent", "--did", DID))
+    if failure == "service":
+
+        def broken(**kwargs):
+            raise RuntimeError("ThrottlingException")
+
+        fake_aws.sign = broken
+    else:
+        fake_aws.tamper = True
+    response = post(sc, {"intent": INTENT})
+    assert response.status == 500 and response.body.startswith(b"signing failed")
+
+
+def test_unexpected_error_still_gets_an_answer():
+    sc, _ = make()
+
+    def explode(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    sc._route = explode
+    response = post(sc, {"intent": INTENT})
+    assert response.status == 500 and b"internal error" in response.body
 
 
 @pytest.mark.parametrize(
@@ -832,7 +873,7 @@ def test_cloud_key_settings_that_cannot_work_are_refused(temp_keystore, fake_aws
         sidecar.build_sidecar(parse(*argv))
 
 
-def test_cloud_key_that_is_not_ed25519_stops_startup(temp_keystore, monkeypatch):
+def test_cloud_key_that_is_not_ed25519_stops_startup(temp_keystore, fake_aws, monkeypatch):
     from tests.test_kms import FakeAWS
 
     fake = FakeAWS(key_spec="ECC_NIST_P256")
