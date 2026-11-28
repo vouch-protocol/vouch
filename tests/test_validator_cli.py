@@ -3,10 +3,12 @@
 import argparse
 import contextlib
 import http.client
+import json
 import os
 import socket
 import threading
 import time
+import types
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -20,6 +22,7 @@ from vouch.keys import KeyManager  # noqa: E402
 from vouch.trust_entropy import verify_session_voucher  # noqa: E402
 from vouch import validator_server  # noqa: E402
 from vouch.did_web import DIDDocument  # noqa: E402
+from vouch import ssrf  # noqa: E402
 
 VALIDATOR_DID = "did:web:validator.example.com"
 REVOKE_TOKEN = "test-only-revoke-token"  # test value, not a secret
@@ -783,115 +786,26 @@ def test_only_one_heartbeat_per_agent_waits_for_its_key(keystore):
 
 
 # ---------------------------------------------------------------------------
-# The bounded DID document fetch
+# The bounded fetch (vouch.ssrf), shared by the validator, the grader and did:web
 # ---------------------------------------------------------------------------
 
 
-def _drip_server(head, body, delay, drip_head=True):
-    """A local HTTP server that sends its answer one byte at a time."""
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    listener.listen(1)
+class _PlainPinned(ssrf._StrictAnswers, http.client.HTTPConnection):
+    """Plain HTTP to the pinned address, read the same strict way. Only for
+    tests against local servers: the real fetch is https."""
 
-    def serve():
-        conn, _ = listener.accept()
-        try:
-            conn.recv(4096)
-            if not drip_head:
-                conn.sendall(head)
-            rest = (head if drip_head else b"") + body
-            if not delay:
-                conn.sendall(rest)
-            for byte in rest if delay else b"":
-                conn.sendall(bytes([byte]))
-                time.sleep(delay)
-        except OSError:
-            pass
-        finally:
-            conn.close()
-            listener.close()
+    def __init__(self, host, port, ip, timeout):
+        super().__init__(ip, port, timeout=timeout)
 
-    threading.Thread(target=serve, daemon=True).start()
-    port = listener.getsockname()[1]
-    return lambda url, timeout: (
-        http.client.HTTPConnection("127.0.0.1", port, timeout=timeout),
-        "/",
-    )
+    def connect(self):
+        super().connect()
+        self._watch(self.sock)
 
 
-def _head(length=None):
-    head = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
-    if length is not None:
-        head += b"Content-Length: %d\r\n" % length
-    return head + b"Connection: close\r\n\r\n"
-
-
-@pytest.mark.parametrize("drip_head", [True, False])
-def test_a_dripping_server_cannot_hold_a_key_fetch(drip_head):
-    body = b'{"id":"did:web:x"}' + b" " * 400
-    connect = _drip_server(_head(len(body)), body, 0.02, drip_head=drip_head)
-    started = time.monotonic()
-    with pytest.raises(validator_server._KeyFetchError, match="longer than"):
-        validator_server._bounded_get(
-            "http://x.example/", deadline=1.0, max_bytes=4096, connect=connect
-        )
-    assert time.monotonic() - started < 2.0
-
-
-@pytest.mark.parametrize("declare_length", [True, False])
-def test_a_key_fetch_refuses_a_large_document(declare_length):
-    body = b" " * 100_000
-    connect = _drip_server(_head(len(body) if declare_length else None), body, 0, drip_head=False)
-    with pytest.raises(validator_server._KeyFetchError, match="larger than"):
-        validator_server._bounded_get(
-            "http://x.example/", deadline=5.0, max_bytes=64 * 1024, connect=connect
-        )
-
-
-def test_a_key_fetch_returns_a_small_document():
-    body = b'{"id":"did:web:x"}'
-    connect = _drip_server(_head(len(body)), body, 0, drip_head=False)
-    raw = validator_server._bounded_get(
-        "http://x.example/", deadline=5.0, max_bytes=4096, connect=connect
-    )
-    assert raw == body
-
-
-@pytest.mark.parametrize("did", ["did:web:localhost", "did:web:127.0.0.1%3A8443"])
-def test_a_did_document_on_a_private_address_is_never_fetched(did):
-    with pytest.raises(validator_server._KeyFetchError):
-        validator_server._fetch_did_document(did)
-
-
-def test_a_tls_handshake_that_never_finishes_cannot_hold_a_key_fetch():
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    listener.listen(1)
-    held = []
-    threading.Thread(target=lambda: held.append(listener.accept()), daemon=True).start()
-    port = listener.getsockname()[1]
-
-    def connect(url, timeout):
-        conn = validator_server._WatchedHTTPSConnection("localhost", port, "127.0.0.1", timeout)
-        return conn, "/"
-
-    started = time.monotonic()
-    try:
-        with pytest.raises(validator_server._KeyFetchError, match="longer than"):
-            validator_server._bounded_get(
-                "https://localhost/", deadline=1.0, max_bytes=4096, connect=connect
-            )
-        assert time.monotonic() - started < 2.0
-    finally:
-        for conn, _ in held:
-            conn.close()
-        listener.close()
-
-
-def _scripted_server(answer, then=b"", delay=0.0, repeat_then=1):
-    """A local server that sends `answer` at once, then `then` (one byte at a
-    time every `delay` seconds when a delay is given, else `repeat_then` times
-    as fast as it can)."""
+def _local_server(answer, then=b"", delay=0.0, repeat_then=1):
+    """A local server that sends `answer` at once, then `then`: one byte every
+    `delay` seconds when a delay is given, else `repeat_then` times as fast as
+    it can. Returns its port and a counter of the bytes sent after `answer`."""
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
@@ -917,54 +831,90 @@ def _scripted_server(answer, then=b"", delay=0.0, repeat_then=1):
             listener.close()
 
     threading.Thread(target=serve, daemon=True).start()
-    port = listener.getsockname()[1]
-    connect = lambda url, timeout: (  # noqa: E731
-        http.client.HTTPConnection("127.0.0.1", port, timeout=timeout),
-        "/",
-    )
-    return connect, sent
+    return listener.getsockname()[1], sent
 
 
-def _get(connect, deadline=1.0, max_bytes=4096):
-    return validator_server._bounded_get(
-        "http://x.example/", deadline=deadline, max_bytes=max_bytes, connect=connect
+def _local(port):
+    return lambda url, timeout: ["127.0.0.1"]
+
+
+def _get(port, deadline=1.0, max_bytes=4096, redirects=0):
+    return ssrf._fetch(
+        f"http://local.test:{port}/",
+        deadline=deadline,
+        max_bytes=max_bytes,
+        max_redirects=redirects,
+        accept="application/json",
+        lookup=_local(port),
+        connection=_PlainPinned,
     )
+
+
+def _head(length=None):
+    head = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+    if length is not None:
+        head += b"Content-Length: %d\r\n" % length
+    return head + b"Connection: close\r\n\r\n"
+
+
+def test_a_dripping_server_cannot_hold_a_fetch():
+    body = b'{"id":"did:web:x"}' + b" " * 400
+    for answer, then in ((b"", _head(len(body)) + body), (_head(len(body)), body)):
+        port, _ = _local_server(answer, then, delay=0.02)
+        started = time.monotonic()
+        with pytest.raises(ssrf.FetchError, match="longer than"):
+            _get(port)
+        assert time.monotonic() - started < 2.0
+
+
+@pytest.mark.parametrize("declare_length", [True, False])
+def test_a_fetch_refuses_a_large_document(declare_length):
+    body = b" " * 100_000
+    port, _ = _local_server(_head(len(body) if declare_length else None), body)
+    with pytest.raises(ssrf.FetchError, match="larger than"):
+        _get(port, deadline=5.0, max_bytes=64 * 1024)
+
+
+def test_a_fetch_returns_a_small_document():
+    body = b'{"id":"did:web:x"}'
+    port, _ = _local_server(_head(len(body)) + body)
+    assert _get(port) == body
 
 
 @pytest.mark.parametrize("close", [True, False])
-def test_a_dripped_chunk_size_cannot_hold_a_key_fetch(close):
+def test_a_dripped_chunk_size_cannot_hold_a_fetch(close):
     head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n"
     head += b"Connection: close\r\n\r\n" if close else b"\r\n"
-    connect, _ = _scripted_server(head, b"0" * 40, delay=0.2)
+    port, _ = _local_server(head, b"0" * 40, delay=0.2)
     started = time.monotonic()
-    with pytest.raises(validator_server._KeyFetchError, match="longer than"):
-        _get(connect)
+    with pytest.raises(ssrf.FetchError, match="longer than"):
+        _get(port)
     assert time.monotonic() - started < 2.0
 
 
-def test_a_dripped_answer_without_a_length_cannot_hold_a_key_fetch():
-    connect, _ = _scripted_server(b"HTTP/1.0 200 OK\r\n\r\n", b'{"id":"x"}' + b" " * 40, 0.2)
+def test_a_dripped_answer_without_a_length_cannot_hold_a_fetch():
+    port, _ = _local_server(b"HTTP/1.0 200 OK\r\n\r\n", b'{"id":"x"}' + b" " * 40, delay=0.2)
     started = time.monotonic()
-    with pytest.raises(validator_server._KeyFetchError, match="longer than"):
-        _get(connect)
+    with pytest.raises(ssrf.FetchError, match="longer than"):
+        _get(port)
     assert time.monotonic() - started < 2.0
 
 
 def test_endless_trailers_count_toward_the_byte_cap():
     head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n2\r\n{}\r\n0\r\n"
     line = b"x-pad: " + b"a" * 1000 + b"\r\n"
-    connect, sent = _scripted_server(head, line * 64, repeat_then=200)
+    port, _ = _local_server(head, line * 64, repeat_then=200)
     started = time.monotonic()
-    with pytest.raises(validator_server._KeyFetchError, match="too long|larger than"):
-        _get(connect, deadline=5.0)
+    with pytest.raises(ssrf.FetchError, match="too long|larger than"):
+        _get(port, deadline=5.0)
     assert time.monotonic() - started < 2.0
 
 
 def test_many_tiny_chunks_count_toward_the_byte_cap():
     head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
-    connect, _ = _scripted_server(head, b"1\r\n \r\n" * 20000 + b"0\r\n\r\n")
-    with pytest.raises(validator_server._KeyFetchError, match="larger than"):
-        _get(connect, deadline=5.0, max_bytes=8192)
+    port, _ = _local_server(head, b"1\r\n \r\n" * 20000 + b"0\r\n\r\n")
+    with pytest.raises(ssrf.FetchError, match="larger than"):
+        _get(port, deadline=5.0, max_bytes=8192)
 
 
 def test_a_chunked_answer_with_trailers_is_read():
@@ -972,14 +922,15 @@ def test_a_chunked_answer_with_trailers_is_read():
         b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
         b'4;ext=1\r\n{"id\r\n6\r\n":"x"}\r\n0\r\nx-trailer: yes\r\n\r\n'
     )
-    connect, _ = _scripted_server(answer)
-    assert _get(connect) == b'{"id":"x"}'
+    port, _ = _local_server(answer)
+    assert _get(port) == b'{"id":"x"}'
 
 
 @pytest.mark.parametrize(
     "answer, message",
     [
         (b"HTTP/1.1 302 Found\r\nLocation: https://x/\r\nContent-Length: 0\r\n\r\n", "HTTP 302"),
+        (b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n", "HTTP 404"),
         (b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 3\r\n\r\n{}", "repeats"),
         (b"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\n", "not supported"),
         (
@@ -993,14 +944,124 @@ def test_a_chunked_answer_with_trailers_is_read():
     ],
 )
 def test_answers_that_are_not_plain_documents_are_refused(answer, message):
-    connect, _ = _scripted_server(answer)
-    with pytest.raises(validator_server._KeyFetchError, match=message):
-        _get(connect)
+    port, _ = _local_server(answer)
+    with pytest.raises(ssrf.FetchError, match=message):
+        _get(port)
+
+
+def test_redirects_are_checked_again_and_share_one_deadline():
+    final_port, _ = _local_server(_head(2) + b"{}")
+    redirect = b"HTTP/1.1 302 Found\r\nLocation: http://next.test:%d/doc\r\n\r\n" % final_port
+    first_port, _ = _local_server(redirect)
+    looked_up = []
+
+    def lookup(url, timeout):
+        looked_up.append(url)
+        return ["127.0.0.1"]
+
+    body = ssrf._fetch(
+        f"http://first.test:{first_port}/",
+        deadline=2.0,
+        max_bytes=4096,
+        max_redirects=1,
+        accept="application/json",
+        lookup=lookup,
+        connection=_PlainPinned,
+    )
+    assert body == b"{}"
+    assert looked_up == [f"http://first.test:{first_port}/", f"http://next.test:{final_port}/doc"]
+    # A slow first hop leaves the second only what is left of the one deadline.
+    slow_port, _ = _local_server(b"", b"HTTP/1.1 200 OK\r\n" + b"X: " * 40, delay=0.1)
+    redirect = b"HTTP/1.1 302 Found\r\nLocation: http://slow.test:%d/\r\n\r\n" % slow_port
+    first_port, _ = _local_server(b"", redirect, delay=0.01)
+    started = time.monotonic()
+    with pytest.raises(ssrf.FetchError, match="longer than"):
+        ssrf._fetch(
+            f"http://first.test:{first_port}/",
+            deadline=1.0,
+            max_bytes=4096,
+            max_redirects=1,
+            accept="application/json",
+            lookup=lambda url, timeout: ["127.0.0.1"],
+            connection=_PlainPinned,
+        )
+    assert time.monotonic() - started < 1.8
+
+
+def test_each_checked_address_is_tried_in_turn():
+    port, _ = _local_server(_head(2) + b"{}")
+    # 127.0.0.2 is not listening: the connection is refused, and the next
+    # checked address is tried.
+    body = ssrf._fetch(
+        f"http://two.test:{port}/",
+        deadline=2.0,
+        max_bytes=4096,
+        max_redirects=0,
+        accept="application/json",
+        lookup=lambda url, timeout: ["127.0.0.2", "127.0.0.1"],
+        connection=_PlainPinned,
+    )
+    assert body == b"{}"
+
+
+def test_a_silent_first_address_leaves_time_for_the_next():
+    port, _ = _local_server(_head(2) + b"{}")
+    attempts = []
+
+    class SilentFirst(_PlainPinned):
+        def __init__(self, host, port, ip, timeout):
+            super().__init__(host, port, "127.0.0.1", timeout)
+            self.target, self.share = ip, timeout
+            attempts.append((ip, round(timeout, 1)))
+
+        def connect(self):
+            if self.target == "192.0.2.1":  # stands in for an address that never answers
+                time.sleep(self.share)
+                raise socket.timeout("timed out")
+            super().connect()
+
+    started = time.monotonic()
+    body = ssrf._fetch(
+        f"http://two.test:{port}/",
+        deadline=2.0,
+        max_bytes=4096,
+        max_redirects=0,
+        accept="application/json",
+        lookup=lambda url, timeout: ["192.0.2.1", "127.0.0.1"],
+        connection=SilentFirst,
+    )
+    assert body == b"{}" and time.monotonic() - started < 1.5
+    assert [ip for ip, _ in attempts] == ["192.0.2.1", "127.0.0.1"]
+    assert attempts[0][1] == 1.0  # half the time, with two addresses to try
+
+
+def test_the_validator_tries_the_next_address_too(monkeypatch):
+    port, _ = _local_server(_head(2) + b"{}")
+    monkeypatch.setattr(
+        validator_server, "_lookup_within", lambda url, timeout: ["127.0.0.2", "127.0.0.1"]
+    )
+    body = validator_server._bounded_get(
+        f"http://two.test:{port}/", deadline=2.0, max_bytes=4096, connection=_PlainPinned
+    )
+    assert body == b"{}"
+
+
+def test_validator_fetch_errors_are_key_fetch_errors(monkeypatch):
+    port, _ = _local_server(b"HTTP/1.1 500 Oops\r\nContent-Length: 0\r\n\r\n")
+    monkeypatch.setattr(validator_server, "_lookup_within", _local(port))
+    with pytest.raises(validator_server._KeyFetchError, match="HTTP 500"):
+        validator_server._bounded_get(
+            f"http://x.test:{port}/", deadline=2.0, max_bytes=4096, connection=_PlainPinned
+        )
+
+
+@pytest.mark.parametrize("did", ["did:web:localhost", "did:web:127.0.0.1%3A8443"])
+def test_a_did_document_on_a_private_address_is_never_fetched(did):
+    with pytest.raises(validator_server._KeyFetchError):
+        validator_server._fetch_did_document(did)
 
 
 def test_a_slow_dns_lookup_counts_toward_the_deadline(monkeypatch):
-    from vouch import ssrf
-
     def slow_lookup(host, port):
         time.sleep(3)
         return ["93.184.215.14"]
@@ -1011,35 +1072,113 @@ def test_a_slow_dns_lookup_counts_toward_the_deadline(monkeypatch):
     with pytest.raises(validator_server._KeyFetchError, match="longer than"):
         validator_server._fetch_did_document("did:web:slow.example")
     assert time.monotonic() - started < 1.5
+    # The grader's fetch_json keeps its promise of three times the timeout.
+    started = time.monotonic()
+    with pytest.raises(ssrf.FetchError, match="longer than"):
+        ssrf.fetch_json("https://slow.example/x.json", timeout=0.2)
+    assert time.monotonic() - started < 1.2
 
 
-def test_the_checked_address_is_the_one_connected_to(monkeypatch):
-    """DNS rebinding: one lookup, every address checked, and that one pinned."""
-    from vouch import ssrf
-
-    answers = iter([["93.184.215.14"], ["127.0.0.1"]])
-    lookups = []
+@pytest.fixture
+def rebinding_dns(monkeypatch):
+    """The first DNS answer is public, any later one is 127.0.0.1. Connections
+    record the address they were pinned to, then fail."""
+    answers = iter([["93.184.215.14"]] + [["127.0.0.1"]] * 5)
+    seen = types.SimpleNamespace(lookups=[], pinned=[])
 
     def lookup(host, port):
-        lookups.append(host)
+        seen.lookups.append(host)
         return next(answers)
 
+    def connect(self):
+        seen.pinned.append(self._pinned_ip)
+        raise OSError("stop here")
+
     monkeypatch.setattr(ssrf, "_resolved_ips", lookup)
-    conn, path = validator_server._open_did_web("https://agent.example/.well-known/did.json", 5)
-    assert lookups == ["agent.example"]
-    assert conn._pinned_ip == "93.184.215.14" and conn.host == "agent.example"
-    assert path == "/.well-known/did.json"
-    # The grader's fetch shares the same single lookup.
-    lookups.clear()
-    answers = iter([["93.184.215.14"], ["127.0.0.1"]])
-    assert ssrf._public_ips("https://agent.example/x") == ["93.184.215.14"]
-    assert lookups == ["agent.example"]
+    monkeypatch.setattr(ssrf._PinnedHTTPSConnection, "connect", connect)
+    return seen
+
+
+def test_the_grader_connects_to_the_checked_address(rebinding_dns):
+    with pytest.raises(ssrf.FetchError):
+        ssrf.fetch_json("https://agent.attacker.example/x.json", max_redirects=0)
+    assert rebinding_dns.lookups == ["agent.attacker.example"]
+    assert rebinding_dns.pinned == ["93.184.215.14"]
+
+
+def test_the_validator_connects_to_the_checked_address(rebinding_dns):
+    with pytest.raises(validator_server._KeyFetchError):
+        validator_server._fetch_did_document("did:web:agent.attacker.example")
+    assert rebinding_dns.lookups == ["agent.attacker.example"]
+    assert rebinding_dns.pinned == ["93.184.215.14"]
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_did_web_resolution_connects_to_the_checked_address(rebinding_dns, asynchronous):
+    import asyncio
+
+    import httpx
+
+    from vouch import did_web
+
+    did = "did:web:agent.attacker.example%3A8443"
+    with pytest.raises(httpx.HTTPError):
+        if asynchronous:
+            asyncio.run(did_web.resolve_did_web(did, timeout=3))
+        else:
+            did_web.resolve_did_web_sync(did, timeout=3)
+    assert rebinding_dns.lookups == ["agent.attacker.example"]
+    assert rebinding_dns.pinned == ["93.184.215.14"]
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_did_web_resolution_returns_a_did_document(monkeypatch, asynchronous):
+    import asyncio
+
+    from vouch import did_web
+
+    agent, _ = did_web_agent()
+    document = {
+        "id": agent.did,
+        "verificationMethod": [
+            {
+                "id": agent.did + "#key-1",
+                "type": "Multikey",
+                "controller": agent.did,
+                "publicKeyMultibase": agent.get_public_key_multikey(),
+            }
+        ],
+    }
+    asked = []
+
+    def fetch(url, **kwargs):
+        asked.append((url, kwargs["deadline"], kwargs["max_redirects"]))
+        return json.dumps(document).encode()
+
+    monkeypatch.setattr(ssrf, "_fetch", fetch)
+    if asynchronous:
+        doc = asyncio.run(did_web.resolve_did_web(agent.did, timeout=4))
+    else:
+        doc = did_web.resolve_did_web_sync(agent.did, timeout=4)
+    assert isinstance(doc, did_web.DIDDocument) and doc.id == agent.did
+    assert doc.get_public_key_multibase() == agent.get_public_key_multikey()
+    assert asked == [("https://agent.example.com/.well-known/did.json", 4, 0)]
+
+
+def test_did_web_resolution_keeps_its_errors():
+    from vouch import did_web
+
+    with pytest.raises(ValueError):
+        did_web.resolve_did_web_sync("did:key:z6Mk")
+    with pytest.raises(ssrf.SSRFError):
+        did_web.resolve_did_web_sync("did:web:localhost")
 
 
 @pytest.fixture
 def local_tls(tmp_path, monkeypatch):
     """A local CA, trusted in place of the system store, and a server
-    certificate for agent.test. Returns a function that starts a server."""
+    certificate for agent.test. Returns a function that starts a server and
+    gives its port."""
     import datetime
     import ssl
 
@@ -1101,13 +1240,19 @@ def local_tls(tmp_path, monkeypatch):
         return context
 
     monkeypatch.setattr(ssl, "create_default_context", trusting)
+    body = b'{"id":"did:web:agent.test"}' + b" " * 13
 
-    def start(mode, host="agent.test"):
+    def start(mode):
         server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         server_context.load_cert_chain(str(tmp_path / "cert.pem"), str(tmp_path / "key.pem"))
         listener = socket.socket()
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
+
+        def drip(conn, data):
+            for byte in data:
+                conn.sendall(bytes([byte]))
+                time.sleep(0.2)
 
         def serve():
             raw, _ = listener.accept()
@@ -1116,24 +1261,28 @@ def local_tls(tmp_path, monkeypatch):
                     # A well-formed record header, then its 16 KiB body a byte at a time.
                     raw.recv(4096)
                     raw.sendall(b"\x16\x03\x03\x40\x00")
-                    for _ in range(20):
-                        raw.sendall(b"\x02")
-                        time.sleep(0.2)
+                    drip(raw, b"\x02" * 20)
+                    return
+                if mode == "silent":
+                    time.sleep(5)
                     return
                 conn = server_context.wrap_socket(raw, server_side=True)
                 conn.recv(4096)
                 if mode == "ok":
-                    body = b'{"id":"did:web:agent.test"}'
                     conn.sendall(
                         b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body) + body
                     )
+                elif mode == "body-drip":
+                    conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body))
+                    drip(conn, body)
+                elif mode == "header-drip":
+                    conn.sendall(b"HTTP/1.1 200 OK\r\n")
+                    drip(conn, b"X-Pad: " + b"a" * 30 + b"\r\n")
                 elif mode == "chunked-close-drip":
                     conn.sendall(
                         b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
                     )
-                    for _ in range(20):
-                        conn.sendall(b"0")
-                        time.sleep(0.2)
+                    drip(conn, b"0" * 20)
                 conn.close()
             except OSError:
                 pass
@@ -1142,28 +1291,139 @@ def local_tls(tmp_path, monkeypatch):
                 listener.close()
 
         threading.Thread(target=serve, daemon=True).start()
-        port = listener.getsockname()[1]
-        return lambda url, timeout: (
-            validator_server._WatchedHTTPSConnection(host, port, "127.0.0.1", timeout),
-            "/.well-known/did.json",
-        )
+        return listener.getsockname()[1]
 
+    start.body = body
     return start
 
 
+def _tls_get(port, host="agent.test", deadline=1.0):
+    return ssrf._fetch(
+        f"https://{host}:{port}/.well-known/did.json",
+        deadline=deadline,
+        max_bytes=4096,
+        max_redirects=0,
+        accept="application/json",
+        lookup=lambda url, timeout: ["127.0.0.1"],
+    )
+
+
 def test_tls_fetch_checks_the_host_name(local_tls):
-    assert _get(local_tls("ok")) == b'{"id":"did:web:agent.test"}'
-    with pytest.raises(validator_server._KeyFetchError, match="CERTIFICATE_VERIFY_FAILED"):
-        _get(local_tls("ok", host="other.test"))
+    assert _tls_get(local_tls("ok")) == local_tls.body
+    with pytest.raises(ssrf.FetchError, match="CERTIFICATE_VERIFY_FAILED"):
+        _tls_get(local_tls("ok"), host="other.test")
 
 
-@pytest.mark.parametrize("mode", ["handshake-drip", "chunked-close-drip"])
-def test_a_slow_tls_server_cannot_hold_a_key_fetch(local_tls, mode):
-    connect = local_tls(mode)
+@pytest.mark.parametrize(
+    "mode", ["handshake-drip", "silent", "body-drip", "header-drip", "chunked-close-drip"]
+)
+def test_a_slow_tls_server_cannot_hold_a_fetch(local_tls, mode):
+    port = local_tls(mode)
     started = time.monotonic()
-    with pytest.raises(validator_server._KeyFetchError, match="longer than"):
-        _get(connect)
+    with pytest.raises(ssrf.FetchError, match="longer than"):
+        _tls_get(port)
     assert time.monotonic() - started < 2.0
+
+
+@pytest.mark.parametrize("mode", ["body-drip", "header-drip"])
+def test_the_grader_fetch_keeps_its_time_promise(local_tls, monkeypatch, mode):
+    port = local_tls(mode)
+    monkeypatch.setattr(ssrf, "_public_ips", lambda url: ["127.0.0.1"])
+    started = time.monotonic()
+    with pytest.raises(ssrf.FetchError, match="longer than"):
+        ssrf.fetch_json(f"https://agent.test:{port}/.well-known/did.json", timeout=0.4)
+    assert time.monotonic() - started < 3 * 0.4 + 0.6
+
+
+# ---------------------------------------------------------------------------
+# Starting a key fetch can fail
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def no_thread_once(monkeypatch):
+    """The next key-fetch thread cannot be started, as at a thread limit."""
+    real_start = threading.Thread.start
+    failed = []
+
+    def start(self):
+        if not failed and self.name == "vouch-key-fetch":
+            failed.append(self.name)
+            raise RuntimeError("can't start new thread")
+        return real_start(self)
+
+    monkeypatch.setattr(threading.Thread, "start", start)
+    return failed
+
+
+def test_a_key_fetch_that_cannot_start_is_retried_later(keystore, no_thread_once, caplog):
+    agent, document = did_web_agent()
+    calls = []
+
+    def fetch(did):
+        calls.append(did)
+        return document
+
+    now = [1000.0]
+    keys = validator_server._AgentKeys([agent.did], fetch=fetch, clock=lambda: now[0])
+    assert keys(agent.did) is None  # no exception, and no wait
+    assert no_thread_once and keys._inflight == {} and calls == []
+    assert "cannot start fetching" in caplog.text
+    assert keys(agent.did) is None  # inside the retry wait
+    now[0] += validator_server._KEY_RETRY_SECONDS
+    assert keys(agent.did) == agent.get_public_key_multikey()
+    assert calls == [agent.did]
+
+
+def test_a_heartbeat_gets_an_answer_when_a_key_fetch_cannot_start(keystore, no_thread_once):
+    agent, document = did_web_agent()
+    app, _ = validator_server.build_validator(
+        parse("--dev", "--did", VALIDATOR_DID, "--agent", agent.did)
+    )
+    app.state.agent_keys._fetch = lambda did: document
+    r = TestClient(app).post("/heartbeat", json=beat(agent))
+    assert r.status_code == 200 and r.json()["reasons"] == ["signature_key_unresolved"]
+
+
+def test_warm_up_that_cannot_start_a_fetch_is_not_fatal(keystore, no_thread_once):
+    agent, document = did_web_agent()
+    keys = validator_server._AgentKeys([agent.did], fetch=lambda did: document)
+    keys.warm()  # logged, not raised
+    assert keys._inflight == {}
+
+
+def test_a_refresh_that_cannot_start_does_not_keep_an_old_key_forever(keystore, monkeypatch):
+    agent, document = did_web_agent()
+    published = [document]
+    calls = []
+
+    def fetch(did):
+        calls.append(did)
+        return published[0]
+
+    now = [1000.0]
+    keys = validator_server._AgentKeys([agent.did], fetch=fetch, clock=lambda: now[0])
+    keys.warm()
+    assert keys.wait_idle(5)
+    key = agent.get_public_key_multikey()
+    real_start = threading.Thread.start
+    failed = []
+
+    def start(self):
+        if not failed and self.name == "vouch-key-fetch":
+            failed.append(1)
+            raise RuntimeError("can't start new thread")
+        return real_start(self)
+
+    monkeypatch.setattr(threading.Thread, "start", start)
+    now[0] += validator_server._KEY_REFRESH_SECONDS
+    assert keys(agent.did) == key  # the refresh could not start: the good key stays
+    published[0] = document_for(agent.did)  # the controller takes the key out
+    now[0] += validator_server._KEY_RETRY_SECONDS
+    assert keys(agent.did) == key  # this lookup starts the refresh again
+    assert keys.wait_idle(5)
+    assert keys(agent.did) is None
+    assert len(calls) == 2
 
 
 # ---------------------------------------------------------------------------
