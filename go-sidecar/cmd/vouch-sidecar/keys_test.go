@@ -168,7 +168,7 @@ func TestLockedIdentityIsRefusedWithAWayForward(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: dir})
-	if err == nil || !strings.Contains(err.Error(), "passphrase") || !strings.Contains(err.Error(), "vouch sidecar") {
+	if err == nil || !strings.Contains(err.Error(), "passphrase") || !strings.Contains(err.Error(), passphraseEnv) {
 		t.Fatalf("a locked identity should explain what to do: %v", err)
 	}
 }

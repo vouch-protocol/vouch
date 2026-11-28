@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/cipher"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
@@ -51,6 +52,14 @@ type keyOptions struct {
 	dev         bool      // --dev
 	keystoreDir string    // where `vouch init` saves identities; "" when unknown
 	random      io.Reader // source of the --dev key
+
+	// passphrase is VOUCH_KEY_PASSPHRASE. It opens a locked identity in the
+	// keystore. When it is set, an unlocked file is refused, so a locked file
+	// swapped for an unlocked one is noticed instead of used.
+	passphrase string
+	// askPassphrase asks the person at the terminal for the passphrase of a
+	// locked identity. nil when no one can be asked.
+	askPassphrase func(did string) (string, error)
 }
 
 // resolveIdentity works out which agent to sign as and loads its key.
@@ -102,7 +111,7 @@ func resolveIdentity(o keyOptions) (identity, error) {
 		return identity{did: o.did, seed: seed, source: keyEphemeral}, nil
 
 	default:
-		return identityFromKeystore(o.keystoreDir, o.did)
+		return identityFromKeystore(o.keystoreDir, o.did, o.passphrase, o.askPassphrase)
 	}
 }
 
@@ -135,8 +144,9 @@ func defaultKeystoreDir() string {
 }
 
 // identityFromKeystore loads the identity for did, or the only identity in the
-// keystore when did is empty.
-func identityFromKeystore(dir, did string) (identity, error) {
+// keystore when did is empty. A locked identity is opened with passphrase, or
+// with what ask returns when passphrase is empty.
+func identityFromKeystore(dir, did, passphrase string, ask func(string) (string, error)) (identity, error) {
 	if dir == "" {
 		return identity{}, noKeyError(did)
 	}
@@ -165,14 +175,43 @@ func identityFromKeystore(dir, did string) (identity, error) {
 	if err != nil {
 		return identity{}, fmt.Errorf("read the identity for %s: %w", did, err)
 	}
-	seed, fileDID, pq, err := identityFromKeyFile(raw)
-	if err != nil {
-		return identity{}, fmt.Errorf("identity for %s: %w", did, err)
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil || top == nil {
+		return identity{}, fmt.Errorf("identity for %s: %w", did, damaged("it is not valid JSON"))
 	}
 	// Different DIDs can share a file name, so the file has to name this exact
 	// DID before its key is used for it.
-	if fileDID != did {
+	if fileDID, _ := stringField(top, "id"); fileDID != did {
 		return identity{}, fmt.Errorf("the keystore file for %s names a different identity", did)
+	}
+
+	var seed []byte
+	var pq *mldsa44.PrivateKey
+	if isLocked(top) {
+		if passphrase == "" && ask != nil {
+			if passphrase, err = ask(did); err != nil {
+				return identity{}, fmt.Errorf("read the passphrase for %s: %w", did, err)
+			}
+		}
+		if passphrase == "" {
+			return identity{}, fmt.Errorf(
+				"the identity for %s is locked with a passphrase. Run the sidecar in a terminal "+
+					"to be asked for it, or set %s", did, passphraseEnv,
+			)
+		}
+		seed, pq, err = openLockedIdentity(top, did, passphrase)
+	} else {
+		if passphrase != "" {
+			return identity{}, fmt.Errorf(
+				"the identity file for %s is not locked, but a passphrase was given. If it was "+
+					"saved without a passphrase, unset %s. Otherwise it may have been replaced; "+
+					"check it before using it", did, passphraseEnv,
+			)
+		}
+		seed, pq, err = openUnlockedIdentity(top)
+	}
+	if err != nil {
+		return identity{}, fmt.Errorf("identity for %s: %w", did, err)
 	}
 	return identity{did: did, seed: seed, source: keyFromKeystore, mldsa44: pq}, nil
 }
@@ -308,12 +347,16 @@ func damaged(what string) error {
 	return errors.New("identity file is damaged: " + what)
 }
 
-// postQuantumKey reads the saved ML-DSA-44 key from an unlocked identity
-// file, following the same rules as the reference reader: a row that names
-// the post-quantum slot or algorithm must be exactly that key, rows of other
-// key types are left alone, and a damaged key is an error. The key is never
+// postQuantumKey reads the saved ML-DSA-44 key from an identity file,
+// following the same rules as the reference reader: a row that names the
+// post-quantum slot or algorithm must be exactly that key, rows of other key
+// types are left alone, and a damaged key is an error. The key is never
 // quietly replaced with a new one.
-func postQuantumKey(top map[string]json.RawMessage) (*mldsa44.PrivateKey, error) {
+//
+// For a locked file, sealed is the cipher made from the passphrase, and every
+// private key in the file must be sealed with it. For an unlocked file sealed
+// is nil, and every private key must sit in the clear with its check value.
+func postQuantumKey(top map[string]json.RawMessage, sealed cipher.AEAD) (*mldsa44.PrivateKey, error) {
 	rawRows, present := top["keys"]
 	if !present {
 		if version, ok := top["v"]; ok && strings.TrimSpace(string(version)) != "1" {
@@ -345,20 +388,15 @@ func postQuantumKey(top map[string]json.RawMessage) (*mldsa44.PrivateKey, error)
 		if found != nil {
 			return nil, damaged("it holds two ML-DSA-44 keys")
 		}
-		if _, locked := row["cipher"]; locked {
-			return nil, damaged("its ML-DSA-44 key cannot be read")
+		var raw []byte
+		var err error
+		if sealed != nil {
+			did, _ := stringField(top, "id")
+			raw, err = openSealedRow(row, sealed, did, public)
+		} else {
+			raw, err = readClearRow(row)
 		}
-		encoded, ok := stringField(row, "private_key")
-		digest, digestOK := stringField(row, "private_key_sha256")
-		if !ok || !digestOK {
-			return nil, damaged("its ML-DSA-44 key cannot be read")
-		}
-		raw, err := strictBase64(encoded)
 		if err != nil {
-			return nil, damaged("its ML-DSA-44 key cannot be read")
-		}
-		sum := sha256.Sum256(raw)
-		if !strings.EqualFold(digest, hex.EncodeToString(sum[:])) {
 			return nil, damaged("its ML-DSA-44 key cannot be read")
 		}
 		if len(raw) != mldsa44.PrivateKeySize {
@@ -381,30 +419,102 @@ func postQuantumKey(top map[string]json.RawMessage) (*mldsa44.PrivateKey, error)
 	return found, nil
 }
 
+// readClearRow reads the private key of an unlocked row: strict base64 with a
+// SHA-256 check value beside it. A row that also carries a sealed key has been
+// altered.
+func readClearRow(row keyRow) ([]byte, error) {
+	if _, locked := row["cipher"]; locked {
+		return nil, errors.New("locked key in an unlocked file")
+	}
+	encoded, ok := stringField(row, "private_key")
+	digest, digestOK := stringField(row, "private_key_sha256")
+	if !ok || !digestOK {
+		return nil, errors.New("no private key")
+	}
+	raw, err := strictBase64(encoded)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(raw)
+	if !strings.EqualFold(digest, hex.EncodeToString(sum[:])) {
+		return nil, errors.New("check value does not match")
+	}
+	return raw, nil
+}
+
+// openSealedRow decrypts the private key of a locked row. The encryption is
+// bound to the DID, the slot, the algorithm and the stated public key, so a row
+// that was edited or moved from another identity's file does not open. A row
+// that also carries a key in the clear has been altered.
+func openSealedRow(row keyRow, sealed cipher.AEAD, did, public string) ([]byte, error) {
+	if _, clear := row["private_key"]; clear {
+		return nil, errors.New("unlocked key in a locked file")
+	}
+	if _, clear := row["private_key_sha256"]; clear {
+		return nil, errors.New("unlocked key in a locked file")
+	}
+	var box map[string]json.RawMessage
+	if err := json.Unmarshal(row["cipher"], &box); err != nil || box == nil {
+		return nil, errors.New("no sealed key")
+	}
+	nonceText, ok := stringField(box, "nonce")
+	sealedText, sealedOK := stringField(box, "ciphertext")
+	if !ok || !sealedOK {
+		return nil, errors.New("no sealed key")
+	}
+	nonce, err := strictBase64(nonceText)
+	if err != nil || len(nonce) != sealed.NonceSize() {
+		return nil, errors.New("bad nonce")
+	}
+	ciphertext, err := strictBase64(sealedText)
+	if err != nil {
+		return nil, err
+	}
+	return sealed.Open(nil, nonce, ciphertext, rowBinding(did, mldsa44KeySlot, algMLDSA44, public))
+}
+
+// isLocked reports whether an identity file is locked with a passphrase, read
+// the way the reference reader reads its "encrypted" member.
+func isLocked(top map[string]json.RawMessage) bool {
+	encrypted, _ := field(top, "encrypted")
+	return truthy(encrypted)
+}
+
 // identityFromKeyFile extracts the Ed25519 seed from a key file, checks it
 // against the public key the file states, and returns the DID the file names
 // (empty for a bare JWK) and the saved post-quantum key, if the file has one.
+// A locked file is opened from the keystore only, as the reference sidecar
+// does, so it is refused here.
 func identityFromKeyFile(raw []byte) (seed []byte, did string, pq *mldsa44.PrivateKey, err error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &top); err != nil || top == nil {
 		return nil, "", nil, errors.New("key file is not valid JSON")
 	}
 	did, _ = stringField(top, "id")
-	if encrypted, _ := field(top, "encrypted"); truthy(encrypted) {
-		return nil, "", nil, errors.New(
-			"the identity file is locked with a passphrase, which this sidecar cannot open. " +
-				"Start `vouch sidecar` instead (it asks for the passphrase), or use an identity saved without one",
+	if isLocked(top) {
+		return nil, "", nil, fmt.Errorf(
+			"the key file is locked with a passphrase. Keep it in the keystore (~/.vouch/keys) "+
+				"and start the sidecar with --did: it asks for the passphrase, or reads %s", passphraseEnv,
 		)
 	}
-	seed, err = ed25519FromKeyFile(top)
-	if err != nil {
-		return nil, "", nil, err
-	}
-	pq, err = postQuantumKey(top)
+	seed, pq, err = openUnlockedIdentity(top)
 	if err != nil {
 		return nil, "", nil, err
 	}
 	return seed, did, pq, nil
+}
+
+// openUnlockedIdentity reads the keys of a file saved without a passphrase.
+func openUnlockedIdentity(top map[string]json.RawMessage) ([]byte, *mldsa44.PrivateKey, error) {
+	seed, err := ed25519FromKeyFile(top)
+	if err != nil {
+		return nil, nil, err
+	}
+	pq, err := postQuantumKey(top, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	return seed, pq, nil
 }
 
 // ed25519FromKeyFile reads the Ed25519 seed from a bare private JWK, or from

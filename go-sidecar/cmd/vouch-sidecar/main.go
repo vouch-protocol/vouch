@@ -99,8 +99,10 @@ func main() {
 	// started later by this process inherits them.
 	seedHex := os.Getenv(seedEnv)
 	token := os.Getenv(tokenEnv)
+	passphrase := os.Getenv(passphraseEnv)
 	os.Unsetenv(seedEnv)
 	os.Unsetenv(tokenEnv)
+	os.Unsetenv(passphraseEnv)
 
 	if err := checkExposure(*host, token); err != nil {
 		fatal(err)
@@ -111,12 +113,14 @@ func main() {
 	}
 
 	id, err := resolveIdentity(keyOptions{
-		did:         *did,
-		keyPath:     *keyPath,
-		seedHex:     seedHex,
-		dev:         *dev,
-		keystoreDir: defaultKeystoreDir(),
-		random:      rand.Reader,
+		did:           *did,
+		keyPath:       *keyPath,
+		seedHex:       seedHex,
+		dev:           *dev,
+		keystoreDir:   defaultKeystoreDir(),
+		random:        rand.Reader,
+		passphrase:    passphrase,
+		askPassphrase: terminalPassphrase(),
 	})
 	if err != nil {
 		fatal(err)
