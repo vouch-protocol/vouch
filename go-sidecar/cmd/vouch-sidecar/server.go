@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -9,8 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
-	"math"
 	"net"
 	"net/http"
 	"os"
@@ -18,76 +17,32 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
-
-// maxSafeInteger is the largest whole number a JSON double holds exactly.
-const maxSafeInteger = 1<<53 - 1
 
 // numberLimitText refuses numbers no sidecar can carry exactly. The Python
 // and TypeScript sidecars send the same text.
 const numberLimitText = "numbers in an intent must be between -9007199254740991 and 9007199254740991"
 
 // maxRequestDepth is how deeply a request may nest objects and lists. The
-// Python and TypeScript sidecars use the same limit.
-const maxRequestDepth = 64
+// Python and TypeScript sidecars use the same limit, found the same way: one
+// scan of the raw body before it is parsed.
+const maxRequestDepth = maxJSONDepth
 
 const tooDeepText = "the request is nested too deeply (more than 64 levels)"
+
+const (
+	notJSONText    = "invalid request: the body is not JSON"
+	notObjectText  = "invalid request: the body must be a JSON object"
+	repeatText     = "invalid request: the body repeats a member name"
+	notUnicodeText = "cannot sign this intent: it contains text that is not valid Unicode"
+)
 
 // cloudDidNotSign answers a signing request the cloud key service did not
 // sign. The Python sidecar sends the same text.
 const cloudDidNotSign = "signing failed: the cloud key service did not sign"
-
-// requestProblem says why a JSON body cannot be signed exactly, or "": a
-// number beyond plus or minus 2^53-1 (it would be signed as a different
-// value), or objects and lists nested deeper than maxRequestDepth.
-func requestProblem(body []byte) string {
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.UseNumber()
-	var value any
-	if decoder.Decode(&value) != nil {
-		return numberLimitText
-	}
-	type entry struct {
-		value any
-		depth int
-	}
-	stack := []entry{{value, 1}}
-	for len(stack) > 0 {
-		item := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		switch v := item.value.(type) {
-		case json.Number:
-			if i, err := strconv.ParseInt(string(v), 10, 64); err == nil {
-				if i > maxSafeInteger || i < -maxSafeInteger {
-					return numberLimitText
-				}
-				continue
-			}
-			f, err := strconv.ParseFloat(string(v), 64)
-			if err != nil || math.IsInf(f, 0) || math.Abs(f) > maxSafeInteger {
-				return numberLimitText
-			}
-		case map[string]any:
-			if item.depth > maxRequestDepth {
-				return tooDeepText
-			}
-			for _, child := range v {
-				stack = append(stack, entry{child, item.depth + 1})
-			}
-		case []any:
-			if item.depth > maxRequestDepth {
-				return tooDeepText
-			}
-			for _, child := range v {
-				stack = append(stack, entry{child, item.depth + 1})
-			}
-		}
-	}
-	return ""
-}
 
 // maxBodyBytes bounds a /sign request body.
 const maxBodyBytes = 1 << 20
@@ -169,29 +124,54 @@ func checkExposure(host, token string) error {
 }
 
 // loadAllowlist reads the action names from an allow-list file such as the
-// vouch-allowlist.json that `vouch onboard` writes. If the file names an
-// issuer it must be the DID this sidecar signs as.
+// vouch-allowlist.json that `vouch onboard` writes, as the Python sidecar
+// reads it: depth first, no NaN or Infinity, no whole number longer than 4300
+// digits, then members by their exact names. Entries that are not objects and
+// names that are not text are passed over. If the file names an issuer it
+// must be the DID this sidecar signs as.
 func loadAllowlist(path, did string) (map[string]bool, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		var pathErr *fs.PathError
+		if errors.As(err, &pathErr) {
+			err = pathErr.Err
+		}
+		return nil, fmt.Errorf("cannot read the allow-list: %w", err)
 	}
-	var doc struct {
-		Issuer  string `json:"issuer"`
-		Actions []struct {
-			Name string `json:"name"`
-		} `json:"actions"`
+	// json.load keeps the last copy of a repeated member.
+	switch pyjson.Check(raw, pyjson.Options{MaxDepth: maxJSONDepth, AllowRepeats: true, ShapeBeforeUnicode: true}) {
+	case pyjson.None, pyjson.NotUnicode:
+	case pyjson.TooDeep:
+		return nil, fmt.Errorf("%s cannot be used: %s", path, tooDeepFileText)
+	case pyjson.NumberTooLong:
+		return nil, fmt.Errorf("%s cannot be used: %s", path, numberTooLongText)
+	case pyjson.NotObject:
+		return nil, fmt.Errorf("%s is not an allow-list", path)
+	default:
+		return nil, fmt.Errorf("%s is not valid JSON", path)
 	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return nil, fmt.Errorf("%s is not valid JSON: %w", path, err)
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil || doc == nil {
+		return nil, fmt.Errorf("%s is not an allow-list", path)
 	}
-	if doc.Issuer != "" && doc.Issuer != did {
-		return nil, fmt.Errorf("%s is for %s, but this sidecar signs as %s", path, doc.Issuer, did)
+	if issuer, ok := doc["issuer"]; ok && pyTruthy(issuer) {
+		if text, isText := stringField(doc, "issuer"); !isText || pyjson.HasLoneSurrogate(issuer) || text != did {
+			return nil, fmt.Errorf("%s is for %s, but this sidecar signs as %s", path, strings.TrimSpace(string(issuer)), did)
+		}
 	}
-	allowed := make(map[string]bool, len(doc.Actions))
-	for _, a := range doc.Actions {
-		if a.Name != "" {
-			allowed[a.Name] = true
+	var entries []json.RawMessage
+	_ = json.Unmarshal(doc["actions"], &entries) // anything but a list names nothing
+	allowed := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		var action map[string]json.RawMessage
+		if json.Unmarshal(entry, &action) != nil || action == nil {
+			continue
+		}
+		// A name with a lone surrogate can never match a request, which is
+		// refused for it; Go would read it as U+FFFD, so it is passed over.
+		name, ok := stringField(action, "name")
+		if ok && name != "" && !pyjson.HasLoneSurrogate(action["name"]) {
+			allowed[name] = true
 		}
 	}
 	if len(allowed) == 0 {
@@ -261,117 +241,73 @@ type serverConfig struct {
 	tracer *traceExporter
 }
 
-// signBody is a signing request. "intent" asks for a Verifiable Credential;
-// "payload" asks for the composite JWS token.
-// decodeSignBody reads a signing request by exact member names, after the
-// shared request rules: UTF-8 text, JSON, no repeated member names, numbers
-// within plus or minus 2^53-1, valid Unicode and at most 64 levels of nesting.
-// It returns the text to refuse with, or "".
-func decodeSignBody(body []byte) (signBody, string) {
-	const notJSON = "invalid request: the body is not JSON"
-	var req signBody
-	if !utf8.Valid(body) {
-		return req, notJSON
+// decodeSignBody reads a signing request by the Python sidecar's rules and in
+// its order: nesting depth first (a scan of the raw body), then the parse,
+// where the first problem met in document order decides (text that is not
+// UTF-8 JSON, a number beyond plus or minus 2^53-1, a member name repeated in
+// one object), then text that is not valid Unicode, then a body that is not
+// an object. It returns the members by their exact names, or the text to
+// refuse with.
+func decodeSignBody(body []byte) (map[string]json.RawMessage, string) {
+	switch pyjson.Check(body, pyjson.Options{MaxDepth: maxRequestDepth, SafeNumbers: true}) {
+	case pyjson.None:
+	case pyjson.TooDeep:
+		return nil, tooDeepText
+	case pyjson.NumberOutOfRange:
+		return nil, numberLimitText
+	case pyjson.Repeat:
+		return nil, repeatText
+	case pyjson.NotUnicode:
+		return nil, notUnicodeText
+	case pyjson.NotObject:
+		return nil, notObjectText
+	default:
+		return nil, notJSONText
 	}
 	var top map[string]json.RawMessage
-	if err := json.Unmarshal(body, &top); err != nil {
-		if bytes.HasPrefix(bytes.TrimSpace(body), []byte("{")) {
-			if problem := requestProblem(body); problem == numberLimitText {
-				return req, problem
-			}
-			return req, notJSON
-		}
-		return req, "invalid request: the body must be a JSON object"
+	if err := json.Unmarshal(body, &top); err != nil || top == nil {
+		return nil, notJSONText
 	}
-	if top == nil {
-		return req, "invalid request: the body must be a JSON object"
-	}
-	if problem := requestProblem(body); problem == numberLimitText {
-		return req, problem
-	}
-	if repeatsMemberName(body) {
-		return req, "invalid request: the body repeats a member name"
-	}
-	if hasLoneSurrogateEscape(body) {
-		return req, "cannot sign this intent: it contains text that is not valid Unicode"
-	}
-	if problem := requestProblem(body); problem != "" {
-		return req, problem
-	}
-
-	present := func(name string) (json.RawMessage, bool) {
-		raw, ok := top[name]
-		if !ok || string(raw) == "null" {
-			return nil, false
-		}
-		return raw, true
-	}
-	if raw, ok := present("intent"); ok {
-		if json.Unmarshal(raw, &req.Intent) != nil || req.Intent == nil {
-			return req, "the request needs an intent with action, target and resource"
-		}
-	}
-	if raw, ok := present("payload"); ok {
-		if json.Unmarshal(raw, &req.Payload) != nil || req.Payload == nil {
-			return req, "invalid request: payload must be an object"
-		}
-	}
-	// validSeconds, or valid_seconds when that is missing or 0, as in Python.
-	for _, name := range []string{"validSeconds", "valid_seconds"} {
-		raw, ok := present(name)
-		if !ok {
-			continue
-		}
-		seconds, whole := wholeSeconds(raw)
-		if !whole {
-			return req, "validSeconds must be a whole number of seconds"
-		}
-		if seconds != 0 {
-			req.ValidSeconds = seconds
-			break
-		}
-	}
-	if raw, ok := present("reputationScore"); ok {
-		var score int
-		if seconds, whole := wholeSeconds(raw); !whole {
-			return req, "invalid request: reputationScore must be a whole number"
-		} else {
-			score = seconds
-		}
-		req.ReputationScore = &score
-	}
-	if raw, ok := present("delegationChain"); ok {
-		if json.Unmarshal(raw, &req.DelegationChain) != nil {
-			return req, "invalid request: delegationChain must be a list of credentials"
-		}
-	}
-	if raw, ok := present("credentialStatus"); ok {
-		if json.Unmarshal(raw, &req.CredentialStatus) != nil || req.CredentialStatus == nil {
-			return req, "credentialStatus must be an object"
-		}
-	}
-	if raw, ok := present("sensitive"); ok {
-		if json.Unmarshal(raw, &req.Sensitive) != nil {
-			return req, "invalid request: sensitive must be true or false"
-		}
-	}
-	if raw, ok := present("recipient_kem_public_key"); ok {
-		if json.Unmarshal(raw, &req.RecipientKEMPublicKey) != nil {
-			return req, "invalid request: recipient_kem_public_key must be a string"
-		}
-	}
-	if raw, ok := present("expiry_seconds"); ok {
-		seconds, whole := wholeSeconds(raw)
-		if !whole {
-			return req, "validSeconds must be a whole number of seconds"
-		}
-		req.ExpirySeconds = seconds
-	}
-	return req, ""
+	return top, ""
 }
 
-// wholeSeconds reads a JSON integer token (not 60.0, "60" or true).
-func wholeSeconds(raw json.RawMessage) (int, bool) {
+// member returns a member that is present and not null, as Python's
+// request.get(name) is not None.
+func member(top map[string]json.RawMessage, name string) (json.RawMessage, bool) {
+	raw, ok := top[name]
+	if !ok || strings.TrimSpace(string(raw)) == "null" {
+		return nil, false
+	}
+	return raw, true
+}
+
+// pyTruthy reports whether a JSON value is true in Python: not null, false,
+// zero, "", [] or {}.
+func pyTruthy(raw json.RawMessage) bool {
+	text := strings.Trim(string(raw), " \t\r\n")
+	if text == "" {
+		return false
+	}
+	switch text[0] {
+	case 'n', 'f':
+		return false
+	case 't':
+		return true
+	case '"':
+		return text != `""`
+	case '[', '{':
+		return strings.Trim(text[1:len(text)-1], " \t\r\n") != ""
+	}
+	if strings.ContainsAny(text, ".eE") {
+		value, _ := strconv.ParseFloat(text, 64)
+		return value != 0 // 1e-400 reads as 0.0 in Python too
+	}
+	return strings.Trim(text, "-0") != ""
+}
+
+// wholeInt reads a JSON integer (not 60.0, "60" or true). Requests hold
+// numbers within plus or minus 2^53-1, so it fits.
+func wholeInt(raw json.RawMessage) (int, bool) {
 	text := strings.TrimSpace(string(raw))
 	digits := strings.TrimPrefix(text, "-")
 	if digits == "" || strings.Trim(digits, "0123456789") != "" {
@@ -379,78 +315,6 @@ func wholeSeconds(raw json.RawMessage) (int, bool) {
 	}
 	value, err := strconv.Atoi(text)
 	return value, err == nil
-}
-
-// repeatsMemberName reports whether any object in a JSON body names the same
-// member twice. Readers differ on which copy wins, so such a body is refused.
-func repeatsMemberName(body []byte) bool {
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.UseNumber()
-	type frame struct {
-		object  bool
-		seen    map[string]bool
-		wantKey bool
-	}
-	var stack []*frame
-	// valueDone marks that a whole value ended; inside an object the next
-	// token is a key again.
-	valueDone := func() {
-		if len(stack) > 0 && stack[len(stack)-1].object {
-			stack[len(stack)-1].wantKey = true
-		}
-	}
-	for {
-		token, err := decoder.Token()
-		if err != nil {
-			return false
-		}
-		if len(stack) > 0 {
-			top := stack[len(stack)-1]
-			if top.object && top.wantKey {
-				if key, ok := token.(string); ok {
-					if top.seen[key] {
-						return true
-					}
-					top.seen[key] = true
-					top.wantKey = false
-					continue
-				}
-			}
-		}
-		switch t := token.(type) {
-		case json.Delim:
-			switch t {
-			case '{':
-				stack = append(stack, &frame{object: true, seen: map[string]bool{}, wantKey: true})
-			case '[':
-				stack = append(stack, &frame{})
-			case '}', ']':
-				stack = stack[:len(stack)-1]
-				if len(stack) == 0 {
-					return false
-				}
-				valueDone()
-			}
-		default:
-			if len(stack) == 0 {
-				return false
-			}
-			valueDone()
-		}
-	}
-}
-
-type signBody struct {
-	Intent           map[string]any   `json:"intent"`
-	ValidSeconds     int              `json:"validSeconds"`
-	ReputationScore  *int             `json:"reputationScore"`
-	DelegationChain  []map[string]any `json:"delegationChain"`
-	CredentialStatus map[string]any   `json:"credentialStatus"`
-
-	Payload               map[string]any `json:"payload"`
-	Sensitive             bool           `json:"sensitive"`
-	RecipientKEMPublicKey string         `json:"recipient_kem_public_key"`
-	ExpirySeconds         int            `json:"expiry_seconds"`
 }
 
 type handler struct {
@@ -501,14 +365,76 @@ func newHandler(s *signer.Signer, cfg serverConfig) http.Handler {
 	}
 	h := &handler{signer: s, cfg: cfg, log: logger}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/sign", func(w http.ResponseWriter, r *http.Request) { h.sign(w, r, cfg.hybrid) })
-	mux.HandleFunc("/sign/hybrid", func(w http.ResponseWriter, r *http.Request) { h.sign(w, r, true) })
-	mux.HandleFunc("/health", h.health)
-	mux.HandleFunc("/did", h.did)
-	mux.HandleFunc("/pubkey", h.pubkey)
-	mux.HandleFunc("/.well-known/did.json", h.didDocument)
-	return h.observe(h.guardHost(mux))
+	// Paths are matched exactly as sent, up to any query: no redirects, no
+	// percent-decoding, no tidying of "//" or "/./".
+	routes := map[string]http.HandlerFunc{
+		"/sign":                 func(w http.ResponseWriter, r *http.Request) { h.sign(w, r, cfg.hybrid) },
+		"/sign/hybrid":          func(w http.ResponseWriter, r *http.Request) { h.sign(w, r, true) },
+		"/health":               h.health,
+		"/did":                  h.did,
+		"/pubkey":               h.pubkey,
+		"/.well-known/did.json": h.didDocument,
+	}
+	route := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serve, ok := routes[requestPath(r)]; ok {
+			serve(w, r)
+			return
+		}
+		h.refuse(w, r, http.StatusNotFound, "not found")
+	})
+	return h.observe(h.checkTransport(h.guardHost(route)))
+}
+
+// requestPath is the request target as sent, cut at "?".
+func requestPath(r *http.Request) string {
+	target := r.RequestURI
+	if target == "" {
+		target = r.URL.RequestURI()
+	}
+	path, _, _ := strings.Cut(target, "?")
+	return path
+}
+
+// checkTransport refuses requests the Python and TypeScript sidecars refuse
+// before reading them, in the same order: no Host header, a repeated header
+// that readers might each take a different copy of, a body sent without a
+// Content-Length, a target that is not a path, and a body larger than the
+// limit (refused at once, before any of it is read). Go's server answers some
+// of these itself (HTTP/1.1 without Host, two Host headers, two different
+// Content-Length values, a malformed Content-Length) with 400.
+func (h *handler) checkTransport(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		early := func(status int, reason string) {
+			// The body was not read, so the connection is closed after.
+			w.Header().Set("Connection", "close")
+			h.refuse(w, r, status, reason)
+		}
+		if r.Host == "" {
+			early(http.StatusBadRequest, "invalid request: the request has no Host header")
+			return
+		}
+		for _, name := range []string{"Host", "Content-Type", "Content-Length", "Authorization"} {
+			if len(r.Header.Values(name)) > 1 {
+				early(http.StatusBadRequest, "invalid request: the request repeats the "+name+" header")
+				return
+			}
+		}
+		if len(r.TransferEncoding) > 0 || len(r.Header.Values("Transfer-Encoding")) > 0 {
+			early(http.StatusBadRequest, "invalid request: send the body with a Content-Length header")
+			return
+		}
+		if r.RequestURI != "" && !strings.HasPrefix(r.RequestURI, "/") {
+			// An absolute-form target (http://host/sign) names its own host;
+			// only paths are served here.
+			early(http.StatusBadRequest, "the request target must be a path")
+			return
+		}
+		if r.ContentLength > maxBodyBytes {
+			early(http.StatusRequestEntityTooLarge, "the request is too large")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // refuse answers with an error and remembers why, for the log.
@@ -520,17 +446,46 @@ func (h *handler) refuse(w http.ResponseWriter, r *http.Request, status int, rea
 func (h *handler) guardHost(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if h.cfg.loopbackOnly {
-			host := r.Host
-			if name, _, err := net.SplitHostPort(r.Host); err == nil {
-				host = name
-			}
-			if !isLoopbackHost(host) {
+			host, ok := hostName(r.Host)
+			if !ok || !isLoopbackHost(host) {
 				h.refuse(w, r, http.StatusForbidden, "this sidecar only answers local requests")
 				return
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// hostName is the host a Host header names, or false when the header is
+// malformed. A port, when there is one, must be exactly ":" and 1 to 5 digits
+// up to 65535. A zone id ([::1%25lo]) is refused: it names an interface, which
+// a local request has no reason to send. The Python sidecar reads it the same
+// way.
+func hostName(header string) (string, bool) {
+	host, rest := header, ""
+	if strings.HasPrefix(host, "[") { // [::1]:8877
+		inner, after, closed := strings.Cut(host[1:], "]")
+		if !closed {
+			return "", false
+		}
+		host, rest = inner, after
+	} else if strings.Count(host, ":") == 1 { // name:port
+		name, port, _ := strings.Cut(host, ":")
+		host, rest = name, ":"+port
+	}
+	if rest != "" {
+		port := rest[1:]
+		if rest[0] != ':' || port == "" || len(port) > 5 || strings.Trim(port, "0123456789") != "" {
+			return "", false
+		}
+		if number, _ := strconv.Atoi(port); number > 65535 {
+			return "", false
+		}
+	}
+	if strings.Contains(host, "%") {
+		return "", false
+	}
+	return host, true
 }
 
 func (h *handler) authorized(r *http.Request) bool {
@@ -571,34 +526,40 @@ func (h *handler) sign(w http.ResponseWriter, r *http.Request, postQuantum bool)
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		h.refuse(w, r, http.StatusBadRequest, "the request is too large")
+		h.refuse(w, r, http.StatusRequestEntityTooLarge, "the request is too large")
 		return
 	}
 	// The same request rules as the Python and TypeScript sidecars, so all
 	// three read a body the same way and sign exactly what was sent.
-	req, problem := decodeSignBody(body)
+	top, problem := decodeSignBody(body)
 	if problem != "" {
 		h.refuse(w, r, http.StatusBadRequest, problem)
 		return
 	}
 
+	intent, hasIntent := member(top, "intent")
+	payload, hasPayload := member(top, "payload")
 	switch {
-	case req.Intent != nil && req.Payload != nil:
+	case hasIntent && hasPayload:
 		h.refuse(w, r, http.StatusBadRequest, "send either intent or payload, not both")
-	case req.Intent != nil:
-		h.signCredential(w, r, req, postQuantum)
-	case req.Payload != nil && r.URL.Path != "/sign":
+	case hasPayload && requestPath(r) != "/sign":
 		h.refuse(w, r, http.StatusBadRequest, "this endpoint signs an intent")
-	case req.Payload != nil:
-		h.signToken(w, r, req)
+	case hasPayload:
+		h.signToken(w, r, top, payload)
 	default:
-		h.refuse(w, r, http.StatusBadRequest, "the request needs an intent with action, target and resource")
+		h.signCredential(w, r, top, intent, postQuantum)
 	}
 }
 
-// signCredential issues a Verifiable Credential for the requested intent.
-func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, req signBody, postQuantum bool) {
+// signCredential issues a Verifiable Credential for the requested intent. The
+// members are checked in the Python sidecar's order, with its texts.
+func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map[string]json.RawMessage, rawIntent json.RawMessage, postQuantum bool) {
 	info := infoFrom(r)
+	var intent map[string]any
+	if rawIntent == nil || json.Unmarshal(rawIntent, &intent) != nil || intent == nil {
+		h.refuse(w, r, http.StatusBadRequest, "the request needs an intent with action, target and resource")
+		return
+	}
 	if h.cfg.sensitive {
 		h.refuse(w, r, http.StatusBadRequest, "sensitive mode signs the payload form only")
 		return
@@ -612,29 +573,69 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, req sig
 		return
 	}
 	for _, field := range []string{"action", "target", "resource"} {
-		if v, ok := req.Intent[field].(string); !ok || v == "" {
+		if v, ok := intent[field].(string); !ok || v == "" {
 			h.refuse(w, r, http.StatusBadRequest, fmt.Sprintf("intent.%s is required and must be a string", field))
 			return
 		}
 	}
-	info.action = clip(req.Intent["action"].(string))
-	if !h.actionAllowed(req.Intent["action"]) {
+	info.action = clip(intent["action"].(string))
+	if !h.actionAllowed(intent["action"]) {
 		h.refuse(w, r, http.StatusForbidden, "this sidecar does not sign that action")
 		return
 	}
-	requested := req.ValidSeconds
+
+	// validSeconds, or valid_seconds when that is false in Python's sense
+	// (missing, null, 0, 0.0, false, "", [] or {}); neither means the default.
+	requested := 0
+	for _, name := range []string{"validSeconds", "valid_seconds"} {
+		raw, ok := top[name]
+		if !ok || !pyTruthy(raw) {
+			continue
+		}
+		seconds, whole := wholeInt(raw)
+		if !whole {
+			h.refuse(w, r, http.StatusBadRequest, "validSeconds must be a whole number of seconds")
+			return
+		}
+		requested = seconds
+		break
+	}
 	validSeconds, ok := h.validity(w, r, requested)
 	if !ok {
 		return
 	}
 
-	opts := signer.SignOptions{
-		Intent:           req.Intent,
-		ValidSeconds:     validSeconds,
-		ReputationScore:  req.ReputationScore,
-		DelegationChain:  req.DelegationChain,
-		CredentialStatus: req.CredentialStatus,
+	opts := signer.SignOptions{Intent: intent, ValidSeconds: validSeconds}
+	if raw, ok := member(top, "reputationScore"); ok {
+		score, whole := wholeInt(raw)
+		if !whole {
+			h.refuse(w, r, http.StatusBadRequest, "reputationScore must be a whole number")
+			return
+		}
+		opts.ReputationScore = &score
 	}
+	if raw, ok := top["delegationChain"]; ok && pyTruthy(raw) {
+		var links []json.RawMessage
+		if json.Unmarshal(raw, &links) != nil {
+			h.refuse(w, r, http.StatusBadRequest, "delegationChain must be a list of objects")
+			return
+		}
+		for _, rawLink := range links {
+			var link map[string]any
+			if json.Unmarshal(rawLink, &link) != nil || link == nil {
+				h.refuse(w, r, http.StatusBadRequest, "delegationChain must be a list of objects")
+				return
+			}
+			opts.DelegationChain = append(opts.DelegationChain, link)
+		}
+	}
+	if raw, ok := member(top, "credentialStatus"); ok {
+		if json.Unmarshal(raw, &opts.CredentialStatus) != nil || opts.CredentialStatus == nil {
+			h.refuse(w, r, http.StatusBadRequest, "credentialStatus must be an object")
+			return
+		}
+	}
+
 	var cred map[string]any
 	var err error
 	if postQuantum {
@@ -661,18 +662,43 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, req sig
 }
 
 // signToken issues the composite JWS token, wrapped in the JWE vault when
-// sensitive mode is on.
-func (h *handler) signToken(w http.ResponseWriter, r *http.Request, req signBody) {
+// sensitive mode is on. Its members (sensitive, recipient_kem_public_key,
+// expiry_seconds) belong to this form only and are read only here.
+func (h *handler) signToken(w http.ResponseWriter, r *http.Request, top map[string]json.RawMessage, rawPayload json.RawMessage) {
 	info := infoFrom(r)
-	if action, ok := req.Payload["action"].(string); ok {
+	var payload map[string]any
+	if json.Unmarshal(rawPayload, &payload) != nil || payload == nil {
+		h.refuse(w, r, http.StatusBadRequest, "payload must be an object")
+		return
+	}
+	if action, ok := payload["action"].(string); ok {
 		info.action = clip(action)
 	}
-	if !h.actionAllowed(req.Payload["action"]) {
+	if !h.actionAllowed(payload["action"]) {
 		h.refuse(w, r, http.StatusForbidden, "this sidecar does not sign that action")
 		return
 	}
-	validSeconds, ok := h.validity(w, r, req.ExpirySeconds)
+	requested := 0
+	if raw, ok := member(top, "expiry_seconds"); ok {
+		seconds, whole := wholeInt(raw)
+		if !whole {
+			h.refuse(w, r, http.StatusBadRequest, "expiry_seconds must be a whole number of seconds")
+			return
+		}
+		requested = seconds
+	}
+	validSeconds, ok := h.validity(w, r, requested)
 	if !ok {
+		return
+	}
+	var sensitive bool
+	if raw, ok := member(top, "sensitive"); ok && json.Unmarshal(raw, &sensitive) != nil {
+		h.refuse(w, r, http.StatusBadRequest, "sensitive must be true or false")
+		return
+	}
+	var recipient string
+	if raw, ok := member(top, "recipient_kem_public_key"); ok && json.Unmarshal(raw, &recipient) != nil {
+		h.refuse(w, r, http.StatusBadRequest, "recipient_kem_public_key must be a string")
 		return
 	}
 
@@ -683,15 +709,15 @@ func (h *handler) signToken(w http.ResponseWriter, r *http.Request, req signBody
 	}
 
 	// The -s flag overrides the per-request sensitive field.
-	sensitive := req.Sensitive || h.cfg.sensitive
+	sensitive = sensitive || h.cfg.sensitive
 	info.proof = "composite-jws"
 	if sensitive {
 		info.proof = "composite-jws+jwe"
 	}
 	out, err := h.signer.SignToken(signer.SignRequest{
-		Payload:               req.Payload,
+		Payload:               payload,
 		Sensitive:             sensitive,
-		RecipientKEMPublicKey: req.RecipientKEMPublicKey,
+		RecipientKEMPublicKey: recipient,
 		ExpirySeconds:         validSeconds,
 	})
 	if err != nil {
@@ -853,11 +879,12 @@ func (h *handler) observe(next http.Handler) http.Handler {
 		next.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), infoKey{}, info)))
 		end := time.Now()
 
+		path := requestPath(r)
 		h.log.Debug("request",
-			"method", r.Method, "path", clip(r.URL.Path), "status", rec.status,
+			"method", r.Method, "path", clip(path), "status", rec.status,
 			"duration_ms", end.Sub(start).Milliseconds(),
 		)
-		if r.URL.Path != "/sign" && r.URL.Path != "/sign/hybrid" {
+		if path != "/sign" && path != "/sign/hybrid" {
 			return
 		}
 		if rec.status == http.StatusOK {
@@ -888,7 +915,7 @@ func (h *handler) trace(r *http.Request, status int, start, end time.Time, info 
 	}
 	attrs := []spanAttr{
 		strAttr("http.request.method", r.Method),
-		strAttr("url.path", r.URL.Path),
+		strAttr("url.path", requestPath(r)),
 		intAttr("http.response.status_code", int64(status)),
 		strAttr("vouch.did", h.cfg.did),
 	}
@@ -905,7 +932,7 @@ func (h *handler) trace(r *http.Request, status int, start, end time.Time, info 
 		traceID:      traceID,
 		spanID:       spanID,
 		parentSpanID: parentSpanID,
-		name:         r.Method + " " + r.URL.Path,
+		name:         r.Method + " " + requestPath(r),
 		start:        start,
 		end:          end,
 		attrs:        attrs,

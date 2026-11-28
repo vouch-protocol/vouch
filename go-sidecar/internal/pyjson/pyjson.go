@@ -34,11 +34,11 @@ const (
 	NumberTooLong
 	// Repeat: an object names the same member twice.
 	Repeat
-	// NotObject: the text is JSON, but not an object.
-	NotObject
 	// NotUnicode: a string or a member name holds half of a UTF-16
 	// surrogate pair on its own (\ud800 with no \udc00..\udfff after it).
 	NotUnicode
+	// NotObject: the text is JSON, but not an object.
+	NotObject
 )
 
 // MaxSafeInteger is the largest whole number a JSON double holds exactly.
@@ -58,13 +58,17 @@ type Options struct {
 	// AllowRepeats reads a repeated member name as json.loads does by
 	// default (the last copy wins) instead of refusing it.
 	AllowRepeats bool
+	// ShapeBeforeUnicode looks for a value that is not an object before text
+	// that is not valid Unicode, as the Python identity file reader does.
+	// Requests are checked the other way round.
+	ShapeBeforeUnicode bool
 }
 
 // Check reads raw by the rules and returns the first problem: nesting depth
 // (a pre-scan of the raw text), then UTF-8, then what the parse meets first
 // in document order (invalid JSON, a number, a repeated name when its object
-// closes), then a value that is not an object, then text that is not valid
-// Unicode.
+// closes), then text that is not valid Unicode, then a value that is not an
+// object (those two the other way round with ShapeBeforeUnicode).
 func Check(raw []byte, o Options) Problem {
 	if o.MaxDepth > 0 && Depth(raw) > o.MaxDepth {
 		return TooDeep
@@ -76,11 +80,14 @@ func Check(raw []byte, o Options) Problem {
 	if p := s.document(); p != None {
 		return p
 	}
-	if !s.object {
+	if o.ShapeBeforeUnicode && !s.object {
 		return NotObject
 	}
 	if s.loneSurrogate {
 		return NotUnicode
+	}
+	if !s.object {
+		return NotObject
 	}
 	return None
 }

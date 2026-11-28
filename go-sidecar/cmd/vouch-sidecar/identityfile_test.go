@@ -105,17 +105,6 @@ func TestOnlyRegularSmallValidFilesAreRead(t *testing.T) {
 	}
 }
 
-func TestLoneSurrogateEscapesAreFound(t *testing.T) {
-	for text, want := range map[string]bool{
-		`"😀"`: false, `"\ud800"`: true, `"\udc00"`: true, `"\ud800x"`: true,
-		`"\\ud800"`: false, `"plain"`: false, `"\ud800A"`: true, `"é"`: false,
-	} {
-		if got := hasLoneSurrogateEscape([]byte(text)); got != want {
-			t.Fatalf("%s: %v, want %v", text, got, want)
-		}
-	}
-}
-
 func TestScryptSettingsAreCheckedBeforeScryptRuns(t *testing.T) {
 	fixtures, _ := loadFixtures(t)
 	want := fixtures["locked-identity.json"]
@@ -238,26 +227,6 @@ func TestJWKTextMustBeStrictBase64URL(t *testing.T) {
 		raw := mustJSON(t, map[string]any{"kty": "OKP", "crv": "Ed25519", "d": d})
 		if _, _, _, err := identityFromKeyFile(raw); err == nil {
 			t.Fatalf("%s: accepted", name)
-		}
-	}
-}
-
-func TestRepeatedMemberNamesAreFound(t *testing.T) {
-	for text, want := range map[string]bool{
-		`{"a":1,"a":2}`:                 true,
-		`{"a":{"b":1,"b":2}}`:           true,
-		`{"a":[{"x":1},{"x":2}]}`:       false,
-		`{"a":[{"x":1,"x":2}]}`:         true,
-		`{"a":1,"b":{"a":1}}`:           false,
-		`{"a":"b","b":"a"}`:             false,
-		`{"k":["a","a"],"a":1}`:         false,
-		`{"intent":{},"intent":{}}`:     true,
-		`[1,2,{"q":1}]`:                 false,
-		`{"a":{"c":[1,{"d":2}]},"b":3}`: false,
-		`{"a":{"c":[1,{"d":2}]},"a":3}`: true,
-	} {
-		if got := repeatsMemberName([]byte(text)); got != want {
-			t.Fatalf("%s: %v, want %v", text, got, want)
 		}
 	}
 }

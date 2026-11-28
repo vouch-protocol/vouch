@@ -60,7 +60,7 @@ func TestFirstProblemInDocumentOrderWins(t *testing.T) {
 		`{"intent":{},"intent":{}}`:       Repeat,
 		`{"a":{"b":1},"a":{"b":1,"b":1}}`: Repeat,
 		// Then the shape, then Unicode.
-		`[]`: NotObject, `"x"`: NotObject, `1`: NotObject, `null`: NotObject, `["~ud800"]`: NotObject,
+		`[]`: NotObject, `"x"`: NotObject, `1`: NotObject, `null`: NotObject, `["~ud800"]`: NotUnicode,
 		`{"a":"~ud800"}`: NotUnicode, `{"a":"~udc00"}`: NotUnicode, `{"~udc00":"x"}`: NotUnicode,
 		`{"a":"~ud800~ud800~udc00"}`: NotUnicode, `{"a":"~ud83d~ude00"}`: None, `{"a":"\\ud800"}`: None,
 		`{"a":"~ud800x"}`: NotUnicode,
@@ -115,6 +115,9 @@ func TestFileRules(t *testing.T) {
 		if got := Check([]byte(text), file); got != want {
 			t.Errorf("%.60q: %v, want %v", text, got, want)
 		}
+	}
+	if got := Check([]byte(j(`["~ud800"]`)), Options{MaxDepth: 64, ShapeBeforeUnicode: true}); got != NotObject {
+		t.Fatalf("files look at the shape first: %v", got)
 	}
 	lenient := Options{MaxDepth: 64, AllowRepeats: true}
 	if got := Check([]byte(`{"a":1,"a":2}`), lenient); got != None {

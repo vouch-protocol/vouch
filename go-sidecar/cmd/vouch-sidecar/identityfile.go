@@ -13,28 +13,60 @@ import (
 	"os"
 	"strings"
 	"syscall"
-	"unicode/utf8"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
 )
 
 // maxIdentityFileBytes bounds an identity file. `vouch init` writes about 6 KB.
 const maxIdentityFileBytes = 1 << 20
 
-// readIdentityFile reads a regular file (not a link) of at most 1 MiB that
-// holds UTF-8 JSON text, an object, with no lone surrogate escapes.
+// maxJSONDepth is how deeply identity files, key files, the JWK texts inside
+// them and allow-lists may nest objects and lists. Requests use the same limit.
+const maxJSONDepth = 64
+
+const (
+	tooDeepFileText   = "it is nested too deeply (more than 64 levels)"
+	numberTooLongText = "it holds a number that is too long"
+)
+
+// identityFileRules are the JSON rules for identity and key files: no NaN or
+// Infinity, no repeated member names, no whole number longer than 4300
+// digits, at most 64 levels.
+var identityFileRules = pyjson.Options{MaxDepth: maxJSONDepth, ShapeBeforeUnicode: true}
+
+// jwkTextRules are the rules for a JWK held as text inside an identity file.
+// The reference reads it with json.loads, where a repeated member keeps its
+// last copy.
+var jwkTextRules = pyjson.Options{MaxDepth: maxJSONDepth, AllowRepeats: true, ShapeBeforeUnicode: true}
+
+// damageError says an identity file is damaged.
+type damageError struct{ what string }
+
+func (e *damageError) Error() string { return "identity file is damaged: " + e.what }
+
+func damaged(what string) error { return &damageError{what} }
+
+// readIdentityFile reads a regular file (never through a link) of at most
+// 1 MiB that holds UTF-8 JSON text, an object, by identityFileRules.
 func readIdentityFile(path string) ([]byte, map[string]json.RawMessage, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, nil, err
 	}
 	if !info.Mode().IsRegular() {
+		// Not even opened: opening a device or a FIFO can have effects.
 		return nil, nil, damaged("it is not a regular file")
 	}
 	if info.Size() > maxIdentityFileBytes {
 		return nil, nil, damaged("it is too large")
 	}
-	// Open without blocking (a FIFO swapped in now would block a plain open),
-	// then check that the open file is the regular file that was checked.
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	// Open without following a link and without blocking (a FIFO swapped in
+	// now would block a plain open), then check that the open file is the
+	// regular file that was checked.
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, syscall.ELOOP) {
+		return nil, nil, damaged("it is not a regular file")
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -43,8 +75,11 @@ func readIdentityFile(path string) ([]byte, map[string]json.RawMessage, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+	if !opened.Mode().IsRegular() {
 		return nil, nil, damaged("it is not a regular file")
+	}
+	if !os.SameFile(info, opened) {
+		return nil, nil, damaged("it was replaced while it was being read")
 	}
 	raw, err := io.ReadAll(io.LimitReader(file, maxIdentityFileBytes+1))
 	if err != nil {
@@ -57,91 +92,47 @@ func readIdentityFile(path string) ([]byte, map[string]json.RawMessage, error) {
 	return raw, top, err
 }
 
-// parseIdentityJSON applies the text rules to bytes already read.
+// parseIdentityJSON applies the text rules to bytes already read, with the
+// reference reader's texts, in its order.
 func parseIdentityJSON(raw []byte) (map[string]json.RawMessage, error) {
-	if !utf8.Valid(raw) {
+	switch pyjson.Check(raw, identityFileRules) {
+	case pyjson.None:
+	case pyjson.TooDeep:
+		return nil, damaged(tooDeepFileText)
+	case pyjson.NotUTF8:
 		return nil, damaged("it is not UTF-8 text")
-	}
-	var top map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &top); err != nil {
+	case pyjson.NumberTooLong:
+		return nil, damaged(numberTooLongText)
+	case pyjson.Repeat:
+		return nil, damaged("it repeats a member name")
+	case pyjson.NotObject:
+		return nil, damaged("it is not a JSON object")
+	case pyjson.NotUnicode:
+		return nil, damaged("it holds text that is not valid Unicode")
+	default:
 		return nil, damaged("it is not valid JSON")
 	}
-	if top == nil {
-		return nil, damaged("it is not a JSON object")
-	}
-	if repeatsMemberName(raw) {
-		return nil, damaged("it repeats a member name")
-	}
-	if hasLoneSurrogateEscape(raw) {
-		return nil, damaged("it holds text that is not valid Unicode")
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil || top == nil {
+		return nil, damaged("it is not valid JSON")
 	}
 	return top, nil
 }
 
-// hasLoneSurrogateEscape reports whether JSON text escapes half of a UTF-16
-// surrogate pair on its own (\ud800 with no \udc00..\udfff after it). Go's
-// decoder would quietly turn it into U+FFFD; the reference reader refuses it.
-func hasLoneSurrogateEscape(raw []byte) bool {
-	inString := false
-	for i := 0; i < len(raw); i++ {
-		c := raw[i]
-		if !inString {
-			if c == '"' {
-				inString = true
-			}
-			continue
-		}
-		switch c {
-		case '"':
-			inString = false
-		case '\\':
-			if i+1 >= len(raw) {
-				return false
-			}
-			if raw[i+1] != 'u' {
-				i++
-				continue
-			}
-			unit, ok := hexUnit(raw, i+2)
-			if !ok {
-				return false // malformed; the decoder already refused it
-			}
-			switch {
-			case unit >= 0xD800 && unit <= 0xDBFF:
-				low, ok := hexUnit(raw, i+8)
-				if i+7 >= len(raw) || raw[i+6] != '\\' || raw[i+7] != 'u' || !ok || low < 0xDC00 || low > 0xDFFF {
-					return true
-				}
-				i += 11
-			case unit >= 0xDC00 && unit <= 0xDFFF:
-				return true
-			default:
-				i += 5
-			}
-		}
+// jwkTextProblem checks a JWK held as text by jwkTextRules. It returns the
+// damage for text nested too deeply or holding a number too long to read,
+// notJSON for text that is not JSON, and nil otherwise (the caller then reads
+// the members).
+func jwkTextProblem(text string, notJSON error) error {
+	switch pyjson.Check([]byte(text), jwkTextRules) {
+	case pyjson.TooDeep:
+		return damaged(tooDeepFileText)
+	case pyjson.NumberTooLong:
+		return damaged(numberTooLongText)
+	case pyjson.NotJSON, pyjson.NotUTF8, pyjson.Repeat, pyjson.NumberOutOfRange:
+		return notJSON
 	}
-	return false
-}
-
-func hexUnit(raw []byte, at int) (int, bool) {
-	if at+4 > len(raw) {
-		return 0, false
-	}
-	unit := 0
-	for _, c := range raw[at : at+4] {
-		unit <<= 4
-		switch {
-		case c >= '0' && c <= '9':
-			unit |= int(c - '0')
-		case c >= 'a' && c <= 'f':
-			unit |= int(c-'a') + 10
-		case c >= 'A' && c <= 'F':
-			unit |= int(c-'A') + 10
-		default:
-			return 0, false
-		}
-	}
-	return unit, true
+	return nil
 }
 
 // lockedState reads the "encrypted" member, which must be absent, true or
@@ -160,24 +151,48 @@ func lockedState(top map[string]json.RawMessage) (bool, error) {
 	return false, damaged("its 'encrypted' member is not true or false")
 }
 
-// checkStatedPublicKey requires the top-level "public_key" of an identity file
-// to be the Ed25519 public JWK the private key makes.
-func checkStatedPublicKey(top map[string]json.RawMessage, seed []byte) error {
-	text, ok := stringField(top, "public_key")
-	if !ok || text == "" {
-		return damaged("it has no public key")
+// checkEd25519Halves is the reference reader's check of an identity file's
+// Ed25519 key (vouch.keys._check_ed25519_halves): both JWK texts are read as
+// strictly as the file, the private JWK's "d" must be a 32-byte seed, and the
+// stated public JWK, and "x" in the private JWK when there is one, must be the
+// key that seed makes. It returns the seed.
+func checkEd25519Halves(privateText, publicText string) ([]byte, error) {
+	cannotRead := damaged("its Ed25519 key cannot be read")
+	if err := jwkTextProblem(privateText, cannotRead); err != nil {
+		return nil, err
 	}
-	var jwk map[string]json.RawMessage
-	if json.Unmarshal([]byte(text), &jwk) != nil || jwk == nil {
-		return damaged("its public key does not match its private key")
+	if err := jwkTextProblem(publicText, cannotRead); err != nil {
+		return nil, err
 	}
-	kty, _ := stringField(jwk, "kty")
-	crv, _ := stringField(jwk, "crv")
-	x, xOK := stringField(jwk, "x")
-	if kty != "OKP" || crv != "Ed25519" || !xOK || x != ed25519X(seed) {
-		return damaged("its public key does not match its private key")
+	var private, public map[string]json.RawMessage
+	if json.Unmarshal([]byte(privateText), &private) != nil || private == nil {
+		return nil, cannotRead
 	}
-	return nil
+	d, ok := stringField(private, "d")
+	if !ok {
+		return nil, cannotRead
+	}
+	seed, err := decodeBase64URL(d)
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return nil, cannotRead
+	}
+	x := ed25519X(seed)
+	mismatch := damaged("its public key does not match its private key")
+	if json.Unmarshal([]byte(publicText), &public) != nil || public == nil {
+		return nil, mismatch
+	}
+	kty, _ := stringField(public, "kty")
+	crv, _ := stringField(public, "crv")
+	statedX, xOK := stringField(public, "x")
+	if kty != "OKP" || crv != "Ed25519" || !xOK || statedX != x {
+		return nil, mismatch
+	}
+	if _, present := private["x"]; present {
+		if privateX, ok := stringField(private, "x"); !ok || privateX != x {
+			return nil, mismatch
+		}
+	}
+	return seed, nil
 }
 
 var errNoPassphraseEntered = errors.New("no passphrase was entered")

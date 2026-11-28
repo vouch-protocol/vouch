@@ -10,19 +10,19 @@ package main
 // reference reader, KeyManager.load_identity in vouch/keys.py.
 
 import (
+	"crypto/cipher"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
+	"math/big"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"unicode/utf16"
+	"unicode/utf8"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/crypto/scrypt"
 	"golang.org/x/term"
@@ -45,64 +45,55 @@ const (
 // reference reader.
 var errWrongPassphrase = errors.New("wrong passphrase, or the file is damaged")
 
-// openLockedIdentity reads the keys of a locked identity file. The cheap
+// openLockedIdentity opens the private JWK of a locked identity file and
+// returns it with the cipher that opens the file's further keys. The cheap
 // checks come first, so a crafted file cannot make the sidecar run scrypt
 // before it can say no.
-func openLockedIdentity(top map[string]json.RawMessage, did, passphrase string) ([]byte, *mldsa44.PrivateKey, error) {
+func openLockedIdentity(top map[string]json.RawMessage, passphrase string) (cipher.AEAD, string, error) {
 	salt, n, r, p, err := scryptSettings(top)
 	if err != nil {
-		return nil, nil, err
+		return nil, "", err
 	}
 	var box map[string]json.RawMessage
 	if err := json.Unmarshal(top["cipher"], &box); err != nil || box == nil {
-		return nil, nil, damaged("its locked key is missing")
+		return nil, "", damaged("its locked key is missing")
 	}
 	nonceText, ok := stringField(box, "nonce")
 	sealedText, sealedOK := stringField(box, "ciphertext")
 	if !ok || !sealedOK {
-		return nil, nil, damaged("its locked key is missing")
+		return nil, "", damaged("its locked key is missing")
 	}
 	nonce, nonceOK := canonicalBase64(nonceText)
 	sealed, sealedOK := canonicalBase64(sealedText)
 	if !nonceOK || !sealedOK {
-		return nil, nil, damaged("its locked key is malformed")
+		return nil, "", damaged("its locked key is malformed")
 	}
 
 	key, err := scrypt.Key([]byte(passphrase), salt, n, r, p, chacha20poly1305.KeySize)
 	if err != nil {
-		return nil, nil, err
+		return nil, "", err
 	}
 	aead, err := chacha20poly1305.New(key)
 	if err != nil {
-		return nil, nil, err
+		return nil, "", err
 	}
 	if len(nonce) != aead.NonceSize() {
-		return nil, nil, errWrongPassphrase
+		return nil, "", errWrongPassphrase
 	}
 	plain, err := aead.Open(nil, nonce, sealed, nil)
-	if err != nil {
-		return nil, nil, errWrongPassphrase
+	// The plaintext is the private JWK as UTF-8 text; anything else reads as a
+	// failed decryption, as in the reference reader.
+	if err != nil || !utf8.Valid(plain) {
+		return nil, "", errWrongPassphrase
 	}
-
-	// The plaintext is the private JWK. Read it through the same checks as an
-	// unlocked file's "private_key" member.
-	inner, err := json.Marshal(string(plain))
-	if err != nil {
-		return nil, nil, err
-	}
-	seed, err := ed25519FromKeyFile(map[string]json.RawMessage{"private_key": inner})
-	if err != nil {
-		return nil, nil, err
-	}
-	pq, err := postQuantumKey(top, aead)
-	if err != nil {
-		return nil, nil, err
-	}
-	return seed, pq, nil
+	return aead, string(plain), nil
 }
 
 // scryptSettings reads the salt and cost a locked file names, by exact member
-// names, refused when malformed or too costly.
+// names, in the reference reader's order: n, r and p must be whole numbers
+// (any size), n a power of two of at least 2, r and p at least 1, and n below
+// 2^(16r) as scrypt (RFC 7914) requires, which OpenSSL and Node enforce and
+// Go's scrypt does not; then the memory and work they ask for are limited.
 func scryptSettings(top map[string]json.RawMessage) (salt []byte, n, r, p int, err error) {
 	malformed := damaged("its passphrase settings are malformed")
 	var kdf map[string]json.RawMessage
@@ -113,27 +104,35 @@ func scryptSettings(top map[string]json.RawMessage) (salt []byte, n, r, p int, e
 	if json.Unmarshal(kdf["params"], &params) != nil || params == nil {
 		return nil, 0, 0, 0, malformed
 	}
-	var nOK, rOK, pOK bool
-	n, nOK = wholeNumber(params, "n")
-	r, rOK = wholeNumber(params, "r")
-	p, pOK = wholeNumber(params, "p")
+	bigN, nOK := wholeNumber(params, "n")
+	bigR, rOK := wholeNumber(params, "r")
+	bigP, pOK := wholeNumber(params, "p")
 	if !nOK || !rOK || !pOK {
-		// A whole number too large to hold asks for too much, as the
-		// reference reader says; anything else is malformed.
-		for _, name := range []string{"n", "r", "p"} {
-			if digits := strings.TrimSpace(string(params[name])); digits != "" && strings.Trim(digits, "0123456789") == "" && len(digits) > 9 {
-				return nil, 0, 0, 0, damaged("its passphrase settings ask for too much memory or time")
-			}
-		}
 		return nil, 0, 0, 0, malformed
 	}
-	if n < 2 || n&(n-1) != 0 || r < 1 || p < 1 {
+	one := big.NewInt(1)
+	two := big.NewInt(2)
+	nMinusOne := new(big.Int).Sub(bigN, one)
+	if bigN.Cmp(two) < 0 || new(big.Int).And(bigN, nMinusOne).Sign() != 0 || bigR.Cmp(one) < 0 || bigP.Cmp(one) < 0 {
+		return nil, 0, 0, 0, malformed
+	}
+	// 16r < 64 and n >= 2^(16r).
+	if bigR.Cmp(big.NewInt(4)) < 0 && bigN.Cmp(new(big.Int).Lsh(one, uint(16*bigR.Int64()))) >= 0 {
 		return nil, 0, 0, 0, malformed
 	}
 	// scrypt keeps 128*N*r bytes for its table and 128*r*p for its blocks;
 	// both are limited, and so is the work N*r*p.
-	if uint64(128)*uint64(n)*uint64(r) > maxScryptMemory || uint64(128)*uint64(r)*uint64(p) > maxScryptMemory ||
-		uint64(n)*uint64(r)*uint64(p) > maxScryptWork {
+	product := func(values ...*big.Int) *big.Int {
+		out := big.NewInt(1)
+		for _, v := range values {
+			out.Mul(out, v)
+		}
+		return out
+	}
+	block := big.NewInt(128)
+	if product(block, bigN, bigR).Cmp(big.NewInt(maxScryptMemory)) > 0 ||
+		product(block, bigR, bigP).Cmp(big.NewInt(maxScryptMemory)) > 0 ||
+		product(bigN, bigR, bigP).Cmp(big.NewInt(maxScryptWork)) > 0 {
 		return nil, 0, 0, 0, damaged("its passphrase settings ask for too much memory or time")
 	}
 	saltText, ok := stringField(params, "salt")
@@ -143,7 +142,7 @@ func scryptSettings(top map[string]json.RawMessage) (salt []byte, n, r, p int, e
 	if salt, ok = canonicalBase64(saltText); !ok {
 		return nil, 0, 0, 0, malformed
 	}
-	return salt, n, r, p, nil
+	return salt, int(bigN.Int64()), int(bigR.Int64()), int(bigP.Int64()), nil
 }
 
 // canonicalBase64 decodes standard, padded base64 written the one canonical way.
@@ -155,18 +154,16 @@ func canonicalBase64(text string) ([]byte, bool) {
 	return raw, true
 }
 
-// wholeNumber reads a member that must be written as a whole number, such as
-// 16384. The reference reader refuses 16384.0 or "16384", and so does this.
-func wholeNumber(object map[string]json.RawMessage, name string) (int, bool) {
-	raw := strings.TrimSpace(string(object[name]))
-	if raw == "" || len(raw) > 10 || strings.Trim(raw, "0123456789") != "" {
-		return 0, false
+// wholeNumber reads a member that must be a JSON whole number, such as 16384,
+// of any size, as Python's int. 16384.0, "16384" and true are refused, as the
+// reference reader refuses them.
+func wholeNumber(object map[string]json.RawMessage, name string) (*big.Int, bool) {
+	text := strings.TrimSpace(string(object[name]))
+	digits := strings.TrimPrefix(text, "-")
+	if digits == "" || strings.Trim(digits, "0123456789") != "" {
+		return nil, false
 	}
-	number, err := strconv.Atoi(raw)
-	if err != nil || number > math.MaxInt32 {
-		return 0, false
-	}
-	return number, true
+	return new(big.Int).SetString(text, 10)
 }
 
 // rowBinding is what a locked key row is bound to. It is the exact bytes the

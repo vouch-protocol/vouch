@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -99,15 +100,15 @@ func resolveIdentityKey(o keyOptions) (identity, error) {
 		return identity{}, fmt.Errorf("set only one of --key and %s", seedEnv)
 
 	case o.keyPath != "":
-		raw, err := os.ReadFile(o.keyPath)
-		if err != nil {
-			return identity{}, fmt.Errorf("read key file: %w", err)
-		}
-		seed, fileDID, pq, err := identityFromKeyFile(raw)
+		top, err := readKeyFile(o.keyPath)
 		if err != nil {
 			return identity{}, err
 		}
-		did, err := reconcileDID(o.did, fileDID)
+		var did string
+		seed, fileDID, pq, err := keyFileKeys(top, func(fileDID string) (err error) {
+			did, err = reconcileDID(o.did, fileDID)
+			return err
+		})
 		if err != nil {
 			return identity{}, err
 		}
@@ -204,7 +205,8 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	if fileDID, _ := stringField(top, "id"); fileDID != did {
 		return identity{}, fmt.Errorf("the keystore file for %s names a different identity", did)
 	}
-	if text, ok := stringField(top, "public_key"); !ok || text == "" {
+	public, ok := stringField(top, "public_key")
+	if !ok || public == "" {
 		return identity{}, fmt.Errorf("identity for %s: %w", did, damaged("it has no public key"))
 	}
 	locked, err := lockedState(top)
@@ -212,8 +214,10 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 		return identity{}, fmt.Errorf("identity for %s: %w", did, err)
 	}
 
-	var seed []byte
-	var pq *mldsa44.PrivateKey
+	// The reference reader's order: open the private JWK, check it against
+	// the stated public key, then read the further keys.
+	var privateText string
+	var sealed cipher.AEAD
 	if locked {
 		if passphrase == "" && ask != nil {
 			if passphrase, err = ask(did); err != nil {
@@ -226,7 +230,13 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 					"to be asked for it, or set %s", did, passphraseEnv,
 			)
 		}
-		seed, pq, err = openLockedIdentity(top, did, passphrase)
+		sealed, privateText, err = openLockedIdentity(top, passphrase)
+		if errors.Is(err, errWrongPassphrase) {
+			return identity{}, fmt.Errorf("wrong passphrase for %s", did)
+		}
+		if err != nil {
+			return identity{}, fmt.Errorf("identity for %s: %w", did, err)
+		}
 	} else {
 		if passphrase != "" {
 			return identity{}, fmt.Errorf(
@@ -240,19 +250,26 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 		}
 		// `vouch init` writes the private JWK as a JSON string; the reference
 		// reader takes nothing else here.
-		if _, isText := stringField(top, "private_key"); !isText {
+		var isText bool
+		if privateText, isText = stringField(top, "private_key"); !isText {
 			return identity{}, fmt.Errorf("identity for %s: %w", did, damaged("its Ed25519 key cannot be read"))
 		}
-		seed, pq, err = openUnlockedIdentity(top)
 	}
-	if err == nil {
-		err = checkStatedPublicKey(top, seed)
-	}
-	if errors.Is(err, errWrongPassphrase) {
-		return identity{}, fmt.Errorf("wrong passphrase for %s", did)
-	}
+	seed, err := checkEd25519Halves(privateText, public)
 	if err != nil {
 		return identity{}, fmt.Errorf("identity for %s: %w", did, err)
+	}
+	pq, err := postQuantumKey(top, sealed)
+	if err != nil {
+		return identity{}, fmt.Errorf("identity for %s: %w", did, err)
+	}
+	// Then the sidecar's own check of the private JWK, as in the reference.
+	jwk, err := privateJWKFromText(privateText)
+	if err == nil {
+		_, err = checkedPrivateJWK(jwk)
+	}
+	if err != nil {
+		return identity{}, err
 	}
 	_, hasKeyList := top["keys"]
 	return identity{did: did, seed: seed, source: keyFromKeystore, mldsa44: pq, hasKeyList: hasKeyList}, nil
@@ -368,10 +385,6 @@ func strictBase64(text string) ([]byte, error) {
 		return nil, errors.New("not strict base64")
 	}
 	return base64.StdEncoding.Strict().DecodeString(text)
-}
-
-func damaged(what string) error {
-	return errors.New("identity file is damaged: " + what)
 }
 
 // postQuantumKey reads the saved ML-DSA-44 key from an identity file,
@@ -506,17 +519,48 @@ func openSealedRow(row keyRow, sealed cipher.AEAD, did, public string) ([]byte, 
 	return sealed.Open(nil, nonce, ciphertext, rowBinding(did, mldsa44KeySlot, algMLDSA44, public))
 }
 
-// identityFromKeyFile extracts the Ed25519 seed from a key file, checks it
-// against the public key the file states, and returns the DID the file names
-// (empty for a bare JWK) and the saved post-quantum key, if the file has one.
-// A locked file is opened from the keystore only, as the reference sidecar
-// does, so it is refused here.
+// readKeyFile reads the file --key names. The path may be a link, as every
+// file in a Kubernetes Secret volume is: it is followed, and the file it leads
+// to gets the strict rules (a regular file of at most 1 MiB, opened without
+// blocking and checked to be the file that was resolved).
+func readKeyFile(path string) (map[string]json.RawMessage, error) {
+	target, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		_, top, readErr := readIdentityFile(target)
+		if readErr == nil {
+			return top, nil
+		}
+		err = readErr
+	}
+	var damage *damageError
+	if errors.As(err, &damage) {
+		return nil, fmt.Errorf("key file: %w", err)
+	}
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		err = pathErr.Err
+	}
+	return nil, fmt.Errorf("cannot read the key file: %w", err)
+}
+
+// identityFromKeyFile reads a --key file's text: see keyFileKeys.
 func identityFromKeyFile(raw []byte) (seed []byte, did string, pq *mldsa44.PrivateKey, err error) {
 	top, err := parseIdentityJSON(raw)
 	if err != nil {
 		return nil, "", nil, fmt.Errorf("key file: %w", err)
 	}
-	did, _ = stringField(top, "id")
+	return keyFileKeys(top, func(string) error { return nil })
+}
+
+// keyFileKeys reads the keys of a --key file, in the reference sidecar's
+// order (vouch.sidecar._identity_from_key_file): the Ed25519 key, the stated
+// public key when the file names its identity ("id" is a string), the DID
+// (settle checks it), then the saved post-quantum key, if the file has one.
+// It returns the DID the file names ("" for a bare JWK). A locked file is
+// opened from the keystore only, as the reference sidecar does, so it is
+// refused here.
+func keyFileKeys(top map[string]json.RawMessage, settle func(fileDID string) error) (seed []byte, did string, pq *mldsa44.PrivateKey, err error) {
+	did, namesIdentity := stringField(top, "id")
 	locked, err := lockedState(top)
 	if err != nil {
 		return nil, "", nil, fmt.Errorf("key file: %w", err)
@@ -527,66 +571,96 @@ func identityFromKeyFile(raw []byte) (seed []byte, did string, pq *mldsa44.Priva
 				"and start the sidecar with --did: it asks for the passphrase, or reads %s", passphraseEnv,
 		)
 	}
-	seed, pq, err = openUnlockedIdentity(top)
+	jwk := top
+	if inner, present := top["private_key"]; present {
+		if jwk, err = privateJWKFromValue(inner); err != nil {
+			return nil, "", nil, err
+		}
+	}
+	seed, err = checkedPrivateJWK(jwk)
 	if err != nil {
 		return nil, "", nil, err
 	}
-	// An identity file states its public key; it must be this key's.
-	if _, namesIdentity := top["id"]; namesIdentity {
-		if err := checkStatedPublicKey(top, seed); err != nil {
+	if namesIdentity {
+		// An identity file states its public key; it must be this key's.
+		public, ok := stringField(top, "public_key")
+		if !ok || public == "" {
+			return nil, "", nil, fmt.Errorf("key file: %w", damaged("it has no public key"))
+		}
+		canonical, _ := json.Marshal(map[string]string{"kty": "OKP", "crv": "Ed25519", "d": jwkD(jwk), "x": ed25519X(seed)})
+		if _, err := checkEd25519Halves(string(canonical), public); err != nil {
 			return nil, "", nil, fmt.Errorf("key file: %w", err)
 		}
+	}
+	if err := settle(did); err != nil {
+		return nil, "", nil, err
+	}
+	if pq, err = postQuantumKey(top, nil); err != nil {
+		return nil, "", nil, fmt.Errorf("key file: %w", err)
 	}
 	return seed, did, pq, nil
 }
 
-// openUnlockedIdentity reads the keys of a file saved without a passphrase.
-func openUnlockedIdentity(top map[string]json.RawMessage) ([]byte, *mldsa44.PrivateKey, error) {
-	seed, err := ed25519FromKeyFile(top)
-	if err != nil {
-		return nil, nil, err
+// privateJWKFromValue reads the "private_key" member of a key file: JWK text,
+// held as strictly as the file around it, or a JWK object as it is. Anything
+// else gives a nil JWK, which checkedPrivateJWK refuses.
+func privateJWKFromValue(raw json.RawMessage) (map[string]json.RawMessage, error) {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		if err := jwkTextProblem(text, nil); err != nil {
+			return nil, fmt.Errorf("key file: %w", err)
+		}
+		return privateJWKFromText(text)
 	}
-	pq, err := postQuantumKey(top, nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	return seed, pq, nil
+	var jwk map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &jwk)
+	return jwk, nil
 }
 
-// ed25519FromKeyFile reads the Ed25519 seed from a bare private JWK, or from
-// the "private_key" member of an identity file (a JWK, as a JSON string or an
-// object).
-func ed25519FromKeyFile(top map[string]json.RawMessage) ([]byte, error) {
-	jwk := top
-	if inner, ok := top["private_key"]; ok {
-		var asString string
-		if err := json.Unmarshal(inner, &asString); err == nil {
-			inner = []byte(asString)
+// privateJWKFromText reads JWK text; nil when it is JSON but not an object.
+func privateJWKFromText(text string) (map[string]json.RawMessage, error) {
+	if err := jwkTextProblem(text, errors.New("the private key is not a JWK")); err != nil {
+		var damage *damageError
+		if errors.As(err, &damage) {
+			return nil, fmt.Errorf("the private key is not a JWK: %s", damage.what)
 		}
-		jwk = nil
-		if err := json.Unmarshal(inner, &jwk); err != nil || jwk == nil {
-			return nil, errors.New("key file holds a private key that is not a JWK")
-		}
+		return nil, err
 	}
+	var jwk map[string]json.RawMessage
+	_ = json.Unmarshal([]byte(text), &jwk)
+	return jwk, nil
+}
+
+// checkedPrivateJWK checks a private Ed25519 JWK and returns its seed, as the
+// reference sidecar's _checked_private_jwk does: kty OKP and crv Ed25519, a
+// "d" that is a 32-byte seed in base64url, and an "x", when there is one, that
+// is exactly the unpadded base64url of the key the seed makes.
+func checkedPrivateJWK(jwk map[string]json.RawMessage) ([]byte, error) {
 	kty, _ := stringField(jwk, "kty")
 	crv, _ := stringField(jwk, "crv")
-	if kty != "OKP" || crv != "Ed25519" {
-		return nil, errors.New("key file must hold an Ed25519 JWK (kty OKP, crv Ed25519)")
+	if jwk == nil || kty != "OKP" || crv != "Ed25519" {
+		return nil, errors.New("the key must be an Ed25519 JWK (kty OKP, crv Ed25519)")
 	}
-	d, _ := stringField(jwk, "d")
+	d := jwkD(jwk)
 	if d == "" {
-		return nil, errors.New("key file has no private key (the JWK \"d\" member is missing)")
+		return nil, errors.New(`the key has no private part (the JWK "d" member is missing)`)
 	}
 	seed, err := decodeBase64URL(d)
 	if err != nil || len(seed) != ed25519.SeedSize {
-		return nil, fmt.Errorf("key file private key must be %d bytes, base64url-encoded", ed25519.SeedSize)
+		return nil, fmt.Errorf("the private key must be %d bytes, base64url-encoded", ed25519.SeedSize)
 	}
 	if _, present := jwk["x"]; present {
 		if x, ok := stringField(jwk, "x"); !ok || x != ed25519X(seed) {
-			return nil, errors.New("key file public key does not match its private key")
+			return nil, errors.New("the public key in the key file does not match its private key")
 		}
 	}
 	return seed, nil
+}
+
+// jwkD is the JWK's "d" member when it is a string.
+func jwkD(jwk map[string]json.RawMessage) string {
+	d, _ := stringField(jwk, "d")
+	return d
 }
 
 // decodeBase64URL reads a JWK member: strict base64url, with or without
