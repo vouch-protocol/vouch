@@ -242,15 +242,35 @@ async def example(passport=Depends(require_vouch)):
     short: 'Heartbeat',
     title: 'Deploy a heartbeat validator',
     blurb:
-      'Long-running agents need a continuous trust signal; the heartbeat validator polls the agent and votes on session health. A single validator is enough for most workloads; the Regulated tier requires a quorum of three, which the wizard sets automatically. Short-lived agents can skip this step.\n\nTRY IT LOCALLY FIRST: docker compose up against the YAML below brings up a single validator on your laptop; point your dev agent at http://localhost:8088/heartbeat and you get the full session-health signal without a Kubernetes cluster. The same YAML is what the wizard ships for production, just applied via kubectl apply -f instead.',
+      'Long-running agents need a continuous trust signal. At every interval the agent sends a signed heartbeat to its validator, and the validator answers with a short-lived, signed SessionVoucher. When the heartbeats stop, the vouchers run out and trust decays away. A single validator is enough for most workloads; the Regulated tier runs three, each with its own key, which the wizard sets automatically. Short-lived agents can skip this step.\n\nTRY IT LOCALLY FIRST: docker run -p 8088:8088 -v vouch-heartbeat:/data ghcr.io/vouch-protocol/heartbeat:0.1.0 --host 0.0.0.0 --create-identity --agent <your agent DID> starts one validator on your laptop. Point your dev agent at http://localhost:8088/heartbeat. The YAML below is the Kubernetes version the wizard ships for production, applied with kubectl apply -f.',
     command: 'vouch onboard --resume',
     artifact: 'vouch-heartbeat.yaml',
     previewLanguage: 'yaml',
-    preview: `apiVersion: apps/v1
-kind: Deployment
+    preview: `# Vouch Protocol heartbeat validators for agent did:web:agent.acme.example.
+#
+# Runs 1 validator(s). Each has its own signing key, made on its first
+# start and kept on its own volume, and its own address:
+#   vouch-heartbeat-0.vouch-heartbeat:8088 (and -1, -2, ... for more)
+# At every interval the agent sends a signed heartbeat to each validator
+# (POST /heartbeat). A validator that accepts it answers with a short-lived,
+# signed SessionVoucher. When the heartbeats stop, the vouchers run out and
+# the agent's trust decays away.
+apiVersion: v1
+kind: Service
 metadata:
   name: vouch-heartbeat
 spec:
+  clusterIP: None
+  selector: { app: vouch-heartbeat }
+  ports:
+    - port: 8088
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: vouch-heartbeat
+spec:
+  serviceName: vouch-heartbeat
   replicas: 1
   selector:
     matchLabels: { app: vouch-heartbeat }
@@ -258,16 +278,28 @@ spec:
     metadata:
       labels: { app: vouch-heartbeat }
     spec:
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 10001
       containers:
         - name: validator
-          image: ghcr.io/vouch-protocol/heartbeat:latest
-          env:
-            - name: VOUCH_ISSUER_DID
-              value: "did:web:agent.acme.example"
-            - name: VOUCH_QUORUM
-              value: "1"
+          image: ghcr.io/vouch-protocol/heartbeat:0.1.0
+          args: ["--host", "0.0.0.0", "--create-identity", "--agent", "did:web:agent.acme.example"]
           ports:
-            - containerPort: 8088`,
+            - containerPort: 8088
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8088 }
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 16Mi`,
     eta: '5 minutes',
   },
 ];

@@ -1,0 +1,10 @@
+# Only what the image needs goes into the build. Local-only folders never do.
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!MANIFEST.in
+!vouch/
+vouch/pro/
+**/__pycache__
+**/*.pyc

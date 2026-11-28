@@ -2426,6 +2426,15 @@ def main(argv: "list[str] | None" = None) -> int:
 
     sidecar_mod.add_arguments(p_sidecar)
 
+    p_validator = subparsers.add_parser(
+        "validator",
+        help="Run a heartbeat validator: it checks an agent's signed heartbeats and issues "
+        "short-lived SessionVouchers",
+    )
+    from . import validator_server as validator_mod
+
+    validator_mod.add_arguments(p_validator)
+
     p_onboard = subparsers.add_parser(
         "onboard",
         help="Guided six-step wizard to adopt Vouch (identity, allow-list, verifier, heartbeat)",
@@ -2537,6 +2546,8 @@ def main(argv: "list[str] | None" = None) -> int:
         return cmd_run(args)
     elif args.command == "sidecar":
         return sidecar_mod.run(args)
+    elif args.command == "validator":
+        return validator_mod.run(args)
     elif args.command == "onboard":
         from . import onboard as onboard_mod
 
