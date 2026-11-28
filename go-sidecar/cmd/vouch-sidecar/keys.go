@@ -239,10 +239,18 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 		if _, present := top["private_key"]; !present {
 			return identity{}, fmt.Errorf("identity for %s: %w", did, damaged("it has no private key"))
 		}
+		// `vouch init` writes the private JWK as a JSON string; the reference
+		// reader takes nothing else here.
+		if _, isText := stringField(top, "private_key"); !isText {
+			return identity{}, fmt.Errorf("identity for %s: %w", did, damaged("its Ed25519 key cannot be read"))
+		}
 		seed, pq, err = openUnlockedIdentity(top)
 	}
 	if err == nil {
 		err = checkStatedPublicKey(top, seed)
+	}
+	if errors.Is(err, errWrongPassphrase) {
+		return identity{}, fmt.Errorf("wrong passphrase for %s", did)
 	}
 	if err != nil {
 		return identity{}, fmt.Errorf("identity for %s: %w", did, err)
@@ -300,6 +308,11 @@ func listKeystore(dir string) []string {
 		}
 		_, entry, err := readIdentityFile(file)
 		if err != nil {
+			continue
+		}
+		// The reference reader leaves out a file it cannot read, such as one
+		// whose "encrypted" member is not true or false.
+		if _, err := lockedState(entry); err != nil {
 			continue
 		}
 		id, ok := stringField(entry, "id")
@@ -378,6 +391,9 @@ func postQuantumKey(top map[string]json.RawMessage, sealed cipher.AEAD) (*mldsa4
 			return nil, damaged("its key list is missing")
 		}
 		return nil, nil
+	}
+	if strings.TrimSpace(string(rawRows)) == "null" {
+		return nil, damaged("its key list is missing")
 	}
 	var rows []json.RawMessage
 	if err := json.Unmarshal(rawRows, &rows); err != nil || rows == nil {
@@ -512,6 +528,12 @@ func identityFromKeyFile(raw []byte) (seed []byte, did string, pq *mldsa44.Priva
 	seed, pq, err = openUnlockedIdentity(top)
 	if err != nil {
 		return nil, "", nil, err
+	}
+	// An identity file states its public key; it must be this key's.
+	if _, namesIdentity := top["id"]; namesIdentity {
+		if err := checkStatedPublicKey(top, seed); err != nil {
+			return nil, "", nil, fmt.Errorf("key file: %w", err)
+		}
 	}
 	return seed, did, pq, nil
 }

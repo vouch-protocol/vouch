@@ -117,10 +117,23 @@ func scryptSettings(top map[string]json.RawMessage) (salt []byte, n, r, p int, e
 	n, nOK = wholeNumber(params, "n")
 	r, rOK = wholeNumber(params, "r")
 	p, pOK = wholeNumber(params, "p")
-	if !nOK || !rOK || !pOK || n < 2 || n&(n-1) != 0 || r < 1 || p < 1 {
+	if !nOK || !rOK || !pOK {
+		// A whole number too large to hold asks for too much, as the
+		// reference reader says; anything else is malformed.
+		for _, name := range []string{"n", "r", "p"} {
+			if digits := strings.TrimSpace(string(params[name])); digits != "" && strings.Trim(digits, "0123456789") == "" && len(digits) > 9 {
+				return nil, 0, 0, 0, damaged("its passphrase settings ask for too much memory or time")
+			}
+		}
 		return nil, 0, 0, 0, malformed
 	}
-	if uint64(128)*uint64(n)*uint64(r) > maxScryptMemory || uint64(n)*uint64(r)*uint64(p) > maxScryptWork {
+	if n < 2 || n&(n-1) != 0 || r < 1 || p < 1 {
+		return nil, 0, 0, 0, malformed
+	}
+	// scrypt keeps 128*N*r bytes for its table and 128*r*p for its blocks;
+	// both are limited, and so is the work N*r*p.
+	if uint64(128)*uint64(n)*uint64(r) > maxScryptMemory || uint64(128)*uint64(r)*uint64(p) > maxScryptMemory ||
+		uint64(n)*uint64(r)*uint64(p) > maxScryptWork {
 		return nil, 0, 0, 0, damaged("its passphrase settings ask for too much memory or time")
 	}
 	saltText, ok := stringField(params, "salt")

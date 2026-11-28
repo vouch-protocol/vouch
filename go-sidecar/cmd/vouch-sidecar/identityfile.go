@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 )
 
@@ -31,11 +32,20 @@ func readIdentityFile(path string) ([]byte, map[string]json.RawMessage, error) {
 	if info.Size() > maxIdentityFileBytes {
 		return nil, nil, damaged("it is too large")
 	}
-	file, err := os.Open(path)
+	// Open without blocking (a FIFO swapped in now would block a plain open),
+	// then check that the open file is the regular file that was checked.
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return nil, nil, damaged("it is not a regular file")
+	}
 	raw, err := io.ReadAll(io.LimitReader(file, maxIdentityFileBytes+1))
 	if err != nil {
 		return nil, nil, err
@@ -58,6 +68,9 @@ func parseIdentityJSON(raw []byte) (map[string]json.RawMessage, error) {
 	}
 	if top == nil {
 		return nil, damaged("it is not a JSON object")
+	}
+	if repeatsMemberName(raw) {
+		return nil, damaged("it repeats a member name")
 	}
 	if hasLoneSurrogateEscape(raw) {
 		return nil, damaged("it holds text that is not valid Unicode")
