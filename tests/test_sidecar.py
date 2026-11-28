@@ -882,3 +882,83 @@ def test_cloud_key_that_is_not_ed25519_stops_startup(temp_keystore, fake_aws, mo
     )
     with pytest.raises(SidecarError, match="ECC_NIST_EDWARDS25519"):
         sidecar.build_sidecar(parse("--kms", "aws:alias/agent"))
+
+
+# ---------------------------------------------------------------------------
+# Request rules shared with the Go and TypeScript sidecars
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "literal", ["1e21", "1e300", "12345678901234567890", "9007199254740993", "-9007199254740992"]
+)
+def test_numbers_no_sidecar_can_hold_exactly_are_refused(literal):
+    sc, _ = make()
+    raw = ('{"intent":{"action":"a","target":"t","resource":"r","n":%s}}' % literal).encode()
+    response = post(sc, raw)
+    assert response.status == 400 and b"numbers in an intent" in response.body
+
+
+def test_largest_safe_number_is_signed():
+    sc, _ = make()
+    raw = b'{"intent":{"action":"a","target":"t","resource":"r","n":9007199254740991}}'
+    assert post(sc, raw).status == 200
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b'{"intent":{"action":"a","target":"\\ud800","resource":"r"}}',
+        b'{"intent":{"action":"a","target":"t","resource":"r","\\udc00":1}}',
+    ],
+)
+def test_text_that_is_not_valid_unicode_is_refused(raw):
+    sc, _ = make()
+    response = post(sc, raw)
+    assert response.status == 400 and b"not valid Unicode" in response.body
+
+
+def test_nan_is_not_json():
+    sc, _ = make()
+    response = post(sc, b'{"intent":{"action":"a","target":"t","resource":"r","n":NaN}}')
+    assert response.status == 400
+
+
+@pytest.mark.parametrize("host", ["[::1]evil.example", "[::1]:x", "[::1]:8877evil"])
+def test_bracketed_host_with_trailing_text_is_refused(host):
+    sc, _ = make()
+    assert post(sc, {"intent": INTENT}, headers={"Host": host}).status == 403
+
+
+def test_seed_with_spaces_inside_is_refused(temp_keystore, monkeypatch):
+    monkeypatch.setenv(sidecar.SEED_ENV, " ".join(["ab"] * 32))
+    with pytest.raises(SidecarError, match="64 hex characters"):
+        sidecar.resolve_identity(did=DID)
+
+
+def test_duplicate_host_and_absolute_targets_are_refused_over_http(temp_keystore):
+    import http.client
+
+    sc, _ = make()
+    server = sidecar.make_server(sc, "127.0.0.1", 0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        for target, extra in (
+            ("/sign", [("Host", "127.0.0.1"), ("Host", "127.0.0.1")]),
+            ("http://evil.example/sign", [("Host", "127.0.0.1")]),
+        ):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.putrequest("POST", target, skip_host=True)
+            for name, value in extra:
+                conn.putheader(name, value)
+            body = json.dumps({"intent": INTENT}).encode()
+            conn.putheader("Content-Type", "application/json")
+            conn.putheader("Content-Length", str(len(body)))
+            conn.endheaders(body)
+            assert conn.getresponse().status == 400, target
+            conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()

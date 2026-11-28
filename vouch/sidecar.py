@@ -133,6 +133,55 @@ PROOF_CLASSICAL = "eddsa-jcs-2022"
 PROOF_HYBRID = "eddsa-jcs-2022+mldsa44-jcs-2024"
 
 
+# Numbers every sidecar can carry exactly: JavaScript and Go hold JSON numbers
+# as doubles, so a larger one would be signed as a different value.
+_MAX_SAFE_INTEGER = (1 << 53) - 1
+_NUMBER_LIMIT_TEXT = (
+    f"numbers in an intent must be between -{_MAX_SAFE_INTEGER} and {_MAX_SAFE_INTEGER}"
+)
+
+
+class _NumberTooLarge(ValueError):
+    pass
+
+
+def _bounded_int(text: str) -> int:
+    value = int(text)
+    if abs(value) > _MAX_SAFE_INTEGER:
+        raise _NumberTooLarge(text)
+    return value
+
+
+def _bounded_float(text: str) -> float:
+    value = float(text)
+    if not abs(value) <= _MAX_SAFE_INTEGER:
+        raise _NumberTooLarge(text)
+    return value
+
+
+def _no_constant(name: str) -> Any:
+    raise ValueError(f"{name} is not JSON")
+
+
+def _well_formed(value: Any) -> bool:
+    """True when every string in a decoded request is valid Unicode (no lone
+    surrogates), keys included."""
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            try:
+                item.encode("utf-8")
+            except UnicodeEncodeError:
+                return False
+        elif isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return True
+
+
 class SidecarError(ValueError):
     """A problem with how the sidecar was configured or started."""
 
@@ -409,10 +458,8 @@ def resolve_identity(
             raise SidecarError(f"--did is required with {explicit[0]}")
         if env_jwk:
             return ResolvedIdentity(chosen, _checked_private_jwk(env_jwk), KEY_FROM_ENV)
-        try:
-            seed = bytes.fromhex(env_seed.strip())
-        except ValueError:
-            seed = b""
+        text = env_seed.strip()
+        seed = bytes.fromhex(text) if re.fullmatch(r"[0-9a-fA-F]{64}", text) else b""
         if len(seed) != 32:
             # The value is not echoed: it is a secret.
             raise SidecarError(f"{SEED_ENV} must be 64 hex characters")
@@ -643,7 +690,9 @@ class Sidecar:
             return
         host = host_header.strip()
         if host.startswith("["):  # [::1]:8877
-            host = host[1:].split("]", 1)[0]
+            host, _, rest = host[1:].partition("]")
+            if rest and not re.fullmatch(r":[0-9]{1,5}", rest):
+                raise _Refusal(403, "this sidecar only answers local requests")
         elif host.count(":") == 1:  # name:port
             host = host.rsplit(":", 1)[0]
         if not is_loopback_host(host):
@@ -680,11 +729,22 @@ class Sidecar:
         if len(body) > MAX_BODY_BYTES:
             raise _Refusal(400, "the request is too large")
         try:
-            request = json.loads(body.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+            request = json.loads(
+                body.decode("utf-8"),
+                parse_int=_bounded_int,
+                parse_float=_bounded_float,
+                parse_constant=_no_constant,
+            )
+        except _NumberTooLarge:
+            raise _Refusal(400, _NUMBER_LIMIT_TEXT) from None
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
             raise _Refusal(400, "invalid request: the body is not JSON") from None
         if not isinstance(request, dict):
             raise _Refusal(400, "invalid request: the body must be a JSON object")
+        if not _well_formed(request):
+            raise _Refusal(
+                400, "cannot sign this intent: it contains text that is not valid Unicode"
+            )
 
         intent = request.get("intent")
         if request.get("payload") is not None:
@@ -882,6 +942,20 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
     def _dispatch(self) -> None:
         sidecar: Sidecar = self.server.sidecar  # type: ignore[attr-defined]
+        if len(self.headers.get_all("Host") or []) > 1:
+            self._send(
+                Response(
+                    400, b"the request has more than one Host header\n", "text/plain; charset=utf-8"
+                )
+            )
+            return
+        if not self.path.startswith("/"):
+            # An absolute-form target (http://host/sign) names its own host;
+            # only paths are served here.
+            self._send(
+                Response(400, b"the request target must be a path\n", "text/plain; charset=utf-8")
+            )
+            return
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
