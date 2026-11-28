@@ -1,8 +1,8 @@
 # Build and publish the heartbeat validator container image (`vouch validator`).
 #
-# A pull request that touches the validator builds the image, starts it and
-# checks that it answers, without publishing it. Publishing happens on a tag
-# like `heartbeat-v0.1.0`, or by a manual run.
+# A pull request that touches the validator builds the image, starts it,
+# sends it one signed heartbeat and checks the voucher, without publishing
+# it. Publishing happens on a tag like `heartbeat-v0.1.0`, or by a manual run.
 #
 # The image goes to GitHub Container Registry as
 # ghcr.io/vouch-protocol/heartbeat. When the DOCKERHUB_USERNAME and
@@ -14,11 +14,10 @@ name: Heartbeat image
 on:
   pull_request:
     paths:
-      - "vouch/validator_server.py"
-      - "vouch/heartbeat.py"
-      - "vouch/quorum.py"
-      - "deploy/heartbeat/**"
+      - "vouch/**"
+      - "MANIFEST.in"
       - "pyproject.toml"
+      - "deploy/heartbeat/**"
       - ".github/workflows/publish-heartbeat-image.yml"
   push:
     tags: ["heartbeat-v*"]
@@ -48,16 +47,53 @@ jobs:
 
       - uses: docker/setup-buildx-action@v4
 
-      - name: Build and start the image, then check it answers
+      - name: Build and start the image, then check a heartbeat gets a voucher
         run: |
           docker buildx build --load -f deploy/heartbeat/Dockerfile -t heartbeat-check .
-          docker run -d --name heartbeat-check -p 127.0.0.1:8088:8088 heartbeat-check
+          # With no agent named, the default command must refuse to start.
+          if docker run --rm heartbeat-check; then
+            echo "the validator started with no agent named" >&2
+            exit 1
+          fi
+          docker run -d --name heartbeat-check -p 127.0.0.1:8088:8088 heartbeat-check \
+            --host 0.0.0.0 --create-identity --accept-any-did-key
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8088/healthz; then break; fi
             sleep 1
           done
           docker logs heartbeat-check
           curl -fsS http://127.0.0.1:8088/healthz | grep -q '"validator":"did:key:'
+          # A did:key agent sends one signed heartbeat. The voucher that comes
+          # back must verify with the key of the validator's own did:key.
+          docker exec -i heartbeat-check python - <<'EOF'
+          import json
+          import urllib.request
+
+          from vouch import Signer, generate_identity
+          from vouch.heartbeat import HeartbeatSession
+          from vouch.trust_entropy import verify_session_voucher
+
+          URL = "http://127.0.0.1:8088"
+          identity = generate_identity()
+          multikey = Signer(
+              private_key=identity.private_key_jwk, did="did:key:x"
+          ).get_public_key_multikey()
+          agent = Signer(private_key=identity.private_key_jwk, did="did:key:" + multikey)
+          beat = HeartbeatSession(subject_did=agent.did, signer=agent).build_request().to_dict()
+          request = urllib.request.Request(
+              URL + "/heartbeat",
+              data=json.dumps(beat).encode(),
+              headers={"Content-Type": "application/json"},
+          )
+          with urllib.request.urlopen(request, timeout=10) as response:
+              body = json.load(response)
+          assert body["ok"] is True, body
+          with urllib.request.urlopen(URL + "/healthz", timeout=10) as response:
+              validator = json.load(response)["validator"]
+          ok, reason = verify_session_voucher(body["session_voucher"], validator[len("did:key:"):])
+          assert ok, reason
+          print("the voucher from", validator, "verifies")
+          EOF
           docker rm -f heartbeat-check
 
       - name: Log in to GitHub Container Registry

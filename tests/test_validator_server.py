@@ -183,3 +183,132 @@ def test_revoke_is_disabled_when_no_credential_is_configured(client):
     assert r.status_code == 403
     assert r.json()["error"] == "revocation_not_enabled"
     assert client.get(f"/sessions/{AGENT_DID}/any").json()["revoked"] is False
+
+
+# ---------------------------------------------------------------------------
+# Request limits
+# ---------------------------------------------------------------------------
+
+
+def _small_app(signer, **kwargs):
+    return TestClient(create_validator_app(coordinator=_quorum(), signer=signer, **kwargs))
+
+
+def test_body_over_the_limit_gets_413(signer_identity):
+    _, signer = signer_identity
+    client = _small_app(signer, max_body_bytes=2048)
+    r = client.post(
+        "/heartbeat",
+        content=b"{" + b" " * 4096 + b"}",
+        headers={"content-type": "application/json"},
+    )
+    assert r.status_code == 413 and r.json()["reasons"] == ["body_too_large"]
+    r = client.post(
+        "/heartbeat",
+        content=iter([b"{" + b" " * 1500, b" " * 1500 + b"}"]),
+        headers={"content-type": "application/json"},
+    )
+    assert r.status_code == 413
+    # A normal heartbeat is well under the limit.
+    req = signed_session(AGENT_DID).build_request().to_dict()
+    assert client.post("/heartbeat", json=req).json()["ok"] is True
+
+
+def test_too_many_action_leaf_hashes_gets_400(signer_identity):
+    _, signer = signer_identity
+    client = _small_app(signer, max_action_leaf_hashes=3)
+    session = signed_session(AGENT_DID)
+    for i in range(4):
+        session.record_action(b"act %d" % i)
+    r = client.post("/heartbeat", json=session.build_request().to_dict())
+    assert r.status_code == 400 and r.json()["reasons"] == ["too_many_action_leaf_hashes"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"subject_did": ["x"], "session_id": "s"},
+        {"subject_did": {"a": 1}, "session_id": "s"},
+        {"subject_did": AGENT_DID, "session_id": 12},
+        {"subject_did": AGENT_DID, "session_id": "s" * 257},
+        {"subject_did": AGENT_DID, "session_id": "s", "canaryCommitment": "u" + "A" * 200},
+    ],
+)
+def test_bad_fields_get_400_not_500(client, body):
+    assert client.post("/heartbeat", json=body).status_code == 400
+
+
+@pytest.mark.parametrize("raw", [b"[1, 2]", b'"text"', b"{not json", b"[" * 100000])
+def test_bodies_that_are_not_objects_get_400(client, raw):
+    r = client.post("/heartbeat", content=raw, headers={"content-type": "application/json"})
+    assert r.status_code == 400
+
+
+@pytest.mark.parametrize("body", [[AGENT_DID], {"did": ["x"]}, {"did": AGENT_DID, "reason": 5}])
+def test_malformed_revoke_bodies_get_400(authed_client, body):
+    r = authed_client.post(
+        "/revoke", json=body, headers={"Authorization": f"Bearer {REVOKE_TOKEN}"}
+    )
+    assert r.status_code == 400
+
+
+def test_large_revoke_body_gets_413(authed_client):
+    r = authed_client.post(
+        "/revoke",
+        content=b'{"did":"' + b"x" * 20000 + b'"}',
+        headers={"Authorization": f"Bearer {REVOKE_TOKEN}", "content-type": "application/json"},
+    )
+    assert r.status_code == 413
+
+
+# ---------------------------------------------------------------------------
+# Voucher lifetime
+# ---------------------------------------------------------------------------
+
+
+def _clocked_client(signer):
+    from datetime import datetime, timezone
+
+    now = [datetime.now(timezone.utc).replace(microsecond=0)]
+    validator = HeartbeatValidator(
+        key_resolver=resolve,
+        validator_did="did:web:solo.example.com",
+        voucher_valid_seconds=120,
+        clock=lambda: now[0],
+    )
+    return TestClient(create_validator_app(coordinator=validator, signer=signer)), now
+
+
+def test_expired_voucher_is_inactive_and_not_served(signer_identity):
+    from datetime import timedelta
+
+    _, signer = signer_identity
+    client, now = _clocked_client(signer)
+    session = signed_session(AGENT_DID)
+    req = session.build_request(now=now[0]).to_dict()
+    assert client.post("/heartbeat", json=req).json()["ok"] is True
+    path = f"{AGENT_DID}/{req['session_id']}"
+    assert client.get(f"/sessions/{path}").json()["has_active_voucher"] is True
+    now[0] += timedelta(seconds=110)
+    r = client.get(f"/vouchers/{path}")
+    # Caches may keep it only for the 10 seconds it has left.
+    assert r.status_code == 200 and "max-age=10," in r.headers["Cache-Control"]
+    now[0] += timedelta(seconds=11)
+    assert client.get(f"/sessions/{path}").json()["has_active_voucher"] is False
+    assert client.get(f"/vouchers/{path}").status_code == 404
+
+
+def test_a_quorum_session_lapses_when_the_threshold_cannot_be_met(client):
+    req = signed_session(AGENT_DID).build_request().to_dict()
+    assert client.post("/heartbeat", json=req).json()["ok"] is True
+    path = f"{AGENT_DID}/{req['session_id']}"
+    quorum = client.app.state.coordinator
+    first = quorum.validators[0].validator
+    key = first._session_key(AGENT_DID, req["session_id"])
+    first.store.put(key, {**first.store.get(key), "lapsed": True})
+    assert client.get(f"/sessions/{path}").json()["lapsed"] is False  # 2 of 3 still hold it
+    second = quorum.validators[1].validator
+    second.store.put(key, {**second.store.get(key), "lapsed": True})
+    status = client.get(f"/sessions/{path}").json()
+    assert status["lapsed"] is True and status["has_active_voucher"] is False
+    assert client.get(f"/vouchers/{path}").status_code == 404

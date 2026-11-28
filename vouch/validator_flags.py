@@ -11,6 +11,11 @@ DEFAULT_VALIDATOR_PORT = 8088
 VALIDATOR_HOST_ENV = "VOUCH_VALIDATOR_HOST"
 VALIDATOR_AGENTS_ENV = "VOUCH_VALIDATOR_AGENTS"
 VALIDATOR_REVOKE_TOKEN_ENV = "VOUCH_VALIDATOR_REVOKE_TOKEN"
+VALIDATOR_ACCEPT_ANY_ENV = "VOUCH_VALIDATOR_ACCEPT_ANY_DID_KEY"
+
+
+def _env_flag(value: str) -> bool:
+    return value.strip().lower() in ("1", "true", "yes", "on")
 
 
 def add_arguments(parser: Any) -> None:
@@ -31,7 +36,8 @@ def add_arguments(parser: Any) -> None:
         "--create-identity",
         dest="create_identity",
         action="store_true",
-        help="When the keystore holds no identity, make a did:key identity there and keep it",
+        help="When the keystore is empty, make a did:key identity there and keep it. Locked "
+        "with VOUCH_KEY_PASSPHRASE when that is set",
     )
     parser.add_argument(
         "--host",
@@ -45,7 +51,16 @@ def add_arguments(parser: Any) -> None:
         action="append",
         default=[a for a in env.get(VALIDATOR_AGENTS_ENV, "").replace(",", " ").split() if a],
         help="DID of an agent whose heartbeats this validator accepts (repeat for several). "
-        "Without any, only did:key agents are accepted",
+        "Without any, any did:key agent is accepted, which needs --accept-any-did-key unless "
+        "--host is this machine only",
+    )
+    parser.add_argument(
+        "--accept-any-did-key",
+        dest="accept_any_did_key",
+        action="store_true",
+        default=_env_flag(env.get(VALIDATOR_ACCEPT_ANY_ENV, "")),
+        help="Accept heartbeats from any did:key agent, also on an address other machines can "
+        f"reach (or set {VALIDATOR_ACCEPT_ANY_ENV}=1)",
     )
     parser.add_argument(
         "--interval",
@@ -63,12 +78,14 @@ def add_arguments(parser: Any) -> None:
         "--voucher-validity",
         dest="voucher_validity",
         default="2m",
-        help="How long each issued SessionVoucher lasts, a little longer than the interval",
+        help="How long each issued SessionVoucher lasts: at least the interval, and best a "
+        "little longer",
     )
 
 
 __all__ = [
     "DEFAULT_VALIDATOR_PORT",
+    "VALIDATOR_ACCEPT_ANY_ENV",
     "VALIDATOR_AGENTS_ENV",
     "VALIDATOR_HOST_ENV",
     "VALIDATOR_REVOKE_TOKEN_ENV",

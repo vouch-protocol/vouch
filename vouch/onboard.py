@@ -504,18 +504,7 @@ def step_heartbeat(state: OnboardState, io: WizardIO) -> None:
             return
     quorum = state.heartbeat_quorum if state.tier == "regulated" else 1
     state.heartbeat_quorum = quorum
-    quorum_note = (
-        f"\n#\n# Regulated tier: trust a long-running session only while it holds a current\n"
-        f"# voucher from every one of these {quorum} validators."
-        if quorum > 1
-        else ""
-    )
-    manifest = _HEARTBEAT_MANIFEST.format(
-        did=state.did or "did:web:agent.acme.example",
-        quorum=quorum,
-        replicas=quorum,
-        quorum_note=quorum_note,
-    )
+    manifest = _heartbeat_manifest(state.did or "did:web:agent.acme.example", quorum)
     out_path = str(Path(state.out_dir) / "vouch-heartbeat.yaml")
     io.write(out_path, manifest)
     io.out(f"  Quorum: {quorum} validator{'s' if quorum != 1 else ''}")
@@ -994,7 +983,10 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
         fsGroup: 10001
+        seccompProfile: {{ type: RuntimeDefault }}
       containers:
         - name: validator
           image: ghcr.io/vouch-protocol/heartbeat:0.1.0
@@ -1003,6 +995,13 @@ spec:
             - containerPort: 8088
           readinessProbe:
             httpGet: {{ path: /healthz, port: 8088 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {{ drop: [ALL] }}
+          resources:
+            requests: {{ cpu: 50m, memory: 128Mi }}
+            limits: {{ cpu: 500m, memory: 512Mi }}
           volumeMounts:
             - name: data
               mountPath: /data
@@ -1015,6 +1014,21 @@ spec:
           requests:
             storage: 16Mi
 """
+
+_HEARTBEAT_QUORUM_NOTE = """
+#
+# Regulated tier: each of these {quorum} validators checks the heartbeats on its
+# own and returns its own signed voucher. A verifier can require current
+# vouchers from at least {need} of the {quorum} before it trusts the session,
+# checking each one with vouch.trust_entropy.verify_session_voucher and that
+# validator's public key: GET /healthz names its did:key, and the key is the
+# part after "did:key:"."""
+
+
+def _heartbeat_manifest(did: str, quorum: int) -> str:
+    """The Kubernetes manifest for `quorum` heartbeat validators of agent `did`."""
+    note = _HEARTBEAT_QUORUM_NOTE.format(quorum=quorum, need=quorum // 2 + 1) if quorum > 1 else ""
+    return _HEARTBEAT_MANIFEST.format(did=did, quorum=quorum, replicas=quorum, quorum_note=note)
 
 
 # ---------------------------------------------------------------------------

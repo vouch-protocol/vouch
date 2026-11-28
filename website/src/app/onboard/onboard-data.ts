@@ -242,7 +242,7 @@ async def example(passport=Depends(require_vouch)):
     short: 'Heartbeat',
     title: 'Deploy a heartbeat validator',
     blurb:
-      'Long-running agents need a continuous trust signal. At every interval the agent sends a signed heartbeat to its validator, and the validator answers with a short-lived, signed SessionVoucher. When the heartbeats stop, the vouchers run out and trust decays away. A single validator is enough for most workloads; the Regulated tier runs three, each with its own key, which the wizard sets automatically. Short-lived agents can skip this step.\n\nTRY IT LOCALLY FIRST: docker run -p 8088:8088 -v vouch-heartbeat:/data ghcr.io/vouch-protocol/heartbeat:0.1.0 --host 0.0.0.0 --create-identity --agent <your agent DID> starts one validator on your laptop. Point your dev agent at http://localhost:8088/heartbeat. The YAML below is the Kubernetes version the wizard ships for production, applied with kubectl apply -f.',
+      'Long-running agents need a continuous trust signal. At every interval the agent sends a signed heartbeat to its validator, and the validator answers with a short-lived, signed SessionVoucher. When the heartbeats stop, the vouchers run out and trust decays away. A single validator is enough for most workloads. The Regulated tier runs three, each with its own key, which the wizard sets automatically. Each of the three returns its own voucher, so a verifier can require vouchers from at least two of them. Short-lived agents can skip this step.\n\nTRY IT LOCALLY FIRST: docker run -p 127.0.0.1:8088:8088 -v vouch-heartbeat:/data ghcr.io/vouch-protocol/heartbeat:0.1.0 --host 0.0.0.0 --create-identity --accept-any-did-key starts one validator on your laptop that takes heartbeats from any did:key agent. Give your dev agent a did:key identity for the trial (did:key: followed by its Ed25519 public key as a Multikey), because the validator looks up a did:web agent at its domain, and a did:web:localhost agent cannot be looked up. Point the agent at http://localhost:8088/heartbeat. For production, name your agent with --agent instead, as the Kubernetes YAML below does, and apply it with kubectl apply -f.',
     command: 'vouch onboard --resume',
     artifact: 'vouch-heartbeat.yaml',
     previewLanguage: 'yaml',
@@ -280,7 +280,10 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
         fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: validator
           image: ghcr.io/vouch-protocol/heartbeat:0.1.0
@@ -289,6 +292,13 @@ spec:
             - containerPort: 8088
           readinessProbe:
             httpGet: { path: /healthz, port: 8088 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
           volumeMounts:
             - name: data
               mountPath: /data

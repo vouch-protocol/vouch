@@ -14,8 +14,10 @@
 #
 # On its first start the validator makes its own signing identity (a did:key)
 # in /data and keeps it there, so keep /data on a volume. It accepts heartbeats
-# only from the agents named with --agent (or VOUCH_VALIDATOR_AGENTS); with
-# none named, only did:key agents. It runs as a non-root user.
+# only from the agents named with --agent (or VOUCH_VALIDATOR_AGENTS). With no
+# agent named it refuses to start, unless --accept-any-did-key (or
+# VOUCH_VALIDATOR_ACCEPT_ANY_DID_KEY=1) asks it to take any did:key agent, for
+# a local trial. It runs as a non-root user and writes only to /data.
 
 FROM python:3.12-slim AS build
 WORKDIR /src
@@ -25,13 +27,14 @@ RUN pip wheel --no-cache-dir --wheel-dir /wheels ".[server]"
 
 FROM python:3.12-slim
 RUN useradd --uid 10001 --home-dir /data --create-home --shell /usr/sbin/nologin vouch
-COPY --from=build /wheels /wheels
-RUN pip install --no-cache-dir --no-index --find-links /wheels "vouch-protocol[server]" \
-    && rm -rf /wheels
+# The wheels are mounted for this one step, so they never become an image layer.
+RUN --mount=type=bind,from=build,source=/wheels,target=/wheels \
+    pip install --no-cache-dir --no-index --find-links /wheels "vouch-protocol[server]"
 USER 10001
-ENV HOME=/data PYTHONUNBUFFERED=1
+ENV HOME=/data PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /data
 VOLUME /data
 EXPOSE 8088
 ENTRYPOINT ["vouch", "validator"]
+# The agents to accept still have to be named, with --agent or VOUCH_VALIDATOR_AGENTS.
 CMD ["--host", "0.0.0.0", "--create-identity"]
