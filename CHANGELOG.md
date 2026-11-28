@@ -113,20 +113,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--key` follows symlinks, so a key file mounted from a Kubernetes Secret
   works. The file it points to must still be a regular file of at most 1 MiB.
 - The TypeScript package (it was 3.0.0):
-  - `EncryptedFileKeyStore` writes the same identity files as the Python CLI.
-    Files it writes cannot be read by 3.0.0.
-  - `load` with a password on an identity that is not locked throws
-    `WrongPasswordError`.
-  - The TypeScript sidecar works like the Python and Go sidecars. It signs
-    intents: the form that signed a caller-supplied credential is gone, and it
-    does not use `validFrom` or `created` from the caller. It needs
-    `Content-Type: application/json`, and it answers errors as text.
-  - It takes `VOUCH_ED25519_SEED` in hex only, and it needs a saved identity or
-    a key to start, in place of making a temporary one.
-  - It listens on 127.0.0.1, and there it answers only requests whose Host
-    names a local host. To listen on another address, pass `--host` and set
+  - Keystore files: `EncryptedFileKeyStore` writes the same identity files as
+    the Python CLI, and 3.0.0 cannot read them. Files from 3.0.0 still load,
+    and `migrate(did)` converts one once. The TypeScript sidecar refuses them
+    and says to run `migrate`.
+  - Saving: `save` never writes over a saved file. A different identity under
+    an existing name throws `IdentityExistsError`, and saving the same one
+    again does nothing. `Agent.create` with persistence loads the identity
+    already saved for its DID.
+  - Errors carry Python's texts: `IdentityNotFoundError`, `IdentityLockedError`,
+    `WrongPasswordError` (also for a password given for an identity that is not
+    locked) and `IdentityDamagedError`. `MemoryKeyStore.load` throws
+    `IdentityNotFoundError`.
+  - Store methods: `identities()`, `getPublicKey()`, `isLocked()`,
+    `ensurePostQuantumKey()` and `migrate()` are new, and `filename()` is
+    public. `StoredIdentity` gains `additionalKeys` and `otherKeys`. `delete`
+    removes a damaged file under the name, and refuses a folder or a readable
+    file that names another DID.
+  - Sidecar requests: it signs intents only, so `/sign` and
+    `createSidecarServer` no longer take `credential`, `validFrom` or
+    `created`. It adds `/sign/hybrid`, `/did`, `/pubkey` and
+    `/.well-known/did.json`. The validity comes from `validSeconds`: 300
+    seconds when it is left out, and at most `--max-validity` (3600 seconds by
+    default). It needs `Content-Type: application/json` and answers errors as
+    text.
+  - Sidecar start: it takes `VOUCH_ED25519_SEED` in hex only, and needs a saved
+    identity or a key, in place of making a temporary one. It listens on
+    127.0.0.1, and there it answers only requests whose Host names a local
+    host; to listen on another address, pass `--host` and set
     `VOUCH_SIDECAR_TOKEN`. `/health` reports mode `"standard"`, and an unknown
     flag exits with code 2.
+  - Recovery: `splitIdentity` writes `vouch-recovery-2:` shares.
+    `recoverIdentity` takes 3.0.0 shares only with `opts.did`, and gives the
+    did:key for new shares made without a DID. `combineShares` refuses a share
+    at index 0.
+  - JCS: whole-number doubles at or above 2^53 are written with ECMAScript's
+    shortest digits (`1.8017545327810408e16` is `18017545327810410`), which
+    changes the signed bytes of credentials holding such numbers. Bigints are
+    accepted.
 
 ## [3.0.0] - 2026-11-10
 

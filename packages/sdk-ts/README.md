@@ -101,6 +101,15 @@ await new EncryptedFileKeyStore({ password: process.env.VOUCH_KEY_PASSPHRASE }).
 
 Loading tells the cases apart with typed errors: `IdentityLockedError` (a passphrase is needed), `WrongPasswordError` (the passphrase is wrong, or one was given for an identity that is not locked), `IdentityDamagedError` (the file was changed or is broken; nothing is replaced on its own), `IdentityExistsError` and `IdentityNotFoundError`.
 
+A few more methods answer without opening a key:
+
+- `identities()` lists the saved identities, each with its `did`, whether it is `locked`, its `layout` (`current`, or `earlier` for files from earlier releases of this store) and its `file`.
+- `isLocked(did)` says whether an identity is locked with a passphrase.
+- `getPublicKey(did)` gives the saved public key JWK, or `null` when the store does not hold that identity in the current layout.
+- `filename(did)` gives the file an identity is saved under.
+
+`ensurePostQuantumKey(did)` loads an identity and throws when it has no saved post-quantum key, with the `vouch init --did <your DID> --add-post-quantum-key` advice. `delete(did)` removes the file saved under that name, a damaged one included, and refuses a folder or a readable file that names another DID. A loaded identity carries `additionalKeys` (such as its ML-DSA-44 key in `#key-2`) and `otherKeys` (rows of key types this release does not know, kept so that saving the identity again carries them through).
+
 ## Signing sidecar
 
 The package includes `vouch-sidecar-ts`, a small local HTTP server that holds the agent's signing key in its own process, so the model that asks for signatures never has the key. It answers the same requests as the Python sidecar (`vouch sidecar`) and the Go sidecar, so a tool wrapper written for one works with all three. The three give the same answer to the same request: all three sign `credentialStatus` on `/sign/hybrid`, and all three answer a missing post-quantum key with `409` and the same advice.
