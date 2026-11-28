@@ -1,6 +1,6 @@
 // Root-identity recovery by Shamir secret sharing (the OSS recovery path).
 //
-// Mirrors vouch/recovery.py and typescript/src/recovery.ts. Splits a root
+// Mirrors vouch/recovery.py and packages/sdk-ts/src/recovery.ts. Splits a root
 // identity's Ed25519 seed into n shares so that any t of them reconstruct it,
 // and none fewer reveal anything. Hand the shares to guardians, a
 // safe-deposit box, or separate locations; gather t only during a deliberate
@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 )
@@ -154,6 +155,11 @@ func CombineShares(shares [][]byte) ([]byte, error) {
 		if len(s) < 2 {
 			return nil, fmt.Errorf("malformed share")
 		}
+		if s[0] == 0 {
+			// x = 0 is where the secret sits: a share there would be taken as
+			// the secret itself, whatever the other shares say.
+			return nil, fmt.Errorf("malformed share: index 0 is not a share")
+		}
 		xs[i] = s[0]
 		if seen[s[0]] {
 			return nil, fmt.Errorf("shares must have distinct indices")
@@ -271,9 +277,12 @@ type RecoveredBackup struct {
 	Keys      []BackupKey
 }
 
-// checkBackupKey checks that a further key is whole and that its halves
-// belong together.
+// checkBackupKey checks one further key: slot and algorithm agree, and an
+// ML-DSA-44 key's halves belong together.
 func checkBackupKey(key BackupKey) error {
+	if key.ID == "" || key.Alg == "" || key.PublicKey == "" || len(key.PrivateKey) == 0 {
+		return errors.New("a key entry is malformed")
+	}
 	if (key.Alg == backupMLDSA44) != (key.ID == backupMLDSASlot) {
 		return errors.New("a key entry is malformed")
 	}
@@ -298,18 +307,35 @@ func checkBackupKey(key BackupKey) error {
 	return nil
 }
 
+// checkBackupKeys applies the rules every set of further keys follows, on
+// split and on recovery.
+func checkBackupKeys(keys []BackupKey) error {
+	for i, key := range keys {
+		if err := checkBackupKey(key); err != nil {
+			return err
+		}
+		for _, earlier := range keys[:i] {
+			if earlier.ID == key.ID || earlier.Alg == key.Alg {
+				return errors.New("it repeats a key: one key per slot and per algorithm")
+			}
+		}
+	}
+	return nil
+}
+
 // SplitBackup splits an identity into backup shares, any threshold of which
 // bring it back with RecoverBackup: its Ed25519 seed, its DID when given, and
-// its further keys, such as the ML-DSA-44 key in "#key-2".
+// its further keys, such as the ML-DSA-44 key in "#key-2". Keys are checked
+// with the same rules recovery uses, so a backup that splits also recovers.
 func SplitBackup(seed []byte, did string, keys []BackupKey, threshold, shares int) ([]string, error) {
 	if len(seed) != ed25519.SeedSize {
 		return nil, fmt.Errorf("seed must be %d bytes", ed25519.SeedSize)
 	}
+	if err := checkBackupKeys(keys); err != nil {
+		return nil, err
+	}
 	rows := make([]any, 0, len(keys))
 	for _, key := range keys {
-		if err := checkBackupKey(key); err != nil {
-			return nil, err
-		}
 		rows = append(rows, map[string]any{
 			"id":          key.ID,
 			"alg":         key.Alg,
@@ -330,7 +356,9 @@ func SplitBackup(seed []byte, did string, keys []BackupKey, threshold, shares in
 		return nil, err
 	}
 	sum := sha256.Sum256(body)
-	pieces, err := SplitSecret(append(sum[:], body...), threshold, shares)
+	data := append(sum[:], body...)
+	defer clear(data)
+	pieces, err := SplitSecret(data, threshold, shares)
 	if err != nil {
 		return nil, err
 	}
@@ -348,29 +376,43 @@ func SplitBackup(seed []byte, did string, keys []BackupKey, threshold, shares in
 
 var errDifferentBackups = errors.New("these shares come from different backups; use shares from one backup")
 
+// trimShare drops the spaces, tabs and line breaks around a share.
+func trimShare(share string) string {
+	return strings.Trim(share, " \t\r\n")
+}
+
+// strictBase64 decodes standard, padded base64 written the one canonical way.
+func strictBase64(text string) ([]byte, bool) {
+	raw, err := base64.StdEncoding.Strict().DecodeString(text)
+	if err != nil || base64.StdEncoding.EncodeToString(raw) != text {
+		return nil, false
+	}
+	return raw, true
+}
+
 // RecoverBackup rebuilds an identity from recovery shares, in the backup
 // format or the earlier seed-only format (plain base64). Pass did to name the
 // identity when the shares do not; when they do, it must match. With no DID
 // from either, a did:key is derived from the recovered public key.
 //
 // It errors on too few shares, shares from different backups, the same share
-// twice, or a damaged or altered share.
+// twice, a share at index 0, or a damaged or altered share.
 func RecoverBackup(shares []string, did string) (*RecoveredBackup, error) {
 	if len(shares) == 0 {
 		return nil, errors.New("no recovery shares were given")
 	}
 	backupFormat := 0
 	for _, s := range shares {
-		if strings.HasPrefix(s, SharePrefix) {
+		if strings.HasPrefix(trimShare(s), SharePrefix) {
 			backupFormat++
 		}
 	}
 	if backupFormat == 0 {
 		raw := make([][]byte, len(shares))
 		for i, s := range shares {
-			b, err := base64.StdEncoding.DecodeString(s)
-			if err != nil {
-				return nil, errors.New("a recovery share is damaged: it is not base64")
+			b, ok := strictBase64(trimShare(s))
+			if !ok {
+				return nil, errors.New("a recovery share is damaged: it is not canonical base64")
 			}
 			raw[i] = b
 		}
@@ -387,19 +429,30 @@ func RecoverBackup(shares []string, did string) (*RecoveredBackup, error) {
 	var setID []byte
 	threshold := -1
 	pieces := make([][]byte, len(shares))
+	defer func() {
+		for _, p := range pieces {
+			clear(p)
+		}
+	}()
 	seen := map[byte]bool{}
 	for i, s := range shares {
-		raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(s[len(SharePrefix):]))
-		if err != nil {
-			return nil, errors.New("a recovery share is damaged: it is not base64")
+		raw, ok := strictBase64(trimShare(s)[len(SharePrefix):])
+		if !ok {
+			return nil, errors.New("a recovery share is damaged: it is not canonical base64")
 		}
 		if len(raw) < backupSetIDLen+3 {
 			return nil, errors.New("a recovery share is damaged: it is too short")
 		}
+		if raw[backupSetIDLen] < 2 {
+			return nil, errors.New("a recovery share is damaged: its threshold is below 2")
+		}
+		if raw[backupSetIDLen+1] == 0 {
+			return nil, errors.New("a recovery share is damaged: index 0 is not a share")
+		}
 		if setID == nil {
 			setID, threshold = raw[:backupSetIDLen], int(raw[backupSetIDLen])
 		} else if !bytes.Equal(setID, raw[:backupSetIDLen]) || threshold != int(raw[backupSetIDLen]) {
-			return nil, errDifferentBackups
+			return nil, errors.New("these shares come from different backups, or one of them is damaged; use shares from one backup")
 		}
 		piece := raw[backupSetIDLen+1:]
 		if seen[piece[0]] {
@@ -415,6 +468,7 @@ func RecoverBackup(shares []string, did string) (*RecoveredBackup, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer clear(data)
 	if len(data) < 33 {
 		return nil, errors.New("the shares do not recover a backup: one of them is damaged or altered")
 	}
@@ -422,62 +476,18 @@ func RecoverBackup(shares []string, did string) (*RecoveredBackup, error) {
 	if subtle.ConstantTimeCompare(sum[:], data[:32]) != 1 {
 		return nil, errors.New("the shares do not recover a backup: one of them is damaged or altered")
 	}
-
-	unreadable := func(why string) error { return fmt.Errorf("the recovered backup cannot be read: %s", why) }
-	var backup struct {
-		V    json.Number `json:"v"`
-		DID  *string     `json:"did"`
-		Seed string      `json:"seed"`
-		Keys *[]struct {
-			ID         *string `json:"id"`
-			Alg        *string `json:"alg"`
-			PublicKey  *string `json:"public_key"`
-			PrivateKey *string `json:"private_key"`
-		} `json:"keys"`
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data[32:]))
-	decoder.UseNumber()
-	if err := decoder.Decode(&backup); err != nil {
-		return nil, unreadable("it is not JSON")
-	}
-	if backup.V.String() != "2" {
-		return nil, unreadable("unknown backup version")
-	}
-	seed, err := base64.StdEncoding.DecodeString(backup.Seed)
-	if err != nil || len(seed) != ed25519.SeedSize {
-		return nil, unreadable("the seed is not 32 bytes")
-	}
-	if backup.Keys == nil {
-		return nil, unreadable("it has no key list")
-	}
-	var keys []BackupKey
-	for _, row := range *backup.Keys {
-		if row.ID == nil || row.Alg == nil || row.PublicKey == nil || row.PrivateKey == nil {
-			return nil, unreadable("a key entry is malformed")
-		}
-		private, err := base64.StdEncoding.DecodeString(*row.PrivateKey)
-		if err != nil {
-			return nil, unreadable("a key entry is malformed")
-		}
-		key := BackupKey{ID: *row.ID, Alg: *row.Alg, PublicKey: *row.PublicKey, PrivateKey: private}
-		if err := checkBackupKey(key); err != nil {
-			return nil, unreadable(err.Error())
-		}
-		for _, k := range keys {
-			if k.ID == key.ID || k.Alg == key.Alg {
-				return nil, unreadable("it repeats a key")
-			}
-		}
-		keys = append(keys, key)
+	seed, savedDID, keys, err := parseBackup(data[32:])
+	if err != nil {
+		return nil, fmt.Errorf("the recovered backup cannot be read: %w", err)
 	}
 
 	public := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
 	chosen := did
-	if backup.DID != nil {
-		if did != "" && did != *backup.DID {
-			return nil, fmt.Errorf("these shares are for %s, not %s", *backup.DID, did)
+	if savedDID != "" {
+		if did != "" && did != savedDID {
+			return nil, fmt.Errorf("these shares are for %s, not %s", savedDID, did)
 		}
-		chosen = *backup.DID
+		chosen = savedDID
 	}
 	if chosen == "" {
 		if chosen, err = DIDKeyFromEd25519(public); err != nil {
@@ -485,4 +495,81 @@ func RecoverBackup(shares []string, did string) (*RecoveredBackup, error) {
 		}
 	}
 	return &RecoveredBackup{DID: chosen, Seed: seed, PublicKey: public, Keys: keys}, nil
+}
+
+// parseBackup reads J, which must be valid UTF-8 and exactly its own
+// canonical JSON, with the known members only.
+func parseBackup(body []byte) (seed []byte, did string, keys []BackupKey, err error) {
+	if !utf8.Valid(body) {
+		return nil, "", nil, errors.New("it is not valid JSON text")
+	}
+	canonical, err := CanonicalizeJSON(body)
+	if err != nil {
+		return nil, "", nil, errors.New("it is not valid JSON text")
+	}
+	if !bytes.Equal(canonical, body) {
+		return nil, "", nil, errors.New("it is not in canonical form")
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(body, &top); err != nil || top == nil {
+		return nil, "", nil, errors.New("it has unexpected members")
+	}
+	for name := range top {
+		if name != "v" && name != "seed" && name != "keys" && name != "did" {
+			return nil, "", nil, errors.New("it has unexpected members")
+		}
+	}
+	if _, ok := top["seed"]; !ok {
+		return nil, "", nil, errors.New("it has unexpected members")
+	}
+	if _, ok := top["keys"]; !ok {
+		return nil, "", nil, errors.New("it has unexpected members")
+	}
+	if string(top["v"]) != "2" {
+		return nil, "", nil, errors.New("unknown backup version")
+	}
+	var seedText string
+	if json.Unmarshal(top["seed"], &seedText) != nil {
+		return nil, "", nil, errors.New("the seed is not canonical base64")
+	}
+	seed, ok := strictBase64(seedText)
+	if !ok {
+		return nil, "", nil, errors.New("the seed is not canonical base64")
+	}
+	if len(seed) != ed25519.SeedSize {
+		return nil, "", nil, errors.New("the seed is not 32 bytes")
+	}
+	if raw, present := top["did"]; present {
+		if json.Unmarshal(raw, &did) != nil || did == "" || raw[0] != '"' {
+			return nil, "", nil, errors.New("its DID is not a DID")
+		}
+	}
+	var rows []map[string]json.RawMessage
+	if json.Unmarshal(top["keys"], &rows) != nil || rows == nil && string(top["keys"]) != "[]" {
+		return nil, "", nil, errors.New("its key list is not a list")
+	}
+	for _, row := range rows {
+		names := []string{"id", "alg", "public_key", "private_key"}
+		if row == nil || len(row) != len(names) {
+			return nil, "", nil, errors.New("a key entry is malformed")
+		}
+		values := map[string]string{}
+		for _, name := range names {
+			raw, present := row[name]
+			var text string
+			if !present || len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, &text) != nil {
+				return nil, "", nil, errors.New("a key entry is malformed")
+			}
+			values[name] = text
+		}
+		private, ok := strictBase64(values["private_key"])
+		if !ok {
+			return nil, "", nil, errors.New("a key entry is malformed")
+		}
+		keys = append(keys, BackupKey{ID: values["id"], Alg: values["alg"], PublicKey: values["public_key"], PrivateKey: private})
+	}
+	if err := checkBackupKeys(keys); err != nil {
+		return nil, "", nil, err
+	}
+	return seed, did, keys, nil
 }
