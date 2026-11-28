@@ -34,6 +34,15 @@ export class PyJsonError extends Error {}
  */
 export class PyRepeatedMember extends Error {}
 
+/**
+ * Raised when an integer has more digits than `maxIntDigits` allows (CPython
+ * refuses to read one longer than 4300 digits).
+ */
+export class PyNumberTooLong extends Error {}
+
+/** CPython's limit on the digits of an integer it reads from text. */
+export const PY_INT_MAX_DIGITS = 4300;
+
 export interface ParsePyJsonOptions {
   /** Accept `NaN`, `Infinity` and `-Infinity`, as `json.loads` does by default. */
   constants?: boolean;
@@ -53,6 +62,8 @@ export interface ParsePyJsonOptions {
    * do with an `object_pairs_hook`: readers differ on which copy wins.
    */
   uniqueMembers?: boolean;
+  /** Refuse an integer with more digits than this (PyNumberTooLong). */
+  maxIntDigits?: number;
 }
 
 /** The nesting CPython 3.12's json decoder reaches before it gives up. */
@@ -103,7 +114,6 @@ const JSON_ESCAPES: Record<string, string> = {
  */
 export function parsePyJson(text: string, opts: ParsePyJsonOptions = {}): unknown {
   const maxDepth = opts.maxDepth ?? PY_JSON_MAX_DEPTH;
-  let depth = 0;
   let at = 0;
   const fail = (what: string): never => {
     throw new PyJsonError(`${what} at character ${at}`);
@@ -142,6 +152,10 @@ export function parsePyJson(text: string, opts: ParsePyJsonOptions = {}): unknow
       while (isDigit(text[at])) at++;
     }
     const lexeme = text.slice(start, at);
+    if (!isFloat && opts.maxIntDigits !== undefined) {
+      const digits = lexeme.length - (lexeme.startsWith('-') ? 1 : 0);
+      if (digits > opts.maxIntDigits) throw new PyNumberTooLong(lexeme.slice(0, 20));
+    }
     opts.onNumber?.(lexeme, isFloat);
     if (isFloat) return new PyFloat(Number(lexeme));
     const exact = BigInt(lexeme);
@@ -184,69 +198,57 @@ export function parsePyJson(text: string, opts: ParsePyJsonOptions = {}): unknow
     }
   };
 
-  const value = (): unknown => {
+  // An open object or list. The parse keeps these on its own stack, not the
+  // JavaScript call stack, so how deep a text may nest does not depend on the
+  // engine's stack size.
+  interface ObjectFrame {
+    obj: Record<string, unknown>;
+    order: string[];
+    repeated: string | null;
+    key: string;
+  }
+  type Frame = { list: unknown[] } | ObjectFrame;
+  const frames: Frame[] = [];
+  const OPEN = Symbol('open');
+
+  /** Read the key of the next member of the object on top, and its ':'. */
+  const memberKey = (frame: ObjectFrame): void => {
+    skip();
+    if (text[at] !== '"') fail('Expecting property name enclosed in double quotes');
+    frame.key = string();
+    skip();
+    if (text[at] !== ':') fail("Expecting ':' delimiter");
+    at++;
+  };
+
+  /** Read a scalar, or open an object or list (returning OPEN, or the empty one). */
+  const begin = (): unknown => {
     skip();
     const ch = text[at];
     if (ch === '"') return string();
     if (ch === '{' || ch === '[') {
-      if (++depth > maxDepth) fail('it is nested too deeply');
-    }
-    if (ch === '{') {
+      if (frames.length + 1 > maxDepth) fail('it is nested too deeply');
       at++;
-      const obj: Record<string, unknown> = {};
-      const order: string[] = [];
-      let repeated: string | null = null;
-      Object.defineProperty(obj, PY_KEY_ORDER, { value: order, enumerable: false });
       skip();
-      if (text[at] === '}') {
-        at++;
-        depth--;
-        return obj;
-      }
-      while (true) {
-        skip();
-        if (text[at] !== '"') fail('Expecting property name enclosed in double quotes');
-        const key = string();
-        skip();
-        if (text[at] !== ':') fail("Expecting ':' delimiter");
-        at++;
-        const item = value();
-        // A repeated key keeps its first place and its last value, as in Python.
-        if (!Object.prototype.hasOwnProperty.call(obj, key)) order.push(key);
-        else if (repeated === null) repeated = key;
-        // Own data property, so a key such as "__proto__" is kept as data.
-        Object.defineProperty(obj, key, { value: item, writable: true, enumerable: true, configurable: true });
-        skip();
+      if (ch === '{') {
+        const obj: Record<string, unknown> = {};
+        const order: string[] = [];
+        Object.defineProperty(obj, PY_KEY_ORDER, { value: order, enumerable: false });
         if (text[at] === '}') {
           at++;
-          depth--;
-          if (repeated !== null && opts.uniqueMembers) throw new PyRepeatedMember(repeated);
           return obj;
         }
-        if (text[at] !== ',') fail("Expecting ',' delimiter");
-        at++;
+        const frame: ObjectFrame = { obj, order, repeated: null, key: '' };
+        frames.push(frame);
+        memberKey(frame);
+        return OPEN;
       }
-    }
-    if (ch === '[') {
-      at++;
-      const arr: unknown[] = [];
-      skip();
       if (text[at] === ']') {
         at++;
-        depth--;
-        return arr;
+        return [];
       }
-      while (true) {
-        arr.push(value());
-        skip();
-        if (text[at] === ']') {
-          at++;
-          depth--;
-          return arr;
-        }
-        if (text[at] !== ',') fail("Expecting ',' delimiter");
-        at++;
-      }
+      frames.push({ list: [] });
+      return OPEN;
     }
     if (text.startsWith('true', at)) {
       at += 4;
@@ -266,17 +268,79 @@ export function parsePyJson(text: string, opts: ParsePyJsonOptions = {}): unknow
     return number();
   };
 
-  let result: unknown;
-  try {
-    result = value();
-  } catch (e) {
-    // Nesting deeper than the stack allows (never below maxDepth in practice).
-    if (e instanceof RangeError) throw new PyJsonError('it is nested too deeply');
-    throw e;
+  let value = begin();
+  for (;;) {
+    if (value === OPEN) {
+      value = begin();
+      continue;
+    }
+    const top = frames[frames.length - 1];
+    if (top === undefined) break;
+    if ('list' in top) {
+      top.list.push(value);
+      skip();
+      if (text[at] === ']') {
+        at++;
+        frames.pop();
+        value = top.list;
+        continue;
+      }
+      if (text[at] !== ',') fail("Expecting ',' delimiter");
+      at++;
+      value = begin();
+      continue;
+    }
+    // A repeated key keeps its first place and its last value, as in Python.
+    if (!Object.prototype.hasOwnProperty.call(top.obj, top.key)) top.order.push(top.key);
+    else if (top.repeated === null) top.repeated = top.key;
+    // Own data property, so a key such as "__proto__" is kept as data.
+    Object.defineProperty(top.obj, top.key, { value, writable: true, enumerable: true, configurable: true });
+    skip();
+    if (text[at] === '}') {
+      at++;
+      frames.pop();
+      // Where Python's object_pairs_hook sees the object: when it closes.
+      if (top.repeated !== null && opts.uniqueMembers) throw new PyRepeatedMember(top.repeated);
+      value = top.obj;
+      continue;
+    }
+    if (text[at] !== ',') fail("Expecting ',' delimiter");
+    at++;
+    memberKey(top);
+    value = begin();
   }
   skip();
   if (at !== text.length) fail('Extra data');
-  return result;
+  return value;
+}
+
+/**
+ * True when objects and lists in `text` nest deeper than `limit` levels (the
+ * outermost is level 1). Counts "[" and "{" outside strings, honouring
+ * escapes, without parsing anything else, so the answer is the same whatever
+ * else is wrong with the text and whatever stack the reader has.
+ */
+export function nestingTooDeep(text: string | Uint8Array, limit: number): boolean {
+  // On bytes the same rules hold: the characters counted are ASCII, and no
+  // byte of a longer UTF-8 sequence is below 0x80.
+  const at = typeof text === 'string' ? (i: number) => text.charCodeAt(i) : (i: number) => text[i];
+  let depth = 0;
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = at(i);
+    if (inString) {
+      if (ch === 0x5c /* \ */) i++;
+      else if (ch === 0x22 /* " */) inString = false;
+      continue;
+    }
+    if (ch === 0x22) inString = true;
+    else if (ch === 0x5b /* [ */ || ch === 0x7b /* { */) {
+      if (++depth > limit) return true;
+    } else if (ch === 0x5d /* ] */ || ch === 0x7d /* } */) {
+      depth--;
+    }
+  }
+  return false;
 }
 
 /** True when a string holds no lone UTF-16 surrogate (Python can encode it). */

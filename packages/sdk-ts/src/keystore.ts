@@ -36,7 +36,10 @@ import {
   allTextWellFormed,
   isJsonInteger,
   isJsonObject,
+  nestingTooDeep,
   parsePyJson,
+  PY_INT_MAX_DIGITS,
+  PyNumberTooLong,
   PyRepeatedMember,
   pyB64Decode,
   pyB64Encode,
@@ -148,7 +151,7 @@ export class MemoryKeyStore implements KeyStore {
 
   async load(did: string): Promise<StoredIdentity> {
     const found = this.items.get(did);
-    if (!found) throw new Error(`Identity ${did} not in memory store`);
+    if (!found) throw new IdentityNotFoundError(`Identity ${did} not in memory store`);
     return found;
   }
 
@@ -188,6 +191,8 @@ function isVersionOne(data: Record<string, unknown>): boolean {
 
 // Limits every reader of identity files shares (Python, Go, TypeScript).
 const MAX_IDENTITY_FILE_BYTES = 1 << 20;
+/** How deeply an identity, key or allow-list file may nest objects and lists. */
+export const MAX_FILE_DEPTH = 64;
 const MAX_SCRYPT_MEMORY = BigInt(256 * 1024 * 1024); // bytes: scrypt needs 128 * N * r
 const MAX_SCRYPT_WORK = BigInt(1 << 24); // N * r * p
 
@@ -230,6 +235,8 @@ function scryptSettings(params: unknown): ScryptSettings {
   const [n, r, p] = values.map((v) => BigInt(v as number | bigint));
   const one = BigInt(1);
   if (n < BigInt(2) || (n & (n - one)) !== BigInt(0) || r < one || p < one) throw damaged(malformed);
+  // scrypt needs N < 2^(16r) (RFC 7914); OpenSSL and Node refuse a larger N.
+  if (BigInt(16) * r < BigInt(64) && n >= BigInt(2) ** (BigInt(16) * r)) throw damaged(malformed);
   // scrypt keeps 128 * N * r bytes for its table and 128 * r * p for its
   // blocks; both are limited, and so is the work N * r * p.
   if (
@@ -265,12 +272,13 @@ export function checkEd25519Halves(privateJwk: unknown, publicJwk: unknown): voi
   let x: string;
   try {
     if (typeof privateJwk !== 'string' || typeof publicJwk !== 'string') throw new Error('not text');
-    priv = parsePyJson(privateJwk, { constants: true });
-    pub = parsePyJson(publicJwk, { constants: true });
+    priv = parsePyJson(privateJwk, { maxIntDigits: PY_INT_MAX_DIGITS });
+    pub = parsePyJson(publicJwk, { maxIntDigits: PY_INT_MAX_DIGITS });
     const seed = strictB64url(member(priv, 'd'));
     if (seed.length !== 32) throw new Error('not a 32-byte seed');
     x = ed25519PublicX(seed);
-  } catch {
+  } catch (e) {
+    if (e instanceof PyNumberTooLong) throw damaged('it holds a number that is too long');
     throw damaged('its Ed25519 key cannot be read');
   }
   const privateObj = priv as Record<string, unknown>;
@@ -296,12 +304,24 @@ export function checkEd25519Halves(privateJwk: unknown, publicJwk: unknown): voi
  *   another system error when it cannot be opened.
  * @throws IdentityDamagedError for anything else wrong with it.
  */
-export function readIdentityFile(file: string): { data: Record<string, unknown>; raw: Buffer } {
+export function readIdentityFile(
+  file: string,
+  opts: { followLinks?: boolean } = {}
+): { data: Record<string, unknown>; raw: Buffer } {
   const flags =
     fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
+  // A path named explicitly (--key) may be a link, as Kubernetes Secret
+  // volumes are: it is resolved first, and the strict rules apply to the
+  // target, which must still be the same file when it is opened.
+  let target = file;
+  let resolved: fs.Stats | undefined;
+  if (opts.followLinks) {
+    target = fs.realpathSync(file);
+    resolved = fs.statSync(target);
+  }
   let fd: number;
   try {
-    fd = fs.openSync(file, flags);
+    fd = fs.openSync(target, flags);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw e;
     let isLink = false;
@@ -317,6 +337,9 @@ export function readIdentityFile(file: string): { data: Record<string, unknown>;
   try {
     const info = fs.fstatSync(fd);
     if (!info.isFile()) throw damaged('it is not a regular file');
+    if (resolved && (info.dev !== resolved.dev || info.ino !== resolved.ino)) {
+      throw damaged('it changed while it was being read');
+    }
     if (info.size > MAX_IDENTITY_FILE_BYTES) throw damaged('it is too large');
     const buffer = Buffer.alloc(MAX_IDENTITY_FILE_BYTES + 1);
     let length = 0;
@@ -330,6 +353,10 @@ export function readIdentityFile(file: string): { data: Record<string, unknown>;
     fs.closeSync(fd);
   }
   if (raw.length > MAX_IDENTITY_FILE_BYTES) throw damaged('it is too large');
+  // Depth first, from the raw text, whatever else is wrong with it.
+  if (nestingTooDeep(raw, MAX_FILE_DEPTH)) {
+    throw damaged(`it is nested too deeply (more than ${MAX_FILE_DEPTH} levels)`);
+  }
   let text: string;
   try {
     text = UTF8.decode(raw);
@@ -338,9 +365,10 @@ export function readIdentityFile(file: string): { data: Record<string, unknown>;
   }
   let data: unknown;
   try {
-    data = parsePyJson(text, { uniqueMembers: true });
+    data = parsePyJson(text, { uniqueMembers: true, maxIntDigits: PY_INT_MAX_DIGITS });
   } catch (e) {
     if (e instanceof PyRepeatedMember) throw damaged('it repeats a member name');
+    if (e instanceof PyNumberTooLong) throw damaged('it holds a number that is too long');
     throw damaged('it is not valid JSON');
   }
   if (!isJsonObject(data)) throw damaged('it is not a JSON object');
@@ -587,6 +615,36 @@ export class EncryptedFileKeyStore implements KeyStore {
     return file;
   }
 
+  /**
+   * The name the first release of this store gave a DID's file: one hyphen
+   * per UTF-16 unit, so a character above U+FFFF became two. Null when it is
+   * the same as `filename(did)` or not usable.
+   */
+  private earlierFilename(did: string): string | null {
+    const safe = did.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^\.+|\.+$/g, '');
+    if (!safe) return null;
+    const file = path.join(this.keyDir, `${safe}.json`);
+    if (file === this.filename(did)) return null;
+    if (path.dirname(realpathLoose(file)) !== realpathLoose(this.keyDir)) return null;
+    return file;
+  }
+
+  /**
+   * The file that holds `did`: the one named for it, or, when there is none,
+   * a file the first release of this store saved for it under the name it
+   * used then, provided that file names this DID.
+   */
+  private locate(did: string): string {
+    const file = this.filename(did);
+    if (pathExists(file)) return file;
+    const earlier = this.earlierFilename(did);
+    if (earlier !== null && pathExists(earlier)) {
+      const data = tryReadIdentityFile(earlier);
+      if (data !== undefined && (isLegacyLayout(data) ? data.did : data.id) === did) return earlier;
+    }
+    return file;
+  }
+
   private location(locked: boolean): string {
     return `${this.keyDir} (${locked ? 'encrypted' : 'plaintext'})`;
   }
@@ -613,7 +671,8 @@ export class EncryptedFileKeyStore implements KeyStore {
 
     fs.mkdirSync(this.keyDir, { recursive: true, mode: 0o700 });
     const file = this.filename(identity.did);
-    if (pathExists(file)) return this.alreadySaved(identity, file);
+    const held = this.locate(identity.did);
+    if (pathExists(held)) return this.alreadySaved(identity, held);
 
     const data = this.fileContents(identity, rows, others);
     if (!this.password) {
@@ -840,7 +899,7 @@ export class EncryptedFileKeyStore implements KeyStore {
   }
 
   private readFile(did: string): { data: Record<string, unknown>; raw: Buffer } {
-    const file = this.filename(did);
+    const file = this.locate(did);
     if (!pathExists(file)) throw new IdentityNotFoundError(`Identity ${did} not found`);
     try {
       return readIdentityFile(file);
@@ -863,7 +922,8 @@ export class EncryptedFileKeyStore implements KeyStore {
    * already in the current layout.
    */
   async migrate(did: string): Promise<string> {
-    const file = this.filename(did);
+    const target = this.filename(did);
+    const file = this.locate(did);
     const { data, raw } = this.readFile(did);
     if (!isLegacyLayout(data)) {
       throw new IdentityError(`the identity file for ${did} is already in the layout vouch init uses`);
@@ -886,11 +946,18 @@ export class EncryptedFileKeyStore implements KeyStore {
       if (!fs.readFileSync(file).equals(raw)) {
         throw new IdentityError(`the identity file for ${did} changed while it was being converted; try again`);
       }
-      fs.renameSync(temporary, file);
+      if (file === target) {
+        fs.renameSync(temporary, target);
+      } else {
+        // Saved under the first release's name: write the file under its
+        // own name (never over another), then remove the old one.
+        createExclusively(target, text, did);
+        fs.rmSync(file);
+      }
     } finally {
       fs.rmSync(temporary, { force: true });
     }
-    fs.chmodSync(file, 0o600);
+    fs.chmodSync(target, 0o600);
     return this.location(Boolean(this.password));
   }
 
@@ -973,16 +1040,29 @@ export class EncryptedFileKeyStore implements KeyStore {
     return [...new Set(this.identities().map((entry) => entry.did))].sort();
   }
 
-  /** Remove a stored identity. A file that names a different DID is left alone. */
+  /**
+   * Remove a stored identity. A damaged file under its name is removed too;
+   * a readable file that names a different identity is left alone.
+   */
   async delete(did: string): Promise<void> {
-    const file = this.filename(did);
-    if (!pathExists(file)) return;
+    const file = this.locate(did);
+    let info: fs.Stats;
+    try {
+      info = fs.lstatSync(file);
+    } catch {
+      return;
+    }
+    if (info.isDirectory()) {
+      throw new IdentityError(`the keystore entry for ${did} is a folder, so it was left as it is`);
+    }
     const data = tryReadIdentityFile(file);
-    const named = data === undefined ? undefined : isLegacyLayout(data) ? data.did : data.id;
-    if (named !== did) {
-      throw new IdentityError(
-        `the keystore file for ${did} does not name that identity, so it was left as it is`
-      );
+    if (data !== undefined) {
+      const named = isLegacyLayout(data) ? data.did : data.id;
+      if (named !== did) {
+        throw new IdentityError(
+          `the keystore file for ${did} holds a different identity, so it was left as it is`
+        );
+      }
     }
     fs.rmSync(file);
   }

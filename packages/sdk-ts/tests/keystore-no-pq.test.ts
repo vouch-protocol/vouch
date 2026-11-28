@@ -9,7 +9,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/data-integrity-hybrid', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/data-integrity-hybrid')>()),
@@ -24,12 +24,19 @@ import { EncryptedFileKeyStore } from '../src/keystore';
 const FIXTURES = path.join(__dirname, 'fixtures', 'keystore');
 const DID = 'did:web:python.example';
 
+const made: string[] = [];
+afterEach(() => {
+  for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
 function withFile(change: (data: { keys: Record<string, unknown>[] }) => void): EncryptedFileKeyStore {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-nopq-'));
+  made.push(dir);
   const store = new EncryptedFileKeyStore({ keyDir: dir });
   const data = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'python-unlocked.json'), 'utf8'));
   change(data);
-  fs.writeFileSync(store.filename(DID), JSON.stringify(data));
+  // A private key is in it, so only its owner may read it, even in a test.
+  fs.writeFileSync(store.filename(DID), JSON.stringify(data), { mode: 0o600 });
   return store;
 }
 

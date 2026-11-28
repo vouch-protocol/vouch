@@ -24,6 +24,9 @@ import * as crypto from 'crypto';
 
 import {
   EncryptedFileKeyStore,
+  IdentityError,
+  IdentityExistsError,
+  IdentityNotFoundError,
   KeyStore,
   resolveDefaultStore,
   StoredIdentity,
@@ -81,17 +84,8 @@ export class Agent {
       opts?.store !== undefined ? opts.store : persist ? resolveDefaultStore(opts?.password) : null;
     if (domain && persist && resolved) {
       const did = `did:web:${domain}`;
-      if ((await resolved.list()).includes(did)) {
-        const saved = await resolved.load(did);
-        const signer = Signer.fromKeypair(
-          { privateKeyJwk: saved.privateKeyJwk, did: saved.did },
-          { defaultExpirySeconds: opts?.defaultExpirySeconds }
-        );
-        const agent = new Agent(saved, signer, opts?.allowKeyExport ?? false);
-        agent.storedAt = await resolved.save(saved);
-        agent.store = resolved;
-        return agent;
-      }
+      const saved = await loadSaved(resolved, did);
+      if (saved) return Agent.fromSaved(saved, resolved, opts);
     }
 
     const gen = await generateIdentity(domain);
@@ -108,7 +102,15 @@ export class Agent {
     const agent = new Agent(identity, signer, opts?.allowKeyExport ?? false);
 
     if (persist && resolved) {
-      agent.storedAt = await resolved.save(identity);
+      try {
+        agent.storedAt = await resolved.save(identity);
+      } catch (e) {
+        // Another run saved this identity first: use the one it saved.
+        if (!(e instanceof IdentityExistsError) || !domain) throw e;
+        const winner = await loadSaved(resolved, did);
+        if (!winner) throw e;
+        return Agent.fromSaved(winner, resolved, opts);
+      }
       agent.store = resolved;
     } else {
       // eslint-disable-next-line no-console
@@ -117,6 +119,22 @@ export class Agent {
         'It is lost when this process exits; pass a store/password to keep it.'
       );
     }
+    return agent;
+  }
+
+  /** An Agent for an identity already saved in `store`. */
+  private static async fromSaved(
+    saved: StoredIdentity,
+    store: KeyStore,
+    opts?: AgentCreateOptions
+  ): Promise<Agent> {
+    const signer = Signer.fromKeypair(
+      { privateKeyJwk: saved.privateKeyJwk, did: saved.did },
+      { defaultExpirySeconds: opts?.defaultExpirySeconds }
+    );
+    const agent = new Agent(saved, signer, opts?.allowKeyExport ?? false);
+    agent.storedAt = await store.save(saved);
+    agent.store = store;
     return agent;
   }
 
@@ -241,6 +259,26 @@ export class Agent {
     this.storedAt = location;
     return location;
   }
+}
+
+/**
+ * The identity `store` holds for `did`, or null when it holds none. The file
+ * found under the DID's name must name this DID: a copy of another identity,
+ * or a different DID that maps to the same file name, is refused rather than
+ * used.
+ */
+async function loadSaved(store: KeyStore, did: string): Promise<StoredIdentity | null> {
+  let saved: StoredIdentity;
+  try {
+    saved = await store.load(did);
+  } catch (e) {
+    if (e instanceof IdentityNotFoundError) return null;
+    throw e;
+  }
+  if (saved.did !== did) {
+    throw new IdentityError(`the keystore file for ${did} names a different identity`);
+  }
+  return saved;
 }
 
 function issuerOf(
