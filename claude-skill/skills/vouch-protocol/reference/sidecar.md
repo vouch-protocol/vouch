@@ -65,6 +65,13 @@ go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest
 After `vouch init`, plain `vouch-sidecar` signs as your saved identity. `--dev`
 is for trying it out without one.
 
+If the saved identity is locked with a passphrase, the Go sidecar opens it
+with `VOUCH_KEY_PASSPHRASE`, or asks for the passphrase when you run it in a
+terminal. When `VOUCH_KEY_PASSPHRASE` is set and the identity file is not
+locked, it refuses to start, so a locked file swapped for an unlocked one is
+noticed. A locked file passed with `--key` is refused: keep it in the
+keystore (`~/.vouch/keys`) instead.
+
 See `reference/go-sidecar.md` for the full HTTP API and deployment patterns.
 
 ### Python (for development)
@@ -173,35 +180,71 @@ spec:
               secretName: vouch-agent-key
 ```
 
-### KMS-backed sidecar
+### Cloud keys (KMS)
 
-For production, the sidecar shouldn't even hold a raw key file. Point
-it at AWS KMS / GCP KMS / Azure Key Vault:
+For production, the sidecar does not need to hold a key file at all. Ed25519
+keys in AWS KMS and Google Cloud KMS can sign Vouch Protocol credentials. The
+private key never leaves the service, and every signature the service returns
+is checked against the key's public half before it is used.
 
 **macOS / Linux**
 
 ```bash
-./vouch-sidecar --did did:web:agent.example.com \
-                --kms-provider aws \
-                --kms-key-id alias/vouch-agent
+vouch sidecar --kms aws:alias/vouch-agent --did did:web:agent.example.com
+vouch-sidecar --kms gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
-.\vouch-sidecar.exe --did did:web:agent.example.com `
-                    --kms-provider aws `
-                    --kms-key-id alias/vouch-agent
+vouch sidecar --kms aws:alias/vouch-agent --did did:web:agent.example.com
+.\vouch-sidecar.exe --kms gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1
 ```
 
-The sidecar holds a session token, not the underlying private key.
-KMS performs the actual signing.
+Both sidecars take the same flag. You can also set the `VOUCH_SIDECAR_KMS`
+environment variable. They use the usual AWS credential chain, or Google
+application default credentials.
+
+- Without `--did`, the cloud key signs as a `did:key` of its public key.
+- `--kms` cannot be combined with `--key`, `--dev`, `VOUCH_ED25519_SEED` or
+  `--hybrid`. A cloud key signs Ed25519 proofs only. The post-quantum key
+  stays with a saved identity.
+- AWS: make the key with key spec `ECC_NIST_EDWARDS25519` and key usage
+  `SIGN_VERIFY`. The caller needs `kms:Sign` and `kms:GetPublicKey`.
+- Google: make the key with purpose `ASYMMETRIC_SIGN` and algorithm
+  `EC_SIGN_ED25519`, and name a key version (`.../cryptoKeyVersions/1`). The
+  caller needs `roles/cloudkms.signerVerifier`.
+- Azure Key Vault and Azure Managed HSM do not offer Ed25519 keys, so they
+  cannot sign these credentials. On Azure, use a passphrase-locked identity
+  file from `vouch init`, or a key in AWS KMS or Google Cloud KMS.
+
+The sidecar never holds the private key. The cloud service does the signing.
+
+From Python code, install `pip install "vouch-protocol[aws]"` (boto3) or
+`pip install "vouch-protocol[gcp]"` (google-cloud-kms) and ask a provider for a
+signer:
+
+```python
+from vouch.kms import AWSKMSProvider, GCPKMSProvider, RotatingKeyProvider
+
+signer = AWSKMSProvider(
+    key_id="alias/vouch-agent", region="us-east-1", did="did:web:agent.example.com"
+).signer()
+cred = signer.sign(action="read", target="reports", resource="https://api.example.com/reports/1")
+
+signer = GCPKMSProvider(key_name="projects/.../cryptoKeyVersions/1", did="did:web:agent.example.com").signer()
+
+# Or let RotatingKeyProvider pick the backend: "aws-kms", "gcp-kms" or "local-file".
+provider = RotatingKeyProvider(backend="aws-kms", key_id="alias/vouch-agent-prod",
+                               region="us-east-1", did="did:web:agent.example.com")
+signer = provider.get_signer()
+```
 
 ### HSM-backed sidecar (commercial Pro)
 
 For FIPS 140-3 compliance, point at an HSM (Thales Luna, AWS CloudHSM,
 Azure Dedicated HSM, etc.). The Pro tier ships HSM integration; the
-OSS sidecar supports software keys and cloud KMS.
+OSS sidecar supports software keys and cloud keys in AWS KMS and Google Cloud KMS.
 
 ## Signing in sensitive mode
 

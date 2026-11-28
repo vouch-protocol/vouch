@@ -85,7 +85,8 @@ Vouch is not one tool, it is a set of them. Here is the whole map.
 ### On the command line
 - **`vouch init`** generate an agent identity (a DID, an Ed25519 key and a post-quantum key).
 - **`vouch sign` / `vouch verify`** sign a payload and verify it.
-- **`vouch sidecar`** run the signing sidecar, which holds your agent's key so the model never has it. The caller chooses how long each credential stays valid.
+- **`vouch sidecar`** run the signing sidecar, which holds your agent's key so the model never has it. The caller chooses how long each credential stays valid. It opens passphrase-locked identities, and `--kms` signs with a key in AWS KMS or Google Cloud KMS.
+- **`vouch validator`** run a heartbeat validator: agents send a signed heartbeat at every interval and get back a short-lived session voucher.
 - **`vouch git`** sign every git commit cryptographically, set up in one command, with a verified badge for your README.
 - **`vouch run`** start an agent inside a file-access fence on Linux: `vouch run -- python agent.py`. The kernel lets it reach its workspace and the paths you list, and keeps your keys out of its reach. See [Fenced runs](docs/fenced-run.md).
 - **`vouch scan`** find leaked Vouch key material in your code before it ships (a private key in a file, a seed in an env var, a DID document that accidentally carries a private key).
@@ -329,7 +330,8 @@ Works with all major AI frameworks out-of-the-box:
 
 - **Key Rotation**: automatic rotating keys for production
 - **Voice AI Signing**: sign audio frames in real-time
-- **Cloud KMS**: AWS KMS, GCP Cloud KMS, Azure Key Vault
+- **Cloud keys**: Ed25519 keys in AWS KMS and Google Cloud KMS sign credentials, and the private key never leaves the service (`vouch sidecar --kms`). Azure Key Vault does not offer Ed25519 keys
+- **Heartbeat validator service**: `vouch validator` runs a heartbeat validator that renews agent sessions, with a container image and a Kubernetes manifest
 - **Reputation Scoring**: track agent behavior over time
 - **Revocation Registry**: blacklist compromised keys
 - **Redis Caching**: production-scale verification

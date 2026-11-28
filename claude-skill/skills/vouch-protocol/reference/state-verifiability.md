@@ -309,6 +309,50 @@ unsigned SessionVoucher carrying configured trust parameters. Vouchers
 issued by a validator quorum carry the `authorityEpoch` of the heartbeat
 they renew.
 
+## Running a validator service
+
+`vouch validator` runs one heartbeat validator as a small web service. It needs
+`pip install "vouch-protocol[server]"`.
+
+The agent does the calling. At every interval it sends a signed heartbeat
+(`POST /heartbeat`), and the validator answers with a short-lived
+SessionVoucher signed by the validator's own key. Validators do not poll agents.
+
+```bash
+vouch validator --create-identity --agent did:web:agent.example.com
+```
+
+| Flag | Default | Notes |
+|---|---|---|
+| `--agent <DID>` | `did:key` agents only | An agent the validator accepts. Repeat the flag, or set `VOUCH_VALIDATOR_AGENTS` (comma or space separated). A `did:web` agent's key is fetched from its DID document over HTTPS only when that agent is listed |
+| `--did`, `--key` | the saved identity | Pick the validator's own identity from the keystore, as the sidecar does |
+| `--create-identity` | off | Make and keep a did:key identity when the keystore is empty |
+| `--dev` | off | Use a throwaway key |
+| `--host` | 127.0.0.1 | Address to listen on. Also `VOUCH_VALIDATOR_HOST` |
+| `--port` | 8088 | HTTP listen port |
+| `--interval` | 60s | How often the agent is expected to send a heartbeat |
+| `--max-missed` | 2 | Missed intervals before a session lapses |
+| `--voucher-validity` | 2m | How long each SessionVoucher lasts |
+
+Other endpoints: `GET /sessions/{did}/{session_id}`,
+`GET /vouchers/{did}/{session_id}` and `GET /healthz`. `POST /revoke` works only
+when `VOUCH_VALIDATOR_REVOKE_TOKEN` is set, and the caller sends
+`Authorization: Bearer <token>`.
+
+There is a container image, `ghcr.io/vouch-protocol/heartbeat:0.1.0`. It keeps
+its key in `/data` and runs as a non-root user:
+
+```bash
+docker run -p 8088:8088 -v vouch-heartbeat:/data ghcr.io/vouch-protocol/heartbeat:0.1.0 \
+  --host 0.0.0.0 --create-identity --agent did:web:agent.example.com
+```
+
+The `vouch-heartbeat.yaml` that `vouch onboard` writes is a Kubernetes
+StatefulSet: one validator per pod, each with its own key on its own volume and
+its own address (`vouch-heartbeat-0.vouch-heartbeat:8088`, and so on). For the
+Regulated tier it runs three validators. The advice is to trust a long-running
+session only while it holds a current voucher from every one of them.
+
 ## Validator Quorum (M-of-N)
 
 Single validators are single points of failure. A regulated deployment

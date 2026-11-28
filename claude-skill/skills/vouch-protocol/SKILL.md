@@ -598,7 +598,8 @@ like any other Vouch credential. See `reference/verified-contributor.md`.
 - **User is in a regulated sector (healthcare, finance, government)** -> the post-quantum profile + delegation chain + behavioral attestation.
 - **User needs to revoke individual credentials** -> BitstringStatusList.
 - **User needs to revoke a compromised key** -> DID-level revocation registry (`vouch.revocation`).
-- **User wants continuous trust** -> Heartbeat Protocol with validator quorum (Python only today).
+- **User wants continuous trust** -> Heartbeat Protocol with validator quorum (Python only today). `vouch validator` runs a validator service.
+- **User wants signing keys in a cloud service** -> Ed25519 keys in AWS KMS or Google Cloud KMS (`vouch sidecar --kms`, `AWSKMSProvider`, `GCPKMSProvider`). Azure Key Vault has no Ed25519 keys.
 - **User needs a suspended or breached mandate to bite immediately, before trust decays** -> Authority Freshness (`vouch.authority_state`): the authority publishes a signed `AuthorityState` with a monotonic `authorityEpoch` and a status, and `verify_agent_call(..., consequence=..., last_seen_authority_epoch=...)` rejects a voucher minted under an older epoch. `sensitive` is a local integer comparison; `critical` also requires a live M-of-N co-sign read at action time.
 - **User cares about audit trail** -> all of the above, plus the reputation engine for behaviour tracking.
 - **User wants a track record that cannot be backdated or cherry-picked** -> outcome evidence (`vouch.accountability`): commit the verdict before the outcome, settle it later with a neutral settler.

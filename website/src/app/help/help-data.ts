@@ -559,12 +559,13 @@ Both are well-established DID methods. Vouch supports both natively.
 
 ## Key storage
 
-The Python SDK uses your platform's secure key store by default (Keychain on macOS, DPAPI on Windows, secretstore on Linux). For server deployments, use the KMS abstraction at \`vouch/kms.py\`:
+The Python SDK uses your platform's secure key store by default (Keychain on macOS, DPAPI on Windows, secretstore on Linux). For server deployments, use the cloud key helpers at \`vouch/kms.py\`:
 
 - AWS KMS (via boto3)
-- GCP KMS (via google-cloud-kms)
-- Azure Key Vault
-- Local encrypted file with optional passphrase
+- Google Cloud KMS (via google-cloud-kms)
+- Local identity file, locked with a passphrase
+
+Azure Key Vault does not offer Ed25519 keys, so it cannot sign these credentials. See [Connecting Your KMS](/help/#kms-integration).
 
 ## Key rotation
 
@@ -577,8 +578,10 @@ from datetime import timedelta
 provider = RotatingKeyProvider(
   backend="aws-kms",
   key_id="alias/vouch-agent",
+  did="did:web:agent.example.com",
   rotation_period=timedelta(days=90),
 )
+signer = provider.get_signer()
 \`\`\`
 
 The DID Document publishes both the current and the previous keys during the overlap window, so in-flight credentials remain verifiable.
@@ -829,18 +832,25 @@ assert not result.ok
 
 ## Recover the root
 
-Split the root into shares so any threshold rebuild it. Distribute the shares to guardians or separate locations. Fewer than the threshold reveal nothing.
+Split the identity into shares so any threshold of them bring it back. Distribute the shares to guardians or separate locations. Fewer than the threshold reveal nothing.
+
+The shares carry the whole identity. Each set holds the DID, the Ed25519 key and any further keys, such as the ML-DSA-44 post-quantum key in \`#key-2\`, plus a check value. Shares start with \`vouch-recovery-2:\`.
 
 \`\`\`python
-from vouch import split_identity, recover_identity, Signer
+from vouch import split_identity, recover_identity
+from vouch.keys import KeyManager
 
-# Splitting needs the root's key, so create the root with allow_key_export=True.
-root = Agent("alice.example", allow_key_export=True)
-shares = split_identity(root, threshold=2, shares=3)
+keys = KeyManager().load_identity("did:web:root.example", password)
+shares = split_identity(keys, threshold=2, shares=3)      # give one to each guardian
 
-recovered = recover_identity([shares[0], shares[2]], did=root.did)
-signer = Signer.from_keypair(recovered)
+# Any 2 bring it back, post-quantum key included.
+recovered = recover_identity([shares[0], shares[2]])
+KeyManager().create_identity(recovered, password)
 \`\`\`
+
+\`recover_identity(shares, did=...)\` names the identity when the shares carry no DID. In TypeScript, \`splitIdentity({ privateKeyJwk, did, additionalKeys }, { threshold, shares })\` makes the shares and \`recoverIdentity(shares)\` returns the key, the DID and \`additionalKeys\`. In Go it is \`signer.SplitBackup\`. In the Rust core and its wrappers it is \`recovery_split_identity\` and \`recovery_split_identity_keys\` (\`RecoverySplitIdentityKeys\` in .NET, \`recoverySplitIdentityKeys\` in JVM and Swift).
+
+Recovery checks its input. Too few shares give a clear error ("this backup needs N shares"), a damaged or altered share is an error, shares from two different backups are refused, and a DID passed to recovery that disagrees with the shares is refused. Shares made before this format still recover the Ed25519 key.
 
 Every SDK (Python, TypeScript, Go, JVM, .NET, C, Swift) exposes the same helpers. See the runnable example in \`examples/cross_device_identity.py\`.
 `,
@@ -1047,6 +1057,8 @@ docker run --rm -p 127.0.0.1:8877:8877 \\
 
 \`vouch init\` saves identity files so only you can read them, so the container runs as your own user. It finds the identity in the mounted folder the same way the sidecar does on your machine.
 
+If the identity is locked with a passphrase, pass it in with \`-e VOUCH_KEY_PASSPHRASE\`. The Go sidecar opens a locked identity with that variable, or asks for the passphrase when run in a terminal. If the variable is set and the identity file is not locked, it refuses to start, so a locked file swapped for an unlocked one is noticed.
+
 Inside a container the sidecar listens on all addresses so the port mapping can reach it, which is why it asks for \`VOUCH_SIDECAR_TOKEN\`. In a Kubernetes pod, where your agent shares localhost with the sidecar, leave \`--host\` and the token out.
 
 Every published image is signed with cosign and carries a build provenance record. To check an image came from this repository's release workflow:
@@ -1061,7 +1073,7 @@ To build the image yourself, run \`docker build -t vouch-sidecar .\` inside the 
 
 Three options in order of recommendation:
 
-1. **Cloud KMS** - mount KMS credentials, configure the sidecar with the key alias
+1. **Cloud KMS** - mount AWS or Google credentials and start the sidecar with \`--kms aws:alias/vouch-agent\` or \`--kms gcp:projects/.../cryptoKeyVersions/1\` (or set \`VOUCH_SIDECAR_KMS\`). The private key never leaves the service. \`--kms\` cannot be combined with \`--key\`, \`--dev\`, \`VOUCH_ED25519_SEED\` or \`--hybrid\`
 2. **Init container** - provision keys via Vault or AWS Secrets Manager, write to a tmpfs volume
 3. **Direct env var** - acceptable for development only
 
@@ -1081,53 +1093,80 @@ The sidecar is stateless. Horizontally scale by running multiple instances behin
       {
         id: 'kms-integration',
         title: 'Connecting Your KMS',
-        summary: 'How to keep production signing keys in AWS, GCP, Azure, or an encrypted local file.',
+        summary: 'How to keep production signing keys in AWS KMS, Google Cloud KMS, or a passphrase-locked identity file.',
         body: `
+Ed25519 keys in AWS KMS and Google Cloud KMS sign Vouch Protocol credentials. The private key never leaves the service, and every signature the service returns is checked against the key's public half before it is used. Without \`did\`, a cloud key signs as a \`did:key\` of its public key.
+
 ## AWS KMS
 
-\`\`\`python
-from vouch.kms import RotatingKeyProvider
+Create the key with key spec \`ECC_NIST_EDWARDS25519\` and key usage \`SIGN_VERIFY\`. The caller needs \`kms:Sign\` and \`kms:GetPublicKey\`. Install the extra with \`pip install "vouch-protocol[aws]"\` (it brings boto3).
 
+\`\`\`python
+from vouch.kms import AWSKMSProvider, RotatingKeyProvider
+
+signer = AWSKMSProvider(
+  key_id="alias/vouch-agent",
+  region="us-east-1",
+  did="did:web:agent.example.com",
+).signer()
+
+cred = signer.sign(action="read", target="reports", resource="https://api.example.com/reports/1")
+
+# Or let RotatingKeyProvider pick the backend by name:
 provider = RotatingKeyProvider(
   backend="aws-kms",
   key_id="alias/vouch-agent-prod",
   region="us-east-1",
+  did="did:web:agent.example.com",
 )
+signer = provider.get_signer()
 \`\`\`
 
-Requires \`boto3\` and IAM permissions \`kms:Sign\` and \`kms:GetPublicKey\` on the key.
+## Google Cloud KMS
 
-## GCP KMS
+Create the key with purpose \`ASYMMETRIC_SIGN\` and algorithm \`EC_SIGN_ED25519\`, and name a key version (\`.../cryptoKeyVersions/1\`). The caller needs the \`roles/cloudkms.signerVerifier\` role. Install the extra with \`pip install "vouch-protocol[gcp]"\` (it brings google-cloud-kms).
 
 \`\`\`python
+from vouch.kms import GCPKMSProvider, RotatingKeyProvider
+
+signer = GCPKMSProvider(
+  key_name="projects/my-proj/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1",
+  did="did:web:agent.example.com",
+).signer()
+
 provider = RotatingKeyProvider(
   backend="gcp-kms",
-  key_id="projects/my-proj/locations/global/keyRings/vouch/cryptoKeys/agent",
+  key_id="projects/my-proj/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1",
+  did="did:web:agent.example.com",
 )
+signer = provider.get_signer()
 \`\`\`
-
-Requires \`google-cloud-kms\` and the \`roles/cloudkms.signer\` IAM role.
 
 ## Azure Key Vault
 
-\`\`\`python
-provider = RotatingKeyProvider(
-  backend="azure-kv",
-  key_id="https://vouch-kv.vault.azure.net/keys/agent/abc123",
-)
-\`\`\`
+Azure Key Vault and Azure Managed HSM do not offer Ed25519 keys, so they cannot sign these credentials. \`backend="azure-kv"\` is refused with an error that names the alternatives: AWS KMS, Google Cloud KMS, or a passphrase-locked identity file from \`vouch init\`.
 
-Requires \`azure-keyvault-keys\` and the Key Vault Crypto Officer role.
+## Local file
 
-## Local file (development only)
+An identity file made by \`vouch init\`, or a private JWK file:
 
 \`\`\`python
 provider = RotatingKeyProvider(
   backend="local-file",
-  key_id="/etc/vouch/agent.jwk",
+  key_id="/etc/vouch/agent.json",
   passphrase=os.environ["VOUCH_KEY_PASSPHRASE"],
 )
+signer = provider.get_signer()
 \`\`\`
+
+## Both sidecars
+
+\`\`\`bash
+vouch sidecar --kms aws:alias/vouch-agent --did did:web:agent.example.com
+vouch-sidecar --kms gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1
+\`\`\`
+
+You can also set \`VOUCH_SIDECAR_KMS\`. The sidecars use the usual AWS credential chain, or Google application default credentials. \`--kms\` cannot be combined with \`--key\`, \`--dev\`, \`VOUCH_ED25519_SEED\` or \`--hybrid\`: a cloud key signs Ed25519 proofs only, and the post-quantum key stays with a saved identity.
 `,
       },
       {
@@ -1842,9 +1881,21 @@ Run the signing sidecar: a small local server that holds your agent's key and si
 - \`--default-validity <DURATION>\` how long a credential lasts when the caller does not say (default 5m)
 - \`--max-validity <DURATION>\` the longest a caller may ask for (default 1h)
 - \`--hybrid\` sign with the post-quantum proof set
+- \`--kms <aws:KEY|gcp:KEY_VERSION>\` sign with an Ed25519 key in AWS KMS or Google Cloud KMS (also \`VOUCH_SIDECAR_KMS\`). Cannot be combined with \`--key\`, \`--dev\`, \`VOUCH_ED25519_SEED\` or \`--hybrid\`
 - \`--host <ADDRESS>\` and \`--port <PORT>\` where to listen (default 127.0.0.1:8877). Listening beyond this machine needs \`VOUCH_SIDECAR_TOKEN\`
 - \`--dev\` use a throwaway key for local testing
 - \`--verbose\` log every request
+
+### vouch validator
+
+Run one heartbeat validator as a small web service (needs \`pip install "vouch-protocol[server]"\`). Agents send a signed heartbeat at every interval and get back a short-lived SessionVoucher signed by the validator's own key.
+
+- \`--agent <DID>\` an agent to accept. Repeat the flag, or set \`VOUCH_VALIDATOR_AGENTS\` (comma or space separated). With none, only \`did:key\` agents are accepted
+- \`--did <DID>\` and \`--key <FILE>\` pick the validator's own identity from the keystore, as the sidecar does
+- \`--create-identity\` make and keep a did:key identity when the keystore is empty
+- \`--dev\` use a throwaway key
+- \`--host <ADDRESS>\` (default 127.0.0.1, also \`VOUCH_VALIDATOR_HOST\`) and \`--port <PORT>\` (default 8088)
+- \`--interval <DURATION>\` (default 60s), \`--max-missed <N>\` (default 2) and \`--voucher-validity <DURATION>\` (default 2m)
 
 ## Git
 
@@ -2033,6 +2084,31 @@ else:
 \`\`\`
 
 Set your heartbeat interval to less than half the trust half-life so renewal stays ahead of decay. Half-life is \`ln(2) / decay_lambda\`.
+
+## Run a validator service
+
+You do not have to write the web handler yourself. \`vouch validator\` runs one validator as a service (it needs \`pip install "vouch-protocol[server]"\`):
+
+\`\`\`bash
+vouch validator --create-identity --agent did:web:agent.example.com
+\`\`\`
+
+The agent does the calling: at every interval it sends a signed heartbeat (\`POST /heartbeat\`), and the validator answers with a short-lived SessionVoucher signed by the validator's own key. Validators do not poll agents.
+
+- \`--agent <DID>\` names an agent the validator accepts. Repeat it, or set \`VOUCH_VALIDATOR_AGENTS\` (comma or space separated). With none, it accepts only \`did:key\` agents. A \`did:web\` agent's key is fetched from its DID document over HTTPS only when that agent is listed.
+- \`--did\` and \`--key\` pick the validator's own identity from the keystore, \`--create-identity\` makes and keeps a did:key identity when the keystore is empty, and \`--dev\` uses a throwaway key.
+- \`--host\` (default 127.0.0.1, also \`VOUCH_VALIDATOR_HOST\`), \`--port\` (8088), \`--interval\` (60s), \`--max-missed\` (2) and \`--voucher-validity\` (2m) tune it.
+- \`POST /revoke\` works only when \`VOUCH_VALIDATOR_REVOKE_TOKEN\` is set, with \`Authorization: Bearer <token>\`.
+- Other endpoints: \`GET /sessions/{did}/{session_id}\`, \`GET /vouchers/{did}/{session_id}\` and \`GET /healthz\`.
+
+A container image is published as \`ghcr.io/vouch-protocol/heartbeat:0.1.0\`. It keeps its key in \`/data\` and runs as a non-root user:
+
+\`\`\`bash
+docker run -p 8088:8088 -v vouch-heartbeat:/data ghcr.io/vouch-protocol/heartbeat:0.1.0 \\
+  --host 0.0.0.0 --create-identity --agent did:web:agent.example.com
+\`\`\`
+
+The \`vouch-heartbeat.yaml\` that \`vouch onboard\` writes is a Kubernetes StatefulSet: one validator per pod, each with its own key on its own volume and its own address (\`vouch-heartbeat-0.vouch-heartbeat:8088\`, and so on). For the Regulated tier it runs three. The advice is to trust a long-running session only while it holds a current voucher from every one of them.
 
 ## Validator quorum: M-of-N approval
 
@@ -2636,8 +2712,8 @@ Three reference sidecars ship with the protocol. They are not interchangeable in
 
 | Tier | Language | Use case | Key storage |
 |---|---|---|---|
-| **Production** | Go (\`go-sidecar/\`) | Audited, regulated, high-throughput | KMS / HSM / file |
-| **Lightweight** | Python (\`vouch.sidecar.*\`) | Self-hosted Python stacks | File or env |
+| **Production** | Go (\`go-sidecar/\`) | Audited, regulated, high-throughput | Cloud KMS / HSM / file |
+| **Lightweight** | Python (\`vouch.sidecar.*\`) | Self-hosted Python stacks | File, env or cloud KMS |
 | **Lightweight** | TypeScript (\`packages/sdk-ts/sidecar/\`) | Self-hosted Node stacks | File or env |
 | **Development** | Python \`dev_sidecar\` | Local dev only | Ephemeral, in-memory |
 
@@ -2648,7 +2724,7 @@ Three reference sidecars ship with the protocol. They are not interchangeable in
 The sidecar is security-critical, so smaller code surface is safer. The Python and TS sidecars intentionally omit:
 
 - Post-quantum signing (the \`eddsa-jcs-2022\` plus \`mldsa44-jcs-2024\` proof set)
-- KMS / HSM integration
+- HSM integration
 - Sensitive-mode JWE wrapping
 - Heartbeat session validation
 - Multi-tenancy

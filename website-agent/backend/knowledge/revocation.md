@@ -34,7 +34,8 @@ The reference validator server (`vouch.validator_server`) exposes
 `POST /revoke`, and accepts it only from an authorized caller. Configure
 `revoke_token` (sent as `Authorization: Bearer <token>`) or a
 `revoke_authorizer` callable. With neither set, revocation over HTTP is
-off and the endpoint answers 403.
+off and the endpoint answers 403. When you run the service with `vouch validator`,
+set `VOUCH_VALIDATOR_REVOKE_TOKEN` to turn it on.
 
 ## Credential-level revocation: BitstringStatusList
 

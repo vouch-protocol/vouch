@@ -85,20 +85,39 @@ The `revoked` argument also accepts a plain set of DIDs or credential ids, or an
 
 ## 5. Recover the root
 
-Split the root into shares so any threshold rebuild it. Hand shares to guardians
-or separate locations. Fewer than the threshold reveal nothing.
+Split the identity into shares so any threshold of them bring it back. Hand
+shares to guardians or separate locations. Fewer than the threshold reveal
+nothing.
+
+The shares carry the whole identity. Each set holds the DID, the Ed25519 key and
+any further keys, such as the ML-DSA-44 post-quantum key in `#key-2`, plus a
+check value. Shares start with `vouch-recovery-2:`.
 
 ```python
-from vouch import split_identity, recover_identity, Signer
+from vouch import split_identity, recover_identity
+from vouch.keys import KeyManager
 
-# Splitting needs the root's key, so create the root with allow_key_export=True.
-root = Agent("alice.example", allow_key_export=True)
-shares = split_identity(root, threshold=2, shares=3)
+keys = KeyManager().load_identity("did:web:root.example", password)
+shares = split_identity(keys, threshold=2, shares=3)      # give one to each guardian
 
-# Later, any two shares rebuild the exact same identity.
-recovered = recover_identity([shares[0], shares[2]], did=root.did)
-signer = Signer.from_keypair(recovered)
+# Later, any two shares bring the identity back, post-quantum key included.
+recovered = recover_identity([shares[0], shares[2]])
+KeyManager().create_identity(recovered, password)
 ```
+
+`recover_identity(shares, did=...)` names the identity when the shares carry no
+DID. In TypeScript, `splitIdentity({ privateKeyJwk, did, additionalKeys }, { threshold, shares })`
+makes the shares and `recoverIdentity(shares)` returns the key, the DID and
+`additionalKeys`. In Go it is `signer.SplitBackup`. In the Rust core and its
+wrappers it is `recovery_split_identity` and `recovery_split_identity_keys`
+(`RecoverySplitIdentityKeys` in .NET, `recoverySplitIdentityKeys` in JVM and
+Swift).
+
+Recovery checks its input. Too few shares give a clear error ("this backup needs
+N shares"), a damaged or altered share is an error, shares from two different
+backups are refused, and a DID passed to recovery that disagrees with the shares
+is refused. Shares made before the `vouch-recovery-2:` format still recover the
+Ed25519 key.
 
 The recovered key is identical to the original, so it can enroll new devices and
 carry on as the same identity.

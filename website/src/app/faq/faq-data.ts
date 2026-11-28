@@ -153,6 +153,19 @@ The fix: run a small separate process (the "sidecar") that owns the key. When th
 The credential format for these renewals is called SessionVoucher, and the runtime ships in the Python SDK. The agent signs every heartbeat request and lists the actions it commits to. The validator checks the signature, the request time, and the action Merkle root before it renews the voucher, and a session that misses more than the configured number of intervals lapses until it is reset.`,
       },
       {
+        q: 'How do I run a heartbeat validator?',
+        a: `Run \`vouch validator\` (it needs \`pip install "vouch-protocol[server]"\`). The agent does the calling: at every interval it sends a signed heartbeat (\`POST /heartbeat\`), and the validator answers with a short-lived SessionVoucher signed by the validator's own key. Validators do not poll agents.
+
+\`\`\`bash
+vouch validator --create-identity --agent did:web:agent.example.com
+\`\`\`
+
+Use \`--agent <DID>\` (repeat it, or set \`VOUCH_VALIDATOR_AGENTS\`) to name the agents it accepts. With none, it accepts only \`did:key\` agents. A \`did:web\` agent's key is fetched from its DID document over HTTPS only when that agent is listed. \`--host\` (default 127.0.0.1), \`--port\` (8088), \`--interval\` (60s), \`--max-missed\` (2) and \`--voucher-validity\` (2m) tune it. \`POST /revoke\` works only when \`VOUCH_VALIDATOR_REVOKE_TOKEN\` is set.
+
+It also ships as a container image, \`ghcr.io/vouch-protocol/heartbeat:0.1.0\`, which keeps its key in \`/data\` and runs as a non-root user. The \`vouch-heartbeat.yaml\` from \`vouch onboard\` is a Kubernetes StatefulSet with one validator per pod, each with its own key and address. For the Regulated tier it runs three, and the advice is to trust a long-running session only while it holds a current voucher from every one of them.`,
+        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
+      },
+      {
         q: 'A voucher can still be time-valid the second an agent loses its mandate. What catches that?',
         a: `Authority freshness. A verifier used to decide freshness from elapsed time alone: a SessionVoucher carries a starting trust and a decay rate, and the verifier checks the decayed value against a threshold for the action. That holds up until an authority changes its mind quickly. A treasury or trading agent can be holding a voucher whose time-decay trust is still high one second after its mandate is suspended for fraud, and a verifier refreshes its cached revocation view on an interval.
 
@@ -1227,7 +1240,7 @@ result = verify_delegated_chain([grant, action],
                                 trusted_roots={root.did: root.public_key_jwk})
 \`\`\`
 
-Lose a device and you revoke it with a \`DeviceRegistry\`; lose the root and you rebuild it from a threshold of Shamir shares with \`split_identity\` and \`recover_identity\`. Every SDK (Python, TypeScript, Go, JVM, .NET, C, Swift) exposes the same helpers.`,
+Lose a device and you revoke it with a \`DeviceRegistry\`; lose the root and you rebuild it from a threshold of Shamir shares with \`split_identity\` and \`recover_identity\`. The shares carry the whole identity: the DID, the Ed25519 key and any further keys such as the post-quantum key, plus a check value. Too few shares, a damaged share, or shares from two different backups give a clear error instead of a wrong key. Every SDK (Python, TypeScript, Go, JVM, .NET, C, Swift) exposes the same helpers.`,
         meta: 'Cross-device identity',
         helpLinks: [
           { label: 'See it: enroll and revoke a device', href: '/demos/identity/#enrollment' },
@@ -1457,15 +1470,23 @@ Build artifacts (.crx, .zip) are produced by the GitHub Actions workflow at [.gi
     items: [
       {
         q: 'Which KMS backends are supported?',
-        a: `\`vouch/kms.py\` (16 KB) supports:
+        a: `Ed25519 keys in **AWS KMS** and **Google Cloud KMS** can sign Vouch Protocol credentials. The private key never leaves the service, and every signature the service returns is checked against the key's public half before it is used.
 
-- **Memory** - in-process key storage (development only)
-- **AWS KMS** - via boto3
-- **GCP KMS** - via google-cloud-kms
-- **Azure Key Vault** - via azure-keyvault
-- **Local File** - encrypted file storage with optional passphrase
+- **AWS KMS** - create the key with key spec \`ECC_NIST_EDWARDS25519\` and key usage \`SIGN_VERIFY\`. The caller needs \`kms:Sign\` and \`kms:GetPublicKey\`. Install with \`pip install "vouch-protocol[aws]"\`.
+- **Google Cloud KMS** - create the key with purpose \`ASYMMETRIC_SIGN\` and algorithm \`EC_SIGN_ED25519\`, and name a key version. The caller needs \`roles/cloudkms.signerVerifier\`. Install with \`pip install "vouch-protocol[gcp]"\`.
+- **Local file** - an identity file made by \`vouch init\` (passphrase-locked) or a private JWK file.
 
-The \`RotatingKeyProvider\` class handles automatic rotation by time or by validity period. \`KeyConfig\` is the dataclass that holds JWK, DID, key ID, and validity window.`,
+Azure Key Vault and Azure Managed HSM do not offer Ed25519 keys, so they cannot sign these credentials. On Azure, use a passphrase-locked identity file, or a key in AWS KMS or Google Cloud KMS.
+
+\`\`\`python
+from vouch.kms import AWSKMSProvider
+
+signer = AWSKMSProvider(
+    key_id="alias/vouch-agent", region="us-east-1", did="did:web:agent.example.com"
+).signer()
+\`\`\`
+
+Without \`did\`, a cloud key signs as a \`did:key\` of its public key. The \`RotatingKeyProvider\` class picks a backend by name (\`aws-kms\`, \`gcp-kms\` or \`local-file\`) and hands you a signer with \`get_signer()\`. Both sidecars take a cloud key with \`--kms\`, for example \`vouch sidecar --kms aws:alias/vouch-agent\`.`,
         helpLinks: [{ label: 'KMS integration guide', href: '/help/#kms-integration' }],
         meta: 'Shipped v1.2.0 - vouch/kms.py',
       },
@@ -2087,8 +2108,8 @@ All three follow the protocol's release cadence. Subscribe to releases on https:
 
 | Tier | Language | Use case |
 |---|---|---|
-| Production | **Go** | Real deployments. Small static binary, KMS / HSM keys, FIPS path in Pro tier. |
-| Lightweight | **Python** | Self-hosted, non-regulated stacks already in Python. File or env keys. |
+| Production | **Go** | Real deployments. Small static binary, cloud KMS / HSM keys, FIPS path in Pro tier. |
+| Lightweight | **Python** | Self-hosted, non-regulated stacks already in Python. File, env or cloud KMS keys. |
 | Lightweight | **TypeScript** | Self-hosted Node stacks. File or env keys. |
 | Dev | **Python \`dev_sidecar\`** | Local iteration with an ephemeral key. Never for production. |
 
@@ -2097,7 +2118,23 @@ Rule of thumb: if your auditor will ask about the sidecar, run the Go one. For e
       },
       {
         q: 'Why are the Python and TypeScript sidecars minimal?',
-        a: `The sidecar is security-critical, so smaller code surface is safer. Python and TS sidecars implement the bare minimum to be useful (sign intents with Ed25519, return the credential) and intentionally leave out the post-quantum profile, KMS integration, sensitive-mode JWE wrapping, Heartbeat validation, and multi-tenancy. When you need those, switch to the Go sidecar. That switch is the design intent, not a workaround.`,
+        a: `The sidecar is security-critical, so smaller code surface is safer. Python and TS sidecars implement the bare minimum to be useful (sign intents with Ed25519, return the credential) and intentionally leave out the post-quantum profile, sensitive-mode JWE wrapping, Heartbeat validation, and multi-tenancy. When you need those, switch to the Go sidecar. That switch is the design intent, not a workaround.`,
+      },
+      {
+        q: 'Can the Go sidecar open a passphrase-locked identity?',
+        a: `Yes. Like the Python sidecar, it opens a locked identity from the keystore (\`~/.vouch/keys\`) with \`VOUCH_KEY_PASSPHRASE\`, or asks for the passphrase when you run it in a terminal. If \`VOUCH_KEY_PASSPHRASE\` is set and the identity file is not locked, it refuses to start, so a locked file swapped for an unlocked one is noticed. A locked file passed with \`--key\` is refused: keep it in the keystore.`,
+      },
+      {
+        q: 'Can the sidecar sign with a key in AWS KMS or Google Cloud KMS?',
+        a: `Yes. Both sidecars take \`--kms\` (or the \`VOUCH_SIDECAR_KMS\` environment variable):
+
+\`\`\`bash
+vouch sidecar --kms aws:alias/vouch-agent --did did:web:agent.example.com
+vouch-sidecar --kms gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1
+\`\`\`
+
+They use the usual AWS credential chain, or Google application default credentials. \`--kms\` cannot be combined with \`--key\`, \`--dev\`, \`VOUCH_ED25519_SEED\` or \`--hybrid\`. A cloud key signs Ed25519 proofs only, and the post-quantum key stays with a saved identity.`,
+        helpLinks: [{ label: 'KMS integration guide', href: '/help/#kms-integration' }],
       },
       {
         q: 'How do I pick between Python and TypeScript for the lightweight tier?',
