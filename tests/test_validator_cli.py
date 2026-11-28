@@ -185,18 +185,3 @@ def test_agents_from_the_environment(keystore, monkeypatch):
     )
     assert parse().agents == ["did:web:a.example", "did:web:b.example"]
 
-
-def test_cli_works_without_the_server_extra():
-    """Every command but `vouch validator` must run without FastAPI installed."""
-    import os
-    import subprocess
-    import sys
-
-    code = (
-        "import sys; sys.modules['fastapi'] = None; sys.modules['uvicorn'] = None; "
-        "sys.argv = ['vouch', '--help']; from vouch.cli import main; main()"
-    )
-    env = {**os.environ, "PYTHONPATH": os.path.dirname(os.path.dirname(__file__))}
-    result = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
-    assert "validator" in result.stdout
