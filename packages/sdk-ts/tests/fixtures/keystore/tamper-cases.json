@@ -1,0 +1,2008 @@
+[
+ {
+  "name": "unlocked: unchanged",
+  "base": "unlocked",
+  "password": null,
+  "ops": [],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": "9d07ecbdc834e1e6442f549b5cf05ef7c558acdf6bb5fb6e763d972b3a1c8ef6",
+    "other_keys": 0
+   }
+  }
+ },
+ {
+  "name": "unlocked: unknown row first",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "insert",
+    [
+     "keys"
+    ],
+    0,
+    {
+     "id": "#key-3",
+     "alg": "SLH-DSA-128s",
+     "public_key": "z",
+     "private_key": "AA=="
+    }
+   ]
+  ],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": "9d07ecbdc834e1e6442f549b5cf05ef7c558acdf6bb5fb6e763d972b3a1c8ef6",
+    "other_keys": 1
+   }
+  }
+ },
+ {
+  "name": "unlocked: unknown row last",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "insert",
+    [
+     "keys"
+    ],
+    1,
+    {
+     "id": "#key-7",
+     "alg": "Future",
+     "x": [
+      1,
+      2
+     ]
+    }
+   ]
+  ],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": "9d07ecbdc834e1e6442f549b5cf05ef7c558acdf6bb5fb6e763d972b3a1c8ef6",
+    "other_keys": 1
+   }
+  }
+ },
+ {
+  "name": "unlocked: keys removed",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "delete",
+    [
+     "keys"
+    ]
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its key list is missing"
+  }
+ },
+ {
+  "name": "unlocked: keys null",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys"
+    ],
+    null
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its key list is missing"
+  }
+ },
+ {
+  "name": "unlocked: keys a string",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys"
+    ],
+    "not a list"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its key list is not a list"
+  }
+ },
+ {
+  "name": "unlocked: keys an object",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys"
+    ],
+    {
+     "0": {}
+    }
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its key list is not a list"
+  }
+ },
+ {
+  "name": "unlocked: keys with a string row",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys"
+    ],
+    [
+     "not an object"
+    ]
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: a key entry is not an object"
+  }
+ },
+ {
+  "name": "unlocked: keys with a list row",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys"
+    ],
+    [
+     []
+    ]
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: a key entry is not an object"
+  }
+ },
+ {
+  "name": "unlocked: keys emptied",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys"
+    ],
+    []
+   ]
+  ],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": null,
+    "other_keys": 0
+   }
+  }
+ },
+ {
+  "name": "unlocked: version one without keys",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "delete",
+    [
+     "keys"
+    ]
+   ],
+   [
+    "set",
+    [
+     "v"
+    ],
+    1
+   ]
+  ],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": null,
+    "other_keys": 0
+   }
+  }
+ },
+ {
+  "name": "unlocked: no version and no keys",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "delete",
+    [
+     "keys"
+    ]
+   ],
+   [
+    "delete",
+    [
+     "v"
+    ]
+   ]
+  ],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": null,
+    "other_keys": 0
+   }
+  }
+ },
+ {
+  "name": "unlocked: version true without keys",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "delete",
+    [
+     "keys"
+    ]
+   ],
+   [
+    "set",
+    [
+     "v"
+    ],
+    true
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its key list is missing"
+  }
+ },
+ {
+  "name": "unlocked: version text without keys",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "delete",
+    [
+     "keys"
+    ]
+   ],
+   [
+    "set",
+    [
+     "v"
+    ],
+    "1"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its key list is missing"
+  }
+ },
+ {
+  "name": "unlocked: version null without keys",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "delete",
+    [
+     "keys"
+    ]
+   ],
+   [
+    "set",
+    [
+     "v"
+    ],
+    null
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its key list is missing"
+  }
+ },
+ {
+  "name": "unlocked: version two without keys",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "delete",
+    [
+     "keys"
+    ]
+   ],
+   [
+    "set",
+    [
+     "v"
+    ],
+    2
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its key list is missing"
+  }
+ },
+ {
+  "name": "unlocked: alg ML-DSA-65",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "alg"
+    ],
+    "ML-DSA-65"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 entry is malformed"
+  }
+ },
+ {
+  "name": "unlocked: alg lower case",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "alg"
+    ],
+    "ml-dsa-44"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 entry is malformed"
+  }
+ },
+ {
+  "name": "unlocked: alg removed",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "delete",
+    [
+     "keys",
+     0,
+     "alg"
+    ]
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 entry is malformed"
+  }
+ },
+ {
+  "name": "unlocked: alg a number",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "alg"
+    ],
+    44
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 entry is malformed"
+  }
+ },
+ {
+  "name": "unlocked: alg one byte longer",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "alg"
+    ],
+    "ML-DSA-44x"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 entry is malformed"
+  }
+ },
+ {
+  "name": "unlocked: id #key-9",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "id"
+    ],
+    "#key-9"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 entry is malformed"
+  }
+ },
+ {
+  "name": "unlocked: id removed",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "delete",
+    [
+     "keys",
+     0,
+     "id"
+    ]
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 entry is malformed"
+  }
+ },
+ {
+  "name": "unlocked: public key a number",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "public_key"
+    ],
+    7
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 entry is malformed"
+  }
+ },
+ {
+  "name": "unlocked: public key removed",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "delete",
+    [
+     "keys",
+     0,
+     "public_key"
+    ]
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 entry is malformed"
+  }
+ },
+ {
+  "name": "unlocked: two post-quantum rows",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "append_copy",
+    [
+     "keys"
+    ],
+    0
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: it holds two ML-DSA-44 keys"
+  }
+ },
+ {
+  "name": "unlocked: cipher added to an unlocked row",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "cipher"
+    ],
+    {
+     "nonce": "AAAA",
+     "ciphertext": "AAAA"
+    }
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "unlocked: private key removed",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "delete",
+    [
+     "keys",
+     0,
+     "private_key"
+    ]
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "unlocked: private key not base64",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "private_key"
+    ],
+    "!!!"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "unlocked: private key a number",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "private_key"
+    ],
+    7
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "unlocked: private key with a line break",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "insert_text",
+    [
+     "keys",
+     0,
+     "private_key"
+    ],
+    76,
+    "\n"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "unlocked: private key unpadded",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "chop",
+    [
+     "keys",
+     0,
+     "private_key"
+    ],
+    2
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "unlocked: private key with excess padding",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "insert_text",
+    [
+     "keys",
+     0,
+     "private_key"
+    ],
+    100000,
+    "="
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "unlocked: private key bit flipped",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "flip_byte",
+    [
+     "keys",
+     0,
+     "private_key"
+    ],
+    0
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "unlocked: private key rho flipped, digest fixed",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "flip_byte",
+    [
+     "keys",
+     0,
+     "private_key"
+    ],
+    0
+   ],
+   [
+    "fix_digest"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "saved ML-DSA-44 public key does not match its private key"
+  }
+ },
+ {
+  "name": "unlocked: private key K flipped, digest fixed",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "flip_byte",
+    [
+     "keys",
+     0,
+     "private_key"
+    ],
+    40
+   ],
+   [
+    "fix_digest"
+   ]
+  ],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": "d56f4237ea339ddec9459cedefa65589437bbf0396547d9588e214c914a2f644",
+    "other_keys": 0
+   }
+  }
+ },
+ {
+  "name": "unlocked: private key tr flipped, digest fixed",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "flip_byte",
+    [
+     "keys",
+     0,
+     "private_key"
+    ],
+    100
+   ],
+   [
+    "fix_digest"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "saved ML-DSA-44 public key does not match its private key"
+  }
+ },
+ {
+  "name": "unlocked: private key short, digest fixed",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "drop_bytes",
+    [
+     "keys",
+     0,
+     "private_key"
+    ],
+    1
+   ],
+   [
+    "fix_digest"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "saved ML-DSA-44 private key is the wrong size"
+  }
+ },
+ {
+  "name": "unlocked: digest removed",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "delete",
+    [
+     "keys",
+     0,
+     "private_key_sha256"
+    ]
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "unlocked: digest in capitals",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "upper",
+    [
+     "keys",
+     0,
+     "private_key_sha256"
+    ]
+   ]
+  ],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": "9d07ecbdc834e1e6442f549b5cf05ef7c558acdf6bb5fb6e763d972b3a1c8ef6",
+    "other_keys": 0
+   }
+  }
+ },
+ {
+  "name": "unlocked: digest wrong",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "private_key_sha256"
+    ],
+    "0000000000000000000000000000000000000000000000000000000000000000"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "unlocked: digest a number",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "private_key_sha256"
+    ],
+    7
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "unlocked: public key swapped",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "public_key"
+    ],
+    "z4dc7ZntC4EmBSodjyRyN9tfBaFY1HqjnnF6jTvfUynbUAB1161zve3MBAPw86syBhLr4NJqRFJSZ32rRo8qwcZrytwgRzqTsT5FAppSdQcs5afxL6AtNqQrzrDMC6JPtj3Fr9w5GSd9SbtHhYB2VfCk9LEEmF2PbmQZce7NBaR4NZWvq9JGo1pNQsTuAmDYvPTBRNuUGgNhVjECTZLdJMq6HXk8cP1WJmmv4yMPSw7wCZanXefBjuL57NkyJB3uoYRDA35qdkjPdj5p7qGbqGNGomWz2umKmLkKs7ACbdJVUvcFAaoZEQNLvvsZoqeYXxKtpSPrwDFdGAEqoCrvdtwP2m14xTY7HMmZBfc7DAuCpvC5uQPGgL5tHnAezsHPnCNX3YEsHiFumLgPHemjHFY5snd5TXKt5GtT6T4hSXCLLARe7NKCCzBmRiXq3Hu8c23fQj9EfKteoj8zWXQzpcct9Fdyx6XUb4fAkEvkf6FWFkKY4afa1H557YN3JbyHitcTVS6BX3rsQ7WnWnTDziDY1vXwDmZZsnUfgqz9PDFzFQeg41VLfCewkjUbPa3T8Zk7pMz7krGBthbhSctFLNBBm9q9waLnSUmZdUuXT1fqHHWu4G1EwjnqJhiet1CQDQp6CNQStVuRK2EBU9dbUcqRhJsreQqYub5175A45M7FBA85BWw24Zo51TwwJYpmdK1SP97JjKTJvMYtp3sJuVuANZt5ETctAfvBVoyK1Bao5vCeN3Ri4Uq2h8dtR8ecBEGXjKwAVLMWJKdU5DNQHxDocTtbcxjw9EMrMKwYi1UMwimiZ7o6YqFwecmBGR44muh5b8dnfkFRYLs5AVSfxjpE792wSg2sFwH6Ytc72uWY4jZwXZCBNYc6pFqSvtqPKkRNhfeE9UYyh8ypcAZsp5ZHQ3hyGciZaSTHvMTLQkRmP4isKAksTVRac3sndenf4nit6Vp7MPdp4PdHrBiaCCPLHr7qtms2ahMdRVRhwmXS3PGVYikLTtHyaAVhGABjyV8QuoFieTiUDbbvQ7k1RGXqfrVEA1Y8AiK8cha7UyY8LtPkXtR7SfBLZ8uJ8yMtceBcZio1BbL6HVSwGSMVp34qSnSV1cuq4ALwxJq47YhCVVyTuvZr2MhrmWzwZNjzNvDL4jFBEhotSvMRzs9irUztxHB9ExtpdBEoDPHvRFsBPruSgc7KBwGhpouskd81VVW9PCUsAzNtP2uVDA1hJFZLFwWD8VPREUbYJHn5B1vUEHGh3oXRpyKAnqQDwHkFNV1AZmjfRX16sCpKSYHJAVg2Z76ehWYDLHhtNJiF4P65JmDjNEZSyL7BD7QELq5tfYqCFbmAoUx8us1yGsqJDDzPpcSTe6dwrikRHzNz9mssMaNk7XHmhwME79hvMrc2GWTFs1xZcGcQRm6AN8xpY19rNSuL5f3aJ2wkVYmVk4F5qvgUaBxjFpYHfhPodXJkiGJ2WUGzy1QJ7YV66nBLZUr7F8koiSXDoH8dG4rc8vB2XVrWjsV4d7tnX7SCHh3y7oHrH7MqtEP78aC4CSg2qCD4JqgxxC6E3hiJDh1ExV7j2L8MrMtAeMSXspDx2hQFrk49zDkyjXqxuJQLHPyRnd5kS8ZjFAp99WotRahU3sBYc5AkkXgCEJA2MGWXMRBa4G9vNBytsVnyX9v9rSrioEQMr9jFrV3wx4nCKozNaDzzihDatamGUBySVYmSxMaq8fyxFKv5BkeY2Ec3dzhcMETJNFzk1ysGqgrTHFMqbdbaehrHRBr7mznbh2ZVqAHP71mt"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "saved ML-DSA-44 public key does not match its private key"
+  }
+ },
+ {
+  "name": "unlocked: public key an Ed25519 Multikey",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "public_key"
+    ],
+    "z6MkeTGwHmLmuCmgg4ABYhzWVh6ZX7hTwWt8gguAretUfc9c"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "saved ML-DSA-44 public key is not an ML-DSA-44 key"
+  }
+ },
+ {
+  "name": "unlocked: public key one byte short",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "public_key"
+    ],
+    "zpiYBvwQFREgYkWTfDJcHVc7EfCFABfqQWaPJ1wi4dtpEVkebMwwHg3c1hkihaR1QZQ6iViRDAR5BGMPJQmGajWCXeUTd1tmRhG29hGd3jh9p291VqFewSF6NAct8t4nVtnAvrqvFsVtbxUz8aD2M9gosUx7SqRoeMFiFpZXswbzDW2sSpoap3sVDYjjRDFe1NtGeBHnSUfny3ExqgohRHmbbpVhgjvNXZiuc89ixE3Mp8kKxZ3rPNhUwPZR9ezNBs8r4URrJt6bzgJmGwM43RgSPbhZ9Qf4Lgy5mtS8WEYTzCg65pTU9tE5vaGySYrKEU83BdV1Kte92LWss21WAEyG6eRUPEVxHm7z5h43sC2JW24HTLegr7me8Ym3PqDkR22FwnBnHPMrqLUSgaUDVbqkGgzkcorGNWp4QK1dVs6Ea5WPzjPnuy6BBtsWLyu9p6mNLynoDJbrZbjDbytpbs6nBjeL15BDByJs4AaCH6nuCAh2aWMXvKetEZ3BaLzLDzsbsoYat3oTvELUHez47tfwDgkeri6RuRNNMFYvXZYvkDiFoa4MiMVNQEAvx2vKmNPywxfQzd1jKyv37tsWiZcaUathZZ4FVfEJxsoecMP42a6KcS6GBg6xqsRcMQFon8GvSBAXZUxa9s7F1ycaiAawCGJhyzKZHP7oBrX3X3ixYgwMuYYjNG9cmGnQFegNxECwvyHFw6ACHgTHauiy4BDn62HEWfXYxt6M1GYDDoLHz13EdRBxWs7oGf5deSKMwK1avdovdzoPWDo4oGNFEBKdvWnRx66TsiSjTGumS9DNxoGXYSX39w2iSMKSqZtvR1rKTer9zQaadVhR2T2xyxEjpoF9ZrcbusMB5df6qvWNNnHnDjk9VHgBECw7iqT9sXRVtqBB51cjy5eMYJ1VufpMc9bdRuG5kqhMRVgbQ3RFqZAndCAmEGitsZLrz6j8P8dYmPCmNgkmF47gQhH3eJ317HAtdCVo82ggc7tJUMpDB5igwhAKh2XbZD6wAbWbW4nGRssPW2xxjUwwnS2jSSRM9tmj1Eu5iNTrS4vTmCkT835isHtDjJEyNmRjJz7nQS2XMR51wq7qrZhYgMPFDmmEGkkABrDTmyM2CCz17YTN1YNDE6HaTTu7PDe1uyphQNiddUKF6K6Ug91VFoeuWSuuiRRmCJShFoeuCDDhUsUEF3m4gYW4d3mCM54CUzkhR7UbNRfzS6gNcAju7YTi2EcvN57m2Ufwf1RfWtEgpxHwQ7GScPm6XU4QNQNi9SSXHeq2fYsKtD3rb55qYDzbDLqeDXtH7mWfpq6La1f1WPhpWo49fTftXKq3U5SM3qccmQjU3Mvua9tJKFeEaCXbCtPhSjSuxhuc76j6NkUPgq8ft28R1SwLiA6rdN3BehPqt2BtkTXWrANJvNCZp4oJetEkEgZSHxcUJHArfwboR3xAdZDQr8oEzWqG5rabkRChQkBbqWnAF9bnvHJ9zPUXScdJC1LcpPy6V4u6rRJM98GxRKZpbCjA9qJ1XtsHz63MrZye7axi7BRw84uQqkaTiJ6mSgMEHfHY3fBpos5cRJW9VCJKRKXwYPhjUGmvufowKMjMmjBfWKDgmUxWHGVxNUxy7xrmLbzSuZrb3T5uwmhqDzcxTV3emVEK15tEGfcRE4LLXv5ThvAN72b5jYePmvJob85jvPmvkj37M888ANv2NCUXAD8wYqW5ULxyJpcBrEVMBJ7Gp3CC5mXNRPiv2x85Z1fk2r5oUjQ4ZGcPhjFCEU39arxdEQ4nJYeWPQEuLR"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "saved ML-DSA-44 public key is not an ML-DSA-44 key"
+  }
+ },
+ {
+  "name": "unlocked: public key not a Multikey",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "public_key"
+    ],
+    "abc"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "saved ML-DSA-44 public key is not a Multikey"
+  }
+ },
+ {
+  "name": "unlocked: public key bad base58",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "public_key"
+    ],
+    "z0OIl"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "saved ML-DSA-44 public key is not a Multikey"
+  }
+ },
+ {
+  "name": "unlocked: public key unknown prefix",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "public_key"
+    ],
+    "z1111"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "saved ML-DSA-44 public key is not a Multikey"
+  }
+ },
+ {
+  "name": "unlocked: top private key removed",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "delete",
+    [
+     "private_key"
+    ]
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: it has no private key"
+  }
+ },
+ {
+  "name": "unlocked: top id removed",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "delete",
+    [
+     "id"
+    ]
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: it has no 'id' field"
+  }
+ },
+ {
+  "name": "unlocked: top public key removed",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "delete",
+    [
+     "public_key"
+    ]
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: it has no 'public_key' field"
+  }
+ },
+ {
+  "name": "unlocked: encrypted empty text",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "encrypted"
+    ],
+    ""
+   ]
+  ],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": "9d07ecbdc834e1e6442f549b5cf05ef7c558acdf6bb5fb6e763d972b3a1c8ef6",
+    "other_keys": 0
+   }
+  }
+ },
+ {
+  "name": "unlocked: encrypted zero",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "encrypted"
+    ],
+    0
+   ]
+  ],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": "9d07ecbdc834e1e6442f549b5cf05ef7c558acdf6bb5fb6e763d972b3a1c8ef6",
+    "other_keys": 0
+   }
+  }
+ },
+ {
+  "name": "unlocked: encrypted yes",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "encrypted"
+    ],
+    "yes"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityLockedError",
+   "message": "Password required to decrypt identity"
+  }
+ },
+ {
+  "name": "unlocked: not JSON",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "raw",
+    "{not json"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: it is not valid JSON"
+  }
+ },
+ {
+  "name": "unlocked: NaN",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "raw",
+    "NaN"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: it is not valid JSON"
+  }
+ },
+ {
+  "name": "unlocked: a list",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "raw",
+    "[]"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: it is not a JSON object"
+  }
+ },
+ {
+  "name": "unlocked: a string",
+  "base": "unlocked",
+  "password": null,
+  "ops": [
+   [
+    "raw",
+    "\"text\""
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: it is not a JSON object"
+  }
+ },
+ {
+  "name": "unlocked: passphrase given",
+  "base": "unlocked",
+  "password": "python fixture passphrase",
+  "ops": [],
+  "expect": {
+   "error": "WrongPasswordError",
+   "message": "the identity file for did:web:python.example is not locked, but a passphrase was given. If it was saved without a passphrase, unset VOUCH_KEY_PASSPHRASE. Otherwise it may have been replaced; check it before using it"
+  }
+ },
+ {
+  "name": "locked: unchanged",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": "9d07ecbdc834e1e6442f549b5cf05ef7c558acdf6bb5fb6e763d972b3a1c8ef6",
+    "other_keys": 0
+   }
+  }
+ },
+ {
+  "name": "locked: unknown row",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "insert",
+    [
+     "keys"
+    ],
+    0,
+    {
+     "id": "#key-3",
+     "alg": "SLH-DSA-128s",
+     "public_key": "z"
+    }
+   ]
+  ],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": "9d07ecbdc834e1e6442f549b5cf05ef7c558acdf6bb5fb6e763d972b3a1c8ef6",
+    "other_keys": 1
+   }
+  }
+ },
+ {
+  "name": "locked: keys removed",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "delete",
+    [
+     "keys"
+    ]
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its key list is missing"
+  }
+ },
+ {
+  "name": "locked: keys emptied",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "keys"
+    ],
+    []
+   ]
+  ],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": null,
+    "other_keys": 0
+   }
+  }
+ },
+ {
+  "name": "locked: two post-quantum rows",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "append_copy",
+    [
+     "keys"
+    ],
+    0
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: it holds two ML-DSA-44 keys"
+  }
+ },
+ {
+  "name": "locked: main ciphertext bit flipped",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "flip_byte",
+    [
+     "cipher",
+     "ciphertext"
+    ],
+    3
+   ]
+  ],
+  "expect": {
+   "error": "WrongPasswordError",
+   "message": "Decryption failed. Invalid password or corrupted file."
+  }
+ },
+ {
+  "name": "locked: main ciphertext truncated",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "chop",
+    [
+     "cipher",
+     "ciphertext"
+    ],
+    8
+   ]
+  ],
+  "expect": {
+   "error": "WrongPasswordError",
+   "message": "Decryption failed. Invalid password or corrupted file."
+  }
+ },
+ {
+  "name": "locked: main nonce changed",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "cipher",
+     "nonce"
+    ],
+    "AQEBAQEBAQEBAQEB"
+   ]
+  ],
+  "expect": {
+   "error": "WrongPasswordError",
+   "message": "Decryption failed. Invalid password or corrupted file."
+  }
+ },
+ {
+  "name": "locked: main nonce eleven bytes",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "cipher",
+     "nonce"
+    ],
+    "AQEBAQEBAQEBAQE="
+   ]
+  ],
+  "expect": {
+   "error": "WrongPasswordError",
+   "message": "Decryption failed. Invalid password or corrupted file."
+  }
+ },
+ {
+  "name": "locked: main nonce with a stray character",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "insert_text",
+    [
+     "cipher",
+     "nonce"
+    ],
+    4,
+    "!"
+   ]
+  ],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": "9d07ecbdc834e1e6442f549b5cf05ef7c558acdf6bb5fb6e763d972b3a1c8ef6",
+    "other_keys": 0
+   }
+  }
+ },
+ {
+  "name": "locked: main nonce with a line break",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "insert_text",
+    [
+     "cipher",
+     "nonce"
+    ],
+    100,
+    "\n"
+   ]
+  ],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": "9d07ecbdc834e1e6442f549b5cf05ef7c558acdf6bb5fb6e763d972b3a1c8ef6",
+    "other_keys": 0
+   }
+  }
+ },
+ {
+  "name": "locked: salt changed",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "kdf",
+     "params",
+     "salt"
+    ],
+    "AgICAgICAgICAgICAgICAg=="
+   ]
+  ],
+  "expect": {
+   "error": "WrongPasswordError",
+   "message": "Decryption failed. Invalid password or corrupted file."
+  }
+ },
+ {
+  "name": "locked: salt with a line break",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "insert_text",
+    [
+     "kdf",
+     "params",
+     "salt"
+    ],
+    100,
+    "\n"
+   ]
+  ],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": "9d07ecbdc834e1e6442f549b5cf05ef7c558acdf6bb5fb6e763d972b3a1c8ef6",
+    "other_keys": 0
+   }
+  }
+ },
+ {
+  "name": "locked: salt a number",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "kdf",
+     "params",
+     "salt"
+    ],
+    5
+   ]
+  ],
+  "expect": {
+   "error": "WrongPasswordError",
+   "message": "Decryption failed. Invalid password or corrupted file."
+  }
+ },
+ {
+  "name": "locked: scrypt n not a power of two",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "kdf",
+     "params",
+     "n"
+    ],
+    1000
+   ]
+  ],
+  "expect": {
+   "error": "WrongPasswordError",
+   "message": "Decryption failed. Invalid password or corrupted file."
+  }
+ },
+ {
+  "name": "locked: scrypt n text",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "kdf",
+     "params",
+     "n"
+    ],
+    "16384"
+   ]
+  ],
+  "expect": {
+   "error": "WrongPasswordError",
+   "message": "Decryption failed. Invalid password or corrupted file."
+  }
+ },
+ {
+  "name": "locked: scrypt p two",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "kdf",
+     "params",
+     "p"
+    ],
+    2
+   ]
+  ],
+  "expect": {
+   "error": "WrongPasswordError",
+   "message": "Decryption failed. Invalid password or corrupted file."
+  }
+ },
+ {
+  "name": "locked: kdf removed",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "delete",
+    [
+     "kdf"
+    ]
+   ]
+  ],
+  "expect": {
+   "error": "WrongPasswordError",
+   "message": "Decryption failed. Invalid password or corrupted file."
+  }
+ },
+ {
+  "name": "locked: kdf params removed",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "delete",
+    [
+     "kdf",
+     "params"
+    ]
+   ]
+  ],
+  "expect": {
+   "error": "WrongPasswordError",
+   "message": "Decryption failed. Invalid password or corrupted file."
+  }
+ },
+ {
+  "name": "locked: cipher removed",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "delete",
+    [
+     "cipher"
+    ]
+   ]
+  ],
+  "expect": {
+   "error": "WrongPasswordError",
+   "message": "Decryption failed. Invalid password or corrupted file."
+  }
+ },
+ {
+  "name": "locked: kdf algo changed",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "kdf",
+     "algo"
+    ],
+    "pbkdf2"
+   ]
+  ],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": "9d07ecbdc834e1e6442f549b5cf05ef7c558acdf6bb5fb6e763d972b3a1c8ef6",
+    "other_keys": 0
+   }
+  }
+ },
+ {
+  "name": "locked: main cipher algo changed",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "cipher",
+     "algo"
+    ],
+    "aes"
+   ]
+  ],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": "9d07ecbdc834e1e6442f549b5cf05ef7c558acdf6bb5fb6e763d972b3a1c8ef6",
+    "other_keys": 0
+   }
+  }
+ },
+ {
+  "name": "locked: row cipher algo changed",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "cipher",
+     "algo"
+    ],
+    "aes"
+   ]
+  ],
+  "expect": {
+   "ok": {
+    "did": "did:web:python.example",
+    "private_key_jwk": "{\"crv\":\"Ed25519\",\"d\":\"WFQY2iptbtbUk1q7qLiS8Mkb528DH1O0M4DrBVVu6qw\",\"kty\":\"OKP\",\"x\":\"TB4ToOOBZGqRqYnA9DAOZAaEfVRvJShc8Uho66H6JiY\"}",
+    "mldsa44_private_key_sha256": "9d07ecbdc834e1e6442f549b5cf05ef7c558acdf6bb5fb6e763d972b3a1c8ef6",
+    "other_keys": 0
+   }
+  }
+ },
+ {
+  "name": "locked: row public key swapped",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "public_key"
+    ],
+    "z4dc7ZntC4EmBSodjyRyN9tfBaFY1HqjnnF6jTvfUynbUAB1161zve3MBAPw86syBhLr4NJqRFJSZ32rRo8qwcZrytwgRzqTsT5FAppSdQcs5afxL6AtNqQrzrDMC6JPtj3Fr9w5GSd9SbtHhYB2VfCk9LEEmF2PbmQZce7NBaR4NZWvq9JGo1pNQsTuAmDYvPTBRNuUGgNhVjECTZLdJMq6HXk8cP1WJmmv4yMPSw7wCZanXefBjuL57NkyJB3uoYRDA35qdkjPdj5p7qGbqGNGomWz2umKmLkKs7ACbdJVUvcFAaoZEQNLvvsZoqeYXxKtpSPrwDFdGAEqoCrvdtwP2m14xTY7HMmZBfc7DAuCpvC5uQPGgL5tHnAezsHPnCNX3YEsHiFumLgPHemjHFY5snd5TXKt5GtT6T4hSXCLLARe7NKCCzBmRiXq3Hu8c23fQj9EfKteoj8zWXQzpcct9Fdyx6XUb4fAkEvkf6FWFkKY4afa1H557YN3JbyHitcTVS6BX3rsQ7WnWnTDziDY1vXwDmZZsnUfgqz9PDFzFQeg41VLfCewkjUbPa3T8Zk7pMz7krGBthbhSctFLNBBm9q9waLnSUmZdUuXT1fqHHWu4G1EwjnqJhiet1CQDQp6CNQStVuRK2EBU9dbUcqRhJsreQqYub5175A45M7FBA85BWw24Zo51TwwJYpmdK1SP97JjKTJvMYtp3sJuVuANZt5ETctAfvBVoyK1Bao5vCeN3Ri4Uq2h8dtR8ecBEGXjKwAVLMWJKdU5DNQHxDocTtbcxjw9EMrMKwYi1UMwimiZ7o6YqFwecmBGR44muh5b8dnfkFRYLs5AVSfxjpE792wSg2sFwH6Ytc72uWY4jZwXZCBNYc6pFqSvtqPKkRNhfeE9UYyh8ypcAZsp5ZHQ3hyGciZaSTHvMTLQkRmP4isKAksTVRac3sndenf4nit6Vp7MPdp4PdHrBiaCCPLHr7qtms2ahMdRVRhwmXS3PGVYikLTtHyaAVhGABjyV8QuoFieTiUDbbvQ7k1RGXqfrVEA1Y8AiK8cha7UyY8LtPkXtR7SfBLZ8uJ8yMtceBcZio1BbL6HVSwGSMVp34qSnSV1cuq4ALwxJq47YhCVVyTuvZr2MhrmWzwZNjzNvDL4jFBEhotSvMRzs9irUztxHB9ExtpdBEoDPHvRFsBPruSgc7KBwGhpouskd81VVW9PCUsAzNtP2uVDA1hJFZLFwWD8VPREUbYJHn5B1vUEHGh3oXRpyKAnqQDwHkFNV1AZmjfRX16sCpKSYHJAVg2Z76ehWYDLHhtNJiF4P65JmDjNEZSyL7BD7QELq5tfYqCFbmAoUx8us1yGsqJDDzPpcSTe6dwrikRHzNz9mssMaNk7XHmhwME79hvMrc2GWTFs1xZcGcQRm6AN8xpY19rNSuL5f3aJ2wkVYmVk4F5qvgUaBxjFpYHfhPodXJkiGJ2WUGzy1QJ7YV66nBLZUr7F8koiSXDoH8dG4rc8vB2XVrWjsV4d7tnX7SCHh3y7oHrH7MqtEP78aC4CSg2qCD4JqgxxC6E3hiJDh1ExV7j2L8MrMtAeMSXspDx2hQFrk49zDkyjXqxuJQLHPyRnd5kS8ZjFAp99WotRahU3sBYc5AkkXgCEJA2MGWXMRBa4G9vNBytsVnyX9v9rSrioEQMr9jFrV3wx4nCKozNaDzzihDatamGUBySVYmSxMaq8fyxFKv5BkeY2Ec3dzhcMETJNFzk1ysGqgrTHFMqbdbaehrHRBr7mznbh2ZVqAHP71mt"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "locked: row ciphertext zeroed",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "cipher",
+     "ciphertext"
+    ],
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "locked: row ciphertext bit flipped",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "flip_byte",
+    [
+     "keys",
+     0,
+     "cipher",
+     "ciphertext"
+    ],
+    100
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "locked: row ciphertext truncated",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "chop",
+    [
+     "keys",
+     0,
+     "cipher",
+     "ciphertext"
+    ],
+    8
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "locked: row nonce changed",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "cipher",
+     "nonce"
+    ],
+    "AQEBAQEBAQEBAQEB"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "locked: row nonce not base64",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "cipher",
+     "nonce"
+    ],
+    "!!!"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "locked: row nonce with a line break",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "insert_text",
+    [
+     "keys",
+     0,
+     "cipher",
+     "nonce"
+    ],
+    100,
+    "\n"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "locked: row nonce eleven bytes",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "cipher",
+     "nonce"
+    ],
+    "AQEBAQEBAQEBAQE="
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "locked: row cipher removed",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "delete",
+    [
+     "keys",
+     0,
+     "cipher"
+    ]
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "locked: row cipher a string",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "cipher"
+    ],
+    "x"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "locked: row plaintext key added",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "private_key"
+    ],
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "locked: row digest added",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "keys",
+     0,
+     "private_key_sha256"
+    ],
+    "0000000000000000000000000000000000000000000000000000000000000000"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "locked: row moved to another DID",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "id"
+    ],
+    "did:web:other.example"
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "locked: top id removed",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "delete",
+    [
+     "id"
+    ]
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+  }
+ },
+ {
+  "name": "locked: encrypted false",
+  "base": "locked",
+  "password": "python fixture passphrase",
+  "ops": [
+   [
+    "set",
+    [
+     "encrypted"
+    ],
+    false
+   ]
+  ],
+  "expect": {
+   "error": "WrongPasswordError",
+   "message": "the identity file for did:web:python.example is not locked, but a passphrase was given. If it was saved without a passphrase, unset VOUCH_KEY_PASSPHRASE. Otherwise it may have been replaced; check it before using it"
+  }
+ },
+ {
+  "name": "locked: no passphrase",
+  "base": "locked",
+  "password": null,
+  "ops": [],
+  "expect": {
+   "error": "IdentityLockedError",
+   "message": "Password required to decrypt identity"
+  }
+ },
+ {
+  "name": "locked: wrong passphrase",
+  "base": "locked",
+  "password": "not the passphrase",
+  "ops": [],
+  "expect": {
+   "error": "WrongPasswordError",
+   "message": "Decryption failed. Invalid password or corrupted file."
+  }
+ },
+ {
+  "name": "locked: encrypted false, no passphrase",
+  "base": "locked",
+  "password": null,
+  "ops": [
+   [
+    "set",
+    [
+     "encrypted"
+    ],
+    false
+   ]
+  ],
+  "expect": {
+   "error": "IdentityDamagedError",
+   "message": "identity file is damaged: it has no private key"
+  }
+ }
+]

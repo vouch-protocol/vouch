@@ -45,8 +45,14 @@ export {
   MemoryKeyStore,
   EncryptedFileKeyStore,
   resolveDefaultStore,
+  IdentityError,
+  IdentityLockedError,
+  WrongPasswordError,
+  IdentityDamagedError,
+  IdentityExistsError,
+  IdentityNotFoundError,
 } from './keystore';
-export type { KeyStore, StoredIdentity } from './keystore';
+export type { KeyStore, StoredIdentity, StoredKey } from './keystore';
 export { enrollDevice, verifyDelegatedChain, DeviceRegistry } from './fleet';
 export type {
   EnrollDeviceOptions,
