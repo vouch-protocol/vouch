@@ -2,6 +2,8 @@
 
 Kept out of test_validator_cli.py, which is skipped when FastAPI is missing.
 """
+
+
 def test_cli_works_without_the_server_extra():
     """Every command but `vouch validator` must run without FastAPI installed."""
     import os
