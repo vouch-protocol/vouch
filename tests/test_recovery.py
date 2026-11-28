@@ -239,12 +239,24 @@ def test_split_refuses_what_recovery_would_refuse():
         split_identity(generate_identity(), threshold=2.5, shares=3)
 
 
-def test_split_without_pqcrypto_refuses_a_post_quantum_key(monkeypatch):
-    import vouch.keys
+def test_post_quantum_key_is_checked_and_backed_up_without_pqcrypto(monkeypatch):
+    from vouch import data_integrity_hybrid
 
     keys = _pq_identity()
-    monkeypatch.setattr(vouch.keys, "_pqcrypto_available", lambda: False)
-    with pytest.raises(ValueError, match="pqcrypto"):
+
+    def missing():
+        raise ImportError("no pqcrypto")
+
+    # Checking a key recomputes its public half, which needs no package: a
+    # backup can be made, and recovered, where pqcrypto is not installed.
+    monkeypatch.setattr(data_integrity_hybrid, "_import_pqcrypto", missing)
+    shares = split_identity(keys, threshold=2, shares=3)
+    assert recover_identity(shares[:2]).mldsa44_keypair() == keys.mldsa44_keypair()
+    # A damaged key is still refused without it.
+    damaged = bytearray(keys.additional_keys[0].private_key)
+    damaged[-1] ^= 0x01  # inside t0
+    keys.additional_keys[0].private_key = bytes(damaged)
+    with pytest.raises(ValueError, match="does not match"):
         split_identity(keys, threshold=2, shares=2)
 
 

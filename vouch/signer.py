@@ -303,6 +303,7 @@ class Signer:
         parent_credential: Optional[Dict[str, Any]] = None,
         valid_from: Optional[datetime] = None,
         credential_id: Optional[str] = None,
+        credential_status: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Issue a Vouch Credential under the post-quantum profile
         (Specification §13.2).
@@ -320,6 +321,9 @@ class Signer:
         Note: this profile produces credentials roughly 2.5 KB larger than
         the eddsa-jcs-2022 default. Implementations using this profile
         SHOULD transmit credentials in the HTTP request body (§5.6).
+
+        `credential_status` is a W3C `credentialStatus` entry, as for
+        :meth:`sign`; both proofs cover it.
 
         Lazily generates the agent's ML-DSA-44 keypair on first call.
         Requires the `pqcrypto` package to be installed.
@@ -358,6 +362,7 @@ class Signer:
             delegation_chain=chain or None,
             credential_id=credential_id,
             valid_from=valid_from,
+            credential_status=credential_status,
         )
 
         self._ensure_mldsa44_keypair()

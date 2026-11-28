@@ -154,7 +154,7 @@ def test_sign_needs_post_and_json():
 def test_oversized_body_is_refused():
     sc, _ = make()
     huge = {"intent": {**INTENT, "resource": "x" * (sidecar.MAX_BODY_BYTES + 1)}}
-    assert post(sc, huge).status == 400
+    assert post(sc, huge).status == 413
 
 
 def test_unknown_paths_are_not_found():
@@ -772,14 +772,14 @@ def test_over_real_http(running):
     assert http(f"{base}/nothing")[0] == 404
     assert http(f"{base}/pubkey", headers={"Host": "evil.example"})[0] == 403
 
-    # An oversized body is refused before it is read: the caller sees a 400 or
+    # An oversized body is refused before it is read: the caller sees a 413 or
     # a closed connection, and the sidecar keeps serving.
     huge = json.dumps(
         {"intent": {**INTENT, "resource": "x" * (sidecar.MAX_BODY_BYTES + 1)}}
     ).encode()
     try:
-        assert http(f"{base}/sign", huge, json_headers)[0] == 400
-    except urllib.error.URLError:
+        assert http(f"{base}/sign", huge, json_headers)[0] == 413
+    except (urllib.error.URLError, ConnectionError):
         pass
     assert http(f"{base}/health")[0] == 200
 
@@ -1051,7 +1051,7 @@ def test_early_refusals_are_logged(temp_keystore):
     finally:
         server.shutdown()
         server.server_close()
-    assert "more than one Host header" in log.getvalue()
+    assert "the request repeats the Host header" in log.getvalue()
 
 
 def test_key_file_must_state_its_own_public_key(temp_keystore, tmp_path):
@@ -1089,3 +1089,390 @@ def test_keystore_damage_is_named(temp_keystore):
         f.write(" " * (1 << 20))
     with pytest.raises(SidecarError, match="damaged"):
         sidecar.resolve_identity(did=keys.did, environ={})
+
+
+# ---------------------------------------------------------------------------
+# Rules shared with the Go and TypeScript sidecars (round three)
+# ---------------------------------------------------------------------------
+
+
+GO_ADVICE = (
+    "this identity has no saved post-quantum key. Upgrade the Python package "
+    "(pip install -U vouch-protocol), then run `vouch init --did {did} "
+    "--add-post-quantum-key`: it keeps your key and adds the post-quantum one"
+)
+
+
+def test_post_quantum_answer_is_the_go_text():
+    sc, _ = make(post_quantum=sidecar.PQ_NONE)
+    response = post(sc, {"intent": INTENT}, path="/sign/hybrid")
+    assert response.status == 409
+    assert response.body.decode() == GO_ADVICE.format(did=DID) + "\n"
+    assert sidecar._upgrade_advice("") == sidecar._NO_SAVED_PQ_KEY
+    assert sidecar._NO_SAVED_PQ_KEY == GO_ADVICE.format(did="<your DID>")
+    with pytest.raises(SidecarError) as error:
+        make(post_quantum=sidecar.PQ_NONE, hybrid=True)
+    assert str(error.value) == GO_ADVICE.format(did=DID)
+
+
+def test_go_sidecar_sends_the_same_advice():
+    import pathlib
+    import re
+
+    source = pathlib.Path(__file__).resolve().parent.parent / (
+        "go-sidecar/cmd/vouch-sidecar/server.go"
+    )
+    if not source.exists():
+        pytest.skip("the Go sidecar source is not here")
+    text = source.read_text()
+    body = text[text.index("const noSavedPQKey") : text.index("// noPQWithCloudKey")]
+    joined = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', body))
+    assert joined == sidecar._NO_SAVED_PQ_KEY
+
+
+def test_credential_status_is_signed_on_the_post_quantum_path():
+    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
+    sc, keys = make()
+    status = {
+        "id": "https://status.example.com/1#42",
+        "type": "BitstringStatusListEntry",
+        "statusPurpose": "revocation",
+        "statusListIndex": "42",
+        "statusListCredential": "https://status.example.com/1",
+    }
+    response = post(sc, {"intent": INTENT, "credentialStatus": status}, path="/sign/hybrid")
+    assert response.status == 200
+    credential = response.json()
+    assert credential["credentialStatus"] == status
+    pq_key = get(sc, "/pubkey").json()["mldsa44"]["publicKeyMultibase"]
+    ok, _ = vouch.Verifier.verify(
+        credential, public_key=keys.public_key_jwk, mldsa44_public_key=pq_key
+    )
+    assert ok
+    # Both proofs cover it: another status entry breaks them.
+    altered = copy.deepcopy(credential)
+    altered["credentialStatus"]["statusListIndex"] = "43"
+    assert not vouch.Verifier.verify(
+        altered, public_key=keys.public_key_jwk, mldsa44_public_key=pq_key
+    )[0]
+    assert post(sc, {"intent": INTENT, "credentialStatus": []}, path="/sign/hybrid").status == 400
+
+
+def test_signer_sign_hybrid_takes_credential_status():
+    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
+    keys = generate_identity("agent.example.com")
+    signer = vouch.Signer(private_key=keys.private_key_jwk, did=keys.did)
+    status = {"id": "urn:status:1", "type": "BitstringStatusListEntry"}
+    credential = signer.sign_hybrid(intent=INTENT, credential_status=status)
+    plain = signer.sign(intent=INTENT, credential_status=status)
+    assert credential["credentialStatus"] == plain["credentialStatus"] == status
+
+
+def test_dev_lists_the_post_quantum_key_from_the_start(temp_keystore):
+    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
+    sc = sidecar.build_sidecar(parse("--did", DID, "--dev"))
+    listed = get(sc, "/pubkey").json()["mldsa44"]
+    assert listed["verificationMethod"] == f"{DID}#key-2"
+    credential = post(sc, {"intent": INTENT}, path="/sign/hybrid").json()
+    ok, _ = vouch.Verifier.verify(
+        credential,
+        public_key=get(sc, "/pubkey").json()["publicKeyMultibase"],
+        mldsa44_public_key=listed["publicKeyMultibase"],
+    )
+    assert ok
+    assert get(sc, "/pubkey").json()["mldsa44"] == listed
+
+
+def test_dev_without_the_post_quantum_package_still_starts(temp_keystore, monkeypatch):
+    from vouch import data_integrity_hybrid
+
+    def missing():
+        raise ImportError("no pqcrypto")
+
+    monkeypatch.setattr(data_integrity_hybrid, "_import_pqcrypto", missing)
+    sc = sidecar.build_sidecar(parse("--did", DID, "--dev"))
+    assert "mldsa44" not in get(sc, "/pubkey").json()
+    assert post(sc, {"intent": INTENT}).status == 200
+    with pytest.raises(SidecarError, match="pqcrypto"):
+        sidecar.build_sidecar(parse("--did", DID, "--dev", "--hybrid"))
+
+
+def test_request_depth_is_checked_first():
+    sc, _ = make()
+    deep = b"[" * 65
+    for body in (
+        deep,
+        deep + b"\xff",
+        b'{"n": NaN, "x": ' + deep,
+        b'{"n": ' + b"1" * 5000 + b', "x": ' + deep,
+        b'{"a": 1, "a": 2, "x": ' + deep,
+    ):
+        response = post(sc, body)
+        assert response.status == 400 and b"nested too deeply" in response.body, body[:20]
+    # Brackets inside strings are text, escaped quotes included.
+    text = {"intent": {**INTENT, "note": '\\"' + "[" * 100 + "{" * 100}}
+    assert post(sc, text).status == 200
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "[::1%25lo]",
+        "[::1%25lo]:8877",
+        "[::1%lo]",
+        "::1%lo",
+        "[::1]]",
+        "[[::1]]",
+        "[::1]:",
+        "[::1]:123456",
+        "[::1]:+80",
+        "[::1]:65536",
+        "localhost:",
+        "localhost:abc",
+        "127.0.0.1:99999",
+        "127.0.0.1: 80",
+        "127.0.0.1:-1",
+    ],
+)
+def test_malformed_host_headers_are_refused(host):
+    sc, _ = make()
+    assert post(sc, {"intent": INTENT}, headers={"Host": host}).status == 403
+
+
+@pytest.mark.parametrize(
+    "host", ["127.0.0.1", "[::1]", "[::1]:65535", "localhost:0", "::1", " 127.0.0.1:8877\t"]
+)
+def test_local_host_headers_are_served(host):
+    sc, _ = make()
+    assert post(sc, {"intent": INTENT}, headers={"Host": host}).status == 200
+
+
+def test_header_values_are_trimmed_of_spaces_and_tabs():
+    sc, _ = make(token="tok")
+    ok = post(sc, {"intent": INTENT}, headers={"Authorization": "Bearer tok \t"})
+    assert ok.status == 200
+    assert post(sc, {"intent": INTENT}, headers={"Authorization": "Bearer tok x"}).status == 401
+    typed = post(
+        sc,
+        {"intent": INTENT},
+        headers={"Content-Type": "\tapplication/json ", "Authorization": " Bearer tok"},
+    )
+    assert typed.status == 200
+
+
+@pytest.mark.parametrize("path", ["/%73ign", "/sign/", "/SIGN", "/sign;x", "/sign#x"])
+def test_paths_are_matched_as_sent(path):
+    sc, _ = make()
+    assert post(sc, {"intent": INTENT}, path=path).status == 404
+    assert post(sc, {"intent": INTENT}, path="/sign?x=1").status == 200
+
+
+@pytest.fixture
+def served():
+    """A sidecar for a fresh identity, listening on a free local port."""
+    sc, keys = make()
+    server = sidecar.make_server(sc, "127.0.0.1", 0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield server.server_address[1]
+    server.shutdown()
+    server.server_close()
+    thread.join(timeout=5)
+
+
+def raw_http(port, head, body=b""):
+    """Send exactly these bytes and return (status, body text)."""
+    import socket
+
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+        conn.sendall(head.replace(b"\n", b"\r\n") + b"\r\n" + body)
+        data = b""
+        while True:
+            chunk = conn.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+    status_line, _, rest = data.partition(b"\r\n")
+    return int(status_line.split()[1]), rest.partition(b"\r\n\r\n")[2].decode()
+
+
+BODY = json.dumps({"intent": INTENT}).encode()
+
+
+def _head(target="/sign", headers=None):
+    lines = [f"POST {target} HTTP/1.1"]
+    lines += (
+        headers if headers is not None else ["Host: 127.0.0.1", "Content-Type: application/json"]
+    )
+    lines.append(f"Content-Length: {len(BODY)}")
+    lines.append("Connection: close")
+    return ("\n".join(lines) + "\n").encode()
+
+
+@pytest.mark.parametrize("target", ["//sign", "/./sign", "/%73ign", "//sign/hybrid"])
+def test_paths_over_http_are_not_tidied(served, target):
+    status, _ = raw_http(served, _head(target), BODY)
+    assert status == 404
+    assert raw_http(served, _head("/sign"), BODY)[0] == 200
+
+
+def test_a_request_without_host_is_refused(served):
+    status, text = raw_http(served, _head(headers=["Content-Type: application/json"]), BODY)
+    assert (status, text) == (400, "invalid request: the request has no Host header\n")
+
+
+@pytest.mark.parametrize(
+    "name, value",
+    [
+        ("Host", "127.0.0.1"),
+        ("Content-Type", "application/json"),
+        ("Authorization", "Bearer x"),
+    ],
+)
+def test_repeated_headers_are_refused(served, name, value):
+    headers = ["Host: 127.0.0.1", "Content-Type: application/json"]
+    headers += [f"{name}: {value}", f"{name}: {value}"]
+    if name == "Host":
+        headers = headers[1:]
+    if name == "Content-Type":
+        headers = ["Host: 127.0.0.1", f"{name}: {value}", f"{name}: {value}"]
+    status, text = raw_http(served, _head(headers=headers), BODY)
+    assert (status, text) == (400, f"invalid request: the request repeats the {name} header\n")
+
+
+def test_repeated_content_length_is_refused(served):
+    head = (
+        "POST /sign HTTP/1.1\nHost: 127.0.0.1\nContent-Type: application/json\n"
+        f"Content-Length: {len(BODY)}\nContent-Length: {len(BODY)}\nConnection: close\n"
+    ).encode()
+    status, text = raw_http(served, head, BODY)
+    assert (status, text) == (
+        400,
+        "invalid request: the request repeats the Content-Length header\n",
+    )
+
+
+@pytest.mark.parametrize("coding", ["chunked", "identity", "gzip, chunked"])
+def test_any_transfer_encoding_is_refused(served, coding):
+    head = (
+        "POST /sign HTTP/1.1\nHost: 127.0.0.1\nContent-Type: application/json\n"
+        f"Transfer-Encoding: {coding}\nConnection: close\n"
+    ).encode()
+    chunked = b"%x\r\n" % len(BODY) + BODY + b"\r\n0\r\n\r\n"
+    status, text = raw_http(served, head, chunked)
+    assert (status, text) == (400, "invalid request: send the body with a Content-Length header\n")
+
+
+def test_too_large_content_length_is_refused_before_reading(served):
+    import time
+
+    for declared in (sidecar.MAX_BODY_BYTES + 1, 10**30):
+        head = (
+            "POST /sign HTTP/1.1\nHost: 127.0.0.1\nContent-Type: application/json\n"
+            f"Content-Length: {declared}\n"
+        ).encode()
+        began = time.monotonic()
+        status, text = raw_http(served, head)  # no body is ever sent
+        assert (status, text) == (413, "the request is too large\n")
+        assert time.monotonic() - began < 3
+    head = (
+        "POST /sign HTTP/1.1\nHost: 127.0.0.1\nContent-Type: application/json\n"
+        "Content-Length: 12abc\nConnection: close\n"
+    ).encode()
+    assert raw_http(served, head, BODY)[0] == 400
+
+
+def test_key_file_x_is_compared_as_exact_unpadded_text(temp_keystore, tmp_path, monkeypatch):
+    keys = generate_identity()
+    jwk = json.loads(keys.private_key_jwk)
+    path = tmp_path / "agent.jwk"
+    path.write_text(json.dumps({**jwk, "x": jwk["x"] + "="}))
+    with pytest.raises(SidecarError, match="does not match"):
+        sidecar.resolve_identity(key_path=str(path), did=DID, environ={})
+    padded_env = json.dumps({**jwk, "x": jwk["x"] + "="})
+    with pytest.raises(SidecarError, match="does not match"):
+        sidecar.resolve_identity(did=DID, environ={sidecar.PRIVATE_KEY_ENV: padded_env})
+    path.write_text(json.dumps(jwk))
+    assert sidecar.resolve_identity(key_path=str(path), did=DID, environ={}).did == DID
+
+
+def test_identity_file_without_a_public_key_says_so(temp_keystore, tmp_path):
+    keys = generate_identity("agent.example.com")
+    path = tmp_path / "identity.json"
+    for public in (None, "", 5):
+        data = {"id": DID, "encrypted": False, "private_key": keys.private_key_jwk}
+        if public is not None:
+            data["public_key"] = public
+        path.write_text(json.dumps(data))
+        with pytest.raises(SidecarError) as error:
+            sidecar.resolve_identity(key_path=str(path), environ={})
+        assert str(error.value) == (
+            "the key file is damaged: identity file is damaged: it has no public key"
+        )
+    # A file whose "id" is not a string is read as a bare key file.
+    path.write_text(json.dumps({"id": 7, **json.loads(keys.private_key_jwk)}))
+    assert sidecar.resolve_identity(key_path=str(path), did=DID, environ={}).did == DID
+
+
+@pytest.mark.parametrize(
+    "content, message",
+    [
+        ('{"actions": ' + "[" * 64 + "]" * 64 + "}", "nested too deeply"),
+        ('{"actions": [{"name": "read.file"}], "n": ' + "9" * 4301 + "}", "too long"),
+        ('{"actions": [{"name": "read.file"}], "n": NaN}', "not valid JSON"),
+        ('{"actions": [{"name": "read.file"}], "n": -Infinity}', "not valid JSON"),
+        (b'{"actions": [{"name": "\xff"}]}', "not valid JSON"),
+        (b'{"actions": ' + b"[" * 70 + b"\xff", "nested too deeply"),
+    ],
+)
+def test_allowlist_is_read_strictly(tmp_path, content, message):
+    path = tmp_path / "vouch-allowlist.json"
+    if isinstance(content, bytes):
+        path.write_bytes(content)
+    else:
+        path.write_text(content)
+    with pytest.raises(SidecarError, match=message):
+        sidecar.load_allowlist(str(path), DID)
+
+
+def test_allowlist_with_depth_at_the_limit_is_read(tmp_path):
+    path = tmp_path / "vouch-allowlist.json"
+    path.write_text('{"actions": [{"name": "read.file", "x": ' + "[" * 61 + "]" * 61 + "}]}")
+    assert sidecar.load_allowlist(str(path), DID) == frozenset({"read.file"})
+
+
+def test_cloud_key_region_comes_from_aws_region(temp_keystore, monkeypatch):
+    from tests.test_kms import FakeAWS
+
+    made = {}
+    config_module = types.SimpleNamespace(Config=lambda **kwargs: kwargs)
+    monkeypatch.setitem(
+        __import__("sys").modules, "botocore", types.SimpleNamespace(config=config_module)
+    )
+    monkeypatch.setitem(__import__("sys").modules, "botocore.config", config_module)
+    monkeypatch.setitem(
+        __import__("sys").modules,
+        "boto3",
+        types.SimpleNamespace(client=lambda name, **kw: made.update(kw) or FakeAWS()),
+    )
+    monkeypatch.delenv(sidecar.KMS_ENV, raising=False)
+    monkeypatch.delenv("AWS_DEFAULT_REGION", raising=False)
+    monkeypatch.setenv("AWS_REGION", "ap-south-1")
+    sc = sidecar.build_sidecar(parse("--kms", "aws:alias/agent", "--did", DID))
+    assert made["region_name"] == "ap-south-1"
+    assert post(sc, {"intent": INTENT}).status == 200
+
+
+@pytest.mark.parametrize(
+    "raw, text",
+    [
+        (b'["\\ud800"]', b"not valid Unicode"),
+        (b'"\\udc00"', b"not valid Unicode"),
+        (b"[1, 2]", b"must be a JSON object"),
+        (b'["a", "a"', b"not JSON"),
+    ],
+)
+def test_unicode_is_checked_before_the_shape(raw, text):
+    sc, _ = make()
+    response = post(sc, raw)
+    assert response.status == 400 and text in response.body

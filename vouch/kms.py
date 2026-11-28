@@ -5,10 +5,12 @@ Provides key rotation, multi-key support, cloud KMS integration, and
 the Signer class for enterprise deployment scenarios.
 """
 
+import os
 import time
 import logging
 import json
 import base64
+import threading
 from typing import Any, List, Dict, Optional, Callable
 from dataclasses import dataclass
 
@@ -211,9 +213,95 @@ class KMSError(ValueError):
 
 # How long one call to a key service may take.
 _CLOUD_TIMEOUT_SECONDS = 10
+_CLOUD_WORKER_COUNT = 8
 
 
-_CLOUD_WORKERS: Any = None
+class _Workers:
+    """A fixed set of daemon threads that make the calls to key services.
+
+    The threads are daemons, so a call that never returns cannot keep the
+    program from exiting. A call that runs on a worker never waits for another
+    call on the same workers, so they cannot all end up waiting on each other.
+    """
+
+    def __init__(self, count: int) -> None:
+        import queue
+
+        self._jobs: Any = queue.SimpleQueue()
+        for number in range(count):
+            threading.Thread(target=self._serve, name=f"vouch-kms-{number}", daemon=True).start()
+
+    def _serve(self) -> None:
+        while True:
+            future, call, args = self._jobs.get()
+            if not future.set_running_or_notify_cancel():
+                continue  # its caller stopped waiting before it started
+            try:
+                result = call(*args)
+            except BaseException as e:  # handed to the caller, who raises it
+                future.set_exception(e)
+            else:
+                future.set_result(result)
+
+    def submit(self, call: Callable[..., Any], *args: Any) -> Any:
+        import concurrent.futures
+
+        future: Any = concurrent.futures.Future()
+        self._jobs.put((future, call, args))
+        return future
+
+
+# Shared by every provider in this process. A forked child gets fresh ones
+# (see _after_fork): the parent's worker threads do not exist there, and a lock
+# another thread held at the fork would stay held.
+_WORKERS: Optional[_Workers] = None
+_WORKERS_LOCK = threading.Lock()
+# Guards each provider's record of its public key fetch. Held only briefly.
+_STATE_LOCK = threading.Lock()
+# Making an SDK client from the default session is not thread-safe.
+_CLIENT_LOCK = threading.Lock()
+# Counts forks, so a child knows which state it inherited from its parent.
+_GENERATION = 0
+
+
+def _after_fork() -> None:
+    global _WORKERS, _WORKERS_LOCK, _STATE_LOCK, _CLIENT_LOCK, _GENERATION
+    _WORKERS = None
+    _WORKERS_LOCK = threading.Lock()
+    _STATE_LOCK = threading.Lock()
+    _CLIENT_LOCK = threading.Lock()
+    _GENERATION += 1
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_fork)
+
+
+def _submit(call: Callable[..., Any], *args: Any) -> Any:
+    global _WORKERS
+    with _WORKERS_LOCK:
+        if _WORKERS is None:
+            _WORKERS = _Workers(_CLOUD_WORKER_COUNT)
+        return _WORKERS.submit(call, *args)
+
+
+def _await(future: Any, started: float) -> Any:
+    """The result of a call to a key service, waiting until
+    _CLOUD_TIMEOUT_SECONDS after ``started`` at most.
+
+    Raises:
+      KMSError: the service did not answer in time.
+    """
+    import concurrent.futures
+
+    remaining = max(0.0, started + _CLOUD_TIMEOUT_SECONDS - time.monotonic())
+    try:
+        return future.result(timeout=remaining)
+    except concurrent.futures.TimeoutError:
+        future.cancel()
+        raise KMSError(
+            f"the cloud key service did not answer within {_CLOUD_TIMEOUT_SECONDS} seconds"
+        ) from None
 
 
 def _within_deadline(call: Callable[..., Any], *args: Any) -> Any:
@@ -224,21 +312,7 @@ def _within_deadline(call: Callable[..., Any], *args: Any) -> Any:
     Raises:
       KMSError: the service did not answer in time.
     """
-    import concurrent.futures
-
-    global _CLOUD_WORKERS
-    if _CLOUD_WORKERS is None:
-        _CLOUD_WORKERS = concurrent.futures.ThreadPoolExecutor(
-            max_workers=8, thread_name_prefix="vouch-kms"
-        )
-    future = _CLOUD_WORKERS.submit(call, *args)
-    try:
-        return future.result(timeout=_CLOUD_TIMEOUT_SECONDS)
-    except concurrent.futures.TimeoutError:
-        future.cancel()
-        raise KMSError(
-            f"the cloud key service did not answer within {_CLOUD_TIMEOUT_SECONDS} seconds"
-        ) from None
+    return _await(_submit(call, *args), time.monotonic())
 
 
 def _arn_region(key_id: str) -> Optional[str]:
@@ -292,25 +366,81 @@ class CloudKMSProvider:
         """Ask the service to sign ``payload`` and return its raw signature."""
         raise NotImplementedError("this provider does not implement _sign_remote")
 
+    def _fetch_public_raw(self) -> bytes:
+        raw = _ed25519_raw(self._fetch_public_key())
+        self._public_raw = raw
+        return raw
+
     def public_key_bytes(self) -> bytes:
-        """The key's raw 32-byte Ed25519 public key (fetched once)."""
-        if self._public_raw is None:
-            self._public_raw = _ed25519_raw(_within_deadline(self._fetch_public_key))
-        return self._public_raw
+        """The key's raw 32-byte Ed25519 public key (fetched once).
+
+        Callers that ask at the same moment share one fetch. A fetch that fails
+        or takes too long is tried again by the next caller.
+
+        Raises:
+          KMSError: the service did not answer in time, or the key is not an
+            Ed25519 key.
+        """
+        return self._public_key_within(time.monotonic())
+
+    def _public_key_within(self, started: float) -> bytes:
+        """public_key_bytes, giving up _CLOUD_TIMEOUT_SECONDS after ``started``."""
+        raw = self._public_raw
+        if raw is not None:
+            return raw
+        with _STATE_LOCK:
+            if self._public_raw is not None:
+                return self._public_raw
+            pending = getattr(self, "_public_fetch", None)
+            # A fetch the parent process started before a fork never ends here.
+            if pending is None or pending[0] != _GENERATION:
+                pending = (_GENERATION, _submit(self._fetch_public_raw))
+                self._public_fetch = pending
+        try:
+            return _await(pending[1], started)
+        except BaseException:
+            with _STATE_LOCK:
+                if getattr(self, "_public_fetch", None) is pending:
+                    self._public_fetch = None
+            raise
+
+    def _client_for(self, make: Callable[[], Any]) -> Any:
+        """The SDK client: the one given to the provider, or one made here once.
+
+        A client made here is made again in a forked child, since SDK clients
+        hold connections that cannot be shared across processes.
+        """
+        client = getattr(self, "_client", None)
+        made_in = getattr(self, "_client_made_in", None)
+        if client is not None and (made_in is None or made_in == _GENERATION):
+            return client
+        with _CLIENT_LOCK:
+            client = getattr(self, "_client", None)
+            made_in = getattr(self, "_client_made_in", None)
+            if client is None or (made_in is not None and made_in != _GENERATION):
+                client = make()
+                self._client = client
+                self._client_made_in = _GENERATION
+            return client
 
     def sign_bytes(self, payload: bytes) -> bytes:
         """Sign ``payload`` with the cloud key and return the 64-byte signature.
 
         Raises:
-          KMSError: the service returned a signature that the key's public half
-            does not verify.
+          KMSError: the service did not answer in time, or returned a signature
+            that the key's public half does not verify.
         """
         from cryptography.exceptions import InvalidSignature
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-        signature = bytes(_within_deadline(self._sign_remote, bytes(payload)))
+        # The public key comes first, from this thread: a call already running
+        # on a worker never waits for another one. Both calls together stay
+        # within _CLOUD_TIMEOUT_SECONDS.
+        started = time.monotonic()
+        public = self._public_key_within(started)
+        signature = bytes(_await(_submit(self._sign_remote, bytes(payload)), started))
         try:
-            Ed25519PublicKey.from_public_bytes(self.public_key_bytes()).verify(signature, payload)
+            Ed25519PublicKey.from_public_bytes(public).verify(signature, payload)
         except (InvalidSignature, ValueError):
             raise KMSError(
                 "the cloud key returned a signature that its public key does not verify"
@@ -425,8 +555,9 @@ class AWSKMSProvider(CloudKMSProvider):
         Args:
             key_id: KMS key ID, ARN, or alias.
             did: the DID this key signs for. Without one, a did:key of the key.
-            region: AWS region. Without one, a key ARN's own region, else the
-                usual AWS configuration (AWS_REGION, the shared config file).
+            region: AWS region. Without one, a key ARN's own region, else
+                AWS_REGION, else the usual AWS configuration
+                (AWS_DEFAULT_REGION, the shared config file).
             aws_access_key_id / aws_secret_access_key: explicit credentials;
                 without them the usual AWS credential chain is used.
             client: a ready boto3 KMS client, in place of making one.
@@ -439,36 +570,39 @@ class AWSKMSProvider(CloudKMSProvider):
         # public key already fetched.
         self._key_arn: Optional[str] = None
         self._did = did
-        self._region = region or _arn_region(key_id)
+        # botocore reads AWS_DEFAULT_REGION but not AWS_REGION, which the
+        # other AWS SDKs (and these docs) use, so it is read here.
+        self._region = region or _arn_region(key_id) or os.environ.get("AWS_REGION") or None
         self._access_key = aws_access_key_id
         self._secret_key = aws_secret_access_key
         self._client = client
         self._public_raw = None
 
     def _kms(self) -> Any:
-        if self._client is None:
-            try:
-                import boto3
-            except ImportError:
-                raise ImportError(
-                    'AWS KMS support requires boto3: pip install "vouch-protocol[aws]"'
-                ) from None
-            from botocore.config import Config  # installed with boto3
+        return self._client_for(self._make_client)
 
-            self._client = boto3.client(
-                "kms",
-                region_name=self._region,
-                aws_access_key_id=self._access_key,
-                aws_secret_access_key=self._secret_key,
-                # Bound each call, as the Go sidecar does, so a slow service
-                # cannot hold a request for minutes.
-                config=Config(
-                    connect_timeout=5,
-                    read_timeout=_CLOUD_TIMEOUT_SECONDS,
-                    retries={"total_max_attempts": 1},
-                ),
-            )
-        return self._client
+    def _make_client(self) -> Any:
+        try:
+            import boto3
+        except ImportError:
+            raise ImportError(
+                'AWS KMS support requires boto3: pip install "vouch-protocol[aws]"'
+            ) from None
+        from botocore.config import Config  # installed with boto3
+
+        return boto3.client(
+            "kms",
+            region_name=self._region,
+            aws_access_key_id=self._access_key,
+            aws_secret_access_key=self._secret_key,
+            # Bound each call, as the Go sidecar does, so a slow service
+            # cannot hold a request for minutes.
+            config=Config(
+                connect_timeout=5,
+                read_timeout=_CLOUD_TIMEOUT_SECONDS,
+                retries={"total_max_attempts": 1},
+            ),
+        )
 
     def _fetch_public_key(self) -> Any:
         from cryptography.hazmat.primitives.serialization import load_der_public_key
@@ -486,7 +620,7 @@ class AWSKMSProvider(CloudKMSProvider):
         return load_der_public_key(response["PublicKey"])
 
     def _sign_remote(self, payload: bytes) -> bytes:
-        self.public_key_bytes()  # learns the key ARN first
+        # sign_bytes fetched the public key first, which learned the key ARN.
         response = self._kms().sign(
             KeyId=self._key_arn or self._key_id,
             Message=payload,
@@ -544,20 +678,18 @@ class GCPKMSProvider(CloudKMSProvider):
         self._public_raw = None
 
     def _kms(self) -> Any:
-        if self._client is None:
-            try:
-                from google.cloud import kms
-            except ImportError:
-                raise ImportError(
-                    'Google Cloud KMS support requires google-cloud-kms: pip install "vouch-protocol[gcp]"'
-                ) from None
-            if self._credentials_path:
-                self._client = kms.KeyManagementServiceClient.from_service_account_file(
-                    self._credentials_path
-                )
-            else:
-                self._client = kms.KeyManagementServiceClient()
-        return self._client
+        return self._client_for(self._make_client)
+
+    def _make_client(self) -> Any:
+        try:
+            from google.cloud import kms
+        except ImportError:
+            raise ImportError(
+                'Google Cloud KMS support requires google-cloud-kms: pip install "vouch-protocol[gcp]"'
+            ) from None
+        if self._credentials_path:
+            return kms.KeyManagementServiceClient.from_service_account_file(self._credentials_path)
+        return kms.KeyManagementServiceClient()
 
     def _fetch_public_key(self) -> Any:
         from cryptography.hazmat.primitives.serialization import load_pem_public_key

@@ -46,6 +46,7 @@ from vouch.keys import (
     KeyPair,
     StoredKey,
     _check_stored_key,
+    _ed25519_jwk_pair,
 )
 
 # ---------------------------------------------------------------------------
@@ -223,15 +224,13 @@ def _seed_from_private_jwk(private_key_jwk: str) -> bytes:
     return base64url_decode(data["d"])
 
 
-def _check_rows(keys: List[StoredKey], *, require_full_check: bool) -> None:
+def _check_rows(keys: List[StoredKey]) -> None:
     """The rules every further key of a backup follows, on split and on recovery.
 
     Raises:
       ValueError: a malformed or repeated row, or a key whose halves do not
         belong together.
     """
-    from vouch.keys import _pqcrypto_available
-
     for key in keys:
         if not all(isinstance(v, str) and v for v in (key.id, key.alg, key.public_key)):
             raise ValueError("a key entry is malformed")
@@ -239,11 +238,6 @@ def _check_rows(keys: List[StoredKey], *, require_full_check: bool) -> None:
             raise ValueError("a key entry is malformed")
         if (key.alg == MLDSA44) != (key.id == MLDSA44_KEY_ID):
             raise ValueError("a key entry is malformed")
-        if key.alg == MLDSA44 and require_full_check and not _pqcrypto_available():
-            raise ValueError(
-                "checking the ML-DSA-44 key needs the pqcrypto package; install it before "
-                "making a backup, so the backup is known to recover"
-            )
         try:
             _check_stored_key(key)
         except IdentityError as e:
@@ -289,9 +283,10 @@ def split_identity(
     Returns `shares` strings, each starting with "vouch-recovery-2:".
 
     Raises:
-      ValueError: bad parameters, a key that cannot be checked or does not
-        check out, or an identity holding a key type this release does not
-        know (it would be left out of the backup).
+      ValueError: bad parameters, a key that does not check out, or an
+        identity holding a key type this release does not know (it would be
+        left out of the backup). The keys are checked without the
+        post-quantum package, so a backup can be made where it is missing.
     """
     if isinstance(keypair, str):
         private_jwk, did, keys, others = keypair, None, [], []
@@ -314,7 +309,7 @@ def split_identity(
     seed = _seed_from_private_jwk(private_jwk)
     if len(seed) != 32:
         raise ValueError("expected a 32-byte Ed25519 seed")
-    _check_rows(keys, require_full_check=True)
+    _check_rows(keys)
     data = _backup_bytes(seed, did or None, keys)
     pieces = split_secret(data, threshold=threshold, shares=shares)
     set_id = secrets.token_bytes(_SET_ID_BYTES)
@@ -338,15 +333,12 @@ def _did_key_of(seed: bytes) -> str:
 
 
 def _keypair_from_seed(seed: bytes, did: str, keys: List[StoredKey]) -> KeyPair:
-    from jwcrypto import jwk as jwk_mod
-
-    # Rebuild the JWK through jwcrypto (as generate_identity does) so the
-    # recovered key's serialization matches a freshly minted one byte for byte.
-    priv = Ed25519PrivateKey.from_private_bytes(seed)
-    key = jwk_mod.JWK.from_pyca(priv)
+    # The same JWK text generate_identity writes, byte for byte, whichever
+    # jwcrypto release is installed.
+    private_jwk, public_jwk = _ed25519_jwk_pair(seed)
     return KeyPair(
-        private_key_jwk=key.export_private(),
-        public_key_jwk=key.export_public(),
+        private_key_jwk=private_jwk,
+        public_key_jwk=public_jwk,
         did=did,
         additional_keys=keys,
     )
@@ -410,7 +402,7 @@ def _parse_backup(body: bytes) -> tuple:
                 private_key=_strict_b64(row["private_key"], "a key entry is malformed"),
             )
         )
-    _check_rows(keys, require_full_check=False)
+    _check_rows(keys)
     return seed, did, keys
 
 

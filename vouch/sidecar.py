@@ -49,7 +49,6 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, TextIO, Tuple
-from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -64,6 +63,7 @@ from vouch.keys import (
     WrongPasswordError,
     generate_identity,
 )
+from vouch.keys import _MAX_JSON_DEPTH, _JSONProblem, _json_too_deep, _load_json_text
 from vouch.keys import _read_rows as read_key_rows
 from vouch.signer import Signer
 
@@ -103,10 +103,26 @@ _NO_PQ_WITH_CLOUD_KEY = (
     "Use /sign, or start the sidecar on a saved identity with --hybrid for post-quantum proofs"
 )
 
+# The Go sidecar sends the same text. The flags it names do not exist in
+# releases that would replace the identity, so an older `vouch` stops with an
+# error instead of making a new identity.
 _NO_SAVED_PQ_KEY = (
-    "this identity has no saved post-quantum key. Start the sidecar with --hybrid on the "
-    "identity `vouch init` saved, or with an identity file that carries one"
+    "this identity has no saved post-quantum key. Upgrade the Python package "
+    "(pip install -U vouch-protocol), then run `vouch init --did <your DID> "
+    "--add-post-quantum-key`: it keeps your key and adds the post-quantum one"
 )
+
+
+def _upgrade_advice(did: str) -> str:
+    """_NO_SAVED_PQ_KEY with the identity's own DID filled in (as Go's upgradeAdvice)."""
+    if not did:
+        return _NO_SAVED_PQ_KEY
+    return (
+        "this identity has no saved post-quantum key. Upgrade the Python package "
+        f"(pip install -U vouch-protocol), then run `vouch init --did {did} "
+        "--add-post-quantum-key`: it keeps your key and adds the post-quantum one"
+    )
+
 
 # What to do about a missing post-quantum key, by where the key came from.
 _NO_PQ_KEY_BY_SOURCE = {
@@ -129,7 +145,7 @@ def _no_pq_key_message(source: str, did: str, file_names_identity: bool) -> str:
             f"`vouch init --did {did} --add-post-quantum-key` to add one, or start the "
             f"sidecar with `--did {did}` instead of --key, which adds it"
         )
-    return _NO_PQ_KEY_BY_SOURCE.get(source, _NO_SAVED_PQ_KEY)
+    return _NO_PQ_KEY_BY_SOURCE.get(source) or _upgrade_advice(did)
 
 
 PROOF_CLASSICAL = "eddsa-jcs-2022"
@@ -184,32 +200,30 @@ def _no_constant(name: str) -> Any:
 
 
 # How deeply a request may nest objects and lists. The Go and TypeScript
-# sidecars use the same limit.
-MAX_REQUEST_DEPTH = 64
+# sidecars use the same limit, checked the same way: one scan of the raw body
+# before it is parsed (vouch.keys._json_too_deep).
+MAX_REQUEST_DEPTH = _MAX_JSON_DEPTH
 _TOO_DEEP_TEXT = f"the request is nested too deeply (more than {MAX_REQUEST_DEPTH} levels)"
 _NOT_UNICODE_TEXT = "cannot sign this intent: it contains text that is not valid Unicode"
 
 
 def _request_problem(value: Any) -> Optional[str]:
     """Why a decoded request cannot be signed exactly, or None: a string that
-    is not valid Unicode (a lone surrogate, keys included), or objects and
-    lists nested deeper than MAX_REQUEST_DEPTH."""
-    stack = [(value, 1)]
+    is not valid Unicode (a lone surrogate, keys included). Depth was checked
+    on the raw body already."""
+    stack = [value]
     while stack:
-        item, depth = stack.pop()
+        item = stack.pop()
         if isinstance(item, str):
             try:
                 item.encode("utf-8")
             except UnicodeEncodeError:
                 return _NOT_UNICODE_TEXT
-        elif isinstance(item, (dict, list)):
-            if depth > MAX_REQUEST_DEPTH:
-                return _TOO_DEEP_TEXT
-            if isinstance(item, dict):
-                stack.extend((k, depth) for k in item.keys())
-                stack.extend((v, depth + 1) for v in item.values())
-            else:
-                stack.extend((v, depth + 1) for v in item)
+        elif isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
     return None
 
 
@@ -304,9 +318,12 @@ def _checked_private_jwk(raw: Any) -> str:
     The public half stated in the JWK must match the private half.
     """
     try:
-        jwk = json.loads(raw) if isinstance(raw, str) else raw
-    except json.JSONDecodeError:
-        raise SidecarError("the private key is not a JWK") from None
+        # As strict as an identity file: no NaN, no 4301-digit integers.
+        jwk = _load_json_text(raw) if isinstance(raw, str) else raw
+    except _JSONProblem as problem:
+        if str(problem).startswith("it is not valid JSON"):
+            raise SidecarError("the private key is not a JWK") from None
+        raise SidecarError(f"the private key is not a JWK: {problem}") from None
     if not isinstance(jwk, dict) or jwk.get("kty") != "OKP" or jwk.get("crv") != "Ed25519":
         raise SidecarError("the key must be an Ed25519 JWK (kty OKP, crv Ed25519)")
     d = jwk.get("d")
@@ -320,13 +337,9 @@ def _checked_private_jwk(raw: Any) -> str:
         raise SidecarError("the private key must be 32 bytes, base64url-encoded")
     public = _public_from_seed(seed)
     stated = jwk.get("x")
-    if "x" in jwk:
-        try:
-            matches = hmac.compare_digest(_b64url_decode(stated), public)
-        except (ValueError, TypeError):
-            matches = False
-        if not matches:
-            raise SidecarError("the public key in the key file does not match its private key")
+    # "x" is compared as exact, unpadded base64url text, as every reader does.
+    if "x" in jwk and stated != _b64url_encode(public):
+        raise SidecarError("the public key in the key file does not match its private key")
     return json.dumps(
         {"kty": "OKP", "crv": "Ed25519", "d": d, "x": _b64url_encode(public)},
         separators=(",", ":"),
@@ -334,10 +347,12 @@ def _checked_private_jwk(raw: Any) -> str:
 
 
 def _identity_from_key_file(path: str, did: Optional[str]) -> ResolvedIdentity:
-    from vouch.keys import _check_ed25519_halves, _read_json_file
+    from vouch.keys import _check_ed25519_halves, _damaged, _read_json_file
 
     try:
-        data = _read_json_file(path)
+        # A path named on the command line may be a link (a Kubernetes
+        # Secret volume): it is followed, and the file it leads to is checked.
+        data = _read_json_file(path, follow_links=True)
     except OSError as e:
         raise SidecarError(f"cannot read the key file: {e.strerror or e}") from None
     except IdentityDamagedError as e:
@@ -352,11 +367,21 @@ def _identity_from_key_file(path: str, did: Optional[str]) -> ResolvedIdentity:
             "the sidecar with --did, which asks for the passphrase"
         )
     private = data["private_key"] if "private_key" in data else data
+    if isinstance(private, str):
+        # The JWK text inside the file is held to the same rules as the file.
+        try:
+            _load_json_text(private)
+        except _JSONProblem as problem:
+            if not str(problem).startswith("it is not valid JSON"):
+                raise SidecarError(f"the key file is damaged: {_damaged(str(problem))}") from None
     private_jwk = _checked_private_jwk(private)
     if file_did is not None:
         # An identity file states its public key; it must be this key's.
+        public_key = data.get("public_key")
         try:
-            _check_ed25519_halves(private_jwk, data.get("public_key"))
+            if not isinstance(public_key, str) or not public_key:
+                raise _damaged("it has no public key")
+            _check_ed25519_halves(private_jwk, public_key)
         except IdentityDamagedError as e:
             raise SidecarError(f"the key file is damaged: {e}") from None
 
@@ -557,6 +582,31 @@ def is_loopback_host(host: str) -> bool:
         return False
 
 
+def _host_name(host_header: str) -> Optional[str]:
+    """The host name a Host header names, or None when the header is malformed.
+
+    A port, when there is one, must be exactly ":" and 1 to 5 digits up to
+    65535. A zone id ([::1%25lo]) is refused: it names an interface, which a
+    local request has no reason to send.
+    """
+    host = host_header
+    rest = ""
+    if host.startswith("["):  # [::1]:8877
+        host, closed, rest = host[1:].partition("]")
+        if not closed:
+            return None
+    elif host.count(":") == 1:  # name:port
+        host, _, port = host.partition(":")
+        rest = ":" + port
+    if rest:
+        port_match = re.fullmatch(r":([0-9]{1,5})", rest)
+        if not port_match or int(port_match.group(1)) > 65535:
+            return None
+    if "%" in host:
+        return None
+    return host
+
+
 def check_exposure(host: str, token: str) -> None:
     """Refuse a listening address other machines can reach unless a token is set."""
     if is_loopback_host(host) or token:
@@ -570,12 +620,24 @@ def check_exposure(host: str, token: str) -> None:
 def load_allowlist(path: str, did: str) -> FrozenSet[str]:
     """Read the action names from an allow-list file such as vouch-allowlist.json."""
     try:
-        with open(path, "r") as f:
-            doc = json.load(f)
+        with open(path, "rb") as f:
+            raw = f.read()
     except OSError as e:
         raise SidecarError(f"cannot read the allow-list: {e.strerror or e}") from None
-    except json.JSONDecodeError:
+    # The same strict reading as identity files: depth first, then no NaN or
+    # Infinity, and no integer longer than every reader can hold.
+    if _json_too_deep(raw):
+        raise SidecarError(
+            f"{path} cannot be used: it is nested too deeply (more than {_MAX_JSON_DEPTH} levels)"
+        )
+    try:
+        doc = _load_json_text(raw.decode("utf-8"))
+    except UnicodeDecodeError:
         raise SidecarError(f"{path} is not valid JSON") from None
+    except _JSONProblem as problem:
+        if str(problem).startswith("it is not valid JSON"):
+            raise SidecarError(f"{path} is not valid JSON") from None
+        raise SidecarError(f"{path} cannot be used: {problem}") from None
     if not isinstance(doc, dict):
         raise SidecarError(f"{path} is not an allow-list")
     issuer = doc.get("issuer")
@@ -664,10 +726,11 @@ class Sidecar:
         if config.post_quantum not in (PQ_SAVED, PQ_PER_RUN, PQ_NONE):
             raise SidecarError("post_quantum must be saved, per-run or none")
         if config.hybrid and config.post_quantum == PQ_NONE:
-            raise SidecarError(_NO_SAVED_PQ_KEY)
-        if config.post_quantum == PQ_SAVED or config.hybrid:
-            # Have the ML-DSA-44 key ready now. With --hybrid, a missing
-            # package stops startup instead of failing every request.
+            raise SidecarError(_upgrade_advice(config.did))
+        if config.post_quantum != PQ_NONE:
+            # Have the ML-DSA-44 key ready now, so /pubkey lists it from the
+            # start (a per-run key, as --dev makes, included). With --hybrid,
+            # a missing package stops startup instead of failing every request.
             try:
                 if config.hybrid:
                     from vouch import data_integrity_hybrid
@@ -675,9 +738,12 @@ class Sidecar:
                     data_integrity_hybrid._import_pqcrypto()
                 self._pq_multikey = signer.public_key_mldsa44_multikey()
             except ImportError:
-                raise SidecarError(
-                    "--hybrid needs the post-quantum package: pip install pqcrypto"
-                ) from None
+                if config.hybrid:
+                    raise SidecarError(
+                        "--hybrid needs the post-quantum package: pip install pqcrypto"
+                    ) from None
+                # Without the package no per-run key can be made; /pubkey
+                # lists the Ed25519 key alone.
 
     # -- public surface -----------------------------------------------------
 
@@ -687,11 +753,12 @@ class Sidecar:
 
     def handle(self, method: str, target: str, headers: Mapping[str, str], body: bytes) -> Response:
         """Answer one HTTP request. Never raises."""
-        lowered = {k.lower(): v for k, v in headers.items()}
-        try:
-            path = urlsplit(target).path
-        except ValueError:
-            path = ""
+        # Header values are used with the spaces and tabs around them removed,
+        # as in the Go and TypeScript sidecars.
+        lowered = {k.lower(): v.strip(" \t") for k, v in headers.items()}
+        # The path is the raw request target up to any query, compared as it
+        # is: no percent-decoding and no tidying of "//" or "/./".
+        path = target.partition("?")[0]
         signing = path in ("/sign", "/sign/hybrid")
         info: Dict[str, Any] = {}
         try:
@@ -761,14 +828,8 @@ class Sidecar:
     def _guard_host(self, host_header: str) -> None:
         if not self._cfg.loopback_only:
             return
-        host = host_header.strip()
-        if host.startswith("["):  # [::1]:8877
-            host, _, rest = host[1:].partition("]")
-            if rest and not re.fullmatch(r":[0-9]{1,5}", rest):
-                raise _Refusal(403, "this sidecar only answers local requests")
-        elif host.count(":") == 1:  # name:port
-            host = host.rsplit(":", 1)[0]
-        if not is_loopback_host(host):
+        host = _host_name(host_header)
+        if host is None or not is_loopback_host(host):
             raise _Refusal(403, "this sidecar only answers local requests")
 
     def _authorized(self, headers: Mapping[str, str]) -> bool:
@@ -800,7 +861,10 @@ class Sidecar:
         if media_type != "application/json":
             raise _Refusal(415, "Content-Type must be application/json")
         if len(body) > MAX_BODY_BYTES:
-            raise _Refusal(400, "the request is too large")
+            raise _Refusal(413, "the request is too large")
+        # Depth first, on the raw body, whatever else is wrong with it.
+        if _json_too_deep(body, MAX_REQUEST_DEPTH):
+            raise _Refusal(400, _TOO_DEEP_TEXT)
         try:
             request = json.loads(
                 body.decode("utf-8"),
@@ -815,11 +879,13 @@ class Sidecar:
             raise _Refusal(400, "invalid request: the body repeats a member name") from None
         except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
             raise _Refusal(400, "invalid request: the body is not JSON") from None
-        if not isinstance(request, dict):
-            raise _Refusal(400, "invalid request: the body must be a JSON object")
+        # Unicode before the shape, in the order the Go and TypeScript
+        # sidecars check them too.
         problem = _request_problem(request)
         if problem is not None:
             raise _Refusal(400, problem)
+        if not isinstance(request, dict):
+            raise _Refusal(400, "invalid request: the body must be a JSON object")
 
         intent = request.get("intent")
         if request.get("payload") is not None:
@@ -833,7 +899,7 @@ class Sidecar:
                 409,
                 _NO_PQ_WITH_CLOUD_KEY
                 if self._cfg.key_source == KEY_FROM_CLOUD
-                else _NO_SAVED_PQ_KEY,
+                else _upgrade_advice(self._cfg.did),
             )
         for name in ("action", "target", "resource"):
             if not isinstance(intent.get(name), str) or not intent[name]:
@@ -859,8 +925,6 @@ class Sidecar:
         if status is not None:
             if not isinstance(status, dict):
                 raise _Refusal(400, "credentialStatus must be an object")
-            if post_quantum:
-                raise _Refusal(400, "credentialStatus is not available with the proof set here")
             options["credential_status"] = status
         try:
             if post_quantum:
@@ -1026,31 +1090,57 @@ class _RequestHandler(BaseHTTPRequestHandler):
     sys_version = ""
     timeout = 15
 
+    def _raw_target(self) -> str:
+        """The request target exactly as sent. http.server tidies self.path
+        (it turns "//sign" into "/sign"), and paths are matched as sent."""
+        words = self.requestline.split()
+        return words[1] if len(words) >= 2 else self.path
+
     def _dispatch(self) -> None:
         sidecar: Sidecar = self.server.sidecar  # type: ignore[attr-defined]
-        if len(self.headers.get_all("Host") or []) > 1:
-            self._refuse_early(sidecar, "the request has more than one Host header")
+        target = self._raw_target()
+        if not self.headers.get_all("Host"):
+            self._refuse_early(sidecar, target, "invalid request: the request has no Host header")
             return
-        if not self.path.startswith("/"):
+        # Readers differ on which copy of a repeated header counts.
+        for name in ("Host", "Content-Type", "Content-Length", "Authorization"):
+            if len(self.headers.get_all(name) or []) > 1:
+                self._refuse_early(
+                    sidecar, target, f"invalid request: the request repeats the {name} header"
+                )
+                return
+        if self.headers.get_all("Transfer-Encoding"):
+            self._refuse_early(
+                sidecar, target, "invalid request: send the body with a Content-Length header"
+            )
+            return
+        if not target.startswith("/"):
             # An absolute-form target (http://host/sign) names its own host;
             # only paths are served here.
-            self._refuse_early(sidecar, "the request target must be a path")
+            self._refuse_early(sidecar, target, "the request target must be a path")
             return
-        try:
-            length = int(self.headers.get("Content-Length") or 0)
-        except ValueError:
-            length = -1
-        if length < 0 or length > MAX_BODY_BYTES:
-            self._refuse_early(sidecar, "the request is too large")
+        declared = (self.headers.get("Content-Length") or "").strip(" \t")
+        if declared and not re.fullmatch(r"[0-9]+", declared):
+            self._refuse_early(
+                sidecar, target, "invalid request: the Content-Length header is not a number"
+            )
             return
+        if len(declared) > 16 or int(declared or 0) > MAX_BODY_BYTES:
+            # Refused before any of the body is read.
+            self._refuse_early(sidecar, target, "the request is too large", status=413)
+            return
+        length = int(declared or 0)
         body = self.rfile.read(length) if length else b""
-        self._send(sidecar.handle(self.command, self.path, dict(self.headers.items()), body))
+        self._send(sidecar.handle(self.command, target, dict(self.headers.items()), body))
 
-    def _refuse_early(self, sidecar: "Sidecar", reason: str) -> None:
-        """Answer 400 before the request reaches the sidecar, logged like any
-        other refusal."""
-        sidecar._log("WARN", "refused", status=400, reason=reason, path=_clip(self.path))
-        self._send(Response(400, (reason + "\n").encode("utf-8"), "text/plain; charset=utf-8"))
+    def _refuse_early(
+        self, sidecar: "Sidecar", target: str, reason: str, status: int = 400
+    ) -> None:
+        """Answer before the request reaches the sidecar, logged like any other
+        refusal. The body was not read, so the connection is closed after."""
+        sidecar._log("WARN", "refused", status=status, reason=reason, path=_clip(target))
+        self.close_connection = True
+        self._send(Response(status, (reason + "\n").encode("utf-8"), "text/plain; charset=utf-8"))
 
     def _send(self, response: Response) -> None:
         self.send_response(response.status)
