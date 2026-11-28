@@ -86,7 +86,7 @@ export default function DisclosuresPage() {
     if (dates.length > 0) {
         facts.push([dates[0].label, 'First published'], [dates[dates.length - 1].label, 'Most recent']);
     }
-    facts.push(['Apache 2.0', 'License']);
+    facts.push(['CC0 1.0', 'License']);
 
     return (
         <>

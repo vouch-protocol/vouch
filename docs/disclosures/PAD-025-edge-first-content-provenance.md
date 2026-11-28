@@ -7,6 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** Content Authentication / Privacy-Preserving Computing / Edge Computing / WebAssembly  
 **Author:** Ramprasad Anandam Gaddam  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-014 (Vouch Sonic), PAD-023 (Content Policy Watermarking), PAD-012 (VouchCovenant)  
 
 ---

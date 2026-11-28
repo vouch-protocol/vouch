@@ -7,6 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** Biometric Recovery / Secret Sharing / Decentralized Identity / Privacy  
 **Author:** Ramprasad Anandam Gaddam  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-001 (Cryptographic Agent Identity), PAD-026 (DID-Linked Voiceprint Enrollment), PAD-014 (Vouch Sonic)  
 
 ---

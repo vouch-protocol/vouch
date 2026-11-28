@@ -7,6 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** Identity Lifecycle / Key Management / Forensic Preservation / Agent Continuity / Decentralized Identity  
 **Author:** Ramprasad Anandam Gaddam  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-001 (Cryptographic Agent Identity), PAD-002 (Chain of Custody), PAD-016 (Dynamic Credential Renewal), PAD-020 (Ratchet Lock Protocol), PAD-027 (Shamir Split Biometric Recovery)  
 
 ---
@@ -514,7 +515,7 @@ The following aspects are disclosed as prior art:
 
 ## Prior Art Declaration
 
-This document is published as a defensive prior art disclosure under the Apache 2.0 license. The methods and systems described herein are hereby placed into the public domain to prevent patent monopolization. Any party implementing similar functionality after the publication date of this document cannot claim novelty for patent purposes.
+This document is published as a defensive prior art disclosure under CC0 1.0 Universal. The methods and systems described herein are hereby placed into the public domain to prevent patent monopolization. Any party implementing similar functionality after the publication date of this document cannot claim novelty for patent purposes.
 
 **Reference Implementation:** https://github.com/vouch-protocol/vouch
 

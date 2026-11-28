@@ -107,6 +107,44 @@ Both sidecars work the same way. From the command line,
 `vouch sign "approve order 42" --valid-for 2h` sets the validity of a
 single credential.
 
+## Fencing the agent with `vouch run`
+
+The sidecar keeps the key out of the model's context. On Linux, `vouch run`
+keeps it out of the agent's reach on disk as well. It starts the agent inside
+a fence that the kernel enforces, using Landlock (Linux 5.13 or newer, no
+administrator rights):
+
+```bash
+cd my-agent-project
+vouch run -- python agent.py
+```
+
+Inside the fence the agent can reach its workspace (the current folder, or
+`--workspace DIR`), the system folders a program needs to start, a private
+temporary folder, and the paths you add with `--ro`, `--rx` or `--rw`. The
+kernel refuses every other file access, for the agent and for every process
+it starts. The Vouch Protocol key store (`~/.vouch`) is always outside, and a
+fence that would contain it is refused. `VOUCH_*` environment variables that
+carry key material are removed before the agent starts.
+
+Run the sidecar outside the fence as usual. The agent still calls it on
+`localhost:8877` to sign.
+
+- `vouch run --plan -- <command>` prints the fence without running anything.
+- `--report FILE` writes a JSON record of the fence when the agent starts and
+  adds the exit code when it ends. Keep the file outside every path the agent
+  can write.
+- `--protect PATH` keeps another folder outside the fence.
+- A toolchain in your home folder needs `--rx`, for example
+  `vouch run --rx ~/.nvm -- node agent.js`.
+- Where the kernel cannot enforce the fence, `vouch run` stops with exit code
+  125. `--allow-unfenced` runs the command anyway, and the report then says
+  `"fenced": false`.
+
+From Python, `vouch.fence.run_fenced(command, FencePolicy(...))` does the
+same. The full guide is `docs/fenced-run.md`. PAD-136 describes how the
+kernel can go further and enforce what the agent's signed credential allows.
+
 ## Deployment patterns
 
 ### Local development

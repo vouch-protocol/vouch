@@ -7,6 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** AI Safety / Capability Governance / Autonomous Agent Containment / Privilege Escalation Prevention  
 **Author:** Ramprasad Anandam Gaddam  
+**License:** CC0 1.0 Universal (public domain dedication)  
 
 ---
 
@@ -2203,4 +2204,4 @@ The core insight is that **an agent's threat surface is not static** -- it is a 
 
 ---
 
-*This document is published as prior art to prevent patent assertion on the described concepts while allowing free use by the community under the Apache 2.0 license.*
+*This document is published as prior art to prevent patent assertion on the described concepts while allowing free use by the community under CC0 1.0 Universal.*

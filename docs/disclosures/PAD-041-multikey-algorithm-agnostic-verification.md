@@ -7,7 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** Decentralized Identity / Verification Method Resolution / Algorithm Migration / Multikey / Agent Identity  
 **Author:** Ramprasad Anandam Gaddam  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-001 (Cryptographic Agent Identity), PAD-039 (JCS Multi-Party Trust State), PAD-040 (Hybrid Composite Signature Same-Bytes)  
 
 ---
@@ -179,8 +179,8 @@ migration as a routine key-rotation event.
 
 ## 6. Disclaimer
 
-This disclosure is published as defensive prior art under the Apache
-2.0 License. It is intended to prevent assertion of patents covering
+This disclosure is published as defensive prior art under CC0 1.0
+Universal. It is intended to prevent assertion of patents covering
 the disclosed mechanism. The author claims no exclusive rights to the
 described invention.
 

@@ -8,7 +8,7 @@
 **Category:** AI Safety / Agent Authorization / Operating System Enforcement / Delegation /
 Verifiable Evidence
 **Author:** Ramprasad Anandam Gaddam  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-003 (Identity Sidecar Pattern), PAD-020 (Ratchet Lock Protocol), PAD-060 (Single-Use Audited Override), PAD-086 (Executable Caveats in Delegation Chains), PAD-104 (Per-Tool-Call Continuous-Trust Authorization)  
 
 ---
@@ -1092,7 +1092,7 @@ main points, method by method, in the same words.
 ## Prior Art Declaration
 
 I publish this document as a defensive disclosure to establish prior art as of the date
-above. The methods are released under Apache 2.0 and may be freely implemented. The aim is
+above. The methods are released under CC0 1.0 Universal and may be freely implemented. The aim is
 to prevent patenting by any party, and to keep the methods available to the open
 Vouch Protocol ecosystem and to the wider AI safety and operating system security
 communities.

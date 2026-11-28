@@ -7,7 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** AI Safety / Agent Authorization / Tool-Call Governance / Confused-Deputy Prevention / Continuous Trust  
 **Author:** Ramprasad Anandam Gaddam  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-001 (Cryptographic Agent Identity), PAD-016 (Dynamic Credential Renewal), PAD-021 (Inverse Capability Protocol), PAD-039 (Deterministic Multi-Party Trust State)  
 
 ---
@@ -176,7 +176,7 @@ deployment uses.
 ## Prior Art Declaration
 
 This document is published as a defensive disclosure to establish prior art as of
-the date above. The methods described are released under Apache 2.0 and may be
+the date above. The methods described are released under CC0 1.0 Universal and may be
 freely implemented. Publication is intended to prevent the patenting of these
 methods by any party and to keep them available to the open Vouch Protocol
 ecosystem.

@@ -3,7 +3,7 @@
 **Publication Date:** January 03, 2026  
 **Author:** Ramprasad Anandam Gaddam  
 **Status:** Public Prior Art  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 
 ## 1. Abstract
 
@@ -127,7 +127,7 @@ This disclosure establishes prior art for:
 
 ---
 
-*This document is published as prior art to prevent patent assertion on the described concepts while allowing free use by the community under the Apache 2.0 license.*
+*This document is published as prior art to prevent patent assertion on the described concepts while allowing free use by the community under CC0 1.0 Universal.*
 
 ---
 

@@ -1079,6 +1079,71 @@ The sidecar is stateless. Horizontally scale by running multiple instances behin
 `,
       },
       {
+        id: 'fenced-run',
+        title: 'Fencing an Agent with vouch run',
+        summary: 'Start an agent inside a fence the Linux kernel enforces, so it can reach its workspace and never your keys.',
+        body: `
+## What it does
+
+An agent runs code as you. Left alone, it can read anything you can read, including the private key that signs for it.
+
+\`vouch run\` starts the agent inside a fence that the Linux kernel enforces. The agent can reach its workspace, the system folders a program needs to start, and the paths you list. The kernel refuses every other file access, for the agent and for every process it starts.
+
+The Vouch Protocol key store is always outside the fence. The sidecar keeps the key out of the model's context, and the fence keeps it out of the agent's reach on disk.
+
+It needs Linux 5.13 or newer with Landlock enabled. No administrator rights are needed.
+
+## Run an agent in the fence
+
+\`\`\`bash
+cd my-agent-project
+vouch run -- python agent.py
+\`\`\`
+
+Everything after \`--\` is the command. The current folder becomes the workspace.
+
+To see the fence without running anything:
+
+\`\`\`bash
+vouch run --plan -- python agent.py
+\`\`\`
+
+## What the agent can reach
+
+- The workspace (\`--workspace DIR\`, default: the current folder): full access
+- System runtime folders such as \`/usr\`, \`/bin\` and \`/lib\`: read and execute
+- A few system files a program needs to start and resolve names, such as \`/etc/ssl\` and \`/etc/resolv.conf\`
+- A private temporary folder, set as \`TMPDIR\` and removed when the agent exits
+- Paths you add with \`--ro\` (read), \`--rx\` (read and execute) or \`--rw\` (read and change)
+
+Before the agent starts, \`VOUCH_*\` environment variables that carry key material are removed, and inherited file handles are closed. A fence that would contain the key store is refused, so \`--workspace ~\` stops with an error.
+
+## Toolchains in your home folder
+
+If Python or Node lives outside the system folders, give it read and execute access:
+
+\`\`\`bash
+vouch run --rx ~/miniconda3 -- python agent.py
+\`\`\`
+
+If the program is outside the fence, \`vouch run\` stops before starting it and names the folder to add.
+
+## Keep a record
+
+\`--report FILE\` writes a JSON record of the fence when the agent starts, and adds the exit code when it ends. Put the file outside every path the agent can write, so the agent cannot change its own record.
+
+## With the sidecar
+
+Run the sidecar outside the fence as usual. The agent calls it to sign, and the key file stays out of the agent's reach.
+
+## Other systems
+
+Where the kernel cannot enforce the fence, \`vouch run\` stops with exit code 125. \`--allow-unfenced\` runs the command anyway, and the report then says \`"fenced": false\`.
+
+The full guide is [docs/fenced-run.md](https://github.com/vouch-protocol/vouch/blob/main/docs/fenced-run.md). PAD-136 describes how the kernel can go further and enforce what the agent's signed credential allows.
+`,
+      },
+      {
         id: 'kms-integration',
         title: 'Connecting Your KMS',
         summary: 'How to keep production signing keys in AWS, GCP, Azure, or an encrypted local file.',
@@ -1891,6 +1956,21 @@ Scan a file or directory for Vouch-shaped private key material (the OSS detectio
 - \`[path]\` file or directory (default: current directory)
 - \`--json\` findings as JSON
 - \`--exit-nonzero-on <critical|high|medium|low>\` exit non-zero at or above this severity (default: critical)
+
+## Fenced runs
+
+### vouch run [options] -- <command>
+
+Start a command inside a fence the Linux kernel enforces (Landlock, Linux 5.13 or newer). It can reach its workspace, the system runtime folders and the paths you add. The Vouch Protocol key store always stays outside. Exit code 125 means the policy was refused or the fence cannot be enforced on this machine.
+
+- \`--workspace <DIR>\` folder the agent works in (default: current folder)
+- \`--ro <PATH>\`, \`--rx <PATH>\`, \`--rw <PATH>\` extra path to read, read and execute, or read and change
+- \`--protect <PATH>\` extra path that must stay outside the fence
+- \`--drop-env <NAME>\` extra environment variable to remove
+- \`--no-system-paths\` leave the system runtime folders out
+- \`--report <FILE>\` write a JSON record of the fence that was applied
+- \`--plan\` print the fence and exit
+- \`--allow-unfenced\` run anyway on a machine that cannot enforce the fence; the report says \`"fenced": false\`
 
 ## Attribution
 

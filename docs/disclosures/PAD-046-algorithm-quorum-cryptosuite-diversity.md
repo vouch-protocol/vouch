@@ -7,7 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** Post-Quantum Cryptography / Algorithm Diversity / Threat Resilience / Defense in Depth / Agent Identity  
 **Author:** Ramprasad Anandam Gaddam  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-001 (Cryptographic Agent Identity), PAD-040 (Same-Bytes Hybrid Composite Signature), PAD-041 (Multikey Algorithm-Agnostic Verification), PAD-043 (Cryptographic Weight Binding)  
 
 ---
@@ -269,8 +269,8 @@ The combination is non-obvious relative to:
 
 ## 6. Disclaimer
 
-This disclosure is published as defensive prior art under the Apache
-2.0 License. It is intended to prevent assertion of patents covering
+This disclosure is published as defensive prior art under CC0 1.0
+Universal. It is intended to prevent assertion of patents covering
 the disclosed mechanism. The author claims no exclusive rights to the
 described invention. The mechanism is published openly because the
 ability to defend agent identity against algorithm-specific zero-day

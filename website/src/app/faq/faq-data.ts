@@ -92,7 +92,7 @@ It is not affiliated with or endorsed by any employer.`,
       },
       {
         q: 'Is Vouch free? What is the license?',
-        a: `Yes, fully free and open-source. **Apache 2.0** for all code and the specification. **CC0** (public domain) for the 55 design disclosures we've published. Use it in commercial products, fork it, sell things built on top of it. We just ask that you don't try to patent the ideas back at us.`,
+        a: `Yes, fully free and open-source. **Apache 2.0** for all code and the specification. **CC0** (public domain) for the more than 130 design disclosures we've published. Use it in commercial products, fork it, sell things built on top of it. We just ask that you don't try to patent the ideas back at us.`,
       },
       {
         q: 'Where can I read the formal specification?',
@@ -1195,6 +1195,16 @@ From the command line, \`vouch sign "approve order 42" --valid-for 2h\` sets the
         helpLinks: [{ label: 'Sidecar deployment guide', href: '/help/#sidecar-deployment' }],
       },
       {
+        q: 'Can my agent read its own signing key from disk?',
+        a: `Not if you start it with \`vouch run\`. On Linux, \`vouch run -- python agent.py\` starts the agent inside a fence that the kernel enforces. The agent can reach its workspace, the system folders a program needs to start, and the paths you add. The kernel refuses every other file access, for the agent and for every process it starts.
+
+The Vouch Protocol key store is always outside the fence. So the sidecar keeps the key out of the model's context, and the fence keeps it out of the agent's reach on disk. \`vouch run --plan -- python agent.py\` shows the fence without running anything.
+
+It needs Linux 5.13 or newer and no administrator rights. PAD-136 describes how the kernel can go further and enforce what the agent's signed credential allows.`,
+        helpLinks: [{ label: 'Fencing an agent with vouch run', href: '/help/#fenced-run' }],
+        meta: 'PAD-003 - PAD-136',
+      },
+      {
         q: 'How do I verify a delegation chain?',
         a: `Issue the grant with the delegate's DID, then verify the final credential. Each link carries the signed grant it came from, so one call checks the whole chain:
 
@@ -1406,6 +1416,7 @@ Verify on the receiving side with \`verify_tool_call\`. Identity is resolved aut
 - \`vouch sign "<message>"\` sign a message or JSON payload, prints a Vouch-Token. \`--valid-for 10m\` sets how long it stays valid
 - \`vouch verify <token>\` verify a Vouch-Token. The signature is always checked, against your keystore or the key published at the issuer's DID
 - \`vouch sidecar\` run the signing sidecar, which holds the key and signs for your agent
+- \`vouch run -- <command>\` start an agent inside a kernel-enforced fence that keeps it away from your keys (Linux)
 
 **Git**
 
@@ -1637,7 +1648,7 @@ If a dispute arises, the credential and its proof can be presented as evidence; 
       },
       {
         q: 'Is there a defensive disclosure portfolio?',
-        a: `Yes. 55 Prior Art Disclosures (PADs) published under CC0 1.0 Universal at [docs/disclosures/](https://github.com/vouch-protocol/vouch/tree/main/docs/disclosures). Each PAD documents an architectural pattern, threat model, or cryptographic primitive used in or adjacent to Vouch. The portfolio exists to establish prior art and prevent broad patents on Vouch's design decisions.`,
+        a: `Yes. More than 130 Prior Art Disclosures (PADs), dedicated to the public domain under CC0 1.0 Universal, at [docs/disclosures/](https://github.com/vouch-protocol/vouch/tree/main/docs/disclosures). Each PAD documents an architectural pattern, threat model, or cryptographic primitive used in or adjacent to Vouch. The portfolio exists to establish prior art and prevent broad patents on Vouch's design decisions.`,
       },
     ],
   },
