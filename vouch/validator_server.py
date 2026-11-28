@@ -901,7 +901,20 @@ def _new_did_key_identity() -> Any:
 
 
 def _keystore_files(key_dir: str) -> List[str]:
-    return sorted(glob.glob(os.path.join(glob.escape(key_dir), "*.json")))
+    """The keystore's *.json entries that are regular files. Anything else (a
+    directory, a link, a FIFO) is not an identity, so it is passed over
+    without a word, like a hidden file, by the same rule as
+    KeyManager.list_identities."""
+    import stat
+
+    files = []
+    for path in sorted(glob.glob(os.path.join(glob.escape(key_dir), "*.json"))):
+        try:
+            if stat.S_ISREG(os.lstat(path).st_mode):
+                files.append(path)
+        except OSError:  # gone since the listing
+            continue
+    return files
 
 
 def _create_if_empty(km: Any, passphrase: Optional[str]) -> Optional[str]:

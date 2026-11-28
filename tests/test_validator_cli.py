@@ -426,6 +426,54 @@ def test_a_damaged_file_next_to_a_good_identity_is_refused(keystore):
         validator_server.build_validator(parse())
 
 
+def _not_regular_files(keystore, tmp_path):
+    """A directory, a FIFO and a symlink, each named *.json, in the keystore.
+    The symlink points at a real identity file outside the keystore."""
+    (keystore / "x.json").mkdir()
+    made = ["x.json"]
+    if hasattr(os, "mkfifo"):
+        os.mkfifo(str(keystore / "y.json"))
+        made.append("y.json")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    # The fixture keeps every KeyManager in the keystore: save there, then move out.
+    KeyManager().create_identity(generate_identity("linked.example.com"))
+    saved = next(p for p in keystore.glob("*.json") if p.is_file() and not p.is_symlink())
+    target = elsewhere / saved.name
+    os.replace(str(saved), str(target))
+    try:
+        os.symlink(str(target), str(keystore / "z.json"))
+        made.append("z.json")
+    except (OSError, NotImplementedError):  # no symlinks for this user (Windows)
+        pass
+    return sorted(made)
+
+
+def test_entries_that_are_not_regular_files_are_passed_over(keystore, tmp_path):
+    made = _not_regular_files(keystore, tmp_path)
+    # They neither make the keystore count as not empty, nor count as damage.
+    app, did = validator_server.build_validator(parse("--create-identity"))
+    assert did.startswith("did:key:") and app.state.created_identity == did
+    assert sorted(p.name for p in keystore.glob("*.json") if not p.is_file() or p.is_symlink()) == (
+        made
+    )
+    # A restart picks the one real identity and still passes them over.
+    assert validator_server.build_validator(parse("--create-identity"))[1] == did
+
+
+def test_entries_that_are_not_regular_files_sit_beside_a_good_identity(keystore, tmp_path):
+    _not_regular_files(keystore, tmp_path)
+    validator = generate_identity("validator.example.com")
+    KeyManager().create_identity(validator)
+    assert validator_server.build_validator(parse())[1] == validator.did
+
+
+def test_entries_that_are_not_regular_files_are_not_a_key(keystore, tmp_path):
+    _not_regular_files(keystore, tmp_path)
+    with pytest.raises(validator_server.ValidatorSetupError, match="no signing key"):
+        validator_server.build_validator(parse())
+
+
 def test_two_starts_on_one_empty_keystore_make_one_identity(keystore, monkeypatch):
     make = validator_server._new_did_key_identity
 
