@@ -254,7 +254,11 @@ pub fn recovery_split_identity_keys(
     threshold: u16,
     shares: u16,
 ) -> Result<String, CoreError> {
-    Ok(recovery_json::split_identity_keys(&identity_json, threshold, shares)?)
+    Ok(recovery_json::split_identity_keys(
+        &identity_json,
+        threshold,
+        shares,
+    )?)
 }
 
 pub fn recovery_recover_identity(shares_json: String, did: String) -> Result<String, CoreError> {

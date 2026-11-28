@@ -289,7 +289,9 @@ fn check_backup_key(key: &BackupKey) -> Result<()> {
     let decoded = crate::multikey::decode(&key.public_key)
         .map_err(|_| recovery_err("the ML-DSA-44 public key is not a Multikey"))?;
     if decoded.algorithm != MLDSA44 || decoded.raw_key.len() != crate::pq::MLDSA44_PUBLIC_LEN {
-        return Err(recovery_err("the ML-DSA-44 public key is not an ML-DSA-44 key"));
+        return Err(recovery_err(
+            "the ML-DSA-44 public key is not an ML-DSA-44 key",
+        ));
     }
     let pair = crate::pq::MlDsa44KeyPair::from_bytes(&key.private_key, &decoded.raw_key)
         .map_err(|_| recovery_err("the ML-DSA-44 private key is damaged"))?;
@@ -381,9 +383,9 @@ pub fn recover_backup(shares: &[String]) -> Result<RecoveredBackup> {
     let mut threshold: Option<u8> = None;
     let mut pieces = Vec::with_capacity(shares.len());
     for share in shares {
-        let text = share
-            .strip_prefix(SHARE_PREFIX)
-            .ok_or_else(|| recovery_err("these shares come from different backups; use shares from one backup"))?;
+        let text = share.strip_prefix(SHARE_PREFIX).ok_or_else(|| {
+            recovery_err("these shares come from different backups; use shares from one backup")
+        })?;
         let raw = STANDARD
             .decode(text.trim())
             .map_err(|_| recovery_err("a recovery share is damaged: it is not base64"))?;
@@ -417,7 +419,8 @@ pub fn recover_backup(shares: &[String]) -> Result<RecoveredBackup> {
             "the shares do not recover a backup: one of them is damaged or altered",
         ));
     }
-    let unreadable = |why: &str| recovery_err(format!("the recovered backup cannot be read: {why}"));
+    let unreadable =
+        |why: &str| recovery_err(format!("the recovered backup cannot be read: {why}"));
     let backup: serde_json::Value =
         serde_json::from_slice(&data[32..]).map_err(|_| unreadable("it is not JSON"))?;
     if backup.get("v").and_then(|v| v.as_u64()) != Some(BACKUP_VERSION) {
@@ -443,9 +446,12 @@ pub fn recover_backup(shares: &[String]) -> Result<RecoveredBackup> {
     let mut keys = Vec::with_capacity(rows.len());
     for row in rows {
         let text = |name: &str| row.get(name).and_then(|v| v.as_str()).map(str::to_string);
-        let (Some(id), Some(alg), Some(public_key), Some(private)) =
-            (text("id"), text("alg"), text("public_key"), text("private_key"))
-        else {
+        let (Some(id), Some(alg), Some(public_key), Some(private)) = (
+            text("id"),
+            text("alg"),
+            text("public_key"),
+            text("private_key"),
+        ) else {
             return Err(unreadable("a key entry is malformed"));
         };
         let private_key = STANDARD
@@ -458,7 +464,10 @@ pub fn recover_backup(shares: &[String]) -> Result<RecoveredBackup> {
             private_key,
         };
         check_backup_key(&key).map_err(|e| unreadable(&e.to_string()))?;
-        if keys.iter().any(|k: &BackupKey| k.id == key.id || k.alg == key.alg) {
+        if keys
+            .iter()
+            .any(|k: &BackupKey| k.id == key.id || k.alg == key.alg)
+        {
             return Err(unreadable("it repeats a key"));
         }
         keys.push(key);

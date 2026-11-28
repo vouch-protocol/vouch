@@ -35,7 +35,8 @@ fn recovers_every_vector_case() {
             assert!(got.is_err(), "{name}: expected an error, got {got:?}");
             continue;
         }
-        let got: Value = serde_json::from_str(&got.unwrap_or_else(|e| panic!("{name}: {e}"))).unwrap();
+        let got: Value =
+            serde_json::from_str(&got.unwrap_or_else(|e| panic!("{name}: {e}"))).unwrap();
         assert_eq!(got["seed"], want["seed"], "{name}: seed");
         assert_eq!(got["public_key"], want["public_key"], "{name}: public key");
         assert_eq!(got["keys"], want["keys"], "{name}: further keys");
@@ -45,7 +46,9 @@ fn recovers_every_vector_case() {
             Some(d) => d.to_string(),
             None => {
                 use base64::{engine::general_purpose::STANDARD, Engine};
-                let raw = STANDARD.decode(want["public_key"].as_str().unwrap()).unwrap();
+                let raw = STANDARD
+                    .decode(want["public_key"].as_str().unwrap())
+                    .unwrap();
                 let raw: [u8; 32] = raw.try_into().unwrap();
                 ed25519_to_did_key(&raw).unwrap()
             }
@@ -62,14 +65,19 @@ fn split_with_keys_round_trips() {
     let shares: Vec<String> =
         serde_json::from_str(&split_identity_keys(&identity.to_string(), 2, 3).unwrap()).unwrap();
     assert!(shares.iter().all(|s| s.starts_with("vouch-recovery-2:")));
-    let back: Value =
-        serde_json::from_str(&recover_identity(&json!([shares[2], shares[0]]).to_string(), "").unwrap())
-            .unwrap();
+    let back: Value = serde_json::from_str(
+        &recover_identity(&json!([shares[2], shares[0]]).to_string(), "").unwrap(),
+    )
+    .unwrap();
     assert_eq!(back["did"], full["did"]);
     assert_eq!(back["seed"], full["seed"]);
     assert_eq!(back["keys"], full["keys"]);
     // A DID that disagrees with the shares is refused.
-    assert!(recover_identity(&json!([shares[0], shares[1]]).to_string(), "did:web:other.example").is_err());
+    assert!(recover_identity(
+        &json!([shares[0], shares[1]]).to_string(),
+        "did:web:other.example"
+    )
+    .is_err());
     // Too few.
     assert!(recover_identity(&json!([shares[0]]).to_string(), "").is_err());
 }
@@ -81,7 +89,9 @@ fn split_refuses_a_mismatched_post_quantum_key() {
     use base64::{engine::general_purpose::STANDARD, Engine};
     let mut keys = full["keys"].clone();
     // Damage the private half so it no longer matches the stated public key.
-    let mut bytes = STANDARD.decode(keys[0]["private_key"].as_str().unwrap()).unwrap();
+    let mut bytes = STANDARD
+        .decode(keys[0]["private_key"].as_str().unwrap())
+        .unwrap();
     bytes[100] ^= 0xff;
     keys[0]["private_key"] = json!(STANDARD.encode(&bytes));
     let identity = json!({"did": full["did"], "seed": full["seed"], "keys": keys});
@@ -97,7 +107,11 @@ fn seed_only_split_uses_the_backup_format() {
     let shares: Vec<String> = serde_json::from_str(&split_identity(&seed, 3, 5).unwrap()).unwrap();
     assert!(shares.iter().all(|s| s.starts_with("vouch-recovery-2:")));
     let back: Value = serde_json::from_str(
-        &recover_identity(&json!([shares[4], shares[0], shares[2]]).to_string(), "did:web:x.example").unwrap(),
+        &recover_identity(
+            &json!([shares[4], shares[0], shares[2]]).to_string(),
+            "did:web:x.example",
+        )
+        .unwrap(),
     )
     .unwrap();
     assert_eq!(back["seed"], json!(seed));
