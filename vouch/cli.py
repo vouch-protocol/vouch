@@ -2001,6 +2001,13 @@ def _guided_start() -> "list[str] | None":
         print("  Please enter 1, 2, 3, or 4.")
 
 
+def _add_validator_arguments(parser: argparse.ArgumentParser) -> None:
+    """The flags of `vouch validator`, defined without importing FastAPI."""
+    from .validator_flags import add_arguments
+
+    add_arguments(parser)
+
+
 def main(argv: "list[str] | None" = None) -> int:
     """Main entry point for the CLI.
 
@@ -2431,9 +2438,7 @@ def main(argv: "list[str] | None" = None) -> int:
         help="Run a heartbeat validator: it checks an agent's signed heartbeats and issues "
         "short-lived SessionVouchers",
     )
-    from . import validator_server as validator_mod
-
-    validator_mod.add_arguments(p_validator)
+    _add_validator_arguments(p_validator)
 
     p_onboard = subparsers.add_parser(
         "onboard",
@@ -2547,6 +2552,10 @@ def main(argv: "list[str] | None" = None) -> int:
     elif args.command == "sidecar":
         return sidecar_mod.run(args)
     elif args.command == "validator":
+        # Loaded only here: the validator needs the [server] extra (FastAPI),
+        # and every other command must work without it.
+        from . import validator_server as validator_mod
+
         return validator_mod.run(args)
     elif args.command == "onboard":
         from . import onboard as onboard_mod
