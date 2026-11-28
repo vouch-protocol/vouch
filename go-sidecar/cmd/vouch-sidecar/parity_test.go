@@ -292,6 +292,22 @@ func TestHTTPLayerMatchesTheOtherSidecars(t *testing.T) {
 	}
 }
 
+// Header values are used with the spaces and tabs around them removed, as
+// in the Python and TypeScript sidecars.
+func TestHeaderValuesAreTrimmed(t *testing.T) {
+	srv := httptest.NewServer(localHandler(t, newTestSigner(t), serverConfig{token: "t0ken"}))
+	defer srv.Close()
+	addr := strings.TrimPrefix(srv.URL, "http://")
+	intent := withIntent("")
+	for auth, want := range map[string]int{"Bearer t0ken \t": 200, "Bearer  t0ken": 401, "bearer t0ken": 401} {
+		request := "POST /sign HTTP/1.1\r\nHost: 127.0.0.1:8877\r\nContent-Type: \tapplication/json \r\n" +
+			"Authorization: " + auth + "\r\nContent-Length: " + itoa(len(intent)) + "\r\n\r\n" + intent
+		if status, text, _ := rawExchange(t, addr, request); status != want {
+			t.Fatalf("%q: %d %s", auth, status, text)
+		}
+	}
+}
+
 func itoa(n int) string {
 	b, _ := json.Marshal(n)
 	return string(b)
