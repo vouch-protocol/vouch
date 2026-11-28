@@ -24,8 +24,8 @@ import {
   WrongPasswordError,
   type StoredKey,
 } from '../keystore';
-import { decode as decodeMultikey } from '../multikey';
-import { isJsonObject, parsePyJson, pyB64Decode, pyTruthy } from '../pycompat';
+import { decode as decodeMultikey, encodeEd25519Public } from '../multikey';
+import { isJsonObject, parsePyJson, pyTruthy, strictB64url } from '../pycompat';
 
 const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 import {
@@ -73,10 +73,6 @@ export interface ResolveIdentityOptions {
   random?: (size: number) => Uint8Array;
 }
 
-function b64urlDecode(value: string): Uint8Array {
-  const standard = value.replace(/-/g, '+').replace(/_/g, '/');
-  return pyB64Decode(standard + '='.repeat((4 - (standard.length % 4)) % 4), false);
-}
 
 function publicFromSeed(seed: Uint8Array): Uint8Array {
   const key = crypto.createPrivateKey({
@@ -110,7 +106,7 @@ export function seedFromPrivateJwk(raw: unknown): Uint8Array {
   }
   let seed: Uint8Array;
   try {
-    seed = b64urlDecode(d);
+    seed = strictB64url(d);
   } catch {
     seed = new Uint8Array();
   }
@@ -121,7 +117,7 @@ export function seedFromPrivateJwk(raw: unknown): Uint8Array {
   if (pyTruthy(stated)) {
     let matches = false;
     try {
-      const statedBytes = b64urlDecode(stated as string);
+      const statedBytes = strictB64url(stated);
       const derived = publicFromSeed(seed);
       matches =
         statedBytes.length === derived.length &&
@@ -289,8 +285,25 @@ async function identityFromKeystore(o: ResolveIdentityOptions): Promise<Resolved
   };
 }
 
-/** Work out which agent to sign as and load its key. */
+/**
+ * Work out which agent to sign as and load its key. A DID that is the did:key
+ * of a different key is refused, because every credential would fail to
+ * verify against it.
+ */
 export async function resolveIdentity(o: ResolveIdentityOptions): Promise<ResolvedIdentity> {
+  const identity = await findIdentity(o);
+  if (identity.did.startsWith('did:key:')) {
+    const own = 'did:key:' + encodeEd25519Public(publicFromSeed(identity.seed));
+    if (identity.did !== own) {
+      throw new SidecarError(
+        `--did ${identity.did} is the did:key of a different key; this key's did:key is ${own}`
+      );
+    }
+  }
+  return identity;
+}
+
+async function findIdentity(o: ResolveIdentityOptions): Promise<ResolvedIdentity> {
   const did = o.did || undefined;
   if (o.keyPath && o.seedHex) throw new SidecarError(`set only one of --key and ${SEED_ENV}`);
 

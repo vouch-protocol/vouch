@@ -53,6 +53,8 @@ describe.runIf(!ready && Boolean(process.env.VOUCH_REQUIRE_PYTHON_INTEROP))('the
 interface Running {
   base: string;
   stop: () => Promise<void>;
+  /** The JSON log lines written so far. */
+  log: () => string[];
 }
 
 /** Send raw request bytes and read the whole answer. */
@@ -92,12 +94,14 @@ async function startPython(hybrid: boolean): Promise<Running> {
     }
   );
   let out = '';
+  let all = '';
   let err = '';
   child.stderr!.on('data', (d: Buffer) => (err += d.toString()));
   const port = await new Promise<number>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`Python sidecar did not start: ${err}`)), 30_000);
     child.stdout!.on('data', (d: Buffer) => {
       out += d.toString();
+      all += d.toString();
       const m = /"address": "127\.0\.0\.1:(\d+)"/.exec(out);
       if (m) {
         clearTimeout(timer);
@@ -108,6 +112,7 @@ async function startPython(hybrid: boolean): Promise<Running> {
   });
   return {
     base: `http://127.0.0.1:${port}`,
+    log: () => all.split('\n').filter(Boolean),
     stop: () =>
       new Promise<void>((resolve) => {
         child.on('exit', () => resolve());
@@ -117,13 +122,14 @@ async function startPython(hybrid: boolean): Promise<Running> {
 }
 
 async function startTypeScript(hybrid: boolean): Promise<Running> {
+  const lines: string[] = [];
   let stop!: () => void;
   const stopSignal = new Promise<void>((resolve) => (stop = resolve));
   let port = 0;
   const done = main(['--port', '0', ...(hybrid ? ['--hybrid'] : [])], {
     env: { VOUCH_KEY_PASSPHRASE: IDENTITY.passphrase },
     keystoreDir: path.join(home, '.vouch', 'keys'),
-    log: () => undefined,
+    log: (line) => lines.push(line),
     stderr: (t) => {
       throw new Error(t);
     },
@@ -133,6 +139,7 @@ async function startTypeScript(hybrid: boolean): Promise<Running> {
   while (port === 0) await new Promise((r) => setTimeout(r, 10));
   return {
     base: `http://127.0.0.1:${port}`,
+    log: () => lines,
     stop: async () => {
       stop();
       await done;
@@ -235,6 +242,16 @@ describe.skipIf(!ready)('the TypeScript and Python sidecars on one identity', ()
       const [tsStatus, tsBody] = statusAndBody(await rawRequest(ts.base, text));
       expect([text.split('\r\n')[0], tsStatus.slice(0, 3), tsBody]).toEqual([text.split('\r\n')[0], pyStatus.slice(0, 3), pyBody]);
     }
+    // And log the refusals made before answering the same way (time aside).
+    await new Promise((r) => setTimeout(r, 200));
+    const refused = (r: Running) =>
+      r
+        .log()
+        .map((l) => JSON.parse(l))
+        .filter((l) => l.msg === 'refused' && 'path' in l)
+        .map(({ time: _time, ...rest }) => rest);
+    expect(refused(ts).length).toBeGreaterThanOrEqual(3);
+    expect(refused(ts)).toEqual(refused(py));
   });
 
   it('each verifies the classical credentials the other signs', async () => {

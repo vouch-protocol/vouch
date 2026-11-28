@@ -224,6 +224,18 @@ function applyOps(data: Record<string, unknown>, ops: Op[]): string | Buffer {
         parent[last] = body.slice(0, -1) + ALPHABET[ALPHABET.indexOf(body[body.length - 1]) + 1] + text.slice(body.length);
         break;
       }
+      case 'jwk_append':
+      case 'jwk_nudge': {
+        const jwk = parsePyJson(value as string) as Record<string, unknown>;
+        const text = jwk[args[1] as string] as string;
+        const url = ALPHABET.replace('+', '-').replace('/', '_');
+        jwk[args[1] as string] =
+          kind === 'jwk_append'
+            ? text + (args[2] as string)
+            : text.slice(0, -1) + url[url.indexOf(text[text.length - 1]) + 1];
+        parent[last] = pyJsonDumps(jwk, { separators: [',', ':'] });
+        break;
+      }
       case 'set_jwk': {
         const jwk = parsePyJson(value as string) as Record<string, unknown>;
         if (args.length > 2) jwk[args[1] as string] = clone(args[2]);

@@ -123,7 +123,7 @@ npx vouch-sidecar-ts --did did:web:localhost --dev     # a throwaway key for loc
 - `VOUCH_ED25519_SEED` (64 hex characters) uses a key from the environment, together with `--did`.
 - `--dev` uses a random key that lasts for this run only.
 
-With none of these, the sidecar does not start. It never makes up a lasting key. Secrets read from the environment are removed from it as soon as they are read.
+With none of these, the sidecar does not start. It never makes up a lasting key. A DID that is a did:key must be the did:key of the key the sidecar signs with. Secrets read from the environment are removed from it as soon as they are read.
 
 Identities in `~/.vouch/keys` are read as the Python and Go sidecars read them. One saved by an earlier release of the TypeScript store is pointed at `EncryptedFileKeyStore.migrate` instead. `VOUCH_PRIVATE_KEY` and `VOUCH_DID` (read by the Python sidecar) and `--kms` / `VOUCH_SIDECAR_KMS` (in the Python and Go sidecars) stop it with a message that says what to use here.
 
@@ -147,7 +147,7 @@ curl -s http://127.0.0.1:8877/sign -H 'Content-Type: application/json' \
 
 `reputationScore`, `delegationChain` and `credentialStatus` may be added too. The sidecar builds the credential itself, and its dates always come from the sidecar's own clock.
 
-Every number in a request must be between -9007199254740991 and 9007199254740991, and all text must be valid Unicode, so that every sidecar and verifier reads the signed values the same way. A request outside these gets `400`, with the same words from all three sidecars.
+Every number in a request must be between -9007199254740991 and 9007199254740991, all text must be valid Unicode, and objects and lists may nest at most 64 levels deep, so that every sidecar and verifier reads the signed values the same way. A request outside these gets `400`, with the same words from all three sidecars.
 
 ### Settings that keep it safe
 

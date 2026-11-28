@@ -27,7 +27,7 @@ interface RequestSpec {
   method: string;
   target: string;
   headers: Record<string, string>;
-  body: null | { text: string } | { b64: string } | { big: number };
+  body: null | { text: string } | { b64: string } | { big: number } | { long_list: number };
 }
 
 interface ResponseRecord {
@@ -102,6 +102,9 @@ function requestBody(spec: RequestSpec['body']): Buffer {
   if (spec === null) return Buffer.alloc(0);
   if ('text' in spec) return Buffer.from(spec.text, 'utf8');
   if ('b64' in spec) return Buffer.from(spec.b64, 'base64');
+  if ('long_list' in spec) {
+    return Buffer.from('{"note": "\\udfff", "x": [' + new Array(spec.long_list).fill('1').join(',') + ']}');
+  }
   return Buffer.concat([Buffer.from('{"intent": "'), Buffer.alloc(spec.big, 'x'), Buffer.from('"}')]);
 }
 
@@ -146,9 +149,18 @@ const DIFFERENCES: Record<string, { why: string; status: number; body: string | 
     body: GO_ADVICE,
   },
   'sign/hybrid without a saved key, bad intent': {
-    why: 'As in the Go sidecar, a missing post-quantum key is reported before the intent is checked.',
+    why:
+      'The same status at the same point as the Python sidecar (the key is checked before the ' +
+      'intent fields); the advice is the Go sidecar\'s, as above.',
     status: 409,
     body: GO_ADVICE,
+  },
+  'sign/hybrid without a saved key, no intent': {
+    why:
+      'As in the Go sidecar, a request with no intent object is refused for that before the ' +
+      'post-quantum key is looked at. The Python sidecar checks the key first.',
+    status: 400,
+    body: 'the request needs an intent with action, target and resource\n',
   },
   'sign/hybrid with credential status': {
     why:

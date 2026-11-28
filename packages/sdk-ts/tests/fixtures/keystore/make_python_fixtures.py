@@ -123,6 +123,19 @@ def apply_ops(data, ops):
         elif kind == "non_canonical":
             parent, last = _walk(data, op[1])
             parent[last] = _non_canonical(parent[last])
+        elif kind in ("jwk_append", "jwk_nudge"):
+            # Change the text of one member of a JWK held as a JSON string:
+            # add text after it, or move its last character one place along
+            # the base64url alphabet (the same bytes, written another way).
+            parent, last = _walk(data, op[1])
+            jwk_data = json.loads(parent[last])
+            member = jwk_data[op[2]]
+            if kind == "jwk_append":
+                jwk_data[op[2]] = member + op[3]
+            else:
+                url = _ALPHABET.replace("+", "-").replace("/", "_")
+                jwk_data[op[2]] = member[:-1] + url[url.index(member[-1]) + 1]
+            parent[last] = json.dumps(jwk_data, separators=(",", ":"))
         elif kind == "set_jwk":
             # Change one member of a JWK held as a JSON string.
             parent, last = _walk(data, op[1])
@@ -299,6 +312,17 @@ def cases():
         ("private JWK with a short d", [["set_jwk", ["private_key"], "d", "AAAA"]]),
         ("private JWK with a number for d", [["set_jwk", ["private_key"], "d", 7]]),
         ("private JWK not JSON", [["set", ["private_key"], "{"]]),
+        ("private JWK d with one padding character", [["jwk_append", ["private_key"], "d", "="]]),
+        ("private JWK d with two padding characters", [["jwk_append", ["private_key"], "d", "=="]]),
+        (
+            "private JWK d with three padding characters",
+            [["jwk_append", ["private_key"], "d", "==="]],
+        ),
+        ("private JWK d not canonical", [["jwk_nudge", ["private_key"], "d"]]),
+        ("private JWK d in the standard alphabet", [["set_jwk", ["private_key"], "d", "+" * 43]]),
+        ("private JWK d with a space", [["jwk_append", ["private_key"], "d", " "]]),
+        ("private JWK x padded", [["jwk_append", ["private_key"], "x", "="]]),
+        ("top public key x padded", [["jwk_append", ["public_key"], "x", "="]]),
         ("private JWK an object", [["set", ["private_key"], {"kty": "OKP"}]]),
         ("top private key a number", [["set", ["private_key"], 7]]),
         ("private key with non-canonical trailing bits", [["non_canonical", k0 + ["private_key"]]]),

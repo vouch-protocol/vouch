@@ -8,6 +8,7 @@
  */
 
 import { spawn } from 'child_process';
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
 import * as net from 'net';
@@ -18,6 +19,8 @@ import { PassThrough } from 'stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { EncryptedFileKeyStore } from '../src/keystore';
+import { encodeEd25519Public } from '../src/multikey';
+import { generateIdentity } from '../src/signer';
 import { resolveIdentity } from '../src/sidecar/identity';
 import { askPassphraseOnTerminal, buildSidecar, main, parseArgs, type SidecarArgs } from '../src/sidecar/run';
 import {
@@ -908,5 +911,112 @@ describe('a running sidecar', () => {
     expect(answer).toMatch(/^HTTP\/1\.1 200 /);
     expect(answer).toContain('"proofValue"');
     expect(await running.done).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Round two of the shared rules
+// ---------------------------------------------------------------------------
+
+describe('a did:key that names a different key', () => {
+  const seed = new Uint8Array(Buffer.from(SEED_HEX, 'hex'));
+  const ownDidKey = (s: Uint8Array): string => {
+    const priv = crypto.createPrivateKey({
+      key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(s)]),
+      format: 'der',
+      type: 'pkcs8',
+    });
+    const x = crypto.createPublicKey(priv).export({ format: 'jwk' }).x as string;
+    return 'did:key:' + encodeEd25519Public(new Uint8Array(Buffer.from(x, 'base64url')));
+  };
+  const other = 'did:key:' + encodeEd25519Public(new Uint8Array(32).fill(9));
+  const refusal = (own: string) => `--did ${other} is the did:key of a different key; this key's did:key is ${own}`;
+
+  it('is refused for a key from the environment, and its own did:key is accepted', async () => {
+    expect(await startupError(['--did', other], { VOUCH_ED25519_SEED: SEED_HEX })).toBe(refusal(ownDidKey(seed)));
+    expect((await build(['--did', ownDidKey(seed)], { VOUCH_ED25519_SEED: SEED_HEX })).did).toBe(ownDidKey(seed));
+  });
+
+  it('is refused with --dev', async () => {
+    expect(await startupError(['--did', other, '--dev'])).toMatch(
+      new RegExp(`^--did ${other} is the did:key of a different key; this key's did:key is did:key:z6Mk`)
+    );
+  });
+
+  it('is refused for a key file', async () => {
+    const file = path.join(home, 'key.json');
+    fs.writeFileSync(file, PY.main.private_key_jwk);
+    const jwk = JSON.parse(PY.main.private_key_jwk);
+    const own = ownDidKey(new Uint8Array(Buffer.from(jwk.d, 'base64url')));
+    expect(await startupError(['--key', file, '--did', other])).toBe(refusal(own));
+    expect((await build(['--key', file, '--did', own])).did).toBe(own);
+  });
+
+  it('is refused for a saved identity', async () => {
+    const keys = await generateIdentity();
+    await new EncryptedFileKeyStore({ keyDir }).save({ did: other, privateKeyJwk: keys.privateKeyJwk, publicKeyJwk: keys.publicKeyJwk });
+    const own = ownDidKey(new Uint8Array(Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url')));
+    expect(await startupError()).toBe(refusal(own));
+  });
+
+  it('does not apply to other DID methods', async () => {
+    expect((await build(['--did', 'did:web:localhost', '--dev'])).did).toBe('did:web:localhost');
+  });
+});
+
+describe('base64url in a key file', () => {
+  const jwk = JSON.parse(PY.main.private_key_jwk) as { d: string; x: string };
+  const file = path.join(os.tmpdir(), `vouch-jwk-${process.pid}.json`);
+  const startWith = async (changed: Record<string, unknown>) => {
+    fs.writeFileSync(file, JSON.stringify({ ...jwk, ...changed }));
+    try {
+      return await build(['--key', file, '--did', 'did:web:x']).then(() => 'started', (e: Error) => e.message);
+    } finally {
+      fs.rmSync(file, { force: true });
+    }
+  };
+  const nudge = (text: string): string => {
+    const url = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    return text.slice(0, -1) + url[url.indexOf(text[text.length - 1]) + 1];
+  };
+
+  it('takes d and x with or without up to two padding characters', async () => {
+    expect(await startWith({ d: jwk.d + '=' })).toBe('started');
+    expect(await startWith({ d: jwk.d + '==', x: jwk.x + '=' })).toBe('started');
+  });
+
+  it('refuses d that is not strict base64url', async () => {
+    for (const d of [jwk.d + '===', nudge(jwk.d), jwk.d.replace(/[-_]/g, '+') + (/[-_]/.test(jwk.d) ? '' : '+'), ` ${jwk.d}`]) {
+      expect([d, await startWith({ d })]).toEqual([d, 'the private key must be 32 bytes, base64url-encoded']);
+    }
+  });
+
+  it('refuses x that is not strict base64url', async () => {
+    for (const x of [jwk.x + '===', nudge(jwk.x)]) {
+      expect([x, await startWith({ x })]).toEqual([x, 'the public key in the key file does not match its private key']);
+    }
+  });
+});
+
+describe('refusals before a request is answered', () => {
+  it('are logged like the others, with the target', async () => {
+    const log: string[] = [];
+    const { port, close } = await serve(devSidecar({}, log));
+    try {
+      await raw(port, 'GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: evil.example\r\n\r\n');
+      await raw(port, 'GET http://127.0.0.1/sign HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n');
+      await raw(port, `POST /sign HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: ${MAX_BODY_BYTES + 1}\r\n\r\n{`);
+    } finally {
+      await close();
+    }
+    expect(log.map((l) => {
+      const { time, ...rest } = JSON.parse(l);
+      expect(time).toMatch(/Z$/);
+      return rest;
+    })).toEqual([
+      { level: 'WARN', msg: 'refused', status: 400, reason: 'the request has more than one Host header', path: '/health' },
+      { level: 'WARN', msg: 'refused', status: 400, reason: 'the request target must be a path', path: 'http://127.0.0.1/sign' },
+      { level: 'WARN', msg: 'refused', status: 400, reason: 'the request is too large', path: '/sign' },
+    ]);
   });
 });

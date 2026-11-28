@@ -681,6 +681,111 @@ CASES = (
 )
 
 
+def _nested(levels, open_="[", close="]", inner="1"):
+    return open_ * levels + inner + close * levels
+
+
+_I = json.dumps(INTENT)[1:-1]  # the intent members, to add more after them
+CASES += [
+    # Nesting: the body object is level 1 and the intent level 2, so k lists
+    # inside the intent reach level 2 + k.
+    (
+        "nested 64 levels",
+        "default",
+        [post("/sign", {"text": '{"intent": {%s, "n": %s}}' % (_I, _nested(62))})],
+    ),
+    (
+        "nested 65 levels",
+        "default",
+        [post("/sign", {"text": '{"intent": {%s, "n": %s}}' % (_I, _nested(63))})],
+    ),
+    (
+        "nested 65 levels of objects outside the intent",
+        "default",
+        [
+            post(
+                "/sign",
+                {
+                    "text": '{"intent": %s, "x": %s}'
+                    % (json.dumps(INTENT), _nested(64, '{"a": ', "}", "0"))
+                },
+            )
+        ],
+    ),
+    (
+        "nested 64 levels of objects outside the intent",
+        "default",
+        [
+            post(
+                "/sign",
+                {
+                    "text": '{"intent": %s, "x": %s}'
+                    % (json.dumps(INTENT), _nested(63, '{"a": ', "}", "0"))
+                },
+            )
+        ],
+    ),
+    (
+        "too deep and not Unicode, deep member first",
+        "default",
+        [
+            post(
+                "/sign",
+                {"text": '{"intent": {%s, "n": %s}, "note": "\\ud800"}' % (_I, _nested(70))},
+            )
+        ],
+    ),
+    (
+        "too deep and not Unicode, text member first",
+        "default",
+        [
+            post(
+                "/sign",
+                {"text": '{"note": "\\ud800", "intent": {%s, "n": %s}}' % (_I, _nested(70))},
+            )
+        ],
+    ),
+    (
+        "too deep in a member name's object",
+        "default",
+        [
+            post(
+                "/sign",
+                {"text": '{"intent": %s, "x\\udc00": %s}' % (json.dumps(INTENT), _nested(70))},
+            )
+        ],
+    ),
+    (
+        "nested 9000 levels",
+        "default",
+        [post("/sign", {"text": '{"intent": %s, "x": %s}' % (json.dumps(INTENT), _nested(9000))})],
+    ),
+    (
+        "nested 20000 levels",
+        "default",
+        [post("/sign", {"text": '{"intent": %s, "x": %s}' % (json.dumps(INTENT), _nested(20000))})],
+    ),
+    ("a long flat list", "default", [post("/sign", {"long_list": 520000})]),
+    # Python keeps keys in the order they were written, numeric-looking ones too.
+    (
+        "keys that look like numbers keep their order",
+        "default",
+        [
+            post(
+                "/sign",
+                {
+                    "text": '{"intent": {"action": "a", "b": 1, "10": 2, "target": "t", "2": 3, "resource": "r"}}'
+                },
+            )
+        ],
+    ),
+    # A target the handler is given that is not a path.
+    ("a target that is not a path", "default", [get("*")]),
+    ("an empty target", "default", [get("")]),
+    ("sign/hybrid without a saved key, no intent", "no-pq", [post("/sign/hybrid", body({}))]),
+]
+
+
 def _request_body(spec):
     if spec is None:
         return b""
@@ -688,6 +793,9 @@ def _request_body(spec):
         return spec["text"].encode("utf-8")
     if "b64" in spec:
         return base64.b64decode(spec["b64"])
+    if "long_list" in spec:
+        # A long list, walked before the text that is not Unicode written before it.
+        return ('{"note": "\\udfff", "x": [' + ",".join(["1"] * spec["long_list"]) + "]}").encode()
     return b'{"intent": "' + b"x" * spec["big"] + b'"}'
 
 

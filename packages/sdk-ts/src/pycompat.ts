@@ -37,6 +37,35 @@ export interface ParsePyJsonOptions {
    * `parse_float` hooks do.
    */
   onNumber?: (lexeme: string, isFloat: boolean) => void;
+  /**
+   * How deeply objects and lists may nest before the text is refused, as
+   * Python's decoder refuses it (CPython 3.12 stops at 9997 levels).
+   */
+  maxDepth?: number;
+}
+
+/** The nesting CPython 3.12's json decoder reaches before it gives up. */
+export const PY_JSON_MAX_DEPTH = 9997;
+
+/** Where `parsePyJson` keeps an object's keys in the order Python keeps them. */
+const PY_KEY_ORDER = Symbol('pyKeyOrder');
+
+/**
+ * An object's keys in the order Python's dict has them: the order they were
+ * first written. JavaScript puts keys that look like array indexes ("1", "2")
+ * first, so objects read by `parsePyJson` carry their written order.
+ */
+export function pyKeys(obj: object): string[] {
+  const own = Object.keys(obj);
+  const order = (obj as { [PY_KEY_ORDER]?: string[] })[PY_KEY_ORDER];
+  if (!order) return own;
+  const present = new Set(own);
+  const out = order.filter((k) => present.has(k));
+  if (out.length !== own.length) {
+    const seen = new Set(out);
+    for (const k of own) if (!seen.has(k)) out.push(k);
+  }
+  return out;
 }
 
 const JSON_WHITESPACE = new Set([' ', '\t', '\n', '\r']);
@@ -62,6 +91,8 @@ const JSON_ESCAPES: Record<string, string> = {
  *   `constants` is not set. Errors thrown by `onNumber` pass through.
  */
 export function parsePyJson(text: string, opts: ParsePyJsonOptions = {}): unknown {
+  const maxDepth = opts.maxDepth ?? PY_JSON_MAX_DEPTH;
+  let depth = 0;
   let at = 0;
   const fail = (what: string): never => {
     throw new PyJsonError(`${what} at character ${at}`);
@@ -146,12 +177,18 @@ export function parsePyJson(text: string, opts: ParsePyJsonOptions = {}): unknow
     skip();
     const ch = text[at];
     if (ch === '"') return string();
+    if (ch === '{' || ch === '[') {
+      if (++depth > maxDepth) fail('it is nested too deeply');
+    }
     if (ch === '{') {
       at++;
       const obj: Record<string, unknown> = {};
+      const order: string[] = [];
+      Object.defineProperty(obj, PY_KEY_ORDER, { value: order, enumerable: false });
       skip();
       if (text[at] === '}') {
         at++;
+        depth--;
         return obj;
       }
       while (true) {
@@ -162,11 +199,14 @@ export function parsePyJson(text: string, opts: ParsePyJsonOptions = {}): unknow
         if (text[at] !== ':') fail("Expecting ':' delimiter");
         at++;
         const item = value();
+        // A repeated key keeps its first place and its last value, as in Python.
+        if (!Object.prototype.hasOwnProperty.call(obj, key)) order.push(key);
         // Own data property, so a key such as "__proto__" is kept as data.
         Object.defineProperty(obj, key, { value: item, writable: true, enumerable: true, configurable: true });
         skip();
         if (text[at] === '}') {
           at++;
+          depth--;
           return obj;
         }
         if (text[at] !== ',') fail("Expecting ',' delimiter");
@@ -179,6 +219,7 @@ export function parsePyJson(text: string, opts: ParsePyJsonOptions = {}): unknow
       skip();
       if (text[at] === ']') {
         at++;
+        depth--;
         return arr;
       }
       while (true) {
@@ -186,6 +227,7 @@ export function parsePyJson(text: string, opts: ParsePyJsonOptions = {}): unknow
         skip();
         if (text[at] === ']') {
           at++;
+          depth--;
           return arr;
         }
         if (text[at] !== ',') fail("Expecting ',' delimiter");
@@ -214,7 +256,7 @@ export function parsePyJson(text: string, opts: ParsePyJsonOptions = {}): unknow
   try {
     result = value();
   } catch (e) {
-    // Nesting deeper than the stack allows: Python gives up too.
+    // Nesting deeper than the stack allows (never below maxDepth in practice).
     if (e instanceof RangeError) throw new PyJsonError('it is nested too deeply');
     throw e;
   }
@@ -230,21 +272,35 @@ export function isWellFormedText(text: string): boolean {
 
 /** True when every string in a parsed JSON value, keys included, is well formed. */
 export function allTextWellFormed(value: unknown): boolean {
-  const stack: unknown[] = [value];
+  return requestProblem(value, Infinity) === null;
+}
+
+/**
+ * Why a parsed request cannot be signed exactly, or null: "text" for a string
+ * that is not valid Unicode (a lone surrogate, keys included), "depth" for
+ * objects and lists nested deeper than `maxDepth` (the top level is 1).
+ *
+ * The walk is the same stack walk as the Python sidecar's `_request_problem`,
+ * in the same order, so a request with both problems gets the same answer.
+ */
+export function requestProblem(value: unknown, maxDepth: number): 'text' | 'depth' | null {
+  const stack: Array<[unknown, number]> = [[value, 1]];
   while (stack.length > 0) {
-    const item = stack.pop();
+    const [item, depth] = stack.pop() as [unknown, number];
     if (typeof item === 'string') {
-      if (!isWellFormedText(item)) return false;
-    } else if (Array.isArray(item)) {
-      stack.push(...item);
-    } else if (isJsonObject(item)) {
-      for (const [k, v] of Object.entries(item)) {
-        if (!isWellFormedText(k)) return false;
-        stack.push(v);
+      if (!isWellFormedText(item)) return 'text';
+    } else if (Array.isArray(item) || isJsonObject(item)) {
+      if (depth > maxDepth) return 'depth';
+      if (Array.isArray(item)) {
+        for (const v of item) stack.push([v, depth + 1]);
+      } else {
+        const keys = pyKeys(item);
+        for (const k of keys) stack.push([k, depth]);
+        for (const k of keys) stack.push([item[k], depth + 1]);
       }
     }
   }
-  return true;
+  return null;
 }
 
 /**
@@ -305,7 +361,7 @@ export function pyJsonDumps(value: unknown, opts: PyJsonDumpsOptions = {}): stri
       return wrap('[', ']', parts, level);
     }
     if (typeof v === 'object') {
-      let keys = Object.keys(v as Record<string, unknown>).filter(
+      let keys = pyKeys(v as Record<string, unknown>).filter(
         (k) => (v as Record<string, unknown>)[k] !== undefined
       );
       if (keys.length === 0) return '{}';
@@ -500,6 +556,25 @@ export function pyB64Decode(text: unknown, strict: boolean): Uint8Array {
   }
   if (quadPos !== 0) throw new PyBase64Error('Incorrect padding');
   return new Uint8Array(out);
+}
+
+/**
+ * Strict base64url, as a JWK member: the URL-safe alphabet, at most two
+ * trailing "=", and written the one canonical way (Python's `_b64url_decode`
+ * in the sidecar and `_strict_b64url` in the keystore).
+ *
+ * @throws PyBase64Error for anything else, including non-strings.
+ */
+export function strictB64url(value: unknown): Uint8Array {
+  if (typeof value !== 'string') throw new PyBase64Error('not base64url');
+  const text = value.replace(/=+$/, '');
+  if (!text || !/^[A-Za-z0-9_-]+$/.test(text) || value.length - text.length > 2) {
+    throw new PyBase64Error('not base64url');
+  }
+  if (text.length % 4 === 1) throw new PyBase64Error('not base64url');
+  const raw = Buffer.from(text, 'base64url');
+  if (raw.toString('base64url') !== text) throw new PyBase64Error('not canonical base64url');
+  return new Uint8Array(raw);
 }
 
 /** Standard base64 with padding, as Python's `base64.b64encode` writes it. */

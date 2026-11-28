@@ -40,6 +40,7 @@ import {
   pyB64Decode,
   pyB64Encode,
   pyJsonDumps,
+  strictB64url,
 } from './pycompat';
 
 /** The algorithm name of an identity's post-quantum key. */
@@ -241,12 +242,6 @@ function deriveKey(password: string, s: ScryptSettings): Buffer {
   return crypto.scryptSync(password, s.salt, 32, { N: s.n, r: s.r, p: s.p, maxmem });
 }
 
-/** Python's `base64.urlsafe_b64decode(d + "=" * (-len(d) % 4))`. */
-function urlsafeB64Decode(text: string): Uint8Array {
-  const padded = text + '='.repeat((4 - (text.length % 4)) % 4);
-  return pyB64Decode(padded.replace(/-/g, '+').replace(/_/g, '/'), false);
-}
-
 function ed25519PublicX(seed: Uint8Array): string {
   const key = crypto.createPrivateKey({
     key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(seed)]),
@@ -265,9 +260,7 @@ function checkEd25519Halves(privateJwk: unknown, publicJwk: unknown): void {
     if (typeof privateJwk !== 'string' || typeof publicJwk !== 'string') throw new Error('not text');
     priv = parsePyJson(privateJwk, { constants: true });
     pub = parsePyJson(publicJwk, { constants: true });
-    const d = member(priv, 'd');
-    if (typeof d !== 'string') throw new Error('d is not text');
-    const seed = urlsafeB64Decode(d);
+    const seed = strictB64url(member(priv, 'd'));
     if (seed.length !== 32) throw new Error('not a 32-byte seed');
     x = ed25519PublicX(seed);
   } catch {

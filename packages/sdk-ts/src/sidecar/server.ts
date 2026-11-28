@@ -44,12 +44,12 @@ import {
 import { encodeEd25519Public, encodeMLDSA44Public } from '../multikey';
 import { canonicalize } from '../jcs';
 import {
-  allTextWellFormed,
   isJsonObject,
   parsePyJson,
   plainJson,
   pyJsonDumps,
   pyTruthy,
+  requestProblem,
 } from '../pycompat';
 import { buildVouchCredential, type DelegationLink, type Intent } from '../vc';
 
@@ -91,6 +91,11 @@ export const NUMBER_LIMIT_TEXT =
   `numbers in an intent must be between -${Number.MAX_SAFE_INTEGER} and ${Number.MAX_SAFE_INTEGER}`;
 
 class NumberTooLarge extends Error {}
+
+/** How deeply a request may nest objects and lists (the body object is level 1). */
+export const MAX_REQUEST_DEPTH = 64;
+const TOO_DEEP_TEXT = `the request is nested too deeply (more than ${MAX_REQUEST_DEPTH} levels)`;
+const NOT_UNICODE_TEXT = 'cannot sign this intent: it contains text that is not valid Unicode';
 
 /** Python's bounded parse_int and parse_float hooks, on the number as written. */
 function checkNumber(lexeme: string, isFloat: boolean): void {
@@ -505,6 +510,7 @@ export class Sidecar {
     const info: RequestInfo = {};
     let response: SidecarResponse;
     try {
+      if (!path.startsWith('/')) throw new Refusal(400, 'the request target must be a path');
       this.guardHost(lowered.host ?? '');
       response = this.route(method, path, lowered, body, info);
     } catch (error) {
@@ -646,9 +652,11 @@ export class Sidecar {
     if (!isJsonObject(request)) {
       throw new Refusal(400, 'invalid request: the body must be a JSON object');
     }
-    if (!allTextWellFormed(request)) {
-      throw new Refusal(400, 'cannot sign this intent: it contains text that is not valid Unicode');
-    }
+    // Text that is not valid Unicode, or nesting deeper than every sidecar
+    // reads, in one walk, reporting whichever it meets first (as Python does).
+    const problem = requestProblem(request, MAX_REQUEST_DEPTH);
+    if (problem === 'text') throw new Refusal(400, NOT_UNICODE_TEXT);
+    if (problem === 'depth') throw new Refusal(400, TOO_DEEP_TEXT);
 
     // The credential is always built here, from the intent. A caller-built
     // credential, or caller-chosen dates, are not read.
@@ -859,29 +867,35 @@ export class Sidecar {
   }
 
   private serve(req: IncomingMessage, res: ServerResponse): void {
+    let target = req.url ?? '/';
+    // As Python's http.server does: "//x/sign" is the path "/x/sign", never a
+    // host name followed by a path.
+    if (target.startsWith('//')) target = '/' + target.replace(/^\/+/, '');
+    // Refusals made before the request is answered are logged like the
+    // others, with the target, as the Python sidecar logs them.
+    const refuse = (reason: string): void => {
+      this.writeLog('WARN', 'refused', { status: 400, reason, path: clip(target) });
+      refuseEarly(req, res, reason);
+    };
     // Node keeps only the first of several Host headers; count them as sent.
     let hosts = 0;
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
       if (req.rawHeaders[i].toLowerCase() === 'host') hosts++;
     }
     if (hosts > 1) {
-      refuseEarly(req, res, 'the request has more than one Host header');
+      refuse('the request has more than one Host header');
       return;
     }
-    let target = req.url ?? '/';
     if (!target.startsWith('/')) {
       // An absolute-form target (http://host/sign) names its own host; only
       // paths are served here.
-      refuseEarly(req, res, 'the request target must be a path');
+      refuse('the request target must be a path');
       return;
     }
-    // As Python's http.server does: "//x/sign" is the path "/x/sign", never a
-    // host name followed by a path.
-    if (target.startsWith('//')) target = '/' + target.replace(/^\/+/, '');
     const declared = req.headers['content-length'];
     const length = declared === undefined ? 0 : /^\d+$/.test(declared) ? Number(declared) : -1;
     if (length < 0 || length > MAX_BODY_BYTES) {
-      tooLarge(req, res);
+      refuse('the request is too large');
       return;
     }
     const chunks: Buffer[] = [];
@@ -892,7 +906,7 @@ export class Sidecar {
       received += chunk.length;
       if (received > MAX_BODY_BYTES) {
         refused = true;
-        tooLarge(req, res);
+        refuse('the request is too large');
         return;
       }
       chunks.push(chunk);
@@ -937,10 +951,6 @@ function refuseEarly(req: IncomingMessage, res: ServerResponse, reason: string):
   req.pause();
 }
 
-/** Refuse a body over the limit without reading the rest of it. */
-function tooLarge(req: IncomingMessage, res: ServerResponse): void {
-  refuseEarly(req, res, 'the request is too large');
-}
 
 /**
  * Create (but do not start) a Node HTTP server for a sidecar. The caller is
