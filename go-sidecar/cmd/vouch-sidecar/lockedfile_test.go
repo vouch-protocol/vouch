@@ -154,7 +154,10 @@ func TestPassphraseGivenForAnUnlockedFileIsRefused(t *testing.T) {
 func TestLockedKeyFileIsSentToTheKeystore(t *testing.T) {
 	path := filepath.Join("testdata", "locked-identity.json")
 	_, err := resolveIdentity(keyOptions{keyPath: path})
-	if err == nil || !strings.Contains(err.Error(), "keystore") || !strings.Contains(err.Error(), passphraseEnv) {
+	// The Python and TypeScript sidecars give the same text.
+	const want = "the key file is locked with a passphrase. Keep it in the keystore and start " +
+		"the sidecar with --did, which asks for the passphrase"
+	if err == nil || err.Error() != want {
 		t.Fatalf("a locked --key file should point to the keystore: %v", err)
 	}
 }

@@ -595,9 +595,9 @@ func keyFileKeys(top map[string]json.RawMessage, settle func(fileDID string) err
 		return nil, "", nil, errors.New("the key file is damaged: its 'encrypted' member is not true or false")
 	}
 	if locked {
-		return nil, "", nil, fmt.Errorf(
-			"the key file is locked with a passphrase. Keep it in the keystore (~/.vouch/keys) "+
-				"and start the sidecar with --did: it asks for the passphrase, or reads %s", passphraseEnv,
+		return nil, "", nil, errors.New(
+			"the key file is locked with a passphrase. Keep it in the keystore and start " +
+				"the sidecar with --did, which asks for the passphrase",
 		)
 	}
 	jwk := top
