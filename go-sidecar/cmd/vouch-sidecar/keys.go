@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -191,14 +190,15 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 
 	path, err := keystorePath(dir, did)
 	if err != nil {
-		return identity{}, err
+		// A DID that makes no usable file name has no saved identity.
+		return identity{}, noKeyError(did)
 	}
 	_, top, err := readIdentityFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return identity{}, noKeyError(did)
 	}
 	if err != nil {
-		return identity{}, fmt.Errorf("identity for %s: %w", did, err)
+		return identity{}, identityError(did, err)
 	}
 	// Different DIDs can share a file name, so the file has to name this exact
 	// DID before its key is used for it.
@@ -207,11 +207,11 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	}
 	public, ok := stringField(top, "public_key")
 	if !ok || public == "" {
-		return identity{}, fmt.Errorf("identity for %s: %w", did, damaged("it has no public key"))
+		return identity{}, identityError(did, damaged("it has no public key"))
 	}
 	locked, err := lockedState(top)
 	if err != nil {
-		return identity{}, fmt.Errorf("identity for %s: %w", did, err)
+		return identity{}, identityError(did, err)
 	}
 
 	// The reference reader's order: open the private JWK, check it against
@@ -235,7 +235,7 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 			return identity{}, fmt.Errorf("wrong passphrase for %s", did)
 		}
 		if err != nil {
-			return identity{}, fmt.Errorf("identity for %s: %w", did, err)
+			return identity{}, identityError(did, err)
 		}
 	} else {
 		if passphrase != "" {
@@ -246,22 +246,22 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 			)
 		}
 		if _, present := top["private_key"]; !present {
-			return identity{}, fmt.Errorf("identity for %s: %w", did, damaged("it has no private key"))
+			return identity{}, identityError(did, damaged("it has no private key"))
 		}
 		// `vouch init` writes the private JWK as a JSON string; the reference
 		// reader takes nothing else here.
 		var isText bool
 		if privateText, isText = stringField(top, "private_key"); !isText {
-			return identity{}, fmt.Errorf("identity for %s: %w", did, damaged("its Ed25519 key cannot be read"))
+			return identity{}, identityError(did, damaged("its Ed25519 key cannot be read"))
 		}
 	}
 	seed, err := checkEd25519Halves(privateText, public)
 	if err != nil {
-		return identity{}, fmt.Errorf("identity for %s: %w", did, err)
+		return identity{}, identityError(did, err)
 	}
 	pq, err := postQuantumKey(top, sealed)
 	if err != nil {
-		return identity{}, fmt.Errorf("identity for %s: %w", did, err)
+		return identity{}, identityError(did, err)
 	}
 	// Then the sidecar's own check of the private JWK, as in the reference.
 	jwk, err := privateJWKFromText(privateText)
@@ -306,7 +306,41 @@ func keystorePath(dir, did string) (string, error) {
 	if name == "" {
 		return "", fmt.Errorf("%q is not a usable identity name", did)
 	}
-	return filepath.Join(dir, name+".json"), nil
+	path := filepath.Join(dir, name+".json")
+	// As in the reference reader, the file must resolve inside the keystore:
+	// a link that leads elsewhere is not an identity saved there.
+	if filepath.Dir(realpathLoose(path)) != realpathLoose(dir) {
+		return "", fmt.Errorf("the keystore file for %q leads outside the keystore", did)
+	}
+	return path, nil
+}
+
+// realpathLoose resolves links the way Python's os.path.realpath does: as far
+// as they go, without failing on a path that does not exist.
+func realpathLoose(path string) string {
+	path = filepath.Clean(path)
+	for hops := 0; hops < 40; hops++ {
+		info, err := os.Lstat(path)
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			break
+		}
+		target, err := os.Readlink(path)
+		if err != nil {
+			break
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(path), target)
+		}
+		path = filepath.Clean(target)
+	}
+	parent := filepath.Dir(path)
+	if parent == path {
+		return path
+	}
+	if resolved, err := filepath.EvalSymlinks(parent); err == nil {
+		return filepath.Join(resolved, filepath.Base(path))
+	}
+	return filepath.Join(realpathLoose(parent), filepath.Base(path))
 }
 
 // listKeystore returns the DIDs of the identities saved in dir, sorted.
@@ -442,23 +476,26 @@ func postQuantumKey(top map[string]json.RawMessage, sealed cipher.AEAD) (*mldsa4
 		if err != nil {
 			return nil, damaged("its ML-DSA-44 key cannot be read")
 		}
-		// The same checks in the same order as the reference reader: the
-		// public key, the private key's size, then the two halves recomputed
-		// against each other (signer.MLDSA44KeysMatch, a port of
+		// The same checks in the same order and words as the reference
+		// reader: the public key, the private key's size, then the two halves
+		// recomputed against each other (signer.MLDSA44KeysMatch, a port of
 		// vouch/mldsa_check.py).
 		algorithm, stated, err := signer.MultikeyDecode(public)
-		if err != nil || algorithm != algMLDSA44 || len(stated) != mldsa44.PublicKeySize {
-			return nil, damaged("its ML-DSA-44 public key is not an ML-DSA-44 Multikey")
+		if err != nil {
+			return nil, savedKeyDamaged("public key is not a Multikey")
+		}
+		if algorithm != algMLDSA44 || len(stated) != mldsa44.PublicKeySize {
+			return nil, savedKeyDamaged("public key is not an ML-DSA-44 key")
 		}
 		if len(raw) != mldsa44.PrivateKeySize {
-			return nil, damaged("its ML-DSA-44 private key is the wrong size")
+			return nil, savedKeyDamaged("private key is the wrong size")
 		}
 		if !signer.MLDSA44KeysMatch(stated, raw) {
-			return nil, damaged("its ML-DSA-44 public key does not match its private key")
+			return nil, savedKeyDamaged("public key does not match its private key")
 		}
 		var private mldsa44.PrivateKey
 		if err := private.UnmarshalBinary(raw); err != nil {
-			return nil, damaged("its ML-DSA-44 private key cannot be read")
+			return nil, savedKeyDamaged("private key is damaged")
 		}
 		found = &private
 	}
@@ -532,22 +569,14 @@ func readKeyFile(path string) (map[string]json.RawMessage, error) {
 		}
 		err = readErr
 	}
-	var damage *damageError
-	if errors.As(err, &damage) {
-		return nil, fmt.Errorf("key file: %w", err)
-	}
-	var pathErr *fs.PathError
-	if errors.As(err, &pathErr) {
-		err = pathErr.Err
-	}
-	return nil, fmt.Errorf("cannot read the key file: %w", err)
+	return nil, keyFileError(err)
 }
 
 // identityFromKeyFile reads a --key file's text: see keyFileKeys.
 func identityFromKeyFile(raw []byte) (seed []byte, did string, pq *mldsa44.PrivateKey, err error) {
 	top, err := parseIdentityJSON(raw)
 	if err != nil {
-		return nil, "", nil, fmt.Errorf("key file: %w", err)
+		return nil, "", nil, keyFileError(err)
 	}
 	return keyFileKeys(top, func(string) error { return nil })
 }
@@ -563,7 +592,7 @@ func keyFileKeys(top map[string]json.RawMessage, settle func(fileDID string) err
 	did, namesIdentity := stringField(top, "id")
 	locked, err := lockedState(top)
 	if err != nil {
-		return nil, "", nil, fmt.Errorf("key file: %w", err)
+		return nil, "", nil, errors.New("the key file is damaged: its 'encrypted' member is not true or false")
 	}
 	if locked {
 		return nil, "", nil, fmt.Errorf(
@@ -585,18 +614,18 @@ func keyFileKeys(top map[string]json.RawMessage, settle func(fileDID string) err
 		// An identity file states its public key; it must be this key's.
 		public, ok := stringField(top, "public_key")
 		if !ok || public == "" {
-			return nil, "", nil, fmt.Errorf("key file: %w", damaged("it has no public key"))
+			return nil, "", nil, keyFileError(damaged("it has no public key"))
 		}
 		canonical, _ := json.Marshal(map[string]string{"kty": "OKP", "crv": "Ed25519", "d": jwkD(jwk), "x": ed25519X(seed)})
 		if _, err := checkEd25519Halves(string(canonical), public); err != nil {
-			return nil, "", nil, fmt.Errorf("key file: %w", err)
+			return nil, "", nil, keyFileError(err)
 		}
 	}
 	if err := settle(did); err != nil {
 		return nil, "", nil, err
 	}
 	if pq, err = postQuantumKey(top, nil); err != nil {
-		return nil, "", nil, fmt.Errorf("key file: %w", err)
+		return nil, "", nil, keyFileError(err)
 	}
 	return seed, did, pq, nil
 }
@@ -608,7 +637,7 @@ func privateJWKFromValue(raw json.RawMessage) (map[string]json.RawMessage, error
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
 		if err := jwkTextProblem(text, nil); err != nil {
-			return nil, fmt.Errorf("key file: %w", err)
+			return nil, keyFileError(err)
 		}
 		return privateJWKFromText(text)
 	}

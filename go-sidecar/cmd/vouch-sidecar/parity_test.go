@@ -326,6 +326,7 @@ func TestAllowlistIsReadByExactNames(t *testing.T) {
 		`{"actions":[{"name":"read"}],"Actions":[{"name":"write"}]}`:                   "read",
 		`{"actions":[1,"x",null,{"name":5},{"name":""},{"Name":"w"},{"name":"read"}]}`: "read",
 		`{"actions":[{"name":"read"},{"name":"~ud800"}]}`:                              "read",
+		`{"actions":[{"name":"~ud800"},{"name":"read"}]}`:                              "read",
 		`{"actions":[{"name":"a"}],"actions":[{"name":"read"}]}`:                       "read",
 		`{"issuer":"","actions":[{"name":"read"}]}`:                                    "read",
 		`{"issuer":0,"actions":[{"name":"read"}]}`:                                     "read",
@@ -335,6 +336,10 @@ func TestAllowlistIsReadByExactNames(t *testing.T) {
 		if err != nil || len(allowed) != 1 || !allowed[want] {
 			t.Fatalf("%s: %v %v", text, allowed, err)
 		}
+	}
+	// A name with a lone surrogate is a name that never matches.
+	if allowed, err := loadAllowlist(write(`{"actions":[{"name":"~ud800"}]}`), testDID); err != nil || allowed == nil || len(allowed) != 0 {
+		t.Fatalf("a lone surrogate name: %v %v", allowed, err)
 	}
 	nest := strings.Repeat("[", 64) + strings.Repeat("]", 64)
 	for text, want := range map[string]string{
@@ -401,12 +406,19 @@ func TestKeyPathFollowsLinksToARegularFile(t *testing.T) {
 		}
 	}
 
-	// Files in the keystore are never read through a link.
+	// Files in the keystore are never read through a link, and one that
+	// leads out of the keystore is not an identity saved there, as in Python.
 	store := t.TempDir()
 	path, _ := keystorePath(store, testDID)
-	os.Symlink(filepath.Join(versioned, "key.json"), path)
+	os.WriteFile(filepath.Join(store, "real"), identityFile(t, testDID, seedOf(5)), 0o600)
+	os.Symlink(filepath.Join(store, "real"), path)
 	if _, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: store}); err == nil || !strings.Contains(err.Error(), "not a regular file") {
 		t.Fatalf("a linked keystore file: %v", err)
+	}
+	os.Remove(path)
+	os.Symlink(filepath.Join(versioned, "key.json"), path)
+	if _, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: store}); err == nil || !strings.Contains(err.Error(), "no signing key") {
+		t.Fatalf("a keystore link that leads elsewhere: %v", err)
 	}
 }
 

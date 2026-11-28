@@ -356,7 +356,7 @@ func TestLocalSidecarIgnoresForeignHostNames(t *testing.T) {
 
 	for _, host := range []string{"evil.example:8877", "evil.example", "127.0.0.1.evil.example:8877", "10.0.0.5:8877",
 		"[::1]]", "[[::1]]", "[::1]:", "[::1]:123456", "[::1]:+80", "[::1]:65536", "[::1%25lo]:8877", "[::1%lo]",
-		"localhost:", "localhost:80x", "127.0.0.1:-1", "[::1", "localhost:１２"} {
+		"localhost:", "localhost:80x", "127.0.0.1:-1", "[::1", "localhost:１２", ""} {
 		for _, path := range []string{"/sign", "/pubkey", "/health"} {
 			method, body := http.MethodGet, ""
 			if path == "/sign" {

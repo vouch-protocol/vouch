@@ -9,7 +9,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"strings"
 	"syscall"
@@ -39,12 +41,57 @@ var identityFileRules = pyjson.Options{MaxDepth: maxJSONDepth, ShapeBeforeUnicod
 // last copy.
 var jwkTextRules = pyjson.Options{MaxDepth: maxJSONDepth, AllowRepeats: true, ShapeBeforeUnicode: true}
 
-// damageError says an identity file is damaged.
-type damageError struct{ what string }
+// damageError says an identity file is damaged, in the reference reader's
+// words: "identity file is damaged: <what>", or for a saved further key
+// "saved ML-DSA-44 <what>".
+type damageError struct{ text, what string }
 
-func (e *damageError) Error() string { return "identity file is damaged: " + e.what }
+func (e *damageError) Error() string { return e.text }
 
-func damaged(what string) error { return &damageError{what} }
+func damaged(what string) error { return &damageError{"identity file is damaged: " + what, what} }
+
+// savedKeyDamaged is the reference reader's damage for a saved ML-DSA-44 key.
+func savedKeyDamaged(what string) error { return &damageError{"saved ML-DSA-44 " + what, what} }
+
+// isDamage reports whether err says a file is damaged.
+func isDamage(err error) bool {
+	var damage *damageError
+	return errors.As(err, &damage)
+}
+
+// identityError says what is wrong with the keystore identity for did, as the
+// Python sidecar says it.
+func identityError(did string, err error) error {
+	if isDamage(err) {
+		return fmt.Errorf("the identity for %s is damaged: %w", did, err)
+	}
+	return fmt.Errorf("cannot read the identity for %s: %w", did, plainError(err))
+}
+
+// keyFileError says what is wrong with the --key file, as the Python sidecar
+// says it.
+func keyFileError(err error) error {
+	if isDamage(err) {
+		return fmt.Errorf("the key file is damaged: %w", err)
+	}
+	return fmt.Errorf("cannot read the key file: %w", plainError(err))
+}
+
+// plainError drops the path an os error repeats, and writes a system error
+// as Python's strerror does ("No such file or directory").
+func plainError(err error) error {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		err = pathErr.Err
+	}
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		if text := errno.Error(); text != "" {
+			return errors.New(strings.ToUpper(text[:1]) + text[1:])
+		}
+	}
+	return err
+}
 
 // readIdentityFile reads a regular file (never through a link) of at most
 // 1 MiB that holds UTF-8 JSON text, an object, by identityFileRules.

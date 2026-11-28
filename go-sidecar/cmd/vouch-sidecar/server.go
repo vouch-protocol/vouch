@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -132,11 +131,7 @@ func checkExposure(host, token string) error {
 func loadAllowlist(path, did string) (map[string]bool, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		var pathErr *fs.PathError
-		if errors.As(err, &pathErr) {
-			err = pathErr.Err
-		}
-		return nil, fmt.Errorf("cannot read the allow-list: %w", err)
+		return nil, fmt.Errorf("cannot read the allow-list: %w", plainError(err))
 	}
 	// json.load keeps the last copy of a repeated member.
 	switch pyjson.Check(raw, pyjson.Options{MaxDepth: maxJSONDepth, AllowRepeats: true, ShapeBeforeUnicode: true}) {
@@ -155,26 +150,36 @@ func loadAllowlist(path, did string) (map[string]bool, error) {
 		return nil, fmt.Errorf("%s is not an allow-list", path)
 	}
 	if issuer, ok := doc["issuer"]; ok && pyTruthy(issuer) {
-		if text, isText := stringField(doc, "issuer"); !isText || pyjson.HasLoneSurrogate(issuer) || text != did {
-			return nil, fmt.Errorf("%s is for %s, but this sidecar signs as %s", path, strings.TrimSpace(string(issuer)), did)
+		text, isText := stringField(doc, "issuer")
+		if !isText || pyjson.HasLoneSurrogate(issuer) || text != did {
+			if !isText {
+				text = strings.TrimSpace(string(issuer))
+			}
+			return nil, fmt.Errorf("%s is for %s, but this sidecar signs as %s", path, text, did)
 		}
 	}
 	var entries []json.RawMessage
 	_ = json.Unmarshal(doc["actions"], &entries) // anything but a list names nothing
 	allowed := make(map[string]bool, len(entries))
+	named := 0
 	for _, entry := range entries {
 		var action map[string]json.RawMessage
 		if json.Unmarshal(entry, &action) != nil || action == nil {
 			continue
 		}
-		// A name with a lone surrogate can never match a request, which is
-		// refused for it; Go would read it as U+FFFD, so it is passed over.
 		name, ok := stringField(action, "name")
-		if ok && name != "" && !pyjson.HasLoneSurrogate(action["name"]) {
+		if !ok || name == "" {
+			continue
+		}
+		named++
+		// A name with a lone surrogate counts as a name, as in Python, but
+		// can never match a request (those are refused for it). Go would
+		// read it as U+FFFD, so it is not added.
+		if !pyjson.HasLoneSurrogate(action["name"]) {
 			allowed[name] = true
 		}
 	}
-	if len(allowed) == 0 {
+	if named == 0 {
 		return nil, fmt.Errorf("%s names no actions", path)
 	}
 	return allowed, nil
@@ -409,7 +414,10 @@ func (h *handler) checkTransport(next http.Handler) http.Handler {
 			w.Header().Set("Connection", "close")
 			h.refuse(w, r, status, reason)
 		}
-		if r.Host == "" {
+		// Go's server answers HTTP/1.1 without a Host header itself, so an
+		// empty Host here is an HTTP/1.0 request without one, or an HTTP/1.1
+		// header with nothing in it, which the Host check below refuses.
+		if r.Host == "" && !r.ProtoAtLeast(1, 1) {
 			early(http.StatusBadRequest, "invalid request: the request has no Host header")
 			return
 		}
