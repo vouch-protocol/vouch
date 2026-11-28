@@ -154,6 +154,14 @@ def _check_stored_key(key: StoredKey) -> None:
         raise IdentityDamagedError(f"saved {key.alg} public key is not an {MLDSA44} key")
     if len(key.private_key) != MLDSA44_SECRET_KEY_SIZE:
         raise IdentityDamagedError(f"saved {key.alg} private key is the wrong size")
+    # The private key starts with the public key's seed (rho, bytes 0..31) and
+    # its hash (tr, bytes 64..127, SHAKE-256 of the public key). Checking both
+    # needs no post-quantum package, and catches damage the probe below can
+    # miss: tr is used only when signing.
+    if key.private_key[:32] != public[:32] or bytes(key.private_key[64:128]) != hashlib.shake_256(
+        public
+    ).digest(64):
+        raise IdentityDamagedError(f"saved {key.alg} public key does not match its private key")
     if not _pqcrypto_available():
         return
     ml_dsa_44 = data_integrity_hybrid._import_pqcrypto()

@@ -19,6 +19,9 @@ cold recovery of a root, not for hot signing.
 The shares carry the whole identity: its DID, its Ed25519 key and any further
 keys it has saved, such as the ML-DSA-44 key in "#key-2". A check value inside
 the shares tells a wrong, damaged or missing share apart from a good recovery.
+Fewer than the threshold of shares reveal nothing about the keys; the length
+of a share does show roughly how long the DID is and whether a post-quantum
+key is included.
 
 The arithmetic is textbook Shamir over GF(2^8) (the AES field). The byte-level
 ``split_secret`` and ``combine_shares`` carry no check value of their own.
@@ -119,6 +122,8 @@ def split_secret(secret: bytes, *, threshold: int, shares: int) -> List[bytes]:
     """
     if not isinstance(secret, (bytes, bytearray)) or len(secret) == 0:
         raise ValueError("secret must be non-empty bytes")
+    if type(threshold) is not int or type(shares) is not int:
+        raise ValueError("threshold and shares must be whole numbers")
     if not (2 <= threshold <= shares <= 255):
         raise ValueError("require 2 <= threshold <= shares <= 255")
 
@@ -141,8 +146,12 @@ def combine_shares(shares: List[bytes]) -> bytes:
     bodies = []
     xs = []
     for s in shares:
-        if len(s) < 2:
+        if not isinstance(s, (bytes, bytearray)) or len(s) < 2:
             raise ValueError("malformed share")
+        if s[0] == 0:
+            # x = 0 is where the secret sits: a share there would be taken as
+            # the secret itself, whatever the other shares say.
+            raise ValueError("malformed share: index 0 is not a share")
         xs.append(s[0])
         bodies.append(s[1:])
     if len(set(xs)) != len(xs):
@@ -186,8 +195,23 @@ def combine_shares(shares: List[bytes]) -> bytes:
 
 SHARE_PREFIX = "vouch-recovery-2:"
 _SET_ID_BYTES = 8
-_HEADER_BYTES = _SET_ID_BYTES + 2
+_HEADER_BYTES = _SET_ID_BYTES + 2  # set_id, threshold, index
 _BACKUP_VERSION = 2
+_ROW_MEMBERS = {"id", "alg", "public_key", "private_key"}
+_WHITESPACE = " \t\r\n"
+
+
+def _strict_b64(text: Any, what: str) -> bytes:
+    """Standard, padded base64 written the one canonical way, or ValueError."""
+    if not isinstance(text, str):
+        raise ValueError(what)
+    try:
+        raw = base64.b64decode(text, validate=True)
+    except (ValueError, TypeError):
+        raise ValueError(what) from None
+    if base64.b64encode(raw).decode("ascii") != text:
+        raise ValueError(what)
+    return raw
 
 
 def _seed_from_private_jwk(private_key_jwk: str) -> bytes:
@@ -199,6 +223,35 @@ def _seed_from_private_jwk(private_key_jwk: str) -> bytes:
     return base64url_decode(data["d"])
 
 
+def _check_rows(keys: List[StoredKey], *, require_full_check: bool) -> None:
+    """The rules every further key of a backup follows, on split and on recovery.
+
+    Raises:
+      ValueError: a malformed or repeated row, or a key whose halves do not
+        belong together.
+    """
+    from vouch.keys import _pqcrypto_available
+
+    for key in keys:
+        if not all(isinstance(v, str) and v for v in (key.id, key.alg, key.public_key)):
+            raise ValueError("a key entry is malformed")
+        if not isinstance(key.private_key, (bytes, bytearray)) or not key.private_key:
+            raise ValueError("a key entry is malformed")
+        if (key.alg == MLDSA44) != (key.id == MLDSA44_KEY_ID):
+            raise ValueError("a key entry is malformed")
+        if key.alg == MLDSA44 and require_full_check and not _pqcrypto_available():
+            raise ValueError(
+                "checking the ML-DSA-44 key needs the pqcrypto package; install it before "
+                "making a backup, so the backup is known to recover"
+            )
+        try:
+            _check_stored_key(key)
+        except IdentityError as e:
+            raise ValueError(str(e)) from None
+    if len({k.id for k in keys}) != len(keys) or len({k.alg for k in keys}) != len(keys):
+        raise ValueError("it repeats a key: one key per slot and per algorithm")
+
+
 def _backup_bytes(seed: bytes, did: Optional[str], keys: List[StoredKey]) -> bytes:
     backup: dict = {
         "v": _BACKUP_VERSION,
@@ -208,7 +261,7 @@ def _backup_bytes(seed: bytes, did: Optional[str], keys: List[StoredKey]) -> byt
                 "id": key.id,
                 "alg": key.alg,
                 "public_key": key.public_key,
-                "private_key": base64.b64encode(key.private_key).decode("ascii"),
+                "private_key": base64.b64encode(bytes(key.private_key)).decode("ascii"),
             }
             for key in keys
         ],
@@ -227,36 +280,64 @@ def split_identity(
 ) -> List[str]:
     """Split an identity into recovery shares, any `threshold` of which bring it back.
 
-    Accepts a :class:`~vouch.keys.KeyPair`, an Agent (anything exposing
-    ``private_key_jwk``), or a private JWK string. A KeyPair's DID and its
-    further keys, such as the ML-DSA-44 key in "#key-2", go into the shares
-    too, so a recovered identity keeps the post-quantum key its DID document
-    publishes. Distribute the shares to separate guardians or locations.
+    Accepts a :class:`~vouch.keys.KeyPair`, an Agent made with
+    ``allow_key_export=True``, or a private JWK string. The DID and the further
+    keys, such as the ML-DSA-44 key in "#key-2", go into the shares too, so a
+    recovered identity keeps the post-quantum key its DID document publishes.
+    Distribute the shares to separate guardians or locations.
 
     Returns `shares` strings, each starting with "vouch-recovery-2:".
+
+    Raises:
+      ValueError: bad parameters, a key that cannot be checked or does not
+        check out, or an identity holding a key type this release does not
+        know (it would be left out of the backup).
     """
     if isinstance(keypair, str):
-        private_jwk, did, keys = keypair, None, []
+        private_jwk, did, keys, others = keypair, None, [], []
     else:
+        inner = getattr(keypair, "_keypair", None)
+        if inner is not None and not isinstance(keypair, KeyPair):
+            # An Agent: its KeyPair is behind the export gate.
+            keypair = keypair.keypair
         private_jwk = getattr(keypair, "private_key_jwk", None)
         if private_jwk is None:
             raise TypeError("split_identity needs a KeyPair, Agent, or private JWK string")
         did = getattr(keypair, "did", None)
         keys = list(getattr(keypair, "additional_keys", None) or [])
+        others = list(getattr(keypair, "other_keys", None) or [])
+    if others:
+        raise ValueError(
+            "this identity holds a key type this release does not know, which a backup "
+            "would leave out. Upgrade vouch-protocol before backing it up"
+        )
     seed = _seed_from_private_jwk(private_jwk)
     if len(seed) != 32:
         raise ValueError("expected a 32-byte Ed25519 seed")
-    for key in keys:
-        _check_stored_key(key)
+    _check_rows(keys, require_full_check=True)
+    data = _backup_bytes(seed, did or None, keys)
+    pieces = split_secret(data, threshold=threshold, shares=shares)
     set_id = secrets.token_bytes(_SET_ID_BYTES)
-    pieces = split_secret(_backup_bytes(seed, did, keys), threshold=threshold, shares=shares)
     return [
         SHARE_PREFIX + base64.b64encode(set_id + bytes([threshold]) + piece).decode("ascii")
         for piece in pieces
     ]
 
 
-def _keypair_from_seed(seed: bytes, did: Optional[str], keys: List[StoredKey]) -> KeyPair:
+def _did_key_of(seed: bytes) -> str:
+    from cryptography.hazmat.primitives import serialization
+
+    from vouch.multikey import encode_ed25519_public
+
+    raw = (
+        Ed25519PrivateKey.from_private_bytes(seed)
+        .public_key()
+        .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    )
+    return "did:key:" + encode_ed25519_public(raw)
+
+
+def _keypair_from_seed(seed: bytes, did: str, keys: List[StoredKey]) -> KeyPair:
     from jwcrypto import jwk as jwk_mod
 
     # Rebuild the JWK through jwcrypto (as generate_identity does) so the
@@ -273,22 +354,74 @@ def _keypair_from_seed(seed: bytes, did: Optional[str], keys: List[StoredKey]) -
 
 def _decode_share(share: str) -> tuple:
     """(set_id, threshold, index | body) of a "vouch-recovery-2:" share."""
-    try:
-        raw = base64.b64decode(share[len(SHARE_PREFIX) :].strip(), validate=True)
-    except (ValueError, TypeError):
-        raise ValueError("a recovery share is damaged: it is not base64") from None
-    if len(raw) < _HEADER_BYTES + 2:
+    raw = _strict_b64(
+        share.strip(_WHITESPACE)[len(SHARE_PREFIX) :],
+        "a recovery share is damaged: it is not canonical base64",
+    )
+    if len(raw) < _HEADER_BYTES + 1:
         raise ValueError("a recovery share is damaged: it is too short")
+    if raw[_SET_ID_BYTES] < 2:
+        raise ValueError("a recovery share is damaged: its threshold is below 2")
+    if raw[_SET_ID_BYTES + 1] == 0:
+        raise ValueError("a recovery share is damaged: index 0 is not a share")
     return raw[:_SET_ID_BYTES], raw[_SET_ID_BYTES], raw[_SET_ID_BYTES + 1 :]
+
+
+def _parse_backup(body: bytes) -> tuple:
+    """Read J, which must be exactly its own canonical JSON with the known members."""
+
+    def refuse(name: str) -> Any:
+        raise ValueError(f"{name} is not JSON")
+
+    try:
+        backup = json.loads(body.decode("utf-8"), parse_constant=refuse)
+        if canonicalize(backup) != body:
+            raise ValueError("it is not in canonical form")
+    except RecursionError:
+        raise ValueError("it is nested too deeply") from None
+    except (UnicodeError, TypeError) as e:
+        raise ValueError(f"it is not valid JSON text: {e}") from None
+    if not isinstance(backup, dict) or not (
+        {"v", "seed", "keys"} <= set(backup) <= {"v", "seed", "keys", "did"}
+    ):
+        raise ValueError("it has unexpected members")
+    if type(backup["v"]) is not int or backup["v"] != _BACKUP_VERSION:
+        raise ValueError("unknown backup version")
+    seed = _strict_b64(backup["seed"], "the seed is not canonical base64")
+    if len(seed) != 32:
+        raise ValueError("the seed is not 32 bytes")
+    did = backup.get("did")
+    if "did" in backup and (not isinstance(did, str) or not did):
+        raise ValueError("its DID is not a DID")
+    rows = backup["keys"]
+    if not isinstance(rows, list):
+        raise ValueError("its key list is not a list")
+    keys: List[StoredKey] = []
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != _ROW_MEMBERS:
+            raise ValueError("a key entry is malformed")
+        if not all(isinstance(row[name], str) for name in _ROW_MEMBERS):
+            raise ValueError("a key entry is malformed")
+        keys.append(
+            StoredKey(
+                id=row["id"],
+                alg=row["alg"],
+                public_key=row["public_key"],
+                private_key=_strict_b64(row["private_key"], "a key entry is malformed"),
+            )
+        )
+    _check_rows(keys, require_full_check=False)
+    return seed, did, keys
 
 
 def _recover_backup(shares: List[str]) -> tuple:
     decoded = [_decode_share(s) for s in shares]
-    set_ids = {d[0] for d in decoded}
-    thresholds = {d[1] for d in decoded}
-    if len(set_ids) != 1 or len(thresholds) != 1:
-        raise ValueError("these shares come from different backups; use shares from one backup")
-    threshold = thresholds.pop()
+    if len({d[0] for d in decoded}) != 1 or len({d[1] for d in decoded}) != 1:
+        raise ValueError(
+            "these shares come from different backups, or one of them is damaged; "
+            "use shares from one backup"
+        )
+    threshold = decoded[0][1]
     if len({d[2][0] for d in decoded}) != len(decoded):
         raise ValueError("the same share was given twice")
     if len(decoded) < threshold:
@@ -300,45 +433,9 @@ def _recover_backup(shares: List[str]) -> tuple:
     if len(data) < 33 or not hmac.compare_digest(digest, hashlib.sha256(body).digest()):
         raise ValueError("the shares do not recover a backup: one of them is damaged or altered")
     try:
-        backup = json.loads(body.decode("utf-8"))
-        if (
-            not isinstance(backup, dict)
-            or type(backup.get("v")) is not int
-            or backup["v"] != _BACKUP_VERSION
-        ):
-            raise ValueError("unknown backup version")
-        seed = base64.b64decode(backup["seed"], validate=True)
-        did = backup.get("did")
-        if did is not None and not isinstance(did, str):
-            raise ValueError("bad DID")
-        rows = backup["keys"]
-        if not isinstance(rows, list):
-            raise ValueError("bad key list")
-        keys = [
-            StoredKey(
-                id=row["id"],
-                alg=row["alg"],
-                public_key=row["public_key"],
-                private_key=base64.b64decode(row["private_key"], validate=True),
-            )
-            for row in rows
-        ]
-    except (ValueError, KeyError, TypeError, UnicodeDecodeError) as e:
+        return _parse_backup(body)
+    except ValueError as e:
         raise ValueError(f"the recovered backup cannot be read: {e}") from None
-    if len(seed) != 32:
-        raise ValueError("the recovered backup cannot be read: the seed is not 32 bytes")
-    if len({k.id for k in keys}) != len(keys) or len({k.alg for k in keys}) != len(keys):
-        raise ValueError("the recovered backup cannot be read: it repeats a key")
-    for key in keys:
-        if not all(isinstance(v, str) for v in (key.id, key.alg, key.public_key)):
-            raise ValueError("the recovered backup cannot be read: a key entry is malformed")
-        if (key.alg == MLDSA44) != (key.id == MLDSA44_KEY_ID):
-            raise ValueError("the recovered backup cannot be read: a key entry is malformed")
-        try:
-            _check_stored_key(key)
-        except IdentityError as e:
-            raise ValueError(f"the recovered backup cannot be read: {e}") from None
-    return seed, did, keys
 
 
 def recover_identity(shares: List[str], *, did: Optional[str] = None) -> KeyPair:
@@ -348,31 +445,38 @@ def recover_identity(shares: List[str], *, did: Optional[str] = None) -> KeyPair
     DID the shares were made for, and any further keys the shares carry (such
     as the ML-DSA-44 key in "#key-2"). The rebuilt keys are identical to the
     originals. Pass ``did`` to name the identity when the shares do not; when
-    they do, it must match.
+    they do, it must match. With no DID from either, the identity is named by
+    the did:key of its Ed25519 key.
 
     Raises:
       ValueError: too few shares, shares from different backups, a damaged or
         altered share, or a ``did`` that does not match the shares.
     """
-    if not shares:
+    if not isinstance(shares, (list, tuple)) or not shares:
         raise ValueError("no recovery shares were given")
-    new_format = [isinstance(s, str) and s.startswith(SHARE_PREFIX) for s in shares]
+    if not all(isinstance(s, str) for s in shares):
+        raise ValueError("each recovery share must be text")
+    did = did or None
+    new_format = [s.strip(_WHITESPACE).startswith(SHARE_PREFIX) for s in shares]
     if any(new_format) and not all(new_format):
         raise ValueError("these shares come from different backups; use shares from one backup")
 
     if all(new_format):
-        seed, saved_did, keys = _recover_backup(shares)
+        seed, saved_did, keys = _recover_backup(list(shares))
         if did and saved_did and did != saved_did:
             raise ValueError(f"these shares are for {saved_did}, not {did}")
-        return _keypair_from_seed(seed, saved_did or did, keys)
+        return _keypair_from_seed(seed, saved_did or did or _did_key_of(seed), keys)
 
     # Shares made before the backup format carry the Ed25519 seed only, with
     # no check value: too few or wrong shares give a different key.
-    raw = [base64.b64decode(s) for s in shares]
+    raw = [
+        _strict_b64(s.strip(_WHITESPACE), "a recovery share is damaged: it is not canonical base64")
+        for s in shares
+    ]
     seed = combine_shares(raw)
     if len(seed) != 32:
         raise ValueError("recovered seed is not 32 bytes; wrong or too few shares")
-    return _keypair_from_seed(seed, did, [])
+    return _keypair_from_seed(seed, did or _did_key_of(seed), [])
 
 
 __all__ = [

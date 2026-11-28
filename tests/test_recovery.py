@@ -161,7 +161,9 @@ def test_did_comes_from_the_shares_and_must_match():
 def test_did_from_the_caller_when_the_shares_carry_none():
     keys = generate_identity()
     shares = split_identity(keys.private_key_jwk, threshold=2, shares=3)
-    assert recover_identity(shares[:2]).did is None
+    # With no DID anywhere, the identity is named by the did:key of its key.
+    assert recover_identity(shares[:2]).did.startswith("did:key:z6Mk")
+    assert recover_identity(shares[:2], did="").did.startswith("did:key:z6Mk")
     assert recover_identity(shares[:2], did="did:web:x.example").did == "did:web:x.example"
 
 
@@ -210,8 +212,57 @@ def test_old_shares_still_recover_the_ed25519_key():
 def test_damaged_post_quantum_key_is_refused_on_split():
     keys = _pq_identity()
     keys.additional_keys[0].private_key = b"\x00" * len(keys.additional_keys[0].private_key)
-    with pytest.raises(IdentityError):
+    with pytest.raises(ValueError):
         split_identity(keys, threshold=2, shares=2)
+
+
+def test_agent_backup_keeps_the_post_quantum_key():
+    from vouch import Agent
+
+    keys = _pq_identity()
+    agent = Agent.from_keypair(keys, allow_key_export=True)
+    recovered = recover_identity(split_identity(agent, threshold=2, shares=3)[:2])
+    assert recovered.mldsa44_keypair() == keys.mldsa44_keypair()
+
+
+def test_split_refuses_what_recovery_would_refuse():
+    keys = _pq_identity()
+    twice = generate_identity("root.example")
+    twice.additional_keys = [keys.additional_keys[0], keys.additional_keys[0]]
+    with pytest.raises(ValueError, match="repeats a key"):
+        split_identity(twice, threshold=2, shares=2)
+    unknown = generate_identity("root.example")
+    unknown.other_keys = [{"id": "#key-3", "alg": "X-1", "public_key": "z1", "private_key": "AA=="}]
+    with pytest.raises(ValueError, match="does not know"):
+        split_identity(unknown, threshold=2, shares=2)
+    with pytest.raises(ValueError):
+        split_identity(generate_identity(), threshold=2.5, shares=3)
+
+
+def test_split_without_pqcrypto_refuses_a_post_quantum_key(monkeypatch):
+    import vouch.keys
+
+    keys = _pq_identity()
+    monkeypatch.setattr(vouch.keys, "_pqcrypto_available", lambda: False)
+    with pytest.raises(ValueError, match="pqcrypto"):
+        split_identity(keys, threshold=2, shares=2)
+
+
+def test_damage_in_the_signing_only_part_of_the_key_is_caught():
+    keys = _pq_identity()
+    key = keys.additional_keys[0]
+    damaged = bytearray(key.private_key)
+    damaged[100] ^= 0xFF  # inside tr, used only when signing
+    key.private_key = bytes(damaged)
+    with pytest.raises(IdentityError, match="does not match"):
+        from vouch.keys import _check_stored_key
+
+        _check_stored_key(key)
+
+
+def test_index_zero_is_never_a_share():
+    with pytest.raises(ValueError, match="index 0"):
+        combine_shares([bytes([0]) + b"x" * 4, bytes([1]) + b"y" * 4])
 
 
 _VECTOR = os.path.join(os.path.dirname(__file__), "..", "test-vectors", "recovery", "vector.json")
@@ -226,6 +277,7 @@ def test_recovery_vector(case):
         return
     if case["expected"]["keys"]:
         pytest.importorskip("pqcrypto")
+    assert isinstance(case["expected"]["did"], str)
     recovered = recover_identity(shares, did=did)
     want = case["expected"]
     assert recovered.did == want["did"]
