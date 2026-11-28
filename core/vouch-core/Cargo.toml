@@ -12,7 +12,7 @@ crate-type = ["lib"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 # ECMAScript-compliant float formatting (RFC 8785 number serialization), so JCS
 # matches JavaScript's Number.prototype.toString byte-for-byte.
 ryu-js = "1"

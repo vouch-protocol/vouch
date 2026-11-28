@@ -177,6 +177,51 @@
       "name": "member-names-with-separators",
       "input": {"\u2028":1,"a":2},
       "canonical": "{\"a\":2,\"\u2028\":1}"
+    },
+    {
+      "name": "member-order-rfc8785-example",
+      "input": {"€":"Euro Sign","\r":"Carriage Return","דּ":"Hebrew Letter Dalet With Dagesh","1":"One","😀":"Emoji: Grinning Face","\u0080":"Control","ö":"Latin Small Letter O With Diaeresis"},
+      "canonical": "{\"\\r\":\"Carriage Return\",\"1\":\"One\",\"\u0080\":\"Control\",\"\u00f6\":\"Latin Small Letter O With Diaeresis\",\"\u20ac\":\"Euro Sign\",\"\ud83d\ude00\":\"Emoji: Grinning Face\",\"\ufb33\":\"Hebrew Letter Dalet With Dagesh\"}"
+    },
+    {
+      "name": "member-order-utf16-astral-before-fullwidth",
+      "input": {"｡":1,"😀":2,"":3,"𠀀":4},
+      "canonical": "{\"\ud83d\ude00\":2,\"\ud840\udc00\":4,\"\ue000\":3,\"\uff61\":1}"
+    },
+    {
+      "name": "number-seventeen-digits",
+      "input": {"n":0.24711653034113398},
+      "canonical": "{\"n\":0.24711653034113398}"
+    },
+    {
+      "name": "number-seventeen-digits-negative",
+      "input": {"n":-9524.089298036279},
+      "canonical": "{\"n\":-9524.089298036279}"
+    },
+    {
+      "name": "number-exact-halfway-rounds-to-even",
+      "input": {"n":1.00000000000000011102230246251565404236316680908203125},
+      "canonical": "{\"n\":1}"
+    },
+    {
+      "name": "number-large-integer-valued-double",
+      "input": {"n":1.8017545327810408e16},
+      "canonical": "{\"n\":18017545327810410}"
+    },
+    {
+      "name": "number-integer-above-64-bits",
+      "input": {"n":18446744073709551617},
+      "canonical": "{\"n\":18446744073709552000}"
+    },
+    {
+      "name": "number-integer-above-64-bits-exponent-form",
+      "input": {"n":999999999999999999999},
+      "canonical": "{\"n\":1e+21}"
+    },
+    {
+      "name": "number-integer-above-64-bits-nearest-double",
+      "input": {"n":653257167340733000000},
+      "canonical": "{\"n\":653257167340733000000}"
     }
   ]
 }

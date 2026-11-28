@@ -68,8 +68,17 @@ def _emit_number(value: float | int) -> str:
         if math.isnan(value) or math.isinf(value):
             raise ValueError("JCS: NaN and Infinity are not permitted")
         return _es_number_to_string(value)
-    # Integers are written exactly, as the Rust core and the Go sidecar do.
-    return str(int(value))
+    # Integers inside the 64-bit range are written exactly, as the Rust core
+    # and the Go sidecar write them. Beyond it they are numbers like any other
+    # (the nearest double, in ECMAScript form), as every other language reads them.
+    number = int(value)
+    if -(2**63) <= number <= 2**64 - 1:
+        return str(number)
+    try:
+        as_double = float(number)
+    except OverflowError:
+        raise ValueError("JCS: the number is too large to write") from None
+    return _es_number_to_string(as_double)
 
 
 def _es_number_to_string(value: float) -> str:
@@ -86,7 +95,8 @@ def _es_number_to_string(value: float) -> str:
         return "0"  # -0 is written as 0
     if value < 0:
         return "-" + _es_number_to_string(-value)
-    digits_tuple, exponent = Decimal(repr(value)).as_tuple()[1:]
+    # float.__repr__, so a float subclass (numpy.float64) gives the same digits.
+    digits_tuple, exponent = Decimal(float.__repr__(value)).as_tuple()[1:]
     digits = "".join(str(d) for d in digits_tuple).rstrip("0") or "0"
     exponent += len("".join(str(d) for d in digits_tuple)) - len(digits)
     k = len(digits)
