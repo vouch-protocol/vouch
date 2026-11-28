@@ -2,7 +2,7 @@
 //!
 //! Identity shares are "vouch-recovery-2:" strings that carry the whole
 //! identity with a check value; shares in the earlier seed-only format (plain
-//! base64) still recover.
+//! base64) still recover when the caller gives the DID.
 //!
 //! Presents the recovery core as JSON-in / JSON-out with binary fields as
 //! standard base64 strings, matching the convention the rest of the
@@ -127,17 +127,26 @@ pub fn split_identity_keys(identity_json: &str, threshold: u16, shares: u16) -> 
 
 /// Recovers an identity from a JSON array of recovery shares, in the backup
 /// format or the earlier seed-only format. Pass `did` (or an empty string) to
-/// name the identity when the shares do not; when they do, it must match. With
-/// no DID from either, a did:key is derived from the recovered public key.
+/// name the identity when the shares do not; when they do, it must match.
+/// Backup-format shares with no DID from either give a did:key of the
+/// recovered public key. Shares in the earlier format do not hold the DID, so
+/// they need `did`; with an empty one they are refused.
 /// Returns JSON `{"did": string, "seed": b64, "public_key": b64, "keys": [{"id",
 /// "alg", "public_key", "private_key": b64}]}`.
 pub fn recover_identity(shares_json: &str, did: &str) -> Result<String> {
     let texts = share_strings(shares_json)?;
+    if texts.is_empty() {
+        return Err(CoreError::Crypto("no recovery shares were given".into()));
+    }
     let backup_format = texts.iter().filter(|s| r::is_backup_share(s)).count();
     if backup_format == 0 {
+        // These shares do not say which DID they belong to, so the caller
+        // must, before the shares are read.
+        if did.is_empty() {
+            return Err(CoreError::Crypto(r::OLD_SHARES_NEED_DID.into()));
+        }
         let shares = shares_from_json(shares_json)?;
-        let did_opt = if did.is_empty() { None } else { Some(did) };
-        let recovered = r::recover_identity(&shares, did_opt)?;
+        let recovered = r::recover_identity(&shares, Some(did))?;
         let out = json!({
             "did": recovered.did,
             "seed": b64(&recovered.seed),
@@ -215,5 +224,51 @@ mod tests {
         let recovered: Value = serde_json::from_str(&recovered_json).unwrap();
         assert_eq!(recovered["did"], did);
         assert_eq!(recovered["seed"], seed_b64);
+    }
+
+    #[test]
+    fn earlier_format_shares_need_the_did() {
+        let keypair = crate::keys::Ed25519KeyPair::generate().unwrap();
+        let seed_b64 = STANDARD.encode(keypair.seed());
+        let shares: Vec<String> =
+            serde_json::from_str(&split_secret(&seed_b64, 2, 3).unwrap()).unwrap();
+        let subset = json!([shares[0], shares[2]]).to_string();
+        let err = recover_identity(&subset, "").unwrap_err();
+        assert!(
+            err.to_string().contains(
+                "these shares come from an older backup that does not hold the DID; \
+                 pass the DID to recover them"
+            ),
+            "unexpected error: {err}"
+        );
+        // Asked for before the shares are read.
+        let err = recover_identity(&json!(["%%%%", "!!"]).to_string(), "").unwrap_err();
+        assert!(err.to_string().contains("pass the DID"), "{err}");
+        // With the DID they recover, and the DID is the one given.
+        let back: Value =
+            serde_json::from_str(&recover_identity(&subset, "did:web:old.example").unwrap())
+                .unwrap();
+        assert_eq!(back["did"], "did:web:old.example");
+        assert_eq!(back["seed"], json!(seed_b64));
+        assert_eq!(back["keys"], json!([]));
+    }
+
+    #[test]
+    fn backup_shares_with_no_did_give_the_did_key() {
+        let keypair = crate::keys::Ed25519KeyPair::generate().unwrap();
+        let seed_b64 = STANDARD.encode(keypair.seed());
+        let shares: Vec<String> =
+            serde_json::from_str(&split_identity(&seed_b64, 2, 3).unwrap()).unwrap();
+        let back: Value = serde_json::from_str(
+            &recover_identity(&json!([shares[1], shares[2]]).to_string(), "").unwrap(),
+        )
+        .unwrap();
+        assert_eq!(back["did"], json!(keypair.did_key()));
+    }
+
+    #[test]
+    fn no_shares_is_an_error() {
+        let err = recover_identity("[]", "did:web:x.example").unwrap_err();
+        assert!(err.to_string().contains("no recovery shares were given"));
     }
 }

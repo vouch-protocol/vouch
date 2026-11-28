@@ -20,8 +20,9 @@ ryu-js = "1"
 ed25519-dalek = { version = "2", features = ["zeroize"] }
 fips204 = "0.4"
 sha2 = "0.10"
-# SHAKE-256, to check that a saved ML-DSA-44 private key carries the hash of its
-# public key. Already built for fips204; listed here to use it directly.
+# SHAKE-128 and SHAKE-256, to check that a saved ML-DSA-44 private key belongs to
+# its public key (src/mldsa_check.rs). Already built for fips204; listed here to
+# use it directly.
 sha3 = "0.10"
 bs58 = "0.5"
 base64 = "0.22"

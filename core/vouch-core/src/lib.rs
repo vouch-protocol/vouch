@@ -16,6 +16,7 @@ pub mod error;
 pub mod hybrid;
 pub mod jcs;
 pub mod keys;
+pub mod mldsa_check;
 pub mod multikey;
 pub mod pq;
 pub mod reasoning;

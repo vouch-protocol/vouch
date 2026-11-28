@@ -15,10 +15,11 @@
 //! identity (its DID, its Ed25519 seed and further keys such as the ML-DSA-44
 //! key) with a check value that catches a wrong, damaged or missing share.
 //! [`split_identity`] and [`recover_identity`] handle the earlier seed-only
-//! shares, which carry no check value.
+//! shares, which carry no check value and do not hold the DID, so recovering
+//! them needs the DID from the caller.
 
 use crate::error::{CoreError, Result};
-use crate::keys::{ed25519_to_did_key, Ed25519KeyPair, ED25519_SEED_LEN};
+use crate::keys::{Ed25519KeyPair, ED25519_SEED_LEN};
 
 fn recovery_err(msg: impl Into<String>) -> CoreError {
     CoreError::Crypto(msg.into())
@@ -193,6 +194,10 @@ pub fn split_identity(seed: &[u8], threshold: u16, shares: u16) -> Result<Vec<Ve
     split_secret(seed, threshold, shares)
 }
 
+/// The answer when shares in the earlier seed-only format come with no DID.
+pub const OLD_SHARES_NEED_DID: &str =
+    "these shares come from an older backup that does not hold the DID; pass the DID to recover them";
+
 /// A root identity rebuilt from recovery shares.
 pub struct RecoveredIdentity {
     pub did: String,
@@ -200,12 +205,16 @@ pub struct RecoveredIdentity {
     pub public_key: [u8; 32],
 }
 
-/// Recovers a root identity from threshold recovery shares. The recovered
-/// seed is deterministic, so the rebuilt key is identical to the original.
-/// Pass `did` to set it on the result (for example the DID the shares were
-/// split under); pass `None` to derive a did:key from the recovered public
-/// key instead.
+/// Recovers a root identity from threshold shares in the earlier seed-only
+/// format. The recovered seed is deterministic, so the rebuilt key is
+/// identical to the original. These shares do not say which DID they belong
+/// to, so `did` must name it (the DID the shares were split under); `None` or
+/// an empty DID is an error.
 pub fn recover_identity(shares: &[Vec<u8>], did: Option<&str>) -> Result<RecoveredIdentity> {
+    let did = match did {
+        Some(d) if !d.is_empty() => d.to_string(),
+        _ => return Err(recovery_err(OLD_SHARES_NEED_DID)),
+    };
     let seed_vec = combine_shares(shares)?;
     if seed_vec.len() != ED25519_SEED_LEN {
         return Err(recovery_err(format!(
@@ -218,11 +227,6 @@ pub fn recover_identity(shares: &[Vec<u8>], did: Option<&str>) -> Result<Recover
 
     let keypair = Ed25519KeyPair::from_seed(&seed);
     let public_key = keypair.public_key();
-
-    let did = match did {
-        Some(d) if !d.is_empty() => d.to_string(),
-        _ => ed25519_to_did_key(&public_key)?,
-    };
 
     Ok(RecoveredIdentity {
         did,
@@ -298,11 +302,9 @@ impl Drop for RecoveredBackup {
 }
 
 /// Checks one further key: slot and algorithm agree, and an ML-DSA-44 key's
-/// halves belong together (its rho and tr match the public key, and a probe it
-/// signs verifies under the public key).
+/// private half is exactly the one key generation makes for its public half
+/// (see [`crate::mldsa_check`]).
 fn check_backup_key(key: &BackupKey) -> std::result::Result<(), String> {
-    use sha3::digest::{ExtendableOutput, Update, XofReader};
-
     if key.id.is_empty()
         || key.alg.is_empty()
         || key.public_key.is_empty()
@@ -324,22 +326,7 @@ fn check_backup_key(key: &BackupKey) -> std::result::Result<(), String> {
     if key.private_key.len() != crate::pq::MLDSA44_SECRET_LEN {
         return Err("the ML-DSA-44 private key is the wrong size".into());
     }
-    let mut tr = [0u8; 64];
-    let mut hasher = sha3::Shake256::default();
-    hasher.update(&decoded.raw_key);
-    hasher.finalize_xof().read(&mut tr);
-    if key.private_key[..32] != decoded.raw_key[..32] || key.private_key[64..128] != tr {
-        return Err("the ML-DSA-44 public key does not match its private key".into());
-    }
-    let pair = crate::pq::MlDsa44KeyPair::from_bytes(&key.private_key, &decoded.raw_key)
-        .map_err(|_| "the ML-DSA-44 private key is damaged".to_string())?;
-    let probe = b"vouch-protocol key check";
-    let matches = pair
-        .sign(probe)
-        .ok()
-        .and_then(|signature| crate::pq::verify(&decoded.raw_key, probe, &signature).ok())
-        .unwrap_or(false);
-    if !matches {
+    if !crate::mldsa_check::mldsa44_keys_match(&decoded.raw_key, &key.private_key) {
         return Err("the ML-DSA-44 public key does not match its private key".into());
     }
     Ok(())
@@ -576,6 +563,7 @@ pub fn recover_backup(shares: &[String]) -> Result<RecoveredBackup> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keys::ed25519_to_did_key;
 
     #[test]
     fn split_and_combine_roundtrips() {
@@ -583,7 +571,7 @@ mod tests {
         let shares = split_secret(&secret, 3, 5).unwrap();
         assert_eq!(shares.len(), 5);
 
-        let combined = combine_shares(&shares[0..3].to_vec()).unwrap();
+        let combined = combine_shares(&shares[0..3]).unwrap();
         assert_eq!(combined, secret.to_vec());
 
         let alt = vec![shares[0].clone(), shares[2].clone(), shares[4].clone()];
@@ -595,7 +583,7 @@ mod tests {
     fn below_threshold_does_not_reveal_secret() {
         let secret = [9u8; 16];
         let shares = split_secret(&secret, 3, 5).unwrap();
-        let combined = combine_shares(&shares[0..2].to_vec()).unwrap();
+        let combined = combine_shares(&shares[0..2]).unwrap();
         assert_ne!(combined, secret.to_vec());
     }
 
@@ -628,7 +616,7 @@ mod tests {
         let shares = split_identity(&seed, 2, 3).unwrap();
         assert_eq!(shares.len(), 3);
 
-        let recovered = recover_identity(&shares[0..2].to_vec(), Some(&did)).unwrap();
+        let recovered = recover_identity(&shares[0..2], Some(&did)).unwrap();
         assert_eq!(recovered.did, did);
         assert_eq!(recovered.public_key, keypair.public_key());
 
@@ -638,28 +626,76 @@ mod tests {
     }
 
     #[test]
-    fn recover_identity_without_explicit_did() {
+    fn earlier_shares_need_the_did() {
         let keypair = Ed25519KeyPair::generate().unwrap();
-        let seed = keypair.seed();
-        let did = ed25519_to_did_key(&keypair.public_key()).unwrap();
+        let shares = split_identity(&keypair.seed(), 2, 3).unwrap();
+        for did in [None, Some("")] {
+            let err = recover_identity(&shares[1..3], did)
+                .err()
+                .expect("earlier shares with no DID must be refused");
+            assert!(
+                err.to_string().contains(OLD_SHARES_NEED_DID),
+                "unexpected error: {err}"
+            );
+        }
+        // The DID is asked for before the shares are read, so damaged
+        // shares with no DID get the same answer.
+        let err = recover_identity(&[vec![0, 1], vec![1]], None)
+            .err()
+            .unwrap();
+        assert!(err.to_string().contains(OLD_SHARES_NEED_DID));
+    }
 
-        let shares = split_identity(&seed, 2, 3).unwrap();
-        let recovered = recover_identity(&shares[1..3].to_vec(), None).unwrap();
-        assert_eq!(recovered.did, did);
+    fn mldsa_backup_key(private_key: Vec<u8>, public_key: &[u8]) -> BackupKey {
+        BackupKey {
+            id: MLDSA44_KEY_ID.into(),
+            alg: MLDSA44.into(),
+            public_key: crate::multikey::encode_mldsa44_public(public_key).unwrap(),
+            private_key,
+        }
     }
 
     #[test]
-    fn too_few_shares_gives_wrong_did_not_an_error() {
+    fn backup_keys_are_checked_by_recomputing_the_key() {
+        let pair = crate::pq::MlDsa44KeyPair::generate().unwrap();
+        let (pk, sk) = (pair.public_key(), pair.secret_key());
+        let seed = [4u8; ED25519_SEED_LEN];
+        let good = mldsa_backup_key(sk.to_vec(), &pk);
+        let shares = split_backup(&seed, None, &[good], 2, 3).unwrap();
+        let back = recover_backup(&shares[..2]).unwrap();
+        assert_eq!(back.keys[0].private_key, sk.to_vec());
+
+        // K (bytes 32..64) is the signing seed: any K is a working key.
+        let mut other_k = sk.to_vec();
+        other_k[32..64].fill(0xA5);
+        assert!(split_backup(&seed, None, &[mldsa_backup_key(other_k, &pk)], 2, 3).is_ok());
+
+        // A flipped bit in rho, tr, s1, s2 or t0 is refused.
+        for at in [0, 64, 128, 512, 896, 2559] {
+            let mut damaged = sk.to_vec();
+            damaged[at] ^= 0x01;
+            let err = split_backup(&seed, None, &[mldsa_backup_key(damaged, &pk)], 2, 3)
+                .expect_err("damaged key must be refused");
+            assert!(
+                err.to_string().contains("does not match its private key"),
+                "byte {at}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn too_few_shares_gives_a_wrong_key_not_an_error() {
         let keypair = Ed25519KeyPair::generate().unwrap();
         let seed = keypair.seed();
         let did = ed25519_to_did_key(&keypair.public_key()).unwrap();
 
         let shares = split_identity(&seed, 3, 5).unwrap();
         // Two shares when three are required: recover_identity still returns
-        // structurally, but the seed (and therefore the DID) will not match
-        // the original, since interpolation with too few points gives the
-        // wrong value.
-        let recovered = recover_identity(&shares[0..2].to_vec(), None).unwrap();
-        assert_ne!(recovered.did, did);
+        // structurally, but the seed (and therefore the public key) will not
+        // match the original, since interpolation with too few points gives
+        // the wrong value.
+        let recovered = recover_identity(&shares[0..2], Some(&did)).unwrap();
+        assert_ne!(recovered.public_key, keypair.public_key());
+        assert_ne!(recovered.seed, seed);
     }
 }
