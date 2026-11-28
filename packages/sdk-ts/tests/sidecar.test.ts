@@ -1,0 +1,686 @@
+/**
+ * The TypeScript sidecar's startup rules and its HTTP transport: which
+ * identity it signs as, what it refuses to start with, the body limit, the
+ * Host-header guard on a real socket, the token, logs, and a clean stop.
+ *
+ * The per-request contract is checked against the Python sidecar in
+ * sidecar-parity.test.ts.
+ */
+
+import { spawn } from 'child_process';
+import * as fs from 'fs';
+import * as http from 'http';
+import * as net from 'net';
+import * as os from 'os';
+import * as path from 'path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { EncryptedFileKeyStore } from '../src/keystore';
+import { resolveIdentity } from '../src/sidecar/identity';
+import { askPassphraseOnTerminal, buildSidecar, main, parseArgs, type SidecarArgs } from '../src/sidecar/run';
+import {
+  checkExposure,
+  createSidecarServer,
+  isLoopbackHost,
+  loadAllowlist,
+  MAX_BODY_BYTES,
+  parseDuration,
+  Sidecar,
+  upgradeAdvice,
+  validityWindow,
+} from '../src/sidecar/server';
+
+const FIXTURES = path.join(__dirname, 'fixtures', 'keystore');
+const PY = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'python-identity.json'), 'utf8')) as {
+  passphrase: string;
+  main: { did: string; ed25519_seed_hex: string; mldsa44_public_key: string; private_key_jwk: string };
+};
+const PY_DID = PY.main.did;
+const SEED_HEX = '9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60';
+const INTENT = { action: 'read.file', target: 'report', resource: 'https://api.example.com/r/1' };
+
+let home: string;
+let keyDir: string;
+beforeEach(() => {
+  home = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-sidecar-'));
+  keyDir = path.join(home, '.vouch', 'keys');
+  fs.mkdirSync(keyDir, { recursive: true });
+});
+afterEach(() => {
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+function place(name: string, did: string): string {
+  const file = new EncryptedFileKeyStore({ keyDir }).filename(did);
+  fs.copyFileSync(path.join(FIXTURES, name), file);
+  return file;
+}
+
+function args(argv: string[] = [], env: NodeJS.ProcessEnv = {}): SidecarArgs {
+  return parseArgs(argv, env);
+}
+
+async function build(argv: string[] = [], env: NodeJS.ProcessEnv = {}, ask?: (did: string) => Promise<string>) {
+  return buildSidecar(args(argv, env), {
+    env,
+    keystoreDir: keyDir,
+    askPassphrase: ask ?? (async () => ''),
+  });
+}
+
+async function startupError(argv: string[] = [], env: NodeJS.ProcessEnv = {}, ask?: (did: string) => Promise<string>): Promise<string> {
+  try {
+    await build(argv, env, ask);
+  } catch (e) {
+    return (e as Error).message;
+  }
+  throw new Error('the sidecar started');
+}
+
+const NO_KEY =
+  'no signing key found: create an identity with `vouch init --domain <your domain>`, ' +
+  'or pass --key <file>. For local testing, --did did:web:localhost --dev uses a throwaway key';
+
+// ---------------------------------------------------------------------------
+// Which identity
+// ---------------------------------------------------------------------------
+
+describe('finding the identity', () => {
+  it('uses the only identity in the keystore with no flags', async () => {
+    place('python-unlocked.json', PY_DID);
+    const sidecar = await build();
+    expect(sidecar.did).toBe(PY_DID);
+    expect(sidecar.keySource).toBe('keystore');
+    expect(sidecar.postQuantum).toBe('saved');
+    expect(sidecar.postQuantumPublicKeyMultibase).toBe(PY.main.mldsa44_public_key);
+  });
+
+  it('asks which one when there are several', async () => {
+    place('python-unlocked.json', PY_DID);
+    place('ts-unlocked.json', 'did:web:typescript.example');
+    expect(await startupError()).toBe(
+      `several identities found (did:web:python.example, did:web:typescript.example): choose one with --did`
+    );
+    expect((await build(['--did', 'did:web:typescript.example'])).did).toBe('did:web:typescript.example');
+  });
+
+  it('does not start without a key, with the message the Go sidecar gives', async () => {
+    expect(await startupError()).toBe(NO_KEY);
+    expect(await startupError(['--did', 'did:web:nobody.example'])).toBe(
+      'no signing key for did:web:nobody.example: create it with `vouch init`, or pass --key <file>. ' +
+      'For local testing, --dev uses a throwaway key'
+    );
+  });
+
+  it('never falls back to a random key', async () => {
+    fs.writeFileSync(path.join(keyDir, 'did-web-agent.example.json'), '{"broken"');
+    expect(await startupError(['--did', 'did:web:agent.example'])).toMatch(/^no signing key for did:web:agent\.example/);
+  });
+
+  it('does not use a file that names another DID', async () => {
+    // "did-web-python.example" maps to the same file name as did:web:python.example.
+    place('python-unlocked.json', PY_DID);
+    expect(await startupError(['--did', 'did-web-python.example'])).toMatch(/^no signing key for did-web-python\.example/);
+  });
+
+  it('opens a locked identity with the passphrase from the environment', async () => {
+    place('python-locked.json', PY_DID);
+    const env: NodeJS.ProcessEnv = { VOUCH_KEY_PASSPHRASE: PY.passphrase };
+    const sidecar = await build([], env);
+    expect(sidecar.did).toBe(PY_DID);
+    expect(sidecar.postQuantum).toBe('saved');
+    expect(env.VOUCH_KEY_PASSPHRASE).toBeUndefined();
+  });
+
+  it('asks for the passphrase on a terminal, and says how when it cannot', async () => {
+    place('python-locked.json', PY_DID);
+    const asked: string[] = [];
+    const sidecar = await build([], {}, async (did) => {
+      asked.push(did);
+      return PY.passphrase;
+    });
+    expect(asked).toEqual([PY_DID]);
+    expect(sidecar.did).toBe(PY_DID);
+    expect(await startupError()).toBe(
+      `the identity for ${PY_DID} is locked with a passphrase. Run the sidecar in a terminal ` +
+      'to be asked for it, or set VOUCH_KEY_PASSPHRASE'
+    );
+  });
+
+  it('refuses a wrong passphrase', async () => {
+    place('python-locked.json', PY_DID);
+    expect(await startupError([], { VOUCH_KEY_PASSPHRASE: 'wrong' })).toBe(`wrong passphrase for ${PY_DID}`);
+    expect(await startupError([], {}, async () => 'wrong')).toBe(`wrong passphrase for ${PY_DID}`);
+  });
+
+  it('refuses a passphrase for an identity that is not locked', async () => {
+    place('python-unlocked.json', PY_DID);
+    expect(await startupError([], { VOUCH_KEY_PASSPHRASE: 'pw' })).toMatch(
+      `the identity file for ${PY_DID} is not locked, but a passphrase was given`
+    );
+  });
+
+  it('refuses a damaged identity and leaves it as it is', async () => {
+    const file = place('python-unlocked.json', PY_DID);
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    data.keys[0].private_key_sha256 = '00'.repeat(32);
+    fs.writeFileSync(file, JSON.stringify(data));
+    const before = fs.readFileSync(file);
+    expect(await startupError()).toBe(
+      `the identity for ${PY_DID} is damaged: identity file is damaged: its ML-DSA-44 key cannot be read`
+    );
+    expect(fs.readFileSync(file)).toEqual(before);
+  });
+
+  it('reads an identity in the earlier TypeScript layout', async () => {
+    const legacy = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'legacy-ts-identity.json'), 'utf8'));
+    place('legacy-ts-locked.json', legacy.did);
+    const sidecar = await build([], { VOUCH_KEY_PASSPHRASE: legacy.passphrase });
+    expect(sidecar.did).toBe(legacy.did);
+    expect(sidecar.postQuantum).toBe('none');
+  });
+});
+
+describe('a key file', () => {
+  function writeKey(content: unknown): string {
+    const file = path.join(home, 'key.json');
+    fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
+    return file;
+  }
+  const jwk = JSON.parse(PY.main.private_key_jwk);
+
+  it('may be an identity file, which names its DID and carries its post-quantum key', async () => {
+    const file = path.join(FIXTURES, 'python-unlocked.json');
+    const sidecar = await build(['--key', file]);
+    expect(sidecar.did).toBe(PY_DID);
+    expect(sidecar.keySource).toBe('key file');
+    expect(sidecar.postQuantum).toBe('saved');
+    expect(await startupError(['--key', file, '--did', 'did:web:other.example'])).toBe(
+      `the key file is for ${PY_DID}, but --did is did:web:other.example`
+    );
+  });
+
+  it('may be a bare JWK, which needs --did', async () => {
+    const file = writeKey(jwk);
+    expect(await startupError(['--key', file])).toBe('--did is required: this key file does not name an identity');
+    const sidecar = await build(['--key', file, '--did', 'did:web:bare.example']);
+    expect(sidecar.did).toBe('did:web:bare.example');
+    expect(sidecar.postQuantum).toBe('none');
+  });
+
+  it('is refused when it is locked, broken, or not an Ed25519 key', async () => {
+    expect(await startupError(['--key', path.join(FIXTURES, 'python-locked.json')])).toBe(
+      'the key file is locked with a passphrase. Keep it in the keystore and start the sidecar ' +
+      'with --did, which asks for the passphrase'
+    );
+    expect(await startupError(['--key', writeKey('{')])).toBe('the key file is not valid JSON');
+    expect(await startupError(['--key', writeKey('[1]')])).toBe('the key file is not valid JSON');
+    expect(await startupError(['--key', path.join(home, 'missing.json')])).toBe(
+      'cannot read the key file: No such file or directory'
+    );
+    expect(await startupError(['--key', writeKey({ kty: 'EC', crv: 'P-256', d: 'x' }), '--did', 'did:web:x'])).toBe(
+      'the key must be an Ed25519 JWK (kty OKP, crv Ed25519)'
+    );
+    expect(await startupError(['--key', writeKey({ kty: 'OKP', crv: 'Ed25519' }), '--did', 'did:web:x'])).toBe(
+      'the key has no private part (the JWK "d" member is missing)'
+    );
+    expect(await startupError(['--key', writeKey({ ...jwk, d: 'AAAA' }), '--did', 'did:web:x'])).toBe(
+      'the private key must be 32 bytes, base64url-encoded'
+    );
+    expect(
+      await startupError(['--key', writeKey({ ...jwk, x: 'A'.repeat(43) }), '--did', 'did:web:x'])
+    ).toBe('the public key in the key file does not match its private key');
+  });
+
+  it('is refused when its post-quantum row is damaged', async () => {
+    const data = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'python-unlocked.json'), 'utf8'));
+    data.keys.push(structuredClone(data.keys[0]));
+    expect(await startupError(['--key', writeKey(data)])).toBe(
+      'the key file is damaged: identity file is damaged: it holds two ML-DSA-44 keys'
+    );
+  });
+
+  it('cannot be given together with an environment key', async () => {
+    expect(await startupError(['--key', writeKey(jwk)], { VOUCH_ED25519_SEED: SEED_HEX })).toBe(
+      'set only one of --key and VOUCH_ED25519_SEED'
+    );
+  });
+});
+
+describe('an environment key and --dev', () => {
+  it('reads a 64-hex-character seed, needs --did, and never echoes a bad one', async () => {
+    const env: NodeJS.ProcessEnv = { VOUCH_ED25519_SEED: SEED_HEX };
+    expect(await startupError([], { ...env })).toBe('--did is required with VOUCH_ED25519_SEED');
+    const sidecar = await build(['--did', 'did:web:env.example'], env);
+    expect(sidecar.keySource).toBe('environment');
+    expect(env.VOUCH_ED25519_SEED).toBeUndefined();
+    for (const bad of ['abc', SEED_HEX + '00', 'zz'.repeat(32), Buffer.alloc(32).toString('base64')]) {
+      const message = await startupError(['--did', 'did:web:env.example'], { VOUCH_ED25519_SEED: bad });
+      expect(message).toBe('VOUCH_ED25519_SEED must be 64 hex characters');
+      expect(message).not.toContain(bad);
+    }
+  });
+
+  it('uses a fresh random key with --dev, and needs --did', async () => {
+    expect(await startupError(['--dev'])).toBe('--did is required with --dev, for example --did did:web:localhost');
+    const a = await build(['--dev', '--did', 'did:web:localhost']);
+    const b = await build(['--dev', '--did', 'did:web:localhost']);
+    expect(a.keySource).toBe('ephemeral');
+    expect(a.postQuantum).toBe('per-run');
+    expect(a.publicKeyMultibase).not.toBe(b.publicKeyMultibase);
+  });
+
+  it('prefers a configured key over --dev', async () => {
+    const identity = await resolveIdentity({
+      did: 'did:web:env.example',
+      seedHex: SEED_HEX,
+      dev: true,
+      keystoreDir: keyDir,
+    });
+    expect(identity.source).toBe('environment');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Startup settings
+// ---------------------------------------------------------------------------
+
+describe('startup settings', () => {
+  it('drops the secrets from the environment once read', async () => {
+    const env: NodeJS.ProcessEnv = {
+      VOUCH_ED25519_SEED: SEED_HEX,
+      VOUCH_SIDECAR_TOKEN: 'tok',
+      VOUCH_KEY_PASSPHRASE: 'pw',
+      OTHER: 'kept',
+    };
+    await build(['--did', 'did:web:env.example'], env);
+    expect(env).toEqual({ OTHER: 'kept' });
+    // Even when startup then fails.
+    const failing: NodeJS.ProcessEnv = { VOUCH_ED25519_SEED: 'bad', VOUCH_SIDECAR_TOKEN: 'tok' };
+    await startupError(['--did', 'did:web:env.example'], failing);
+    expect(failing).toEqual({});
+  });
+
+  it('listens on 127.0.0.1 unless told otherwise, and needs a token beyond loopback', async () => {
+    expect(args().host).toBe('127.0.0.1');
+    expect(args([], { VOUCH_SIDECAR_HOST: '0.0.0.0' }).host).toBe('0.0.0.0');
+    expect(args([], { VOUCH_SIDECAR_HOST: '' }).host).toBe('127.0.0.1');
+    expect(await startupError(['--host', '0.0.0.0', '--did', 'did:web:localhost', '--dev'])).toBe(
+      "refusing to listen on '0.0.0.0' without VOUCH_SIDECAR_TOKEN: other machines could ask this " +
+      'sidecar to sign. Set VOUCH_SIDECAR_TOKEN, or keep the default --host 127.0.0.1'
+    );
+    const shared = await build(['--host', '0.0.0.0', '--did', 'did:web:localhost', '--dev'], {
+      VOUCH_SIDECAR_TOKEN: 'tok',
+    });
+    expect(shared.loopbackOnly).toBe(false);
+    expect((await build(['--host', 'localhost', '--did', 'did:web:localhost', '--dev'])).loopbackOnly).toBe(true);
+  });
+
+  it('knows which addresses are loopback', () => {
+    for (const host of ['localhost', 'LocalHost', '127.0.0.1', '127.255.0.9', '::1', '[::1]', '0:0:0:0:0:0:0:1', '::ffff:127.0.0.1']) {
+      expect([host, isLoopbackHost(host)]).toEqual([host, true]);
+    }
+    for (const host of ['', '0.0.0.0', '::', '10.0.0.1', '128.0.0.1', '127.0.0.1.evil.example', 'localhost.', '::1%lo', '0127.0.0.1', 'evil.example']) {
+      expect([host, isLoopbackHost(host)]).toEqual([host, false]);
+    }
+    expect(() => checkExposure('::1', '')).not.toThrow();
+  });
+
+  it('reads validity settings and refuses unusable ones', async () => {
+    expect(parseDuration('90')).toBe(90);
+    expect(parseDuration('90s')).toBe(90);
+    expect(parseDuration('5m')).toBe(300);
+    expect(parseDuration('1h30m')).toBe(5400);
+    expect(() => parseDuration('5x')).toThrow("'5x' is not a duration. Use a form such as 30s, 5m or 1h");
+    expect(() => parseDuration('-5m')).toThrow('is not a duration');
+    expect(validityWindow('5m', '1h')).toEqual([300, 3600]);
+    expect(() => validityWindow('0s', '1h')).toThrow('--default-validity must be at least one second, for example 5m');
+    expect(() => validityWindow('2h', '1h')).toThrow(
+      '--default-validity (2h) is longer than --max-validity (1h): raise the maximum or lower the default'
+    );
+    const env = { VOUCH_SIDECAR_DEFAULT_VALIDITY: '10m', VOUCH_SIDECAR_MAX_VALIDITY: '2h' };
+    const sidecar = await build(['--did', 'did:web:localhost', '--dev'], env);
+    expect([sidecar.defaultValidSeconds, sidecar.maxValidSeconds]).toEqual([600, 7200]);
+    const flags = await build(['--did', 'did:web:localhost', '--dev', '--default-validity=2m', '--max-validity', '3m'], env);
+    expect([flags.defaultValidSeconds, flags.maxValidSeconds]).toEqual([120, 180]);
+  });
+
+  it('reads the allow-list `vouch onboard` writes', async () => {
+    const file = path.join(home, 'vouch-allowlist.json');
+    const write = (doc: unknown) => fs.writeFileSync(file, typeof doc === 'string' ? doc : JSON.stringify(doc));
+    write({ issuer: 'did:web:localhost', actions: [{ name: 'read.file' }, { name: '' }, { other: 1 }, 'x'] });
+    expect([...loadAllowlist(file, 'did:web:localhost')]).toEqual(['read.file']);
+    expect(() => loadAllowlist(file, 'did:web:other.example')).toThrow(
+      `${file} is for did:web:localhost, but this sidecar signs as did:web:other.example`
+    );
+    write({ actions: [] });
+    expect(() => loadAllowlist(file, 'did:web:localhost')).toThrow(`${file} names no actions`);
+    write('{');
+    expect(() => loadAllowlist(file, 'did:web:localhost')).toThrow(`${file} is not valid JSON`);
+    write('[]');
+    expect(() => loadAllowlist(file, 'did:web:localhost')).toThrow(`${file} is not an allow-list`);
+    expect(() => loadAllowlist(path.join(home, 'none.json'), 'x')).toThrow(
+      'cannot read the allow-list: No such file or directory'
+    );
+    write({ actions: [{ name: 'read.file' }] });
+    const sidecar = await build(['--did', 'did:web:localhost', '--dev', '--allowlist', file]);
+    const refused = sidecar.handle('POST', '/sign', { host: 'localhost', 'content-type': 'application/json' },
+      Buffer.from(JSON.stringify({ intent: { ...INTENT, action: 'write.file' } })));
+    expect(refused.status).toBe(403);
+  });
+
+  it('refuses --hybrid without a saved post-quantum key, with the advice the Go sidecar gives', async () => {
+    place('ts-unlocked.json', 'did:web:typescript.example');
+    const file = new EncryptedFileKeyStore({ keyDir }).filename('did:web:typescript.example');
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    delete data.keys;
+    data.v = 1;
+    fs.writeFileSync(file, JSON.stringify(data));
+    expect(await startupError(['--hybrid'])).toBe(upgradeAdvice('did:web:typescript.example'));
+    expect(upgradeAdvice('did:web:typescript.example')).toContain(
+      '`vouch init --did did:web:typescript.example --add-post-quantum-key`'
+    );
+    expect(await startupError(['--hybrid', '--did', 'did:web:env.example'], { VOUCH_ED25519_SEED: SEED_HEX })).toBe(
+      '--hybrid needs a post-quantum key, and VOUCH_ED25519_SEED carries none. Use the identity ' +
+      '`vouch init` saved instead, or pass its file with --key'
+    );
+    const bare = path.join(home, 'bare.json');
+    fs.writeFileSync(bare, PY.main.private_key_jwk);
+    expect(await startupError(['--hybrid', '--key', bare, '--did', 'did:web:bare.example'])).toBe(
+      '--hybrid needs a post-quantum key, and this key file carries none. Pass an identity file ' +
+      'from ~/.vouch/keys made by `vouch init` instead'
+    );
+    const identityFile = path.join(home, 'identity.json');
+    fs.writeFileSync(identityFile, JSON.stringify(data));
+    expect(await startupError(['--hybrid', '--key', identityFile])).toBe(upgradeAdvice('did:web:typescript.example'));
+  });
+
+  it('starts --hybrid with a saved key, or with --dev', async () => {
+    place('python-unlocked.json', PY_DID);
+    const saved = await build(['--hybrid']);
+    expect(saved.hybrid).toBe(true);
+    const dev = await build(['--hybrid', '--dev', '--did', 'did:web:localhost']);
+    expect(dev.postQuantum).toBe('per-run');
+    expect(dev.postQuantumPublicKeyMultibase).toMatch(/^z/);
+  });
+
+  it('refuses a command line it does not understand', () => {
+    expect(() => parseArgs(['--nope'])).toThrow('unknown flag: --nope');
+    expect(() => parseArgs(['extra'])).toThrow('unexpected argument: extra');
+    expect(() => parseArgs(['--did'])).toThrow('--did needs a value');
+    expect(() => parseArgs(['--port', 'x'])).toThrow('invalid --port value: x');
+    expect(() => parseArgs(['--port', '70000'])).toThrow('invalid --port value: 70000');
+    expect(() => parseArgs(['--dev=yes'])).toThrow('--dev takes no value');
+    expect(parseArgs(['--port=0', '--verbose', '-h'])).toMatchObject({ port: 0, verbose: true, help: true });
+  });
+
+  it('asks for no passphrase when standard input is not a terminal', async () => {
+    if (process.stdin.isTTY) return;
+    expect(await askPassphraseOnTerminal('did:web:x')).toBe('');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// HTTP transport
+// ---------------------------------------------------------------------------
+
+function devSidecar(extra: Partial<ConstructorParameters<typeof Sidecar>[0]> = {}, log?: string[]): Sidecar {
+  return new Sidecar({
+    did: 'did:web:localhost',
+    seed: new Uint8Array(Buffer.from(SEED_HEX, 'hex')),
+    keySource: 'ephemeral',
+    log: log ? (line) => log.push(line) : undefined,
+    ...extra,
+  });
+}
+
+async function serve(sidecar: Sidecar): Promise<{ port: number; close: () => Promise<void> }> {
+  const server = createSidecarServer(sidecar);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as net.AddressInfo;
+  return { port, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+}
+
+function request(
+  port: number,
+  opts: { method?: string; path?: string; headers?: Record<string, string>; body?: string }
+): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      { host: '127.0.0.1', port, method: opts.method ?? 'GET', path: opts.path ?? '/', headers: opts.headers },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
+      }
+    );
+    req.on('error', reject);
+    if (opts.body !== undefined) req.write(opts.body);
+    req.end();
+  });
+}
+
+/** Send raw bytes and read until the server closes or answers. */
+function raw(port: number, text: string, waitMs = 2000): Promise<string> {
+  return new Promise((resolve) => {
+    const socket = net.connect(port, '127.0.0.1');
+    let received = '';
+    const done = () => {
+      socket.destroy();
+      resolve(received);
+    };
+    socket.on('data', (d) => {
+      received += d.toString('utf8');
+      if (received.includes('\r\n\r\n') && /Content-Length: (\d+)/i.test(received)) {
+        const length = Number(/Content-Length: (\d+)/i.exec(received)![1]);
+        if (received.length >= received.indexOf('\r\n\r\n') + 4 + length) done();
+      }
+    });
+    socket.on('error', done);
+    socket.on('close', done);
+    socket.write(text);
+    setTimeout(done, waitMs);
+  });
+}
+
+describe('the HTTP server', () => {
+  it('refuses a declared body over the limit without reading it', async () => {
+    const { port, close } = await serve(devSidecar());
+    try {
+      const answer = await raw(
+        port,
+        `POST /sign HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: ${MAX_BODY_BYTES + 1}\r\n\r\n{`
+      );
+      expect(answer).toMatch(/^HTTP\/1\.1 400 /);
+      expect(answer).toContain('the request is too large');
+    } finally {
+      await close();
+    }
+  });
+
+  it('refuses a streamed body that grows past the limit', async () => {
+    const { port, close } = await serve(devSidecar());
+    try {
+      const chunk = 'x'.repeat(256 * 1024);
+      let text = 'POST /sign HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n';
+      for (let i = 0; i < 5; i++) text += `${chunk.length.toString(16)}\r\n${chunk}\r\n`;
+      const answer = await raw(port, text + '0\r\n\r\n');
+      expect(answer).toMatch(/^HTTP\/1\.1 400 /);
+      expect(answer).toContain('the request is too large');
+    } finally {
+      await close();
+    }
+  });
+
+  it('answers only requests that name a loopback host', async () => {
+    const { port, close } = await serve(devSidecar());
+    try {
+      for (const host of ['evil.example', 'evil.example:8877', '127.0.0.1.evil.example']) {
+        const res = await request(port, { path: '/pubkey', headers: { Host: host } });
+        expect([host, res.status, res.body]).toEqual([host, 403, 'this sidecar only answers local requests\n']);
+      }
+      const ok = await request(port, { path: '/pubkey', headers: { Host: `localhost:${port}` } });
+      expect(ok.status).toBe(200);
+    } finally {
+      await close();
+    }
+  });
+
+  it('asks for the bearer token on the signing endpoints', async () => {
+    const log: string[] = [];
+    const { port, close } = await serve(devSidecar({ token: 's3cret-token-value', postQuantum: 'per-run' }, log));
+    const body = JSON.stringify({ intent: { ...INTENT, resource: 'https://api.example.com/private/customer-8842' } });
+    try {
+      const denied = await request(port, {
+        method: 'POST',
+        path: '/sign',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer wrong-guess' },
+        body,
+      });
+      expect(denied.status).toBe(401);
+      expect(denied.headers['www-authenticate']).toBe('Bearer');
+      expect(denied.headers['x-content-type-options']).toBe('nosniff');
+      expect(denied.headers['content-type']).toBe('text/plain; charset=utf-8');
+      const signed = await request(port, {
+        method: 'POST',
+        path: '/sign/hybrid',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer s3cret-token-value' },
+        body,
+      });
+      expect(signed.status).toBe(200);
+      expect(signed.headers['content-type']).toBe('application/json');
+      expect(JSON.parse(signed.body).proof).toHaveLength(2);
+    } finally {
+      await close();
+    }
+    // Logs are JSON lines that name the action and never carry secrets.
+    const lines = log.map((l) => JSON.parse(l));
+    expect(lines.map((l) => l.msg)).toEqual(['refused', 'signed']);
+    expect(lines[0]).toMatchObject({ level: 'WARN', status: 401, reason: 'a valid bearer token is required' });
+    expect(lines[1]).toMatchObject({ level: 'INFO', action: 'read.file', proof: 'eddsa-jcs-2022+mldsa44-jcs-2024' });
+    for (const secret of ['s3cret-token-value', 'wrong-guess', 'customer-8842', '"d"', 'proofValue', SEED_HEX]) {
+      expect(log.join('\n')).not.toContain(secret);
+    }
+  });
+
+  it('clips a long action in the logs', () => {
+    const log: string[] = [];
+    devSidecar({}, log).handle('POST', '/sign', { host: 'localhost', 'content-type': 'application/json' },
+      Buffer.from(JSON.stringify({ intent: { ...INTENT, action: 'a'.repeat(5000) } })));
+    const line = JSON.parse(log[0]);
+    expect(line.action).toHaveLength(128);
+  });
+
+  it('logs every request only when verbose', () => {
+    const quiet: string[] = [];
+    const loud: string[] = [];
+    for (const [log, verbose] of [[quiet, false], [loud, true]] as const) {
+      const s = devSidecar({ verbose }, log);
+      s.handle('GET', '/health', { host: 'localhost' }, Buffer.alloc(0));
+      s.handle('GET', '/pubkey', { host: 'localhost' }, Buffer.alloc(0));
+    }
+    expect(quiet).toEqual([]);
+    expect(loud.map((l) => JSON.parse(l).msg)).toEqual(['request', 'request']);
+  });
+
+  it('reports the last signature on /health, and not a refused one', () => {
+    const s = devSidecar();
+    const health = () => JSON.parse(s.handle('GET', '/health', { host: 'localhost' }, Buffer.alloc(0)).body.toString());
+    expect(health().lastSignedAt).toBeNull();
+    s.handle('POST', '/sign', { host: 'localhost', 'content-type': 'application/json' }, Buffer.from('{}'));
+    expect(health().lastSignedAt).toBeNull();
+    s.handle('POST', '/sign', { host: 'localhost', 'content-type': 'application/json' }, Buffer.from(JSON.stringify({ intent: INTENT })));
+    expect(health().lastSignedAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+  });
+
+  it('never returns private key material', () => {
+    const s = devSidecar({ postQuantum: 'per-run', hybrid: true });
+    for (const p of ['/health', '/did', '/pubkey', '/.well-known/did.json']) {
+      const body = s.handle('GET', p, { host: 'localhost' }, Buffer.alloc(0)).body.toString();
+      expect(body).not.toContain('"d"');
+      expect(body.toLowerCase()).not.toContain('seed');
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The whole command
+// ---------------------------------------------------------------------------
+
+describe('running the command', () => {
+  it('serves, logs its startup line, and stops cleanly', async () => {
+    let stop!: () => void;
+    const stopSignal = new Promise<void>((resolve) => (stop = resolve));
+    const log: string[] = [];
+    let port = 0;
+    const running = main(['--did', 'did:web:localhost', '--dev', '--port', '0'], {
+      env: {},
+      keystoreDir: keyDir,
+      log: (line) => log.push(line),
+      stderr: () => undefined,
+      stopSignal,
+      onListening: (_server, p) => (port = p),
+    });
+    while (port === 0) await new Promise((r) => setTimeout(r, 10));
+    const health = await request(port, { path: '/health', headers: { Host: '127.0.0.1' } });
+    expect(JSON.parse(health.body)).toMatchObject({ status: 'operational', key: 'ephemeral', postQuantumKey: 'per-run' });
+    stop();
+    expect(await running).toBe(0);
+    const lines = log.map((l) => JSON.parse(l));
+    expect(lines[0]).toMatchObject({ msg: 'vouch-sidecar listening', address: `127.0.0.1:${port}`, did: 'did:web:localhost' });
+    expect(lines[1]).toMatchObject({ level: 'WARN', msg: 'dev mode: using a random key for this run only' });
+  });
+
+  it('exits 1 with the message when it cannot start, and 2 for a bad command line', async () => {
+    let err = '';
+    expect(await main([], { env: {}, keystoreDir: keyDir, stderr: (t) => (err += t) })).toBe(1);
+    expect(err).toBe(`vouch-sidecar-ts: ${NO_KEY}\n`);
+    err = '';
+    expect(await main(['--bogus'], { env: {}, stderr: (t) => (err += t) })).toBe(2);
+    expect(err).toMatch(/^vouch-sidecar-ts: unknown flag: --bogus\nusage:/);
+  });
+
+  it('exits 1 when the port is taken', async () => {
+    const blocker = net.createServer();
+    await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', resolve));
+    const { port } = blocker.address() as net.AddressInfo;
+    let err = '';
+    try {
+      const code = await main(['--did', 'did:web:localhost', '--dev', '--port', String(port)], {
+        env: {},
+        log: () => undefined,
+        stderr: (t) => (err += t),
+      });
+      expect(code).toBe(1);
+      expect(err).toContain(`cannot listen on 127.0.0.1:${port}`);
+    } finally {
+      blocker.close();
+    }
+  });
+
+  it('stops on SIGTERM as a separate process', async () => {
+    const cli = path.join(__dirname, '..', 'src', 'sidecar', 'cli.ts');
+    const viteNode = path.join(__dirname, '..', 'node_modules', '.bin', 'vite-node');
+    const child = spawn(viteNode, [cli, '--did', 'did:web:localhost', '--dev', '--port', '0'], {
+      env: { ...process.env, HOME: home, VOUCH_SIDECAR_TOKEN: '' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '';
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`no startup line: ${out}`)), 20_000);
+      child.stdout.on('data', (d: Buffer) => {
+        out += d.toString();
+        if (out.includes('vouch-sidecar listening')) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+    });
+    const port = Number(/"address": "127\.0\.0\.1:(\d+)"/.exec(out)![1]);
+    expect((await request(port, { path: '/did', headers: { Host: '127.0.0.1' } })).status).toBe(200);
+    const exited = new Promise<number | null>((resolve) => child.on('exit', (code) => resolve(code)));
+    child.kill('SIGTERM');
+    expect(await exited).toBe(0);
+  }, 30_000);
+});

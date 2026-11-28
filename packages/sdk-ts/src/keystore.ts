@@ -352,6 +352,17 @@ function readRows(
   return { loaded, unknown };
 }
 
+/**
+ * The further keys of an unlocked identity file (or a bare JWK file, which has
+ * none), checked by the same rules as `load`. Used for a key file named on a
+ * command line.
+ *
+ * @throws IdentityDamagedError the key list or a known row is malformed or altered.
+ */
+export function readUnlockedKeys(data: Record<string, unknown>): StoredKey[] {
+  return readRows(data, null).loaded;
+}
+
 /** A JWK member as a JSON string: kept as written, or serialized if an object. */
 function jwkText(value: unknown, what: string): string {
   if (typeof value === 'string') return value;
