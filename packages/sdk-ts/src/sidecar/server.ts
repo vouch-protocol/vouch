@@ -3,10 +3,11 @@
  * that holds the agent's signing key in its own process, so the model that
  * asks for signatures never has the key.
  *
- * It speaks the same HTTP contract as the Go sidecar
- * (`go-sidecar/cmd/vouch-sidecar`) and the Python sidecar (`vouch sidecar`):
- * the same endpoints, status codes, JSON shapes and refusal texts, so a tool
- * wrapper written for one works with the others.
+ * It speaks the same HTTP contract as the Python sidecar (`vouch sidecar`) and
+ * the Go sidecar (`go-sidecar/cmd/vouch-sidecar`), so a tool wrapper written
+ * for one works with the others. Its responses match the Python sidecar's
+ * byte for byte, and carry the same content as the Go sidecar's (which writes
+ * the same JSON objects with its own spacing and member order).
  *
  *   POST /sign         sign an intent, return a Verifiable Credential with an
  *                      eddsa-jcs-2022 Data Integrity proof
@@ -41,7 +42,15 @@ import {
   postQuantumAvailable,
 } from '../data-integrity-hybrid';
 import { encodeEd25519Public, encodeMLDSA44Public } from '../multikey';
-import { isJsonObject, pyJsonDumps, pyTruthy } from '../pycompat';
+import { canonicalize } from '../jcs';
+import {
+  allTextWellFormed,
+  isJsonObject,
+  parsePyJson,
+  plainJson,
+  pyJsonDumps,
+  pyTruthy,
+} from '../pycompat';
 import { buildVouchCredential, type DelegationLink, type Intent } from '../vc';
 
 /** The largest request body the sidecar reads. */
@@ -74,6 +83,30 @@ export type PostQuantumSource = 'saved' | 'per-run' | 'none';
 
 const PROOF_CLASSICAL = 'eddsa-jcs-2022';
 const PROOF_HYBRID = 'eddsa-jcs-2022+mldsa44-jcs-2024';
+
+// Numbers every sidecar can carry exactly: JavaScript and Go hold JSON numbers
+// as doubles, so a larger one would be signed as a different value.
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+export const NUMBER_LIMIT_TEXT =
+  `numbers in an intent must be between -${Number.MAX_SAFE_INTEGER} and ${Number.MAX_SAFE_INTEGER}`;
+
+class NumberTooLarge extends Error {}
+
+/** Python's bounded parse_int and parse_float hooks, on the number as written. */
+function checkNumber(lexeme: string, isFloat: boolean): void {
+  if (isFloat) {
+    if (!(Math.abs(Number(lexeme)) <= Number.MAX_SAFE_INTEGER)) throw new NumberTooLarge(lexeme);
+    return;
+  }
+  const value = BigInt(lexeme);
+  if (value > MAX_SAFE || value < -MAX_SAFE) throw new NumberTooLarge(lexeme);
+}
+
+/** An unexpected failure: named, never described, so nothing internal leaks. */
+function internalError(error: unknown): Refusal {
+  const name = error instanceof Error ? error.name || 'Error' : typeof error;
+  return new Refusal(500, `internal error: ${name}`);
+}
 
 /** A problem with how the sidecar was configured or started. */
 export class SidecarError extends Error {
@@ -475,10 +508,7 @@ export class Sidecar {
       this.guardHost(lowered.host ?? '');
       response = this.route(method, path, lowered, body, info);
     } catch (error) {
-      const refusal =
-        error instanceof Refusal
-          ? error
-          : new Refusal(500, 'the sidecar could not answer this request');
+      const refusal = error instanceof Refusal ? error : internalError(error);
       response = {
         status: refusal.status,
         body: Buffer.from(refusal.reason + '\n', 'utf8'),
@@ -562,7 +592,13 @@ export class Sidecar {
     if (!this.loopbackOnly) return;
     let host = hostHeader.trim();
     if (host.startsWith('[')) {
-      host = host.slice(1).split(']', 1)[0];
+      // [::1] or [::1]:8877, and nothing else after the bracket.
+      const close = host.indexOf(']');
+      const rest = close >= 0 ? host.slice(close + 1) : '';
+      host = close >= 0 ? host.slice(1, close) : host.slice(1);
+      if (rest && !/^:[0-9]{1,5}$/.test(rest)) {
+        throw new Refusal(403, 'this sidecar only answers local requests');
+      }
     } else if (host.split(':').length === 2) {
       host = host.slice(0, host.lastIndexOf(':'));
     }
@@ -597,14 +633,21 @@ export class Sidecar {
       throw new Refusal(415, 'Content-Type must be application/json');
     }
     if (body.length > MAX_BODY_BYTES) throw new Refusal(400, 'the request is too large');
+    // Read the raw text in order, as Python's json.loads with bounded number
+    // hooks does: a number no sidecar can hold exactly is refused before it
+    // can be rounded, and floats stay floats.
     let request: unknown;
     try {
-      request = JSON.parse(UTF8.decode(body));
-    } catch {
+      request = parsePyJson(UTF8.decode(body), { onNumber: checkNumber });
+    } catch (e) {
+      if (e instanceof NumberTooLarge) throw new Refusal(400, NUMBER_LIMIT_TEXT);
       throw new Refusal(400, 'invalid request: the body is not JSON');
     }
     if (!isJsonObject(request)) {
       throw new Refusal(400, 'invalid request: the body must be a JSON object');
+    }
+    if (!allTextWellFormed(request)) {
+      throw new Refusal(400, 'cannot sign this intent: it contains text that is not valid Unicode');
     }
 
     // The credential is always built here, from the intent. A caller-built
@@ -658,15 +701,20 @@ export class Sidecar {
 
     let keyPair: MlDsa44KeyPair | null = null;
     if (postQuantum) {
-      keyPair = this.postQuantumKey();
-      if (!keyPair) {
+      if (!postQuantumAvailable()) {
         throw new Refusal(501, 'post-quantum signing needs the @noble/post-quantum package on the sidecar');
       }
+      keyPair = this.postQuantumKey();
+      if (!keyPair) throw new Refusal(409, upgradeAdvice(this.did));
     }
 
+    // The credential the caller gets keeps its numbers as written (a float
+    // stays a float, as in the Python sidecar's answer); the proof is made
+    // over the same values as plain JSON.
+    const now = this.clock();
     let credential: Record<string, unknown>;
+    let unsigned: Record<string, unknown>;
     try {
-      const now = this.clock();
       credential = buildVouchCredential({
         issuerDid: this.did,
         intent: intent as Intent,
@@ -677,9 +725,15 @@ export class Sidecar {
         validFrom: now,
         credentialStatus,
       }) as unknown as Record<string, unknown>;
+      unsigned = plainJson(credential) as Record<string, unknown>;
+      canonicalize(unsigned);
+    } catch (e) {
+      throw new Refusal(400, `cannot sign this intent: ${(e as Error).message}`);
+    }
+    try {
       if (keyPair) {
         info.proof = PROOF_HYBRID;
-        credential.proof = buildDualProof(credential, {
+        credential.proof = buildDualProof(unsigned, {
           ed25519PrivateKey: this.privateKey,
           mldsa44SecretKey: keyPair.secretKey,
           ed25519VerificationMethod: this.verificationMethod,
@@ -688,14 +742,14 @@ export class Sidecar {
         });
       } else {
         info.proof = PROOF_CLASSICAL;
-        credential.proof = buildProofPortable(credential, {
+        credential.proof = buildProofPortable(unsigned, {
           rawPrivateKey: this.seed,
           verificationMethod: this.verificationMethod,
           created: now,
         });
       }
     } catch (e) {
-      throw new Refusal(400, `cannot sign this intent: ${(e as Error).message}`);
+      throw internalError(e);
     }
 
     info.credentialId = typeof credential.id === 'string' ? credential.id : '';
@@ -719,6 +773,7 @@ export class Sidecar {
     const camel = member(request, 'validSeconds');
     const snake = member(request, 'valid_seconds');
     const requested = pyTruthy(camel) ? camel : pyTruthy(snake) ? snake : 0;
+    // A number written as a float (5.0) is not a whole number of seconds.
     if (typeof requested !== 'number' || !Number.isInteger(requested)) {
       throw new Refusal(400, 'validSeconds must be a whole number of seconds');
     }
@@ -804,6 +859,25 @@ export class Sidecar {
   }
 
   private serve(req: IncomingMessage, res: ServerResponse): void {
+    // Node keeps only the first of several Host headers; count them as sent.
+    let hosts = 0;
+    for (let i = 0; i < req.rawHeaders.length; i += 2) {
+      if (req.rawHeaders[i].toLowerCase() === 'host') hosts++;
+    }
+    if (hosts > 1) {
+      refuseEarly(req, res, 'the request has more than one Host header');
+      return;
+    }
+    let target = req.url ?? '/';
+    if (!target.startsWith('/')) {
+      // An absolute-form target (http://host/sign) names its own host; only
+      // paths are served here.
+      refuseEarly(req, res, 'the request target must be a path');
+      return;
+    }
+    // As Python's http.server does: "//x/sign" is the path "/x/sign", never a
+    // host name followed by a path.
+    if (target.startsWith('//')) target = '/' + target.replace(/^\/+/, '');
     const declared = req.headers['content-length'];
     const length = declared === undefined ? 0 : /^\d+$/.test(declared) ? Number(declared) : -1;
     if (length < 0 || length > MAX_BODY_BYTES) {
@@ -825,7 +899,7 @@ export class Sidecar {
     });
     req.on('end', () => {
       if (refused) return;
-      send(res, this.handle(req.method ?? 'GET', req.url ?? '/', req.headers, Buffer.concat(chunks)));
+      send(res, this.handle(req.method ?? 'GET', target, req.headers, Buffer.concat(chunks)));
     });
     req.on('error', () => {
       if (!res.headersSent) res.destroy();
@@ -851,16 +925,21 @@ function send(res: ServerResponse, response: SidecarResponse): void {
   res.end(response.body);
 }
 
-/** Refuse a body over the limit without reading the rest of it. */
-function tooLarge(req: IncomingMessage, res: ServerResponse): void {
+/** Refuse a request before reading its body, and close the connection. */
+function refuseEarly(req: IncomingMessage, res: ServerResponse, reason: string): void {
   res.setHeader('Connection', 'close');
   send(res, {
     status: 400,
-    body: Buffer.from('the request is too large\n', 'utf8'),
+    body: Buffer.from(reason + '\n', 'utf8'),
     contentType: 'text/plain; charset=utf-8',
     wwwAuthenticate: false,
   });
   req.pause();
+}
+
+/** Refuse a body over the limit without reading the rest of it. */
+function tooLarge(req: IncomingMessage, res: ServerResponse): void {
+  refuseEarly(req, res, 'the request is too large');
 }
 
 /**

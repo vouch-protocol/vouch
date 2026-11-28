@@ -11,9 +11,259 @@
  *     (`base64.b64decode(s)`), so a key file is accepted or refused exactly as
  *     the Python keystore accepts or refuses it.
  *   - `pyTruthy` is Python's truth test for a parsed JSON value.
+ *   - `parsePyJson` reads JSON text the way Python's `json.loads` does, and
+ *     keeps what `JSON.parse` loses: a number written with a fraction or an
+ *     exponent stays a float (`PyFloat`), and an integer too large for a
+ *     double stays exact (a `bigint`). Rules such as "v must be the integer 1"
+ *     then mean the same thing in both languages.
  *
  * Internal to the SDK; not exported from the package index.
  */
+
+/** A JSON number written with a fraction or an exponent: a float in Python. */
+export class PyFloat {
+  constructor(readonly value: number) {}
+}
+
+/** Raised for text Python's `json.loads` refuses. */
+export class PyJsonError extends Error {}
+
+export interface ParsePyJsonOptions {
+  /** Accept `NaN`, `Infinity` and `-Infinity`, as `json.loads` does by default. */
+  constants?: boolean;
+  /**
+   * Called with each number as it is written, in document order, before it is
+   * converted. Throwing stops the parse, as Python's `parse_int` and
+   * `parse_float` hooks do.
+   */
+  onNumber?: (lexeme: string, isFloat: boolean) => void;
+}
+
+const JSON_WHITESPACE = new Set([' ', '\t', '\n', '\r']);
+const JSON_ESCAPES: Record<string, string> = {
+  '"': '"',
+  '\\': '\\',
+  '/': '/',
+  b: '\b',
+  f: '\f',
+  n: '\n',
+  r: '\r',
+  t: '\t',
+};
+
+/**
+ * Parse JSON text as Python's `json.loads(text)` does, in document order.
+ *
+ * Integers come back as numbers, or as bigints when they do not fit a double
+ * exactly. Numbers with a fraction or an exponent come back as `PyFloat`.
+ * Objects keep the first position and the last value of a repeated key.
+ *
+ * @throws PyJsonError for text that is not JSON, or for a constant when
+ *   `constants` is not set. Errors thrown by `onNumber` pass through.
+ */
+export function parsePyJson(text: string, opts: ParsePyJsonOptions = {}): unknown {
+  let at = 0;
+  const fail = (what: string): never => {
+    throw new PyJsonError(`${what} at character ${at}`);
+  };
+  const skip = (): void => {
+    while (at < text.length && JSON_WHITESPACE.has(text[at])) at++;
+  };
+  const isDigit = (ch: string | undefined): boolean => ch !== undefined && ch >= '0' && ch <= '9';
+
+  const constant = (name: string, value: number): PyFloat => {
+    if (!opts.constants) fail(`${name} is not JSON`);
+    at += name.length;
+    return new PyFloat(value);
+  };
+
+  const number = (): unknown => {
+    const start = at;
+    if (text[at] === '-') at++;
+    if (text[at] === '0') {
+      at++;
+    } else if (isDigit(text[at]) && text[at] !== '0') {
+      while (isDigit(text[at])) at++;
+    } else {
+      fail('Expecting value');
+    }
+    let isFloat = false;
+    if (text[at] === '.' && isDigit(text[at + 1])) {
+      isFloat = true;
+      at++;
+      while (isDigit(text[at])) at++;
+    }
+    if ((text[at] === 'e' || text[at] === 'E') &&
+      (isDigit(text[at + 1]) || ((text[at + 1] === '+' || text[at + 1] === '-') && isDigit(text[at + 2])))) {
+      isFloat = true;
+      at += 2;
+      while (isDigit(text[at])) at++;
+    }
+    const lexeme = text.slice(start, at);
+    opts.onNumber?.(lexeme, isFloat);
+    if (isFloat) return new PyFloat(Number(lexeme));
+    const exact = BigInt(lexeme);
+    return exact >= BigInt(Number.MIN_SAFE_INTEGER) && exact <= BigInt(Number.MAX_SAFE_INTEGER)
+      ? Number(exact)
+      : exact;
+  };
+
+  const string = (): string => {
+    at++; // the opening quote
+    let out = '';
+    let chunk = at;
+    while (true) {
+      if (at >= text.length) fail('Unterminated string');
+      const ch = text[at];
+      if (ch === '"') {
+        out += text.slice(chunk, at);
+        at++;
+        return out;
+      }
+      if (ch.charCodeAt(0) < 0x20) fail('Invalid control character');
+      if (ch !== '\\') {
+        at++;
+        continue;
+      }
+      out += text.slice(chunk, at);
+      const esc = text[at + 1];
+      if (esc === 'u') {
+        const hex = text.slice(at + 2, at + 6);
+        if (!/^[0-9a-fA-F]{4}$/.test(hex)) fail('Invalid \\uXXXX escape');
+        out += String.fromCharCode(parseInt(hex, 16));
+        at += 6;
+      } else if (esc !== undefined && JSON_ESCAPES[esc] !== undefined) {
+        out += JSON_ESCAPES[esc];
+        at += 2;
+      } else {
+        fail('Invalid \\escape');
+      }
+      chunk = at;
+    }
+  };
+
+  const value = (): unknown => {
+    skip();
+    const ch = text[at];
+    if (ch === '"') return string();
+    if (ch === '{') {
+      at++;
+      const obj: Record<string, unknown> = {};
+      skip();
+      if (text[at] === '}') {
+        at++;
+        return obj;
+      }
+      while (true) {
+        skip();
+        if (text[at] !== '"') fail('Expecting property name enclosed in double quotes');
+        const key = string();
+        skip();
+        if (text[at] !== ':') fail("Expecting ':' delimiter");
+        at++;
+        const item = value();
+        // Own data property, so a key such as "__proto__" is kept as data.
+        Object.defineProperty(obj, key, { value: item, writable: true, enumerable: true, configurable: true });
+        skip();
+        if (text[at] === '}') {
+          at++;
+          return obj;
+        }
+        if (text[at] !== ',') fail("Expecting ',' delimiter");
+        at++;
+      }
+    }
+    if (ch === '[') {
+      at++;
+      const arr: unknown[] = [];
+      skip();
+      if (text[at] === ']') {
+        at++;
+        return arr;
+      }
+      while (true) {
+        arr.push(value());
+        skip();
+        if (text[at] === ']') {
+          at++;
+          return arr;
+        }
+        if (text[at] !== ',') fail("Expecting ',' delimiter");
+        at++;
+      }
+    }
+    if (text.startsWith('true', at)) {
+      at += 4;
+      return true;
+    }
+    if (text.startsWith('false', at)) {
+      at += 5;
+      return false;
+    }
+    if (text.startsWith('null', at)) {
+      at += 4;
+      return null;
+    }
+    if (text.startsWith('NaN', at)) return constant('NaN', NaN);
+    if (text.startsWith('Infinity', at)) return constant('Infinity', Infinity);
+    if (text.startsWith('-Infinity', at)) return constant('-Infinity', -Infinity);
+    return number();
+  };
+
+  let result: unknown;
+  try {
+    result = value();
+  } catch (e) {
+    // Nesting deeper than the stack allows: Python gives up too.
+    if (e instanceof RangeError) throw new PyJsonError('it is nested too deeply');
+    throw e;
+  }
+  skip();
+  if (at !== text.length) fail('Extra data');
+  return result;
+}
+
+/** True when a string holds no lone UTF-16 surrogate (Python can encode it). */
+export function isWellFormedText(text: string): boolean {
+  return !/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(text);
+}
+
+/** True when every string in a parsed JSON value, keys included, is well formed. */
+export function allTextWellFormed(value: unknown): boolean {
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (typeof item === 'string') {
+      if (!isWellFormedText(item)) return false;
+    } else if (Array.isArray(item)) {
+      stack.push(...item);
+    } else if (isJsonObject(item)) {
+      for (const [k, v] of Object.entries(item)) {
+        if (!isWellFormedText(k)) return false;
+        stack.push(v);
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * The same value with every `PyFloat` turned back into a number (and every
+ * bigint into the nearest number), for code that takes plain JSON values.
+ */
+export function plainJson(value: unknown): unknown {
+  if (value instanceof PyFloat) return value.value;
+  if (typeof value === 'bigint') return Number(value);
+  if (Array.isArray(value)) return value.map(plainJson);
+  if (isJsonObject(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      Object.defineProperty(out, k, { value: plainJson(v), writable: true, enumerable: true, configurable: true });
+    }
+    return out;
+  }
+  return value;
+}
 
 /** Options for {@link pyJsonDumps}, named after Python's keyword arguments. */
 export interface PyJsonDumpsOptions {
@@ -46,6 +296,8 @@ export function pyJsonDumps(value: unknown, opts: PyJsonDumpsOptions = {}): stri
     if (v === true) return 'true';
     if (v === false) return 'false';
     if (typeof v === 'number') return pyNumber(v);
+    if (typeof v === 'bigint') return v.toString();
+    if (v instanceof PyFloat) return pyFloatRepr(v.value);
     if (typeof v === 'string') return pyString(v);
     if (Array.isArray(v)) {
       if (v.length === 0) return '[]';
@@ -127,6 +379,15 @@ function pyNumber(n: number): string {
     throw new TypeError(`Out of range float values are not JSON compliant: ${n}`);
   }
   if (Number.isInteger(n)) return BigInt(n).toString();
+  return pyFloatRepr(n);
+}
+
+/** Python's `repr(float)`, which `json.dumps` writes for a float. */
+function pyFloatRepr(n: number): string {
+  if (Number.isNaN(n)) return 'NaN';
+  if (n === Infinity) return 'Infinity';
+  if (n === -Infinity) return '-Infinity';
+  if (n === 0) return Object.is(n, -0) ? '-0.0' : '0.0';
   // The shortest digits that round-trip, which both languages agree on.
   const [mantissa, expPart] = n.toExponential().split('e');
   const exp = Number(expPart);
@@ -254,13 +515,22 @@ export function pyTruthy(value: unknown): boolean {
   if (value === null || value === undefined) return false;
   if (typeof value === 'boolean') return value;
   if (typeof value === 'number') return value !== 0;
+  if (typeof value === 'bigint') return value !== BigInt(0);
+  if (value instanceof PyFloat) return value.value !== 0;
   if (typeof value === 'string') return value.length > 0;
   if (Array.isArray(value)) return value.length > 0;
   if (typeof value === 'object') return Object.keys(value as object).length > 0;
   return true;
 }
 
-/** True for a JSON object (not an array, not null). */
+/** True for a JSON object (not an array, not null, not a `PyFloat`). */
 export function isJsonObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
+  return (
+    value !== null && typeof value === 'object' && !Array.isArray(value) && !(value instanceof PyFloat)
+  );
+}
+
+/** True for a JSON integer (a number or a bigint, as `parsePyJson` gives them). */
+export function isJsonInteger(value: unknown): value is number | bigint {
+  return typeof value === 'bigint' || (typeof value === 'number' && Number.isInteger(value));
 }

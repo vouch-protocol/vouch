@@ -21,7 +21,7 @@ import { describe, expect, it } from 'vitest';
 
 import { verifyDualProof } from '../src/data-integrity-hybrid';
 import { decode as decodeMultikey } from '../src/multikey';
-import { Sidecar, upgradeAdvice } from '../src/sidecar/server';
+import { Sidecar } from '../src/sidecar/server';
 
 interface RequestSpec {
   method: string;
@@ -131,25 +131,24 @@ function edPublicKey(): crypto.KeyObject {
  * Answers that differ from the Python sidecar on purpose. Each gives what the
  * TypeScript sidecar answers instead, and why.
  */
+// The Go sidecar's advice, word for word (go-sidecar/cmd/vouch-sidecar/server.go).
+const GO_ADVICE =
+  'this identity has no saved post-quantum key. Upgrade the Python package ' +
+  '(pip install -U vouch-protocol), then run `vouch init --did did:web:sidecar.example ' +
+  '--add-post-quantum-key`: it keeps your key and adds the post-quantum one\n';
+
 const DIFFERENCES: Record<string, { why: string; status: number; body: string | RegExp }> = {
   'sign/hybrid without a saved key': {
     why:
       'The advice is the Go sidecar\'s: run `vouch init --did <DID> --add-post-quantum-key`. ' +
       'The Python sidecar can add the key itself; this one never changes a saved identity.',
     status: 409,
-    body: upgradeAdvice(recording.did) + '\n',
+    body: GO_ADVICE,
   },
   'sign/hybrid without a saved key, bad intent': {
     why: 'As in the Go sidecar, a missing post-quantum key is reported before the intent is checked.',
     status: 409,
-    body: upgradeAdvice(recording.did) + '\n',
-  },
-  'a NaN outside the intent': {
-    why:
-      'JSON has no NaN. The Python reader accepts it as an extension; this one refuses ' +
-      'the body, as JSON.parse does.',
-    status: 400,
-    body: 'invalid request: the body is not JSON\n',
+    body: GO_ADVICE,
   },
   'sign/hybrid with credential status': {
     why:

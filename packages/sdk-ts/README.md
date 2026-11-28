@@ -89,13 +89,21 @@ const identity = await store.load('did:web:agent.example.com');
 identity.additionalKeys; // [{ id: '#key-2', alg: 'ML-DSA-44', publicKey, privateKey }]
 ```
 
-The store creates new identity files and never replaces or changes one that is already saved. To add a post-quantum key to a saved identity, run `vouch init --did <your DID> --add-post-quantum-key`.
+The store creates new identity files and never replaces or changes one that is already saved. Saving an identity that is already saved changes nothing, and `Agent.create('agent.example', { password })` keeps and loads the identity it saved on an earlier run, as `vouch init` keeps an existing identity. To add a post-quantum key to a saved identity, run `vouch init --did <your DID> --add-post-quantum-key`.
+
+The store reads identity files by the same rules as the Python and Go readers: a regular file of at most 1 MiB, holding UTF-8 JSON whose stated public key matches its private key.
+
+Identities saved by earlier releases of this store still open here. To use one with `vouch init` or a sidecar, convert it once; the key and the passphrase stay the same:
+
+```typescript
+await new EncryptedFileKeyStore({ password: process.env.VOUCH_KEY_PASSPHRASE }).migrate('did:web:agent.example.com');
+```
 
 Loading tells the cases apart with typed errors: `IdentityLockedError` (a passphrase is needed), `WrongPasswordError`, `IdentityDamagedError` (the file was changed or is broken; nothing is replaced on its own), `IdentityExistsError` and `IdentityNotFoundError`.
 
 ## Signing sidecar
 
-The package includes `vouch-sidecar-ts`, a small local HTTP server that holds the agent's signing key in its own process, so the model that asks for signatures never has the key. It answers the same requests with the same responses as the Python sidecar (`vouch sidecar`) and the Go sidecar, so a tool wrapper written for one works with all three.
+The package includes `vouch-sidecar-ts`, a small local HTTP server that holds the agent's signing key in its own process, so the model that asks for signatures never has the key. It answers the same requests as the Python sidecar (`vouch sidecar`) and the Go sidecar, so a tool wrapper written for one works with all three. Its responses match the Python sidecar's byte for byte, and carry the same content as the Go sidecar's.
 
 After `npm install @vouch-protocol-official/sdk`:
 
@@ -117,6 +125,8 @@ npx vouch-sidecar-ts --did did:web:localhost --dev     # a throwaway key for loc
 
 With none of these, the sidecar does not start. It never makes up a lasting key. Secrets read from the environment are removed from it as soon as they are read.
 
+Identities in `~/.vouch/keys` are read as the Python and Go sidecars read them. One saved by an earlier release of the TypeScript store is pointed at `EncryptedFileKeyStore.migrate` instead. `VOUCH_PRIVATE_KEY` and `VOUCH_DID` (read by the Python sidecar) and `--kms` / `VOUCH_SIDECAR_KMS` (in the Python and Go sidecars) stop it with a message that says what to use here.
+
 ### Endpoints
 
 | Endpoint | What it returns |
@@ -136,6 +146,8 @@ curl -s http://127.0.0.1:8877/sign -H 'Content-Type: application/json' \
 ```
 
 `reputationScore`, `delegationChain` and `credentialStatus` may be added too. The sidecar builds the credential itself, and its dates always come from the sidecar's own clock.
+
+Every number in a request must be between -9007199254740991 and 9007199254740991, and all text must be valid Unicode, so that every sidecar and verifier reads the signed values the same way. A request outside these gets `400`, with the same words from all three sidecars.
 
 ### Settings that keep it safe
 

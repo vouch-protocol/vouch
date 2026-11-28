@@ -25,7 +25,9 @@ import {
   type StoredKey,
 } from '../keystore';
 import { decode as decodeMultikey } from '../multikey';
-import { isJsonObject, pyB64Decode, pyTruthy } from '../pycompat';
+import { isJsonObject, parsePyJson, pyB64Decode, pyTruthy } from '../pycompat';
+
+const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 import {
   describeSystemError,
   KEY_EPHEMERAL,
@@ -94,7 +96,7 @@ export function seedFromPrivateJwk(raw: unknown): Uint8Array {
   let jwk: unknown = raw;
   if (typeof raw === 'string') {
     try {
-      jwk = JSON.parse(raw);
+      jwk = parsePyJson(raw, { constants: true });
     } catch {
       throw new SidecarError('the private key is not a JWK');
     }
@@ -140,6 +142,17 @@ function postQuantumPair(keys: StoredKey[] | undefined): MlDsa44KeyPair | null {
   return { publicKey: decodeMultikey(key.publicKey).rawKey, secretKey: key.privateKey };
 }
 
+/** Advice for identities saved by an earlier release of the TypeScript store. */
+export function earlierLayoutError(dids: string[]): SidecarError {
+  const which = dids.length === 1 ? `the identity for ${dids[0]} is` : `the identities ${dids.join(', ')} are`;
+  const call = dids.length === 1 ? `migrate('${dids[0]}')` : 'migrate(did) for each';
+  return new SidecarError(
+    `${which} saved in the earlier layout of the TypeScript keystore, which the sidecars do not ` +
+    `read. Convert it once with new EncryptedFileKeyStore({ password }).${call} from ` +
+    '@vouch-protocol-official/sdk, which keeps the key, then start the sidecar again'
+  );
+}
+
 export function noKeyError(did?: string): SidecarError {
   if (did) {
     return new SidecarError(
@@ -155,22 +168,27 @@ export function noKeyError(did?: string): SidecarError {
 }
 
 function identityFromKeyFile(file: string, did: string | undefined): ResolvedIdentity {
-  let text: string;
+  let raw: Buffer;
   try {
-    text = fs.readFileSync(file, 'utf8');
+    raw = fs.readFileSync(file);
   } catch (e) {
     throw new SidecarError(`cannot read the key file: ${describeSystemError(e)}`);
   }
   let data: unknown;
   try {
-    data = JSON.parse(text);
+    // Text that is not UTF-8 is refused, never patched with replacement characters.
+    data = parsePyJson(UTF8.decode(raw));
   } catch {
     throw new SidecarError('the key file is not valid JSON');
   }
   if (!isJsonObject(data)) throw new SidecarError('the key file is not valid JSON');
 
   const fileDid = typeof data.id === 'string' ? data.id : undefined;
-  if (pyTruthy(data.encrypted)) {
+  const encrypted = Object.prototype.hasOwnProperty.call(data, 'encrypted') ? data.encrypted : false;
+  if (typeof encrypted !== 'boolean') {
+    throw new SidecarError("the key file is damaged: its 'encrypted' member is not true or false");
+  }
+  if (encrypted) {
     throw new SidecarError(
       'the key file is locked with a passphrase. Keep it in the keystore and start ' +
       'the sidecar with --did, which asks for the passphrase'
@@ -202,10 +220,18 @@ function identityFromKeyFile(file: string, did: string | undefined): ResolvedIde
 async function identityFromKeystore(o: ResolveIdentityOptions): Promise<ResolvedIdentity> {
   const keyDir = o.keystoreDir;
   const listing = new EncryptedFileKeyStore({ keyDir });
-  const stored = await listing.list();
+  // As the Python and Go sidecars do, use only files in the layout `vouch init`
+  // writes. A file from an earlier release of the TypeScript store is pointed
+  // at the one-time conversion instead of being used here.
+  const entries = listing.identities();
+  const stored = [...new Set(entries.filter((e) => e.layout === 'current').map((e) => e.did))].sort();
+  const earlier = [...new Set(entries.filter((e) => e.layout === 'earlier').map((e) => e.did))].sort();
   let did = o.did || undefined;
   if (!did) {
-    if (stored.length === 0) throw noKeyError();
+    if (stored.length === 0) {
+      if (earlier.length > 0) throw earlierLayoutError(earlier);
+      throw noKeyError();
+    }
     if (stored.length > 1) {
       throw new SidecarError(
         `several identities found (${stored.join(', ')}): choose one with --did`
@@ -213,7 +239,10 @@ async function identityFromKeystore(o: ResolveIdentityOptions): Promise<Resolved
     }
     did = stored[0];
   }
-  if (listing.getPublicKey(did) === null) throw noKeyError(did);
+  if (listing.getPublicKey(did) === null) {
+    if (earlier.includes(did)) throw earlierLayoutError([did]);
+    throw noKeyError(did);
+  }
 
   // A passphrase set in the environment is always used, so a locked file
   // swapped for an unlocked one is noticed instead of loaded.
@@ -227,6 +256,7 @@ async function identityFromKeystore(o: ResolveIdentityOptions): Promise<Resolved
     } catch (e) {
       if (!(e instanceof IdentityLockedError)) throw e;
       passphrase = o.askPassphrase ? await o.askPassphrase(did) : '';
+      // askPassphrase throws a SidecarError when the prompt is given up (Ctrl-C).
       if (!passphrase) {
         throw new SidecarError(
           `the identity for ${did} is locked with a passphrase. Run the sidecar in a ` +

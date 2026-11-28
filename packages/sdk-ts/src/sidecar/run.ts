@@ -125,6 +125,7 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
       else args.help = true;
       continue;
     }
+    if (name === 'kms') throw new UsageError(KMS_ONLY_ELSEWHERE);
     if (!VALUE_FLAGS.has(name)) throw new UsageError(`unknown flag: --${name}`);
     let value: string;
     if (eq >= 0) {
@@ -163,6 +164,15 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
   return args;
 }
 
+/** Settings of the Python sidecar's own key sources, refused here. */
+export const PRIVATE_KEY_ENV = 'VOUCH_PRIVATE_KEY';
+export const DID_ENV = 'VOUCH_DID';
+export const KMS_ENV = 'VOUCH_SIDECAR_KMS';
+export const PYTHON_ONLY_KEY_SETTINGS =
+  `${PRIVATE_KEY_ENV} and ${DID_ENV} are read by the Python sidecar only; ` +
+  `use --key or ${SEED_ENV} with --did here`;
+export const KMS_ONLY_ELSEWHERE = `--kms and ${KMS_ENV} are available in the Python and Go sidecars only`;
+
 /** What `buildSidecar` needs from the outside world, so tests can supply it. */
 export interface BuildOptions {
   /** The environment. Secrets are read once and then deleted from it. */
@@ -187,7 +197,12 @@ export async function buildSidecar(args: SidecarArgs, opts: BuildOptions = {}): 
   const seedHex = env[SEED_ENV] ?? '';
   const token = env[TOKEN_ENV] ?? '';
   const passphrase = env[PASSPHRASE_ENV] ?? '';
-  for (const name of [SEED_ENV, TOKEN_ENV, PASSPHRASE_ENV]) delete env[name];
+  const pythonOnly = Boolean(env[PRIVATE_KEY_ENV] || env[DID_ENV]);
+  for (const name of [SEED_ENV, TOKEN_ENV, PASSPHRASE_ENV, PRIVATE_KEY_ENV]) delete env[name];
+
+  // Settings other sidecars read are refused rather than quietly ignored.
+  if (pythonOnly) throw new SidecarError(PYTHON_ONLY_KEY_SETTINGS);
+  if (env[KMS_ENV]) throw new SidecarError(KMS_ONLY_ELSEWHERE);
 
   checkExposure(args.host, token);
   const [defaultSeconds, maxSeconds] = validityWindow(args.defaultValidity, args.maxValidity);
@@ -231,21 +246,26 @@ export async function buildSidecar(args: SidecarArgs, opts: BuildOptions = {}): 
 
 /**
  * Ask for a passphrase on the terminal without showing what is typed.
- * Resolves to "" when standard input is not a terminal.
+ * Resolves to "" when standard input is not a terminal, and rejects with
+ * "no passphrase was entered" when the prompt is given up with Ctrl-C.
  */
-export function askPassphraseOnTerminal(did: string): Promise<string> {
-  const stdin = process.stdin;
+export function askPassphraseOnTerminal(
+  did: string,
+  stdin: NodeJS.ReadStream = process.stdin,
+  prompt: (text: string) => void = (text) => process.stderr.write(text)
+): Promise<string> {
   if (!stdin.isTTY || typeof stdin.setRawMode !== 'function') return Promise.resolve('');
-  process.stderr.write(`Passphrase for ${did}: `);
-  return new Promise((resolve) => {
+  prompt(`Passphrase for ${did}: `);
+  return new Promise((resolve, reject) => {
     let typed = '';
     const wasRaw = stdin.isRaw;
-    const finish = (value: string): void => {
+    const finish = (value: string | null): void => {
       stdin.removeListener('data', onData);
       stdin.setRawMode(wasRaw);
       stdin.pause();
-      process.stderr.write('\n');
-      resolve(value);
+      prompt('\n');
+      if (value === null) reject(new SidecarError('no passphrase was entered'));
+      else resolve(value);
     };
     const onData = (chunk: Buffer | string): void => {
       for (const ch of chunk.toString('utf8')) {
@@ -254,8 +274,8 @@ export function askPassphraseOnTerminal(did: string): Promise<string> {
           return;
         }
         if (ch === '\u0003') {
-          // Ctrl-C: give up without a passphrase.
-          finish('');
+          // Ctrl-C: give up the prompt.
+          finish(null);
           return;
         }
         if (ch === '\u007f' || ch === '\b') {

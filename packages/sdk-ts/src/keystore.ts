@@ -32,7 +32,15 @@ import * as path from 'path';
 
 import { getMlDsa44, postQuantumAvailable } from './data-integrity-hybrid';
 import { decode as decodeMultikey } from './multikey';
-import { isJsonObject, pyB64Decode, pyB64Encode, pyJsonDumps, pyTruthy } from './pycompat';
+import {
+  allTextWellFormed,
+  isJsonInteger,
+  isJsonObject,
+  parsePyJson,
+  pyB64Decode,
+  pyB64Encode,
+  pyJsonDumps,
+} from './pycompat';
 
 /** The algorithm name of an identity's post-quantum key. */
 export const MLDSA44 = 'ML-DSA-44';
@@ -170,10 +178,177 @@ function member(obj: unknown, key: string): unknown {
   return obj[key];
 }
 
-/** True for a file without key lists: no "v", or "v" exactly the number 1. */
+/** True for a file without key lists: no "v", or "v" exactly the integer 1. */
 function isVersionOne(data: Record<string, unknown>): boolean {
   const version = has(data, 'v') ? data.v : 1;
   return typeof version === 'number' && version === 1;
+}
+
+// Limits every reader of identity files shares (Python, Go, TypeScript).
+const MAX_IDENTITY_FILE_BYTES = 1 << 20;
+const MAX_SCRYPT_MEMORY = BigInt(256 * 1024 * 1024); // bytes: scrypt needs 128 * N * r
+const MAX_SCRYPT_WORK = BigInt(1 << 24); // N * r * p
+
+/** Whether a file is locked. "encrypted" must be absent, true or false. */
+function isLockedData(data: Record<string, unknown>): boolean {
+  const encrypted = has(data, 'encrypted') ? data.encrypted : false;
+  if (typeof encrypted !== 'boolean') throw damaged("its 'encrypted' member is not true or false");
+  return encrypted;
+}
+
+/** Standard, padded base64 written the one canonical way, else damage. */
+function canonicalB64(text: unknown, what: string): Uint8Array {
+  if (typeof text !== 'string') throw damaged(what);
+  let raw: Uint8Array;
+  try {
+    raw = pyB64Decode(text, true);
+  } catch {
+    throw damaged(what);
+  }
+  if (pyB64Encode(raw) !== text) throw damaged(what);
+  return raw;
+}
+
+interface ScryptSettings {
+  salt: Uint8Array;
+  n: number;
+  r: number;
+  p: number;
+}
+
+/**
+ * The salt and scrypt cost a locked file names, refused when they are
+ * malformed or would take too much memory or time. Checked before scrypt runs.
+ */
+function scryptSettings(params: unknown): ScryptSettings {
+  const malformed = 'its passphrase settings are malformed';
+  if (!isJsonObject(params)) throw damaged(malformed);
+  const values = [get(params, 'n'), get(params, 'r'), get(params, 'p')];
+  if (!values.every(isJsonInteger)) throw damaged(malformed);
+  const [n, r, p] = values.map((v) => BigInt(v as number | bigint));
+  const one = BigInt(1);
+  if (n < BigInt(2) || (n & (n - one)) !== BigInt(0) || r < one || p < one) throw damaged(malformed);
+  if (BigInt(128) * n * r > MAX_SCRYPT_MEMORY || n * r * p > MAX_SCRYPT_WORK) {
+    throw damaged('its passphrase settings ask for too much memory or time');
+  }
+  const salt = canonicalB64(get(params, 'salt'), malformed);
+  return { salt, n: Number(n), r: Number(r), p: Number(p) };
+}
+
+function deriveKey(password: string, s: ScryptSettings): Buffer {
+  // Room for scrypt's two buffers; the settings were bounded above.
+  const maxmem = 128 * s.r * (s.n + 2) + 128 * s.r * s.p + (1 << 20);
+  return crypto.scryptSync(password, s.salt, 32, { N: s.n, r: s.r, p: s.p, maxmem });
+}
+
+/** Python's `base64.urlsafe_b64decode(d + "=" * (-len(d) % 4))`. */
+function urlsafeB64Decode(text: string): Uint8Array {
+  const padded = text + '='.repeat((4 - (text.length % 4)) % 4);
+  return pyB64Decode(padded.replace(/-/g, '+').replace(/_/g, '/'), false);
+}
+
+function ed25519PublicX(seed: Uint8Array): string {
+  const key = crypto.createPrivateKey({
+    key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(seed)]),
+    format: 'der',
+    type: 'pkcs8',
+  });
+  return crypto.createPublicKey(key).export({ format: 'jwk' }).x as string;
+}
+
+/** The stated public key must be the one the private key makes. */
+function checkEd25519Halves(privateJwk: unknown, publicJwk: unknown): void {
+  let priv: unknown;
+  let pub: unknown;
+  let x: string;
+  try {
+    if (typeof privateJwk !== 'string' || typeof publicJwk !== 'string') throw new Error('not text');
+    priv = parsePyJson(privateJwk, { constants: true });
+    pub = parsePyJson(publicJwk, { constants: true });
+    const d = member(priv, 'd');
+    if (typeof d !== 'string') throw new Error('d is not text');
+    const seed = urlsafeB64Decode(d);
+    if (seed.length !== 32) throw new Error('not a 32-byte seed');
+    x = ed25519PublicX(seed);
+  } catch {
+    throw damaged('its Ed25519 key cannot be read');
+  }
+  const privateObj = priv as Record<string, unknown>;
+  if (
+    !isJsonObject(pub) ||
+    get(pub, 'kty') !== 'OKP' ||
+    get(pub, 'crv') !== 'Ed25519' ||
+    get(pub, 'x') !== x ||
+    (has(privateObj, 'x') && privateObj.x !== x)
+  ) {
+    throw damaged('its public key does not match its private key');
+  }
+}
+
+/**
+ * Read an identity file: a regular file (not a link) of at most 1 MiB, holding
+ * UTF-8 JSON text that is an object, with no lone surrogate in any string.
+ *
+ * @throws NodeJS.ErrnoException with code ENOENT when there is no file.
+ * @throws IdentityDamagedError for anything else wrong with it.
+ */
+function readIdentityFile(file: string): { data: Record<string, unknown>; raw: Buffer } {
+  const info = fs.lstatSync(file);
+  if (!info.isFile()) throw damaged('it is not a regular file');
+  if (info.size > MAX_IDENTITY_FILE_BYTES) throw damaged('it is too large');
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+  let raw: Buffer;
+  try {
+    const buffer = Buffer.alloc(MAX_IDENTITY_FILE_BYTES + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const got = fs.readSync(fd, buffer, length, buffer.length - length, null);
+      if (got === 0) break;
+      length += got;
+    }
+    raw = buffer.subarray(0, length);
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (raw.length > MAX_IDENTITY_FILE_BYTES) throw damaged('it is too large');
+  let text: string;
+  try {
+    text = UTF8.decode(raw);
+  } catch {
+    throw damaged('it is not UTF-8 text');
+  }
+  let data: unknown;
+  try {
+    data = parsePyJson(text);
+  } catch {
+    throw damaged('it is not valid JSON');
+  }
+  if (!isJsonObject(data)) throw damaged('it is not a JSON object');
+  if (!allTextWellFormed(data)) throw damaged('it holds text that is not valid Unicode');
+  return { data, raw: Buffer.from(raw) };
+}
+
+/** `readIdentityFile`, or undefined when the file is missing or cannot be used. */
+function tryReadIdentityFile(file: string): Record<string, unknown> | undefined {
+  try {
+    return readIdentityFile(file).data;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Same Ed25519 public key in two public JWK strings. */
+function samePublicKey(a: unknown, b: unknown): boolean {
+  try {
+    const x = parsePyJson(a as string) as Record<string, unknown>;
+    const y = parsePyJson(b as string) as Record<string, unknown>;
+    return (
+      isJsonObject(x) && isJsonObject(y) && typeof x.x === 'string' && x.x === y.x &&
+      x.kty === y.kty && x.crv === y.crv
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** Python's `json.dumps(..., sort_keys=True, separators=(",", ":"))`. */
@@ -218,15 +393,6 @@ function open(key: Uint8Array, nonce: Uint8Array, sealed: Uint8Array, aad?: Uint
   decipher.setAuthTag(sealed.subarray(sealed.length - 16));
   if (aad) decipher.setAAD(aad, { plaintextLength: body.length });
   return Buffer.concat([decipher.update(body), decipher.final()]);
-}
-
-function deriveKey(password: string, salt: Uint8Array, n: unknown, r: unknown, p: unknown): Buffer {
-  for (const value of [n, r, p]) {
-    if (typeof value !== 'number' || !Number.isInteger(value)) {
-      throw new Error('scrypt settings must be whole numbers');
-    }
-  }
-  return crypto.scryptSync(password, salt, 32, { N: n as number, r: r as number, p: p as number });
 }
 
 // ---------------------------------------------------------------------------
@@ -371,16 +537,19 @@ export function readUnlockedKeys(data: Record<string, unknown>): StoredKey[] {
   return readRows(data, null).loaded;
 }
 
-/** A JWK member as a JSON string: kept as written, or serialized if an object. */
-function jwkText(value: unknown, what: string): string {
-  if (typeof value === 'string') return value;
-  if (isJsonObject(value)) return JSON.stringify(value);
-  throw damaged(`its ${what} is not a JWK`);
-}
-
 // ---------------------------------------------------------------------------
 // File-backed store
 // ---------------------------------------------------------------------------
+
+/** One saved identity, as `identities()` lists it. */
+export interface SavedIdentityEntry {
+  did: string;
+  /** True when its private key is locked with a passphrase. */
+  locked: boolean;
+  /** "current" for the layout `vouch init` writes, "earlier" for files from earlier releases of this store. */
+  layout: 'current' | 'earlier';
+  file: string;
+}
 
 /**
  * The identity files under ~/.vouch/keys, in the layout `vouch init` writes.
@@ -419,9 +588,17 @@ export class EncryptedFileKeyStore implements KeyStore {
     return file;
   }
 
+  private location(locked: boolean): string {
+    return `${this.keyDir} (${locked ? 'encrypted' : 'plaintext'})`;
+  }
+
   /**
-   * Save a new identity. An identity file that already exists is never
-   * replaced or changed: the save fails with IdentityExistsError instead.
+   * Save an identity as a new file.
+   *
+   * Saving an identity that is already saved (the same DID and the same
+   * keys) changes nothing and resolves to where it is. A different identity
+   * is never written over a saved file: the save fails with
+   * IdentityExistsError instead.
    */
   async save(identity: StoredIdentity): Promise<string> {
     if (!identity.did) throw new Error('Cannot store an identity without a DID');
@@ -437,7 +614,7 @@ export class EncryptedFileKeyStore implements KeyStore {
 
     fs.mkdirSync(this.keyDir, { recursive: true, mode: 0o700 });
     const file = this.filename(identity.did);
-    if (fs.existsSync(file)) throw this.existsError(identity, file);
+    if (pathExists(file)) return this.alreadySaved(identity, file);
 
     const data = this.fileContents(identity, rows, others);
     if (!this.password) {
@@ -449,7 +626,7 @@ export class EncryptedFileKeyStore implements KeyStore {
     }
     sweepTemporaryFiles(file);
     createExclusively(file, pyJsonDumps(data, { indent: 2 }), identity.did);
-    return `${this.keyDir} (${this.password ? 'encrypted' : 'plaintext'})`;
+    return this.location(Boolean(this.password));
   }
 
   private fileContents(
@@ -523,25 +700,44 @@ export class EncryptedFileKeyStore implements KeyStore {
     return data;
   }
 
-  /** Why a save cannot go ahead when a file is already there. */
-  private existsError(identity: StoredIdentity, file: string): IdentityExistsError {
+  /**
+   * A file is already saved under this identity's name. Resolve when it holds
+   * this same identity; otherwise say why the save cannot go ahead.
+   */
+  private alreadySaved(identity: StoredIdentity, file: string): string {
     const did = identity.did;
-    const wantsPostQuantum = (identity.additionalKeys ?? []).some((row) => row.alg === MLDSA44);
-    if (wantsPostQuantum) {
-      const existing = readJson(file);
-      const savedKeys = isJsonObject(existing) ? existing.keys : undefined;
-      const hasPostQuantum =
-        Array.isArray(savedKeys) &&
-        savedKeys.some((row) => isJsonObject(row) && row.alg === MLDSA44);
-      if (isJsonObject(existing) && existing.id === did && !hasPostQuantum) {
-        return new IdentityExistsError(
+    const existing = tryReadIdentityFile(file);
+    const legacy = existing !== undefined && isLegacyLayout(existing);
+    const named = existing === undefined ? undefined : legacy ? existing.did : existing.id;
+    const savedPublic = existing === undefined ? undefined : legacy ? existing.publicKeyJwk : existing.public_key;
+    if (existing !== undefined && named === did && samePublicKey(savedPublic, identity.publicKeyJwk)) {
+      const savedRows = !legacy && Array.isArray(existing.keys) ? existing.keys : [];
+      const missing = (identity.additionalKeys ?? []).filter(
+        (key) =>
+          !savedRows.some(
+            (row) =>
+              isJsonObject(row) && row.alg === key.alg && row.id === key.id && row.public_key === key.publicKey
+          )
+      );
+      if (missing.length === 0) {
+        let locked = false;
+        try {
+          locked = isLockedData(existing);
+        } catch {
+          locked = false;
+        }
+        return this.location(locked);
+      }
+      const savedPostQuantum = savedRows.some((row) => isJsonObject(row) && row.alg === MLDSA44);
+      if (missing.some((key) => key.alg === MLDSA44) && !savedPostQuantum) {
+        throw new IdentityExistsError(
           `the identity for ${did} is already saved, and this keystore never changes a saved ` +
           `identity. To add its post-quantum key, run \`vouch init --did ${did} ` +
           '--add-post-quantum-key`'
         );
       }
     }
-    return new IdentityExistsError(`an identity is already saved for ${did}`);
+    throw new IdentityExistsError(`an identity is already saved for ${did}`);
   }
 
   /**
@@ -555,26 +751,35 @@ export class EncryptedFileKeyStore implements KeyStore {
    *   key is never replaced with a new one.
    */
   async load(did: string): Promise<StoredIdentity> {
-    const data = this.readFile(did);
+    const { data } = this.readFile(did);
     if (isLegacyLayout(data)) return this.readLegacy(did, data);
+    return this.identityFromData(did, data);
+  }
 
+  /** Open the keys of a file in the layout `vouch init` writes (Python's `_identity_from_data`). */
+  private identityFromData(did: string, data: Record<string, unknown>): StoredIdentity {
+    const publicKey = get(data, 'public_key');
+    if (typeof publicKey !== 'string' || !publicKey) throw damaged('it has no public key');
     let key: Buffer | null = null;
     let privateKey: unknown;
-    if (pyTruthy(get(data, 'encrypted'))) {
+    if (isLockedData(data)) {
       if (!this.password) throw new IdentityLockedError('Password required to decrypt identity');
+      // Check the cheap parts first, so a crafted file cannot make the reader
+      // run scrypt before it can say no.
+      const kdf = get(data, 'kdf');
+      const settings = scryptSettings(isJsonObject(kdf) ? get(kdf, 'params') : undefined);
+      const sealed = get(data, 'cipher');
+      if (
+        !isJsonObject(sealed) ||
+        typeof get(sealed, 'nonce') !== 'string' ||
+        typeof get(sealed, 'ciphertext') !== 'string'
+      ) {
+        throw damaged('its locked key is missing');
+      }
+      const nonce = canonicalB64(sealed.nonce, 'its locked key is malformed');
+      const ciphertext = canonicalB64(sealed.ciphertext, 'its locked key is malformed');
       try {
-        const params = member(member(data, 'kdf'), 'params');
-        const salt = pyB64Decode(member(params, 'salt'), false);
-        key = deriveKey(
-          this.password,
-          salt,
-          member(params, 'n'),
-          member(params, 'r'),
-          member(params, 'p')
-        );
-        const sealed = member(data, 'cipher');
-        const nonce = pyB64Decode(member(sealed, 'nonce'), false);
-        const ciphertext = pyB64Decode(member(sealed, 'ciphertext'), false);
+        key = deriveKey(this.password, settings);
         privateKey = UTF8.decode(open(key, nonce, ciphertext));
       } catch {
         throw new WrongPasswordError('Decryption failed. Invalid password or corrupted file.');
@@ -585,14 +790,14 @@ export class EncryptedFileKeyStore implements KeyStore {
       privateKey = data.private_key;
     }
 
+    checkEd25519Halves(privateKey, publicKey);
     const { loaded, unknown } = readRows(data, key);
     if (!has(data, 'id')) throw damaged("it has no 'id' field");
-    if (!has(data, 'public_key')) throw damaged("it has no 'public_key' field");
-    if (typeof data.id !== 'string') throw damaged("its 'id' field is not a string");
+    if (typeof data.id !== 'string') throw damaged("its 'id' is not a DID");
     const identity: StoredIdentity = {
       did: data.id,
-      publicKeyJwk: jwkText(data.public_key, 'public key'),
-      privateKeyJwk: jwkText(privateKey, 'private key'),
+      publicKeyJwk: publicKey,
+      privateKeyJwk: privateKey as string,
       additionalKeys: loaded,
     };
     if (unknown.length > 0) identity.otherKeys = unknown;
@@ -601,60 +806,93 @@ export class EncryptedFileKeyStore implements KeyStore {
 
   /** A file from an earlier release of this store (its own layout). */
   private readLegacy(did: string, data: Record<string, unknown>): StoredIdentity {
-    let privateKeyJwk: string;
-    if (pyTruthy(get(data, 'encrypted'))) {
+    const publicKey = get(data, 'publicKeyJwk');
+    if (typeof publicKey !== 'string' || !publicKey) throw damaged('it has no public key');
+    let privateKeyJwk: unknown;
+    if (isLockedData(data)) {
       if (!this.password) throw new IdentityLockedError('Password required to decrypt identity');
+      const settings = scryptSettings(get(data, 'kdf'));
+      const sealed = get(data, 'cipher');
+      if (!isJsonObject(sealed) || !['nonce', 'ciphertext', 'tag'].every((m) => typeof get(sealed, m) === 'string')) {
+        throw damaged('its locked key is missing');
+      }
+      const nonce = canonicalB64(sealed.nonce, 'its locked key is malformed');
+      const ciphertext = canonicalB64(sealed.ciphertext, 'its locked key is malformed');
+      const tag = canonicalB64(sealed.tag, 'its locked key is malformed');
       try {
-        const kdf = member(data, 'kdf');
-        const key = deriveKey(
-          this.password,
-          base64Bytes(member(kdf, 'salt')),
-          member(kdf, 'n'),
-          member(kdf, 'r'),
-          member(kdf, 'p')
-        );
-        const sealed = member(data, 'cipher');
-        privateKeyJwk = UTF8.decode(
-          open(
-            key,
-            base64Bytes(member(sealed, 'nonce')),
-            Buffer.concat([
-              base64Bytes(member(sealed, 'ciphertext')),
-              base64Bytes(member(sealed, 'tag')),
-            ])
-          )
-        );
+        const key = deriveKey(this.password, settings);
+        privateKeyJwk = UTF8.decode(open(key, nonce, Buffer.concat([ciphertext, tag])));
       } catch {
         throw new WrongPasswordError('Decryption failed. Invalid password or corrupted file.');
       }
     } else {
       if (this.password) throw notLockedError(did);
-      if (typeof get(data, 'privateKeyJwk') !== 'string') throw damaged('it has no private key');
-      privateKeyJwk = data.privateKeyJwk as string;
+      if (!has(data, 'privateKeyJwk')) throw damaged('it has no private key');
+      privateKeyJwk = data.privateKeyJwk;
     }
-    if (typeof get(data, 'did') !== 'string') throw damaged("its 'did' field is not a string");
-    if (typeof get(data, 'publicKeyJwk') !== 'string') {
-      throw damaged("its 'publicKeyJwk' field is not a string");
-    }
+    checkEd25519Halves(privateKeyJwk, publicKey);
+    if (typeof get(data, 'did') !== 'string') throw damaged("its 'did' is not a DID");
     return {
       did: data.did as string,
-      publicKeyJwk: data.publicKeyJwk as string,
-      privateKeyJwk,
+      publicKeyJwk: publicKey,
+      privateKeyJwk: privateKeyJwk as string,
       additionalKeys: [],
     };
   }
 
-  private readFile(did: string): Record<string, unknown> {
+  private readFile(did: string): { data: Record<string, unknown>; raw: Buffer } {
     const file = this.filename(did);
-    if (!fs.existsSync(file)) throw new IdentityNotFoundError(`Identity ${did} not found`);
-    let data: unknown;
+    if (!pathExists(file)) throw new IdentityNotFoundError(`Identity ${did} not found`);
     try {
-      data = JSON.parse(UTF8.decode(fs.readFileSync(file)));
-    } catch {
-      throw damaged('it is not valid JSON');
+      return readIdentityFile(file);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new IdentityNotFoundError(`Identity ${did} not found`);
+      }
+      throw e;
     }
-    if (!isJsonObject(data)) throw damaged('it is not a JSON object');
-    return data;
+  }
+
+  /**
+   * Rewrite an identity saved by an earlier release of this store in the
+   * layout `vouch init` writes, so `vouch init`, `vouch sidecar`, the Go
+   * sidecar and `vouch-sidecar-ts` can use it. The key stays the same: the
+   * file is opened with this store's password, written again under it, and
+   * moved into place in one step.
+   *
+   * Resolves to where it is saved. Throws as `load` does, or when the file is
+   * already in the current layout.
+   */
+  async migrate(did: string): Promise<string> {
+    const file = this.filename(did);
+    const { data, raw } = this.readFile(did);
+    if (!isLegacyLayout(data)) {
+      throw new IdentityError(`the identity file for ${did} is already in the layout vouch init uses`);
+    }
+    const identity = this.readLegacy(did, data);
+    if (identity.did !== did) {
+      throw new IdentityError(`the keystore file for ${did} names a different identity`);
+    }
+    const text = pyJsonDumps(this.fileContents(identity, [], []), { indent: 2 });
+    const temporary = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    const fd = fs.openSync(temporary, 'wx', 0o600);
+    try {
+      try {
+        writeAll(fd, Buffer.from(text, 'utf8'));
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      // Replace the file only if it is still the one that was read.
+      if (!fs.readFileSync(file).equals(raw)) {
+        throw new IdentityError(`the identity file for ${did} changed while it was being converted; try again`);
+      }
+      fs.renameSync(temporary, file);
+    } finally {
+      fs.rmSync(temporary, { force: true });
+    }
+    fs.chmodSync(file, 0o600);
+    return this.location(Boolean(this.password));
   }
 
   /**
@@ -674,17 +912,17 @@ export class EncryptedFileKeyStore implements KeyStore {
   /** True when the identity file for `did` is locked with a passphrase. */
   isLocked(did: string): boolean {
     try {
-      const data = this.readFile(did);
-      return pyTruthy(get(data, 'encrypted'));
+      return isLockedData(this.readFile(did).data);
     } catch {
       return false;
     }
   }
 
   /**
-   * The public key JWK saved for `did`, or null when this store does not hold
-   * that identity. Different DIDs can map to the same file name, so the file
-   * has to name this exact DID. No password is needed.
+   * The public key JWK saved for `did` in the layout `vouch init` writes, or
+   * null when this store does not hold that identity in that layout.
+   * Different DIDs can map to the same file name, so the file has to name
+   * this exact DID. No password is needed.
    */
   getPublicKey(did: string): string | null {
     let file: string;
@@ -693,40 +931,71 @@ export class EncryptedFileKeyStore implements KeyStore {
     } catch {
       return null;
     }
-    const data = readJson(file);
-    if (!isJsonObject(data)) return null;
-    const named = isLegacyLayout(data) ? data.did : data.id;
-    if (named !== did) return null;
-    const publicKey = isLegacyLayout(data) ? data.publicKeyJwk : data.public_key;
+    const data = tryReadIdentityFile(file);
+    if (data === undefined || isLegacyLayout(data) || data.id !== did) return null;
+    const publicKey = data.public_key;
     return typeof publicKey === 'string' && publicKey ? publicKey : null;
   }
 
-  /** The DIDs of the saved identities, sorted. */
-  async list(): Promise<string[]> {
-    if (!fs.existsSync(this.keyDir)) return [];
-    const dids = new Set<string>();
-    for (const name of fs.readdirSync(this.keyDir)) {
-      if (!name.endsWith('.json') || name.startsWith('.')) continue;
-      const data = readJson(path.join(this.keyDir, name));
-      if (!isJsonObject(data)) continue;
-      const did = isLegacyLayout(data) ? data.did : data.id;
-      if (typeof did === 'string' && did) dids.add(did);
+  /**
+   * The saved identities, by the rules the Python keystore lists them: every
+   * readable `*.json` file that is not hidden and names its DID. Files from
+   * earlier releases of this store are listed with `layout: "earlier"`.
+   */
+  identities(): SavedIdentityEntry[] {
+    let names: string[];
+    try {
+      names = fs.readdirSync(this.keyDir);
+    } catch {
+      return [];
     }
-    return [...dids].sort();
+    const out: SavedIdentityEntry[] = [];
+    for (const name of names.sort()) {
+      if (!name.endsWith('.json') || name.startsWith('.')) continue;
+      const file = path.join(this.keyDir, name);
+      const data = tryReadIdentityFile(file);
+      if (data === undefined) continue;
+      const legacy = isLegacyLayout(data);
+      const did = legacy ? data.did : data.id;
+      if (typeof did !== 'string' || !did) continue;
+      let locked: boolean;
+      try {
+        locked = isLockedData(data);
+      } catch {
+        continue;
+      }
+      out.push({ did, locked, layout: legacy ? 'earlier' : 'current', file });
+    }
+    return out;
+  }
+
+  /** The DIDs of the saved identities, in either layout, sorted. */
+  async list(): Promise<string[]> {
+    return [...new Set(this.identities().map((entry) => entry.did))].sort();
   }
 
   /** Remove a stored identity. A file that names a different DID is left alone. */
   async delete(did: string): Promise<void> {
     const file = this.filename(did);
-    if (!fs.existsSync(file)) return;
-    const data = readJson(file);
-    const named = isJsonObject(data) ? (isLegacyLayout(data) ? data.did : data.id) : undefined;
+    if (!pathExists(file)) return;
+    const data = tryReadIdentityFile(file);
+    const named = data === undefined ? undefined : isLegacyLayout(data) ? data.did : data.id;
     if (named !== did) {
       throw new IdentityError(
         `the keystore file for ${did} does not name that identity, so it was left as it is`
       );
     }
     fs.rmSync(file);
+  }
+}
+
+/** True when something (even a broken link) is at `file`. */
+function pathExists(file: string): boolean {
+  try {
+    fs.lstatSync(file);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -744,19 +1013,6 @@ function isLegacyLayout(data: Record<string, unknown>): boolean {
     return false;
   }
   return has(data, 'did') || has(data, 'publicKeyJwk');
-}
-
-function base64Bytes(value: unknown): Buffer {
-  if (typeof value !== 'string') throw new Error('not base64 text');
-  return Buffer.from(value, 'base64');
-}
-
-function readJson(file: string): unknown {
-  try {
-    return JSON.parse(UTF8.decode(fs.readFileSync(file)));
-  } catch {
-    return undefined;
-  }
 }
 
 /**

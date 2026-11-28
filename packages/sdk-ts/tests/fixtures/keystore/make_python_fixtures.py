@@ -95,13 +95,44 @@ def _walk(data, path):
     return data, path[-1]
 
 
+_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+
+def _non_canonical(text):
+    """The same bytes in base64, written with a non-zero bit in the padding position."""
+    data = text.rstrip("=")
+    if data == text:
+        raise ValueError("pick base64 that ends in padding")
+    changed = data[:-1] + _ALPHABET[_ALPHABET.index(data[-1]) + 1] + text[len(data) :]
+    assert base64.b64decode(changed) == base64.b64decode(text) and changed != text
+    return changed
+
+
 def apply_ops(data, ops):
-    """Apply the changes in ``ops`` to a parsed file. Returns the new file text."""
+    """Apply the changes in ``ops`` to a parsed file. Returns the new file
+    content: text, or bytes for the "raw_b64" change."""
+    prefix = ""
     for op in ops:
         kind = op[0]
         if kind == "raw":
             return op[1]
-        if kind == "set":
+        if kind == "raw_b64":
+            return base64.b64decode(op[1])
+        if kind == "prefix":
+            prefix = op[1]
+        elif kind == "non_canonical":
+            parent, last = _walk(data, op[1])
+            parent[last] = _non_canonical(parent[last])
+        elif kind == "set_jwk":
+            # Change one member of a JWK held as a JSON string.
+            parent, last = _walk(data, op[1])
+            jwk_data = json.loads(parent[last])
+            if len(op) > 3:
+                jwk_data[op[2]] = op[3]
+            else:
+                del jwk_data[op[2]]
+            parent[last] = json.dumps(jwk_data, separators=(",", ":"))
+        elif kind == "set":
             parent, last = _walk(data, op[1])
             parent[last] = copy.deepcopy(op[2])
         elif kind == "delete":
@@ -138,7 +169,7 @@ def apply_ops(data, ops):
             ).hexdigest()
         else:
             raise ValueError(f"unknown op {kind}")
-    return json.dumps(data, indent=2)
+    return prefix + json.dumps(data, indent=2)
 
 
 def _other_mldsa_public():
@@ -251,6 +282,43 @@ def cases():
         ("NaN", [["raw", "NaN"]]),
         ("a list", [["raw", "[]"]]),
         ("a string", [["raw", '"text"']]),
+        # The strict reader rules shared by every keystore reader.
+        ("encrypted null", [["set", ["encrypted"], None]]),
+        ("encrypted one", [["set", ["encrypted"], 1]]),
+        ("encrypted true as text", [["set", ["encrypted"], "true"]]),
+        ("encrypted removed", [["delete", ["encrypted"]]]),
+        ("top public key empty", [["set", ["public_key"], ""]]),
+        ("top public key an object", [["set", ["public_key"], {"kty": "OKP"}]]),
+        ("top public key of another key", [["set_jwk", ["public_key"], "x", "A" * 43]]),
+        ("top public key of another curve", [["set_jwk", ["public_key"], "crv", "X25519"]]),
+        ("top public key without x", [["set_jwk", ["public_key"], "x"]]),
+        ("top public key not JSON", [["set", ["public_key"], "{"]]),
+        ("private JWK with another x", [["set_jwk", ["private_key"], "x", "A" * 43]]),
+        ("private JWK without x", [["set_jwk", ["private_key"], "x"]]),
+        ("private JWK without d", [["set_jwk", ["private_key"], "d"]]),
+        ("private JWK with a short d", [["set_jwk", ["private_key"], "d", "AAAA"]]),
+        ("private JWK with a number for d", [["set_jwk", ["private_key"], "d", 7]]),
+        ("private JWK not JSON", [["set", ["private_key"], "{"]]),
+        ("private JWK an object", [["set", ["private_key"], {"kty": "OKP"}]]),
+        ("top private key a number", [["set", ["private_key"], 7]]),
+        ("private key with non-canonical trailing bits", [["non_canonical", k0 + ["private_key"]]]),
+        ("version written as 2.0", [["set", ["v"], 2.0]]),
+        ("version one written as 1.0 without keys", [["delete", ["keys"]], ["set", ["v"], 1.0]]),
+        ("a lone surrogate in a value", [["set", ["algo"], "Ed\ud80025519"]]),
+        ("a lone surrogate in a member name", [["set", ["x\udc00"], 1]]),
+        (
+            "a lone surrogate in an unknown row",
+            [["insert", ["keys"], 1, {"id": "#key-7", "alg": "\ud800"}]],
+        ),
+        ("a surrogate pair is fine", [["set", ["note"], "\U0001f600"]]),
+        ("not UTF-8", [["raw_b64", base64.b64encode(b'{"id": "\xff"}').decode()]]),
+        (
+            "an encoded surrogate is not UTF-8",
+            [["raw_b64", base64.b64encode(b'{"id": "\xed\xa0\x80"}').decode()]],
+        ),
+        ("a byte order mark", [["prefix", "\ufeff"]]),
+        ("Infinity", [["raw", '{"v": Infinity}']]),
+        ("a big number", [["set", ["v"], 10**30]]),
     ]
 
     locked = [
@@ -295,6 +363,37 @@ def cases():
         ("row moved to another DID", [["set", ["id"], "did:web:other.example"]]),
         ("top id removed", [["delete", ["id"]]]),
         ("encrypted false", [["set", ["encrypted"], False]]),
+        ("encrypted true as text", [["set", ["encrypted"], "true"]]),
+        ("top public key removed", [["delete", ["public_key"]]]),
+        ("top public key of another key", [["set_jwk", ["public_key"], "x", "A" * 43]]),
+        ("salt non-canonical", [["non_canonical", ["kdf", "params", "salt"]]]),
+        ("salt unpadded", [["chop", ["kdf", "params", "salt"], 2]]),
+        ("salt removed", [["delete", ["kdf", "params", "salt"]]]),
+        ("main nonce in URL-safe base64", [["set", ["cipher", "nonce"], "AAAAAAAAAAAAAA-_"]]),
+        ("main nonce a number", [["set", ["cipher", "nonce"], 5]]),
+        ("main ciphertext non-canonical", [["non_canonical", ["cipher", "ciphertext"]]]),
+        (
+            "main ciphertext with a line break",
+            [["insert_text", ["cipher", "ciphertext"], 20, "\n"]],
+        ),
+        ("main ciphertext removed", [["delete", ["cipher", "ciphertext"]]]),
+        ("cipher a string", [["set", ["cipher"], "x"]]),
+        ("kdf a string", [["set", ["kdf"], "x"]]),
+        ("kdf params a list", [["set", ["kdf", "params"], [1]]]),
+        ("scrypt n zero", [["set", ["kdf", "params", "n"], 0]]),
+        ("scrypt n one", [["set", ["kdf", "params", "n"], 1]]),
+        ("scrypt n negative", [["set", ["kdf", "params", "n"], -16384]]),
+        ("scrypt r zero", [["set", ["kdf", "params", "r"], 0]]),
+        ("scrypt p zero", [["set", ["kdf", "params", "p"], 0]]),
+        ("scrypt n true", [["set", ["kdf", "params", "n"], True]]),
+        ("scrypt n written as a float", [["set", ["kdf", "params", "n"], 16384.0]]),
+        ("scrypt n removed", [["delete", ["kdf", "params", "n"]]]),
+        ("scrypt n a huge odd number", [["set", ["kdf", "params", "n"], 2**53 + 1]]),
+        ("scrypt n a huge power of two", [["set", ["kdf", "params", "n"], 2**60]]),
+        ("scrypt memory over the limit", [["set", ["kdf", "params", "n"], 2**20]]),
+        ("scrypt memory at the limit", [["set", ["kdf", "params", "n"], 2**18]]),
+        ("scrypt work over the limit", [["set", ["kdf", "params", "p"], 2**20]]),
+        ("a lone surrogate in the DID", [["set", ["id"], "did:web:x\ud800"]]),
     ]
 
     out = []
@@ -316,6 +415,22 @@ def cases():
     out.append({"name": "locked: wrong passphrase", "base": "locked", "password": WRONG, "ops": []})
     out.append(
         {
+            "name": "locked: no passphrase, damaged settings",
+            "base": "locked",
+            "password": None,
+            "ops": [["set", ["kdf", "params", "n"], 0]],
+        }
+    )
+    out.append(
+        {
+            "name": "locked: no passphrase, no public key",
+            "base": "locked",
+            "password": None,
+            "ops": [["delete", ["public_key"]]],
+        }
+    )
+    out.append(
+        {
             "name": "locked: encrypted false, no passphrase",
             "base": "locked",
             "password": None,
@@ -331,8 +446,8 @@ def outcome(case):
     text = apply_ops(data, case["ops"])
     with tempfile.TemporaryDirectory() as tmp:
         km = KeyManager(tmp)
-        with open(km._get_filename(DID), "w") as f:
-            f.write(text)
+        with open(km._get_filename(DID), "wb") as f:
+            f.write(text if isinstance(text, bytes) else text.encode("utf-8"))
         try:
             keys = km.load_identity(DID, case["password"])
         except Exception as e:  # noqa: BLE001 - every outcome is recorded

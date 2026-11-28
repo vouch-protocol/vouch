@@ -68,8 +68,32 @@ export class Agent {
     this.allowKeyExport = allowKeyExport;
   }
 
-  /** Mint a fresh identity and (by default) persist it securely. */
+  /**
+   * Mint a fresh identity and (by default) persist it securely.
+   *
+   * When the store already holds the identity for this domain, that identity
+   * is loaded and kept, as `vouch init` keeps an existing identity: running
+   * the same program twice signs with the same key.
+   */
   static async create(domain?: string, opts?: AgentCreateOptions): Promise<Agent> {
+    const persist = opts?.persist ?? true;
+    const resolved =
+      opts?.store !== undefined ? opts.store : persist ? resolveDefaultStore(opts?.password) : null;
+    if (domain && persist && resolved) {
+      const did = `did:web:${domain}`;
+      if ((await resolved.list()).includes(did)) {
+        const saved = await resolved.load(did);
+        const signer = Signer.fromKeypair(
+          { privateKeyJwk: saved.privateKeyJwk, did: saved.did },
+          { defaultExpirySeconds: opts?.defaultExpirySeconds }
+        );
+        const agent = new Agent(saved, signer, opts?.allowKeyExport ?? false);
+        agent.storedAt = await resolved.save(saved);
+        agent.store = resolved;
+        return agent;
+      }
+    }
+
     const gen = await generateIdentity(domain);
     const did = gen.did ?? `did:key:${gen.publicKeyMultikey}`;
     const identity: StoredIdentity = {
@@ -83,9 +107,6 @@ export class Agent {
     );
     const agent = new Agent(identity, signer, opts?.allowKeyExport ?? false);
 
-    const persist = opts?.persist ?? true;
-    const resolved =
-      opts?.store !== undefined ? opts.store : persist ? resolveDefaultStore(opts?.password) : null;
     if (persist && resolved) {
       agent.storedAt = await resolved.save(identity);
       agent.store = resolved;
@@ -204,7 +225,11 @@ export class Agent {
     return verify(credential, opts?.publicKey, { clockSkewSeconds: skew });
   }
 
-  /** Persist this identity and return where it was saved. */
+  /**
+   * Persist this identity and return where it was saved. Saving it where it
+   * is already saved changes nothing; a different identity saved under the
+   * same DID is never replaced.
+   */
   async save(
     store?: KeyStore,
     opts?: { password?: string; keyDir?: string }

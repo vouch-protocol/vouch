@@ -13,6 +13,7 @@ import * as http from 'http';
 import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
+import { PassThrough } from 'stream';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -27,7 +28,7 @@ import {
   MAX_BODY_BYTES,
   parseDuration,
   Sidecar,
-  upgradeAdvice,
+  SidecarError,
   validityWindow,
 } from '../src/sidecar/server';
 
@@ -77,6 +78,12 @@ async function startupError(argv: string[] = [], env: NodeJS.ProcessEnv = {}, as
   }
   throw new Error('the sidecar started');
 }
+
+// The Go sidecar's advice, word for word (go-sidecar/cmd/vouch-sidecar/server.go).
+const GO_ADVICE_TS =
+  'this identity has no saved post-quantum key. Upgrade the Python package ' +
+  '(pip install -U vouch-protocol), then run `vouch init --did did:web:typescript.example ' +
+  '--add-post-quantum-key`: it keeps your key and adds the post-quantum one';
 
 const NO_KEY =
   'no signing key found: create an identity with `vouch init --domain <your domain>`, ' +
@@ -173,12 +180,23 @@ describe('finding the identity', () => {
     expect(fs.readFileSync(file)).toEqual(before);
   });
 
-  it('reads an identity in the earlier TypeScript layout', async () => {
+  it('leaves identities in the earlier TypeScript layout out, and says how to convert them', async () => {
     const legacy = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'legacy-ts-identity.json'), 'utf8'));
     place('legacy-ts-locked.json', legacy.did);
-    const sidecar = await build([], { VOUCH_KEY_PASSPHRASE: legacy.passphrase });
+    const advice =
+      `the identity for ${legacy.did} is saved in the earlier layout of the TypeScript keystore, which ` +
+      `the sidecars do not read. Convert it once with new EncryptedFileKeyStore({ password }).migrate('${legacy.did}') ` +
+      'from @vouch-protocol-official/sdk, which keeps the key, then start the sidecar again';
+    expect(await startupError([], { VOUCH_KEY_PASSPHRASE: legacy.passphrase })).toBe(advice);
+    expect(await startupError(['--did', legacy.did], { VOUCH_KEY_PASSPHRASE: legacy.passphrase })).toBe(advice);
+    // It does not change which identity is picked when one is saved in the
+    // current layout, as the Python and Go sidecars see it.
+    place('python-unlocked.json', PY_DID);
+    expect((await build()).did).toBe(PY_DID);
+    // After the conversion it is used.
+    await new EncryptedFileKeyStore({ keyDir, password: legacy.passphrase }).migrate(legacy.did);
+    const sidecar = await build(['--did', legacy.did], { VOUCH_KEY_PASSPHRASE: legacy.passphrase });
     expect(sidecar.did).toBe(legacy.did);
-    expect(sidecar.postQuantum).toBe('none');
   });
 });
 
@@ -377,10 +395,7 @@ describe('startup settings', () => {
     delete data.keys;
     data.v = 1;
     fs.writeFileSync(file, JSON.stringify(data));
-    expect(await startupError(['--hybrid'])).toBe(upgradeAdvice('did:web:typescript.example'));
-    expect(upgradeAdvice('did:web:typescript.example')).toContain(
-      '`vouch init --did did:web:typescript.example --add-post-quantum-key`'
-    );
+    expect(await startupError(['--hybrid'])).toBe(GO_ADVICE_TS);
     expect(await startupError(['--hybrid', '--did', 'did:web:env.example'], { VOUCH_ED25519_SEED: SEED_HEX })).toBe(
       '--hybrid needs a post-quantum key, and VOUCH_ED25519_SEED carries none. Use the identity ' +
       '`vouch init` saved instead, or pass its file with --key'
@@ -393,7 +408,7 @@ describe('startup settings', () => {
     );
     const identityFile = path.join(home, 'identity.json');
     fs.writeFileSync(identityFile, JSON.stringify(data));
-    expect(await startupError(['--hybrid', '--key', identityFile])).toBe(upgradeAdvice('did:web:typescript.example'));
+    expect(await startupError(['--hybrid', '--key', identityFile])).toBe(GO_ADVICE_TS);
   });
 
   it('starts --hybrid with a saved key, or with --dev', async () => {
@@ -683,4 +698,215 @@ describe('running the command', () => {
     child.kill('SIGTERM');
     expect(await exited).toBe(0);
   }, 30_000);
+});
+
+// ---------------------------------------------------------------------------
+// Settings other sidecars read, the --key reader, the passphrase prompt
+// ---------------------------------------------------------------------------
+
+describe('settings that belong to the other sidecars', () => {
+  it('refuses the Python sidecar key settings instead of ignoring them', async () => {
+    const message =
+      'VOUCH_PRIVATE_KEY and VOUCH_DID are read by the Python sidecar only; use --key or ' +
+      'VOUCH_ED25519_SEED with --did here';
+    const env: NodeJS.ProcessEnv = { VOUCH_PRIVATE_KEY: PY.main.private_key_jwk };
+    expect(await startupError(['--did', 'did:web:localhost', '--dev'], env)).toBe(message);
+    // The key is dropped from the environment either way.
+    expect(env.VOUCH_PRIVATE_KEY).toBeUndefined();
+    expect(await startupError(['--did', 'did:web:localhost', '--dev'], { VOUCH_DID: 'did:web:x' })).toBe(message);
+  });
+
+  it('refuses the key-service settings of the Python and Go sidecars', async () => {
+    const message = '--kms and VOUCH_SIDECAR_KMS are available in the Python and Go sidecars only';
+    expect(await startupError(['--did', 'did:web:localhost', '--dev'], { VOUCH_SIDECAR_KMS: 'gcp://x' })).toBe(message);
+    expect(() => parseArgs(['--kms', 'aws://x'])).toThrow(message);
+    expect(() => parseArgs(['--kms=aws://x'])).toThrow(message);
+  });
+});
+
+describe('reading a --key file', () => {
+  it('refuses text that is not UTF-8 rather than patching it', async () => {
+    const file = path.join(home, 'key.json');
+    const jwk = JSON.parse(PY.main.private_key_jwk);
+    // A stray byte inside a member the sidecar does not use.
+    fs.writeFileSync(file, Buffer.concat([Buffer.from(JSON.stringify({ ...jwk, note: 'X' }).replace('"X"', '"')), Buffer.from([0xff]), Buffer.from('"}')]));
+    expect(await startupError(['--key', file, '--did', 'did:web:x'])).toBe('the key file is not valid JSON');
+  });
+
+  it("refuses an 'encrypted' member that is not true or false", async () => {
+    const file = path.join(home, 'identity.json');
+    const data = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'python-unlocked.json'), 'utf8'));
+    for (const value of [0, '', 'false', null]) {
+      fs.writeFileSync(file, JSON.stringify({ ...data, encrypted: value }));
+      expect([value, await startupError(['--key', file])]).toEqual([
+        value,
+        "the key file is damaged: its 'encrypted' member is not true or false",
+      ]);
+    }
+  });
+});
+
+describe('the passphrase prompt', () => {
+  function fakeTerminal() {
+    const stream = new PassThrough() as unknown as NodeJS.ReadStream & PassThrough;
+    Object.assign(stream, { isTTY: true, isRaw: false, setRawMode: () => stream });
+    return stream;
+  }
+
+  it('reads what is typed, without echoing it, until Enter', async () => {
+    const terminal = fakeTerminal();
+    let shown = '';
+    const answer = askPassphraseOnTerminal('did:web:x', terminal, (t) => (shown += t));
+    terminal.write('pass\u007fs phrase\r');
+    expect(await answer).toBe('pass phrase');
+    expect(shown).toBe('Passphrase for did:web:x: \n');
+  });
+
+  it('says no passphrase was entered after Ctrl-C', async () => {
+    const terminal = fakeTerminal();
+    const answer = askPassphraseOnTerminal('did:web:x', terminal, () => undefined);
+    terminal.write('abc\u0003');
+    await expect(answer).rejects.toThrow('no passphrase was entered');
+    place('python-locked.json', PY_DID);
+    expect(
+      await startupError([], {}, async () => {
+        throw new SidecarError('no passphrase was entered');
+      })
+    ).toBe('no passphrase was entered');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Transport rules the Python sidecar applies before a request is answered
+// ---------------------------------------------------------------------------
+
+describe('requests the server refuses before answering them', () => {
+  it('refuses more than one Host header', async () => {
+    const { port, close } = await serve(devSidecar());
+    try {
+      const answer = await raw(port, 'GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: evil.example\r\n\r\n');
+      expect(answer).toMatch(/^HTTP\/1\.1 400 /);
+      expect(answer).toContain('\r\n\r\nthe request has more than one Host header\n');
+    } finally {
+      await close();
+    }
+  });
+
+  it('refuses a target that is not a path', async () => {
+    const { port, close } = await serve(devSidecar());
+    try {
+      for (const target of ['http://127.0.0.1/sign', 'http://evil.example/health', '*']) {
+        const answer = await raw(port, `GET ${target} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n`);
+        expect([target, answer.split('\r\n')[0]]).toEqual([target, 'HTTP/1.1 400 Bad Request']);
+        expect(answer).toContain('\r\n\r\nthe request target must be a path\n');
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it('reads a target that starts with two slashes as a path, never as a host', async () => {
+    const { port, close } = await serve(devSidecar());
+    try {
+      const answer = await raw(port, 'GET //127.0.0.1/health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n');
+      expect(answer).toMatch(/^HTTP\/1\.1 404 /);
+    } finally {
+      await close();
+    }
+  });
+
+  it('stops reading a streamed body as soon as it passes the limit', async () => {
+    const { port, close } = await serve(devSidecar());
+    const socket = net.connect(port, '127.0.0.1');
+    let answer = '';
+    socket.on('data', (d) => (answer += d.toString('utf8')));
+    socket.on('error', () => undefined);
+    try {
+      await new Promise<void>((resolve) => socket.on('connect', () => resolve()));
+      socket.write('POST /sign HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n');
+      const chunk = 'x'.repeat(64 * 1024);
+      // Keep sending without ever ending the body: only a server that stops at
+      // the limit answers.
+      let sent = 0;
+      while (!answer && sent < 8 * MAX_BODY_BYTES && !socket.destroyed) {
+        await new Promise<void>((resolve) => socket.write(`${chunk.length.toString(16)}\r\n${chunk}\r\n`, () => resolve()));
+        sent += chunk.length;
+        await new Promise((r) => setImmediate(r));
+      }
+      for (let i = 0; i < 50 && !answer; i++) await new Promise((r) => setTimeout(r, 20));
+      expect(answer).toMatch(/^HTTP\/1\.1 400 /);
+      expect(answer).toContain('the request is too large');
+      expect(sent).toBeLessThan(8 * MAX_BODY_BYTES);
+    } finally {
+      socket.destroy();
+      await close();
+    }
+  });
+});
+
+describe('a running sidecar', () => {
+  async function start(argv: string[], env: NodeJS.ProcessEnv, log: string[]) {
+    let stop!: () => void;
+    const stopSignal = new Promise<void>((resolve) => (stop = resolve));
+    let port = 0;
+    const done = main(argv, {
+      env,
+      keystoreDir: keyDir,
+      log: (line) => log.push(line),
+      stderr: (t) => log.push(`stderr: ${t}`),
+      stopSignal,
+      onListening: (_s, p) => (port = p),
+    });
+    for (let i = 0; i < 500 && port === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(port, log.join('\n')).not.toBe(0);
+    return { port, stop, done };
+  }
+
+  it('never writes the token or the key to its logs, from startup on', async () => {
+    const log: string[] = [];
+    const token = 's3cret-token-value';
+    const running = await start(
+      ['--host', '0.0.0.0', '--did', 'did:web:env.example', '--port', '0', '--verbose'],
+      { VOUCH_SIDECAR_TOKEN: token, VOUCH_ED25519_SEED: SEED_HEX },
+      log
+    );
+    await request(running.port, {
+      method: 'POST',
+      path: '/sign',
+      headers: { Host: 'sidecar.internal', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ intent: INTENT }),
+    });
+    running.stop();
+    expect(await running.done).toBe(0);
+    const text = log.join('\n');
+    expect(log[0]).toContain('vouch-sidecar listening');
+    expect(log.some((l) => l.includes('"msg": "signed"'))).toBe(true);
+    for (const secret of [token, SEED_HEX, Buffer.from(SEED_HEX, 'hex').toString('base64url')]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+
+  it('finishes a request in flight when it is told to stop', async () => {
+    const log: string[] = [];
+    const running = await start(['--did', 'did:web:localhost', '--dev', '--port', '0'], {}, log);
+    const body = JSON.stringify({ intent: INTENT });
+    const socket = net.connect(running.port, '127.0.0.1');
+    let answer = '';
+    socket.on('data', (d) => (answer += d.toString('utf8')));
+    await new Promise<void>((resolve) => socket.on('connect', () => resolve()));
+    // Half of the request arrives, then the stop, then the rest.
+    socket.write(
+      `POST /sign HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n` +
+      body.slice(0, 10)
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    running.stop();
+    await new Promise((r) => setTimeout(r, 100));
+    socket.write(body.slice(10));
+    for (let i = 0; i < 200 && !answer.includes('"proof"'); i++) await new Promise((r) => setTimeout(r, 10));
+    socket.destroy();
+    expect(answer).toMatch(/^HTTP\/1\.1 200 /);
+    expect(answer).toContain('"proofValue"');
+    expect(await running.done).toBe(0);
+  });
 });

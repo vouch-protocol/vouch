@@ -1928,15 +1928,15 @@
    ],
    "responses": [
     {
-     "status": 200,
-     "contentType": "application/json",
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
      "wwwAuthenticate": false,
-     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"a\", \"target\": \"t\", \"resource\": \"r\"}}, \"proof\": {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2wQYjLyhVQGbYkoHipEpeaimeKmNPYq7qFAohtCst1GhqTxNnDksc649zQMYWM6hDLa5n5se4Q8sBgt7q2azZiHt\"}}\n"
+     "body": "invalid request: the body is not JSON\n"
     }
    ],
    "log": [
-    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 200}",
-    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"INFO\", \"msg\": \"signed\", \"did\": \"did:web:sidecar.example\", \"action\": \"a\", \"credential_id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"valid_until\": \"2026-01-02T03:09:05Z\", \"proof\": \"eddsa-jcs-2022\"}"
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"invalid request: the body is not JSON\", \"action\": \"\"}"
    ]
   },
   {
@@ -2920,7 +2920,7 @@
      "status": 200,
      "contentType": "application/json",
      "wwwAuthenticate": false,
-     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"proof\": [{\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2jmEd3FQMbgDCpMyfWFWVunEgSqHVJpfSm5KvANUqSe6cKoh3XW1Sk9F6Enp5hGt4kkA5B9hd6EBs3KhuBJVQrMd\"}, {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"mldsa44-jcs-2024\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"u9c9ddTv43niaV3WWyqBPl85GJh_NEc8Bg4vdtuqZLPjCamCF3pp5VCNwt8ldu_8atuPFG-XFJj9cYbToLnT4usNExwgx5OBbP_GwhyO-I1fAotgjBFGnQvA7IO8ePdN3tFJFusFfnR110N9cAQc--HkqED0FRWQfYqOWbyeGCKB5_qsct1yDN19tx1dqK-9joXFPcviwLENSco_vodfEscZhA-yCO7AqCtQKER7KD7aUrTZMPnJOFxqoUtS4RG-I8Nz0Ddyy4U8EwmyFlpUotr9kXE0xrHkCBRK4ODHlLTM4vqCQz_lgzAnNQDy9GrWC3m17bqjWLcg9AD4ACfXC-HQkfpjIIaLhmOR2iCn4iHh0NqWlFfhi5kbYzNWVWIVlu-bjpVQVfAx43NbafNRNpEpFM6KzBUdDFnnPhXZDqwSUGYpdDpUaV1nnFqjJB-rpTZYxgPntXHthekqBL0-YVsvIYSe4cY1Nkut963iedMFgG6xBVtalBV_sHIubVysbsm4MKrtO8Auejid_m-UxjccUif-pw1ci5U9PYWKdpzcb55rPNhKi6YEYucFzy97CSmuhd2wHIOQG4JI0EdZa_-6YBz393mG8BRbDZnWC130Nm2en8xzZBtL9-sW0UmjSQKtOxmc3__GgSMkiAnN_Bd1omn7Dp0wsrO5Q_i0_g6IwzF4zoQe-hYAuip30HtlHZUQfrrgOJEiB6HbTvom7dtBsaodinolwsZG65oS11eTsv-idZXCXqXPZzgx-KAcgl4FCDpFJflN3c8aAItgvONQl_wjW1KF3XapUMQ2FWk5csnS7RRDR2iSdhKjVaCHBTf6rA0uv03s0qgPWGuCIIFSt8b-k5D3X9KcakfUPHF_1ZfuTWMPdtPuAI9Rqu3_a6tUrHjzuIicndZ04EriAwgtYvv66oOGV8V7KvTamoL1O9g3cqPt3Kf4RVqK1_k4XXcS4pigiiNwX_GKwlULnuTXZqXQSsopvGI0oeQHN0dtlJtZs9ZUSy8QvRLfeIKt8S56i9yOJFfZW1pkw_cR6Zx_0s_I0OY4WJfrdsOHy0qBNAmnL-_Fa9oU_W3JR2B9p1ux4p8RO1X--stFLVxkO4IumISYjXUQuq2-wrcgb5gbFPvpQ30eD0Kq9X2-YhrEe6cafz_qdybkN8iyeJYgvwOOWZRG8ZY3WqlqKEs7o04qgTWyTS5XsEkQ_fLxAu4w9RGZ5Z1ewU_WZipfIIHeggddCl7_fPLdC3RtozKc12pejLMbqXXkpuravQhAoH_m6oWeaRDrE7typ0hMmOl-TD5Wz26_eXvCDhJIUPKSJwiZze__fYzH3tMFDWuVemarzNEVBX4vgmTv2SHprTLbyFydHFZgpQHk1WJdgcib2lsEYkRzqccetj_nYUtH7zrCr8Vrs0ltS5VtH1kkQPUMDiMfU6FPCzW7JhmIvoj330UNgwvujIhPW-G7pnK5GKnNvoguLUUqgQofjTUt6B2bcBguZa5ik8C_rd5lqdlEss3qOGd8YwYH6jvgcIeHZleaEinN_seaUwYSfbgx8VvO6vycY_OgKdjsp4o0s6GBDAoP7khOwMlPAidm6m18T73fuDxIsbBCGfSfLalnGVyD-M_dQ4RPfjRHyi-dLJQdCoWfyPIxBa4NPMD0iA2mrgSzrqh_3e3Z6VS8qmYBVI7oUTBF7WTuhJ1_y0N_Ykq0IdzCQMX1y44Pz2FWZuicaziT7LGSRu9NipUswF4JZGrraRn5YcLRAE9crT5Ym0AN3VHylMkhJOfW3PR7rdVRf1DQ164bM-m-1nyD534XJ8SOsoJKFahwbeOCu4mj51HnT1MAlG_RtDJVKhVpbvPMiBTZulKvwyj0a6cErcgG1WguZ8KY-kEY7wNtziAXxobMn1sARSPhjLivD3XtuXluSJEHWYAtnrarUxeLYJp6HNFVToYh2PMhFn_E8-uXhHRRvXLOpwE2w-l4GzuFOJ4u03vuvaA0fouy2qqkPZw4rrqk9lH_XVBqblEDj1yx4Y6UHVAOPXd7PNDYrsBbwUoEJTyW0FZugpFCXwChCicTdy1Qy11RYwMSUDxA-uxAOFBRzDce_cf675nZEzBTcFrDc774ibA3E8URTMjk_1LNtZEuaWmiesNReCfDg_jU9eno5X1PaRzIBpM-69igusAYY-f1-0K3_G9BCYltMzTMUi9p6Ci6jGWf1QaOGxUls3HWTuxwU6mM84hPv0KzVyO7QPxNQ47l-4eGFJESmhbVz8YBHgkHD5EAB0oAc5oyhFQp5ICahuwmamyQwTVccRAWH4Fwu9uJ3B2S4A9acQmkzKnkP4Ys68VGLbIqaBIDmuZP_d6AfBrVlPiVLPCBd3ix5-5VNUR4NWaOJxp2kd2QCIDdFAwhPFkfSjzLTfnlO2e93F06n-xL7qOpKytI14n7hiQ73ZtT1Xeucqo0B1QyvCGTKSDNrBkhK2GpBxbvfRg4h6NgFwG3hQ-4C_COtBMFL-4v-oC5nyWr5x934LfVcM7OYApdQ0K-sN9plO_WASasQmlbinVKsbYhlHp10tQt7V8AtDpYQ60STKHHH4rydrsKYdpY-RzEamnc16ZyffhD0a5rdE7CkzyraAjKDMMP08cv24KtFEMLxrPSN7A6TSeX_0AYhnwdN7FYONR49cMJpJQud1vxJXgYWspuJCWkBEwiTJleynX45zqWmyabIlaf8Kp65zZl_K9B7OI2lk7AeSZ8PM-QRhbQMNfzUccQINELuPWG8gEJQeAElX7BbsgOJ3MsC1AKZ2KPN3VkJ6IF6EeqoKDFZME8AaUGEk_oTUBD61P8XAMibXUCaL4SPish_pFlJH3-nTJAyTgtwVtbi9W147TegzsOxsDWkVebhLUezsYBZDE3PevyfeRVk0Pm-sGYI2DguDH4820Vpbv9pU_99nfRiJ41XAXOynbYCXqzLYUHUC15Jg1V-0NlEjUvCxnsIwJ_U0Qh9vFZXy9mOtiCEoSpYkEQCqlwX4ukF2RwN6Ap6DAXFnX_Ie5YIgofDLkNdpS9zzNPzO-ukUC6yQCdFtmAQc-NbdoLaKNfAUZjZ3NcpC0Q-e2GVyhoT-g5Ga-ua8tH2CPcmsuIlYI0ChT0kJis9QU1Rm6y2wNTo7wUHDRwfIjE4RGdvgKS_w8bO0Nfd9hYdKS1CR0xXYHCMuuLp_QQSGEt6e4qRl8PF9v0AAAAAAAAAAAAAAAAAAAAAAA4jMj8\"}]}\n"
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"proof\": [{\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2jmEd3FQMbgDCpMyfWFWVunEgSqHVJpfSm5KvANUqSe6cKoh3XW1Sk9F6Enp5hGt4kkA5B9hd6EBs3KhuBJVQrMd\"}, {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"mldsa44-jcs-2024\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"upilAI8XKQRvzY2hfrfRel7ONafUTXA7vVvHyCCyOJAmPYOS8-ybdKxVp19P9e4vOC4Xi87JYt1S44Rbml66R4wuX9_53maDshClatWmRAtUrGMQhap51Gqw0Bhq6I-DnoeykfC1tZdwUEdDEzwetraSq6ku7ktd65cHnAHuEels6XL4e8scXwU6C7iHmLQ_hSwtqwiaNv6qtTsIPcb5m9V76C9lw7nQDT7qqO0PvkHkUPgQJC3MXw0KdSJb0dxtTZBy-IC69QoRzfz-cacBOAa58Fxe5MMSH6I3nzrc8jSxQlPLZXRxjD1WckCXOLz0gbImYweWnnCU2vYNZLIZVXDxV6BcVPHyZdqihcyvZi5u9iV_o2yeAAwktWWC1r5CnHruhaeO85QWq_axIeGKTTBHZ8s2O_BbDZquHLKjabCRGWbyyEqd7FxSD8nffZ0ul2Yx0SVXKIXMGhp6s0ApRNZQLJ_abOmiRNbprpwihy1fMA61QzFD_xjk58Eyxr2CrJT2qI1FRCuvE2xkcI5dBdBYf23aTjtItWhMSKJQu3uK2F33ucSwzD-_RcqNlzEsbmT3A-UNc2_svkVYqElfNCSxrSzFtEE044bioxVfCNC7kbqm3FTyP6BLw5WjHYOfBuTPIuKIS1LldSCgGlsdeLGL5Ot4aYmRS8yQWOT8r5RICChwcggYADSzfauRpd7FK18PY-67l3JyCN7hzm6DsSvg9bRF5QeE-us8aS4VG-FH1x4VZMaII-o2nB8Y7HHWaPUsm5eaKY-AYVOSWPW2Tp6Jc0xHwKedd0W2Q7tFyP3aBtHFwl135YXGMijKpghw5_ZqE1ZCJNwjcZWwe-euFNreP-wNB9TcPeYfaorK_Z0z2_FaPWdI6iE94X_PX0lBGW8i7-sez8KhHBXf3kWvYuUyt9Dtdw1oJrwzIvPRWxCCojsWphHVNsEp1n2X9uPrnFAcGzrtk4zGMNgRiF_COJhtrmSC1JByeDSi33ujO7SQbs0OIC01vhJRD7Dr9g-PdpPEHYqdz9lxiX6H8oRVC11L7PaKA_bo-0pRvituH3zEHKJPkEApGA-P6Ij5ruuLP3DABtFvywN_u9Z-dJnFdHDilkuUTsISoUCiP4jQUv96Q_1frhg1WUeXJNpKciJoFPoPiEdVE2HSqXGidMGeiIkMbbaaFqRA3lbsOHu7lj3PlQbwc4RyOwoay9JAFsQEGIjeeINfT55QTsvdVy-rCsTWUbqs_S23LwgRWLqYIaxOAjsBKiigPglyIZOkO4s3hsWJSWq4hwLFfbuSqScSlCesq7cex2qN6I1vCeppOvjZdcKiO3i0mhbT916v55xd16ps741BGZQYqbCFXxodlcvCf0pjXjRyfCApu5LZPTyh0loFCkyFyK-STvuf1d6_LpG-jHUe2qlBVDbqNDYfzKb-0-a5dni2RpzAzAxiPzuOBwOW0V6jN3UxIvF9AxsSdggWUBmJ3CZutVwAKuBWw1imNnoGie7h1Bf_uqFibMIqG8sa1GM3xqWS_d2RQ5jlgQ9l8mW1DB7xyaHACfFfVrKlT5KDwPMrq4_nvxy5d5hg0PujDjl8lLKVAZLx1SsL_qlRwdsZs79X_YvzZq1t3v7GWR1mbF-vuQisGgA5MKctL_inhNeFe5OWqlL095cfM3Z8wIPkuYuhyOKWK-DvMN6xge3plgxHxkgVCPKFIvet7taPdR4J0kDgsCFuVXlixtcQSXSGHyyIVJiMKlikU5yrIwKeJ9Ka6uOIxNnVs_I3rtgbuWcc2B9_A5HXCVqrxqB52JwGpNAKObCcptuoAym3vRkKcohZOi52mt7UJbdAN2d6h2ua9zD--sLRH37m0K4PE7rfeo2PGYVS2moKK6TjytiuOaZpUiI-yn4mu-acR16K_DHMn6t_LkW8UEtPQR2F2I1rVLOF4lOngXhZ_toZ_UbLBXwhMws77g2OXmtmJx157QYD-uMdoeKGoCcmuLDNcwW157zc1AaCb6dGqXLeMScVuneo_bewKfOCtIFHP7zqJrZNiV_E8vRbaZN85eA--lNNVeOxiGLmtqTXpstad4eeSVkerKdJxe6aYbhHGHkwG06O7-l8J9SMV-0mfksIEr03f-oJ2HUbBzRtTB0fPLD1nHNcuF3QyBRRRrX5i5LtANZ7GG1beXmsrlaujDSR2Ui7x23nUpXiqGD798FLCfo-WJmgfSQYXmI4fBdnGbqoVrrHMLn1PNNnGDtkiN7uh8Mmw3US_GJvo_n0Wz5ul135zxnYKXtZdePizQxNF3hvYLmNqaOs-mYekGoWD8EBwmdotfJmvJuQ8hh84HfOT5X6FDI7cmBJP71yK6GleArMJCMUPX39JuMPXSZkkd_gBmsUOYpcREAag4KBmzu_dqL2WMQbuqZijH1G-0JqRgTzyXH6T2POkrEPotTSCoviitU1IZX2BVUVgKoYOT12wyeo_WJX9mbWB82k02acv9E5o04r6tacwvFBUKmcttZAWO5HukoXBq7UBc4i0MLqJHnQUS03k15dfcvOdcoUe-9jPVCHy85enEan0kGAXLMb_wuq4PFL2Y50piVFgVYNCaBzN7Kbegc7isXvqYgv1gckFNb9hOkXsEXeaiU8o0jzgzaeaoJNPjsMfwGeJp0VSamaxiuQeYGNkZK406iGAev8UMYw4B_ecqfQxZQS6Y07EWSgN3n5spW0jTOlpgGKEcublUW4nG0VSTSbypsXm6xyqTYaS7oaUE545w2FZzSCGLfu5yvaGP1GcHZN92qMWyQ5q0uuqWWW5Q_PwRUNbbelxKezFrIYI1FjxOezQ6kl8xVUofdR-eSGk9mteTO28UX_2EDDRmk1LCXmDLozrTitcS4DXMlWientd8Lhnv8dzvISUDSOfPLetMC9JBvVi-JoWRsNL5b4dMO1orylXNktypnZzNfWbcLjGD2VVlsNCeBLqAi1c7s4M51SeL99tcBUyUSqD3yxEQ7XSH8buGI-2nNOawJtfYj-N1iMQwrXs_nwZz8sahxypQwise4MbrjeaNgca-ok8ALIr82dxVxmuC3zv5YTqsZXZ08G6bbjYugoHgkZ3LM77jwnmZd3DZknu2O6LkzKNWtcn200oMDNGR1R6e8LX3ePv8AEKEiVNT2mTmJqftrrC2tzlAAcOJCk4SUpLYWaCm6fB2u3w9PYKKHJ4gI2OkKvO2eYAAAAAAAAAAAAAAAAAAAAAAA4fMz8\"}]}\n"
     }
    ],
    "log": [
@@ -2949,7 +2949,7 @@
      "status": 200,
      "contentType": "application/json",
      "wwwAuthenticate": false,
-     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"proof\": [{\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2jmEd3FQMbgDCpMyfWFWVunEgSqHVJpfSm5KvANUqSe6cKoh3XW1Sk9F6Enp5hGt4kkA5B9hd6EBs3KhuBJVQrMd\"}, {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"mldsa44-jcs-2024\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"uXOqe_SGzocMvFE3WLF4mgZbpTChDzDhH8TwkR19_WAiwpWXCLQdjkwJAOllHKKWhbI5_13MncZEKC0Q9SZ2tUpstTtlxNjZEmBTRBnLUoM4iV6IT7fPjO6sLLWrHPjoJ8aKYj3CIzcyGzyJjJxH3Hcd6kQhzT3190CJ8SDQr-7hoaKlIt7zp17gyYu4ATLYrkYxqagflAsdAqhmHNS1nJ_xJR0ALpG3JlRn8gdQOMnMuokZSBPdzMqE4vdTO8NQvRTwdid7uaAASxrQVh0uaEeBSHJdDNllDgWoRAQ_i2tOMKq4_DytFMaBHLTYwAqkEfaN09pHWHYiHrjRPQ5IoFeAaaTjHokUp0u6NknmfSr0P6r27lbv8I_EoQyOsPkoW62vGiMAGg4-CnXw9uF_d2reLUtXiIptOaf4mAHmP-s3B3BaUncys781OHcnnXC2uDTVBDi9vSoZtyWL7BI_wIvLWNTUBJ_lwg7J1Tk9k73oihSEG0cw-OK-uEqitfozA02oVzEII6SWdI1PYcoP5GXAkvrGEwWSvhVRciZLKOx7FXKNcMJYliyCOkWXN2t6Do2gRUg5HRBODTVXTu3__6Vyp4t7szFCUjH0pymampkvD0n-OMQvVYWcEndTf1ott1102wgsJvG8A4PSMOa8K2vTZEfAtMdOu27xoXd7JB7h74dUT4VNCH1hAV-VE8nahtvc6phLGIwFvG_nrsjXxGmWz2LFVy86ZlPjISva2e6HGWEfYi9kIHwzVZ6Yy_u-rrIO1dW9u3TfgMwJoYlAlNdmxlqFLTrdYiTT58pIE_DRmAQDuzzGJ1QlU_THStbmpdSrQiu46Wr9ltNGZ4nIhpQoDflecIlYxWHhvCVH3g00ZF9HCi4Bhe-Jx3GXOSDmYtwWSVUh7sb7CyOrflDLf1EJ-SjSoU0JUZ4MSEo0nCehcrbZZKBHc0lJuPAEhE2NyUopzT2L6R_p5wt6IpWUdkxzjxcFbBHzykj4nCnUUxypo1E7WF0AAIHRj8BpE_0-SD2ZbSOJ63FZBTtF5vhmFpFJHnHBM32OstHdghSWSZ32fHinqrWo1-ZSsraMKZs-OhIsI185yLAOoSGYwe6Qiqc-LFOUluYvAhcc1rL51i7LcjRviKF0d2QSnrNaBvqHew16o8fWcwA57HKm3wMmCWfQ61VUnX0KZAB4kBYgWU6HzLotxAfKIbOD3h7BB3iKZhAanY95gX132h1eNPYLIvMMU2TPxwwjmBf_kF1ZfeO_grwKyHFBooULdkg6epQif_dxVFpM91tfXuTj97ydPrcvOPYEc7xARz3f3bpW83FTtqKQlFy9yIx7ZGIWK6f9rYjI3Fo3pDtqNQ04-CLK1rHkmcxvLvNqWhYaOIfukWXRv9R7y2A55RU3X641xrRZcaYCZK3gZ8qeL3kSGIqPtNGRDSdNf4tDXdmKw4cbW-vom6B_Z9JNh4sq4ddgwtbhSa6X0WwDDtlDN3Q6pgvVosohgdfWy-A_ZD6H6ICVE2UjtSXc9YGU-UhFf511gDlsEu7s5SJB7ozXz2-qib1F_d5gnzpPSxfUQVsB2_b_MGnwYJOmRmO4iVnHjgagwLaHRJzxmi3prWgrJeZXDMImUzeGbIPUQodFhNqkYihLoUgzFvPOzwGE8EFJxL_NdHljWvznVqKF_vWWRkHD7P_XmsgRxmoh50cAm966ad-Dbk5jIUt3qMc99pwEOCpVH_iB2jFYF0bN27MHKlGNCkWrnsEQBNQYttFQexRI4dLdlSrZmo_AWUNdrLcCuP51nLuwajlG2-MKnzrBhrUdCdA2ncdDkiykQZFtcREprIAaluc6qgMVnxlhztRG_iSKUsiDiSVt9YwVoOUyQYnbWB9Zu1dB1eOyiTNoucV7BO_zvZls2IUSVMxOXydHQmFpCgkbd5BW_xVO7LbYmBpUYGXse_o1bo6Cb5whgyvCaIK0rYUGGJoaal2O9IkGWAioE7m5soToeUnyu6mMd-TTwh-8ZDV09hKpY9Ye--iGgS05J04KB3IywMBMKjB4r3WUOjBfuYH9fqLNWjTBOZXLKDJVwcXujNKZOL9tzJA31zUeIIxa66LpFjVkohoSR1vQD0o5wezWJqxhNBhfEX1m0Yr1menNorz-qTzstuYr00U6CrIrgcOHzZswq6cpP3PlB5EjtIUDthbmEG62PHd3GGjyJaeMaLQJlqm12qs3OKetibePLQsYiQn_9Vj8seDbGgvnijLDxM7KRbhFPOgMIlUtIpu8HQYEF-4IVUsdc7_ghUM3KfAXHPtFcQaw5AsPgwCzSA10Nf6EqX_pKPJc7toGPzjO8v8Oy4Ro0ZbCGaG3FWxmsor53xl2Fd9hzeS1oXgzxXcdpHunFvtcHE3OcpLpPG9cXFrkIkyO2cgJTOtksRpwrVFDVYZImZJvz8pqjZs819kPTtHPmBelhmI-nH-FjRAu3wQux2cMGHyWkWvfQ0t8u7I1ioT9UYXoLSJsoyFwTwNYC2sX1zuUD3Ev2y2BoNCH4rNloT5-KmC_B3MBJs-a4gZPEIJpU36Ac7BqR7Hs3d4IYAWsMQ3DG4Tu2Cl8c4e_lVNKN4GsgZt7L5DCkiz2l0jW5x5SFQ_RLvOVXQ_ouR47R_hXLCc7ywP-XAcRpl9Vcox0FlMA5zOqYNACVk0UPuEhoQtNUVmUoKGC1j3iM-3XkgXf0bJnwHDX9UrmoCAcem_vkGnmFj7H1eKS1JPidTgVknFBEDjLwmqayOABQR48AgtBgXOWQUZMSexx_OcUm1Z3nuGonEvX-bhzlA-PNOrJzuZlsduj9lq9iTTo6i6l57Sl6jwluvPTtigRJlvQIAYRx8WBJb-wUP9aWWPzXsIUWoOCONw52mRLQRXBL0hKXEcOaKFfxl8w79DjAp2gClQaTOgZnlN4iRgnqKkFDmrW554ctusSPUz6kluWkB8XbCl6Wm0MPETYP-oMXL4WpCSCv_KOiMMr3DnRT2aLajvMxlI3A66YMoTEFbNUbqQs7q2m4nS6R44pCw66g2wxwkbOgoO4ynkPOzp8a9aH-rN4c2QZq2SXwknQ4PXPlEbELcrGg0H-KI-NOlIVfgUGaDmecX4KUVzzpykMYvl0FJzo9PlxgZ4Khvt_q-gMSFigweYSJptji4-30BSQqQ0ZhZ2twfH2GjZqforG0vcfwCBNKeoGEnqOqsbXhAAAAAAAAAAAAAAAAAAAAAAAAAA4cMT0\"}]}\n"
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"proof\": [{\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2jmEd3FQMbgDCpMyfWFWVunEgSqHVJpfSm5KvANUqSe6cKoh3XW1Sk9F6Enp5hGt4kkA5B9hd6EBs3KhuBJVQrMd\"}, {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"mldsa44-jcs-2024\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"u1GrtPiENvWiaJvxQurLnriisG_CFlNl51Pfjo_qoWhuOz9B9bmsYuFl3Eg64ur-vOAypL4DLmYCuVsSLuEumzgGqAMvn6PmlDXaIiXAVrV_RizMrdLy59ygX2OOsDkqo8IJ_AMWOczNsAeZ9kmWyw3bfvboJrV_gfvfv7rhLbyRjfi_lAc4oPffqo_7p3tW7xNeJRK8e7Uiafy3_qD74Dx37WVf4s30UUEs98tB4VUXKOydm70bLbNZWP0OLNbhzOG3YeN60dA61bIlR7bliSSrZRbAvediDQfYRNKwo-VgOKbJ1daRZFeG2bHuWuasC4gYENZFhkB8r1biBd1QAts0f0lZPt8wEOjUy337p_A6ckMDSxaUGPqTA7TySnb6XGK2iSJLwOFdlt7pzomGRQi955kpdp8jXiGRNeO4HClWoTi_0OvTFX1oJpXCG2BoNtdF2eMgqUkKN986tZbWOWvIEO8C2fNoUYRQrtmY9opxLMi9tpkAQE2oH36i1QWpJzUTk82J1F17mzGtMl61ob3AexotVVHB5t5wP3REHBTTL6O9jIPwq60zFKYcpdZpdNYn2Z7tT3xN0ijalX7gGhLM3MByPtdfxkHZ1yb5o69soSpXdRXLR_wryYpD7ow9Rjak8Am7GUx-VPqeAZ-XNYYMezAprCWZLsBu8gv7UoX4WvqkwG_5Nq_J5yzAL1qfLGYTygNryyiljWh4kfJ3ucCFaVCNRaMIP6_KAqwsKyjkpCLWQ3aOIXYV4nV7zkJRgw1NUSYzciUWV9NF5wIwXr-8YHkwyjdslo2YLT-fPIywor36hGQUXqq1ZLe9al_UzcCRUfimaU3CuXI48FtmKuaklcDW7KK-76aPsv559g0OqVWK2y5e9ZyPCppnQS-U4W-tfZ1yFEXw9q1AO-TXnMQ5yVTTuYb9olL9oXcqI0C9PzwzvGXws8N2eCPdwzkfvOxGyXP0yaTo3EeSB1jDMp245X1B5CchrsDcA8jItvJ_NQ_0YVeNnxY3w20tROat33eboI5hYeDmkHaI7r8-cgVp4_23svxEUZ_yhxLSXN0KuJfqW-hxEmDr4EUr9C2DAQQbWmtULzAB6AxSxaqbNaiIHfI75Z0IdszccSuLI4dBU_ZTGpp97lftmkoeKb9taNr9o1OXCLm3aaxrwzoHqkpbnBTX74e5ZlDaK6aikEM0BBtSrR0sPzZT_7XgnSRqJMLfZsQXaf07mAUt4Tdyg4XK22nsGaRp6UnTrPnxfT45mrcLivKOCNb_mwGIJtYmGNro2QUNhrUyt0ipWV3OJvyJnVSB5ILAuvu5h8SZv8p3jfT9Kc16ZmfUzJ6ptClcT4EtqywU8F-sVGDg7_7UK_5ORM0DwctCCSyyWFF0_Ss-S-o808ACxn3gDjaMloaUQdrTTstC8q1E327aS5hQtlIDwQhgpw1AONRfc9m3PyJzAqAmy1U5AKih5gWlPh3lWmvZFcMYx3rLpmiD3ySbzWTGB5gjUavPdvQumVngt37gU5_Jr_PAv9PCJ_vAqehBT5kcfimrrsTBoB3wwp_D8nT1dB_De1UgAvlgx_hb3OaDZV6h3ucSPdWE8uVZiYRRS1pFzjg9vP5IeCzh0c58uNhqqv1O6fi5XI_jrHMTVCZOuKgUXciaUfB4D3x6LlfJHaAfp41zu2Vy1pLNhx6en-Jhkr8OVWRw_VT-lNBDxz6Vccxu8SW-gccp_mXE2sNlX8ktFeTfAYrgGCidtikvXmqD8qC53t5XFHp3ha1pELBMVbGe-KYPdrKm7Y2501Z0fsW-0y1_GRt5HPCsNuldk4RDw98uH_aTuj3NIittpRx7p_4F_QpM19uGGeHOpX5AIvK0W4jssAmLzY4EpjGxOoRX0vox5I05NmRgPucnLb7z_jZUyZgdDAVFgPKcuu_I1OvvaTk7vlgtsWDXxnD30Pb1NWjLPnFI8dvdCnHPnTDvFxF1BXLBFYV9Sb8UnJTxXsgpWDbsQDwTvtLLc21BkOvmXGR5ASo_R3mA9AR26y5Qth5uQHwr3s95PU8UC7sxlD_UbBUxf5Rtliq3XEPUL-oE0M0kLeanZwEU2VCyaZQUOtyRTcn21nQdc8zsmo1t8JjxGuGEFct3bkDoDM_hiqnVHvNZW4LlFkvIDeH44--7_KxhwMvt5Uje9kRdfCbJH0chV2k6ylOoEn_yXBXpwf4-i_rAuoV9lwTv9i9SjOIQTz0ayGoO9jOGqW8GDublHn07GQM4Hah2U6t-pr6LpMqCOP-jVbmszL75_pTTubFi-kcPwVDBm__TNiI9NgotXdNbAMjR8ZBOQUlm-6pBbEucBgwRbrzBNr_Awb0OTDNJdAIK7M0qvde4NiTFDGjB5mXGW3AmESIFoLdSZJLIiguuYU49Cr8lEtIcIRe_kREGuzFWJRPJ1t38ixDKpIctWrQpp0ehpP5a_UHsXUkw7zfsdwirsHZs0VfOZ60tUJpJaxELw1MKr_R5XMHuRRLjBb6hJ3bzgIQ9PWBDUcZHvvJV1HQiJK31QYzI_tmzIkASQlm0vLS6Zwst2PrU-b7Nn-p4biaxTZBT2LGQ2lyN8Emjwi9YQbwtL_QDZDXfQj_8gt6ZIpFrTMXzT_kvwTKuxt0ZSG2Og2SSKLBUmO_tHzHTNMsLs-gjmSjcQ8bGLZFK0t-YV3RP7zwvCrgDSMXQUSuDZHTIDAuWDE6JGn4ydzfoUTewk2CrZnMbrbf7kkyg16_UZNxvls-Tw_8JPwCzsZnSOWbJywQMFpxoa0MCeJ2Ak0clJtQT_awNTzRR9sGQEcYVBU41eoC_87xvcooO2Wg8DffW6gKS61c_d5FZROOYbCmPCILL49PyEsvsfI_CYifNnsGsVYWBaPZlqk1_GhrNPly5_x1ke_eiG3VgZEEeV0jOGdUIRXO29lLaKMWUAM-LIx9cpNsY7lfT8nbnt7YKILyUX1MZOxIlJ5UdjIwAbxHYmneAP6bN9_eXpLjYUtm94hYoCVr6555tH55unHn0_TaFQ_ZQy2iZs0DppD5iQhvng9fmYvgWo7O834HyyHDjGoR6IIBBeRAjSf2eOCpGQjj1SoLFBMF9eWXlLZFXEEFCrg7NlaDW7NgqHKAwGGC9xqdXn_P0nOT9RUmFiaWpuf4iLlqez8AQTGCJlqrrL09jt-gAKGR4nKyxVZm-Yur7CxfsAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAkaJjY\"}]}\n"
     }
    ],
    "log": [
@@ -3100,6 +3100,997 @@
    "log": [
     "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 200}",
     "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"INFO\", \"msg\": \"signed\", \"did\": \"did:web:sidecar.example\", \"action\": \"read.file\", \"credential_id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"valid_until\": \"2026-01-02T03:09:05Z\", \"proof\": \"eddsa-jcs-2022\"}"
+   ]
+  },
+  {
+   "name": "number 1e21",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 1e21}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "numbers in an intent must be between -9007199254740991 and 9007199254740991\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"numbers in an intent must be between -9007199254740991 and 9007199254740991\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "number 12345678901234567890",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 12345678901234567890}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "numbers in an intent must be between -9007199254740991 and 9007199254740991\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"numbers in an intent must be between -9007199254740991 and 9007199254740991\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "number 2^53 + 1",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 9007199254740993}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "numbers in an intent must be between -9007199254740991 and 9007199254740991\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"numbers in an intent must be between -9007199254740991 and 9007199254740991\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "number -(2^53)",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": -9007199254740992}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "numbers in an intent must be between -9007199254740991 and 9007199254740991\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"numbers in an intent must be between -9007199254740991 and 9007199254740991\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "number 2^53 - 1",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 9007199254740991}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 9007199254740991}}, \"proof\": {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2hDGo2g2FwZJr2XwEZJx3GzEwvY38t9oL2LmPRTbqTvDjKfHQwYzStEnt7LeX7AkKzuWo8vSdcCW4XnyeQ4hKuFP\"}}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 200}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"INFO\", \"msg\": \"signed\", \"did\": \"did:web:sidecar.example\", \"action\": \"read.file\", \"credential_id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"valid_until\": \"2026-01-02T03:09:05Z\", \"proof\": \"eddsa-jcs-2022\"}"
+   ]
+  },
+  {
+   "name": "number -(2^53 - 1)",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": -9007199254740991}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": -9007199254740991}}, \"proof\": {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"zRtBn3ikTGESJ9rt6oTGJbVZjUuoUyd7pQJ8o5njExGgFoo65BzFkeosaqpbZrXwqhQ9dxosb45RFTAEu1fYWeCY\"}}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 200}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"INFO\", \"msg\": \"signed\", \"did\": \"did:web:sidecar.example\", \"action\": \"read.file\", \"credential_id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"valid_until\": \"2026-01-02T03:09:05Z\", \"proof\": \"eddsa-jcs-2022\"}"
+   ]
+  },
+  {
+   "name": "number 2^53 - 1 as a float",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 9007199254740991.0}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 9007199254740991.0}}, \"proof\": {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2hDGo2g2FwZJr2XwEZJx3GzEwvY38t9oL2LmPRTbqTvDjKfHQwYzStEnt7LeX7AkKzuWo8vSdcCW4XnyeQ4hKuFP\"}}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 200}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"INFO\", \"msg\": \"signed\", \"did\": \"did:web:sidecar.example\", \"action\": \"read.file\", \"credential_id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"valid_until\": \"2026-01-02T03:09:05Z\", \"proof\": \"eddsa-jcs-2022\"}"
+   ]
+  },
+  {
+   "name": "number 2^53 as a float",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 9007199254740992.0}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "numbers in an intent must be between -9007199254740991 and 9007199254740991\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"numbers in an intent must be between -9007199254740991 and 9007199254740991\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "number 1e400",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 1e400}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "numbers in an intent must be between -9007199254740991 and 9007199254740991\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"numbers in an intent must be between -9007199254740991 and 9007199254740991\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "number 1e-400",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 1e-400}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 0.0}}, \"proof\": {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5855V3Kv4TX694nH8vaK6WFaCBm6fPzAhjktvSpi4NvfoKr1P6c4RR2c1erA6hoPYTZWibsbabCBM14HmmdgXbad\"}}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 200}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"INFO\", \"msg\": \"signed\", \"did\": \"did:web:sidecar.example\", \"action\": \"read.file\", \"credential_id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"valid_until\": \"2026-01-02T03:09:05Z\", \"proof\": \"eddsa-jcs-2022\"}"
+   ]
+  },
+  {
+   "name": "number 2.0",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 2.0}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 2.0}}, \"proof\": {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5BhQ657PkgnBXykTiHT1TwGzwiAQrhqcwNDWMHFitQKYRKrmNFDXD19KJGRmfNhedqhse4DotfZYNJjhtF6pPibD\"}}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 200}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"INFO\", \"msg\": \"signed\", \"did\": \"did:web:sidecar.example\", \"action\": \"read.file\", \"credential_id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"valid_until\": \"2026-01-02T03:09:05Z\", \"proof\": \"eddsa-jcs-2022\"}"
+   ]
+  },
+  {
+   "name": "number -0.0",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": -0.0}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": -0.0}}, \"proof\": {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5855V3Kv4TX694nH8vaK6WFaCBm6fPzAhjktvSpi4NvfoKr1P6c4RR2c1erA6hoPYTZWibsbabCBM14HmmdgXbad\"}}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 200}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"INFO\", \"msg\": \"signed\", \"did\": \"did:web:sidecar.example\", \"action\": \"read.file\", \"credential_id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"valid_until\": \"2026-01-02T03:09:05Z\", \"proof\": \"eddsa-jcs-2022\"}"
+   ]
+  },
+  {
+   "name": "number 1.5e3",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 1.5e3}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 1500.0}}, \"proof\": {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4dDSqZYqDV8JacKy7PuscxXWVMAvHMdK6EuM6CudB1TnFhx6bxzPtRZG12iZkWQizWFBBzdx1Pu4Mh3PVzR7TnJb\"}}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 200}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"INFO\", \"msg\": \"signed\", \"did\": \"did:web:sidecar.example\", \"action\": \"read.file\", \"credential_id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"valid_until\": \"2026-01-02T03:09:05Z\", \"proof\": \"eddsa-jcs-2022\"}"
+   ]
+  },
+  {
+   "name": "number 0.1",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 0.1}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 0.1}}, \"proof\": {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2aZfBszJg9QxHGLK9ANuPx82VdXSRWPnf6fa4SM3VHiLYD6oe1HrBKx8q33xzrMftmnSBWjveahzJQbkywKUEMHY\"}}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 200}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"INFO\", \"msg\": \"signed\", \"did\": \"did:web:sidecar.example\", \"action\": \"read.file\", \"credential_id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"valid_until\": \"2026-01-02T03:09:05Z\", \"proof\": \"eddsa-jcs-2022\"}"
+   ]
+  },
+  {
+   "name": "number -0",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": -0}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": 0}}, \"proof\": {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5855V3Kv4TX694nH8vaK6WFaCBm6fPzAhjktvSpi4NvfoKr1P6c4RR2c1erA6hoPYTZWibsbabCBM14HmmdgXbad\"}}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 200}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"INFO\", \"msg\": \"signed\", \"did\": \"did:web:sidecar.example\", \"action\": \"read.file\", \"credential_id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"valid_until\": \"2026-01-02T03:09:05Z\", \"proof\": \"eddsa-jcs-2022\"}"
+   ]
+  },
+  {
+   "name": "number in a list",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": [1, 2, 99999999999999999999]}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "numbers in an intent must be between -9007199254740991 and 9007199254740991\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"numbers in an intent must be between -9007199254740991 and 9007199254740991\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "number in a nested object",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\", \"n\": {\"deep\": {\"n\": -1e300}}}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "numbers in an intent must be between -9007199254740991 and 9007199254740991\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"numbers in an intent must be between -9007199254740991 and 9007199254740991\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "number outside the intent",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}, \"note\": 100000000000000000000}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "numbers in an intent must be between -9007199254740991 and 9007199254740991\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"numbers in an intent must be between -9007199254740991 and 9007199254740991\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "validSeconds 1e30",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}, \"validSeconds\": 1e30}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "numbers in an intent must be between -9007199254740991 and 9007199254740991\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"numbers in an intent must be between -9007199254740991 and 9007199254740991\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "validSeconds written as 60.0",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}, \"validSeconds\": 60.0}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "validSeconds must be a whole number of seconds\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"validSeconds must be a whole number of seconds\", \"action\": \"read.file\"}"
+   ]
+  },
+  {
+   "name": "validSeconds written as 0.0",
+   "config": "validity",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}, \"validSeconds\": 0.0}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:06:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"proof\": {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5gq74nmrUqyENL2ksUuAHKQiWPfasWnUjH71VGqon4weZ5JRWr52VCTNW5Jo2LAfCzUP65sse73BgsnSEut2RLKJ\"}}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 200}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"INFO\", \"msg\": \"signed\", \"did\": \"did:web:sidecar.example\", \"action\": \"read.file\", \"credential_id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"valid_until\": \"2026-01-02T03:06:05Z\", \"proof\": \"eddsa-jcs-2022\"}"
+   ]
+  },
+  {
+   "name": "reputation written as 50.0",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}, \"reputationScore\": 50.0}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "reputationScore must be a whole number\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"reputationScore must be a whole number\", \"action\": \"read.file\"}"
+   ]
+  },
+  {
+   "name": "a big number before a syntax error",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"n\": 1e999, \"x\": }"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "numbers in an intent must be between -9007199254740991 and 9007199254740991\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"numbers in an intent must be between -9007199254740991 and 9007199254740991\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a syntax error before a big number",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"x\": , \"n\": 1e999}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "invalid request: the body is not JSON\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"invalid request: the body is not JSON\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "Infinity",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}, \"x\": Infinity}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "invalid request: the body is not JSON\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"invalid request: the body is not JSON\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a lone surrogate in the intent",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"a\", \"target\": \"t\\ud800\", \"resource\": \"r\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "cannot sign this intent: it contains text that is not valid Unicode\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"cannot sign this intent: it contains text that is not valid Unicode\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a lone surrogate in a member name",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"a\", \"target\": \"t\", \"resource\": \"r\", \"x\\udc00\": 1}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "cannot sign this intent: it contains text that is not valid Unicode\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"cannot sign this intent: it contains text that is not valid Unicode\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a lone surrogate outside the intent",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}, \"note\": \"\\udfff\"}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 400,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "cannot sign this intent: it contains text that is not valid Unicode\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"cannot sign this intent: it contains text that is not valid Unicode\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a surrogate pair is signed",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"a\", \"target\": \"\\ud83d\\ude00\", \"resource\": \"r\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"a\", \"target\": \"\\ud83d\\ude00\", \"resource\": \"r\"}}, \"proof\": {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2P5oBeNbY1bBkjyu6Z5XenVh7Nj5kXd68P8cawVn7aVUXgb6SGNTLhXYcUwe5fus79YyVZkwYuUCf3VmVKAGb32h\"}}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 200}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"INFO\", \"msg\": \"signed\", \"did\": \"did:web:sidecar.example\", \"action\": \"a\", \"credential_id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"valid_until\": \"2026-01-02T03:09:05Z\", \"proof\": \"eddsa-jcs-2022\"}"
+   ]
+  },
+  {
+   "name": "bracketed host with trailing text",
+   "config": "default",
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/health",
+     "headers": {
+      "Host": "[::1]evil.example"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 403,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "this sidecar only answers local requests\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"GET\", \"path\": \"/health\", \"status\": 403}"
+   ]
+  },
+  {
+   "name": "bracketed host with a long port",
+   "config": "default",
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/health",
+     "headers": {
+      "Host": "[::1]:123456"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 403,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "this sidecar only answers local requests\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"GET\", \"path\": \"/health\", \"status\": 403}"
+   ]
+  },
+  {
+   "name": "bracketed host with an empty port",
+   "config": "default",
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/health",
+     "headers": {
+      "Host": "[::1]:"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 403,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "this sidecar only answers local requests\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"GET\", \"path\": \"/health\", \"status\": 403}"
+   ]
+  },
+  {
+   "name": "bracketed host without a port",
+   "config": "default",
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/health",
+     "headers": {
+      "Host": "[::1]"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"status\": \"operational\", \"ready\": true, \"mode\": \"standard\", \"did\": \"did:web:sidecar.example\", \"key\": \"keystore\", \"hybrid\": false, \"postQuantumKey\": \"saved\", \"defaultValiditySeconds\": 300, \"maxValiditySeconds\": 3600, \"lastSignedAt\": null}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"GET\", \"path\": \"/health\", \"status\": 200}"
+   ]
+  },
+  {
+   "name": "bracketed host left open",
+   "config": "default",
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/health",
+     "headers": {
+      "Host": "[::1"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"status\": \"operational\", \"ready\": true, \"mode\": \"standard\", \"did\": \"did:web:sidecar.example\", \"key\": \"keystore\", \"hybrid\": false, \"postQuantumKey\": \"saved\", \"defaultValiditySeconds\": 300, \"maxValiditySeconds\": 3600, \"lastSignedAt\": null}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"GET\", \"path\": \"/health\", \"status\": 200}"
+   ]
+  },
+  {
+   "name": "a path that starts with two slashes",
+   "config": "default",
+   "requests": [
+    {
+     "method": "GET",
+     "target": "//evil.example/health",
+     "headers": {
+      "Host": "127.0.0.1:8877"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"status\": \"operational\", \"ready\": true, \"mode\": \"standard\", \"did\": \"did:web:sidecar.example\", \"key\": \"keystore\", \"hybrid\": false, \"postQuantumKey\": \"saved\", \"defaultValiditySeconds\": 300, \"maxValiditySeconds\": 3600, \"lastSignedAt\": null}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"GET\", \"path\": \"/health\", \"status\": 200}"
    ]
   }
  ]

@@ -28,7 +28,7 @@ import {
   type StoredIdentity,
 } from '../src/keystore';
 import { encodeMLDSA44Public } from '../src/multikey';
-import { pyB64Decode, pyJsonDumps } from '../src/pycompat';
+import { parsePyJson, PyFloat, pyB64Decode, pyJsonDumps } from '../src/pycompat';
 import { generateIdentity } from '../src/signer';
 
 const FIXTURES = path.join(__dirname, 'fixtures', 'keystore');
@@ -174,11 +174,30 @@ function walk(data: unknown, keyPath: (string | number)[]): [Record<string | num
 
 const b64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64');
 
+/** A deep copy that keeps PyFloat values (structuredClone would not). */
+function clone<T>(value: T): T {
+  if (value instanceof PyFloat || value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map(clone) as unknown as T;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    Object.defineProperty(out, k, { value: clone(v), writable: true, enumerable: true, configurable: true });
+  }
+  return out as T;
+}
+
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
 /** The same changes make_python_fixtures.py applies, applied here. */
-function applyOps(data: Record<string, unknown>, ops: Op[]): string {
+function applyOps(data: Record<string, unknown>, ops: Op[]): string | Buffer {
+  let prefix = '';
   for (const op of ops) {
     const [kind, ...args] = op;
     if (kind === 'raw') return args[0] as string;
+    if (kind === 'raw_b64') return Buffer.from(args[0] as string, 'base64');
+    if (kind === 'prefix') {
+      prefix = args[0] as string;
+      continue;
+    }
     if (kind === 'fix_digest') {
       const row = (data.keys as Record<string, unknown>[])[0];
       row.private_key_sha256 = sha256(pyB64Decode(row.private_key, false));
@@ -188,17 +207,30 @@ function applyOps(data: Record<string, unknown>, ops: Op[]): string {
     const value = parent[last];
     switch (kind) {
       case 'set':
-        parent[last] = structuredClone(args[1]);
+        Object.defineProperty(parent, last, { value: clone(args[1]), writable: true, enumerable: true, configurable: true });
         break;
       case 'delete':
         delete parent[last];
         break;
       case 'append_copy':
-        (value as unknown[]).push(structuredClone((value as unknown[])[args[1] as number]));
+        (value as unknown[]).push(clone((value as unknown[])[args[1] as number]));
         break;
       case 'insert':
-        (value as unknown[]).splice(args[1] as number, 0, structuredClone(args[2]));
+        (value as unknown[]).splice(args[1] as number, 0, clone(args[2]));
         break;
+      case 'non_canonical': {
+        const text = value as string;
+        const body = text.replace(/=+$/, '');
+        parent[last] = body.slice(0, -1) + ALPHABET[ALPHABET.indexOf(body[body.length - 1]) + 1] + text.slice(body.length);
+        break;
+      }
+      case 'set_jwk': {
+        const jwk = parsePyJson(value as string) as Record<string, unknown>;
+        if (args.length > 2) jwk[args[1] as string] = clone(args[2]);
+        else delete jwk[args[1] as string];
+        parent[last] = pyJsonDumps(jwk, { separators: [',', ':'] });
+        break;
+      }
       case 'flip_byte': {
         const raw = pyB64Decode(value, false);
         raw[args[1] as number] ^= 0x01;
@@ -226,20 +258,26 @@ function applyOps(data: Record<string, unknown>, ops: Op[]): string {
         throw new Error(`unknown op ${kind}`);
     }
   }
-  return JSON.stringify(data, null, 2);
+  // Written as Python's json.dumps(data, indent=2) writes it.
+  return prefix + pyJsonDumps(data, { indent: 2 });
+}
+
+/** A fixture read as Python reads it: floats and big integers kept. */
+function pyFixture<T = Record<string, unknown>>(name: string): T {
+  return parsePyJson(fs.readFileSync(path.join(FIXTURES, name), 'utf8')) as T;
 }
 
 describe('changed identity files are judged as the Python keystore judges them', () => {
-  const cases = fixture<TamperCase[]>('tamper-cases.json');
+  const cases = pyFixture<TamperCase[]>('tamper-cases.json');
   const did = 'did:web:python.example';
 
   it('covers every field of both layouts', () => {
-    expect(cases.length).toBeGreaterThan(90);
+    expect(cases.length).toBeGreaterThan(150);
   });
 
   for (const c of cases) {
     it(c.name, async () => {
-      const data = fixture(`python-${c.base}.json`);
+      const data = pyFixture(`python-${c.base}.json`);
       const keyStore = store(c.password ?? undefined);
       fs.writeFileSync(keyStore.filename(did), applyOps(data, c.ops));
       let outcome: unknown;
@@ -462,11 +500,37 @@ describe('saving never replaces an identity file', () => {
     expect(fs.readdirSync(dir).filter((n) => n.endsWith('.tmp'))).toEqual([]);
   });
 
-  it('creates the file readable by its owner only', async () => {
+  it('creates the file readable by its owner only, in a folder only its owner can open', async () => {
     if (process.platform === 'win32') return;
     const identity = await newIdentity();
-    await store('pw').save(identity);
-    expect(fs.statSync(store().filename(identity.did)).mode & 0o777).toBe(0o600);
+    const nested = path.join(dir, 'fresh', 'keys');
+    const s = new EncryptedFileKeyStore({ keyDir: nested, password: 'pw' });
+    await s.save(identity);
+    expect(fs.statSync(s.filename(identity.did)).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(nested).mode & 0o777).toBe(0o700);
+  });
+
+  it('saving the same identity again changes nothing', async () => {
+    const identity = await newIdentity();
+    expect(await store('pw').save(identity)).toContain('encrypted');
+    const file = store().filename(identity.did);
+    const before = fs.readFileSync(file);
+    // The same DID and keys: nothing to do, whatever this store's password.
+    expect(await store('pw').save(identity)).toContain('encrypted');
+    expect(await store().save(identity)).toContain('encrypted');
+    expect(await store().save({ ...identity, additionalKeys: [] })).toContain('encrypted');
+    expect(fs.readFileSync(file)).toEqual(before);
+    // The same DID with a different key is refused.
+    const other = await newIdentity();
+    await expect(store('pw').save({ ...other, did: identity.did })).rejects.toThrow(
+      `an identity is already saved for ${identity.did}`
+    );
+    // The same Ed25519 key with a different post-quantum key is refused too.
+    const otherPq = (await newIdentity()).additionalKeys;
+    await expect(store('pw').save({ ...identity, additionalKeys: otherPq })).rejects.toThrow(
+      `an identity is already saved for ${identity.did}`
+    );
+    expect(fs.readFileSync(file)).toEqual(before);
   });
 
   it('sweeps temporary files a stopped save left behind', async () => {
@@ -499,6 +563,36 @@ describe('loading', () => {
     await expect(store('right').load(identity.did)).rejects.toBeInstanceOf(IdentityDamagedError);
     for (const E of [IdentityLockedError, WrongPasswordError, IdentityDamagedError, IdentityExistsError]) {
       expect(new E('x')).toBeInstanceOf(IdentityError);
+    }
+  });
+
+  it('reads only regular files of at most 1 MiB', async () => {
+    const identity = await newIdentity();
+    await store().save(identity);
+    const file = store().filename(identity.did);
+    const text = fs.readFileSync(file, 'utf8');
+
+    // Too large, even when the extra is only white space.
+    fs.writeFileSync(file, text + ' '.repeat((1 << 20) - text.length + 1));
+    await expect(store().load(identity.did)).rejects.toThrow('identity file is damaged: it is too large');
+    fs.writeFileSync(file, text + ' '.repeat((1 << 20) - text.length));
+    expect((await store().load(identity.did)).did).toBe(identity.did);
+
+    // A folder, or a link (even to a good identity file in the same folder).
+    fs.rmSync(file);
+    fs.mkdirSync(file);
+    await expect(store().load(identity.did)).rejects.toThrow('identity file is damaged: it is not a regular file');
+    fs.rmdirSync(file);
+    if (process.platform !== 'win32') {
+      fs.writeFileSync(path.join(dir, 'elsewhere.json'), text);
+      fs.symlinkSync(path.join(dir, 'elsewhere.json'), file);
+      await expect(store().load(identity.did)).rejects.toThrow('identity file is damaged: it is not a regular file');
+      expect(store().getPublicKey(identity.did)).toBeNull();
+      expect(store().identities().map((e) => path.basename(e.file))).toEqual(['elsewhere.json']);
+      // A broken link is there, and is not an identity.
+      fs.rmSync(file);
+      fs.symlinkSync(path.join(dir, 'missing.json'), file);
+      await expect(store().load(identity.did)).rejects.toThrow('it is not a regular file');
     }
   });
 
@@ -585,12 +679,45 @@ describe('files in the earlier TypeScript layout', () => {
     await expect(store().load(legacy.did)).rejects.toBeInstanceOf(IdentityLockedError);
     await expect(store('wrong').load(legacy.did)).rejects.toBeInstanceOf(WrongPasswordError);
     expect(await store().list()).toEqual([legacy.did]);
-    expect(store().getPublicKey(legacy.did)).toBe(legacy.publicKeyJwk);
+    expect(store().identities()).toMatchObject([{ did: legacy.did, layout: 'earlier', locked: true }]);
+    // As in the Python keystore, only the current layout answers here.
+    expect(store().getPublicKey(legacy.did)).toBeNull();
 
     fs.rmSync(store().filename(legacy.did));
     place('legacy-ts-unlocked.json', legacy.did);
     expect((await store().load(legacy.did)).privateKeyJwk).toBe(legacy.privateKeyJwk);
     await expect(store('pw').load(legacy.did)).rejects.toBeInstanceOf(WrongPasswordError);
+  });
+
+  it('can be rewritten in the current layout, keeping the key and the passphrase', async () => {
+    place('legacy-ts-locked.json', legacy.did);
+    expect(await store(legacy.passphrase).migrate(legacy.did)).toContain('encrypted');
+    const file = store().filename(legacy.did);
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    expect(data).toMatchObject({ v: 1, id: legacy.did, encrypted: true, public_key: legacy.publicKeyJwk });
+    expect('did' in data).toBe(false);
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    expect(fs.readdirSync(dir).filter((n) => n.endsWith('.tmp'))).toEqual([]);
+    const loaded = await store(legacy.passphrase).load(legacy.did);
+    expect(loaded.privateKeyJwk).toBe(legacy.privateKeyJwk);
+    expect(store().getPublicKey(legacy.did)).toBe(legacy.publicKeyJwk);
+    expect(store().identities()).toMatchObject([{ did: legacy.did, layout: 'current', locked: true }]);
+    // Once is enough.
+    await expect(store(legacy.passphrase).migrate(legacy.did)).rejects.toThrow('already in the layout vouch init uses');
+  });
+
+  it('are left as they are when the passphrase is wrong', async () => {
+    place('legacy-ts-locked.json', legacy.did);
+    const before = fs.readFileSync(store().filename(legacy.did));
+    await expect(store('wrong').migrate(legacy.did)).rejects.toBeInstanceOf(WrongPasswordError);
+    await expect(store().migrate(legacy.did)).rejects.toBeInstanceOf(IdentityLockedError);
+    expect(fs.readFileSync(store().filename(legacy.did))).toEqual(before);
+  });
+
+  it('migrate an unlocked file to an unlocked file', async () => {
+    place('legacy-ts-unlocked.json', legacy.did);
+    expect(await store().migrate(legacy.did)).toContain('plaintext');
+    expect((await store().load(legacy.did)).privateKeyJwk).toBe(legacy.privateKeyJwk);
   });
 
   it('notice a changed tag', async () => {

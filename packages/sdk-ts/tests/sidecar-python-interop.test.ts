@@ -5,12 +5,15 @@
  *
  * Both run against a temporary HOME holding one identity locked with a
  * passphrase (a copy of the Python fixture), once plainly and once with
- * --hybrid. Skipped when the Python package and pqcrypto cannot be imported.
+ * --hybrid. Skipped when the Python package and pqcrypto cannot be imported,
+ * unless VOUCH_REQUIRE_PYTHON_INTEROP is set (as in CI), which makes a missing
+ * Python a failure.
  */
 
 import { spawn, spawnSync, type ChildProcess } from 'child_process';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
+import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
 
@@ -38,9 +41,42 @@ const ready =
     stdio: 'ignore',
   }).status === 0;
 
+describe.runIf(!ready && Boolean(process.env.VOUCH_REQUIRE_PYTHON_INTEROP))('the Python interop test', () => {
+  it('has the Python package it needs', () => {
+    throw new Error(
+      `VOUCH_REQUIRE_PYTHON_INTEROP is set, but "${python} -c 'import vouch.sidecar, pqcrypto.sign.ml_dsa_44'" ` +
+      'fails: install the Python package (pip install -e . from the repository root)'
+    );
+  });
+});
+
 interface Running {
   base: string;
   stop: () => Promise<void>;
+}
+
+/** Send raw request bytes and read the whole answer. */
+function rawRequest(base: string, text: string): Promise<string> {
+  const port = Number(new URL(base).port);
+  return new Promise((resolve) => {
+    const socket = net.connect(port, '127.0.0.1');
+    let answer = '';
+    const finish = () => {
+      socket.destroy();
+      resolve(answer);
+    };
+    socket.on('data', (d) => (answer += d.toString('utf8')));
+    socket.on('end', finish);
+    socket.on('error', finish);
+    socket.setTimeout(5000, finish);
+    socket.write(text);
+  });
+}
+
+/** The status line and body of a raw answer. */
+function statusAndBody(answer: string): [string, string] {
+  const [head, ...rest] = answer.split('\r\n\r\n');
+  return [head.split('\r\n')[0].replace(/^HTTP\/1\.[01] /, ''), rest.join('\r\n\r\n')];
 }
 
 let home: string;
@@ -183,6 +219,23 @@ describe.skipIf(!ready)('the TypeScript and Python sidecars on one identity', ()
       expect(doc.verificationMethod).toHaveLength(mode === 'hybrid' ? 2 : 1);
     });
   }
+
+  it('refuse the same malformed requests with the same answers', async () => {
+    const { py, ts } = pairs.plain;
+    const host = 'Host: 127.0.0.1\r\n';
+    const requests = [
+      `GET /health HTTP/1.1\r\n${host}Host: evil.example\r\nConnection: close\r\n\r\n`,
+      `GET http://127.0.0.1/health HTTP/1.1\r\n${host}Connection: close\r\n\r\n`,
+      `GET //127.0.0.1/health HTTP/1.1\r\n${host}Connection: close\r\n\r\n`,
+      `POST /sign HTTP/1.1\r\n${host}Content-Type: application/json\r\nContent-Length: 2000000\r\nConnection: close\r\n\r\n{`,
+      `GET /health HTTP/1.1\r\nHost: [::1]evil.example\r\nConnection: close\r\n\r\n`,
+    ];
+    for (const text of requests) {
+      const [pyStatus, pyBody] = statusAndBody(await rawRequest(py.base, text));
+      const [tsStatus, tsBody] = statusAndBody(await rawRequest(ts.base, text));
+      expect([text.split('\r\n')[0], tsStatus.slice(0, 3), tsBody]).toEqual([text.split('\r\n')[0], pyStatus.slice(0, 3), pyBody]);
+    }
+  });
 
   it('each verifies the classical credentials the other signs', async () => {
     const { py, ts } = pairs.plain;
