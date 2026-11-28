@@ -319,12 +319,19 @@ def _read_json_file(path: str) -> Dict[str, Any]:
         raise _damaged("it is not valid JSON") from None
     if not isinstance(data, dict):
         raise _damaged("it is not a JSON object")
-    identity_id = data.get("id")
-    if isinstance(identity_id, str):
-        try:
-            identity_id.encode("utf-8")
-        except UnicodeEncodeError:
-            raise _damaged("its 'id' is not valid text") from None
+    stack: List[Any] = [data]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            try:
+                item.encode("utf-8")
+            except UnicodeEncodeError:
+                raise _damaged("it holds text that is not valid Unicode") from None
+        elif isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
     return data
 
 
@@ -340,11 +347,21 @@ def _scrypt_settings(params: Any) -> Tuple[bytes, int, int, int]:
         raise _damaged("its passphrase settings are malformed")
     if 128 * n * r > _MAX_SCRYPT_MEMORY or n * r * p > _MAX_SCRYPT_WORK:
         raise _damaged("its passphrase settings ask for too much memory or time")
-    try:
-        salt = base64.b64decode(params["salt"], validate=True)
-    except (KeyError, ValueError, TypeError):
-        raise _damaged("its passphrase settings are malformed") from None
+    salt = _canonical_b64(params.get("salt"), "its passphrase settings are malformed")
     return salt, n, r, p
+
+
+def _canonical_b64(text: Any, what: str) -> bytes:
+    """Standard, padded base64 written the one canonical way, else damage."""
+    if not isinstance(text, str):
+        raise _damaged(what)
+    try:
+        raw = base64.b64decode(text, validate=True)
+    except (ValueError, TypeError):
+        raise _damaged(what) from None
+    if base64.b64encode(raw).decode("ascii") != text:
+        raise _damaged(what)
+    return raw
 
 
 def _check_ed25519_halves(private_jwk: Any, public_jwk: Any) -> None:
@@ -398,15 +415,14 @@ def _identity_from_data(data: Dict[str, Any], did: str, password: Optional[str])
             isinstance(cipher_info.get(name), str) for name in ("nonce", "ciphertext")
         ):
             raise _damaged("its locked key is missing")
+        nonce = _canonical_b64(cipher_info["nonce"], "its locked key is malformed")
+        ciphertext = _canonical_b64(cipher_info["ciphertext"], "its locked key is malformed")
         try:
             # Derive key
             kdf = Scrypt(salt=salt, length=32, n=n_cost, r=r_block, p=p_parallel)
             key = kdf.derive(password.encode())
 
             # Decrypt
-            nonce = base64.b64decode(cipher_info["nonce"])
-            ciphertext = base64.b64decode(cipher_info["ciphertext"])
-
             cipher = ChaCha20Poly1305(key)
             private_key_jwk = cipher.decrypt(nonce, ciphertext, None).decode("utf-8")
 
