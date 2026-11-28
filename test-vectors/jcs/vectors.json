@@ -82,6 +82,101 @@
         }
       },
       "canonical": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"credentialSubject\":{\"id\":\"did:web:agent.example.com\",\"intent\":{\"action\":\"read_database\",\"resource\":\"https://api.example.com/v1/users\",\"target\":\"users_table\"},\"vouchVersion\":\"1.0\"},\"issuer\":\"did:web:agent.example.com\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"validFrom\":\"2026-04-26T10:00:00Z\",\"validUntil\":\"2026-04-26T10:05:00Z\"}"
+    },
+    {
+      "name": "number-tiny-exponent",
+      "input": {"n":1e-7},
+      "canonical": "{\"n\":1e-7}"
+    },
+    {
+      "name": "number-small-positional",
+      "input": {"n":0.00001},
+      "canonical": "{\"n\":0.00001}"
+    },
+    {
+      "name": "number-smallest-positional",
+      "input": {"n":0.000001},
+      "canonical": "{\"n\":0.000001}"
+    },
+    {
+      "name": "number-e21",
+      "input": {"n":1e21},
+      "canonical": "{\"n\":1e+21}"
+    },
+    {
+      "name": "number-e20-written-as-exponent",
+      "input": {"n":1e20},
+      "canonical": "{\"n\":100000000000000000000}"
+    },
+    {
+      "name": "number-e16-written-as-exponent",
+      "input": {"n":1e16},
+      "canonical": "{\"n\":10000000000000000}"
+    },
+    {
+      "name": "number-e19-written-as-exponent",
+      "input": {"n":1e19},
+      "canonical": "{\"n\":10000000000000000000}"
+    },
+    {
+      "name": "number-decimal-over-a-million",
+      "input": [1234567.5,1000000.1,12345678.25,-2500000.5],
+      "canonical": "[1234567.5,1000000.1,12345678.25,-2500000.5]"
+    },
+    {
+      "name": "number-decimal-large",
+      "input": {"n":1.5e16},
+      "canonical": "{\"n\":15000000000000000}"
+    },
+    {
+      "name": "number-small-with-digits",
+      "input": {"n":1.23e-20},
+      "canonical": "{\"n\":1.23e-20}"
+    },
+    {
+      "name": "number-subnormal",
+      "input": {"n":5e-324},
+      "canonical": "{\"n\":5e-324}"
+    },
+    {
+      "name": "number-largest",
+      "input": {"n":1.7976931348623157e308},
+      "canonical": "{\"n\":1.7976931348623157e+308}"
+    },
+    {
+      "name": "number-negative-exponent-form",
+      "input": {"n":-1.5e-9},
+      "canonical": "{\"n\":-1.5e-9}"
+    },
+    {
+      "name": "number-negative-zero",
+      "input": {"n":-0.0},
+      "canonical": "{\"n\":0}"
+    },
+    {
+      "name": "number-point-one",
+      "input": {"n":0.1},
+      "canonical": "{\"n\":0.1}"
+    },
+    {
+      "name": "string-line-and-paragraph-separators",
+      "input": {"s":"a\u2028b\u2029c"},
+      "canonical": "{\"s\":\"a\u2028b\u2029c\"}"
+    },
+    {
+      "name": "string-delete-and-unit-separator",
+      "input": {"s":"\u007f\u001f"},
+      "canonical": "{\"s\":\"\u007f\\u001f\"}"
+    },
+    {
+      "name": "string-html-characters",
+      "input": {"s":"</script>&'"},
+      "canonical": "{\"s\":\"</script>&'\"}"
+    },
+    {
+      "name": "member-names-with-separators",
+      "input": {"\u2028":1,"a":2},
+      "canonical": "{\"a\":2,\"\u2028\":1}"
     }
   ]
 }

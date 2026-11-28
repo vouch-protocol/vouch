@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Canonicalize returns the RFC 8785 canonical form of the given Go value
@@ -169,11 +170,15 @@ func writeObject(buf *bytes.Buffer, obj map[string]any) error {
 	return nil
 }
 
-// writeJSONNumber preserves the integer form when possible.
+// writeJSONNumber writes integers exactly, as the Python reference and the
+// Rust core do, and every other number by ECMAScript Number::toString.
 func writeJSONNumber(buf *bytes.Buffer, s string) error {
-	// Integer first
 	if i, err := strconv.ParseInt(s, 10, 64); err == nil {
 		buf.WriteString(strconv.FormatInt(i, 10))
+		return nil
+	}
+	if u, err := strconv.ParseUint(s, 10, 64); err == nil {
+		buf.WriteString(strconv.FormatUint(u, 10))
 		return nil
 	}
 	if f, err := strconv.ParseFloat(s, 64); err == nil {
@@ -182,39 +187,97 @@ func writeJSONNumber(buf *bytes.Buffer, s string) error {
 	return fmt.Errorf("jcs: cannot parse number %q", s)
 }
 
-// writeFloat matches RFC 8785 §3.2.2.5 (ECMAScript ToString) closely enough
-// for the magnitudes we expect (timestamps, counters, scores). Negative zero
-// is normalized to 0.
+// writeFloat writes a number by ECMAScript Number::toString (ECMA-262
+// 6.1.6.1.20), which RFC 8785 3.2.2.3 requires: the shortest digits that read
+// back as the same double, laid out positionally between 1e-6 and 1e21 and with
+// an exponent ("1e-7", "1.5e+21") outside that range. Negative zero is 0.
 func writeFloat(buf *bytes.Buffer, f float64) error {
 	if math.IsNaN(f) || math.IsInf(f, 0) {
 		return errors.New("jcs: cannot serialize NaN or Infinity")
 	}
 	if f == 0 {
-		// Normalizes -0 to 0.
 		buf.WriteByte('0')
 		return nil
 	}
-	if f == math.Trunc(f) && math.Abs(f) < 1e21 {
-		buf.WriteString(strconv.FormatInt(int64(f), 10))
-		return nil
+	if f < 0 {
+		buf.WriteByte('-')
+		f = -f
 	}
-	// strconv with prec=-1 produces the shortest round-trip representation,
-	// which matches ECMA ToString for most non-extreme floats.
-	buf.WriteString(strconv.FormatFloat(f, 'g', -1, 64))
+	// strconv's shortest form "d.ddde±XX" carries the same digits as
+	// ECMAScript; only the layout differs.
+	text := strconv.FormatFloat(f, 'e', -1, 64)
+	mantissa, exponentText, _ := strings.Cut(text, "e")
+	digits := strings.Replace(mantissa, ".", "", 1)
+	exponent, err := strconv.Atoi(exponentText)
+	if err != nil {
+		return fmt.Errorf("jcs: cannot format number %v", f)
+	}
+	k := len(digits)
+	n := exponent + 1 // f = 0.digits * 10^n
+	switch {
+	case k <= n && n <= 21:
+		buf.WriteString(digits)
+		buf.WriteString(strings.Repeat("0", n-k))
+	case 0 < n && n <= 21:
+		buf.WriteString(digits[:n])
+		buf.WriteByte('.')
+		buf.WriteString(digits[n:])
+	case -6 < n && n <= 0:
+		buf.WriteString("0.")
+		buf.WriteString(strings.Repeat("0", -n))
+		buf.WriteString(digits)
+	default:
+		buf.WriteByte(digits[0])
+		if k > 1 {
+			buf.WriteByte('.')
+			buf.WriteString(digits[1:])
+		}
+		buf.WriteByte('e')
+		if n-1 >= 0 {
+			buf.WriteByte('+')
+		}
+		buf.WriteString(strconv.Itoa(n - 1))
+	}
 	return nil
 }
 
-// writeJSONString writes an RFC 8259 / JCS-conformant JSON string literal.
-// We rely on encoding/json for string escaping but disable HTML escaping
-// (RFC 8785 does not require <, >, & to be escaped).
+// writeJSONString writes a string as RFC 8785 3.2.2.2 and JSON.stringify do:
+// quote and backslash escaped, control characters below U+0020 as \b \t \n
+// \f \r or \u00xx, and every other character as itself (U+2028 and U+2029
+// included, which Go's encoding/json would escape).
 func writeJSONString(buf *bytes.Buffer, s string) error {
-	tmp := bytes.NewBuffer(nil)
-	enc := json.NewEncoder(tmp)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(s); err != nil {
-		return err
+	if !utf8.ValidString(s) {
+		return errors.New("jcs: string is not valid UTF-8")
 	}
-	out := strings.TrimRight(tmp.String(), "\n")
-	buf.WriteString(out)
+	const hex = "0123456789abcdef"
+	buf.WriteByte('"')
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch c {
+		case '"':
+			buf.WriteString(`\"`)
+		case '\\':
+			buf.WriteString(`\\`)
+		case '\b':
+			buf.WriteString(`\b`)
+		case '\t':
+			buf.WriteString(`\t`)
+		case '\n':
+			buf.WriteString(`\n`)
+		case '\f':
+			buf.WriteString(`\f`)
+		case '\r':
+			buf.WriteString(`\r`)
+		default:
+			if c < 0x20 {
+				buf.WriteString(`\u00`)
+				buf.WriteByte(hex[c>>4])
+				buf.WriteByte(hex[c&0xf])
+			} else {
+				buf.WriteByte(c)
+			}
+		}
+	}
+	buf.WriteByte('"')
 	return nil
 }
