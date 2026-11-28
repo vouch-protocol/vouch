@@ -66,14 +66,13 @@ def _resolved_ips(host: str, port: int) -> List[str]:
     return [info[4][0] for info in infos]
 
 
-def validate_url(url: str, *, allow_http: bool = False) -> None:
-    """
-    Validate that `url` is safe to fetch. Raises SSRFError otherwise.
+def _checked_ips(url: str, *, allow_http: bool = False) -> List[str]:
+    """Check `url` and return the addresses its host resolves to.
 
-    - Scheme must be https (http only if allow_http is explicitly set).
-    - The host must resolve exclusively to public, routable IP addresses.
-      Every resolved address is checked to defend against a hostname that
-      resolves to a mix of public and private addresses.
+    The host is looked up once, and every address in that one answer is
+    checked. A caller that connects only to an address from this list can
+    never be handed an address that was not checked by a second lookup
+    (DNS rebinding).
     """
     parsed = urllib.parse.urlparse(url)
     scheme = (parsed.scheme or "").lower()
@@ -89,6 +88,19 @@ def validate_url(url: str, *, allow_http: bool = False) -> None:
     for ip in ips:
         if not _ip_is_public(ip):
             raise SSRFError(f"host {host} resolves to non-public address {ip}")
+    return ips
+
+
+def validate_url(url: str, *, allow_http: bool = False) -> None:
+    """
+    Validate that `url` is safe to fetch. Raises SSRFError otherwise.
+
+    - Scheme must be https (http only if allow_http is explicitly set).
+    - The host must resolve exclusively to public, routable IP addresses.
+      Every resolved address is checked to defend against a hostname that
+      resolves to a mix of public and private addresses.
+    """
+    _checked_ips(url, allow_http=allow_http)
 
 
 # ---------------------------------------------------------------------------
@@ -108,10 +120,9 @@ class FetchError(Exception):
 
 
 def _public_ips(url: str) -> List[str]:
-    """Validate `url` (https, public host) and return the addresses it resolves to."""
-    validate_url(url)
-    parsed = urllib.parse.urlparse(url)
-    return _resolved_ips(parsed.hostname or "", parsed.port or 443)
+    """Validate `url` (https, public host) and return the addresses that were
+    checked, all from one lookup. Connect only to one of these."""
+    return _checked_ips(url)
 
 
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):

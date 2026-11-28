@@ -2554,7 +2554,16 @@ def main(argv: "list[str] | None" = None) -> int:
     elif args.command == "validator":
         # Loaded only here: the validator needs the [server] extra (FastAPI),
         # and every other command must work without it.
-        from . import validator_server as validator_mod
+        try:
+            from . import validator_server as validator_mod
+        except ImportError as e:
+            if (e.name or "").split(".")[0] not in ("fastapi", "starlette", "uvicorn"):
+                raise
+            print(
+                'vouch validator needs the server packages: pip install "vouch-protocol[server]"',
+                file=sys.stderr,
+            )
+            return 1
 
         return validator_mod.run(args)
     elif args.command == "onboard":

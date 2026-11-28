@@ -1,6 +1,7 @@
 """`vouch validator`: one heartbeat validator run as a service."""
 
 import argparse
+import contextlib
 import http.client
 import os
 import socket
@@ -674,50 +675,111 @@ def test_warm_fetches_the_listed_agents_at_startup(keystore, monkeypatch):
     assert body["ok"] is True and calls == [agent.did]
 
 
-def test_a_slow_key_fetch_does_not_hold_up_healthz(keystore, monkeypatch):
+@contextlib.contextmanager
+def serving(app):
+    """Run the app on a real local port; yields its base URL."""
     uvicorn = pytest.importorskip("uvicorn")
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        for _ in range(200):
+            if server.started:
+                break
+            time.sleep(0.05)
+        yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+    finally:
+        server.should_exit = True
+        thread.join(10)
+
+
+def forged_for(did, signer):
+    """A heartbeat naming `did`, signed by some other key."""
+    request = HeartbeatSession(subject_did=signer.did, signer=signer).build_request().to_dict()
+    request["subject_did"] = did
+    request["proof"]["verificationMethod"] = did + "#key-1"
+    return request
+
+
+def test_a_slow_key_fetch_holds_up_neither_healthz_nor_other_agents(keystore, monkeypatch):
     import httpx
 
     agent, document = did_web_agent()
+    listed = did_key_agent()
     release = threading.Event()
 
     def slow_fetch(did):
-        release.wait(10)
+        release.wait(20)
         return document
 
     monkeypatch.setattr(validator_server, "_fetch_did_document", slow_fetch)
     app, _ = validator_server.build_validator(
-        parse("--dev", "--did", VALIDATOR_DID, "--agent", agent.did)
+        parse("--dev", "--did", VALIDATOR_DID, "--agent", agent.did, "--agent", listed.did)
     )
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
     try:
-        for _ in range(100):
-            if server.started:
-                break
-            time.sleep(0.05)
-        port = server.servers[0].sockets[0].getsockname()[1]
-        url = f"http://127.0.0.1:{port}"
-        answer = {}
+        with serving(app) as url:
+            # Heartbeats naming the slow agent, signed by anyone, all at once.
+            forged = forged_for(agent.did, did_key_agent())
+            answers = []
 
-        def heartbeat():
-            answer["body"] = httpx.post(url + "/heartbeat", json=beat(agent), timeout=30).json()
+            def send_forged():
+                started = time.monotonic()
+                httpx.post(url + "/heartbeat", json=forged, timeout=30)
+                answers.append(time.monotonic() - started)
 
-        sender = threading.Thread(target=heartbeat)
-        sender.start()
-        time.sleep(0.3)  # the heartbeat is now waiting for the key
-        started = time.monotonic()
-        assert httpx.get(url + "/healthz", timeout=5).status_code == 200
-        assert time.monotonic() - started < 1.0
-        assert "body" not in answer
-        release.set()
-        sender.join(10)
-        assert answer["body"]["ok"] is True, answer
+            senders = [threading.Thread(target=send_forged) for _ in range(60)]
+            for sender in senders:
+                sender.start()
+            time.sleep(0.2)
+            started = time.monotonic()
+            assert httpx.get(url + "/healthz", timeout=5).status_code == 200
+            assert time.monotonic() - started < 1.0
+            started = time.monotonic()
+            body = httpx.post(url + "/heartbeat", json=beat(listed), timeout=30).json()
+            assert body["ok"] is True and time.monotonic() - started < 2.0
+            for sender in senders:
+                sender.join(30)
+            # None of them waited much longer than the short key wait.
+            assert len(answers) == 60 and max(answers) < 5.0
+            # The agent itself is accepted once its key arrives.
+            release.set()
+            assert app.state.agent_keys.wait_idle(5)
+            assert httpx.post(url + "/heartbeat", json=beat(agent), timeout=30).json()["ok"]
     finally:
         release.set()
-        server.should_exit = True
+
+
+def test_only_one_heartbeat_per_agent_waits_for_its_key(keystore):
+    agent, document = did_web_agent()
+    release = threading.Event()
+    fetches = []
+
+    def slow_fetch(did):
+        fetches.append(did)
+        release.wait(20)
+        return document
+
+    keys = validator_server._AgentKeys([agent.did], fetch=slow_fetch)
+    waited = []
+
+    def look_up():
+        started = time.monotonic()
+        assert keys(agent.did) is None
+        waited.append(time.monotonic() - started)
+
+    threads = [threading.Thread(target=look_up) for _ in range(10)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
         thread.join(10)
+    try:
+        assert len(fetches) == 1  # one fetch, started in the background
+        assert max(waited) < validator_server._KEY_WAIT_SECONDS + 0.4
+        assert sum(1 for w in waited if w >= validator_server._KEY_WAIT_SECONDS * 0.8) == 1
+    finally:
+        release.set()
+    assert keys.wait_idle(5)
+    assert keys(agent.did) == agent.get_public_key_multikey()
 
 
 # ---------------------------------------------------------------------------
@@ -824,3 +886,434 @@ def test_a_tls_handshake_that_never_finishes_cannot_hold_a_key_fetch():
         for conn, _ in held:
             conn.close()
         listener.close()
+
+
+def _scripted_server(answer, then=b"", delay=0.0, repeat_then=1):
+    """A local server that sends `answer` at once, then `then` (one byte at a
+    time every `delay` seconds when a delay is given, else `repeat_then` times
+    as fast as it can)."""
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    sent = [0]
+
+    def serve():
+        conn, _ = listener.accept()
+        try:
+            conn.recv(4096)
+            conn.sendall(answer)
+            if delay:
+                for byte in then:
+                    conn.sendall(bytes([byte]))
+                    time.sleep(delay)
+            else:
+                for _ in range(repeat_then):
+                    conn.sendall(then)
+                    sent[0] += len(then)
+        except OSError:
+            pass
+        finally:
+            conn.close()
+            listener.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    port = listener.getsockname()[1]
+    connect = lambda url, timeout: (  # noqa: E731
+        http.client.HTTPConnection("127.0.0.1", port, timeout=timeout),
+        "/",
+    )
+    return connect, sent
+
+
+def _get(connect, deadline=1.0, max_bytes=4096):
+    return validator_server._bounded_get(
+        "http://x.example/", deadline=deadline, max_bytes=max_bytes, connect=connect
+    )
+
+
+@pytest.mark.parametrize("close", [True, False])
+def test_a_dripped_chunk_size_cannot_hold_a_key_fetch(close):
+    head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n"
+    head += b"Connection: close\r\n\r\n" if close else b"\r\n"
+    connect, _ = _scripted_server(head, b"0" * 40, delay=0.2)
+    started = time.monotonic()
+    with pytest.raises(validator_server._KeyFetchError, match="longer than"):
+        _get(connect)
+    assert time.monotonic() - started < 2.0
+
+
+def test_a_dripped_answer_without_a_length_cannot_hold_a_key_fetch():
+    connect, _ = _scripted_server(b"HTTP/1.0 200 OK\r\n\r\n", b'{"id":"x"}' + b" " * 40, 0.2)
+    started = time.monotonic()
+    with pytest.raises(validator_server._KeyFetchError, match="longer than"):
+        _get(connect)
+    assert time.monotonic() - started < 2.0
+
+
+def test_endless_trailers_count_toward_the_byte_cap():
+    head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n2\r\n{}\r\n0\r\n"
+    line = b"x-pad: " + b"a" * 1000 + b"\r\n"
+    connect, sent = _scripted_server(head, line * 64, repeat_then=200)
+    started = time.monotonic()
+    with pytest.raises(validator_server._KeyFetchError, match="too long|larger than"):
+        _get(connect, deadline=5.0)
+    assert time.monotonic() - started < 2.0
+
+
+def test_many_tiny_chunks_count_toward_the_byte_cap():
+    head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+    connect, _ = _scripted_server(head, b"1\r\n \r\n" * 20000 + b"0\r\n\r\n")
+    with pytest.raises(validator_server._KeyFetchError, match="larger than"):
+        _get(connect, deadline=5.0, max_bytes=8192)
+
+
+def test_a_chunked_answer_with_trailers_is_read():
+    answer = (
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+        b'4;ext=1\r\n{"id\r\n6\r\n":"x"}\r\n0\r\nx-trailer: yes\r\n\r\n'
+    )
+    connect, _ = _scripted_server(answer)
+    assert _get(connect) == b'{"id":"x"}'
+
+
+@pytest.mark.parametrize(
+    "answer, message",
+    [
+        (b"HTTP/1.1 302 Found\r\nLocation: https://x/\r\nContent-Length: 0\r\n\r\n", "HTTP 302"),
+        (b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 3\r\n\r\n{}", "repeats"),
+        (b"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\n", "not supported"),
+        (
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 2\r\n\r\n",
+            "not supported",
+        ),
+        (b"HTTP/1.1 200 OK\r\nContent-Length: \xb2\r\n\r\n{}", "Content-Length"),
+        (b"HTTP/1.1 200 OK\r\n folded: x\r\n\r\n", "malformed header"),
+        (b"SSH-2.0-OpenSSH\r\n\r\n", "not HTTP"),
+        (b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n{}", "ended early"),
+    ],
+)
+def test_answers_that_are_not_plain_documents_are_refused(answer, message):
+    connect, _ = _scripted_server(answer)
+    with pytest.raises(validator_server._KeyFetchError, match=message):
+        _get(connect)
+
+
+def test_a_slow_dns_lookup_counts_toward_the_deadline(monkeypatch):
+    from vouch import ssrf
+
+    def slow_lookup(host, port):
+        time.sleep(3)
+        return ["93.184.215.14"]
+
+    monkeypatch.setattr(ssrf, "_resolved_ips", slow_lookup)
+    monkeypatch.setattr(validator_server, "_KEY_FETCH_DEADLINE", 0.5)
+    started = time.monotonic()
+    with pytest.raises(validator_server._KeyFetchError, match="longer than"):
+        validator_server._fetch_did_document("did:web:slow.example")
+    assert time.monotonic() - started < 1.5
+
+
+def test_the_checked_address_is_the_one_connected_to(monkeypatch):
+    """DNS rebinding: one lookup, every address checked, and that one pinned."""
+    from vouch import ssrf
+
+    answers = iter([["93.184.215.14"], ["127.0.0.1"]])
+    lookups = []
+
+    def lookup(host, port):
+        lookups.append(host)
+        return next(answers)
+
+    monkeypatch.setattr(ssrf, "_resolved_ips", lookup)
+    conn, path = validator_server._open_did_web("https://agent.example/.well-known/did.json", 5)
+    assert lookups == ["agent.example"]
+    assert conn._pinned_ip == "93.184.215.14" and conn.host == "agent.example"
+    assert path == "/.well-known/did.json"
+    # The grader's fetch shares the same single lookup.
+    lookups.clear()
+    answers = iter([["93.184.215.14"], ["127.0.0.1"]])
+    assert ssrf._public_ips("https://agent.example/x") == ["93.184.215.14"]
+    assert lookups == ["agent.example"]
+
+
+@pytest.fixture
+def local_tls(tmp_path, monkeypatch):
+    """A local CA, trusted in place of the system store, and a server
+    certificate for agent.test. Returns a function that starts a server."""
+    import datetime
+    import ssl
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    def name(cn):
+        return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)])
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    ca_key, key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
+    ca = (
+        x509.CertificateBuilder()
+        .subject_name(name("test ca"))
+        .issuer_name(name("test ca"))
+        .public_key(ca_key.public_key())
+        .serial_number(1)
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=1))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .add_extension(
+            x509.KeyUsage(True, False, False, False, False, True, True, False, False),
+            critical=True,
+        )
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), False)
+        .sign(ca_key, hashes.SHA256())
+    )
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name("agent.test"))
+        .issuer_name(ca.subject)
+        .public_key(key.public_key())
+        .serial_number(2)
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=1))
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName("agent.test")]), False)
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), False
+        )
+        .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.SERVER_AUTH]), False)
+        .sign(ca_key, hashes.SHA256())
+    )
+    (tmp_path / "ca.pem").write_bytes(ca.public_bytes(serialization.Encoding.PEM))
+    (tmp_path / "cert.pem").write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    (tmp_path / "key.pem").write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    original = ssl.create_default_context
+
+    def trusting(*args, **kwargs):
+        context = original(*args, **kwargs)
+        context.load_verify_locations(str(tmp_path / "ca.pem"))
+        return context
+
+    monkeypatch.setattr(ssl, "create_default_context", trusting)
+
+    def start(mode, host="agent.test"):
+        server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        server_context.load_cert_chain(str(tmp_path / "cert.pem"), str(tmp_path / "key.pem"))
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+
+        def serve():
+            raw, _ = listener.accept()
+            try:
+                if mode == "handshake-drip":
+                    # A well-formed record header, then its 16 KiB body a byte at a time.
+                    raw.recv(4096)
+                    raw.sendall(b"\x16\x03\x03\x40\x00")
+                    for _ in range(20):
+                        raw.sendall(b"\x02")
+                        time.sleep(0.2)
+                    return
+                conn = server_context.wrap_socket(raw, server_side=True)
+                conn.recv(4096)
+                if mode == "ok":
+                    body = b'{"id":"did:web:agent.test"}'
+                    conn.sendall(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body) + body
+                    )
+                elif mode == "chunked-close-drip":
+                    conn.sendall(
+                        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+                    )
+                    for _ in range(20):
+                        conn.sendall(b"0")
+                        time.sleep(0.2)
+                conn.close()
+            except OSError:
+                pass
+            finally:
+                raw.close()
+                listener.close()
+
+        threading.Thread(target=serve, daemon=True).start()
+        port = listener.getsockname()[1]
+        return lambda url, timeout: (
+            validator_server._WatchedHTTPSConnection(host, port, "127.0.0.1", timeout),
+            "/.well-known/did.json",
+        )
+
+    return start
+
+
+def test_tls_fetch_checks_the_host_name(local_tls):
+    assert _get(local_tls("ok")) == b'{"id":"did:web:agent.test"}'
+    with pytest.raises(validator_server._KeyFetchError, match="CERTIFICATE_VERIFY_FAILED"):
+        _get(local_tls("ok", host="other.test"))
+
+
+@pytest.mark.parametrize("mode", ["handshake-drip", "chunked-close-drip"])
+def test_a_slow_tls_server_cannot_hold_a_key_fetch(local_tls, mode):
+    connect = local_tls(mode)
+    started = time.monotonic()
+    with pytest.raises(validator_server._KeyFetchError, match="longer than"):
+        _get(connect)
+    assert time.monotonic() - started < 2.0
+
+
+# ---------------------------------------------------------------------------
+# Round 2: replay, rotation, vouchers, host names
+# ---------------------------------------------------------------------------
+
+
+def test_a_captured_heartbeat_cannot_be_replayed_after_the_agent_stops(keystore):
+    agent = did_key_agent()
+    app, _ = validator_server.build_validator(
+        parse(
+            "--dev",
+            "--did",
+            VALIDATOR_DID,
+            "--agent",
+            agent.did,
+            "--interval",
+            "10s",
+            "--voucher-validity",
+            "20s",
+        )
+    )
+    validator = app.state.coordinator
+    clock = with_clock(app)
+    session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    captured = None
+    for _ in range(3):
+        captured = session.build_request(now=clock.now).to_dict()
+        assert validator.validate(captured).ok
+        clock.advance(10)
+    # Still inside the 120 s issued_at window, long after 10 quiet intervals.
+    clock.advance(91)
+    result = validator.validate(captured)
+    assert result.ok is False and result.reasons[0].startswith("stale_interval_index")
+
+
+def test_sessions_are_kept_at_least_as_long_as_their_voucher(keystore):
+    app, _ = validator_server.build_validator(
+        parse("--dev", "--did", VALIDATOR_DID, "--voucher-validity", "1h")
+    )
+    clock = with_clock(app)
+    client = TestClient(app)
+    agent = did_key_agent()
+    assert send(client, HeartbeatSession(subject_did=agent.did, signer=agent), clock)["ok"]
+    clock.advance(59 * 60)
+    assert len(app.state.coordinator.known_sessions()) == 1
+    clock.advance(60)
+    assert app.state.coordinator.known_sessions() == []
+
+
+def test_a_forgotten_session_takes_its_voucher_with_it(keystore):
+    app, _ = validator_server.build_validator(parse("--dev", "--did", VALIDATOR_DID))
+    clock = with_clock(app)
+    client = TestClient(app)
+    for _ in range(3):
+        agent = did_key_agent()
+        assert send(client, HeartbeatSession(subject_did=agent.did, signer=agent), clock)["ok"]
+    assert len(app.state.voucher_store) == 3
+    clock.advance(10 * 60)
+    assert app.state.coordinator.known_sessions() == []
+    assert len(app.state.voucher_store) == 0
+
+
+def test_an_open_validator_holds_at_most_twenty_thousand_sessions(keystore):
+    app, _ = validator_server.build_validator(
+        parse("--dev", "--did", VALIDATOR_DID, "--accept-any-did-key")
+    )
+    assert app.state.coordinator.store._max_total == 20_000
+
+
+def _rotating_agent():
+    did = "did:web:agent.example.com"
+    old, new = (Signer(private_key=generate_identity().private_key_jwk, did=did) for _ in "ab")
+    current = [old]
+    fetches = []
+
+    def fetch(_did):
+        fetches.append(_did)
+        return document_for(did, current[0].get_public_key_multikey())
+
+    return did, old, new, current, fetches, fetch
+
+
+def test_a_rotated_did_web_key_is_picked_up_at_once(keystore, monkeypatch):
+    did, old, new, current, fetches, fetch = _rotating_agent()
+    monkeypatch.setattr(validator_server, "_fetch_did_document", fetch)
+    app, _ = validator_server.build_validator(
+        parse("--dev", "--did", VALIDATOR_DID, "--agent", did)
+    )
+    validator = app.state.coordinator
+    clock = with_clock(app)
+    keys = app.state.agent_keys
+    mono = [1000.0]
+    keys._clock = lambda: mono[0]
+    keys.warm()
+    assert keys.wait_idle(5)
+    session = HeartbeatSession(subject_did=did, signer=old)
+    for minute in range(5):
+        if minute == 2:
+            current[0] = new  # the new key is published, and used from now on
+            session.signer = new
+        result = validator.validate(session.build_request(now=clock.now).to_dict())
+        assert result.ok, (minute, result.reasons)
+        assert keys.wait_idle(5)
+        clock.advance(60)
+        mono[0] += 60
+    assert len(fetches) == 2  # at startup, and once for the rotation
+
+
+def test_forged_heartbeats_refetch_a_key_at_most_once_per_retry_window(keystore, monkeypatch):
+    did, old, new, current, fetches, fetch = _rotating_agent()
+    monkeypatch.setattr(validator_server, "_fetch_did_document", fetch)
+    app, _ = validator_server.build_validator(
+        parse("--dev", "--did", VALIDATOR_DID, "--agent", did)
+    )
+    keys = app.state.agent_keys
+    mono = [1000.0]
+    keys._clock = lambda: mono[0]
+    keys.warm()
+    assert keys.wait_idle(5)
+    client = TestClient(app)
+    mono[0] += validator_server._KEY_RETRY_SECONDS
+    for _ in range(5):
+        body = client.post("/heartbeat", json=forged_for(did, did_key_agent())).json()
+        assert body["reasons"] == ["signature_invalid"]
+        assert keys.wait_idle(5)
+    assert len(fetches) == 2  # at startup, and one renewal for all five
+
+
+@pytest.mark.parametrize(
+    "agent, message",
+    [
+        ("did:web:fa%C3%9F.de", "punycode"),
+        ("did:web:faß.de", "punycode"),
+        ("did:web:аpple.com", "punycode"),
+        ("did:web:", "not a host name"),
+        ("did:web:-bad.example", "not a host name"),
+        ("did:web:bad_host.example", "not a host name"),
+        ("did:web:a.example:path with space", "printable ASCII"),
+        ("did:key:z6Mké", "printable ASCII"),
+    ],
+)
+def test_agents_that_cannot_be_looked_up_safely_are_refused(keystore, agent, message):
+    with pytest.raises(validator_server.ValidatorSetupError, match=message):
+        validator_server.build_validator(parse("--dev", "--did", VALIDATOR_DID, "--agent", agent))
+
+
+@pytest.mark.parametrize(
+    "agent",
+    ["did:web:xn--fa-hia.de", "did:web:example.com%3A8443", "did:web:example.com:user:alice"],
+)
+def test_plain_ascii_did_web_agents_are_accepted(keystore, agent):
+    validator_server.build_validator(parse("--dev", "--did", VALIDATOR_DID, "--agent", agent))

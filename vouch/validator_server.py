@@ -33,13 +33,14 @@ import http.client
 import json
 import logging
 import os
+import re
 import socket
 import threading
 import time
 import urllib.parse
 from collections import OrderedDict
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Dict, Iterator, List, Optional, Tuple, Union
+from typing import Any, Awaitable, Callable, Dict, Iterator, List, Optional, Set, Tuple, Union
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
@@ -419,8 +420,13 @@ from .validator_flags import (  # noqa: E402 - flags live apart so the CLI needs
 _KEY_REFRESH_SECONDS = 300.0
 # How long to wait before fetching again after a failed fetch.
 _KEY_RETRY_SECONDS = 20.0
+# A heartbeat waits at most this long for a key fetch, and only one heartbeat
+# per agent waits at a time: the others go on at once without the key, so
+# heartbeats naming a slow host cannot tie up the worker threads.
+_KEY_WAIT_SECONDS = 0.5
 # Every DID document fetch must finish within this many seconds, all of it
-# (connecting, TLS, headers and body), and be at most this many bytes.
+# (the DNS lookup, connecting, TLS, headers and body), and the document may be
+# at most this many bytes.
 _KEY_FETCH_DEADLINE = 5.0
 _KEY_FETCH_MAX_BYTES = 64 * 1024
 
@@ -428,7 +434,10 @@ _KEY_FETCH_MAX_BYTES = 64 * 1024
 # heartbeat (at least 10, and always after they would have lapsed).
 _SESSION_IDLE_INTERVALS = 10
 _MAX_SESSIONS_PER_AGENT = 100
-_MAX_SESSIONS = 100_000
+# All agents together. Only an open validator (--accept-any-did-key) gets near
+# it: listed agents are never refused by it. A session with its cached voucher
+# takes about 8.5 KB, so 20,000 sessions stay well inside 512 MiB.
+_MAX_SESSIONS = 20_000
 
 
 class ValidatorSetupError(ValueError):
@@ -439,36 +448,254 @@ class _KeyFetchError(Exception):
     """A DID document could not be fetched or read."""
 
 
+def _shut(sock: Any) -> None:
+    """Shut a socket down so any read or handshake blocked on it returns."""
+    try:
+        socket.socket.shutdown(sock, socket.SHUT_RDWR)
+    except (OSError, TypeError):
+        pass
+
+
+class _Watchdog:
+    """One deadline for a whole fetch. When it passes, every socket handed to
+    `watch` is shut down, so no blocking read or TLS handshake can outlast it.
+    The watchdog keeps its own reference to each socket, so it still works
+    after http.client lets go of one (as it does on `Connection: close`)."""
+
+    def __init__(self, deadline: float) -> None:
+        self.deadline = deadline
+        self.end = time.monotonic() + deadline
+        self.expired = threading.Event()
+        self._lock = threading.Lock()
+        self._socks: List[Any] = []
+        self._done = False
+        self._timer = threading.Timer(deadline, self._fire)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def too_slow(self) -> "_KeyFetchError":
+        return _KeyFetchError(f"took longer than {self.deadline:g} s")
+
+    def remaining(self) -> float:
+        """Seconds left. Raises _KeyFetchError when none are."""
+        left = self.end - time.monotonic()
+        if left <= 0 or self.expired.is_set():
+            raise self.too_slow()
+        return left
+
+    def watch(self, sock: Any) -> None:
+        with self._lock:
+            self._socks.append(sock)
+            late = self.expired.is_set() and not self._done
+        if late:
+            _shut(sock)
+
+    def _fire(self) -> None:
+        with self._lock:
+            if self._done:
+                return
+            self.expired.set()
+            for sock in self._socks:
+                _shut(sock)
+
+    def finish(self) -> None:
+        with self._lock:
+            self._done = True
+        self._timer.cancel()
+
+
 class _WatchedHTTPSConnection(http.client.HTTPSConnection):
-    """An HTTPS connection to an address that was already checked, with the
-    TLS handshake run as its own step so a watchdog can cut it short."""
+    """An HTTPS connection to an address that was already checked. The socket
+    goes to `watch` before the TLS handshake, so a watchdog can cut a slow
+    handshake short."""
 
     def __init__(self, host: str, port: int, ip: str, timeout: float) -> None:
         import ssl
 
         super().__init__(host, port, timeout=timeout, context=ssl.create_default_context())
         self._pinned_ip = ip
+        self.watch: Callable[[Any], None] = lambda sock: None
 
     def connect(self) -> None:
         sock = socket.create_connection((self._pinned_ip, self.port), self.timeout)
-        self.sock = self._context.wrap_socket(
-            sock, server_hostname=self.host, do_handshake_on_connect=False
-        )
-        self.sock.do_handshake()
+        try:
+            tls = self._context.wrap_socket(
+                sock, server_hostname=self.host, do_handshake_on_connect=False
+            )
+        except BaseException:
+            sock.close()
+            raise
+        self.sock = tls
+        self.watch(tls)
+        tls.do_handshake()
+
+
+def _lookup_within(url: str, timeout: float) -> List[str]:
+    """Check the URL (https, public addresses only, see vouch.ssrf) and return
+    the checked addresses, giving the DNS lookup at most `timeout` seconds. A
+    lookup that takes longer is left to finish on its own thread."""
+    from . import ssrf
+
+    box: Dict[str, Any] = {}
+
+    def look() -> None:
+        try:
+            box["ips"] = ssrf._public_ips(url)
+        except Exception as e:  # noqa: BLE001 - handed back to the caller
+            box["error"] = e
+
+    worker = threading.Thread(target=look, name="vouch-key-dns", daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        raise _KeyFetchError(f"the DNS lookup took longer than {timeout:g} s")
+    if "error" in box:
+        raise box["error"]
+    return box["ips"]
 
 
 def _open_did_web(url: str, timeout: float) -> Tuple[http.client.HTTPConnection, str]:
-    """Check the URL (https, public addresses only, see vouch.ssrf) and open a
-    connection pinned to the checked address. Returns it and the request path."""
-    from . import ssrf
-
-    ips = ssrf._public_ips(url)
+    """Look up and check the URL's host (one lookup, every address checked),
+    then make a connection pinned to the first checked address. Returns it
+    unconnected, and the request path."""
+    ips = _lookup_within(url, timeout)
     parsed = urllib.parse.urlparse(url)
     path = parsed.path or "/"
     if parsed.query:
         path += "?" + parsed.query
     conn = _WatchedHTTPSConnection(parsed.hostname or "", parsed.port or 443, ips[0], timeout)
     return conn, path
+
+
+# The status line and headers of an answer, and its trailers, may each be at
+# most this long. All of the answer together (headers, chunk framing and
+# trailers too) may be at most the document cap plus this allowance.
+_MAX_HEAD_BYTES = 16 * 1024
+_ANSWER_ALLOWANCE_BYTES = 32 * 1024
+_AUTHORITY = re.compile(r"[A-Za-z0-9.\-]+(:[0-9]{1,5})?|\[[0-9A-Fa-f:.]+\](:[0-9]{1,5})?")
+
+
+class _AnswerReader:
+    """Reads an HTTP answer from a socket. Every byte received counts toward
+    one budget, and no read waits longer than the time left."""
+
+    def __init__(self, sock: Any, watchdog: _Watchdog, budget: int) -> None:
+        self._sock = sock
+        self._watchdog = watchdog
+        self._budget = budget
+        self._left = budget
+        self._buffer = bytearray()
+        self._eof = False
+
+    def _fill(self) -> bool:
+        if self._eof:
+            return False
+        self._sock.settimeout(self._watchdog.remaining())
+        chunk = self._sock.recv(min(65536, self._left + 1))
+        if not chunk:
+            self._eof = True
+            return False
+        self._left -= len(chunk)
+        if self._left < 0:
+            raise _KeyFetchError(f"the answer is larger than {self._budget} bytes")
+        self._buffer += chunk
+        return True
+
+    def line(self, limit: int) -> bytes:
+        """The bytes up to the next CRLF, which may be at most `limit` long."""
+        while True:
+            end = self._buffer.find(b"\r\n")
+            if end > limit or (end < 0 and len(self._buffer) > limit):
+                raise _KeyFetchError("the answer has a line that is too long")
+            if end >= 0:
+                line = bytes(self._buffer[:end])
+                del self._buffer[: end + 2]
+                return line
+            if not self._fill():
+                raise _KeyFetchError("the answer ended early")
+
+    def exactly(self, size: int) -> bytes:
+        while len(self._buffer) < size:
+            if not self._fill():
+                raise _KeyFetchError("the answer ended early")
+        out = bytes(self._buffer[:size])
+        del self._buffer[:size]
+        return out
+
+    def rest(self, limit: int) -> bytes:
+        """Everything up to the end of the connection, at most `limit` bytes."""
+        while len(self._buffer) <= limit and self._fill():
+            pass
+        if len(self._buffer) > limit:
+            raise _KeyFetchError(f"the document is larger than {limit} bytes")
+        out = bytes(self._buffer)
+        self._buffer.clear()
+        return out
+
+
+def _read_answer(reader: _AnswerReader, max_bytes: int) -> bytes:
+    """The body of a 200 answer: by Content-Length, chunked, or up to the end
+    of the connection. Anything else is refused."""
+    status = reader.line(_MAX_HEAD_BYTES)
+    match = re.fullmatch(rb"HTTP/1\.[01] ([0-9]{3})( .*)?", status)
+    if match is None:
+        raise _KeyFetchError("the answer is not HTTP/1.x")
+    head = len(status)
+    headers: Dict[str, str] = {}
+    while True:
+        line = reader.line(_MAX_HEAD_BYTES)
+        head += len(line) + 2
+        if head > _MAX_HEAD_BYTES:
+            raise _KeyFetchError("the answer's headers are too long")
+        if not line:
+            break
+        name, colon, value = line.partition(b":")
+        if not colon or not re.fullmatch(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name):
+            raise _KeyFetchError("the answer has a malformed header")
+        key = name.decode("ascii").lower()
+        if key in headers and key in ("content-length", "transfer-encoding"):
+            raise _KeyFetchError(f"the answer repeats {key}")
+        headers[key] = value.strip().decode("latin-1")
+    code = int(match.group(1))
+    if code != 200:
+        raise _KeyFetchError(f"HTTP {code}")
+    encoding = headers.get("transfer-encoding")
+    length = headers.get("content-length")
+    if encoding is not None:
+        if encoding.lower() != "chunked" or length is not None:
+            raise _KeyFetchError("the answer uses a transfer encoding that is not supported")
+        return _read_chunked(reader, max_bytes)
+    if length is not None:
+        if not re.fullmatch(r"[0-9]{1,12}", length):
+            raise _KeyFetchError("the answer has a malformed Content-Length")
+        if int(length) > max_bytes:
+            raise _KeyFetchError(f"the document is larger than {max_bytes} bytes")
+        return reader.exactly(int(length))
+    return reader.rest(max_bytes)
+
+
+def _read_chunked(reader: _AnswerReader, max_bytes: int) -> bytes:
+    body = bytearray()
+    while True:
+        size_line = reader.line(1024).split(b";", 1)[0].strip()
+        if not re.fullmatch(rb"[0-9A-Fa-f]{1,8}", size_line):
+            raise _KeyFetchError("the answer has a malformed chunk")
+        size = int(size_line, 16)
+        if size == 0:
+            break
+        if len(body) + size > max_bytes:
+            raise _KeyFetchError(f"the document is larger than {max_bytes} bytes")
+        body += reader.exactly(size)
+        if reader.exactly(2) != b"\r\n":
+            raise _KeyFetchError("the answer has a malformed chunk")
+    trailers = 0
+    while True:
+        line = reader.line(_MAX_HEAD_BYTES)
+        trailers += len(line) + 2
+        if trailers > _MAX_HEAD_BYTES:
+            raise _KeyFetchError("the answer's trailers are too long")
+        if not line:
+            return bytes(body)
 
 
 def _bounded_get(
@@ -478,73 +705,63 @@ def _bounded_get(
     max_bytes: int,
     connect: Optional[Callable[[str, float], Tuple[http.client.HTTPConnection, str]]] = None,
 ) -> bytes:
-    """GET `url` and return the body. The whole fetch must finish within
-    `deadline` seconds: a watchdog shuts the socket when the time is up, so a
-    server that sends one byte at a time cannot hold it. The body may be at
-    most `max_bytes`. Redirects are refused.
+    """GET `url` and return the body of a 200 answer.
+
+    One deadline covers the whole fetch: the DNS lookup, connecting, the TLS
+    handshake and reading the answer. A watchdog shuts the socket when the time
+    is up, so a server that sends one byte at a time cannot hold the fetch.
+    Every byte read from the socket counts toward one cap (the document cap,
+    `max_bytes`, plus a small allowance for headers, chunk framing and
+    trailers), and the document itself may be at most `max_bytes`. Redirects
+    are refused.
+
+    `connect(url, timeout)` returns an unconnected http.client connection and
+    the request path; by default it is `_open_did_web`.
 
     Raises:
       _KeyFetchError: any failure, including an unsafe URL.
     """
     from . import ssrf
 
-    end = time.monotonic() + deadline
+    watchdog = _Watchdog(deadline)
+    conn = None
     try:
         conn, path = (connect or _open_did_web)(url, deadline)
-    except (ssrf.SSRFError, OSError, ValueError) as e:
-        raise _KeyFetchError(str(e)) from None
-    expired = threading.Event()
-
-    def stop() -> None:
-        expired.set()
-        sock = getattr(conn, "sock", None)
-        if sock is not None:
-            try:
-                socket.socket.shutdown(sock, socket.SHUT_RDWR)
-            except OSError:
-                pass
-
-    timer = threading.Timer(deadline, stop)
-    timer.daemon = True
-    timer.start()
-    try:
+        host = conn.host if ":" not in conn.host else f"[{conn.host}]"
+        authority = host if conn.port == conn.default_port else f"{host}:{conn.port}"
+        if not _AUTHORITY.fullmatch(authority) or not re.fullmatch(r"/[!-~]*", path):
+            raise _KeyFetchError("the URL cannot be sent as an HTTP request")
+        conn.timeout = watchdog.remaining()
+        if isinstance(conn, _WatchedHTTPSConnection):
+            conn.watch = watchdog.watch
         conn.connect()
-        if expired.is_set():
-            raise _KeyFetchError(f"took longer than {deadline:g} s")
-        conn.request(
-            "GET",
-            path,
-            headers={
-                "Accept": "application/did+json, application/json",
-                "User-Agent": ssrf.USER_AGENT,
-            },
+        sock = conn.sock
+        watchdog.watch(sock)
+        sock.settimeout(watchdog.remaining())
+        sock.sendall(
+            (
+                f"GET {path} HTTP/1.1\r\nHost: {authority}\r\n"
+                "Accept: application/did+json, application/json\r\n"
+                f"User-Agent: {ssrf.USER_AGENT}\r\nConnection: close\r\n\r\n"
+            ).encode("ascii")
         )
-        resp = conn.getresponse()
-        if resp.status != 200:
-            raise _KeyFetchError(f"HTTP {resp.status}")
-        declared = resp.getheader("Content-Length")
-        if declared and declared.isdigit() and int(declared) > max_bytes:
-            raise _KeyFetchError(f"the document is larger than {max_bytes} bytes")
-        body = bytearray()
-        while True:
-            if time.monotonic() > end:
-                raise _KeyFetchError(f"took longer than {deadline:g} s")
-            chunk = resp.read1(min(65536, max_bytes + 1 - len(body)))
-            if not chunk:
-                break
-            body.extend(chunk)
-            if len(body) > max_bytes:
-                raise _KeyFetchError(f"the document is larger than {max_bytes} bytes")
-        if expired.is_set():
-            raise _KeyFetchError(f"took longer than {deadline:g} s")
-        return bytes(body)
-    except (OSError, http.client.HTTPException) as e:
-        if expired.is_set():
-            raise _KeyFetchError(f"took longer than {deadline:g} s") from None
+        reader = _AnswerReader(sock, watchdog, max_bytes + _ANSWER_ALLOWANCE_BYTES)
+        body = _read_answer(reader, max_bytes)
+        if watchdog.expired.is_set():
+            # The socket was shut at the deadline, which reads like a clean end.
+            raise watchdog.too_slow()
+        return body
+    except (_KeyFetchError, ssrf.SSRFError, OSError, ValueError) as e:
+        # Every read waits at most the time left, so a timeout is the deadline.
+        if watchdog.expired.is_set() or isinstance(e, (socket.timeout, TimeoutError)):
+            raise watchdog.too_slow() from None
+        if isinstance(e, _KeyFetchError):
+            raise
         raise _KeyFetchError(f"{type(e).__name__}: {e}") from None
     finally:
-        timer.cancel()
-        conn.close()
+        watchdog.finish()
+        if conn is not None:
+            conn.close()
 
 
 def _fetch_did_document(did: str) -> Any:
@@ -595,9 +812,9 @@ class _AgentKeys:
     (see `_fetch_did_document`), at startup with `warm()` and again in the
     background every few minutes. A failed refresh keeps the last good key, so
     one network hiccup never ends an agent's session. Only when there is no
-    good key yet does a heartbeat wait for a fetch, and then for at most the
-    fetch deadline; after a failure, it waits a short while before trying
-    again. DIDs that are not accepted are never looked up.
+    good key yet does a heartbeat wait for a fetch: one heartbeat per agent at
+    a time, for at most `_KEY_WAIT_SECONDS`. After a failure, the next fetch
+    waits a short while. DIDs that are not accepted are never looked up.
     """
 
     def __init__(
@@ -613,6 +830,29 @@ class _AgentKeys:
         self._good: Dict[str, Tuple[float, str]] = {}
         self._failed_at: Dict[str, float] = {}
         self._inflight: Dict[str, threading.Event] = {}
+        self._waiting: Set[str] = set()
+
+    def _may_retry_locked(self, did: str, now: float) -> bool:
+        failed = self._failed_at.get(did)
+        return failed is None or now - failed >= _KEY_RETRY_SECONDS
+
+    def _wait_locked(self, did: str) -> Optional[threading.Event]:
+        """Start a fetch, and return it to wait on unless another heartbeat
+        for this agent is already waiting (then None: go on without waiting)."""
+        done = self._start_locked(did)
+        if did in self._waiting:
+            return None
+        self._waiting.add(did)
+        return done
+
+    def _wait(self, did: str, done: threading.Event) -> Optional[str]:
+        try:
+            done.wait(_KEY_WAIT_SECONDS)
+        finally:
+            with self._lock:
+                self._waiting.discard(did)
+                good = self._good.get(did)
+        return good[1] if good is not None else None
 
     def __call__(self, did: str) -> Optional[str]:
         if did not in self._accepted:
@@ -620,19 +860,35 @@ class _AgentKeys:
         now = self._clock()
         with self._lock:
             good = self._good.get(did)
-            failed = self._failed_at.get(did)
-            may_retry = failed is None or now - failed >= _KEY_RETRY_SECONDS
+            may_retry = self._may_retry_locked(did, now)
             if good is not None:
                 if now - good[0] >= _KEY_REFRESH_SECONDS and may_retry:
                     self._start_locked(did)
                 return good[1]
             if not may_retry:
                 return None
-            done = self._start_locked(did)
-        done.wait(_KEY_FETCH_DEADLINE + 1.0)
+            done = self._wait_locked(did)
+        return self._wait(did, done) if done is not None else None
+
+    def renew(self, did: str) -> bool:
+        """Fetch an agent's key again now, after its signature did not verify
+        with the key on hand: the agent may have rotated its key. Only when the
+        key on hand is at least `_KEY_RETRY_SECONDS` old, and with the same
+        short wait as a lookup. True when a different key came back."""
+        if did not in self._accepted:
+            return False
+        now = self._clock()
         with self._lock:
             good = self._good.get(did)
-        return good[1] if good is not None else None
+            if good is None or now - good[0] < _KEY_RETRY_SECONDS:
+                return False
+            if not self._may_retry_locked(did, now):
+                return False
+            done = self._wait_locked(did)
+        if done is None:
+            return False
+        key = self._wait(did, done)
+        return key is not None and key != good[1]
 
     def warm(self) -> None:
         """Start fetching every accepted agent's key that is not known yet."""
@@ -717,6 +973,8 @@ class _SessionStore(HeartbeatStoreInterface):
 
     Session keys are JSON arrays [subject_did, session_id] (see
     `_AcceptedAgents._session_key`), so the agent is read back from the key.
+    `on_drop(subject_did, session_id)` runs for every session dropped, so
+    whatever else is kept per session (its cached voucher) goes with it.
     """
 
     def __init__(
@@ -727,8 +985,10 @@ class _SessionStore(HeartbeatStoreInterface):
         max_total: int,
         clock: Callable[[], datetime],
         exempt: Any = (),
+        on_drop: Optional[Callable[[str, str], None]] = None,
     ) -> None:
         self._idle = float(idle_seconds)
+        self._on_drop = on_drop
         self._max_per_agent = max_per_agent
         self._max_total = max_total
         self._clock = clock
@@ -751,6 +1011,13 @@ class _SessionStore(HeartbeatStoreInterface):
     def _drop_locked(self, key: str) -> None:
         del self._data[key]
         agent = self._agent(key)
+        if self._on_drop is not None:
+            try:
+                did, session_id = json.loads(key)
+            except (ValueError, TypeError):
+                pass
+            else:
+                self._on_drop(did, session_id)
         left = self._per_agent.get(agent, 0) - 1
         if left > 0:
             self._per_agent[agent] = left
@@ -831,7 +1098,13 @@ class _AcceptedAgents(HeartbeatValidator):
         if not (listed or any_did_key):
             return HeartbeatValidationResult(ok=False, reasons=["agent_not_accepted"])
         try:
-            return super().validate(request)
+            result = super().validate(request)
+            renew = getattr(self.key_resolver, "renew", None)
+            if listed and result.reasons == ["signature_invalid"] and renew and renew(subject):
+                # The agent rotated its key: check once more with the new one.
+                # The first check stopped at the signature, so nothing changed.
+                result = super().validate(request)
+            return result
         except _SessionLimitError as e:
             return HeartbeatValidationResult(ok=False, reasons=[str(e)])
         finally:
@@ -914,7 +1187,7 @@ def _check_keystore_files(key_dir: str) -> None:
         try:
             data = _read_json_file(path)
             _is_locked_data(data)
-            if not isinstance(data.get("id"), str):
+            if not isinstance(data.get("id"), str) or not data["id"]:
                 raise IdentityError("identity file is damaged: it names no DID")
         except (OSError, IdentityError) as e:
             raise ValidatorSetupError(
@@ -984,6 +1257,30 @@ def _accepts_text(agents: Any, any_did_key: bool) -> str:
     return ", ".join(parts)
 
 
+_DID_WEB_HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]{1,5})?", re.ASCII)
+
+
+def _check_agent(agent: str) -> None:
+    """Refuse an --agent value the validator could not use safely."""
+    if not agent.startswith(("did:key:", "did:web:")):
+        raise ValidatorSetupError(f"--agent {agent}: only did:key and did:web agents")
+    if len(agent) > MAX_DID_LENGTH:
+        raise ValidatorSetupError(f"--agent: a DID may be at most {MAX_DID_LENGTH} characters")
+    if agent.startswith("did:web:"):
+        host = urllib.parse.unquote(agent[len("did:web:") :].split(":", 1)[0])
+        if not host.isascii():
+            # Python reads international names by the older IDNA 2003 rules,
+            # which can turn one name into another (fa%C3%9F.de into fass.de).
+            raise ValidatorSetupError(
+                f"--agent {agent}: the host {host!r} is not plain ASCII. Write an "
+                "international domain name in its punycode form (xn--...)"
+            )
+        if not _DID_WEB_HOST.fullmatch(host):
+            raise ValidatorSetupError(f"--agent {agent}: {host!r} is not a host name")
+    if not re.fullmatch(r"[!-~]+", agent):
+        raise ValidatorSetupError(f"--agent {agent!r}: a DID is printable ASCII with no spaces")
+
+
 def build_validator(args: Any) -> Tuple[FastAPI, str]:
     """Turn `vouch validator` flags into the app and the validator's DID.
 
@@ -994,10 +1291,7 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
     from .signer import Signer
 
     for agent in args.agents:
-        if not agent.startswith(("did:key:", "did:web:")):
-            raise ValidatorSetupError(f"--agent {agent}: only did:key and did:web agents")
-        if len(agent) > MAX_DID_LENGTH:
-            raise ValidatorSetupError(f"--agent: a DID may be at most {MAX_DID_LENGTH} characters")
+        _check_agent(agent)
     try:
         interval = parse_duration(args.interval)
         voucher_seconds = parse_duration(args.voucher_validity)
@@ -1036,17 +1330,28 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
     )
     validator.accepted = tuple(args.agents)
     validator.accept_any_did_key = any_did_key
+    vouchers = VoucherStore()
     validator.store = _SessionStore(
-        idle_seconds=max(_SESSION_IDLE_INTERVALS, args.max_missed + 3) * interval,
+        # Forget a session only once it has been quiet for 10 intervals, after
+        # it would have lapsed, after any heartbeat that could be replayed into
+        # it is too old to be accepted, and after its voucher ran out.
+        idle_seconds=max(
+            max(_SESSION_IDLE_INTERVALS, args.max_missed + 3) * interval,
+            validator.max_request_age_seconds + validator.max_clock_skew_seconds + interval,
+            voucher_seconds,
+        ),
         max_per_agent=_MAX_SESSIONS_PER_AGENT,
         max_total=_MAX_SESSIONS,
         clock=lambda: validator.clock(),
         exempt=args.agents,
+        on_drop=vouchers.delete,
     )
     token = os.environ.pop(VALIDATOR_REVOKE_TOKEN_ENV, "") or None
     for name in ("VOUCH_ED25519_SEED", "VOUCH_PRIVATE_KEY", "VOUCH_KEY_PASSPHRASE"):
         os.environ.pop(name, None)
-    app = create_validator_app(coordinator=validator, signer=signer, revoke_token=token)
+    app = create_validator_app(
+        coordinator=validator, signer=signer, voucher_store=vouchers, revoke_token=token
+    )
     app.state.agent_keys = agent_keys
     app.state.accepts = _accepts_text(args.agents, any_did_key)
     app.state.created_identity = created
