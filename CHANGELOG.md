@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Recovery shares carry the whole identity. `split_identity` (and
+  `splitIdentity`, `signer.SplitBackup`, `recovery_split_identity` and
+  `recovery_split_identity_keys` in the Rust core and its C, C++, .NET, Java and
+  Swift wrappers) now writes `vouch-recovery-2:` shares that hold the DID, the
+  Ed25519 key and the ML-DSA-44 key in `#key-2`, with a check value. Too few
+  shares, a damaged share, a share at index 0 or shares from two backups give an
+  error. Shares from earlier releases still recover; earlier releases cannot read
+  the new shares, so make new backups with the new release. With no DID in the
+  shares or from the caller, recovery names the identity by its did:key in every
+  language.
+- Identity files are read by the same rules in Python, Go and TypeScript:
+  `encrypted` must be true or false, the stated public key must match the
+  private key, the file must be a regular UTF-8 file of at most 1 MiB, and the
+  scrypt cost a file asks for is limited. A file that breaks a rule is reported
+  as damaged.
+- The TypeScript keystore reads and writes the identity file `vouch init` writes,
+  and never replaces a saved identity. Files in its earlier layout still open.
+- The sidecars refuse numbers above 2^53-1 in an intent and text that is not
+  valid Unicode, so all three sign exactly what the caller sent.
+- The `aws` extra installs boto3 and the `gcp` extra google-cloud-kms; the
+  `azure` extra is gone, because Azure Key Vault has no Ed25519 keys.
+
 - `vouch grade`, the Agent Trust Index, and the web grader report the extra
   signals from evidence that checks out. Post-quantum counts a well-formed
   ML-DSA-44 key in `assertionMethod`; revocation counts a `BitstringStatusList`
@@ -22,6 +44,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Cloud keys: `AWSKMSProvider` and `GCPKMSProvider` sign with Ed25519 keys held
+  by AWS KMS or Google Cloud KMS, and `RotatingKeyProvider(backend=...)` picks
+  one by name. The Python and Go sidecars take `--kms aws:<key>` or
+  `--kms gcp:<key version>`. Every signature the service returns is checked
+  against the key's public half before it is used.
+- The Go sidecar opens passphrase-locked identities from the keystore, with
+  `VOUCH_KEY_PASSPHRASE` or a prompt on the terminal.
+- `vouch validator` runs a heartbeat validator as a service, and the image
+  `ghcr.io/vouch-protocol/heartbeat` packages it. The `vouch onboard` heartbeat
+  manifest is a Kubernetes StatefulSet with one validator per pod.
+- The TypeScript sidecar matches the Python sidecar: loopback by default, a
+  token for wider hosts, the saved identity, caller-chosen validity with a
+  default and a ceiling, the allow-list, `/sign/hybrid` with the saved
+  post-quantum key, and the DID document endpoints.
 - `vouch run -- <command>` and `vouch.fence`: start an agent inside a
   file-access fence on Linux. The kernel (Landlock) limits the agent, and every
   process it starts, to its workspace, the system runtime folders, and the paths
