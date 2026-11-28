@@ -150,12 +150,27 @@ class VouchTest {
     }
 
     @Test
-    void recoveryTooFewSharesGivesWrongResultNotError() {
+    void recoveryTooFewSharesIsAnError() {
         String kp = Vouch.generateEd25519();
         String seedB64 = field(kp, "seed_b64");
         List<String> shares = extractStringArray(Vouch.recoverySplitIdentity(seedB64, 3, 5));
-        String recovered = Vouch.recoveryRecoverIdentity(toJsonArray(shares.subList(0, 2)), "");
-        assertFalse(seedB64.equals(field(recovered, "seed")));
+        assertThrows(RuntimeException.class,
+                () -> Vouch.recoveryRecoverIdentity(toJsonArray(shares.subList(0, 2)), ""));
+    }
+
+    @Test
+    void recoverySplitIdentityKeysCarriesTheDid() {
+        String kp = Vouch.generateEd25519();
+        String seedB64 = field(kp, "seed_b64");
+        String identity = "{\"did\":\"did:web:root.example\",\"seed\":\"" + seedB64 + "\",\"keys\":[]}";
+        List<String> shares = extractStringArray(Vouch.recoverySplitIdentityKeys(identity, 2, 3));
+        assertEquals(3, shares.size());
+        assertTrue(shares.get(0).startsWith("vouch-recovery-2:"));
+        String recovered = Vouch.recoveryRecoverIdentity(toJsonArray(shares.subList(1, 3)), "");
+        assertEquals("did:web:root.example", field(recovered, "did"));
+        assertEquals(seedB64, field(recovered, "seed"));
+        assertThrows(RuntimeException.class,
+                () -> Vouch.recoveryRecoverIdentity(toJsonArray(shares.subList(0, 2)), "did:web:other.example"));
     }
 
     private static List<String> extractStringArray(String json) {

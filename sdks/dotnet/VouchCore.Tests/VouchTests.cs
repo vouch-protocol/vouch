@@ -163,13 +163,27 @@ public class VouchTests
     }
 
     [Fact]
-    public void RecoveryTooFewSharesGivesWrongResultNotError()
+    public void RecoveryTooFewSharesIsAnError()
     {
         using var kp = JsonDocument.Parse(Vouch.GenerateEd25519());
         string seedB64 = kp.RootElement.GetProperty("seed_b64").GetString()!;
         using var sharesDoc = JsonDocument.Parse(Vouch.RecoverySplitIdentity(seedB64, 3, 5));
         var shares = sharesDoc.RootElement.EnumerateArray().Select(e => e.GetString()!).ToList();
-        using var recovered = JsonDocument.Parse(Vouch.RecoveryRecoverIdentity(JsonSerializer.Serialize(shares.Take(2)), ""));
-        Assert.NotEqual(seedB64, recovered.RootElement.GetProperty("seed").GetString());
+        Assert.ThrowsAny<Exception>(() => Vouch.RecoveryRecoverIdentity(JsonSerializer.Serialize(shares.Take(2)), ""));
+    }
+
+    [Fact]
+    public void RecoverySplitIdentityKeysCarriesTheDid()
+    {
+        using var kp = JsonDocument.Parse(Vouch.GenerateEd25519());
+        string seedB64 = kp.RootElement.GetProperty("seed_b64").GetString()!;
+        string identity = JsonSerializer.Serialize(new { did = "did:web:root.example", seed = seedB64, keys = Array.Empty<object>() });
+        using var sharesDoc = JsonDocument.Parse(Vouch.RecoverySplitIdentityKeys(identity, 2, 3));
+        var shares = sharesDoc.RootElement.EnumerateArray().Select(e => e.GetString()!).ToList();
+        Assert.StartsWith("vouch-recovery-2:", shares[0]);
+        using var recovered = JsonDocument.Parse(Vouch.RecoveryRecoverIdentity(JsonSerializer.Serialize(shares.Skip(1)), ""));
+        Assert.Equal("did:web:root.example", recovered.RootElement.GetProperty("did").GetString());
+        Assert.Equal(seedB64, recovered.RootElement.GetProperty("seed").GetString());
+        Assert.ThrowsAny<Exception>(() => Vouch.RecoveryRecoverIdentity(JsonSerializer.Serialize(shares.Take(2)), "did:web:other.example"));
     }
 }
