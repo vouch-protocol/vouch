@@ -117,3 +117,28 @@ func TestSplitBackupRoundTripsWithThePostQuantumKey(t *testing.T) {
 		t.Fatal("a key whose halves do not match must be refused")
 	}
 }
+
+func TestOldSharesNeedTheDID(t *testing.T) {
+	seed := make([]byte, 32)
+	seed[0] = 7
+	pieces, err := SplitIdentity(seed, 2, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shares := make([]string, len(pieces))
+	for i, p := range pieces {
+		shares[i] = base64.StdEncoding.EncodeToString(p)
+	}
+	if _, err := RecoverBackup(shares[:2], ""); err != ErrOldSharesNeedDID || err.Error() !=
+		"these shares come from an older backup that does not hold the DID; pass the DID to recover them" {
+		t.Fatalf("no DID: %v", err)
+	}
+	// The DID is asked for before the shares are read, as in Python.
+	if _, err := RecoverBackup([]string{"not base64!", "x"}, ""); err != ErrOldSharesNeedDID {
+		t.Fatalf("damaged old shares with no DID: %v", err)
+	}
+	got, err := RecoverBackup(shares[1:], "did:web:old.example")
+	if err != nil || got.DID != "did:web:old.example" || got.Seed[0] != 7 {
+		t.Fatalf("with the DID: %v", err)
+	}
+}

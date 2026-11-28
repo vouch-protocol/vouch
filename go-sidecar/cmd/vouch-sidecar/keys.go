@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"crypto/cipher"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -430,20 +429,23 @@ func postQuantumKey(top map[string]json.RawMessage, sealed cipher.AEAD) (*mldsa4
 		if err != nil {
 			return nil, damaged("its ML-DSA-44 key cannot be read")
 		}
+		// The same checks in the same order as the reference reader: the
+		// public key, the private key's size, then the two halves recomputed
+		// against each other (signer.MLDSA44KeysMatch, a port of
+		// vouch/mldsa_check.py).
+		algorithm, stated, err := signer.MultikeyDecode(public)
+		if err != nil || algorithm != algMLDSA44 || len(stated) != mldsa44.PublicKeySize {
+			return nil, damaged("its ML-DSA-44 public key is not an ML-DSA-44 Multikey")
+		}
 		if len(raw) != mldsa44.PrivateKeySize {
 			return nil, damaged("its ML-DSA-44 private key is the wrong size")
+		}
+		if !signer.MLDSA44KeysMatch(stated, raw) {
+			return nil, damaged("its ML-DSA-44 public key does not match its private key")
 		}
 		var private mldsa44.PrivateKey
 		if err := private.UnmarshalBinary(raw); err != nil {
 			return nil, damaged("its ML-DSA-44 private key cannot be read")
-		}
-		algorithm, stated, err := signer.MultikeyDecode(public)
-		if err != nil || algorithm != algMLDSA44 {
-			return nil, damaged("its ML-DSA-44 public key is not an ML-DSA-44 Multikey")
-		}
-		derived, err := private.Public().(*mldsa44.PublicKey).MarshalBinary()
-		if err != nil || !bytes.Equal(stated, derived) || !signer.MLDSA44KeyPairMatches(&private, stated) {
-			return nil, damaged("its ML-DSA-44 public key does not match its private key")
 		}
 		found = &private
 	}

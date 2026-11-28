@@ -4,8 +4,8 @@
 // interop is REQUIRED: Python, TypeScript, and Go MUST produce byte-identical
 // output for the same input. Verified against test-vectors/jcs/vectors.json.
 //
-// Conformance: RFC 8785 §3.2 (object members sorted by code-point order),
-// §3.2.2 (number formatting via ECMAScript ToString), §3.2.4 (string
+// Conformance: RFC 8785 §3.2.3 (object members sorted by their UTF-16 code
+// units), §3.2.2 (number formatting via ECMAScript ToString), §3.2.4 (string
 // escaping per JSON.stringify rules).
 
 package signer
@@ -15,16 +15,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
 )
 
 // Canonicalize returns the RFC 8785 canonical form of the given Go value
-// as a UTF-8 byte sequence. Maps with string keys are sorted by code-point
-// order, integers render without exponents, strings are escaped per JSON.
+// as a UTF-8 byte sequence. Maps with string keys are sorted by their UTF-16
+// code units, integers render without exponents, strings are escaped per JSON.
 func Canonicalize(value any) ([]byte, error) {
 	var buf bytes.Buffer
 	if err := canonWrite(&buf, value); err != nil {
@@ -43,17 +47,26 @@ func CanonicalizeString(value any) (string, error) {
 	return string(b), nil
 }
 
-// CanonicalizeJSON canonicalizes a JSON document supplied as raw bytes.
-// Numbers retain integer form when expressible as int64; non-integers use
-// strconv.FormatFloat with -1 precision (matches ECMA ToString for
-// non-extreme magnitudes). For full RFC 8785 ECMA ToString fidelity on
-// extreme floats, callers should prefer Canonicalize over typed Go values.
+// CanonicalizeJSON canonicalizes a JSON document supplied as raw bytes. Whole
+// numbers within 64 bits are written exactly, every other number by
+// ECMAScript Number::toString. The text must be one UTF-8 JSON value and
+// nothing after it but white space, with no lone surrogate escapes (\ud800
+// alone would otherwise be read as U+FFFD and signed as a different text).
 func CanonicalizeJSON(input []byte) ([]byte, error) {
+	if !utf8.Valid(input) {
+		return nil, errors.New("jcs: the text is not UTF-8")
+	}
+	if pyjson.HasLoneSurrogate(input) {
+		return nil, errors.New("jcs: the text holds a lone surrogate escape")
+	}
 	dec := json.NewDecoder(bytes.NewReader(input))
 	dec.UseNumber()
 	var v any
 	if err := dec.Decode(&v); err != nil {
 		return nil, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errors.New("jcs: there is more text after the JSON value")
 	}
 	return Canonicalize(v)
 }
@@ -148,10 +161,14 @@ func writeObject(buf *bytes.Buffer, obj map[string]any) error {
 	for k := range obj {
 		keys = append(keys, k)
 	}
-	// RFC 8785 §3.2: sort by Unicode code-point order. For UTF-8 strings,
-	// byte-wise comparison of UTF-8 happens to coincide with code-point
-	// order, so sort.Strings is correct.
-	sort.Strings(keys)
+	// RFC 8785 §3.2.3: sort by UTF-16 code units, element by element and
+	// then by length. This differs from UTF-8 byte order (code-point order):
+	// U+1F600 is D83D DE00 in UTF-16, so it sorts before U+E000..U+FFFF.
+	units := make(map[string][]uint16, len(keys))
+	for _, k := range keys {
+		units[k] = utf16.Encode([]rune(k))
+	}
+	sort.Slice(keys, func(i, j int) bool { return lessUTF16(units[keys[i]], units[keys[j]]) })
 
 	buf.WriteByte('{')
 	for i, k := range keys {
@@ -168,6 +185,16 @@ func writeObject(buf *bytes.Buffer, obj map[string]any) error {
 	}
 	buf.WriteByte('}')
 	return nil
+}
+
+// lessUTF16 orders two strings by their UTF-16 code units.
+func lessUTF16(a, b []uint16) bool {
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if a[i] != b[i] {
+			return a[i] < b[i]
+		}
+	}
+	return len(a) < len(b)
 }
 
 // writeJSONNumber writes integers exactly, as the Python reference and the

@@ -296,12 +296,7 @@ func checkBackupKey(key BackupKey) error {
 	if len(key.PrivateKey) != mldsa44.PrivateKeySize {
 		return errors.New("the ML-DSA-44 private key is the wrong size")
 	}
-	var private mldsa44.PrivateKey
-	if err := private.UnmarshalBinary(key.PrivateKey); err != nil {
-		return errors.New("the ML-DSA-44 private key is damaged")
-	}
-	derived, err := private.Public().(*mldsa44.PublicKey).MarshalBinary()
-	if err != nil || !bytes.Equal(derived, public) || !MLDSA44KeyPairMatches(&private, public) {
+	if !MLDSA44KeysMatch(public, key.PrivateKey) {
 		return errors.New("the ML-DSA-44 public key does not match its private key")
 	}
 	return nil
@@ -390,10 +385,18 @@ func strictBase64(text string) ([]byte, bool) {
 	return raw, true
 }
 
+// ErrOldSharesNeedDID is returned for shares from before the backup format
+// when no DID is given: they hold the Ed25519 seed only, not the DID.
+var ErrOldSharesNeedDID = errors.New(
+	"these shares come from an older backup that does not hold the DID; pass the DID to recover them",
+)
+
 // RecoverBackup rebuilds an identity from recovery shares, in the backup
 // format or the earlier seed-only format (plain base64). Pass did to name the
-// identity when the shares do not; when they do, it must match. With no DID
-// from either, a did:key is derived from the recovered public key.
+// identity when the shares do not; when they do, it must match. Backup-format
+// shares made without a DID give the did:key of the Ed25519 key. Shares from
+// before the backup format do not say which DID they belong to, so they need
+// did (ErrOldSharesNeedDID without it).
 //
 // It errors on too few shares, shares from different backups, the same share
 // twice, a share at index 0, or a damaged or altered share.
@@ -408,6 +411,9 @@ func RecoverBackup(shares []string, did string) (*RecoveredBackup, error) {
 		}
 	}
 	if backupFormat == 0 {
+		if did == "" {
+			return nil, ErrOldSharesNeedDID
+		}
 		raw := make([][]byte, len(shares))
 		for i, s := range shares {
 			b, ok := strictBase64(trimShare(s))
