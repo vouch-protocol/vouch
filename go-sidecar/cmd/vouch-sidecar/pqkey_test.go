@@ -146,6 +146,15 @@ func TestDamagedPostQuantumRowsAreErrorsNotNewKeys(t *testing.T) {
 			r["cipher"] = map[string]string{"ciphertext": "AAAA"}
 		})},
 		"two post-quantum rows": {good, other},
+		// Bytes 64..127 hold the hash of the public key, used only when
+		// signing; deriving the public key does not notice damage there.
+		"signing-only part of the private key damaged": {with(func(r map[string]any) {
+			raw, _ := base64.StdEncoding.DecodeString(r["private_key"].(string))
+			raw[100] ^= 0xff
+			sum := sha256.Sum256(raw)
+			r["private_key"] = base64.StdEncoding.EncodeToString(raw)
+			r["private_key_sha256"] = hex.EncodeToString(sum[:])
+		})},
 	}
 	for name, rows := range cases {
 		if _, _, pq, err := identityFromKeyFile(identityFileWith(t, testDID, seedOf(3), rows...)); err == nil {

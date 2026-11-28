@@ -169,6 +169,11 @@ public enum Vouch {
     public static func recoverySplitIdentity(_ seedB64: String, threshold: UInt16, shares: UInt16) throws -> String {
         try VouchCore.recoverySplitIdentity(seedB64: seedB64, threshold: threshold, shares: shares)
     }
+    /// Split a whole identity: `identityJson` is {"did"?, "seed", "keys"?: [{"id", "alg",
+    /// "public_key", "private_key"}]}, so the DID and the ML-DSA-44 key come back too.
+    public static func recoverySplitIdentityKeys(_ identityJson: String, threshold: UInt16, shares: UInt16) throws -> String {
+        try VouchCore.recoverySplitIdentityKeys(identityJson: identityJson, threshold: threshold, shares: shares)
+    }
     public static func recoveryRecoverIdentity(_ sharesJson: String, did: String) throws -> String {
         try VouchCore.recoveryRecoverIdentity(sharesJson: sharesJson, did: did)
     }

@@ -39,6 +39,7 @@ public final class Vouch {
         Pointer vouch_recovery_split_secret(String secretB64, short threshold, short shares, PointerByReference err);
         Pointer vouch_recovery_combine_shares(String sharesJson, PointerByReference err);
         Pointer vouch_recovery_split_identity(String seedB64, short threshold, short shares, PointerByReference err);
+        Pointer vouch_recovery_split_identity_keys(String identityJson, short threshold, short shares, PointerByReference err);
         Pointer vouch_recovery_recover_identity(String sharesJson, String did, PointerByReference err);
         void vouch_string_free(Pointer s);
     }
@@ -188,6 +189,15 @@ public final class Vouch {
     public static String recoverySplitIdentity(String seedB64, int threshold, int shares) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_recovery_split_identity(seedB64, (short) threshold, (short) shares, err), err);
+    }
+
+    /**
+     * Split a whole identity: {@code identityJson} is {"did"?, "seed", "keys"?: [{"id", "alg",
+     * "public_key", "private_key"}]}, so the DID and the ML-DSA-44 key come back on recovery.
+     */
+    public static String recoverySplitIdentityKeys(String identityJson, int threshold, int shares) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_recovery_split_identity_keys(identityJson, (short) threshold, (short) shares, err), err);
     }
 
     public static String recoveryRecoverIdentity(String sharesJson, String did) {

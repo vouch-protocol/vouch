@@ -7,11 +7,14 @@ deterministic), proven by signing with the recovered key and verifying against
 the original public key.
 """
 
+import base64
 import json
 import os
 
 import pytest
 
+from vouch.keys import KeyManager
+from vouch.recovery import SHARE_PREFIX
 from vouch import (
     Verifier,
     combine_shares,
@@ -104,10 +107,139 @@ def test_recover_from_private_jwk_string():
 def test_too_few_shares_does_not_recover_identity():
     keys = generate_identity("root.example")
     shares = split_identity(keys, threshold=3, shares=5)
-    # Two shares when three are required: the recovered seed is wrong, so the
-    # public key does not match (and may not even be 32 bytes).
-    try:
-        recovered = recover_identity(shares[:2])
-        assert recovered.public_key_jwk != keys.public_key_jwk
-    except ValueError:
-        pass  # also acceptable: wrong-length seed is rejected
+    with pytest.raises(ValueError, match="needs 3 shares"):
+        recover_identity(shares[:2])
+
+
+# ---------------------------------------------------------------------------
+# Backups carry the whole identity, post-quantum key included
+# ---------------------------------------------------------------------------
+
+def _pq_identity():
+    pytest.importorskip("pqcrypto")
+    return generate_identity("root.example", post_quantum=True)
+
+
+def test_post_quantum_key_survives_recovery():
+    keys = _pq_identity()
+    shares = split_identity(keys, threshold=2, shares=3)
+    assert all(s.startswith(SHARE_PREFIX) for s in shares)
+    for subset in ([0, 1], [1, 2], [2, 0], [0, 1, 2]):
+        recovered = recover_identity([shares[i] for i in subset])
+        assert recovered.did == keys.did
+        assert recovered.private_key_jwk == keys.private_key_jwk
+        (original,) = keys.additional_keys
+        (back,) = recovered.additional_keys
+        assert (back.id, back.alg, back.public_key, back.private_key) == (
+            original.id,
+            original.alg,
+            original.public_key,
+            original.private_key,
+        )
+
+
+def test_recovered_identity_saves_and_loads_with_both_keys(tmp_path):
+    keys = _pq_identity()
+    shares = split_identity(keys, threshold=2, shares=3)
+    recovered = recover_identity(shares[1:])
+    km = KeyManager(str(tmp_path))
+    km.create_identity(recovered, password="pw")
+    loaded = km.load_identity(keys.did, "pw")
+    assert loaded.mldsa44_keypair() == keys.mldsa44_keypair()
+
+
+def test_did_comes_from_the_shares_and_must_match():
+    keys = generate_identity("root.example")
+    shares = split_identity(keys, threshold=2, shares=2)
+    assert recover_identity(shares).did == "did:web:root.example"
+    assert recover_identity(shares, did="did:web:root.example").did == "did:web:root.example"
+    with pytest.raises(ValueError, match="are for did:web:root.example"):
+        recover_identity(shares, did="did:web:other.example")
+
+
+def test_did_from_the_caller_when_the_shares_carry_none():
+    keys = generate_identity()
+    shares = split_identity(keys.private_key_jwk, threshold=2, shares=3)
+    assert recover_identity(shares[:2]).did is None
+    assert recover_identity(shares[:2], did="did:web:x.example").did == "did:web:x.example"
+
+
+@pytest.mark.parametrize("position", [-1, 40, 20, 10])
+def test_any_damaged_byte_is_caught(position):
+    keys = generate_identity("root.example")
+    shares = split_identity(keys, threshold=2, shares=3)
+    raw = bytearray(base64.b64decode(shares[1][len(SHARE_PREFIX) :]))
+    raw[position] ^= 0x01
+    damaged = SHARE_PREFIX + base64.b64encode(bytes(raw)).decode()
+    with pytest.raises(ValueError):
+        recover_identity([shares[0], damaged])
+
+
+def test_lowered_threshold_in_a_share_is_caught():
+    keys = generate_identity("root.example")
+    shares = split_identity(keys, threshold=3, shares=3)
+    edited = []
+    for share in shares[:2]:
+        raw = bytearray(base64.b64decode(share[len(SHARE_PREFIX) :]))
+        raw[8] = 2
+        edited.append(SHARE_PREFIX + base64.b64encode(bytes(raw)).decode())
+    with pytest.raises(ValueError, match="damaged or altered"):
+        recover_identity(edited)
+
+
+def test_shares_from_different_backups_are_refused():
+    first = split_identity(generate_identity("a.example"), threshold=2, shares=3)
+    second = split_identity(generate_identity("a.example"), threshold=2, shares=3)
+    with pytest.raises(ValueError, match="different backups"):
+        recover_identity([first[0], second[1]])
+    with pytest.raises(ValueError, match="twice"):
+        recover_identity([first[0], first[0]])
+
+
+def test_old_shares_still_recover_the_ed25519_key():
+    keys = generate_identity("root.example")
+    seed = base64.urlsafe_b64decode(json.loads(keys.private_key_jwk)["d"] + "==")
+    old = [base64.b64encode(s).decode() for s in split_secret(seed, threshold=2, shares=3)]
+    recovered = recover_identity(old[1:], did=keys.did)
+    assert recovered.private_key_jwk == keys.private_key_jwk
+    with pytest.raises(ValueError, match="different backups"):
+        recover_identity([old[0], split_identity(keys, threshold=2, shares=2)[0]])
+
+
+def test_damaged_post_quantum_key_is_refused_on_split():
+    keys = _pq_identity()
+    keys.additional_keys[0].private_key = b"\x00" * len(keys.additional_keys[0].private_key)
+    with pytest.raises(Exception):
+        split_identity(keys, threshold=2, shares=2)
+
+
+_VECTOR = os.path.join(os.path.dirname(__file__), "..", "test-vectors", "recovery", "vector.json")
+
+
+@pytest.mark.parametrize(
+    "case", json.load(open(_VECTOR))["cases"], ids=lambda c: c["name"]
+)
+def test_recovery_vector(case):
+    shares, did = case["input"]["shares"], case["input"]["did"] or None
+    if case["expected"].get("error"):
+        with pytest.raises(ValueError):
+            recover_identity(shares, did=did)
+        return
+    if case["expected"]["keys"]:
+        pytest.importorskip("pqcrypto")
+    recovered = recover_identity(shares, did=did)
+    want = case["expected"]
+    assert recovered.did == want["did"]
+    seed = base64.urlsafe_b64decode(json.loads(recovered.private_key_jwk)["d"] + "==")
+    assert base64.b64encode(seed).decode() == want["seed"]
+    x = base64.urlsafe_b64decode(json.loads(recovered.public_key_jwk)["x"] + "==")
+    assert base64.b64encode(x).decode() == want["public_key"]
+    assert [
+        {
+            "id": k.id,
+            "alg": k.alg,
+            "public_key": k.public_key,
+            "private_key": base64.b64encode(k.private_key).decode(),
+        }
+        for k in recovered.additional_keys
+    ] == want["keys"]

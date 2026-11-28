@@ -413,7 +413,8 @@ pub extern "C" fn vouch_recovery_combine_shares(
 }
 
 /// Split a root identity's base64-encoded Ed25519 seed into recovery shares.
-/// Returns a JSON array of base64-encoded shares.
+/// Returns a JSON array of "vouch-recovery-2:" shares, which carry a check
+/// value that catches a damaged share.
 #[no_mangle]
 pub extern "C" fn vouch_recovery_split_identity(
     seed_b64: *const c_char,
@@ -427,10 +428,30 @@ pub extern "C" fn vouch_recovery_split_identity(
     })
 }
 
-/// Recover a root identity from a JSON array of base64-encoded recovery
-/// shares. Pass an empty string for `did` to derive a did:key from the
-/// recovered public key instead of setting an explicit one. Returns JSON
-/// {did, seed, public_key} (seed and public_key are base64).
+/// Split a whole identity into recovery shares. `identity_json` is
+/// {"did"?: string, "seed": b64, "keys"?: [{"id", "alg", "public_key",
+/// "private_key": b64}]}, so the DID and further keys such as the ML-DSA-44
+/// key in "#key-2" come back on recovery. Returns a JSON array of
+/// "vouch-recovery-2:" shares.
+#[no_mangle]
+pub extern "C" fn vouch_recovery_split_identity_keys(
+    identity_json: *const c_char,
+    threshold: u16,
+    shares: u16,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let identity = cstr_in(identity_json)?;
+        core::recovery_split_identity_keys(identity, threshold, shares).map_err(|e| e.to_string())
+    })
+}
+
+/// Recover a root identity from a JSON array of recovery shares (the
+/// "vouch-recovery-2:" format, or the earlier base64 seed-only format). Pass
+/// an empty string for `did` to use the DID the shares carry, or a did:key of
+/// the recovered public key when they carry none; a DID that disagrees with
+/// the shares is an error. Returns JSON {did, seed, public_key, keys} (seed,
+/// public_key and each key's private_key are base64).
 #[no_mangle]
 pub extern "C" fn vouch_recovery_recover_identity(
     shares_json: *const c_char,

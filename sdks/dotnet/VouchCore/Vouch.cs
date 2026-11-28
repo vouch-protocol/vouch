@@ -39,6 +39,7 @@ public static class Vouch
     [DllImport(Lib)] private static extern IntPtr vouch_recovery_split_secret([MarshalAs(UnmanagedType.LPUTF8Str)] string secretB64, ushort threshold, ushort shares, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_recovery_combine_shares([MarshalAs(UnmanagedType.LPUTF8Str)] string sharesJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_recovery_split_identity([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, ushort threshold, ushort shares, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_recovery_split_identity_keys([MarshalAs(UnmanagedType.LPUTF8Str)] string identityJson, ushort threshold, ushort shares, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_recovery_recover_identity([MarshalAs(UnmanagedType.LPUTF8Str)] string sharesJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string did, out IntPtr err);
 
     private static string Take(IntPtr result, IntPtr err)
@@ -141,6 +142,11 @@ public static class Vouch
 
     public static string RecoverySplitIdentity(string seedB64, int threshold, int shares)
         => Take(vouch_recovery_split_identity(seedB64, (ushort)threshold, (ushort)shares, out var err), err);
+
+    // Split a whole identity: identityJson is {"did"?, "seed", "keys"?: [{"id", "alg",
+    // "public_key", "private_key"}]}, so the DID and the ML-DSA-44 key come back too.
+    public static string RecoverySplitIdentityKeys(string identityJson, int threshold, int shares)
+        => Take(vouch_recovery_split_identity_keys(identityJson, (ushort)threshold, (ushort)shares, out var err), err);
 
     public static string RecoveryRecoverIdentity(string sharesJson, string did)
         => Take(vouch_recovery_recover_identity(sharesJson, did, out var err), err);

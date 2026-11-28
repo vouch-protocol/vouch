@@ -11,9 +11,11 @@
 //! it for cold recovery of a root, not for hot signing.
 //!
 //! The arithmetic is textbook Shamir over GF(2^8) (the AES field, reducing
-//! polynomial 0x11B). Shares carry no integrity tag, so a corrupted share
-//! yields a wrong secret rather than an error; pair with your own checksum if
-//! you need to detect a bad share.
+//! polynomial 0x11B). [`split_backup`] and [`recover_backup`] carry the whole
+//! identity (its DID, its Ed25519 seed and further keys such as the ML-DSA-44
+//! key) with a check value that catches a wrong, damaged or missing share.
+//! [`split_identity`] and [`recover_identity`] handle the earlier seed-only
+//! shares, which carry no check value.
 
 use crate::error::{CoreError, Result};
 use crate::keys::{ed25519_to_did_key, Ed25519KeyPair, ED25519_SEED_LEN};
@@ -172,9 +174,10 @@ pub fn combine_shares(shares: &[Vec<u8>]) -> Result<Vec<u8>> {
 // Vouch identity recovery
 // ---------------------------------------------------------------------------
 
-/// Splits a root identity's Ed25519 seed into recovery shares. Any threshold
-/// of them recover the identity via [`recover_identity`]. Distribute them to
-/// separate guardians or locations.
+/// Splits a root identity's Ed25519 seed into shares in the earlier,
+/// seed-only format. Any threshold of them recover the identity via
+/// [`recover_identity`]. Prefer [`split_backup`], which also carries the DID and
+/// further keys and catches a damaged share.
 pub fn split_identity(seed: &[u8], threshold: u16, shares: u16) -> Result<Vec<Vec<u8>>> {
     if seed.len() != ED25519_SEED_LEN {
         return Err(CoreError::InvalidKeyLength {
@@ -220,6 +223,252 @@ pub fn recover_identity(shares: &[Vec<u8>], did: Option<&str>) -> Result<Recover
         did,
         seed,
         public_key,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Identity backups (the "vouch-recovery-2:" share format)
+// ---------------------------------------------------------------------------
+//
+// A recovery share is the text "vouch-recovery-2:" followed by the standard
+// base64 of `set_id (8 bytes) | threshold (1 byte) | index (1 byte) | body`.
+// All shares of one split carry the same random set_id. The bodies are the
+// Shamir split of `SHA-256(J) | J`, where J is the UTF-8 JSON object
+// `{"v":2,"did"?:string,"seed":b64,"keys":[{"id","alg","public_key","private_key":b64}]}`.
+// One set of shares brings back every key of the identity, and the check value
+// tells a wrong, damaged or missing share apart from a good recovery. The
+// format is defined by the Python reference (vouch.recovery) and pinned by
+// test-vectors/recovery/vector.json.
+
+/// The text every share in the backup format starts with.
+pub const SHARE_PREFIX: &str = "vouch-recovery-2:";
+const SET_ID_LEN: usize = 8;
+const BACKUP_VERSION: u64 = 2;
+const MLDSA44: &str = "ML-DSA-44";
+const MLDSA44_KEY_ID: &str = "#key-2";
+
+/// A further key of an identity carried in a backup, such as its ML-DSA-44
+/// key in the "#key-2" slot.
+#[derive(Clone, PartialEq, Eq)]
+pub struct BackupKey {
+    pub id: String,
+    pub alg: String,
+    /// The public key as a Multikey string.
+    pub public_key: String,
+    /// The raw private key bytes.
+    pub private_key: Vec<u8>,
+}
+
+impl std::fmt::Debug for BackupKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BackupKey")
+            .field("id", &self.id)
+            .field("alg", &self.alg)
+            .field("public_key", &self.public_key)
+            .finish_non_exhaustive()
+    }
+}
+
+/// An identity rebuilt from backup shares.
+pub struct RecoveredBackup {
+    /// The DID the shares were made for, when they carry one.
+    pub did: Option<String>,
+    pub seed: [u8; ED25519_SEED_LEN],
+    pub public_key: [u8; 32],
+    pub keys: Vec<BackupKey>,
+}
+
+/// Checks that a further key is whole and that its halves belong together.
+fn check_backup_key(key: &BackupKey) -> Result<()> {
+    if (key.alg == MLDSA44) != (key.id == MLDSA44_KEY_ID) {
+        return Err(recovery_err("a key entry is malformed"));
+    }
+    if key.alg != MLDSA44 {
+        return Ok(());
+    }
+    let decoded = crate::multikey::decode(&key.public_key)
+        .map_err(|_| recovery_err("the ML-DSA-44 public key is not a Multikey"))?;
+    if decoded.algorithm != MLDSA44 || decoded.raw_key.len() != crate::pq::MLDSA44_PUBLIC_LEN {
+        return Err(recovery_err("the ML-DSA-44 public key is not an ML-DSA-44 key"));
+    }
+    let pair = crate::pq::MlDsa44KeyPair::from_bytes(&key.private_key, &decoded.raw_key)
+        .map_err(|_| recovery_err("the ML-DSA-44 private key is damaged"))?;
+    let probe = b"vouch-protocol key check";
+    let signature = pair.sign(probe)?;
+    if !crate::pq::verify(&decoded.raw_key, probe, &signature)? {
+        return Err(recovery_err(
+            "the ML-DSA-44 public key does not match its private key",
+        ));
+    }
+    Ok(())
+}
+
+/// Splits an identity into backup shares, any `threshold` of which bring it
+/// back with [`recover_backup`]: its Ed25519 seed, its DID when given, and its
+/// further keys, such as the ML-DSA-44 key in "#key-2".
+pub fn split_backup(
+    seed: &[u8],
+    did: Option<&str>,
+    keys: &[BackupKey],
+    threshold: u16,
+    shares: u16,
+) -> Result<Vec<String>> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use sha2::{Digest, Sha256};
+
+    if seed.len() != ED25519_SEED_LEN {
+        return Err(CoreError::InvalidKeyLength {
+            expected: ED25519_SEED_LEN,
+            got: seed.len(),
+        });
+    }
+    for key in keys {
+        check_backup_key(key)?;
+    }
+    let mut backup = serde_json::Map::new();
+    backup.insert("v".into(), serde_json::json!(BACKUP_VERSION));
+    if let Some(d) = did.filter(|d| !d.is_empty()) {
+        backup.insert("did".into(), serde_json::json!(d));
+    }
+    backup.insert("seed".into(), serde_json::json!(STANDARD.encode(seed)));
+    let rows: Vec<serde_json::Value> = keys
+        .iter()
+        .map(|k| {
+            serde_json::json!({
+                "id": k.id,
+                "alg": k.alg,
+                "public_key": k.public_key,
+                "private_key": STANDARD.encode(&k.private_key),
+            })
+        })
+        .collect();
+    backup.insert("keys".into(), serde_json::Value::Array(rows));
+    let body = crate::jcs::canonicalize(&serde_json::Value::Object(backup));
+    let mut data = Sha256::digest(&body).to_vec();
+    data.extend_from_slice(&body);
+
+    let pieces = split_secret(&data, threshold, shares)?;
+    let mut set_id = [0u8; SET_ID_LEN];
+    getrandom::getrandom(&mut set_id).map_err(|e| recovery_err(format!("rng: {e}")))?;
+    Ok(pieces
+        .into_iter()
+        .map(|piece| {
+            let mut raw = set_id.to_vec();
+            raw.push(threshold as u8);
+            raw.extend_from_slice(&piece);
+            format!("{SHARE_PREFIX}{}", STANDARD.encode(raw))
+        })
+        .collect())
+}
+
+/// True when `share` is in the backup format rather than the earlier one.
+pub fn is_backup_share(share: &str) -> bool {
+    share.starts_with(SHARE_PREFIX)
+}
+
+/// Rebuilds an identity from backup shares.
+///
+/// Errors on too few shares, shares from different backups, the same share
+/// twice, or a damaged or altered share.
+pub fn recover_backup(shares: &[String]) -> Result<RecoveredBackup> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use sha2::{Digest, Sha256};
+
+    if shares.is_empty() {
+        return Err(recovery_err("no recovery shares were given"));
+    }
+    let mut set_id: Option<Vec<u8>> = None;
+    let mut threshold: Option<u8> = None;
+    let mut pieces = Vec::with_capacity(shares.len());
+    for share in shares {
+        let text = share
+            .strip_prefix(SHARE_PREFIX)
+            .ok_or_else(|| recovery_err("these shares come from different backups; use shares from one backup"))?;
+        let raw = STANDARD
+            .decode(text.trim())
+            .map_err(|_| recovery_err("a recovery share is damaged: it is not base64"))?;
+        if raw.len() < SET_ID_LEN + 3 {
+            return Err(recovery_err("a recovery share is damaged: it is too short"));
+        }
+        let (id, rest) = raw.split_at(SET_ID_LEN);
+        if set_id.get_or_insert_with(|| id.to_vec()) != id
+            || *threshold.get_or_insert(rest[0]) != rest[0]
+        {
+            return Err(recovery_err(
+                "these shares come from different backups; use shares from one backup",
+            ));
+        }
+        pieces.push(rest[1..].to_vec());
+    }
+    let mut indices = std::collections::HashSet::new();
+    if !pieces.iter().all(|p| indices.insert(p[0])) {
+        return Err(recovery_err("the same share was given twice"));
+    }
+    let needed = threshold.unwrap_or(0) as usize;
+    if pieces.len() < needed {
+        return Err(recovery_err(format!(
+            "this backup needs {needed} shares to recover, and {} were given",
+            pieces.len()
+        )));
+    }
+    let data = combine_shares(&pieces)?;
+    if data.len() < 33 || Sha256::digest(&data[32..]).as_slice() != &data[..32] {
+        return Err(recovery_err(
+            "the shares do not recover a backup: one of them is damaged or altered",
+        ));
+    }
+    let unreadable = |why: &str| recovery_err(format!("the recovered backup cannot be read: {why}"));
+    let backup: serde_json::Value =
+        serde_json::from_slice(&data[32..]).map_err(|_| unreadable("it is not JSON"))?;
+    if backup.get("v").and_then(|v| v.as_u64()) != Some(BACKUP_VERSION) {
+        return Err(unreadable("unknown backup version"));
+    }
+    let seed_vec = backup
+        .get("seed")
+        .and_then(|v| v.as_str())
+        .and_then(|s| STANDARD.decode(s).ok())
+        .ok_or_else(|| unreadable("it has no seed"))?;
+    let seed: [u8; ED25519_SEED_LEN] = seed_vec
+        .try_into()
+        .map_err(|_| unreadable("the seed is not 32 bytes"))?;
+    let did = match backup.get("did") {
+        None => None,
+        Some(serde_json::Value::String(d)) => Some(d.clone()),
+        Some(_) => return Err(unreadable("its DID is not a string")),
+    };
+    let rows = backup
+        .get("keys")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| unreadable("it has no key list"))?;
+    let mut keys = Vec::with_capacity(rows.len());
+    for row in rows {
+        let text = |name: &str| row.get(name).and_then(|v| v.as_str()).map(str::to_string);
+        let (Some(id), Some(alg), Some(public_key), Some(private)) =
+            (text("id"), text("alg"), text("public_key"), text("private_key"))
+        else {
+            return Err(unreadable("a key entry is malformed"));
+        };
+        let private_key = STANDARD
+            .decode(private)
+            .map_err(|_| unreadable("a key entry is malformed"))?;
+        let key = BackupKey {
+            id,
+            alg,
+            public_key,
+            private_key,
+        };
+        check_backup_key(&key).map_err(|e| unreadable(&e.to_string()))?;
+        if keys.iter().any(|k: &BackupKey| k.id == key.id || k.alg == key.alg) {
+            return Err(unreadable("it repeats a key"));
+        }
+        keys.push(key);
+    }
+    let public_key = Ed25519KeyPair::from_seed(&seed).public_key();
+    Ok(RecoveredBackup {
+        did,
+        seed,
+        public_key,
+        keys,
     })
 }
 

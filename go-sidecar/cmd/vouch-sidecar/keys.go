@@ -411,7 +411,7 @@ func postQuantumKey(top map[string]json.RawMessage, sealed cipher.AEAD) (*mldsa4
 			return nil, damaged("its ML-DSA-44 public key is not an ML-DSA-44 Multikey")
 		}
 		derived, err := private.Public().(*mldsa44.PublicKey).MarshalBinary()
-		if err != nil || !bytes.Equal(stated, derived) {
+		if err != nil || !bytes.Equal(stated, derived) || !signer.MLDSA44KeyPairMatches(&private, stated) {
 			return nil, damaged("its ML-DSA-44 public key does not match its private key")
 		}
 		found = &private
