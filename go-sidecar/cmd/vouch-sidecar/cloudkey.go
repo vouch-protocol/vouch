@@ -43,7 +43,7 @@ const (
 
 const azureHasNoEd25519 = "Azure Key Vault and Azure Managed HSM do not offer Ed25519 keys, and " +
 	"Vouch Protocol credentials are signed with Ed25519. Use AWS KMS or Google Cloud KMS, or keep " +
-	"the key in an identity file made by `vouch init`"
+	"the key in a passphrase-locked identity file made by `vouch init`"
 
 // cloudKey is a signing key in a cloud key service.
 type cloudKey interface {

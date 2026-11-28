@@ -30,40 +30,63 @@ const maxSafeInteger = 1<<53 - 1
 // and TypeScript sidecars send the same text.
 const numberLimitText = "numbers in an intent must be between -9007199254740991 and 9007199254740991"
 
-// numbersFitExactly reports whether every number in a JSON body is within
-// plus or minus 2^53-1, so it is signed as the value the caller sent.
-func numbersFitExactly(body []byte) bool {
+// maxRequestDepth is how deeply a request may nest objects and lists. The
+// Python and TypeScript sidecars use the same limit.
+const maxRequestDepth = 64
+
+const tooDeepText = "the request is nested too deeply (more than 64 levels)"
+
+// cloudDidNotSign answers a signing request the cloud key service did not
+// sign. The Python sidecar sends the same text.
+const cloudDidNotSign = "signing failed: the cloud key service did not sign"
+
+// requestProblem says why a JSON body cannot be signed exactly, or "": a
+// number beyond plus or minus 2^53-1 (it would be signed as a different
+// value), or objects and lists nested deeper than maxRequestDepth.
+func requestProblem(body []byte) string {
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	var value any
 	if decoder.Decode(&value) != nil {
-		return false
+		return numberLimitText
 	}
-	stack := []any{value}
+	type entry struct {
+		value any
+		depth int
+	}
+	stack := []entry{{value, 1}}
 	for len(stack) > 0 {
 		item := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		switch v := item.(type) {
+		switch v := item.value.(type) {
 		case json.Number:
 			if i, err := strconv.ParseInt(string(v), 10, 64); err == nil {
 				if i > maxSafeInteger || i < -maxSafeInteger {
-					return false
+					return numberLimitText
 				}
 				continue
 			}
 			f, err := strconv.ParseFloat(string(v), 64)
 			if err != nil || math.IsInf(f, 0) || math.Abs(f) > maxSafeInteger {
-				return false
+				return numberLimitText
 			}
 		case map[string]any:
+			if item.depth > maxRequestDepth {
+				return tooDeepText
+			}
 			for _, child := range v {
-				stack = append(stack, child)
+				stack = append(stack, entry{child, item.depth + 1})
 			}
 		case []any:
-			stack = append(stack, v...)
+			if item.depth > maxRequestDepth {
+				return tooDeepText
+			}
+			for _, child := range v {
+				stack = append(stack, entry{child, item.depth + 1})
+			}
 		}
 	}
-	return true
+	return ""
 }
 
 // maxBodyBytes bounds a /sign request body.
@@ -383,8 +406,8 @@ func (h *handler) sign(w http.ResponseWriter, r *http.Request, postQuantum bool)
 		h.refuse(w, r, http.StatusBadRequest, "cannot sign this intent: it contains text that is not valid Unicode")
 		return
 	}
-	if !numbersFitExactly(body) {
-		h.refuse(w, r, http.StatusBadRequest, numberLimitText)
+	if problem := requestProblem(body); problem != "" {
+		h.refuse(w, r, http.StatusBadRequest, problem)
 		return
 	}
 
@@ -454,6 +477,12 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, req sig
 		cred, err = h.signer.Sign(opts)
 	}
 	if err != nil {
+		if !h.signer.HoldsPrivateKey() {
+			// The cloud service's error is in the log already; the caller
+			// gets the same fixed text the Python sidecar sends.
+			h.refuse(w, r, http.StatusInternalServerError, cloudDidNotSign)
+			return
+		}
 		h.refuse(w, r, http.StatusInternalServerError, fmt.Sprintf("signing failed: %v", err))
 		return
 	}

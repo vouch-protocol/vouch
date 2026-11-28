@@ -75,6 +75,26 @@ type keyOptions struct {
 // takes its place, and --dev swaps in a random key for one run. When none of
 // these yields a key, startup fails: the sidecar never invents a lasting key.
 func resolveIdentity(o keyOptions) (identity, error) {
+	id, err := resolveIdentityKey(o)
+	if err != nil {
+		return identity{}, err
+	}
+	// A did:key names its own key. One that names a different key would make
+	// every credential fail to verify.
+	if strings.HasPrefix(id.did, "did:key:") {
+		own, err := signer.DIDKeyFromEd25519(ed25519.NewKeyFromSeed(id.seed).Public().(ed25519.PublicKey))
+		if err != nil {
+			return identity{}, err
+		}
+		if id.did != own {
+			return identity{}, fmt.Errorf("--did %s is the did:key of a different key; this key's did:key is %s", id.did, own)
+		}
+	}
+	return id, nil
+}
+
+// resolveIdentityKey finds the identity and its key; resolveIdentity checks it.
+func resolveIdentityKey(o keyOptions) (identity, error) {
 	switch {
 	case o.keyPath != "" && o.seedHex != "":
 		return identity{}, fmt.Errorf("set only one of --key and %s", seedEnv)
@@ -545,6 +565,16 @@ func ed25519FromKeyFile(top map[string]json.RawMessage) ([]byte, error) {
 	return seed, nil
 }
 
+// decodeBase64URL reads a JWK member: strict base64url, with or without
+// padding, written the canonical way, as every reader takes it.
 func decodeBase64URL(s string) ([]byte, error) {
-	return base64.RawURLEncoding.DecodeString(strings.TrimRight(s, "="))
+	text := strings.TrimRight(s, "=")
+	if text == "" || len(s)-len(text) > 2 {
+		return nil, errors.New("not base64url")
+	}
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(text)
+	if err != nil || base64.RawURLEncoding.EncodeToString(raw) != text {
+		return nil, errors.New("not canonical base64url")
+	}
+	return raw, nil
 }

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -8,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
 // The rules every reader of identity files shares: what Python's KeyManager
@@ -196,5 +200,43 @@ func TestPythonOnlyKeySettingsAreRefused(t *testing.T) {
 	out, err := runMainWithEnv(t, home, []string{"VOUCH_PRIVATE_KEY={}", "VOUCH_DID=did:web:env.example"}, "--dev", "--did", testDID)
 	if err == nil || !strings.Contains(out, "read by the Python sidecar only") {
 		t.Fatalf("must refuse to start: %v %s", err, out)
+	}
+}
+
+func TestNestingLimitIsShared(t *testing.T) {
+	h := localHandler(t, newTestSigner(t), serverConfig{postQuantum: pqNone})
+	nest := func(n int) string { return strings.Repeat("[", n) + strings.Repeat("]", n) }
+	// The intent object is level 2 and its data level 3.
+	ok := `{"intent":{"action":"a","target":"t","resource":"r","data":` + nest(62) + `}}`
+	if rec := do(t, h, http.MethodPost, "/sign", ok); rec.Code != http.StatusOK {
+		t.Fatalf("64 levels must be signed: %d %s", rec.Code, rec.Body.String())
+	}
+	deep := `{"intent":{"action":"a","target":"t","resource":"r","data":` + nest(63) + `}}`
+	if rec := do(t, h, http.MethodPost, "/sign", deep); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "nested too deeply") {
+		t.Fatalf("65 levels: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDIDKeyOfAnotherKeyIsRefusedForLocalKeys(t *testing.T) {
+	other, _ := signer.DIDKeyFromEd25519(ed25519.NewKeyFromSeed(seedOf(9)).Public().(ed25519.PublicKey))
+	if _, err := resolveIdentity(keyOptions{did: other, dev: true, random: rand.Reader}); err == nil || !strings.Contains(err.Error(), "different key") {
+		t.Fatalf("--dev with another key's did:key: %v", err)
+	}
+	if _, err := resolveIdentity(keyOptions{did: other, seedHex: strings.Repeat("05", 32)}); err == nil {
+		t.Fatal("seed with another key's did:key was accepted")
+	}
+}
+
+func TestJWKTextMustBeStrictBase64URL(t *testing.T) {
+	jwk := privateJWK(t, seedOf(5))
+	for name, d := range map[string]string{
+		"standard alphabet": strings.NewReplacer("-", "+", "_", "/").Replace(jwk["d"]) + "+",
+		"junk":              jwk["d"][:10] + "!." + jwk["d"][10:],
+		"padding three":     jwk["d"] + "===",
+	} {
+		raw := mustJSON(t, map[string]any{"kty": "OKP", "crv": "Ed25519", "d": d})
+		if _, _, _, err := identityFromKeyFile(raw); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
 	}
 }

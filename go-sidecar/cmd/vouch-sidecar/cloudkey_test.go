@@ -180,10 +180,28 @@ func TestBadOrMissingCloudSignatureGivesNoCredential(t *testing.T) {
 
 func TestCloudKeyWithoutDIDSignsAsDIDKey(t *testing.T) {
 	fake := newFakeAWS(t)
-	_, did, err := cloudSigner(&awsKey{client: fake, keyID: "k"}, "", 300)
+	s, did, err := cloudSigner(&awsKey{client: fake, keyID: "k"}, "", 300)
 	want, _ := signer.DIDKeyFromEd25519(fake.private.Public().(ed25519.PublicKey))
 	if err != nil || did != want {
 		t.Fatalf("did %s, want %s (%v)", did, want, err)
+	}
+	// The credential verifies under the key its did:key names.
+	credential := signThrough(t, s)
+	if ok, err := signer.VerifyDataIntegrityProof(credential, fake.private.Public().(ed25519.PublicKey)); !ok || err != nil {
+		t.Fatalf("a did:key credential must verify with the cloud key: %v", err)
+	}
+}
+
+func TestCloudFailureGivesAFixedAnswer(t *testing.T) {
+	fake := newFakeAWS(t)
+	fake.fail = true
+	s, _, err := cloudSigner(&awsKey{client: fake, keyID: "k"}, testDID, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := do(t, localHandler(t, s, serverConfig{postQuantum: pqNone}), http.MethodPost, "/sign", goodIntent)
+	if rec.Code != http.StatusInternalServerError || strings.TrimSpace(rec.Body.String()) != cloudDidNotSign {
+		t.Fatalf("%d %q", rec.Code, rec.Body.String())
 	}
 }
 
