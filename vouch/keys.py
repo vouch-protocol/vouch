@@ -351,6 +351,18 @@ def _scrypt_settings(params: Any) -> Tuple[bytes, int, int, int]:
     return salt, n, r, p
 
 
+def _strict_b64url(value: Any) -> bytes:
+    """Strict base64url (a JWK member), with or without padding, written the
+    canonical way, as every reader takes it."""
+    text = value.rstrip("=") if isinstance(value, str) else ""
+    if not text or not re.fullmatch(r"[A-Za-z0-9_-]+", text) or len(value) - len(text) > 2:
+        raise ValueError("not base64url")
+    raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    if base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii") != text:
+        raise ValueError("not canonical base64url")
+    return raw
+
+
 def _canonical_b64(text: Any, what: str) -> bytes:
     """Standard, padded base64 written the one canonical way, else damage."""
     if not isinstance(text, str):
@@ -372,8 +384,7 @@ def _check_ed25519_halves(private_jwk: Any, public_jwk: Any) -> None:
     try:
         private = json.loads(private_jwk)
         public = json.loads(public_jwk)
-        d = private["d"]
-        seed = base64.urlsafe_b64decode(d + "=" * (-len(d) % 4))
+        seed = _strict_b64url(private["d"])
         derived = (
             Ed25519PrivateKey.from_private_bytes(seed)
             .public_key()
@@ -477,7 +488,7 @@ def load_identity_file(path: str, password: Optional[str] = None) -> KeyPair:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
         try:
-            seed = base64.urlsafe_b64decode(data["d"] + "=" * (-len(data["d"]) % 4))
+            seed = _strict_b64url(data["d"])
             key = jwk.JWK.from_pyca(Ed25519PrivateKey.from_private_bytes(seed))
         except (ValueError, TypeError):
             raise _damaged("its private key is not a 32-byte Ed25519 key") from None

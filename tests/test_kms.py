@@ -102,16 +102,16 @@ class FakeGCP:
         self.algorithm = algorithm
         self.requests = []
 
-    def get_public_key(self, request, timeout=None):
-        assert timeout, "every call to the key service is bounded"
+    def get_public_key(self, request, retry="default", timeout=None):
+        assert timeout and retry is None, "every call is bounded, with no hidden retries"
         self.requests.append(request)
         return types.SimpleNamespace(
             pem=_pem(self.key.public_key()),
             algorithm=types.SimpleNamespace(name=self.algorithm),
         )
 
-    def asymmetric_sign(self, request, timeout=None):
-        assert timeout, "every call to the key service is bounded"
+    def asymmetric_sign(self, request, retry="default", timeout=None):
+        assert timeout and retry is None, "every call is bounded, with no hidden retries"
         self.requests.append(request)
         assert set(request) == {"name", "data"}, "Ed25519 signs the raw data, never a digest"
         return types.SimpleNamespace(signature=self.key.sign(request["data"]))
@@ -383,3 +383,34 @@ def test_private_jwk_without_x_is_read(tmp_path):
             did="did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         )
     del other
+
+
+def test_a_stalled_key_service_is_given_up_on(monkeypatch):
+    import time
+
+    import vouch.kms as kms
+
+    monkeypatch.setattr(kms, "_CLOUD_TIMEOUT_SECONDS", 0.5)
+    fake = FakeAWS()
+    provider = AWSKMSProvider(key_id="k", client=fake)
+    provider.public_key_bytes()
+
+    def stall(**kwargs):
+        time.sleep(3)
+
+    fake.sign = stall
+    started = time.monotonic()
+    with pytest.raises(KMSError, match="did not answer"):
+        provider.sign_bytes(b"x")
+    assert time.monotonic() - started < 2
+
+
+def test_aws_client_makes_one_attempt(monkeypatch):
+    made = {}
+    monkeypatch.setitem(
+        sys.modules,
+        "boto3",
+        types.SimpleNamespace(client=lambda name, **kw: made.update(kw) or FakeAWS()),
+    )
+    AWSKMSProvider(key_id=FakeAWS.ARN).public_key_bytes()
+    assert made["config"].retries == {"total_max_attempts": 1}

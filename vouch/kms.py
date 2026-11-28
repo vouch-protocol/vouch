@@ -213,6 +213,34 @@ class KMSError(ValueError):
 _CLOUD_TIMEOUT_SECONDS = 10
 
 
+_CLOUD_WORKERS: Any = None
+
+
+def _within_deadline(call: Callable[..., Any], *args: Any) -> Any:
+    """Run one call to a key service, giving up after _CLOUD_TIMEOUT_SECONDS
+    in all. SDK timeouts apply per read and per attempt, so they alone cannot
+    promise an overall bound; the call runs on a worker thread instead.
+
+    Raises:
+      KMSError: the service did not answer in time.
+    """
+    import concurrent.futures
+
+    global _CLOUD_WORKERS
+    if _CLOUD_WORKERS is None:
+        _CLOUD_WORKERS = concurrent.futures.ThreadPoolExecutor(
+            max_workers=8, thread_name_prefix="vouch-kms"
+        )
+    future = _CLOUD_WORKERS.submit(call, *args)
+    try:
+        return future.result(timeout=_CLOUD_TIMEOUT_SECONDS)
+    except concurrent.futures.TimeoutError:
+        future.cancel()
+        raise KMSError(
+            f"the cloud key service did not answer within {_CLOUD_TIMEOUT_SECONDS} seconds"
+        ) from None
+
+
 def _arn_region(key_id: str) -> Optional[str]:
     """The region a key ARN names (arn:aws:kms:<region>:...), or None."""
     parts = key_id.split(":")
@@ -267,7 +295,7 @@ class CloudKMSProvider:
     def public_key_bytes(self) -> bytes:
         """The key's raw 32-byte Ed25519 public key (fetched once)."""
         if self._public_raw is None:
-            self._public_raw = _ed25519_raw(self._fetch_public_key())
+            self._public_raw = _ed25519_raw(_within_deadline(self._fetch_public_key))
         return self._public_raw
 
     def sign_bytes(self, payload: bytes) -> bytes:
@@ -280,7 +308,7 @@ class CloudKMSProvider:
         from cryptography.exceptions import InvalidSignature
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-        signature = bytes(self._sign_remote(bytes(payload)))
+        signature = bytes(_within_deadline(self._sign_remote, bytes(payload)))
         try:
             Ed25519PublicKey.from_public_bytes(self.public_key_bytes()).verify(signature, payload)
         except (InvalidSignature, ValueError):
@@ -437,7 +465,7 @@ class AWSKMSProvider(CloudKMSProvider):
                 config=Config(
                     connect_timeout=5,
                     read_timeout=_CLOUD_TIMEOUT_SECONDS,
-                    retries={"max_attempts": 2, "mode": "standard"},
+                    retries={"total_max_attempts": 1},
                 ),
             )
         return self._client
@@ -535,7 +563,7 @@ class GCPKMSProvider(CloudKMSProvider):
         from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
         response = self._kms().get_public_key(
-            request={"name": self._key_name}, timeout=_CLOUD_TIMEOUT_SECONDS
+            request={"name": self._key_name}, retry=None, timeout=_CLOUD_TIMEOUT_SECONDS
         )
         algorithm = getattr(response.algorithm, "name", str(response.algorithm))
         if not str(algorithm).endswith("EC_SIGN_ED25519"):
@@ -547,7 +575,9 @@ class GCPKMSProvider(CloudKMSProvider):
 
     def _sign_remote(self, payload: bytes) -> bytes:
         response = self._kms().asymmetric_sign(
-            request={"name": self._key_name, "data": payload}, timeout=_CLOUD_TIMEOUT_SECONDS
+            request={"name": self._key_name, "data": payload},
+            retry=None,
+            timeout=_CLOUD_TIMEOUT_SECONDS,
         )
         return response.signature
 

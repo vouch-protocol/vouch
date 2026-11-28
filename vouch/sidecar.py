@@ -95,6 +95,9 @@ PQ_SAVED = "saved"
 PQ_PER_RUN = "per-run"
 PQ_NONE = "none"
 # The Go sidecar sends the same text.
+_CLOUD_DID_NOT_SIGN = "signing failed: the cloud key service did not sign"
+
+# The Go sidecar sends the same text.
 _NO_PQ_WITH_CLOUD_KEY = (
     "this sidecar signs with a cloud key, which has no post-quantum key. "
     "Use /sign, or start the sidecar on a saved identity with --hybrid for post-quantum proofs"
@@ -163,23 +166,34 @@ def _no_constant(name: str) -> Any:
     raise ValueError(f"{name} is not JSON")
 
 
-def _well_formed(value: Any) -> bool:
-    """True when every string in a decoded request is valid Unicode (no lone
-    surrogates), keys included."""
-    stack = [value]
+# How deeply a request may nest objects and lists. The Go and TypeScript
+# sidecars use the same limit.
+MAX_REQUEST_DEPTH = 64
+_TOO_DEEP_TEXT = f"the request is nested too deeply (more than {MAX_REQUEST_DEPTH} levels)"
+_NOT_UNICODE_TEXT = "cannot sign this intent: it contains text that is not valid Unicode"
+
+
+def _request_problem(value: Any) -> Optional[str]:
+    """Why a decoded request cannot be signed exactly, or None: a string that
+    is not valid Unicode (a lone surrogate, keys included), or objects and
+    lists nested deeper than MAX_REQUEST_DEPTH."""
+    stack = [(value, 1)]
     while stack:
-        item = stack.pop()
+        item, depth = stack.pop()
         if isinstance(item, str):
             try:
                 item.encode("utf-8")
             except UnicodeEncodeError:
-                return False
-        elif isinstance(item, dict):
-            stack.extend(item.keys())
-            stack.extend(item.values())
-        elif isinstance(item, list):
-            stack.extend(item)
-    return True
+                return _NOT_UNICODE_TEXT
+        elif isinstance(item, (dict, list)):
+            if depth > MAX_REQUEST_DEPTH:
+                return _TOO_DEEP_TEXT
+            if isinstance(item, dict):
+                stack.extend((k, depth) for k in item.keys())
+                stack.extend((v, depth + 1) for v in item.values())
+            else:
+                stack.extend((v, depth + 1) for v in item)
+    return None
 
 
 class SidecarError(ValueError):
@@ -244,7 +258,15 @@ class ResolvedIdentity:
 
 
 def _b64url_decode(value: str) -> bytes:
-    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+    """Strict base64url, with or without padding, written the canonical way
+    (as the Go and TypeScript sidecars read it)."""
+    text = value.rstrip("=") if isinstance(value, str) else ""
+    if not text or not re.fullmatch(r"[A-Za-z0-9_-]+", text) or len(value) - len(text) > 2:
+        raise ValueError("not base64url")
+    raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    if _b64url_encode(raw) != text:
+        raise ValueError("not canonical base64url")
+    return raw
 
 
 def _b64url_encode(raw: bytes) -> str:
@@ -418,7 +440,24 @@ def _identity_from_keystore(
     )
 
 
-def resolve_identity(
+def resolve_identity(*args: Any, **kwargs: Any) -> ResolvedIdentity:
+    """Work out which agent to sign as and load its key (see
+    _resolve_identity). A --did that is the did:key of a different key is
+    refused, because every credential would fail to verify."""
+    identity = _resolve_identity(*args, **kwargs)
+    if identity.did.startswith("did:key:"):
+        from .multikey import encode_ed25519_public
+
+        jwk = json.loads(identity.private_jwk)
+        own = "did:key:" + encode_ed25519_public(_public_from_seed(_b64url_decode(jwk["d"])))
+        if identity.did != own:
+            raise SidecarError(
+                f"--did {identity.did} is the did:key of a different key; this key's did:key is {own}"
+            )
+    return identity
+
+
+def _resolve_identity(
     *,
     did: Optional[str] = None,
     key_path: Optional[str] = None,
@@ -620,10 +659,15 @@ class Sidecar:
     def handle(self, method: str, target: str, headers: Mapping[str, str], body: bytes) -> Response:
         """Answer one HTTP request. Never raises."""
         lowered = {k.lower(): v for k, v in headers.items()}
-        path = urlsplit(target).path
+        try:
+            path = urlsplit(target).path
+        except ValueError:
+            path = ""
         signing = path in ("/sign", "/sign/hybrid")
         info: Dict[str, Any] = {}
         try:
+            if not path.startswith("/"):
+                raise _Refusal(400, "the request target must be a path")
             self._guard_host(lowered.get("host", ""))
             response = self._route(method, path, lowered, body, info)
         except _Refusal as refusal:
@@ -741,14 +785,22 @@ class Sidecar:
             raise _Refusal(400, "invalid request: the body is not JSON") from None
         if not isinstance(request, dict):
             raise _Refusal(400, "invalid request: the body must be a JSON object")
-        if not _well_formed(request):
-            raise _Refusal(
-                400, "cannot sign this intent: it contains text that is not valid Unicode"
-            )
+        problem = _request_problem(request)
+        if problem is not None:
+            raise _Refusal(400, problem)
 
         intent = request.get("intent")
         if request.get("payload") is not None:
             raise _Refusal(400, "this sidecar signs an intent; the payload form is not served here")
+        # The Go and TypeScript sidecars check for the post-quantum key before
+        # the intent, so a post-quantum request gets the same answer from all.
+        if post_quantum and self._cfg.post_quantum == PQ_NONE:
+            raise _Refusal(
+                409,
+                _NO_PQ_WITH_CLOUD_KEY
+                if self._cfg.key_source == KEY_FROM_CLOUD
+                else _NO_SAVED_PQ_KEY,
+            )
         if not isinstance(intent, dict):
             raise _Refusal(400, "the request needs an intent with action, target and resource")
         for name in ("action", "target", "resource"):
@@ -778,14 +830,6 @@ class Sidecar:
             if post_quantum:
                 raise _Refusal(400, "credentialStatus is not available with the proof set here")
             options["credential_status"] = status
-        if post_quantum and self._cfg.post_quantum == PQ_NONE:
-            raise _Refusal(
-                409,
-                _NO_PQ_WITH_CLOUD_KEY
-                if self._cfg.key_source == KEY_FROM_CLOUD
-                else _NO_SAVED_PQ_KEY,
-            )
-
         try:
             if post_quantum:
                 info["proof"] = PROOF_HYBRID
@@ -798,15 +842,25 @@ class Sidecar:
             raise _Refusal(
                 501, "post-quantum signing needs the pqcrypto package on the sidecar"
             ) from None
-        except ValueError as e:
+        except RecursionError:
+            raise _Refusal(400, _TOO_DEEP_TEXT) from None
+        except Exception as e:  # noqa: BLE001 - sorted below
             from .kms import KMSError
 
             if isinstance(e, KMSError) or self._cfg.key_source == KEY_FROM_CLOUD:
-                # The key service failed, not the request.
-                raise _Refusal(500, f"signing failed: {_clip(str(e))}") from None
-            raise _Refusal(400, f"cannot sign this intent: {e}") from None
-        except Exception as e:  # noqa: BLE001 - a cloud SDK error, reported as a server fault
-            raise _Refusal(500, f"signing failed: {type(e).__name__}: {_clip(str(e))}") from None
+                # The key service failed, not the request. The caller gets a
+                # fixed text (the service's own error can name accounts and
+                # roles); the detail goes to this sidecar's log only. The Go
+                # sidecar sends the same text.
+                self._log(
+                    "ERROR",
+                    "the cloud key service did not sign",
+                    error=_clip(f"{type(e).__name__}: {e}"),
+                )
+                raise _Refusal(500, _CLOUD_DID_NOT_SIGN) from None
+            if isinstance(e, ValueError):
+                raise _Refusal(400, f"cannot sign this intent: {e}") from None
+            raise _Refusal(500, f"internal error: {type(e).__name__}") from None
 
         info["credential_id"] = credential.get("id", "")
         info["valid_until"] = credential.get("validUntil", "")
@@ -943,28 +997,28 @@ class _RequestHandler(BaseHTTPRequestHandler):
     def _dispatch(self) -> None:
         sidecar: Sidecar = self.server.sidecar  # type: ignore[attr-defined]
         if len(self.headers.get_all("Host") or []) > 1:
-            self._send(
-                Response(
-                    400, b"the request has more than one Host header\n", "text/plain; charset=utf-8"
-                )
-            )
+            self._refuse_early(sidecar, "the request has more than one Host header")
             return
         if not self.path.startswith("/"):
             # An absolute-form target (http://host/sign) names its own host;
             # only paths are served here.
-            self._send(
-                Response(400, b"the request target must be a path\n", "text/plain; charset=utf-8")
-            )
+            self._refuse_early(sidecar, "the request target must be a path")
             return
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = -1
         if length < 0 or length > MAX_BODY_BYTES:
-            self._send(Response(400, b"the request is too large\n", "text/plain; charset=utf-8"))
+            self._refuse_early(sidecar, "the request is too large")
             return
         body = self.rfile.read(length) if length else b""
         self._send(sidecar.handle(self.command, self.path, dict(self.headers.items()), body))
+
+    def _refuse_early(self, sidecar: "Sidecar", reason: str) -> None:
+        """Answer 400 before the request reaches the sidecar, logged like any
+        other refusal."""
+        sidecar._log("WARN", "refused", status=400, reason=reason, path=_clip(self.path))
+        self._send(Response(400, (reason + "\n").encode("utf-8"), "text/plain; charset=utf-8"))
 
     def _send(self, response: Response) -> None:
         self.send_response(response.status)
@@ -1056,6 +1110,10 @@ def cloud_provider(spec: str, did: Optional[str]) -> Any:
         if service == "aws":
             return kms.AWSKMSProvider(key_id=key, did=did)
         if service == "gcp":
+            if "/cryptoKeyVersions/" not in key:
+                raise SidecarError(
+                    "--kms gcp: needs the full name of a key version, ending in /cryptoKeyVersions/<n>"
+                )
             return kms.GCPKMSProvider(key_name=key, did=did)
         if service == "azure":
             raise kms.KMSError(kms._AZURE_HAS_NO_ED25519)
@@ -1085,6 +1143,10 @@ def _build_cloud_signer(args: argparse.Namespace, default_seconds: int) -> Tuple
     except kms.KMSError as e:
         raise SidecarError(str(e)) from None
     except Exception as e:  # noqa: BLE001 - a cloud SDK error, shown as it is
+        if type(e).__name__ == "NoRegionError":
+            raise SidecarError(
+                "no AWS region is set: set AWS_REGION, or name the key by its full ARN"
+            ) from None
         raise SidecarError(f"cannot use the cloud key: {e}") from None
     return signer, signer.did
 

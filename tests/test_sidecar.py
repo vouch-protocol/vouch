@@ -843,7 +843,9 @@ def test_cloud_failure_while_signing_is_a_server_error(temp_keystore, fake_aws, 
     else:
         fake_aws.tamper = True
     response = post(sc, {"intent": INTENT})
-    assert response.status == 500 and response.body.startswith(b"signing failed")
+    # A fixed text: the service's own error can name accounts and roles.
+    assert response.status == 500
+    assert response.body == b"signing failed: the cloud key service did not sign\n"
 
 
 def test_unexpected_error_still_gets_an_answer():
@@ -962,3 +964,84 @@ def test_duplicate_host_and_absolute_targets_are_refused_over_http(temp_keystore
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_cloud_error_detail_stays_in_the_log(temp_keystore, fake_aws):
+    log = io.StringIO()
+
+    def denied(**kwargs):
+        raise RuntimeError("AccessDenied for arn:aws:sts::111122223333:assumed-role/secret-role")
+
+    sc = sidecar.build_sidecar(parse("--kms", "aws:alias/agent", "--did", DID), log_stream=log)
+    fake_aws.sign = denied
+    response = post(sc, {"intent": INTENT})
+    assert response.status == 500 and b"111122223333" not in response.body
+    assert "111122223333" in log.getvalue()
+
+
+def test_nesting_limit_is_shared():
+    sc, _ = make()
+    deep = {"intent": {**INTENT, "data": json.loads("[" * 62 + "]" * 62)}}
+    assert post(sc, deep).status == 200
+    deeper = {"intent": {**INTENT, "data": json.loads("[" * 63 + "]" * 63)}}
+    response = post(sc, deeper)
+    assert response.status == 400 and b"nested too deeply" in response.body
+
+
+def test_post_quantum_check_comes_before_the_intent():
+    sc, _ = make(post_quantum=sidecar.PQ_NONE)
+    response = post(sc, {"intent": {}}, path="/sign/hybrid")
+    assert response.status == 409
+
+
+def test_did_key_of_another_key_is_refused_for_local_keys(temp_keystore):
+    other = (
+        "did:key:"
+        + vouch.Signer(
+            private_key=generate_identity().private_key_jwk, did="did:key:x"
+        ).get_public_key_multikey()
+    )
+    with pytest.raises(SidecarError, match="different key"):
+        sidecar.resolve_identity(did=other, dev=True)
+
+
+@pytest.mark.parametrize("damage", ["standard alphabet", "junk", "padding twice"])
+def test_jwk_text_must_be_strict_base64url(tmp_path, damage):
+    keys = generate_identity()
+    jwk = json.loads(keys.private_key_jwk)
+    if damage == "standard alphabet":
+        jwk["d"] = jwk["d"].replace("-", "+").replace("_", "/") + (
+            "+" if "-" not in jwk["d"] and "_" not in jwk["d"] else ""
+        )
+    elif damage == "junk":
+        jwk["d"] = jwk["d"][:10] + "!." + jwk["d"][10:]
+    else:
+        jwk["d"] = jwk["d"] + "==="
+    path = tmp_path / "agent.jwk"
+    path.write_text(json.dumps(jwk))
+    with pytest.raises(SidecarError):
+        sidecar.resolve_identity(did=DID, key_path=str(path))
+
+
+def test_early_refusals_are_logged(temp_keystore):
+    import http.client
+
+    log = io.StringIO()
+    keys = generate_identity("agent.example.com")
+    signer = vouch.Signer(private_key=keys.private_key_jwk, did=keys.did)
+    sc = Sidecar(signer, SidecarConfig(did=keys.did), log_stream=log)
+    server = sidecar.make_server(sc, "127.0.0.1", 0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+        conn.putrequest("POST", "/sign", skip_host=True)
+        conn.putheader("Host", "127.0.0.1")
+        conn.putheader("Host", "127.0.0.1")
+        conn.putheader("Content-Length", "0")
+        conn.endheaders()
+        assert conn.getresponse().status == 400
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert "more than one Host header" in log.getvalue()
