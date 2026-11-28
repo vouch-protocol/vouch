@@ -90,6 +90,8 @@ func main() {
 	hybrid := flag.Bool("hybrid", false, "Sign with the post-quantum proof set (Ed25519 plus ML-DSA-44)")
 	otelEndpoint := flag.String("otel-endpoint", os.Getenv(otelEndpointEnv),
 		"OpenTelemetry collector address for traces, for example http://localhost:4318")
+	kms := flag.String("kms", os.Getenv(kmsEnv),
+		"Sign with a cloud key instead of a saved identity: aws:<key id, ARN or alias> or gcp:<key version name>")
 	verbose := flag.Bool("verbose", false, "Log every request and the startup details")
 	sensitive := flag.Bool("s", false, "Enable sensitive mode (ML-KEM JWE vault)")
 	flag.BoolVar(sensitive, "sensitive", false, "Enable sensitive mode (ML-KEM JWE vault)")
@@ -112,23 +114,44 @@ func main() {
 		fatal(err)
 	}
 
-	id, err := resolveIdentity(keyOptions{
-		did:           *did,
-		keyPath:       *keyPath,
-		seedHex:       seedHex,
-		dev:           *dev,
-		keystoreDir:   defaultKeystoreDir(),
-		random:        rand.Reader,
-		passphrase:    passphrase,
-		askPassphrase: terminalPassphrase(),
-	})
-	if err != nil {
-		fatal(err)
-	}
-
-	s, postQuantum, err := newSigner(id, defaultSeconds, *hybrid)
-	if err != nil {
-		fatal(err)
+	var id identity
+	var s *signer.Signer
+	var postQuantum string
+	if *kms != "" {
+		if err := cloudKeyConflicts(*keyPath, seedHex, *dev, *hybrid); err != nil {
+			fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), cloudTimeout)
+		key, err := cloudKeyFor(ctx, *kms)
+		cancel()
+		if err != nil {
+			fatal(err)
+		}
+		var cloudDID string
+		s, cloudDID, err = cloudSigner(key, *did, defaultSeconds)
+		if err != nil {
+			fatal(err)
+		}
+		id = identity{did: cloudDID, source: keyFromCloud}
+		postQuantum = pqNone
+	} else {
+		id, err = resolveIdentity(keyOptions{
+			did:           *did,
+			keyPath:       *keyPath,
+			seedHex:       seedHex,
+			dev:           *dev,
+			keystoreDir:   defaultKeystoreDir(),
+			random:        rand.Reader,
+			passphrase:    passphrase,
+			askPassphrase: terminalPassphrase(),
+		})
+		if err != nil {
+			fatal(err)
+		}
+		s, postQuantum, err = newSigner(id, defaultSeconds, *hybrid)
+		if err != nil {
+			fatal(err)
+		}
 	}
 
 	var allowed map[string]bool
@@ -144,6 +167,7 @@ func main() {
 		level = slog.LevelDebug
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
+	slog.SetDefault(logger)
 
 	var tracer *traceExporter
 	if *otelEndpoint != "" {
