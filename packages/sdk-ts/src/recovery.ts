@@ -3,19 +3,23 @@
  *
  * Splits a root identity into n shares so any threshold reconstruct it and
  * fewer reveal nothing. The shares carry the DID, the Ed25519 key and further
- * keys such as the ML-DSA-44 key, with a check value that catches a bad share. Hand the shares to guardians or separate locations, and
- * gather a threshold only during a deliberate recovery. This is the recovery and
- * escrow primitive (the seed is reconstructed at recovery time); it is distinct
- * from threshold signing, where the key is never reassembled.
+ * keys such as the ML-DSA-44 key, with a check value that catches a bad share.
+ * Hand the shares to guardians or separate locations, and gather a threshold
+ * only during a deliberate recovery. This is the recovery and escrow primitive
+ * (the seed is reconstructed at recovery time); it is distinct from threshold
+ * signing, where the key is never reassembled.
  *
- * Mirrors the Python vouch.recovery module. Textbook Shamir over GF(2^8).
+ * Mirrors the Python vouch.recovery module, rule for rule. Textbook Shamir
+ * over GF(2^8).
  */
 
 import * as crypto from 'crypto';
-import { createRequire } from 'module';
 
+import { postQuantumAvailable } from './data-integrity-hybrid';
 import { canonicalize } from './jcs';
-import { decode as decodeMultikey } from './multikey';
+import { checkStoredKey, IdentityError } from './keystore';
+import { encodeEd25519Public } from './multikey';
+import { isJsonObject, pyB64Decode, pyB64Encode } from './pycompat';
 
 // ---------------------------------------------------------------------------
 // GF(2^8) arithmetic (AES field, reducing polynomial 0x11b)
@@ -82,10 +86,19 @@ export interface SplitOptions {
   shares: number;
 }
 
-/** Split `secret` into `shares` pieces; any `threshold` reconstruct it. */
+/**
+ * Split `secret` into `shares` pieces; any `threshold` reconstruct it. Each
+ * piece is its index (1..shares) followed by its body. Fewer than `threshold`
+ * pieces reveal nothing about the secret.
+ */
 export function splitSecret(secret: Uint8Array, opts: SplitOptions): Uint8Array[] {
-  if (!secret || secret.length === 0) throw new Error('secret must be non-empty bytes');
-  const { threshold, shares } = opts;
+  if (!(secret instanceof Uint8Array) || secret.length === 0) {
+    throw new Error('secret must be non-empty bytes');
+  }
+  const { threshold, shares } = opts ?? ({} as SplitOptions);
+  if (!Number.isInteger(threshold) || !Number.isInteger(shares)) {
+    throw new Error('threshold and shares must be whole numbers');
+  }
   if (!(2 <= threshold && threshold <= shares && shares <= 255)) {
     throw new Error('require 2 <= threshold <= shares <= 255');
   }
@@ -101,13 +114,22 @@ export function splitSecret(secret: Uint8Array, opts: SplitOptions): Uint8Array[
   return out.map((s) => Uint8Array.from(s));
 }
 
-/** Reconstruct a secret from `threshold` (or more) shares. */
+/**
+ * Reconstruct a secret from `threshold` (or more) pieces made by
+ * `splitSecret`. Fewer than the original threshold gives a wrong value, not
+ * an error.
+ */
 export function combineShares(shares: Uint8Array[]): Uint8Array {
-  if (!shares || shares.length < 2) throw new Error('need at least 2 shares');
+  if (!Array.isArray(shares) || shares.length < 2) throw new Error('need at least 2 shares');
   const xs: number[] = [];
   const bodies: Uint8Array[] = [];
   for (const s of shares) {
-    if (s.length < 2) throw new Error('malformed share');
+    if (!(s instanceof Uint8Array) || s.length < 2) throw new Error('malformed share');
+    if (s[0] === 0) {
+      // x = 0 is where the secret sits: a share there would be taken as the
+      // secret itself, whatever the other shares say.
+      throw new Error('malformed share: index 0 is not a share');
+    }
     xs.push(s[0]);
     bodies.push(s.subarray(1));
   }
@@ -131,7 +153,7 @@ export function combineShares(shares: Uint8Array[]): Uint8Array {
 // A recovery share is the text "vouch-recovery-2:" followed by the standard
 // base64 of set_id (8 bytes) | threshold (1 byte) | index (1 byte) | body. All
 // shares of one split carry the same random set_id. The bodies are the Shamir
-// split of SHA-256(J) | J, where J is the UTF-8 JSON object
+// split of SHA-256(J) | J, where J is the UTF-8 JSON object, in its JCS form,
 // {"v":2,"did"?:string,"seed":b64,"keys":[{"id","alg","public_key","private_key":b64}]}.
 // One set of shares brings back every key of the identity, and the check value
 // tells a wrong, damaged or missing share apart from a good recovery. Shares
@@ -141,13 +163,15 @@ export function combineShares(shares: Uint8Array[]): Uint8Array {
 /** The text every share in the backup format starts with. */
 export const SHARE_PREFIX = 'vouch-recovery-2:';
 const SET_ID_BYTES = 8;
+const HEADER_BYTES = SET_ID_BYTES + 2; // set_id, threshold, index
 const BACKUP_VERSION = 2;
 const MLDSA44 = 'ML-DSA-44';
 const MLDSA44_KEY_ID = '#key-2';
-const MLDSA44_PUBLIC_SIZE = 1312;
-const MLDSA44_SECRET_SIZE = 2560;
+const ROW_MEMBERS = ['alg', 'id', 'private_key', 'public_key'];
+const BACKUP_MEMBERS = new Set(['v', 'seed', 'keys', 'did']);
 
 const ED25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
+const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** A further key of an identity, such as its ML-DSA-44 key in "#key-2". */
 export interface RecoveryKey {
@@ -162,67 +186,107 @@ export interface RecoveryKey {
 /** What `splitIdentity` accepts: a private JWK string, or an identity. */
 export type SplittableIdentity =
   | string
-  | { privateKeyJwk: string; did?: string | null; additionalKeys?: RecoveryKey[] };
+  | {
+      privateKeyJwk: string;
+      did?: string | null;
+      additionalKeys?: RecoveryKey[];
+      /** Rows of key types this release does not know (a stored identity may carry them). */
+      otherKeys?: Record<string, unknown>[];
+    };
 
-function seedFromPrivateJwk(privateKeyJwk: string): Uint8Array {
-  const data = JSON.parse(privateKeyJwk) as { kty?: string; crv?: string; d?: string };
-  if (data.kty !== 'OKP' || data.crv !== 'Ed25519' || !data.d) {
-    throw new Error("expected an Ed25519 private JWK with a 'd' seed");
-  }
-  return base64UrlDecode(data.d);
+/** Python's `str.strip(" \t\r\n")`. */
+function trimShare(text: string): string {
+  return text.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
 }
 
-type MlDsa44 = {
-  sign(secretKey: Uint8Array, msg: Uint8Array): Uint8Array;
-  verify(publicKey: Uint8Array, msg: Uint8Array, sig: Uint8Array): boolean;
-};
-
-/** The optional ML-DSA-44 implementation, or null when it is not installed. */
-function optionalMlDsa44(): MlDsa44 | null {
+/** Standard, padded base64 written the one canonical way, or an error. */
+function strictBase64(text: unknown, what: string): Uint8Array {
+  if (typeof text !== 'string') throw new Error(what);
+  let raw: Uint8Array;
   try {
-    const req = createRequire(import.meta.url);
-    const mod = req('@noble/post-quantum/ml-dsa') as {
-      ml_dsa44?: MlDsa44;
-      default?: { ml_dsa44?: MlDsa44 };
-    };
-    return mod.ml_dsa44 ?? mod.default?.ml_dsa44 ?? null;
+    raw = pyB64Decode(text, true);
   } catch {
-    return null;
+    throw new Error(what);
   }
+  if (pyB64Encode(raw) !== text) throw new Error(what);
+  return raw;
+}
+
+/** True when `text` holds no lone UTF-16 surrogate. */
+function isWellFormed(text: string): boolean {
+  return !/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(text);
+}
+
+/** Every string in a parsed JSON value, keys included, is well formed. */
+function allWellFormed(value: unknown): boolean {
+  if (typeof value === 'string') return isWellFormed(value);
+  if (Array.isArray(value)) return value.every(allWellFormed);
+  if (isJsonObject(value)) {
+    return Object.entries(value).every(([k, v]) => isWellFormed(k) && allWellFormed(v));
+  }
+  return true;
+}
+
+function seedFromPrivateJwk(privateKeyJwk: string): Uint8Array {
+  const data = JSON.parse(privateKeyJwk) as { kty?: unknown; crv?: unknown; d?: unknown };
+  if (!isJsonObject(data) || data.kty !== 'OKP' || data.crv !== 'Ed25519' || typeof data.d !== 'string' || !data.d) {
+    throw new Error("expected an Ed25519 private JWK with a 'd' seed");
+  }
+  return new Uint8Array(Buffer.from(data.d, 'base64url'));
 }
 
 /**
- * Check that a further key is whole and that its halves belong together, by
- * signing a probe and verifying it, as the Python reference does. Without
- * `@noble/post-quantum` only the sizes and the Multikey are checked.
+ * The rules every further key of a backup follows, on split and on recovery.
+ *
+ * @param requireFullCheck on split, refuse to back up an ML-DSA-44 key that
+ *   cannot be fully checked, so a backup is known to recover.
  */
-function checkKey(key: RecoveryKey): void {
-  if ((key.alg === MLDSA44) !== (key.id === MLDSA44_KEY_ID)) {
-    throw new Error('a key entry is malformed');
+function checkRows(keys: RecoveryKey[], requireFullCheck: boolean): void {
+  for (const key of keys) {
+    if (![key.id, key.alg, key.publicKey].every((v) => typeof v === 'string' && v)) {
+      throw new Error('a key entry is malformed');
+    }
+    if (!(key.privateKey instanceof Uint8Array) || key.privateKey.length === 0) {
+      throw new Error('a key entry is malformed');
+    }
+    if ((key.alg === MLDSA44) !== (key.id === MLDSA44_KEY_ID)) {
+      throw new Error('a key entry is malformed');
+    }
+    if (key.alg === MLDSA44 && requireFullCheck && !postQuantumAvailable()) {
+      throw new Error(
+        'checking the ML-DSA-44 key needs @noble/post-quantum; install it before making a ' +
+        'backup, so the backup is known to recover'
+      );
+    }
+    try {
+      checkStoredKey(key);
+    } catch (e) {
+      if (e instanceof IdentityError) throw new Error(e.message);
+      throw e;
+    }
   }
-  if (key.alg !== MLDSA44) return;
-  let decoded: { algorithm: string; rawKey: Uint8Array };
-  try {
-    decoded = decodeMultikey(key.publicKey);
-  } catch {
-    throw new Error('the ML-DSA-44 public key is not a Multikey');
+  if (
+    new Set(keys.map((k) => k.id)).size !== keys.length ||
+    new Set(keys.map((k) => k.alg)).size !== keys.length
+  ) {
+    throw new Error('it repeats a key: one key per slot and per algorithm');
   }
-  if (decoded.algorithm !== MLDSA44 || decoded.rawKey.length !== MLDSA44_PUBLIC_SIZE) {
-    throw new Error('the ML-DSA-44 public key is not an ML-DSA-44 key');
-  }
-  if (key.privateKey.length !== MLDSA44_SECRET_SIZE) {
-    throw new Error('the ML-DSA-44 private key is the wrong size');
-  }
-  const impl = optionalMlDsa44();
-  if (!impl) return;
-  const probe = new TextEncoder().encode('vouch-protocol key check');
-  let ok = false;
-  try {
-    ok = impl.verify(decoded.rawKey, probe, impl.sign(key.privateKey, probe));
-  } catch {
-    ok = false;
-  }
-  if (!ok) throw new Error('the ML-DSA-44 public key does not match its private key');
+}
+
+function backupBytes(seed: Uint8Array, did: string | null, keys: RecoveryKey[]): Buffer {
+  const backup: Record<string, unknown> = {
+    v: BACKUP_VERSION,
+    seed: pyB64Encode(seed),
+    keys: keys.map((k) => ({
+      id: k.id,
+      alg: k.alg,
+      public_key: k.publicKey,
+      private_key: pyB64Encode(k.privateKey),
+    })),
+  };
+  if (did) backup.did = did;
+  const body = Buffer.from(canonicalize(backup));
+  return Buffer.concat([crypto.createHash('sha256').update(body).digest(), body]);
 }
 
 /**
@@ -231,78 +295,137 @@ function checkKey(key: RecoveryKey): void {
  * in "#key-2") go into the shares too, so a recovered identity keeps the
  * post-quantum key its DID document publishes. Returns strings that start
  * with "vouch-recovery-2:".
+ *
+ * @throws Error bad parameters, a key that cannot be checked or does not
+ *   check out, or an identity holding a key type this release does not know
+ *   (it would be left out of the backup).
  */
 export function splitIdentity(keypair: SplittableIdentity, opts: SplitOptions): string[] {
-  const privateKeyJwk = typeof keypair === 'string' ? keypair : keypair.privateKeyJwk;
-  const did = typeof keypair === 'string' ? null : keypair.did ?? null;
-  const keys = typeof keypair === 'string' ? [] : keypair.additionalKeys ?? [];
+  let privateKeyJwk: string;
+  let did: string | null = null;
+  let keys: RecoveryKey[] = [];
+  if (typeof keypair === 'string') {
+    privateKeyJwk = keypair;
+  } else {
+    if (!keypair || typeof keypair.privateKeyJwk !== 'string') {
+      throw new TypeError('splitIdentity needs an identity or a private JWK string');
+    }
+    privateKeyJwk = keypair.privateKeyJwk;
+    did = keypair.did || null;
+    keys = [...(keypair.additionalKeys ?? [])];
+    if ((keypair.otherKeys ?? []).length > 0) {
+      throw new Error(
+        'this identity holds a key type this release does not know, which a backup would ' +
+        'leave out. Upgrade @vouch-protocol-official/sdk before backing it up'
+      );
+    }
+  }
   const seed = seedFromPrivateJwk(privateKeyJwk);
   if (seed.length !== 32) throw new Error('expected a 32-byte Ed25519 seed');
-  for (const key of keys) checkKey(key);
-  const backup: Record<string, unknown> = {
-    v: BACKUP_VERSION,
-    seed: Buffer.from(seed).toString('base64'),
-    keys: keys.map((k) => ({
-      id: k.id,
-      alg: k.alg,
-      public_key: k.publicKey,
-      private_key: Buffer.from(k.privateKey).toString('base64'),
-    })),
-  };
-  if (did) backup.did = did;
-  const body = canonicalize(backup);
-  const digest = crypto.createHash('sha256').update(body).digest();
-  const pieces = splitSecret(Buffer.concat([digest, Buffer.from(body)]), opts);
+  checkRows(keys, true);
+  const pieces = splitSecret(new Uint8Array(backupBytes(seed, did, keys)), opts);
   const setId = crypto.randomBytes(SET_ID_BYTES);
   return pieces.map(
     (piece) =>
-      SHARE_PREFIX +
-      Buffer.concat([setId, Buffer.from([opts.threshold]), Buffer.from(piece)]).toString('base64')
+      SHARE_PREFIX + pyB64Encode(Buffer.concat([setId, Buffer.from([opts.threshold]), Buffer.from(piece)]))
   );
 }
 
 export interface RecoveredIdentity {
   privateKeyJwk: string;
   publicKeyJwk: string;
-  did: string | null;
+  /**
+   * The DID the shares were made for, or the one the caller named. With
+   * neither, the did:key of the Ed25519 key.
+   */
+  did: string;
   /** Further keys the shares carried, such as the ML-DSA-44 key in "#key-2". */
   additionalKeys: RecoveryKey[];
 }
 
-function strictBase64(text: unknown, what: string): Buffer {
-  if (typeof text !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(text) || text.length % 4 !== 0) {
-    throw new Error(what);
+/** (set_id, threshold, index | body) of a "vouch-recovery-2:" share. */
+function decodeShare(share: string): { setId: Buffer; threshold: number; piece: Uint8Array } {
+  const raw = strictBase64(
+    trimShare(share).slice(SHARE_PREFIX.length),
+    'a recovery share is damaged: it is not canonical base64'
+  );
+  if (raw.length < HEADER_BYTES + 1) throw new Error('a recovery share is damaged: it is too short');
+  if (raw[SET_ID_BYTES] < 2) throw new Error('a recovery share is damaged: its threshold is below 2');
+  if (raw[SET_ID_BYTES + 1] === 0) throw new Error('a recovery share is damaged: index 0 is not a share');
+  return {
+    setId: Buffer.from(raw.subarray(0, SET_ID_BYTES)),
+    threshold: raw[SET_ID_BYTES],
+    piece: raw.slice(SET_ID_BYTES + 1),
+  };
+}
+
+/** Read J, which must be exactly its own canonical JSON with the known members. */
+function parseBackup(body: Uint8Array): { seed: Uint8Array; did: string | null; keys: RecoveryKey[] } {
+  let backup: unknown;
+  try {
+    backup = JSON.parse(UTF8.decode(body));
+  } catch (e) {
+    throw new Error(`it is not valid JSON text: ${(e as Error).message}`);
   }
-  return Buffer.from(text, 'base64');
+  if (!allWellFormed(backup)) throw new Error('it is not valid JSON text: it holds a lone surrogate');
+  if (!Buffer.from(canonicalize(backup)).equals(Buffer.from(body))) {
+    throw new Error('it is not in canonical form');
+  }
+  if (
+    !isJsonObject(backup) ||
+    !['v', 'seed', 'keys'].every((m) => Object.prototype.hasOwnProperty.call(backup, m)) ||
+    !Object.keys(backup).every((m) => BACKUP_MEMBERS.has(m))
+  ) {
+    throw new Error('it has unexpected members');
+  }
+  if (typeof backup.v !== 'number' || !Number.isInteger(backup.v) || backup.v !== BACKUP_VERSION) {
+    throw new Error('unknown backup version');
+  }
+  const seed = strictBase64(backup.seed, 'the seed is not canonical base64');
+  if (seed.length !== 32) throw new Error('the seed is not 32 bytes');
+  const hasDid = Object.prototype.hasOwnProperty.call(backup, 'did');
+  if (hasDid && (typeof backup.did !== 'string' || !backup.did)) {
+    throw new Error('its DID is not a DID');
+  }
+  const rows = backup.keys;
+  if (!Array.isArray(rows)) throw new Error('its key list is not a list');
+  const keys: RecoveryKey[] = [];
+  for (const row of rows) {
+    if (!isJsonObject(row) || Object.keys(row).sort().join(',') !== ROW_MEMBERS.join(',')) {
+      throw new Error('a key entry is malformed');
+    }
+    if (!ROW_MEMBERS.every((m) => typeof row[m] === 'string')) {
+      throw new Error('a key entry is malformed');
+    }
+    keys.push({
+      id: row.id as string,
+      alg: row.alg as string,
+      publicKey: row.public_key as string,
+      privateKey: strictBase64(row.private_key, 'a key entry is malformed'),
+    });
+  }
+  checkRows(keys, false);
+  return { seed, did: hasDid ? (backup.did as string) : null, keys };
 }
 
 function recoverBackup(shares: string[]): { seed: Uint8Array; did: string | null; keys: RecoveryKey[] } {
-  let setId: Buffer | null = null;
-  let threshold = -1;
-  const pieces: Uint8Array[] = [];
-  const seen = new Set<number>();
-  for (const share of shares) {
-    const raw = strictBase64(
-      share.slice(SHARE_PREFIX.length).trim(),
-      'a recovery share is damaged: it is not base64'
+  const decoded = shares.map(decodeShare);
+  const setIds = new Set(decoded.map((d) => d.setId.toString('hex')));
+  const thresholds = new Set(decoded.map((d) => d.threshold));
+  if (setIds.size !== 1 || thresholds.size !== 1) {
+    throw new Error(
+      'these shares come from different backups, or one of them is damaged; ' +
+      'use shares from one backup'
     );
-    if (raw.length < SET_ID_BYTES + 3) throw new Error('a recovery share is damaged: it is too short');
-    const id = raw.subarray(0, SET_ID_BYTES);
-    if (setId === null) {
-      setId = id;
-      threshold = raw[SET_ID_BYTES];
-    } else if (!setId.equals(id) || threshold !== raw[SET_ID_BYTES]) {
-      throw new Error('these shares come from different backups; use shares from one backup');
-    }
-    const piece = new Uint8Array(raw.subarray(SET_ID_BYTES + 1));
-    if (seen.has(piece[0])) throw new Error('the same share was given twice');
-    seen.add(piece[0]);
-    pieces.push(piece);
   }
-  if (pieces.length < threshold) {
-    throw new Error(`this backup needs ${threshold} shares to recover, and ${pieces.length} were given`);
+  const threshold = decoded[0].threshold;
+  if (new Set(decoded.map((d) => d.piece[0])).size !== decoded.length) {
+    throw new Error('the same share was given twice');
   }
-  const data = Buffer.from(combineShares(pieces));
+  if (decoded.length < threshold) {
+    throw new Error(`this backup needs ${threshold} shares to recover, and ${decoded.length} were given`);
+  }
+  const data = Buffer.from(combineShares(decoded.map((d) => d.piece)));
   const body = data.subarray(32);
   if (
     data.length < 33 ||
@@ -310,48 +433,25 @@ function recoverBackup(shares: string[]): { seed: Uint8Array; did: string | null
   ) {
     throw new Error('the shares do not recover a backup: one of them is damaged or altered');
   }
-  const unreadable = (why: string): Error => new Error(`the recovered backup cannot be read: ${why}`);
-  let backup: Record<string, unknown>;
   try {
-    backup = JSON.parse(body.toString('utf8')) as Record<string, unknown>;
-  } catch {
-    throw unreadable('it is not JSON');
+    return parseBackup(body);
+  } catch (e) {
+    throw new Error(`the recovered backup cannot be read: ${(e as Error).message}`);
   }
-  if (!backup || typeof backup !== 'object' || backup.v !== BACKUP_VERSION) {
-    throw unreadable('unknown backup version');
-  }
-  const seed = strictBase64(backup.seed, 'the recovered backup cannot be read: it has no seed');
-  if (seed.length !== 32) throw unreadable('the seed is not 32 bytes');
-  if (backup.did !== undefined && typeof backup.did !== 'string') throw unreadable('its DID is not a string');
-  if (!Array.isArray(backup.keys)) throw unreadable('it has no key list');
-  const keys: RecoveryKey[] = [];
-  for (const row of backup.keys as Array<Record<string, unknown>>) {
-    if (
-      !row ||
-      typeof row.id !== 'string' ||
-      typeof row.alg !== 'string' ||
-      typeof row.public_key !== 'string'
-    ) {
-      throw unreadable('a key entry is malformed');
-    }
-    const key: RecoveryKey = {
-      id: row.id,
-      alg: row.alg,
-      publicKey: row.public_key,
-      privateKey: new Uint8Array(strictBase64(row.private_key, 'the recovered backup cannot be read: a key entry is malformed')),
-    };
-    try {
-      checkKey(key);
-    } catch (e) {
-      throw unreadable((e as Error).message);
-    }
-    if (keys.some((k) => k.id === key.id || k.alg === key.alg)) throw unreadable('it repeats a key');
-    keys.push(key);
-  }
-  return { seed: new Uint8Array(seed), did: (backup.did as string | undefined) ?? null, keys };
 }
 
-function identityFromSeed(seed: Uint8Array, did: string | null, keys: RecoveryKey[]): RecoveredIdentity {
+/** The did:key of an Ed25519 seed's public key. */
+function didKeyOf(seed: Uint8Array): string {
+  const priv = crypto.createPrivateKey({
+    key: Buffer.concat([ED25519_PKCS8_PREFIX, Buffer.from(seed)]),
+    format: 'der',
+    type: 'pkcs8',
+  });
+  const x = crypto.createPublicKey(priv).export({ format: 'jwk' }).x as string;
+  return 'did:key:' + encodeEd25519Public(new Uint8Array(Buffer.from(x, 'base64url')));
+}
+
+function identityFromSeed(seed: Uint8Array, did: string, keys: RecoveryKey[]): RecoveredIdentity {
   const der = Buffer.concat([ED25519_PKCS8_PREFIX, Buffer.from(seed)]);
   const priv = crypto.createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
   const pub = crypto.createPublicKey(priv);
@@ -367,33 +467,35 @@ function identityFromSeed(seed: Uint8Array, did: string | null, keys: RecoveryKe
  * Recover an identity from `threshold` recovery shares. Returns the original
  * Ed25519 key, the DID the shares were made for, and any further keys they
  * carry. Pass `did` to name the identity when the shares do not; when they do,
- * it must match. Throws on too few shares, shares from different backups, a
- * damaged or altered share, or a mismatched DID.
+ * it must match. With no DID from either, the identity is named by the did:key
+ * of its Ed25519 key. Spaces, tabs and line breaks around a share are ignored.
+ *
+ * @throws Error too few shares, shares from different backups, a damaged or
+ *   altered share, or a `did` that does not match the shares.
  */
 export function recoverIdentity(shares: string[], opts?: { did?: string }): RecoveredIdentity {
-  if (!shares || shares.length === 0) throw new Error('no recovery shares were given');
-  const newFormat = shares.map((s) => typeof s === 'string' && s.startsWith(SHARE_PREFIX));
+  if (!Array.isArray(shares) || shares.length === 0) throw new Error('no recovery shares were given');
+  if (!shares.every((s) => typeof s === 'string')) throw new Error('each recovery share must be text');
+  const did = opts?.did || null;
+  const newFormat = shares.map((s) => trimShare(s).startsWith(SHARE_PREFIX));
   if (newFormat.some(Boolean) && !newFormat.every(Boolean)) {
     throw new Error('these shares come from different backups; use shares from one backup');
   }
   if (newFormat.every(Boolean)) {
-    const { seed, did, keys } = recoverBackup(shares);
-    if (opts?.did && did && opts.did !== did) {
-      throw new Error(`these shares are for ${did}, not ${opts.did}`);
+    const backup = recoverBackup(shares);
+    if (did && backup.did && did !== backup.did) {
+      throw new Error(`these shares are for ${backup.did}, not ${did}`);
     }
-    return identityFromSeed(seed, did ?? opts?.did ?? null, keys);
+    return identityFromSeed(backup.seed, backup.did || did || didKeyOf(backup.seed), backup.keys);
   }
   // Shares made before the backup format carry the Ed25519 seed only, with
   // no check value: too few or wrong shares give a different key.
-  const raw = shares.map((s) => new Uint8Array(Buffer.from(s, 'base64')));
+  const raw = shares.map((s) =>
+    strictBase64(trimShare(s), 'a recovery share is damaged: it is not canonical base64')
+  );
   const seed = combineShares(raw);
   if (seed.length !== 32) {
     throw new Error('recovered seed is not 32 bytes; wrong or too few shares');
   }
-  return identityFromSeed(seed, opts?.did ?? null, []);
-}
-
-function base64UrlDecode(s: string): Uint8Array {
-  const padded = s.replace(/-/g, '+').replace(/_/g, '/').padEnd(s.length + ((4 - (s.length % 4)) % 4), '=');
-  return new Uint8Array(Buffer.from(padded, 'base64'));
+  return identityFromSeed(seed, did || didKeyOf(seed), []);
 }

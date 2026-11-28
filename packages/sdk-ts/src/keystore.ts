@@ -236,12 +236,14 @@ function deriveKey(password: string, salt: Uint8Array, n: unknown, r: unknown, p
 /**
  * Check that a saved key is whole and that its two halves belong together.
  *
- * The halves are checked by signing a probe with the private key and
- * verifying it with the public key. That needs `@noble/post-quantum`; when it
- * is missing the sizes and the Multikey are still checked.
+ * The private key starts with the public key's seed (rho, bytes 0 to 31) and
+ * holds the public key's hash (tr, bytes 64 to 127, SHAKE-256 of the public
+ * key), so both are compared first; that needs no post-quantum package. Then
+ * a probe is signed with the private key and verified with the public key,
+ * which needs `@noble/post-quantum`; when it is missing that step is skipped.
  *
  * @throws IdentityDamagedError the key is the wrong size, or its public half
- *   does not verify what its private half signs.
+ *   does not belong to its private half.
  */
 export function checkStoredKey(key: StoredKey): void {
   if (key.alg !== MLDSA44) return;
@@ -257,6 +259,12 @@ export function checkStoredKey(key: StoredKey): void {
   }
   if (key.privateKey.length !== MLDSA44_SECRET_KEY_SIZE) {
     throw new IdentityDamagedError(`saved ${key.alg} private key is the wrong size`);
+  }
+  const rho = Buffer.from(key.privateKey.subarray(0, 32));
+  const tr = Buffer.from(key.privateKey.subarray(64, 128));
+  const publicHash = crypto.createHash('shake256', { outputLength: 64 }).update(publicKey).digest();
+  if (!rho.equals(Buffer.from(publicKey.subarray(0, 32))) || !tr.equals(publicHash)) {
+    throw new IdentityDamagedError(`saved ${key.alg} public key does not match its private key`);
   }
   if (!postQuantumAvailable()) return;
   const mlDsa44 = getMlDsa44();

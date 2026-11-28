@@ -29,16 +29,41 @@ const vector = JSON.parse(
 
 const b64url = (s: string): string => Buffer.from(s, 'base64').toString('base64url');
 
+// The message vouch.recovery raises for each failing case
+// (tests/fixtures/recovery/make_python_errors.py).
+const pythonErrors = JSON.parse(
+  fs.readFileSync(path.join(__dirname, 'fixtures', 'recovery', 'python-errors.json'), 'utf8')
+) as Record<string, string>;
+
 describe('recovery vector', () => {
   for (const c of vector.cases) {
     test(c.name, () => {
       const did = c.input.did || undefined;
       if (c.expected.error) {
         expect(() => recoverIdentity(c.input.shares, { did })).toThrow();
+        // The same words as the Python reference. Where Python adds its own
+        // codec's detail after "it is not valid JSON text:", the words up to
+        // there match.
+        let message = '';
+        try {
+          recoverIdentity(c.input.shares, { did });
+        } catch (e) {
+          message = (e as Error).message;
+        }
+        const want = pythonErrors[c.name];
+        expect(want, `no Python message recorded for "${c.name}"`).toBeDefined();
+        const cut = want.indexOf('it is not valid JSON text:');
+        if (cut >= 0) {
+          const head = want.slice(0, cut + 'it is not valid JSON text:'.length);
+          expect(message.startsWith(head)).toBe(true);
+        } else {
+          expect(message).toBe(want);
+        }
         return;
       }
       const got = recoverIdentity(c.input.shares, { did });
-      expect(got.did).toBe(c.expected.did ?? null);
+      expect(typeof c.expected.did).toBe('string');
+      expect(got.did).toBe(c.expected.did);
       expect(JSON.parse(got.privateKeyJwk).d).toBe(b64url(c.expected.seed!));
       expect(JSON.parse(got.publicKeyJwk).x).toBe(b64url(c.expected.public_key!));
       expect(

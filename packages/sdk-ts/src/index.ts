@@ -64,6 +64,7 @@ export {
   combineShares,
   splitIdentity,
   recoverIdentity,
+  SHARE_PREFIX as RECOVERY_SHARE_PREFIX,
 } from './recovery';
 export type { SplitOptions, RecoveredIdentity, RecoveryKey, SplittableIdentity } from './recovery';
 export {
