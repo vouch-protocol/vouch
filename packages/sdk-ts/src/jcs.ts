@@ -8,9 +8,14 @@
  * Mirrors `vouch/jcs.py`. Cross-implementation interop is REQUIRED: Python
  * and TypeScript MUST produce byte-identical output for the same input.
  *
- * Conformance: RFC 8785 §3.2 (object members sorted by code-point order),
- * §3.2.2 (number formatting via ECMAScript's ToString), §3.2.4 (string
- * escaping per JSON.stringify rules).
+ * Conformance: RFC 8785 §3.2.3 (object members sorted by their UTF-16 code
+ * units, which is what Array.prototype.sort does with no comparator),
+ * §3.2.2.3 (numbers written with ECMAScript's Number::toString), §3.2.2.2
+ * (strings escaped as JSON.stringify escapes them).
+ *
+ * Integers given as bigints are written exactly when they lie in
+ * [-2^63, 2^64 - 1], as the Python, Go and Rust implementations write them;
+ * beyond that they are written as the nearest double.
  */
 
 /**
@@ -48,6 +53,8 @@ function serialize(value: unknown): string {
         return formatNumber(value as number);
     }
 
+    if (t === 'bigint') return formatBigInt(value as bigint);
+
     if (t === 'string') return JSON.stringify(value);
 
     if (Array.isArray(value)) {
@@ -57,8 +64,9 @@ function serialize(value: unknown): string {
 
     if (t === 'object') {
         const obj = value as Record<string, unknown>;
-        // Sort keys by UTF-16 code-unit order, which matches Unicode code-point
-        // order for keys in the BMP. RFC 8785 §3.2 requires code-point order.
+        // RFC 8785 sorts members by their UTF-16 code units (so a character
+        // above U+FFFF sorts before U+E000..U+FFFF). The default sort compares
+        // UTF-16 code units, which is exactly that.
         const keys = Object.keys(obj).sort();
         const parts: string[] = [];
         for (const k of keys) {
@@ -73,16 +81,21 @@ function serialize(value: unknown): string {
 }
 
 /**
- * Number formatting per RFC 8785 §3.2.2.5 (ECMAScript ToString for numbers).
- *
- * For integers within the safe range, render as a plain integer string.
- * For non-integers, defer to ECMAScript's String(number) which already
- * matches the algorithm RFC 8785 specifies.
+ * Number formatting per RFC 8785 §3.2.2.3: ECMAScript's Number::toString,
+ * which is String(n), with -0 written as 0. Every double, integer-valued or
+ * not, goes through String(n): toFixed would write the exact binary value
+ * (1.8017545327810408e16 as 18017545327810408) where ECMAScript writes the
+ * shortest digits (18017545327810410).
  */
 function formatNumber(n: number): string {
-    if (Object.is(n, -0)) return '0'; // RFC 8785 normalizes -0 to 0
-    if (Number.isInteger(n) && Math.abs(n) < 1e21) {
-        return n.toFixed(0);
-    }
-    return String(n);
+    return Object.is(n, -0) ? '0' : String(n);
+}
+
+const INT64_MIN = -(BigInt(2) ** BigInt(63));
+const UINT64_MAX = BigInt(2) ** BigInt(64) - BigInt(1);
+
+/** An integer given exactly: written exactly within 64 bits, else as the nearest double. */
+function formatBigInt(n: bigint): string {
+    if (n >= INT64_MIN && n <= UINT64_MAX) return n.toString();
+    return formatNumber(Number(n));
 }
