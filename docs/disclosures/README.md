@@ -534,7 +534,7 @@ JWT, or JWK as the cryptographic envelope (PAD-001, 003, 013, 024, 026,
 `hybrid-eddsa-mldsa44-jcs-2026`) added as alternative embodiments of the
 same originally-claimed mechanism. The original abstracts, claims, and
 priority dates are preserved unchanged. The new embodiments are
-disclosed prior art under the same Apache 2.0 license.
+disclosed prior art under the same CC0 1.0 Universal dedication.
 
 **JCS determinism strengthening:** Six disclosures whose protocols
 benefit from deterministic byte-identical canonicalization across
@@ -563,4 +563,4 @@ Each disclosure follows a standard format:
 
 ## Legal Notice
 
-These disclosures are published as prior art under the Apache 2.0 license. They are intended to prevent patent assertion on the described concepts while allowing free use by the community.
+These disclosures are published as prior art and dedicated to the public domain under CC0 1.0 Universal. They are intended to prevent patent assertion on the described concepts while allowing free use by everyone. The Vouch Protocol code and specification are licensed separately under Apache 2.0.

@@ -7,7 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** AI Safety / LLM Coding-Assistant Governance / Local-First AI / Out-of-Band Extraction / Token-Budget Engineering  
 **Author:** Ramprasad Anandam Gaddam  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-017 (Cryptographic Proof of Reasoning), PAD-048 (Write-Only Asynchronous Context Ledger), PAD-049 (Decoupled Semantic Policy Extraction), PAD-052 (UI State Sniffing)  
 
 ---
@@ -203,6 +203,6 @@ The following aspects are disclosed as prior art:
 
 ## Prior Art Declaration
 
-This document is published as a defensive prior art disclosure under the Apache 2.0 license. The methods and systems described herein are hereby placed into the public domain to prevent patent monopolization. Any party implementing similar functionality after the publication date of this document cannot claim novelty for patent purposes.
+This document is published as a defensive prior art disclosure under CC0 1.0 Universal. The methods and systems described herein are hereby placed into the public domain to prevent patent monopolization. Any party implementing similar functionality after the publication date of this document cannot claim novelty for patent purposes.
 
 **Reference Implementation:** https://github.com/vouch-protocol/vouch

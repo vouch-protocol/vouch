@@ -7,7 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** AI Security / Prompt Injection Defense / Capability-Bounded Computing / Conversational Agent Architecture  
 **Author:** Ramprasad Anandam Gaddam  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-003 (Identity Sidecar), PAD-010 (Semantic Consent Signing), PAD-021 (Inverse Capability Protocol), PAD-042 (Standardized Metadata Schema), PAD-045 (Proof of Non-Hallucination)  
 
 ---

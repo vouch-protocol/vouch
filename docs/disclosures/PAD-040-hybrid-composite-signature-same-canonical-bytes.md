@@ -7,7 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** Post-Quantum Cryptography / Composite Signatures / Verifier Compatibility / Migration / Agent Identity  
 **Author:** Ramprasad Anandam Gaddam  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-001 (Cryptographic Agent Identity), PAD-033 (ZK PQ Signature Compression), PAD-034 (Composite Threshold Swarm Consensus), PAD-035 (Async Chunked Edge PQ Signatures), PAD-059 (Vouch-Amnesia Attestation Bridge)  
 
 **Revision History:**
@@ -216,8 +216,8 @@ implementable across heterogeneous runtimes without ambiguity.
 
 ## 6. Disclaimer
 
-This disclosure is published as defensive prior art under the Apache
-2.0 License. It is intended to prevent assertion of patents covering
+This disclosure is published as defensive prior art under CC0 1.0
+Universal. It is intended to prevent assertion of patents covering
 the disclosed mechanism. The author claims no exclusive rights to the
 described invention.
 

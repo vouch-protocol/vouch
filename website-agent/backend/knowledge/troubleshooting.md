@@ -199,6 +199,17 @@ across both.
 - TLS handshake at the network boundary: if sidecar is over network,
   ensure TLS certificate is valid
 
+### `vouch run` stops with exit code 125
+
+The launcher refused the policy, or the kernel cannot enforce the fence.
+
+- Check the kernel: `vouch run` needs Linux 5.13 or newer with Landlock
+  enabled. `python -c "from vouch.fence import landlock_abi; print(landlock_abi())"`
+  prints 0 when the fence cannot be enforced.
+- A workspace that contains `~/.vouch` is refused. Pick the project folder.
+- If the program lives outside the system folders, add it with `--rx`.
+  The error names the folder to add.
+
 ### Sidecar signs but verifier rejects
 
 Sidecar's DID and the verifier's expected issuer don't match. Verify:

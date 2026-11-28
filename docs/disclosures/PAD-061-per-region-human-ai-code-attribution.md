@@ -7,7 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** Software Provenance / AI Coding Governance / Accountability / Decentralized Identifiers / DevSecOps  
 **Author:** Ramprasad Anandam Gaddam  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-001 (Cryptographic Agent Identity), PAD-002 (Chain of Custody Delegation), PAD-003 (Identity Sidecar), PAD-007 (Automated Provenance via Input Telemetry), PAD-039 (JCS Deterministic Multi-Party Trust State), PAD-042 (Standardized Metadata Schema for AI Agent Ledger Signatures), PAD-056 (Capability-Bounded AI Assistant Output), PAD-059 (Vouch-Amnesia Attestation Bridge)
 
 ---

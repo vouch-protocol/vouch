@@ -3,6 +3,7 @@
 **Disclosure ID:** PAD-010  
 **Publication Date:** January 24, 2026  
 **Author:** Ramprasad Anandam Gaddam  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Status:** Public Domain / Prior Art  
 
 ---

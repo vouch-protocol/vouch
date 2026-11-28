@@ -7,7 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** AI Safety / Multi-Agent Systems / Agent-to-Agent Interoperability / Continuous Trust / Cross-Domain Authorization  
 **Author:** Ramprasad Anandam Gaddam  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-001 (Cryptographic Agent Identity), PAD-002 (Chain of Custody), PAD-016 (Dynamic Credential Renewal), PAD-104 (Per-Tool-Call Continuous-Trust Authorization)  
 
 ---
@@ -140,6 +140,6 @@ recomputation and resource binding are identical across MCP and A2A.
 ## Prior Art Declaration
 
 This document is published as a defensive disclosure to establish prior art as of
-the date above. The methods are released under Apache 2.0 and may be freely
+the date above. The methods are released under CC0 1.0 Universal and may be freely
 implemented. Publication is intended to prevent patenting by any party and to keep
 the methods available to the open Vouch Protocol ecosystem.

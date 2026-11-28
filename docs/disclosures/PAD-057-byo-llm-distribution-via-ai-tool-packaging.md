@@ -7,7 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** Developer Tooling / AI Agent Distribution / Open-Source Economics / Protocol Adoption  
 **Author:** Ramprasad Anandam Gaddam  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-003 (Identity Sidecar), PAD-038 (Agent Capability Discovery), PAD-042 (Standardized Metadata Schema), PAD-056 (Allow-List Bounded AI Assistant Signing)  
 
 ---
