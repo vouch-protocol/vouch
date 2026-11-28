@@ -1175,3 +1175,100 @@ def test_sidecar_key_file_refuses_nan(temp_keystore, tmp_path):
     )
     with pytest.raises(sidecar.SidecarError, match="not valid JSON"):
         sidecar.build_sidecar(parse("--key", str(path)))
+
+
+# ---------------------------------------------------------------------------
+# Rules every reader of identity files shares (Python, Go, TypeScript)
+# ---------------------------------------------------------------------------
+
+
+def _saved(tmp_path, password=None, edit=None):
+    import json as _json
+
+    km = KeyManager(str(tmp_path))
+    keys = generate_identity("shared.example.com")
+    km.create_identity(keys, password)
+    path = km._get_filename(keys.did)
+    if edit is not None:
+        data = _json.loads(open(path).read())
+        edit(data)
+        with open(path, "w") as f:
+            _json.dump(data, f)
+    return km, keys.did, path
+
+
+@pytest.mark.parametrize("value", [1, "yes", [], {}, None, 1e300])
+def test_encrypted_must_be_true_or_false(tmp_path, value):
+    km, did, _ = _saved(tmp_path, edit=lambda d: d.update(encrypted=value))
+    with pytest.raises(IdentityDamagedError, match="true or false"):
+        km.load_identity(did)
+
+
+def test_huge_encrypted_number_is_damage_not_unlocked(tmp_path):
+    km, did, path = _saved(tmp_path)
+    text = open(path).read().replace('"encrypted": false', '"encrypted": 1e400')
+    open(path, "w").write(text)
+    with pytest.raises(IdentityDamagedError):
+        km.load_identity(did)
+
+
+@pytest.mark.parametrize("value", ["", 7, None, '{"kty":"OKP","crv":"Ed25519","x":"AAAA"}'])
+def test_public_key_must_be_the_one_the_private_key_makes(tmp_path, value):
+    km, did, _ = _saved(tmp_path, edit=lambda d: d.update(public_key=value))
+    with pytest.raises(IdentityDamagedError):
+        km.load_identity(did)
+
+
+def test_public_key_is_required(tmp_path):
+    km, did, _ = _saved(tmp_path, edit=lambda d: d.pop("public_key"))
+    with pytest.raises(IdentityDamagedError):
+        km.load_identity(did)
+
+
+def test_only_regular_small_utf8_files_are_read(tmp_path):
+    import os
+
+    km, did, path = _saved(tmp_path)
+    original = open(path, "rb").read()
+    os.replace(path, path + ".real")
+    os.symlink(path + ".real", path)
+    with pytest.raises(IdentityDamagedError, match="regular file"):
+        km.load_identity(did)
+    assert km.get_public_key(did) is None
+    os.remove(path)
+    open(path, "wb").write(original[:-1] + b" " * (1 << 20) + b"}")
+    with pytest.raises(IdentityDamagedError, match="too large"):
+        km.load_identity(did)
+    open(path, "wb").write(original.replace(b'"algo"', b'"\xffalgo"'))
+    with pytest.raises(IdentityDamagedError, match="UTF-8"):
+        km.load_identity(did)
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"n": 1 << 30, "r": 8, "p": 1},
+        {"n": 1 << 20, "r": 32, "p": 1},
+        {"n": 1 << 14, "r": 8, "p": 1 << 10},
+        {"n": 16383, "r": 8, "p": 1},
+        {"n": 16384.0, "r": 8, "p": 1},
+        {"n": True, "r": 8, "p": 1},
+    ],
+)
+def test_scrypt_settings_are_checked_before_scrypt_runs(tmp_path, params):
+    import time
+
+    def edit(d):
+        d["kdf"]["params"].update(params)
+
+    km, did, _ = _saved(tmp_path, password="pw", edit=edit)
+    started = time.monotonic()
+    with pytest.raises(IdentityDamagedError, match="passphrase settings"):
+        km.load_identity(did, "pw")
+    assert time.monotonic() - started < 1
+
+
+def test_locked_file_without_its_sealed_key_fails_before_scrypt(tmp_path):
+    km, did, _ = _saved(tmp_path, password="pw", edit=lambda d: d.pop("cipher"))
+    with pytest.raises(IdentityDamagedError, match="locked key is missing"):
+        km.load_identity(did, "pw")

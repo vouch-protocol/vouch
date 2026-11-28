@@ -275,32 +275,135 @@ def _read_rows(
     return loaded, unknown
 
 
+# Limits every reader of identity files shares (Python, Go, TypeScript).
+_MAX_IDENTITY_FILE_BYTES = 1 << 20
+_MAX_SCRYPT_MEMORY = 256 << 20  # bytes: scrypt needs 128 * N * r
+_MAX_SCRYPT_WORK = 1 << 24  # N * r * p
+
+
+def _is_locked_data(data: Dict[str, Any]) -> bool:
+    """Whether a file is locked. "encrypted" must be absent, true or false."""
+    encrypted = data.get("encrypted", False)
+    if type(encrypted) is not bool:
+        raise _damaged("its 'encrypted' member is not true or false")
+    return encrypted
+
+
+def _read_json_file(path: str) -> Dict[str, Any]:
+    """Read an identity file: a regular file (not a link) of at most 1 MiB,
+    holding UTF-8 JSON text that is an object.
+
+    Raises:
+      FileNotFoundError: there is no file at ``path``.
+      IdentityDamagedError: anything else is wrong with it.
+    """
+    import stat
+
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        raise
+    if not stat.S_ISREG(info.st_mode):
+        raise _damaged("it is not a regular file")
+    if info.st_size > _MAX_IDENTITY_FILE_BYTES:
+        raise _damaged("it is too large")
+    with open(path, "rb") as f:
+        raw = f.read(_MAX_IDENTITY_FILE_BYTES + 1)
+    if len(raw) > _MAX_IDENTITY_FILE_BYTES:
+        raise _damaged("it is too large")
+    try:
+        data = json.loads(raw.decode("utf-8"), parse_constant=_refuse_constant)
+    except UnicodeDecodeError:
+        raise _damaged("it is not UTF-8 text") from None
+    except (json.JSONDecodeError, _NotJSON, RecursionError):
+        raise _damaged("it is not valid JSON") from None
+    if not isinstance(data, dict):
+        raise _damaged("it is not a JSON object")
+    identity_id = data.get("id")
+    if isinstance(identity_id, str):
+        try:
+            identity_id.encode("utf-8")
+        except UnicodeEncodeError:
+            raise _damaged("its 'id' is not valid text") from None
+    return data
+
+
+def _scrypt_settings(params: Any) -> Tuple[bytes, int, int, int]:
+    """The salt and scrypt cost a locked file names, refused when they are
+    malformed or would take too much memory or time."""
+    if not isinstance(params, dict):
+        raise _damaged("its passphrase settings are malformed")
+    n, r, p = params.get("n"), params.get("r"), params.get("p")
+    if not all(type(v) is int for v in (n, r, p)):
+        raise _damaged("its passphrase settings are malformed")
+    if n < 2 or n & (n - 1) or r < 1 or p < 1:
+        raise _damaged("its passphrase settings are malformed")
+    if 128 * n * r > _MAX_SCRYPT_MEMORY or n * r * p > _MAX_SCRYPT_WORK:
+        raise _damaged("its passphrase settings ask for too much memory or time")
+    try:
+        salt = base64.b64decode(params["salt"], validate=True)
+    except (KeyError, ValueError, TypeError):
+        raise _damaged("its passphrase settings are malformed") from None
+    return salt, n, r, p
+
+
+def _check_ed25519_halves(private_jwk: Any, public_jwk: Any) -> None:
+    """The stated public key must be the one the private key makes."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    try:
+        private = json.loads(private_jwk)
+        public = json.loads(public_jwk)
+        d = private["d"]
+        seed = base64.urlsafe_b64decode(d + "=" * (-len(d) % 4))
+        derived = (
+            Ed25519PrivateKey.from_private_bytes(seed)
+            .public_key()
+            .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        )
+        x = base64.urlsafe_b64encode(derived).rstrip(b"=").decode("ascii")
+    except Exception:
+        raise _damaged("its Ed25519 key cannot be read") from None
+    if (
+        not isinstance(public, dict)
+        or public.get("kty") != "OKP"
+        or public.get("crv") != "Ed25519"
+        or public.get("x") != x
+        or ("x" in private and private["x"] != x)
+    ):
+        raise _damaged("its public key does not match its private key")
+
+
 def _identity_from_data(data: Dict[str, Any], did: str, password: Optional[str]) -> KeyPair:
     """Open the keys of an identity file already read as JSON (see
     KeyManager.load_identity for the rules and the errors)."""
 
     cipher: Optional[ChaCha20Poly1305] = None
-    if data.get("encrypted"):
+    public_key = data.get("public_key")
+    if not isinstance(public_key, str) or not public_key:
+        raise _damaged("it has no public key")
+    if _is_locked_data(data):
         if not password:
             raise IdentityLockedError("Password required to decrypt identity")
 
+        # Check the cheap parts first, so a crafted file cannot make the
+        # reader run scrypt before it can say no.
+        kdf_info = data.get("kdf")
+        salt, n_cost, r_block, p_parallel = _scrypt_settings(
+            kdf_info.get("params") if isinstance(kdf_info, dict) else None
+        )
+        cipher_info = data.get("cipher")
+        if not isinstance(cipher_info, dict) or not all(
+            isinstance(cipher_info.get(name), str) for name in ("nonce", "ciphertext")
+        ):
+            raise _damaged("its locked key is missing")
         try:
-            # Extract KDF params
-            kdf_params = data["kdf"]["params"]
-            salt = base64.b64decode(kdf_params["salt"])
-
             # Derive key
-            kdf = Scrypt(
-                salt=salt,
-                length=32,
-                n=kdf_params["n"],
-                r=kdf_params["r"],
-                p=kdf_params["p"],
-            )
+            kdf = Scrypt(salt=salt, length=32, n=n_cost, r=r_block, p=p_parallel)
             key = kdf.derive(password.encode())
 
             # Decrypt
-            cipher_info = data["cipher"]
             nonce = base64.b64decode(cipher_info["nonce"])
             ciphertext = base64.b64decode(cipher_info["ciphertext"])
 
@@ -323,11 +426,12 @@ def _identity_from_data(data: Dict[str, Any], did: str, password: Optional[str])
         except KeyError:
             raise _damaged("it has no private key") from None
 
+    _check_ed25519_halves(private_key_jwk, public_key)
     rows, others = _read_rows(data, cipher)
     try:
         return KeyPair(
             did=data["id"],
-            public_key_jwk=data["public_key"],
+            public_key_jwk=public_key,
             private_key_jwk=private_key_jwk,
             additional_keys=rows,
             other_keys=others,
@@ -348,13 +452,7 @@ def load_identity_file(path: str, password: Optional[str] = None) -> KeyPair:
       FileNotFoundError: there is no file at ``path``.
       IdentityError: locked without a password, wrong password, or damaged.
     """
-    try:
-        with open(path, "r") as f:
-            data = json.load(f, parse_constant=_refuse_constant)
-    except (json.JSONDecodeError, _NotJSON):
-        raise _damaged("it is not valid JSON") from None
-    if not isinstance(data, dict):
-        raise _damaged("it is not a JSON object")
+    data = _read_json_file(path)
     if "id" not in data:
         if data.get("kty") != "OKP" or data.get("crv") != "Ed25519" or not data.get("d"):
             raise _damaged("it is neither an identity file nor an Ed25519 private JWK")
@@ -576,16 +674,9 @@ class KeyManager:
 
     def _read_file(self, did: str) -> Dict[str, Any]:
         filename = self._get_filename(did)
-        if not os.path.exists(filename):
+        if not os.path.lexists(filename):
             raise FileNotFoundError(f"Identity {did} not found")
-        try:
-            with open(filename, "r") as f:
-                data = json.load(f, parse_constant=_refuse_constant)
-        except (json.JSONDecodeError, _NotJSON):
-            raise _damaged("it is not valid JSON") from None
-        if not isinstance(data, dict):
-            raise _damaged("it is not a JSON object")
-        return data
+        return _read_json_file(filename)
 
     def load_identity(self, did: str, password: Optional[str] = None) -> KeyPair:
         """
@@ -693,7 +784,7 @@ class KeyManager:
     def is_locked(self, did: str) -> bool:
         """True when the identity file for ``did`` is locked with a passphrase."""
         try:
-            return bool(self._read_file(did).get("encrypted"))
+            return _is_locked_data(self._read_file(did))
         except (FileNotFoundError, IdentityError):
             return False
 
@@ -728,12 +819,9 @@ class KeyManager:
             filename = self._get_filename(did)
         except ValueError:
             return None
-        if not os.path.exists(filename):
-            return None
         try:
-            with open(filename, "r") as f:
-                data = json.load(f)
-        except (OSError, json.JSONDecodeError):
+            data = _read_json_file(filename)
+        except (OSError, IdentityError):
             return None
         # Different DIDs can map to the same filename, so the file has to name
         # this exact DID before its key is used for it.
@@ -748,16 +836,13 @@ class KeyManager:
         pattern = os.path.join(self.key_dir, "*.json")
         for filepath in glob.glob(pattern):
             try:
-                with open(filepath, "r") as f:
-                    data = json.load(f)
-                    identities.append(
-                        {
-                            "did": data["id"],
-                            "encrypted": data.get("encrypted", False),
-                            "file": filepath,
-                        }
-                    )
-            except Exception:
+                data = _read_json_file(filepath)
+                if not isinstance(data.get("id"), str):
+                    continue
+                identities.append(
+                    {"did": data["id"], "encrypted": _is_locked_data(data), "file": filepath}
+                )
+            except (OSError, IdentityError):
                 continue
         return identities
 

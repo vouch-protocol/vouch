@@ -260,7 +260,9 @@ def _identity_from_key_file(path: str, did: Optional[str]) -> ResolvedIdentity:
         raise SidecarError("the key file is not valid JSON")
 
     file_did = data.get("id") if isinstance(data.get("id"), str) else None
-    if data.get("encrypted"):
+    if type(data.get("encrypted", False)) is not bool:
+        raise SidecarError("the key file is damaged: its 'encrypted' member is not true or false")
+    if data.get("encrypted", False):
         raise SidecarError(
             "the key file is locked with a passphrase. Keep it in the keystore and start "
             "the sidecar with --did, which asks for the passphrase"
