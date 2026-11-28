@@ -824,8 +824,10 @@ class Sidecar:
         intent = request.get("intent")
         if request.get("payload") is not None:
             raise _Refusal(400, "this sidecar signs an intent; the payload form is not served here")
-        # The Go and TypeScript sidecars check for the post-quantum key before
-        # the intent, so a post-quantum request gets the same answer from all.
+        if not isinstance(intent, dict):
+            raise _Refusal(400, "the request needs an intent with action, target and resource")
+        # Checked here, after the intent is known to be an object and before its
+        # members are, in the same place as the Go and TypeScript sidecars.
         if post_quantum and self._cfg.post_quantum == PQ_NONE:
             raise _Refusal(
                 409,
@@ -833,8 +835,6 @@ class Sidecar:
                 if self._cfg.key_source == KEY_FROM_CLOUD
                 else _NO_SAVED_PQ_KEY,
             )
-        if not isinstance(intent, dict):
-            raise _Refusal(400, "the request needs an intent with action, target and resource")
         for name in ("action", "target", "resource"):
             if not isinstance(intent.get(name), str) or not intent[name]:
                 raise _Refusal(400, f"intent.{name} is required and must be a string")
