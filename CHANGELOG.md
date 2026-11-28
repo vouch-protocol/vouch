@@ -25,7 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scrypt cost a file asks for is limited. A file that breaks a rule is reported
   as damaged.
 - The TypeScript keystore reads and writes the identity file `vouch init` writes,
-  and never replaces a saved identity. Files in its earlier layout still open.
+  and never replaces a saved identity. Files in its earlier layout still open,
+  and `EncryptedFileKeyStore.migrate(did)` moves one to the new layout. Saving an
+  identity that is already saved changes nothing, and `Agent.create` keeps an
+  identity already saved for its domain. `getPublicKey` answers for the current
+  layout only.
 - The sidecars refuse numbers above 2^53-1 in an intent and text that is not
   valid Unicode, so all three sign exactly what the caller sent.
 - The `aws` extra installs boto3 and the `gcp` extra google-cloud-kms; the
