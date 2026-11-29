@@ -437,3 +437,96 @@ def test_a_revoke_token_with_an_inner_space_still_matches(signer_identity):
         "/revoke", json={"did": AGENT_DID}, headers={"Authorization": "Bearer two words"}
     )
     assert r.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# A revocation registry that cannot answer refuses, with a plain JSON answer
+# ---------------------------------------------------------------------------
+
+
+class _DownRegistry:
+    """A registry whose store is unreachable."""
+
+    async def is_revoked(self, did):
+        from vouch.revocation import RevocationUnavailable
+
+        raise RevocationUnavailable("revocation store unavailable")
+
+    async def revoke(self, **kwargs):
+        raise ConnectionError("store down")
+
+
+@pytest.fixture
+def down_client(signer_identity):
+    _, signer = signer_identity
+    app = create_validator_app(
+        coordinator=_quorum(),
+        signer=signer,
+        revocation=_DownRegistry(),
+        revoke_token=REVOKE_TOKEN,
+    )
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def test_heartbeat_is_refused_when_revocation_is_unavailable(down_client):
+    req = signed_session(AGENT_DID).build_request().to_dict()
+    r = down_client.post("/heartbeat", json=req)
+    assert r.status_code == 503
+    assert r.json() == {"ok": False, "reasons": ["revocation_unavailable"]}
+
+
+def test_session_status_reports_no_active_voucher_when_unavailable(down_client):
+    r = down_client.get(f"/sessions/{AGENT_DID}/any")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["has_active_voucher"] is False
+    assert body["revoked"] is None and body["error"] == "revocation_unavailable"
+
+
+def test_voucher_is_not_served_when_unavailable(signer_identity):
+    _, signer = signer_identity
+    registry = _FlakyRegistry()
+    app = create_validator_app(coordinator=_quorum(), signer=signer, revocation=registry)
+    client = TestClient(app, raise_server_exceptions=False)
+    req = signed_session(AGENT_DID).build_request().to_dict()
+    assert client.post("/heartbeat", json=req).status_code == 200
+    registry.down = True
+    r = client.get(f"/vouchers/{AGENT_DID}/{req['session_id']}")
+    assert r.status_code == 503 and r.json() == {"error": "revocation_unavailable"}
+    assert "proof" not in r.text
+
+
+def test_revoke_that_cannot_be_recorded_is_a_clean_answer(down_client):
+    r = down_client.post(
+        "/revoke",
+        json={"did": AGENT_DID, "reason": "leak"},
+        headers={"Authorization": f"Bearer {REVOKE_TOKEN}"},
+    )
+    assert r.status_code == 503 and r.json() == {"error": "revocation_unavailable"}
+
+
+def test_unexpected_registry_error_also_refuses(signer_identity):
+    _, signer = signer_identity
+
+    class Broken:
+        async def is_revoked(self, did):
+            raise KeyError("boom")
+
+    app = create_validator_app(coordinator=_quorum(), signer=signer, revocation=Broken())
+    client = TestClient(app, raise_server_exceptions=False)
+    req = signed_session(AGENT_DID).build_request().to_dict()
+    r = client.post("/heartbeat", json=req)
+    assert r.status_code == 503 and r.json()["reasons"] == ["revocation_unavailable"]
+    assert "boom" not in r.text
+
+
+class _FlakyRegistry:
+    def __init__(self):
+        self.down = False
+
+    async def is_revoked(self, did):
+        from vouch.revocation import RevocationUnavailable
+
+        if self.down:
+            raise RevocationUnavailable("revocation store unavailable")
+        return False

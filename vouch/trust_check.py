@@ -62,6 +62,10 @@ def default_trust_threshold(consequence: str) -> float:
     return DEFAULT_TRUST_THRESHOLDS[consequence]
 
 
+# The reason recorded when a revocation registry cannot answer.
+REASON_REVOCATION_UNAVAILABLE = "revocation_unavailable"
+
+
 @dataclass
 class TrustVerdict:
     """
@@ -310,6 +314,12 @@ async def verify_agent_call_async(
     """
     Same as `verify_agent_call`, but checks revocation against a registry.
 
+    When the registry cannot answer (it raises, for example
+    `vouch.revocation.RevocationUnavailable` because its store is down or the
+    published list is malformed), the call is refused: `ok` is False and
+    `reasons` holds "revocation_unavailable". A credential whose issuer
+    cannot be read is refused the same way, since there is nothing to check.
+
     Args:
       revocation: a RevocationRegistry (or anything with async is_revoked).
       issuer_did: DID to check for revocation. Defaults to the credential's
@@ -318,14 +328,20 @@ async def verify_agent_call_async(
     Every other argument is forwarded to `verify_agent_call`.
     """
     revoked = False
+    unavailable = False
     if revocation is not None:
         did = issuer_did
-        if did is None and isinstance(credential, dict):
-            did = credential.get("issuer")
-        if did:
-            revoked = await revocation.is_revoked(did)
+        if did is None:
+            did = _claimed_issuer(credential)
+        if not did:
+            unavailable = True
+        else:
+            try:
+                revoked = bool(await revocation.is_revoked(did))
+            except Exception:  # noqa: BLE001 - a registry that cannot answer refuses
+                unavailable = True
 
-    return verify_agent_call(
+    verdict = verify_agent_call(
         credential,
         public_key=public_key,
         revoked=revoked,
@@ -340,10 +356,32 @@ async def verify_agent_call_async(
         current_authority_status=current_authority_status,
         live_cosign_ok=live_cosign_ok,
     )
+    if unavailable:
+        verdict.ok = False
+        verdict.reasons.append(REASON_REVOCATION_UNAVAILABLE)
+    return verdict
+
+
+def _claimed_issuer(credential: Union[Dict[str, Any], str]) -> Optional[str]:
+    """The issuer DID a credential names (dict or JSON string), or None."""
+    if isinstance(credential, str):
+        import json
+
+        try:
+            credential = json.loads(credential)
+        except (ValueError, RecursionError):
+            return None
+    if not isinstance(credential, dict):
+        return None
+    issuer = credential.get("issuer")
+    if isinstance(issuer, dict):
+        issuer = issuer.get("id")
+    return issuer if isinstance(issuer, str) and issuer else None
 
 
 __all__ = [
     "DEFAULT_TRUST_THRESHOLDS",
+    "REASON_REVOCATION_UNAVAILABLE",
     "TrustVerdict",
     "default_trust_threshold",
     "verify_agent_call",

@@ -1,4 +1,7 @@
-"""Python runs the shared eddsa-jcs-2022, BitstringStatusList and proof-set vectors."""
+"""Python runs the shared eddsa-jcs-2022 and BitstringStatusList vectors.
+
+The proof-set vector (test-vectors/proof-set) is run by tests/test_proof_set_vector.py.
+"""
 
 import base64
 import copy
@@ -130,32 +133,3 @@ def test_status_list_sample_entries():
     out_of_range = dict(BSL["sample_credential_status_active"], statusListIndex="131072")
     with pytest.raises(StatusListError):
         verify_status(credential_status=out_of_range, status_list_credential=credential)
-
-
-# ---------------------------------------------------------------------------
-# proof-set-eddsa-mldsa44
-# ---------------------------------------------------------------------------
-
-PROOF_SET = _load("proof-set-eddsa-mldsa44", "vector.json")
-
-
-@pytest.mark.parametrize("case", PROOF_SET["cases"], ids=lambda c: c["name"])
-def test_proof_set_case(case):
-    pytest.importorskip("pqcrypto")
-    from vouch.data_integrity_hybrid import verify_dual
-
-    ed = Ed25519PublicKey.from_public_bytes(
-        base64.b64decode(PROOF_SET["ed25519"]["public_key_b64"])
-    )
-    ml = base64.b64decode(PROOF_SET["mldsa44"]["public_key_b64"])
-    try:
-        got = verify_dual(case["credential"], ed25519_public_key=ed, mldsa44_public_key=ml)
-    except ValueError:
-        got = False
-    assert got is case["expected"]
-
-
-def test_proof_set_seed_gives_the_published_key():
-    seed = base64.b64decode(PROOF_SET["ed25519"]["seed_b64"])
-    pub = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
-    assert base64.b64encode(pub).decode() == PROOF_SET["ed25519"]["public_key_b64"]

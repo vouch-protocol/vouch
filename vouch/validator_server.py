@@ -52,7 +52,7 @@ from .heartbeat import (
     _parse_iso,
 )
 from .quorum import HeartbeatQuorum
-from .revocation import MemoryRevocationStore, RevocationRegistry
+from .revocation import MemoryRevocationStore, RevocationRegistry, RevocationUnavailable
 
 logger = logging.getLogger("vouch.validator")
 
@@ -270,6 +270,21 @@ def create_validator_app(
 
     app = FastAPI(title="Vouch Validator", version="1")
 
+    async def _revoked(did: str) -> Optional[bool]:
+        """The DID's revocation state, or None when the registry cannot say.
+
+        None is treated as a refusal by every caller: no voucher is issued or
+        served while revocation cannot be checked.
+        """
+        try:
+            return bool(await revocation.is_revoked(did))
+        except RevocationUnavailable:
+            logger.warning("revocation status unavailable; refusing")
+            return None
+        except Exception as e:  # noqa: BLE001 - an unexpected store error also refuses
+            logger.warning("revocation check failed (%s); refusing", type(e).__name__)
+            return None
+
     def _sign_voucher(voucher: Dict[str, Any]) -> Dict[str, Any]:
         signed = dict(voucher)
         signed["proof"] = data_integrity.build_proof(
@@ -324,7 +339,10 @@ def create_validator_app(
             if isinstance(value, str) and len(value) > MAX_CANARY_LENGTH:
                 return _refused(f"{name}_too_long")
 
-        if await revocation.is_revoked(did):
+        revoked = await _revoked(did)
+        if revoked is None:
+            return _refused("revocation_unavailable", 503)
+        if revoked:
             return JSONResponse({"ok": False, "revoked": True}, status_code=403)
 
         # A rejected heartbeat is a valid, expected outcome, not a server error.
@@ -333,16 +351,19 @@ def create_validator_app(
 
     @app.get("/sessions/{did}/{session_id}")
     async def session_status(did: str, session_id: str) -> Dict[str, Any]:
-        revoked = await revocation.is_revoked(did)
+        revoked = await _revoked(did)
         lapsed = _session_lapsed(coordinator, did, session_id)
         voucher = voucher_store.get(did, session_id, now=_coordinator_now(coordinator))
-        return {
+        status: Dict[str, Any] = {
             "subject_did": did,
             "session_id": session_id,
-            "has_active_voucher": voucher is not None and not lapsed and not revoked,
+            "has_active_voucher": voucher is not None and not lapsed and revoked is False,
             "lapsed": lapsed,
             "revoked": revoked,
         }
+        if revoked is None:
+            status["error"] = "revocation_unavailable"
+        return status
 
     @app.get("/vouchers/{did}/{session_id}")
     async def get_voucher(did: str, session_id: str, request: Request) -> Response:
@@ -352,7 +373,10 @@ def create_validator_app(
             return JSONResponse({"error": "no_voucher_for_session"}, status_code=404)
         if _session_lapsed(coordinator, did, session_id):
             return JSONResponse({"error": "session_lapsed"}, status_code=404)
-        if await revocation.is_revoked(did):
+        revoked = await _revoked(did)
+        if revoked is None:
+            return JSONResponse({"error": "revocation_unavailable"}, status_code=503)
+        if revoked:
             return JSONResponse({"error": "revoked"}, status_code=404)
         etag = _etag(voucher)
         if request.headers.get("if-none-match") == etag:
@@ -404,7 +428,11 @@ def create_validator_app(
         revoked_by = body.get("revoked_by")
         if not isinstance(reason, str) or not isinstance(revoked_by, (str, type(None))):
             return JSONResponse({"error": "reason_and_revoked_by_must_be_strings"}, status_code=400)
-        record = await revocation.revoke(did=did, reason=reason, revoked_by=revoked_by)
+        try:
+            record = await revocation.revoke(did=did, reason=reason, revoked_by=revoked_by)
+        except Exception as e:  # noqa: BLE001 - the store could not record it
+            logger.warning("revocation could not be recorded (%s)", type(e).__name__)
+            return JSONResponse({"error": "revocation_unavailable"}, status_code=503)
         return JSONResponse(
             {"revoked": True, "did": did, "revoked_at": record.revoked_at}, status_code=200
         )

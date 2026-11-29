@@ -275,3 +275,65 @@ def test_at_time_applies_to_the_credential_window_too(validator):
         at_time=then + timedelta(seconds=5),
     )
     assert v.ok is True, v.reasons
+
+
+# ---------------------------------------------------------------------------
+# A registry that cannot answer refuses the call with a clear reason
+# ---------------------------------------------------------------------------
+
+
+class _DownRegistry:
+    def __init__(self, error=None):
+        from vouch.revocation import RevocationUnavailable
+
+        self.error = error or RevocationUnavailable("revocation store unavailable")
+        self.asked = []
+
+    async def is_revoked(self, did):
+        self.asked.append(did)
+        raise self.error
+
+
+def test_async_refuses_when_the_registry_cannot_answer(agent):
+    from vouch.trust_check import REASON_REVOCATION_UNAVAILABLE
+
+    _, signer, cred = agent
+    for error in (None, ConnectionError("redis down"), KeyError("x")):
+        registry = _DownRegistry(error)
+        v = asyncio.run(
+            verify_agent_call_async(
+                cred, public_key=signer.get_public_key_multikey(), revocation=registry
+            )
+        )
+        assert v.ok is False
+        assert REASON_REVOCATION_UNAVAILABLE in v.reasons
+        assert v.to_dict()["reasons"][-1] == "revocation_unavailable"
+
+
+def test_async_checks_revocation_for_a_json_string_credential(agent):
+    import json
+
+    ident, signer, cred = agent
+    registry = RevocationRegistry(local_store=MemoryRevocationStore(), check_remote=False)
+
+    async def run():
+        await registry.revoke(did=ident.did, reason="leaked")
+        return await verify_agent_call_async(
+            json.dumps(cred), public_key=signer.get_public_key_multikey(), revocation=registry
+        )
+
+    v = asyncio.run(run())
+    assert v.ok is False and v.revoked is True
+
+
+def test_async_refuses_a_credential_without_an_issuer_to_check(agent):
+    _, signer, cred = agent
+    stripped = {k: v for k, v in cred.items() if k != "issuer"}
+    registry = _DownRegistry()
+    v = asyncio.run(
+        verify_agent_call_async(
+            stripped, public_key=signer.get_public_key_multikey(), revocation=registry
+        )
+    )
+    assert v.ok is False and "revocation_unavailable" in v.reasons
+    assert registry.asked == []
