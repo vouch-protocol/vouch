@@ -31,7 +31,10 @@ def test_vector_file_matches_generator():
 
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
 def test_chain_verdict(case):
-    assert verify_delegation_chain(case["credential"], now=_at(case["now"])) == case["expected"]
+    got = verify_delegation_chain(
+        case["credential"], now=_at(case["now"]), trusted_roots=case["trustedRoots"]
+    )
+    assert got == case["expected"]
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
@@ -39,5 +42,7 @@ def test_full_verify_agrees(case):
     cred = case["credential"]
     issuer = cred["issuer"]
     leaf_key = issuer.split("did:key:", 1)[1]
-    ok, _ = Verifier.verify(cred, public_key=leaf_key, now=_at(case["now"]))
+    ok, _ = Verifier.verify(
+        cred, public_key=leaf_key, now=_at(case["now"]), trusted_roots=case["trustedRoots"]
+    )
     assert ok is (case["expected"] is None)

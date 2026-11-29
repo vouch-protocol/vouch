@@ -1,5 +1,5 @@
 {
-  "description": "v1.7 capability-attenuation delegation-chain validation vectors. Each case is a request to the delegation validator and the expected verdict. Every conforming implementation (Rust core, Python, Go, TypeScript) MUST produce the expected verdict. Request/verdict schema is defined in core::attenuation::validate_chain_json.",
+  "description": "v1.7 capability-attenuation delegation-chain validation vectors. Each case is a request to the delegation validator and the expected verdict. Every conforming implementation (Rust core, Python, Go, TypeScript) MUST produce the expected verdict. Request/verdict schema is defined in core::attenuation::validate_chain_json. A runner sends `requestJson` as is when a case has it; otherwise it serialises `request`, first setting the value at `inflate.path` to `inflate.char` repeated `inflate.count` times when a case has `inflate`. Only `valid`, `code`, `dimension`, `limit` and `linkIndex` are pinned. Rules: a dimension a link writes as null or with the wrong type is refused on every link, and a malformed root bound refuses the chain; a resource with a backslash, %2F or %5C (any case), an ASCII control character, or a '.' or '..' segment (with %2e read as '.') before the first '?' or '#' is refused; rates compare child.limit * parent.window <= parent.limit * child.window in exact integers, limits are integers 0..2^53-1, windows are P[nM][nD][T[nH][nM][nS]] with ASCII digits, a month of 30 days and at most 2^53-1 seconds; budget numbers and revokedIndices are integers 0..2^53-1 and clockSkewSeconds 0..120 (an integral float such as 2.0 counts as 2); a request option that is present must be well formed (null included); trustedRoots is a list of strings and an empty list trusts nobody; times follow test-vectors/time and compare to the nanosecond; policies compare in the JSON data model (true is not 1, 9 equals 9.0); there is no fixed depth limit, a caller's maxDepth still applies, a chain whose compact JSON encoding is larger than 1 MiB is refused with limit 'size', and JSON nested deeper than 128 levels is malformed; a TTL budget refuses a link whose effective window is open.",
   "spec": "w3c-cg-report v1.7 §9.3-9.6",
   "now": "2026-04-26T10:00:00Z",
   "cases": [
@@ -1051,6 +1051,4639 @@
         "valid": false,
         "code": "scope_exceeds_parent",
         "dimension": "action"
+      }
+    },
+    {
+      "name": "null_action_on_intermediate_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            },
+            "policy": {
+              "maxSpend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": null,
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "delete",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "action"
+      }
+    },
+    {
+      "name": "null_target_on_intermediate_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            },
+            "policy": {
+              "maxSpend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": null,
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "other",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "target"
+      }
+    },
+    {
+      "name": "null_resource_on_intermediate_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            },
+            "policy": {
+              "maxSpend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": null
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://evil/"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "resource"
+      }
+    },
+    {
+      "name": "null_rate_on_intermediate_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            },
+            "policy": {
+              "maxSpend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": null
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 1000,
+              "window": "PT1H"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "null_policy_on_intermediate_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            },
+            "policy": {
+              "maxSpend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": null
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 1000
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "null_valid_until_on_intermediate_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            },
+            "policy": {
+              "maxSpend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": null
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2030-01-01T00:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "time"
+      }
+    },
+    {
+      "name": "null_valid_from_on_intermediate_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            },
+            "policy": {
+              "maxSpend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": null,
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2020-01-01T00:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "time"
+      }
+    },
+    {
+      "name": "null_action_on_leaf_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": null,
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "action"
+      }
+    },
+    {
+      "name": "action_number_on_intermediate_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            },
+            "policy": {
+              "maxSpend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": 7,
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "action"
+      }
+    },
+    {
+      "name": "target_object_on_intermediate_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            },
+            "policy": {
+              "maxSpend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": {
+                "t": true
+              },
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "target"
+      }
+    },
+    {
+      "name": "resource_array_on_intermediate_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            },
+            "policy": {
+              "maxSpend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": [
+                "https://x/a"
+              ]
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "resource"
+      }
+    },
+    {
+      "name": "valid_until_number_on_intermediate_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            },
+            "policy": {
+              "maxSpend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": 0
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2030-01-01T00:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "time"
+      }
+    },
+    {
+      "name": "policy_string_on_intermediate_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            },
+            "policy": {
+              "maxSpend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": "strict"
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "rate_string_on_intermediate_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            },
+            "policy": {
+              "maxSpend": 50
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": "10/h"
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "intent_not_an_object_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": "read",
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "root_malformed_action_array_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": [
+                "read",
+                1
+              ],
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "delete",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "action"
+      }
+    },
+    {
+      "name": "root_null_action_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": null,
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "delete",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "action"
+      }
+    },
+    {
+      "name": "root_malformed_target_number_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": 5,
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "delete",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "target"
+      }
+    },
+    {
+      "name": "root_malformed_resource_array_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": [
+                "https://x/a"
+              ]
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "delete",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "resource"
+      }
+    },
+    {
+      "name": "root_malformed_rate_fraction_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 2.5,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "delete",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "root_malformed_policy_list_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": [
+              "maxSpend",
+              5
+            ]
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "delete",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "root_malformed_valid_until_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26 12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "delete",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "time"
+      }
+    },
+    {
+      "name": "root_malformed_single_link_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": [
+                "read",
+                1
+              ],
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "action"
+      }
+    },
+    {
+      "name": "resource_dot_segments_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/../../admin"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "resource"
+      }
+    },
+    {
+      "name": "resource_single_dot_segment_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/./b"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "resource"
+      }
+    },
+    {
+      "name": "resource_pct_dot_segments_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/%2e%2e/%2e%2e/admin"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "resource"
+      }
+    },
+    {
+      "name": "resource_pct_dot_mixed_case_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/.%2E/admin"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "resource"
+      }
+    },
+    {
+      "name": "resource_backslash_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/..\\..\\admin"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "resource"
+      }
+    },
+    {
+      "name": "resource_pct_2f_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/..%2F..%2Fadmin"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "resource"
+      }
+    },
+    {
+      "name": "resource_pct_5c_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/b%5c..%5cadmin"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "resource"
+      }
+    },
+    {
+      "name": "resource_control_char_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/.\t./admin"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "resource"
+      }
+    },
+    {
+      "name": "resource_dot_segment_before_query_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/..?next=1"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "resource"
+      }
+    },
+    {
+      "name": "resource_dots_inside_a_name_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/file..txt"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "resource_dot_prefixed_name_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/.well-known"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "resource_dots_in_query_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/b?path=../c"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "resource_trailing_slash_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "resource_parent_trailing_slash_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "rate_same_average_other_window_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 240,
+              "window": "P1D"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "rate_just_over_other_window_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 241,
+              "window": "P1D"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "rate_zero_parent_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 0,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 1,
+              "window": "P12000D"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "rate_month_is_thirty_days_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 100,
+              "window": "P1M"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 3,
+              "window": "P1D"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "rate_integral_float_limit_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 5.0,
+              "window": "PT1H"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "rate_fraction_limit_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 2.5,
+              "window": "PT1H"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "rate_negative_limit_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": -1,
+              "window": "PT1H"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "rate_bool_limit_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": true,
+              "window": "PT1H"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "rate_zero_window_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 1,
+              "window": "PT0S"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "rate_unicode_digit_window_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 1,
+              "window": "PT١H"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "rate_lowercase_window_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 1,
+              "window": "pt1h"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "rate_hours_without_t_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 1,
+              "window": "P1H"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "rate_fields_out_of_order_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 1,
+              "window": "PT1M1H"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "rate_empty_time_part_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 1,
+              "window": "P1DT"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "rate_huge_window_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 1,
+              "window": "P9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999D"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "rate_window_over_2p53_seconds_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 1,
+              "window": "P106751991167301D"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "rate_parent_window_over_2p53_seconds_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 1000,
+              "window": "P213503982334602D"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 58,
+              "window": "PT1H"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "policy_nested_true_vs_one_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "approval": {
+                "required": true
+              }
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "approval": {
+                "required": 1
+              }
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "policy_list_true_vs_one_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "flags": [
+                true
+              ]
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "flags": [
+                1
+              ]
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy"
+      }
+    },
+    {
+      "name": "policy_nested_int_vs_float_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "hours": [
+                9,
+                17
+              ]
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "hours": [
+                9.0,
+                17.0
+              ]
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "policy_nested_90_levels_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "blob": [
+                [
+                  [
+                    [
+                      [
+                        [
+                          [
+                            [
+                              [
+                                [
+                                  [
+                                    [
+                                      [
+                                        [
+                                          [
+                                            [
+                                              [
+                                                [
+                                                  [
+                                                    [
+                                                      [
+                                                        [
+                                                          [
+                                                            [
+                                                              [
+                                                                [
+                                                                  [
+                                                                    [
+                                                                      [
+                                                                        [
+                                                                          [
+                                                                            [
+                                                                              [
+                                                                                [
+                                                                                  [
+                                                                                    [
+                                                                                      [
+                                                                                        [
+                                                                                          [
+                                                                                            [
+                                                                                              [
+                                                                                                [
+                                                                                                  [
+                                                                                                    [
+                                                                                                      [
+                                                                                                        [
+                                                                                                          [
+                                                                                                            [
+                                                                                                              [
+                                                                                                                [
+                                                                                                                  [
+                                                                                                                    [
+                                                                                                                      [
+                                                                                                                        [
+                                                                                                                          [
+                                                                                                                            [
+                                                                                                                              [
+                                                                                                                                [
+                                                                                                                                  [
+                                                                                                                                    [
+                                                                                                                                      [
+                                                                                                                                        [
+                                                                                                                                          [
+                                                                                                                                            [
+                                                                                                                                              [
+                                                                                                                                                [
+                                                                                                                                                  [
+                                                                                                                                                    [
+                                                                                                                                                      [
+                                                                                                                                                        [
+                                                                                                                                                          [
+                                                                                                                                                            [
+                                                                                                                                                              [
+                                                                                                                                                                [
+                                                                                                                                                                  [
+                                                                                                                                                                    [
+                                                                                                                                                                      [
+                                                                                                                                                                        [
+                                                                                                                                                                          [
+                                                                                                                                                                            [
+                                                                                                                                                                              [
+                                                                                                                                                                                [
+                                                                                                                                                                                  [
+                                                                                                                                                                                    [
+                                                                                                                                                                                      [
+                                                                                                                                                                                        [
+                                                                                                                                                                                          [
+                                                                                                                                                                                            [
+                                                                                                                                                                                              [
+                                                                                                                                                                                                [
+                                                                                                                                                                                                  "x"
+                                                                                                                                                                                                ]
+                                                                                                                                                                                              ]
+                                                                                                                                                                                            ]
+                                                                                                                                                                                          ]
+                                                                                                                                                                                        ]
+                                                                                                                                                                                      ]
+                                                                                                                                                                                    ]
+                                                                                                                                                                                  ]
+                                                                                                                                                                                ]
+                                                                                                                                                                              ]
+                                                                                                                                                                            ]
+                                                                                                                                                                          ]
+                                                                                                                                                                        ]
+                                                                                                                                                                      ]
+                                                                                                                                                                    ]
+                                                                                                                                                                  ]
+                                                                                                                                                                ]
+                                                                                                                                                              ]
+                                                                                                                                                            ]
+                                                                                                                                                          ]
+                                                                                                                                                        ]
+                                                                                                                                                      ]
+                                                                                                                                                    ]
+                                                                                                                                                  ]
+                                                                                                                                                ]
+                                                                                                                                              ]
+                                                                                                                                            ]
+                                                                                                                                          ]
+                                                                                                                                        ]
+                                                                                                                                      ]
+                                                                                                                                    ]
+                                                                                                                                  ]
+                                                                                                                                ]
+                                                                                                                              ]
+                                                                                                                            ]
+                                                                                                                          ]
+                                                                                                                        ]
+                                                                                                                      ]
+                                                                                                                    ]
+                                                                                                                  ]
+                                                                                                                ]
+                                                                                                              ]
+                                                                                                            ]
+                                                                                                          ]
+                                                                                                        ]
+                                                                                                      ]
+                                                                                                    ]
+                                                                                                  ]
+                                                                                                ]
+                                                                                              ]
+                                                                                            ]
+                                                                                          ]
+                                                                                        ]
+                                                                                      ]
+                                                                                    ]
+                                                                                  ]
+                                                                                ]
+                                                                              ]
+                                                                            ]
+                                                                          ]
+                                                                        ]
+                                                                      ]
+                                                                    ]
+                                                                  ]
+                                                                ]
+                                                              ]
+                                                            ]
+                                                          ]
+                                                        ]
+                                                      ]
+                                                    ]
+                                                  ]
+                                                ]
+                                              ]
+                                            ]
+                                          ]
+                                        ]
+                                      ]
+                                    ]
+                                  ]
+                                ]
+                              ]
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "blob": [
+                [
+                  [
+                    [
+                      [
+                        [
+                          [
+                            [
+                              [
+                                [
+                                  [
+                                    [
+                                      [
+                                        [
+                                          [
+                                            [
+                                              [
+                                                [
+                                                  [
+                                                    [
+                                                      [
+                                                        [
+                                                          [
+                                                            [
+                                                              [
+                                                                [
+                                                                  [
+                                                                    [
+                                                                      [
+                                                                        [
+                                                                          [
+                                                                            [
+                                                                              [
+                                                                                [
+                                                                                  [
+                                                                                    [
+                                                                                      [
+                                                                                        [
+                                                                                          [
+                                                                                            [
+                                                                                              [
+                                                                                                [
+                                                                                                  [
+                                                                                                    [
+                                                                                                      [
+                                                                                                        [
+                                                                                                          [
+                                                                                                            [
+                                                                                                              [
+                                                                                                                [
+                                                                                                                  [
+                                                                                                                    [
+                                                                                                                      [
+                                                                                                                        [
+                                                                                                                          [
+                                                                                                                            [
+                                                                                                                              [
+                                                                                                                                [
+                                                                                                                                  [
+                                                                                                                                    [
+                                                                                                                                      [
+                                                                                                                                        [
+                                                                                                                                          [
+                                                                                                                                            [
+                                                                                                                                              [
+                                                                                                                                                [
+                                                                                                                                                  [
+                                                                                                                                                    [
+                                                                                                                                                      [
+                                                                                                                                                        [
+                                                                                                                                                          [
+                                                                                                                                                            [
+                                                                                                                                                              [
+                                                                                                                                                                [
+                                                                                                                                                                  [
+                                                                                                                                                                    [
+                                                                                                                                                                      [
+                                                                                                                                                                        [
+                                                                                                                                                                          [
+                                                                                                                                                                            [
+                                                                                                                                                                              [
+                                                                                                                                                                                [
+                                                                                                                                                                                  [
+                                                                                                                                                                                    [
+                                                                                                                                                                                      [
+                                                                                                                                                                                        [
+                                                                                                                                                                                          [
+                                                                                                                                                                                            [
+                                                                                                                                                                                              [
+                                                                                                                                                                                                [
+                                                                                                                                                                                                  "x"
+                                                                                                                                                                                                ]
+                                                                                                                                                                                              ]
+                                                                                                                                                                                            ]
+                                                                                                                                                                                          ]
+                                                                                                                                                                                        ]
+                                                                                                                                                                                      ]
+                                                                                                                                                                                    ]
+                                                                                                                                                                                  ]
+                                                                                                                                                                                ]
+                                                                                                                                                                              ]
+                                                                                                                                                                            ]
+                                                                                                                                                                          ]
+                                                                                                                                                                        ]
+                                                                                                                                                                      ]
+                                                                                                                                                                    ]
+                                                                                                                                                                  ]
+                                                                                                                                                                ]
+                                                                                                                                                              ]
+                                                                                                                                                            ]
+                                                                                                                                                          ]
+                                                                                                                                                        ]
+                                                                                                                                                      ]
+                                                                                                                                                    ]
+                                                                                                                                                  ]
+                                                                                                                                                ]
+                                                                                                                                              ]
+                                                                                                                                            ]
+                                                                                                                                          ]
+                                                                                                                                        ]
+                                                                                                                                      ]
+                                                                                                                                    ]
+                                                                                                                                  ]
+                                                                                                                                ]
+                                                                                                                              ]
+                                                                                                                            ]
+                                                                                                                          ]
+                                                                                                                        ]
+                                                                                                                      ]
+                                                                                                                    ]
+                                                                                                                  ]
+                                                                                                                ]
+                                                                                                              ]
+                                                                                                            ]
+                                                                                                          ]
+                                                                                                        ]
+                                                                                                      ]
+                                                                                                    ]
+                                                                                                  ]
+                                                                                                ]
+                                                                                              ]
+                                                                                            ]
+                                                                                          ]
+                                                                                        ]
+                                                                                      ]
+                                                                                    ]
+                                                                                  ]
+                                                                                ]
+                                                                              ]
+                                                                            ]
+                                                                          ]
+                                                                        ]
+                                                                      ]
+                                                                    ]
+                                                                  ]
+                                                                ]
+                                                              ]
+                                                            ]
+                                                          ]
+                                                        ]
+                                                      ]
+                                                    ]
+                                                  ]
+                                                ]
+                                              ]
+                                            ]
+                                          ]
+                                        ]
+                                      ]
+                                    ]
+                                  ]
+                                ]
+                              ]
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "max_depth_integral_float_counts",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "budget": {
+          "maxDepth": 2.0
+        },
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "verifier_budget_exceeded",
+        "limit": "depth"
+      }
+    },
+    {
+      "name": "max_depth_fraction_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "budget": {
+          "maxDepth": 2.5
+        },
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "max_depth_negative_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "budget": {
+          "maxDepth": -1
+        },
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "max_depth_string_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "budget": {
+          "maxDepth": "5"
+        },
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "max_depth_null_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "budget": {
+          "maxDepth": null
+        },
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "max_depth_over_2p53_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "budget": {
+          "maxDepth": 9007199254740992
+        },
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "ttl_budget_fraction_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "budget": {
+          "maxCumulativeTtlSeconds": 60.5
+        },
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "budget_not_an_object_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "budget": [],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "ttl_budget_open_window_exceeded",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            }
+          }
+        ],
+        "budget": {
+          "maxCumulativeTtlSeconds": 60
+        },
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "verifier_budget_exceeded",
+        "limit": "cumulative_ttl"
+      }
+    },
+    {
+      "name": "revoked_index_integral_float_revokes",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "revokedIndices": [
+          1.0
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "delegation_revoked",
+        "linkIndex": 1
+      }
+    },
+    {
+      "name": "revoked_index_past_the_chain_ignored",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "revokedIndices": [
+          7
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "revoked_index_negative_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "revokedIndices": [
+          -1
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "revoked_index_fraction_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "revokedIndices": [
+          0.5
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "revoked_index_string_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "revokedIndices": [
+          "1"
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "revoked_indices_not_a_list_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "revokedIndices": 1,
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "skew_string_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "clockSkewSeconds": "30",
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "skew_over_120_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "clockSkewSeconds": 121,
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "skew_negative_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "clockSkewSeconds": -1,
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "skew_fraction_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "clockSkewSeconds": 1.5,
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "skew_huge_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "clockSkewSeconds": 9223372036854775807,
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "skew_120_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "clockSkewSeconds": 120,
+        "nowIso": "2026-04-26T12:02:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "trusted_roots_string_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "trustedRoots": "did:web:root",
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "trusted_roots_non_string_entry_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "trustedRoots": [
+          7
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "trusted_roots_object_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "trustedRoots": {
+          "did:web:root": "key"
+        },
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "trusted_roots_empty_list_untrusted",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "trustedRoots": [],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "untrusted_principal"
+      }
+    },
+    {
+      "name": "trusted_roots_listed_root_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "trustedRoots": [
+          "did:web:other",
+          "did:web:root"
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "inverted_window_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T10:00:10Z",
+            "validUntil": "2026-04-26T10:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "outside_validity_window"
+      }
+    },
+    {
+      "name": "naive_time_on_link_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "time"
+      }
+    },
+    {
+      "name": "naive_now_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00"
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "missing_now_malformed",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": ""
+      },
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "valid_until_one_nanosecond_past_parent_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00.000000001Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "time"
+      }
+    },
+    {
+      "name": "valid_until_equal_with_fraction_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00.000Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "valid_until_offset_equal_instant_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T17:30:00+05:30"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "middle_link_without_window_still_bounded",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            }
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "time"
+      }
+    },
+    {
+      "name": "middle_link_without_window_outside_ancestor_window",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T09:30:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            }
+          },
+          {
+            "issuer": "did:web:b",
+            "subject": "did:web:c",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "outside_validity_window"
+      }
+    },
+    {
+      "name": "request_is_null_malformed",
+      "requestJson": "null",
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "request_is_array_malformed",
+      "requestJson": "[]",
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "request_is_not_json_malformed",
+      "requestJson": "{chain:",
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "request_nan_malformed",
+      "requestJson": "{\"chain\": [{\"issuer\": \"did:web:root\", \"subject\": \"did:web:a\", \"intent\": {\"action\": \"read\", \"target\": \"t\", \"resource\": \"https://x/a\"}, \"validFrom\": \"2026-04-26T09:00:00Z\", \"validUntil\": \"2026-04-26T12:00:00Z\", \"rate\": {\"limit\": NaN, \"window\": \"PT1H\"}}], \"nowIso\": \"2026-04-26T10:00:00Z\"}",
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "request_infinity_malformed",
+      "requestJson": "{\"chain\": [{\"issuer\": \"did:web:root\", \"subject\": \"did:web:a\", \"intent\": {\"action\": \"read\", \"target\": \"t\", \"resource\": \"https://x/a\"}, \"validFrom\": \"2026-04-26T09:00:00Z\", \"validUntil\": \"2026-04-26T12:00:00Z\", \"policy\": {\"maxSpend\": Infinity}}], \"nowIso\": \"2026-04-26T10:00:00Z\"}",
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "request_nested_too_deep_malformed",
+      "requestJson": "{\"chain\": [{\"issuer\": \"did:web:root\", \"subject\": \"did:web:a\", \"intent\": {\"action\": \"read\", \"target\": \"t\", \"resource\": \"https://x/a\"}, \"validFrom\": \"2026-04-26T09:00:00Z\", \"validUntil\": \"2026-04-26T12:00:00Z\", \"policy\": {\"blob\": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}}], \"nowIso\": \"2026-04-26T10:00:00Z\"}",
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "trustedRoots_null_malformed",
+      "requestJson": "{\"chain\": [{\"issuer\": \"did:web:root\", \"subject\": \"did:web:a\", \"intent\": {\"action\": \"read\", \"target\": \"t\", \"resource\": \"https://x/a\"}, \"validFrom\": \"2026-04-26T09:00:00Z\", \"validUntil\": \"2026-04-26T12:00:00Z\"}, {\"issuer\": \"did:web:a\", \"subject\": \"did:web:b\", \"intent\": {\"action\": \"read\", \"target\": \"t\", \"resource\": \"https://x/a\"}, \"validFrom\": \"2026-04-26T09:00:00Z\", \"validUntil\": \"2026-04-26T12:00:00Z\"}], \"nowIso\": \"2026-04-26T10:00:00Z\", \"trustedRoots\": null}",
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "revokedIndices_null_malformed",
+      "requestJson": "{\"chain\": [{\"issuer\": \"did:web:root\", \"subject\": \"did:web:a\", \"intent\": {\"action\": \"read\", \"target\": \"t\", \"resource\": \"https://x/a\"}, \"validFrom\": \"2026-04-26T09:00:00Z\", \"validUntil\": \"2026-04-26T12:00:00Z\"}, {\"issuer\": \"did:web:a\", \"subject\": \"did:web:b\", \"intent\": {\"action\": \"read\", \"target\": \"t\", \"resource\": \"https://x/a\"}, \"validFrom\": \"2026-04-26T09:00:00Z\", \"validUntil\": \"2026-04-26T12:00:00Z\"}], \"nowIso\": \"2026-04-26T10:00:00Z\", \"revokedIndices\": null}",
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "budget_null_malformed",
+      "requestJson": "{\"chain\": [{\"issuer\": \"did:web:root\", \"subject\": \"did:web:a\", \"intent\": {\"action\": \"read\", \"target\": \"t\", \"resource\": \"https://x/a\"}, \"validFrom\": \"2026-04-26T09:00:00Z\", \"validUntil\": \"2026-04-26T12:00:00Z\"}, {\"issuer\": \"did:web:a\", \"subject\": \"did:web:b\", \"intent\": {\"action\": \"read\", \"target\": \"t\", \"resource\": \"https://x/a\"}, \"validFrom\": \"2026-04-26T09:00:00Z\", \"validUntil\": \"2026-04-26T12:00:00Z\"}], \"nowIso\": \"2026-04-26T10:00:00Z\", \"budget\": null}",
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "clockSkewSeconds_null_malformed",
+      "requestJson": "{\"chain\": [{\"issuer\": \"did:web:root\", \"subject\": \"did:web:a\", \"intent\": {\"action\": \"read\", \"target\": \"t\", \"resource\": \"https://x/a\"}, \"validFrom\": \"2026-04-26T09:00:00Z\", \"validUntil\": \"2026-04-26T12:00:00Z\"}, {\"issuer\": \"did:web:a\", \"subject\": \"did:web:b\", \"intent\": {\"action\": \"read\", \"target\": \"t\", \"resource\": \"https://x/a\"}, \"validFrom\": \"2026-04-26T09:00:00Z\", \"validUntil\": \"2026-04-26T12:00:00Z\"}], \"nowIso\": \"2026-04-26T10:00:00Z\", \"clockSkewSeconds\": null}",
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "nowIso_null_malformed",
+      "requestJson": "{\"chain\": [{\"issuer\": \"did:web:root\", \"subject\": \"did:web:a\", \"intent\": {\"action\": \"read\", \"target\": \"t\", \"resource\": \"https://x/a\"}, \"validFrom\": \"2026-04-26T09:00:00Z\", \"validUntil\": \"2026-04-26T12:00:00Z\"}, {\"issuer\": \"did:web:a\", \"subject\": \"did:web:b\", \"intent\": {\"action\": \"read\", \"target\": \"t\", \"resource\": \"https://x/a\"}, \"validFrom\": \"2026-04-26T09:00:00Z\", \"validUntil\": \"2026-04-26T12:00:00Z\"}], \"nowIso\": null}",
+      "expect": {
+        "valid": false,
+        "code": "malformed_delegation"
+      }
+    },
+    {
+      "name": "long_narrowing_chain_ten_links_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:h0",
+            "subject": "did:web:h1",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:59:00Z",
+            "rate": {
+              "limit": 100,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:h1",
+            "subject": "did:web:h2",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/p1"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:58:00Z",
+            "rate": {
+              "limit": 99,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:h2",
+            "subject": "did:web:h3",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/p1/p2"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:57:00Z",
+            "rate": {
+              "limit": 98,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:h3",
+            "subject": "did:web:h4",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/p1/p2/p3"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:56:00Z",
+            "rate": {
+              "limit": 97,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:h4",
+            "subject": "did:web:h5",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/p1/p2/p3/p4"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:55:00Z",
+            "rate": {
+              "limit": 96,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:h5",
+            "subject": "did:web:h6",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/p1/p2/p3/p4/p5"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:54:00Z",
+            "rate": {
+              "limit": 95,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:h6",
+            "subject": "did:web:h7",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/p1/p2/p3/p4/p5/p6"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:53:00Z",
+            "rate": {
+              "limit": 94,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:h7",
+            "subject": "did:web:h8",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/p1/p2/p3/p4/p5/p6/p7"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:52:00Z",
+            "rate": {
+              "limit": 93,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:h8",
+            "subject": "did:web:h9",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/p1/p2/p3/p4/p5/p6/p7/p8"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:51:00Z",
+            "rate": {
+              "limit": 92,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:h9",
+            "subject": "did:web:h10",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/p1/p2/p3/p4/p5/p6/p7/p8/p9"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:50:00Z",
+            "rate": {
+              "limit": 91,
+              "window": "PT1H"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "long_chain_caller_max_depth_applies",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:h0",
+            "subject": "did:web:h1",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:59:00Z",
+            "rate": {
+              "limit": 100,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:h1",
+            "subject": "did:web:h2",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/p1"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:58:00Z",
+            "rate": {
+              "limit": 99,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:h2",
+            "subject": "did:web:h3",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/p1/p2"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:57:00Z",
+            "rate": {
+              "limit": 98,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:h3",
+            "subject": "did:web:h4",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/p1/p2/p3"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:56:00Z",
+            "rate": {
+              "limit": 97,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:h4",
+            "subject": "did:web:h5",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/p1/p2/p3/p4"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:55:00Z",
+            "rate": {
+              "limit": 96,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:h5",
+            "subject": "did:web:h6",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/p1/p2/p3/p4/p5"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:54:00Z",
+            "rate": {
+              "limit": 95,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:h6",
+            "subject": "did:web:h7",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/p1/p2/p3/p4/p5/p6"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:53:00Z",
+            "rate": {
+              "limit": 94,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:h7",
+            "subject": "did:web:h8",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/p1/p2/p3/p4/p5/p6/p7"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:52:00Z",
+            "rate": {
+              "limit": 93,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:h8",
+            "subject": "did:web:h9",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/p1/p2/p3/p4/p5/p6/p7/p8"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:51:00Z",
+            "rate": {
+              "limit": 92,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:h9",
+            "subject": "did:web:h10",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a/p1/p2/p3/p4/p5/p6/p7/p8/p9"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T11:50:00Z",
+            "rate": {
+              "limit": 91,
+              "window": "PT1H"
+            }
+          }
+        ],
+        "budget": {
+          "maxDepth": 9
+        },
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "verifier_budget_exceeded",
+        "limit": "depth"
+      }
+    },
+    {
+      "name": "chain_over_one_mib_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "verifier_budget_exceeded",
+        "limit": "size"
+      },
+      "inflate": {
+        "path": [
+          "chain",
+          0,
+          "note"
+        ],
+        "char": "a",
+        "count": 1100000
+      }
+    },
+    {
+      "name": "chain_just_under_one_mib_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      },
+      "inflate": {
+        "path": [
+          "chain",
+          0,
+          "note"
+        ],
+        "char": "a",
+        "count": 1040000
       }
     }
   ]

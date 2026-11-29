@@ -130,15 +130,25 @@ def build() -> Dict[str, Any]:
         return _issue(signer, intent, cid, chain=chain, **kw)
 
     cases: List[Dict[str, Any]] = []
+    roots = [root.did]
 
     def case(name, credential, expected, now=NOW, note=""):
         got = verify_delegation_chain(
-            credential, now=datetime.fromisoformat(now.replace("Z", "+00:00"))
+            credential,
+            now=datetime.fromisoformat(now.replace("Z", "+00:00")),
+            trusted_roots=roots,
         )
         if got != expected:
             raise SystemExit(f"{name}: reference returned {got!r}, intended {expected!r}")
         cases.append(
-            {"name": name, "note": note, "now": now, "credential": credential, "expected": expected}
+            {
+                "name": name,
+                "note": note,
+                "now": now,
+                "trustedRoots": roots,
+                "credential": credential,
+                "expected": expected,
+            }
         )
 
     case("valid_two_hop", leaf, None, note="root -> a -> b, each step narrows")
@@ -395,13 +405,21 @@ def build() -> Dict[str, Any]:
         note="the valid chain evaluated after its grants expired",
     )
 
+    _hardening_cases(case, root, a, b, root_grant, cap_root)
+
     return {
         "description": (
             "Delegation chain verification vectors (Specification 9.3). Each credential's "
             "delegationChain links embed the signed grant they came from (parentCredential). "
-            "Evaluate verify_delegation_chain at `now`: `expected` is null for a valid chain, "
-            "or the reason code. All identities are did:key, so every key resolves offline. "
-            "Full credential verification at `now` must succeed exactly when `expected` is null."
+            "Evaluate verify_delegation_chain at `now` with the case's `trustedRoots`: "
+            "`expected` is null for a valid chain, or the reason code. All identities are "
+            "did:key, so every key resolves offline. Full credential verification at `now` "
+            "with the same `trustedRoots` must succeed exactly when `expected` is null. "
+            "The comparison rules are the ones in test-vectors/delegation-attenuation: a "
+            "dimension a grant writes as null or with the wrong type is refused, a malformed "
+            "root bound refuses the chain, unsafe resources are refused, rates compare exactly "
+            "in integers, policies compare in the JSON data model, and there is no fixed depth "
+            "limit."
         ),
         "spec": "Specification 9.3",
         "version": "1.0",
@@ -409,11 +427,202 @@ def build() -> Dict[str, Any]:
     }
 
 
+def _hardening_cases(case, root, a, b, root_grant, cap_root) -> None:
+    """Grants that write a bound as null or malformed, unsafe resources, exact
+    rates, JSON-model policies, and a long chain that stays valid."""
+    seq = [900]
+
+    def cid() -> str:
+        seq[0] += 1
+        return f"urn:uuid:00000000-0000-4000-8000-{seq[0]:012d}"
+
+    def forged(signer, intent, chain, cred_id):
+        """Sign a credential whose intent the SDK would refuse to build."""
+        cred = vc.build_vouch_credential(
+            issuer_did=signer.did,
+            intent={"action": "x", "target": "x", "resource": "x"},
+            valid_seconds=86400,
+            delegation_chain=chain,
+            credential_id=cred_id,
+            valid_from=T0,
+        )
+        cred["credentialSubject"]["intent"] = intent
+        cred["proof"] = data_integrity.build_proof(
+            cred, signer._raw_priv, signer.verification_method_id(), created=T0
+        )
+        return cred
+
+    base = {"action": "read", "target": "calendar", "resource": CAL}
+
+    def two_hop(parent, mid_intent, leaf_intent):
+        mid_grant = forged(a, mid_intent, [_link(parent, a.did, mid_intent)], cid())
+        return forged(
+            b,
+            leaf_intent,
+            [_link(parent, a.did, mid_intent), _link(mid_grant, b.did, leaf_intent)],
+            cid(),
+        )
+
+    for dim, wide in (
+        ("action", {"action": "delete"}),
+        ("target", {"target": "payroll"}),
+        ("resource", {"resource": "https://evil.example/admin"}),
+        ("rate", {"rate": {"limit": 1000, "window": "PT1H"}}),
+    ):
+        mid = dict(base, delegatee=b.did)
+        mid[dim] = None
+        case(
+            f"null_{dim}_on_intermediate_grant",
+            two_hop(root_grant, mid, dict(base, **wide)),
+            f"scope_exceeds_parent:{dim}",
+            note=f"a's grant writes intent.{dim} = null; b then claims a {dim} root never granted",
+        )
+    mid = dict(base, delegatee=b.did, policy=None)
+    case(
+        "null_policy_on_intermediate_grant",
+        two_hop(cap_root, mid, dict(base, amount=80)),
+        "scope_exceeds_parent:policy",
+        note="a's grant writes intent.policy = null to drop the root's cap of 50",
+    )
+
+    def one_hop(parent, leaf_intent):
+        return forged(a, leaf_intent, [_link(parent, a.did, leaf_intent)], cid())
+
+    case(
+        "null_action_on_leaf",
+        one_hop(root_grant, dict(base, action=None)),
+        "scope_exceeds_parent:action",
+        note="the leaf writes intent.action = null",
+    )
+    for name, res in (
+        ("dot_segments", CAL + "/../../admin"),
+        ("pct_dot_segments", CAL + "/%2e%2e/%2e%2e/admin"),
+        ("backslash", CAL + "/..\\..\\admin"),
+        ("pct_2f", CAL + "/..%2F..%2Fadmin"),
+        ("pct_5c", CAL + "/x%5C..%5Cadmin"),
+    ):
+        case(
+            f"resource_{name}",
+            one_hop(root_grant, dict(base, resource=res)),
+            "scope_exceeds_parent:resource",
+            note=f"a string-prefix sub-resource that a normalising server resolves elsewhere: {res}",
+        )
+
+    def bad_root(intent_over):
+        return forged(root, dict(base, delegatee=a.did, **intent_over), None, cid())
+
+    case(
+        "root_malformed_action_array",
+        one_hop(bad_root({"action": ["read", 1]}), dict(base, action="delete")),
+        "scope_exceeds_parent:action",
+        note="the root grant signs action ['read', 1]",
+    )
+    case(
+        "root_resource_array",
+        one_hop(bad_root({"resource": [CAL]}), dict(base, resource="https://evil.example/")),
+        "scope_exceeds_parent:resource",
+        note="the root grant signs resource [CAL]",
+    )
+    for name, rate in (
+        ("rate_unicode_digit_window", {"limit": 1, "window": "PT١H"}),
+        ("rate_huge_window", {"limit": 1, "window": "P" + "9" * 400 + "D"}),
+    ):
+        case(
+            name,
+            one_hop(root_grant, dict(base, rate=rate)),
+            "scope_exceeds_parent:rate",
+            note=f"the leaf's rate window {rate['window'][:24]!r} is not a valid duration",
+        )
+    case(
+        "rate_zero_parent",
+        one_hop(
+            bad_root({"rate": {"limit": 0, "window": "PT1H"}}),
+            dict(base, rate={"limit": 1, "window": "P12000D"}),
+        ),
+        "scope_exceeds_parent:rate",
+        note="the root allows no events; one event per 12000 days is still more",
+    )
+    case(
+        "policy_nested_true_to_1",
+        one_hop(
+            bad_root({"policy": {"approval": {"required": True}}}),
+            dict(base, policy={"approval": {"required": 1}}),
+        ),
+        "scope_exceeds_parent:policy",
+        note="approval.required true restated as 1 is not the same JSON value",
+    )
+
+    hops = [_signer(f"hop-{i}") for i in range(1, 7)]
+    grant = _issue(
+        root,
+        dict(base, action=["read", "update"], delegatee=hops[0].did),
+        cid(),
+    )
+    resource = CAL
+    for i, signer in enumerate(hops):
+        resource = f"{resource}/h{i + 1}"
+        intent = dict(base, resource=resource)
+        if i + 1 < len(hops):
+            intent["delegatee"] = hops[i + 1].did
+        grant = _issue(signer, intent, cid(), parent=grant, valid_seconds=86400 - 60 * (i + 1))
+    case(
+        "long_valid_chain_six_links",
+        grant,
+        None,
+        note="six links (past the old five-link limit), each narrowing the resource and the window",
+    )
+
+
 def render() -> str:
     return json.dumps(build(), indent=2, ensure_ascii=False) + "\n"
+
+
+SIZE_OUT = OUT.parent / "size-guard.json"
+
+
+def size_guard() -> Dict[str, Any]:
+    """The 1 MiB encoded-chain guard. Each case copies `baseCase` from
+    vector.json and pads one grant inside its chain, so the padding breaks that
+    grant's signature: under the limit the signature check refuses it, over the
+    limit the guard refuses it first."""
+    path = ["credentialSubject", "delegationChain", 0, "parentCredential", "padding"]
+    return {
+        "description": (
+            "Encoded-size guard for delegation chains. For each case, copy the credential of "
+            "`baseCase` in vector.json, set the value at `inflate.path` to `inflate.char` "
+            "repeated `inflate.count` times, then evaluate verify_delegation_chain at that "
+            "case's `now` with its `trustedRoots`. A chain whose compact JSON encoding "
+            "(UTF-8) is larger than 1 MiB (1048576 bytes) is refused before any signature is "
+            "checked, so the over-limit case reports the guard and the under-limit case "
+            "reports the broken grant signature. There is no fixed depth limit."
+        ),
+        "spec": "Specification 9.4",
+        "version": "1.0",
+        "maxChainBytes": 1048576,
+        "cases": [
+            {
+                "name": "chain_over_one_mib_refused_before_signatures",
+                "baseCase": "valid_two_hop",
+                "inflate": {"path": path, "char": "a", "count": 1100000},
+                "expected": "verifier_budget_exceeded",
+                "limit": "size",
+            },
+            {
+                "name": "chain_under_one_mib_signatures_checked",
+                "baseCase": "valid_two_hop",
+                "inflate": {"path": path, "char": "a", "count": 1000000},
+                "expected": "delegation_signature_invalid",
+            },
+        ],
+    }
+
+
+def render_size_guard() -> str:
+    return json.dumps(size_guard(), indent=2, ensure_ascii=False) + "\n"
 
 
 if __name__ == "__main__":
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(render(), encoding="utf-8")
-    print(f"wrote {OUT.relative_to(ROOT)}")
+    SIZE_OUT.write_text(render_size_guard(), encoding="utf-8")
+    print(f"wrote {OUT.relative_to(ROOT)} and {SIZE_OUT.relative_to(ROOT)}")

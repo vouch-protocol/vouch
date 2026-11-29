@@ -472,15 +472,21 @@ class Signer:
         """
         from .attenuation import capability_view, effective_capability, non_expansion
 
-        parent_subject = parent_credential.get("credentialSubject", {})
-        parent_intent = parent_subject.get("intent", {})
+        parent_subject = parent_credential.get("credentialSubject")
+        parent_intent = parent_subject.get("intent") if isinstance(parent_subject, dict) else None
+        if not isinstance(parent_intent, dict):
+            raise ValueError("Delegation refused: the parent grant carries no intent object")
         parent_chain = parent_subject.get("delegationChain") or []
+        if not isinstance(parent_chain, list):
+            raise ValueError("Delegation refused: the parent grant's delegationChain is not a list")
 
         # Resource first, so the long-standing error message is unchanged.
         parent_resource = parent_intent.get("resource", "")
         child_resource = current_intent.get("resource", "")
         if (
-            parent_resource
+            isinstance(parent_resource, str)
+            and isinstance(child_resource, str)
+            and parent_resource
             and child_resource
             and not _is_sub_resource(child_resource, parent_resource)
         ):
@@ -572,11 +578,12 @@ class Signer:
 
 
 def _parse_vc_time(value: Any) -> Optional[datetime]:
-    if not isinstance(value, str) or not value:
-        return None
+    """A grant's protocol time (`vouch.timefmt`), or None when malformed."""
+    from .timefmt import ProtocolTimeError, parse_protocol_time
+
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
-    except ValueError:
+        return parse_protocol_time(value)
+    except ProtocolTimeError:
         return None
 
 
@@ -588,13 +595,16 @@ def _clamp_to_parent_window(
     """Fit a child credential's window inside its parent grant's window.
 
     The child starts no earlier than the grant and ends no later than it.
-    Raises ValueError if the grant has no usable window or has expired.
+    Raises ValueError if the grant has no usable window or has expired, or if
+    `valid_from` has no timezone.
     """
+    from .timefmt import resolve_now
+
     parent_from = _parse_vc_time(parent_credential.get("validFrom"))
     parent_until = _parse_vc_time(parent_credential.get("validUntil"))
     if parent_from is None or parent_until is None:
         raise ValueError("Delegation refused: the parent grant has no validity window")
-    start = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    start = resolve_now(valid_from, "valid_from")
     start = max(start, parent_from)
     remaining = int((parent_until - start).total_seconds())
     if remaining <= 0:
@@ -628,14 +638,14 @@ def _parent_proof_binding_value(parent_credential: dict) -> str:
 
 def _is_sub_resource(child: str, parent: str) -> bool:
     """
-    True if `child` is a sub-resource of `parent`. Conservative URL-prefix
-    match: child must equal parent or extend it after a path separator.
+    True if `child` is a sub-resource of `parent`: the same rule the verifier
+    applies (`vouch.attenuation.resource_within`). The child must equal the
+    parent or extend it after a path separator, trailing slashes are ignored,
+    and a child with a dot segment, a backslash, %2F or %5C is refused.
     """
-    if child == parent:
-        return True
-    if child.startswith(parent.rstrip("/") + "/"):
-        return True
-    return False
+    from .attenuation import resource_within
+
+    return resource_within(child, parent)
 
 
 def _normalize_public_key(public_key: str) -> tuple:
