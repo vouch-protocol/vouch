@@ -256,7 +256,7 @@ Agents using `did:web` MUST host a DID Document at `https://<domain>/.well-known
 }
 ```
 
-The Multikey format is algorithm-agnostic. The same `verificationMethod` slot supports Ed25519 (multicodec `ed25519-pub`, varint `0xed01`), ECDSA P-256 (`p256-pub`), ML-DSA-44 (`mldsa44-pub`, see Section 13), and additional algorithms as registered. A DID Document MAY contain multiple verification methods to support the dual-proof post-quantum profile (Section 13), with one verification method per cryptosuite the issuer is prepared to sign under.
+The Multikey format is algorithm-agnostic. The same `verificationMethod` slot supports Ed25519 (multicodec `ed25519-pub`, varint `0xed01`), ECDSA P-256 (`p256-pub`), ML-DSA-44 (`mldsa-44-pub`, `0x1210`, see Section 13), and additional algorithms as registered. A DID Document MAY contain multiple verification methods to support the dual-proof post-quantum profile (Section 13), with one verification method per cryptosuite the issuer is prepared to sign under.
 
 ---
 
@@ -302,7 +302,7 @@ A Vouch Credential is a W3C Verifiable Credential [VC-DATA-MODEL-2.0] secured by
 Two notes on this example:
 
 - **The `id` property is OPTIONAL.** Per VC 2.0, a Verifiable Credential is not required to carry an `id`. Vouch Credentials whose verifier-side audit chain is the `proof.created` + `issuer` + JCS-canonical bytes (the common case for ephemeral, short-lived intent assertions) MAY omit `id`. A `urn:uuid` value is RECOMMENDED for credentials that are persisted, replayed, or correlated across audit logs.
-- **The `intent` object is an authorization capability in shape.** A reader familiar with ZCAP-LD will recognize the `action` / `target` / `resource` triple as an unscoped invocation of a capability. Vouch deliberately uses RFC 8785 JCS canonicalization rather than JSON-LD canonicalization, and binds each delegation link to an explicit `resource` URI (Section 9); Appendix A summarizes the trade-offs and the prior-art relationship to ZCAP-LD.
+- **The `intent` object is an authorization capability in shape.** A reader familiar with ZCAP-LD will recognize the `action` / `target` / `resource` triple as an unscoped invocation of a capability. Vouch deliberately uses RFC 8785 JCS canonicalization rather than JSON-LD canonicalization, and binds each delegation link to an explicit `resource` (Section 9); Appendix A summarizes the trade-offs and the prior-art relationship to ZCAP-LD.
 
 ### 5.3 Required Properties
 
@@ -312,11 +312,11 @@ Two notes on this example:
 | `id` | OPTIONAL | URI | A unique identifier for the credential. RECOMMENDED (UUID URN form) for credentials that are persisted, replayed, or correlated across audit logs; MAY be omitted for ephemeral, short-lived intent credentials. Aligns with VC 2.0, which makes `id` optional. |
 | `type` | REQUIRED | Array | MUST contain `"VerifiableCredential"` and `"VouchCredential"`. |
 | `issuer` | REQUIRED | DID | The DID of the issuing agent. |
-| `validFrom` | REQUIRED | XML Schema datetime | Timestamp before which the credential is not valid. |
-| `validUntil` | REQUIRED | XML Schema datetime | Expiration. RECOMMENDED maximum: 300 seconds after `validFrom`. |
+| `validFrom` | REQUIRED | Protocol time (Section 8.2) | Timestamp before which the credential is not valid. |
+| `validUntil` | REQUIRED | Protocol time (Section 8.2) | Expiration. RECOMMENDED maximum: 300 seconds after `validFrom`. MUST NOT be earlier than `validFrom`. |
 | `credentialSubject` | REQUIRED | Object | Contains agent intent. See Section 5.4. |
 | `proof` | REQUIRED | Object | Data Integrity proof. See Section 5.5. |
-| `credentialStatus` | OPTIONAL | Object | Revocation reference (e.g., StatusList2021 / BitstringStatusList). |
+| `credentialStatus` | OPTIONAL | Object or Array | BitstringStatusList reference (Section 11.2). When present, a verifier MUST check it unless the relying party explicitly turns status checking off. |
 
 ### 5.4 Credential Subject
 
@@ -325,7 +325,7 @@ The `credentialSubject` object MUST contain:
 | Property | Required | Type | Description |
 |---|---|---|---|
 | `id` | REQUIRED | DID | The DID of the agent the credential describes. For self-issued credentials, equal to `issuer`. |
-| `vouchVersion` | REQUIRED | String | Protocol version. Current: `"1.0"`. |
+| `vouchVersion` | REQUIRED | String | Protocol version. Current: `"1.0"`. A verifier MUST refuse a credential whose `vouchVersion` is missing or is not a version it supports. |
 | `intent` | REQUIRED | Object | The action being authorized. See Section 5.4.1. |
 | `reputationScore` | OPTIONAL | Integer (0-100) | Agent's self-reported reputation score. |
 | `delegationChain` | OPTIONAL | Array | Ordered list of delegation links (see Section 9). |
@@ -338,9 +338,9 @@ The `intent` object describes the agent's authorized action. It MUST include:
 |---|---|---|
 | `action` | REQUIRED | The action being performed (e.g., `"read_database"`, `"execute_trade"`, `"submit_claim"`) |
 | `target` | REQUIRED | The semantic target of the action (e.g., `"users_table"`, `"order:42"`) |
-| `resource` | REQUIRED | A URI identifying the specific resource (e.g., `"https://api.example.com/v1/users"`, a database connection string, an MCP tool URI) |
+| `resource` | REQUIRED | A non-empty string naming the resource: a URL (e.g., `"https://api.example.com/v1/users"`), a relative name such as `"reports/q3.txt"`, a database connection string, or an MCP tool URI |
 
-The `resource` field is REQUIRED to support precise authorization-capability semantics (see Section 9 and [[PAD-021](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-021-inverse-capability-protocol.md)] Inverse Capability Protocol). Implementations MUST NOT issue Vouch Credentials with vague or missing resource bindings.
+The `resource` field is REQUIRED to support precise authorization-capability semantics (see Section 9 and [[PAD-021](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-021-inverse-capability-protocol.md)] Inverse Capability Protocol). Implementations MUST NOT issue Vouch Credentials with vague or missing resource bindings. A verifier MUST refuse a credential whose `resource` is missing or is not a non-empty string; it does not check URI syntax. A relying party that expects a particular resource compares `resource` to it exactly.
 
 Application-specific fields MAY be included.
 
@@ -352,10 +352,12 @@ The `proof` object MUST conform to [VC-DATA-INTEGRITY] using the `eddsa-jcs-2022
 |---|---|---|
 | `type` | REQUIRED | MUST be `"DataIntegrityProof"` |
 | `cryptosuite` | REQUIRED | MUST be `"eddsa-jcs-2022"` for the classical proof. For the dual-proof post-quantum profile (Section 13), a second proof object in the same `proof` array uses `"mldsa44-jcs-2024"`. The transitional composite identifier `"hybrid-eddsa-mldsa44-jcs-2026"` is retained for v1.6.x interop only. |
-| `created` | REQUIRED | XML Schema datetime |
-| `verificationMethod` | REQUIRED | DID URL of the verification method (e.g., `did:web:agent.example.com#key-1`) |
+| `created` | REQUIRED | Protocol time (Section 8.2) |
+| `verificationMethod` | REQUIRED | DID URL of a verification method of the issuer (e.g., `did:web:agent.example.com#key-1`). The DID before `#` MUST equal `issuer`. |
 | `proofPurpose` | REQUIRED | MUST be `"assertionMethod"` |
-| `proofValue` | REQUIRED | Multibase-encoded signature |
+| `proofValue` | REQUIRED | Multibase-encoded signature. For `eddsa-jcs-2022`: `z` followed by base58btc that decodes to exactly 64 bytes. For `mldsa44-jcs-2024`: `u` followed by base64url without padding, in its one canonical form, that decodes to exactly 2,420 bytes. |
+
+These rules apply to every proof, including each member of a proof set. A verifier MUST refuse a proof that breaks any of them.
 
 The dual-proof post-quantum profile, in which Ed25519 and ML-DSA-44 proofs are computed over the same RFC 8785 JCS-canonicalized bytes, is described in [[PAD-040](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-040-hybrid-composite-signature-same-canonical-bytes.md)] (Dual-Proof Same-Canonical-Bytes Property). Algorithm-agnostic verification method resolution via Multikey multicodec discrimination, which lets a verifier route a credential to the correct cryptographic backend without negotiation, is described in [[PAD-041](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-041-multikey-algorithm-agnostic-verification.md)] (Algorithm-Agnostic Verification via Multikey Multicodec).
 
@@ -441,15 +443,14 @@ Implementations MUST generate Ed25519 keys using a cryptographically secure rand
 
 To issue a Vouch Credential, the signer:
 
-1. Constructs the credential object with all REQUIRED fields (Section 5).
-2. Constructs an unsigned `proof` object containing all proof properties EXCEPT `proofValue`.
-3. Adds the unsigned proof to the credential.
-4. Canonicalizes the entire credential (including the unsigned proof) using JSON Canonicalization Scheme (JCS) [RFC 8785].
-5. Computes a SHA-256 digest of the canonicalized bytes.
-6. Signs the digest using the Ed25519 private key.
-7. Adds the multibase-encoded signature as `proof.proofValue`.
+1. Constructs the credential object with all REQUIRED fields (Section 5), without `proof`.
+2. Constructs the proof configuration: every proof property EXCEPT `proofValue`, together with the credential's `@context`.
+3. Canonicalizes the proof configuration and the credential, each with JSON Canonicalization Scheme (JCS) [RFC 8785].
+4. Computes the SHA-256 digest of each and concatenates them, the proof configuration's digest first: 64 bytes in all.
+5. Signs those 64 bytes using the Ed25519 private key.
+6. Adds `z` followed by the base58btc encoding of the signature as `proof.proofValue`.
 
-This procedure conforms to [VC-DI-EDDSA] §3.1 (`eddsa-jcs-2022` cryptosuite).
+This is the `eddsa-jcs-2022` procedure of [VC-DI-EDDSA]. Verifiers MAY also accept the earlier signing input (a single SHA-256 digest over the JCS form of the credential with its unsigned proof attached), so that credentials issued before this alignment keep verifying. Issuers MUST NOT produce it.
 
 ### 7.2 Algorithm Restriction
 
@@ -465,44 +466,50 @@ Algorithm negotiation in the wire format is not supported. The cryptosuite is un
 
 To verify a Vouch Credential, the verifier:
 
-1. Parses the credential JSON.
-2. Extracts the `issuer` DID.
-3. Resolves the `proof.verificationMethod` to obtain the public key (Section 8.3).
-4. Removes `proof.proofValue` from the credential.
-5. Canonicalizes the remaining credential (including the unsigned proof) using JCS [RFC 8785].
-6. Computes the SHA-256 digest of the canonicalized bytes.
-7. Verifies the Ed25519 signature against the public key.
-8. Validates temporal claims:
-   - `validUntil` > current time (with clock skew tolerance).
-   - `validFrom` ≤ current time (with clock skew tolerance).
-9. Validates `credentialStatus` if present (Section 11.2).
-10. Returns the verified Passport.
+1. Parses the credential JSON and checks its shape (Section 5): the `@context`, the types, an `issuer` that is a DID, a supported `vouchVersion`, an `intent.resource` that is a non-empty string, and `validFrom` and `validUntil` as protocol times with `validFrom` no later than `validUntil`.
+2. Checks every proof's `type`, `cryptosuite`, `proofPurpose`, `verificationMethod` and `proofValue` form (Section 5.5).
+3. If the credential carries a delegation chain, applies the chain's size guard and requires trusted starting points before any signature is checked (Section 9.3).
+4. Obtains the issuer's public key: a key the relying party supplies, the key a `did:key` issuer encodes, or the key of the `did:web` verification method the proof names (Section 8.3). If no key can be obtained, verification fails.
+5. Recomputes the signing input of Section 7.1 (the SHA-256 of the canonical proof configuration followed by the SHA-256 of the canonical credential without `proof`) and verifies the Ed25519 signature against the public key. A public key that is not canonical or has small order, and a signature whose `R` is not canonical or has small order or whose `S` is not below the group order, are refused. Under the dual-proof profile, the proofs the verifier's mode requires MUST all verify (Section 13.2).
+6. Validates the validity window: the credential is valid when `validFrom` minus the clock skew is no later than the current time, and the current time is no later than `validUntil` plus the clock skew.
+7. Validates `credentialStatus` if present (Section 11.2).
+8. With a replay store configured, accepts the credential only once (Section 12.2).
+9. Returns the verified Passport.
 
-### 8.2 Clock Skew
+A verifier MUST NOT report a credential valid without verifying its proof. An implementation MAY offer a separately named operation that checks only a credential's shape and dates; that operation MUST NOT report who issued the credential.
 
-Implementations SHOULD allow a configurable clock skew tolerance. The RECOMMENDED default is 30 seconds. The maximum permitted skew is 120 seconds.
+### 8.2 Clock Skew and Protocol Times
+
+Every protocol time (`validFrom`, `validUntil`, `proof.created`, `proof.expires`, and the times carried by status lists, receipts and other signed objects of this specification) follows one grammar:
+
+`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$`
+
+with `T` and `Z` in upper case, ASCII digits only, years 0001 to 9999, real calendar days, hours 00 to 23, minutes and seconds 00 to 59, an offset of at most 23:59, and nothing else in the string. The instant, moved to UTC, MUST also fall within the years 0001 to 9999. Fractions are kept and compared at full precision. A verifier MUST refuse a time that does not follow this grammar, and MUST refuse a current time supplied without a time zone.
+
+Implementations SHOULD allow a configurable clock skew tolerance. The RECOMMENDED default is 30 seconds. A skew outside 0 to 120 seconds MUST be refused.
 
 ### 8.3 DID Resolution
 
 For verification, the verifier MUST resolve the agent's DID Document to obtain the public key:
 
-1. Parse the DID to determine the method (`did:web`, `did:key`, etc.).
-2. For `did:web`: HTTPS GET to `https://<domain>/.well-known/did.json`.
-3. Locate the `verificationMethod` matching the proof's `verificationMethod` URL.
-4. Decode the `publicKeyMultibase` value.
-5. Cache the resolved key with a configurable TTL (RECOMMENDED: 300 seconds).
+1. Parse the DID to determine the method (`did:web`, `did:key`, etc.). For `did:key`, the public key is the one the identifier encodes.
+2. For `did:web`: build the URL per [DID Web], decoding only a `%3A` that precedes a port from 1 to 65535. The host MUST consist of letter-digit-hyphen or punycode labels: no IP literal, no userinfo. No path segment may be empty or `..`, or contain `/`, `?`, `#`, `\` or whitespace. Fetch `https://<domain>/.well-known/did.json` (or the path form) over HTTPS without following redirects, with a response-size limit and a total deadline.
+3. Require the DID Document's `id` to equal the DID. Locate the `verificationMethod` the proof names; its `controller` MUST equal the DID, and it MUST be listed in `assertionMethod` (by absolute or relative reference, or embedded). Use the key that method holds, never another key in the document.
+4. Decode the `publicKeyMultibase` value. Base58 input longer than 8,192 characters is refused before decoding. Only public-key multicodecs decode as keys, at their exact lengths: `ed25519-pub` 32 bytes, `mldsa-44-pub` 1,312 bytes.
+5. Cache the resolved key with a configurable TTL (RECOMMENDED: 300 seconds) and a bounded number of entries.
 
 ### 8.4 Failure Modes
 
 Verification MUST fail if any of the following conditions are met:
 
-- Data Integrity proof verification fails (signature invalid).
-- `validUntil` < current time − clock skew.
-- `validFrom` > current time + clock skew.
-- `credentialSubject.intent.resource` is missing or empty.
-- `credentialSubject.vouchVersion` is not a supported version.
-- DID resolution fails and no trusted root is configured for the issuer.
-- `credentialStatus` indicates revocation.
+- The credential's shape breaks Section 5 (including a missing or unsupported `vouchVersion`, an `intent.resource` that is missing or not a non-empty string, or a validity bound that is missing or not a protocol time).
+- A proof breaks Section 5.5, or no key for the issuer can be obtained (Section 8.3).
+- Data Integrity proof verification fails (signature invalid), for any proof the verifier's mode requires.
+- The current time is later than `validUntil` plus the clock skew.
+- The current time is earlier than `validFrom` minus the clock skew.
+- `credentialStatus` is present and indicates revocation or suspension, or the status cannot be established (Section 11.2), unless the relying party turned status checking off.
+- A delegation chain fails Section 9.3, or carries no trusted starting point.
+- With a replay store configured, the credential was already accepted.
 
 ---
 
@@ -719,7 +726,15 @@ The Heartbeat Protocol shares conceptual ground with two adjacent W3C-CCG work i
 
 ### 11.2 Credential Status
 
-Vouch Credentials MAY include a `credentialStatus` property referencing a BitstringStatusList [VC-BITSTRING-STATUS-LIST] for credential-level revocation or suspension. Implementations SHOULD cache status lists locally and refresh them on verification failure.
+Vouch Credentials MAY include a `credentialStatus` property referencing a BitstringStatusList [VC-BITSTRING-STATUS-LIST] for credential-level revocation or suspension. When a credential carries `credentialStatus`, a verifier MUST check it unless the relying party explicitly turns status checking off. For each entry (one object, or every entry of an array), the verifier:
+
+1. Fetches the status list credential at `statusListCredential` over HTTPS, without following redirects, with a response-size limit and a total deadline.
+2. Verifies the list's Data Integrity proof with a verification method in the `assertionMethod` of the credential issuer's DID, and requires the list's `issuer` to equal the credential's `issuer`.
+3. Checks that the current time is within the list's validity window.
+4. Applies the strict profile: `statusListIndex` is a string matching `^(0|[1-9][0-9]*)$`; `statusPurpose` is a defined purpose and equals the list's; the list's `type` is an array containing exactly the string `BitstringStatusListCredential`; `encodedList` is `u` followed by base64url without padding, holding exactly one gzip member with nothing after it, decompressed with a hard limit of 16 MiB, to at least 131,072 bits.
+5. Reads the bit.
+
+A set `revocation` or `suspension` bit refuses the credential. Any failure to fetch or check refuses it as well (the reference implementations report `status_unavailable`); a failure is never cached. Delegation grants that carry `credentialStatus` are checked the same way. Implementations SHOULD cache status lists locally, never past the list's own `validUntil`.
 
 A reference implementation of both the issuer and verifier sides of BitstringStatusList ships across the Python, TypeScript, and Go SDKs. The three implementations share a single cross-language test vector at `test-vectors/bitstring-status-list/vector.json` and produce equivalent decoded bitstrings (Python and TypeScript produce byte-identical encoded output; Go's `compress/flate` produces a valid DEFLATE stream that decodes to the same bitstring, the equivalence W3C requires). Each implementation provides:
 
@@ -728,7 +743,8 @@ A reference implementation of both the issuer and verifier sides of BitstringSta
 - A `credentialStatus` entry builder that constructs the W3C-shaped reference attached to a Vouch Credential, with index, purpose, and structural validation.
 - A `verify_status` function that decodes a fetched status list credential, validates structural fields (id, type, purpose, encoded list presence), and returns the bit value for the credential's index.
 - A persistence path via `to_state_dict` / `from_state_dict`, carrying the encoded bitstring and the allocation cursor (which is NOT recoverable from the encoded list alone) so issuers can survive restarts without re-allocating already-used indices. A reference `FilesystemStatusListStore` ships in the Python SDK; production deployments substitute Redis, Postgres, S3, or equivalent.
-- An HTTP fetcher (`vouch.status_list_fetcher.StatusListFetcher` in the Python SDK) with an in-memory TTL cache, conditional GETs via `ETag` / `If-Modified-Since`, a configurable response-size limit, and a `force_refresh` parameter that verifiers SHOULD set on verification failure to handle stale-cache scenarios. TypeScript and Go callers can compose the equivalent pattern with the platform's built-in HTTP client (`fetch`, `net/http`).
+- An HTTP fetcher (`vouch.status_list_fetcher.StatusListFetcher` in the Python SDK) with an in-memory TTL cache, HTTPS only, no redirects, a configurable response-size limit, a total deadline, and a `force_refresh` parameter for a fresh copy.
+- The full status check of steps 1 to 5 above, run by default by the Python and TypeScript verifiers, and exposed by the Rust core (`check_credential_status`) and the Go module (`CheckCredentialStatus`, or a status fetcher passed to `VerifyWith`). A verifier built on the Rust or Go functions MUST call that check.
 
 Complementary to credential-level status, the Python SDK additionally ships an informative DID-level revocation registry (`vouch.revocation`) with pluggable Memory, Redis, and HTTP-remote backends. This is useful for operators that need to revoke all credentials issued under a compromised agent identity in a single operation, distinct from credential-by-credential status updates. Implementers MAY use the BitstringStatusList path, the DID-level registry, both in combination, or substitute their own.
 
@@ -884,7 +900,7 @@ This section is structured as a STRIDE-shaped threat model per the W3C Security 
 
 | Threat | Mitigation |
 |---|---|
-| Attacker presents a credential claiming to be issued by another agent's DID. | The credential is signed by an Ed25519 / ML-DSA-44 key whose public counterpart is published in the issuer's DID Document (Sections 4, 6). A verifier MUST resolve the DID, fetch the Multikey, and reject any credential whose signature does not validate against a `verificationMethod` listed under the DID. |
+| Attacker presents a credential claiming to be issued by another agent's DID. | The credential is signed by an Ed25519 / ML-DSA-44 key whose public counterpart is published in the issuer's DID Document (Sections 4, 6). A verifier MUST resolve the DID, fetch the Multikey of the verification method the proof names, and reject any credential whose signature does not validate against it, or whose method is not the issuer's and listed under the DID's `assertionMethod` (Section 8.3). |
 | Attacker registers a look-alike domain (e.g. `did:web:agent.acme.exаmple` with Cyrillic "а") and serves a DID Document. | Verifier policy (out of scope of this specification) SHOULD apply IDN-homograph checks before trusting a newly-seen DID. Vouch does not address domain-name infrastructure trust directly. |
 | Prompt-injected LLM impersonates the agent to a downstream API by inventing a token. | The signing key lives in the Identity Sidecar (Section 10), never in the LLM context window. A jailbroken LLM cannot mint a credential because it does not hold the key. |
 
@@ -893,8 +909,8 @@ This section is structured as a STRIDE-shaped threat model per the W3C Security 
 | Threat | Mitigation |
 |---|---|
 | Attacker modifies the `intent` payload of a signed credential in flight. | The Data Integrity proof (`eddsa-jcs-2022`) covers the JCS-canonicalized credential bytes (Section 7). Any modification of a covered field invalidates the proof. |
-| Attacker replays a previously-issued credential against a different resource. | The REQUIRED `intent.resource` field binds the credential to a specific resource URI (Section 5.4.1). Implementations MUST reject credentials where `resource` is missing, empty, or syntactically invalid as a URI. |
-| Attacker replays an unmodified credential to the same resource within its validity window. | Vouch Credentials carry `validFrom` and `validUntil` (default 300 s window) and a RECOMMENDED `id`. Verifiers SHOULD maintain a cache of recently seen credential ids to detect replay attempts within the validity window. The cache MUST persist across verifier restarts to maintain the guarantee during operator-initiated downtime. |
+| Attacker replays a previously-issued credential against a different resource. | The REQUIRED `intent.resource` field binds the credential to a specific resource (Section 5.4.1). Implementations MUST reject credentials where `resource` is missing or is not a non-empty string, and a relying party compares it to the resource being accessed. |
+| Attacker replays an unmodified credential to the same resource within its validity window. | Vouch Credentials carry `validFrom` and `validUntil` (default 300 s window). A verifier MAY keep a replay store. With one, after the proof and the validity window pass, it checks and records the credential in one atomic step, under a key made of the issuer and the SHA-256 of the proof value it checked, kept until `validUntil` plus the clock skew, and refuses a second presentation. A store that cannot answer refuses the credential. Without a replay store there is no replay tracking, and the validity window is the only bound. A store shared across verifier instances and restarts keeps the guarantee during operator-initiated downtime. |
 | Attacker downgrades the cryptosuite to a weaker algorithm. | The cryptosuite is declared explicitly in `proof.cryptosuite`. There is no negotiation surface; a verifier configured to require ML-DSA-44 (per the dual-proof policy of Section 13.2 Mode B or C) MUST reject any credential whose `proof` array does not include a valid `mldsa44-jcs-2024` proof. |
 
 ### 12.3 Repudiation
@@ -915,7 +931,7 @@ Vouch Credentials are non-repudiable by design: each carries a Data Integrity pr
 | Threat | Mitigation |
 |---|---|
 | Attacker floods the Sidecar with sign requests, exhausting the signing key's rate budget or the Sidecar's compute. | The Sidecar's deterministic policy engine (Section 10.3) SHOULD enforce per-source and per-action rate limits. [[PAD-047](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-047-vdf-rate-limited-agent-actions.md)] describes a verifiable-delay-function pattern for cryptographically rate-limited issuance where wall-clock guarantees matter. |
-| Attacker submits credentials with extremely long `proof.proofValue` or pathological JCS-canonical inputs to exhaust the verifier. | Verifiers SHOULD bound the maximum credential size they accept (a 32 KB upper limit is sufficient for the dual-proof profile with a 4-entry delegation chain) and SHOULD enforce a per-source verification-rate limit. |
+| Attacker submits credentials with extremely long `proof.proofValue` or pathological JCS-canonical inputs to exhaust the verifier. | Verifiers SHOULD bound the maximum credential size they accept (a dual-proof credential with a 4-entry delegation chain is about 77 KB) and SHOULD enforce a per-source verification-rate limit. The reference verifiers refuse an encoded delegation chain larger than 1 MiB before checking any signature. |
 | Attacker provokes the verifier into expensive DID-resolution storms by submitting credentials referencing many distinct, unresolvable DIDs. | Verifiers SHOULD cache DID resolutions with a bounded LRU and fail-fast for resolution failures rather than retrying inline. |
 
 ### 12.6 Elevation of Privilege
@@ -924,7 +940,7 @@ Vouch Credentials are non-repudiable by design: each carries a Data Integrity pr
 |---|---|
 | Issuer's private key is compromised; attacker mints credentials with the agent's full authority. | (a) The DID Document MUST be updated to remove or rotate the compromised key, immediately invalidating credentials signed under it for verifiers that re-resolve. (b) Under the Heartbeat Protocol (Section 11), credentials expire naturally within `maxTtl` (default 60 s). (c) Canary commitments (Section 11.7) enable detection of agent substitution by exposing an unrevealed secret. (d) The credential's `credentialStatus` MAY be set to revoked via the BitstringStatusList mechanism for an immediate signal to caching verifiers. |
 | Jailbroken LLM crafts an `intent` outside its allow-listed action vocabulary. | The Sidecar's deterministic policy engine enforces a pre-declared intent allow-list ([PAD-056](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-056-allow-list-bounded-ai-assistant-signing.md)) as a structural predicate that does not consult the LLM. Even a fully-jailbroken LLM cannot cause the Sidecar to sign for an `intent.action` outside the allow-list. |
-| Attacker uses a credential issued for one resource to access a related, more-privileged resource (confused deputy). | Resource binding via the REQUIRED `intent.resource` field (Section 5.4.1). Verifiers MUST compare the request's effective resource URI against `intent.resource` and reject when they do not match. |
+| Attacker uses a credential issued for one resource to access a related, more-privileged resource (confused deputy). | Resource binding via the REQUIRED `intent.resource` field (Section 5.4.1). Verifiers MUST compare the request's effective resource against `intent.resource` and reject when they do not match. |
 | Compromised intermediate validator in a heartbeat federation issues unauthorized Session Vouchers. | Each Validator signs independently with its own key. Quorum policy (Section 11.6) is M-of-N; no single Validator compromise can produce a valid Session Voucher. |
 
 ### 12.7 Foundational Cryptographic Choices
@@ -967,7 +983,7 @@ The dual-proof profile is defined as follows:
   - **Mode B (post-quantum-only):** validate the `mldsa44-jcs-2024` proof. Useful for verifiers operating under strict PQ migration mandates.
   - **Mode C (both required, recommended for regulated audit credentials):** validate both proofs. The credential is accepted only if every proof in the array verifies.
 
-The verifier policy is local to the verifier and is not embedded in the credential itself, which keeps the wire format identical regardless of the verifier's posture.
+The verifier policy is local to the verifier and is not embedded in the credential itself, which keeps the wire format identical regardless of the verifier's posture. The reference verifiers use Mode C whenever the relying party supplies the issuer's ML-DSA-44 key or requires the post-quantum profile, or the issuer's DID Document lists an ML-DSA-44 key under `assertionMethod`; a credential carrying only a classical proof is then refused. Delegation grants follow the same rule. Each proof in the set MUST have exactly the expected `type` and `cryptosuite`.
 
 **Accepted earlier forms.** Verifiers accept three forms carried by credentials issued under earlier revisions, and implementations do not emit any of them: the identifier `mldsa44-jcs-2026` in place of `mldsa44-jcs-2024`; a base58btc proof value on an ML-DSA-44 proof; and a signing input consisting of a single SHA-256 digest over the JCS-canonicalized credential with its unsigned proof attached. Accepting these keeps every previously issued credential verifiable.
 
@@ -999,9 +1015,9 @@ These are referenced as informative prior art and are not normative requirements
 | Algorithm | Multicodec | Cryptosuite Identifier |
 |---|---|---|
 | Ed25519 | `ed25519-pub` (`0xed01`), registered | `eddsa-jcs-2022` |
-| ML-DSA-44 | `mldsa44-pub`, registered (see the multicodec table for the assigned code) | `mldsa44-jcs-2024` (provisional; to be aligned with the W3C Data Integrity Working Group's selection, expected to converge with the Digital Bazaar `mldsa44-rdfc-2024-cryptosuite` family's forthcoming JCS variant) |
+| ML-DSA-44 | `mldsa-44-pub` (`0x1210`); private key `mldsa-44-priv` (`0x1317`). Both are listed as draft in the multicodec table. | `mldsa44-jcs-2024` (provisional; to be aligned with the W3C Data Integrity Working Group's selection, expected to converge with the Digital Bazaar `mldsa44-rdfc-2024-cryptosuite` family's forthcoming JCS variant) |
 
-The dual-proof profile of Section 13.2 uses two independent Multikey entries (one Ed25519, one ML-DSA-44) in the issuer's DID Document, each with its already-registered multicodec; no separate composite multicodec is defined. Final cryptosuite identifiers will be coordinated with the W3C Data Integrity Working Group and the multicodec registry.
+The dual-proof profile of Section 13.2 uses two independent Multikey entries (one Ed25519, one ML-DSA-44) in the issuer's DID Document, each with its own multicodec; no separate composite multicodec is defined. An ML-DSA-44 Multikey is therefore `z` followed by the base58btc encoding of the varint for `0x1210` and the 1,312-byte key. Final cryptosuite identifiers will be coordinated with the W3C Data Integrity Working Group and the multicodec registry.
 
 ### 13.6 Algorithm Quorum Verification (Optional)
 
@@ -1130,7 +1146,7 @@ This specification is accompanied by three open-source reference implementations
 - **Go**: `github.com/vouch-protocol/vouch/go-sidecar` on Go modules.
   Source at `https://github.com/vouch-protocol/vouch/tree/main/go-sidecar/`.
   Provides the production-tier Identity Sidecar binary
-  (Section 10.6) with KMS / HSM / file key storage and the dual-proof
+  (Section 10.6) with cloud KMS or file key storage and the dual-proof
   post-quantum profile.
 
 All three reference implementations interoperate at the credential wire
@@ -1180,8 +1196,9 @@ An L1-conforming implementation MUST:
 - Issue and verify Vouch Credentials per Section 5 (Credential Format).
 - Use the `eddsa-jcs-2022` cryptosuite (Ed25519 over RFC 8785 JCS-canonicalized payloads) per Section 7.
 - Resolve issuer DIDs per Section 8.3, supporting at minimum `did:web` and `did:key`.
-- Enforce credential expiry against `validFrom` / `validUntil` per Section 5.3.
-- Enforce replay resistance through a recently-seen credential id cache per Section 12.2.
+- Never report a credential valid without verifying its proof (Section 8.1).
+- Enforce credential expiry against `validFrom` / `validUntil` per Sections 5.3 and 8.2.
+- Support a replay store per Section 12.2: with one configured, a credential presented twice is accepted once.
 
 L1 implementations MAY omit: delegation chains, the Identity Sidecar pattern, status-list revocation, and the State Verifiability layer.
 
@@ -1204,7 +1221,7 @@ The full protocol. Suitable for long-running agents in regulated or adversarial 
 
 An L3-conforming implementation MUST satisfy all L2 requirements, plus:
 
-- Support the dual-proof post-quantum profile per Section 13: every Vouch Credential MAY carry two independent Data Integrity proofs on the same JCS-canonicalized bytes, one `eddsa-jcs-2022` and one `mldsa44-jcs-2024`. Verifiers MUST be able to operate in classical-only, PQ-only, or both-required modes (Section 13.2).
+- Support the dual-proof post-quantum profile per Section 13: every Vouch Credential MAY carry two independent Data Integrity proofs over the same unsecured document, one `eddsa-jcs-2022` and one `mldsa44-jcs-2024`. Verifiers MUST support Mode C, in which both proofs must verify (Section 13.2). Modes A (classical-only) and B (post-quantum-only) are OPTIONAL.
 - Deploy the Heartbeat Protocol per Section 11.1: long-running agents renew their Session Voucher on a configurable interval (default 60 seconds).
 - Enforce trust entropy decay per Section 11.5 against a deployment-configured threshold for each action class.
 - Generate per-interval behavioural attestation digests and canary commit/reveal chains per Sections 11.3 and 11.7.
@@ -1411,10 +1428,10 @@ This specification registers the HTTP header field `Vouch-Credential` for header
 
 The multicodec entries used by this specification are:
 
-- `mldsa44-pub`: registered (see the [multicodec registry](https://github.com/multiformats/multicodec/blob/master/table.csv) for the assigned code).
-- `mldsa44-priv`: registered.
+- `mldsa-44-pub` (`0x1210`): the ML-DSA-44 public key, listed as draft in the [multicodec table](https://github.com/multiformats/multicodec/blob/master/table.csv).
+- `mldsa-44-priv` (`0x1317`): the ML-DSA-44 private key, listed as draft.
 
-No composite hybrid multicodec is defined: the dual-proof profile of Section 13.2 uses two independent Multikey entries (one Ed25519, one ML-DSA-44) in the issuer's DID Document, each with its already-registered multicodec, so a separate `hybrid-...` codec is not needed.
+No composite hybrid multicodec is defined: the dual-proof profile of Section 13.2 uses two independent Multikey entries (one Ed25519, one ML-DSA-44) in the issuer's DID Document, each with its own multicodec, so a separate `hybrid-...` codec is not needed.
 
 ### B.4 W3C Data Integrity Cryptosuite Registration
 
@@ -1430,12 +1447,14 @@ The transitional composite identifier `hybrid-eddsa-mldsa44-jcs-2026` is retaine
 Test vectors are published in the companion repository at `https://github.com/vouch-protocol/vouch/tree/main/test-vectors/` and are REQUIRED for conformance testing. The test vector suite includes:
 
 - **C.1 JCS canonicalization vectors**: Edge cases including Unicode normalization, numeric formatting, and key ordering, derived from RFC 8785 §3.2.
-- **C.2 Ed25519 signing vectors**: Reference credentials with known keys and expected `proofValue` outputs.
+- **C.2 Ed25519 signing vectors**: Reference credentials with known keys and expected `proofValue` outputs, at `test-vectors/data-integrity-eddsa-jcs-2022/`, and strict-key cases (non-canonical and small-order keys and signature points) at `test-vectors/ed25519-strict/`.
 - **C.3 DID Document examples**: `did:web` and `did:key` documents with Multikey verification methods.
 - **C.4 Delegation chain vectors**: Linear chains of depth 1, 3, and 5 with valid and invalid resource-narrowing examples.
 - **C.5 Heartbeat sequence vectors**: Sample heartbeat request/response pairs with canary reveal/commitment chains.
-- **C.6 Dual-proof post-quantum vectors**: Reference credentials carrying two independent Data Integrity proofs (one `eddsa-jcs-2022`, one `mldsa44-jcs-2024`) over the same JCS-canonicalized bytes, published at `test-vectors/hybrid-eddsa-mldsa44/vector.json` with deterministic generation parameters and cross-implementation interop tests in Python, TypeScript, and Go.
+- **C.6 Dual-proof post-quantum vectors**: Reference credentials carrying two independent Data Integrity proofs (one `eddsa-jcs-2022`, one `mldsa44-jcs-2024`) over the same unsecured document, published at `test-vectors/proof-set/vector.json`, with runners in Python, TypeScript, Go and the Rust core. The vector at `test-vectors/hybrid-eddsa-mldsa44/vector.json` holds the earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof, which verifiers continue to accept.
 - **C.7 Root of Trust vectors**: The three authority-layer credential types (`VouchRootOfTrust`, `RecognizedIssuerCredential`, `AgentIdentityCredential`) built from fixed seeds and timestamps, published at `test-vectors/root-of-trust/vector.json`, with a chain that verifies an agent identity against a pinned root.
+- **C.8 Protocol time vectors**: Accepted and refused times for the grammar of Section 8.2, at `test-vectors/time/`.
+- **C.9 Status list vectors**: Encoding and the strict profile of Section 11.2, at `test-vectors/bitstring-status-list/`.
 
 Implementations claiming conformance MUST pass all test vectors in this revision. Cross-implementation interoperability testing is REQUIRED before an implementation may be listed in the Implementer Interest section.
 

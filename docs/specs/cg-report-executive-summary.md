@@ -30,7 +30,7 @@ On top of these primitives, Vouch contributes:
 2. **Heartbeat Protocol**, continuous credential renewal with adaptive TTL, replacing static session timeouts with risk-proportional trust.
 3. **Trust Entropy**, deterministic, mathematical decay of credential trust over time, providing an objective alternative to subjective reputation scores.
 4. **Federated Validator Quorum**, independent M-of-N approval across policy, behavioral, and budget validators; no single compromise can issue valid credentials.
-5. **Resource-bound delegation chains**, every delegation link is bound to a specific resource URI, preventing confused-deputy attacks at the authorization layer.
+5. **Resource-bound delegation chains**, every delegation link is bound to a specific resource, preventing confused-deputy attacks at the authorization layer.
 6. **Dual-proof post-quantum profile**, pairing of an `eddsa-jcs-2022` Data Integrity proof with an `mldsa44-jcs-2024` Data Integrity proof on the same credential, both signing identical JCS-canonicalized bytes. Recommended for regulated deployments and long-lived credentials, optional elsewhere. Aligned with NIST CNSA 2.0 migration timelines, the June 2026 US federal post-quantum signature mandate (EO 14412), and the W3C Quantum-Resistant Cryptosuites v1.0 First Public Working Draft.
 7. **Algorithm Quorum Verification (optional)**, M-of-N cryptosuite diversity for defense-in-depth during the post-quantum transition; the dual-proof profile of (6) is the simplest 2-of-2 case, generalizable to any M-of-N.
 8. **LLM-specific threat coverage**, including RAG-anchored reasoning attestation and model-weight-binding for detection of weight substitution and unauthorized fine-tuning.
