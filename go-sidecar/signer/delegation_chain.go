@@ -29,7 +29,13 @@ import (
 // "verifier_budget_exceeded" (there is no fixed depth limit), then the
 // trusted roots must be known, then the link fields alone must show a
 // continuous chain (each link's issuer is the previous link's subject, the last
-// link's subject is the credential's issuer) that starts at a trusted root.
+// link's subject is the credential's issuer) that starts at a trusted root,
+// and, when every link carries its grant as an object, every grant must be
+// bound to the grant before it: the first grant is a root grant, and every
+// later grant carries the digest of the grant before it (parentGrantDigest) or
+// embeds a chain equal to the links before it ("delegation_parent_mismatch";
+// a binding field of the wrong type, both bindings on one grant, or a grant
+// with no JCS form is "malformed_delegation").
 func VerifyDelegationChain(
 	credential map[string]any,
 	nowISO string,
@@ -88,7 +94,7 @@ type chainConfig struct {
 }
 
 const (
-	reasonMalformedDelegation = "malformed_delegation"
+	reasonMalformedDelegation = ReasonMalformedDelegation
 	reasonUntrustedPrincipal  = "untrusted_principal"
 	reasonSubjectIssuer       = "delegation_subject_issuer_mismatch"
 	reasonSignatureInvalid    = "delegation_signature_invalid"
@@ -153,6 +159,14 @@ func verifyDelegationChainCfg(credential map[string]any, cfg chainConfig) (strin
 	}
 	if !containsDID(cfg.rootDIDs, chain[0]["issuer"].(string)) {
 		return reasonUntrustedPrincipal, nil
+	}
+	// Every grant is bound to the grant before it (chainBindingProblem). A
+	// link without its grant is left to the per-link checks, which report it
+	// as delegation_link_unsigned.
+	if everyLinkCarriesAGrant(chain) {
+		if reason := chainBindingProblem(chain); reason != "" {
+			return reason, nil
+		}
 	}
 
 	grants := make([]map[string]any, 0, len(chain))
@@ -228,6 +242,17 @@ func verifyDelegationChainCfg(credential map[string]any, cfg chainConfig) (strin
 		return "scope_exceeds_parent:" + dim, nil
 	}
 	return "", grants
+}
+
+// everyLinkCarriesAGrant reports whether every link's parentCredential is an
+// object.
+func everyLinkCarriesAGrant(chain []map[string]any) bool {
+	for _, link := range chain {
+		if grant, _ := link["parentCredential"].(map[string]any); grant == nil {
+			return false
+		}
+	}
+	return true
 }
 
 func containsDID(dids []string, did string) bool {

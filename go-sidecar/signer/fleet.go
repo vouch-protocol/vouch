@@ -30,7 +30,9 @@ type EnrollDeviceOptions struct {
 // DID. The returned grant authorizes DeviceDID to act within the given scope.
 // The device, holding its own key, signs actions with this grant as
 // SignOptions.ParentCredential, so each action chains back to the
-// root. The root never sees or holds the device's key.
+// root. The root never sees or holds the device's key. A device that passes
+// on part of its scope signs a sub-grant with ParentCredential: grant and
+// hands on GrantChain([]map[string]any{grant}, sub).
 func EnrollDevice(root *Signer, opts EnrollDeviceOptions) (map[string]any, error) {
 	validSeconds := opts.ValidSeconds
 	if validSeconds <= 0 {
@@ -94,12 +96,24 @@ type VerifyDelegatedChainOptions struct {
 // authorized by the step before it (the child's issuer is the parent's
 // delegatee), the resource may only narrow, and the validity windows must
 // nest.
+//
+// Before any credential is verified, every sub-grant must be bound to the
+// credential before it: credential 0 carries no parentGrantDigest, and a
+// later credential that carries one carries the digest of the credential
+// before it (GrantDigest). The refusal is "credential {i}:
+// delegation_parent_mismatch", or "credential {i}: malformed_delegation" for
+// a digest that is not a string.
 func VerifyDelegatedChain(
 	credentials []map[string]any,
 	opts VerifyDelegatedChainOptions,
 ) FleetResult {
 	if len(credentials) == 0 {
 		return FleetResult{OK: false, Reason: "empty chain"}
+	}
+	// Sub-grants name the credential above them by digest: checked from the
+	// credentials alone, before any key is looked up.
+	if index, code := presentedChainProblem(credentials); index >= 0 {
+		return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d: %s", index, code)}
 	}
 	skew := opts.ClockSkewSeconds
 	if skew == 0 {
