@@ -197,15 +197,31 @@ def test_evaluate_freshness_now_is_strict(own):
     assert notary.evaluate_freshness(tier="routine", now_iso="2026-01-01 00:00:00Z").startswith(
         "Error"
     )
-    snapshot = {"validFrom": "2026-01-01T00:00:00Z"}
-    out = notary.evaluate_freshness(
-        tier="critical", snapshot_json=json.dumps(snapshot), now_iso="2026-01-01T00:30:00Z"
+    _, did, signer = own
+    lst = sl.StatusList(status_list_id=URL)
+    doc = sl.build_status_list_credential(
+        issuer_did=did,
+        status_list=lst,
+        valid_from=datetime(2026, 1, 1, tzinfo=timezone.utc),
     )
-    assert out.startswith("ALLOW")
+    doc["proof"] = data_integrity.build_proof(
+        doc,
+        signer._raw_priv,
+        signer.verification_method_id(),
+        created=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    out = notary.evaluate_freshness(
+        tier="critical", snapshot_json=json.dumps(doc), now_iso="2026-01-01T00:30:00Z"
+    )
+    assert out.startswith("ALLOW"), out
     future = notary.evaluate_freshness(
-        tier="critical", snapshot_json=json.dumps(snapshot), now_iso="2025-12-31T00:00:00Z"
+        tier="critical", snapshot_json=json.dumps(doc), now_iso="2025-12-31T00:00:00Z"
     )
     assert future.startswith("DENY")
+    unsigned = {"validFrom": "2026-01-01T00:00:00Z", "issuer": did}
+    assert notary.evaluate_freshness(
+        tier="critical", snapshot_json=json.dumps(unsigned), now_iso="2026-01-01T00:30:00Z"
+    ).startswith("DENY")
 
 
 def test_delegate_docstring_states_what_reputation_score_is():
@@ -216,3 +232,84 @@ def test_delegate_docstring_states_what_reputation_score_is():
     doc = source[start : source.index("@mcp.tool()", start)]
     assert "minimum reputation" not in doc
     assert "states about itself" in doc
+
+
+# ---------------------------------------------------------------------------
+# Round 2: signed snapshots, trust before fetching in verify, deep JSON
+# ---------------------------------------------------------------------------
+
+
+def _snapshot(signer, did, signed=True):
+    from datetime import datetime, timezone
+
+    lst = sl.StatusList(status_list_id=URL)
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    doc = sl.build_status_list_credential(issuer_did=did, status_list=lst, valid_from=now)
+    if signed:
+        doc["proof"] = data_integrity.build_proof(
+            doc, signer._raw_priv, signer.verification_method_id(), created=now
+        )
+    return doc
+
+
+def test_evaluate_freshness_uses_only_a_signed_trusted_snapshot(own):
+    _, did, signer = own
+    good = notary.evaluate_freshness(
+        tier="critical", snapshot_json=json.dumps(_snapshot(signer, did))
+    )
+    assert good.startswith("ALLOW")
+    unsigned = notary.evaluate_freshness(
+        tier="critical", snapshot_json=json.dumps(_snapshot(signer, did, signed=False))
+    )
+    assert unsigned.startswith("DENY") and "not signed" in unsigned
+    _, other_did, other = _did_key_identity()
+    stranger = notary.evaluate_freshness(
+        tier="critical", snapshot_json=json.dumps(_snapshot(other, other_did))
+    )
+    assert stranger.startswith("DENY") and "not trusted" in stranger
+    tampered = _snapshot(signer, did)
+    tampered["validFrom"] = tampered["validUntil"]
+    assert notary.evaluate_freshness(
+        tier="critical", snapshot_json=json.dumps(tampered)
+    ).startswith("DENY")
+
+
+def test_verify_fetches_nothing_for_an_untrusted_issuer(own, monkeypatch):
+    from vouch import did_web
+
+    calls = []
+    monkeypatch.setattr(did_web, "resolve_did_web_sync", lambda *a, **k: calls.append(a))
+    monkeypatch.setattr(sl, "_default_fetch", lambda *a, **k: calls.append(a))
+    stranger = {
+        "@context": ["https://www.w3.org/ns/credentials/v2"],
+        "type": ["VerifiableCredential"],
+        "issuer": "did:web:stranger.example",
+        "credentialSubject": {},
+        "proof": {"verificationMethod": "did:web:stranger.example#k"},
+    }
+    out = notary.verify(json.dumps(stranger))
+    assert out.startswith("REJECTED") and "not trusted" in out
+    _, other_did, other = _did_key_identity()
+    with_status = _cred(other, 5)
+    out = notary.verify(json.dumps(with_status), public_key=other.get_public_key_multikey())
+    assert out.startswith("REJECTED") and "not trusted" in out
+    assert calls == []
+
+
+def test_verify_still_checks_a_trusted_issuers_credential(own, monkeypatch):
+    _, did, signer = own
+    monkeypatch.setattr(sl, "_default_fetch", lambda url, validate=None: _list(signer, did))
+    out = notary.verify(json.dumps(_cred(signer, 5)))
+    assert out.startswith("VERIFIED"), out
+    revoked = notary.verify(json.dumps(_cred(signer, 7)))
+    assert revoked.startswith("REJECTED")
+
+
+def test_deeply_nested_json_is_refused_cleanly(own):
+    deep = "[" * 5000 + "]" * 5000
+    assert notary.verify(deep).startswith("REJECTED")
+    assert notary.check_revocation(deep).startswith("Error")
+    assert notary.evaluate_freshness(tier="routine", snapshot_json=deep).startswith("Error")
+    assert notary.check_intent_freshness(deep, last_pulse="2026-08-02T10:00:00Z").startswith(
+        "Error"
+    )

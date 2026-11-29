@@ -837,6 +837,49 @@ def _check_list(
     _check_list_proof(lst, issuer, key_resolver, now, clock_skew_seconds)
 
 
+def verify_status_list_signature(
+    status_list_credential: Any,
+    key_resolver: Optional[KeyResolver] = None,
+    now: Optional[datetime] = None,
+    clock_skew_seconds: Union[int, float] = 30,
+) -> bool:
+    """True when a status list credential is signed by the issuer it names.
+
+    Checks the type (an array holding BitstringStatusListCredential), that the
+    issuer is a DID (string or ``{id}``), that no validity bound is null, and
+    every proof as :func:`check_credential_status` does (assertionMethod, a
+    method of the issuer's DID, created and expires, the signature, with the
+    key from ``key_resolver``, by default :func:`default_key_resolver`). It
+    does not judge the list's validity window; callers that weigh a snapshot's
+    age (:func:`evaluate_freshness`) do that themselves.
+    """
+    from .nesting import too_deep
+
+    if not isinstance(status_list_credential, dict) or too_deep(status_list_credential):
+        return False
+    types = status_list_credential.get("type")
+    if not isinstance(types, list) or BITSTRING_STATUS_LIST_CREDENTIAL_TYPE not in types:
+        return False
+    issuer = _issuer_id(status_list_credential.get("issuer"))
+    if issuer is None:
+        return False
+    for bound in ("validFrom", "validUntil"):
+        if bound in status_list_credential and status_list_credential[bound] is None:
+            return False
+    try:
+        timefmt.check_clock_skew(clock_skew_seconds)
+        _check_list_proof(
+            status_list_credential,
+            issuer,
+            key_resolver or default_key_resolver,
+            now,
+            clock_skew_seconds,
+        )
+    except (_Unavailable, timefmt.ProtocolTimeError):
+        return False
+    return True
+
+
 def _default_fetch(
     url: str, validate: Optional[Callable[[Dict[str, Any]], bool]] = None
 ) -> Dict[str, Any]:
@@ -1181,6 +1224,7 @@ __all__ = [
     "STATUS_UNAVAILABLE",
     "StatusCheckResult",
     "check_credential_status",
+    "verify_status_list_signature",
     "default_key_resolver",
     "decode_bitstring",
     "CONSEQUENCE_ROUTINE",

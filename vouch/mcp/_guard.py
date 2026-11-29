@@ -9,11 +9,13 @@ The steps, in order, all before the tool body:
 2. Confirm the issuer it names is trusted. This comes before anything is
    fetched, so a stranger's credential cannot make the server fetch a DID
    document or a status list.
-3. Verify it (proof, issuer binding, purpose, validity window, the
-   delegation chain from a trusted starting point, and, unless revocation
-   checking is off, its credentialStatus through a status list the issuer
-   signed).
-4. Confirm the credential's intent is *this* call, not a similar one.
+3. Confirm the intent it claims is *this* call, not a similar one, before it
+   is verified, so a presentation to the wrong call does not use it up.
+4. Verify it (proof, issuer binding, purpose, validity window, the
+   delegation chain from a trusted starting point, unless revocation checking
+   is off its credentialStatus through a status list the issuer signed, and
+   that this server has not accepted the same credential before), then
+   compare the verified intent again.
 5. Ask Shield.
 
 Any failure returns a structured refusal with a fixed reason. Refusals never
@@ -242,12 +244,22 @@ class ToolGuard:
         # 1. Locate and parse the credential.
         if not raw:
             return Refusal("no credential", tool_name), did, resource
+        from vouch.keys import _json_too_deep
+        from vouch.nesting import MAX_NESTING, too_deep
+
         if isinstance(raw, str):
+            if _json_too_deep(raw, MAX_NESTING):
+                return Refusal("no credential", tool_name, "nested too deeply"), did, resource
             try:
                 credential = json.loads(raw)
-            except json.JSONDecodeError as exc:
-                return Refusal("no credential", tool_name, f"not valid JSON: {exc}"), did, resource
+            except (json.JSONDecodeError, RecursionError) as exc:
+                detail = (
+                    f"not valid JSON: {exc}" if isinstance(exc, ValueError) else "not valid JSON"
+                )
+                return Refusal("no credential", tool_name, detail), did, resource
         elif isinstance(raw, dict):
+            if too_deep(raw):
+                return Refusal("no credential", tool_name, "nested too deeply"), did, resource
             credential = raw
         else:
             return (
@@ -272,10 +284,31 @@ class ToolGuard:
         if claimed not in self._config.trusted_issuers:
             return Refusal("untrusted issuer", tool_name, _printable(claimed)), did, resource
 
-        # 3. Verify it. Resolves the issuer key from did:key offline or
+        # 3. The credential must be for *this* call. A credential for
+        #    read_file reports/q3.txt must not authorise reports/q4.txt. The
+        #    intent the credential claims is compared before it is verified,
+        #    so a presentation to the wrong call is refused without the
+        #    replay store remembering the credential (it stays usable for the
+        #    call it was made for). Step 4 compares the verified intent again.
+        try:
+            expected_resource = compute_resource(args, resource_fn)
+        except Exception as exc:
+            return (
+                Refusal("credential does not match request", tool_name, str(exc)),
+                did,
+                resource,
+            )
+        subject = credential.get("credentialSubject")
+        claimed_intent = subject.get("intent") if isinstance(subject, dict) else None
+        mismatch = self._intent_mismatch(claimed_intent, tool_name, expected_resource)
+        if mismatch is not None:
+            return mismatch, did, resource
+
+        # 4. Verify it. Resolves the issuer key from did:key offline or
         #    did:web, then checks proof, issuer binding, proof purpose, the
         #    validity window, a delegation chain against the trusted starting
-        #    points, and (unless turned off) credentialStatus.
+        #    points, (unless turned off) credentialStatus, and that this
+        #    verifier has not accepted the same credential before.
         try:
             outcome = self._verifier.check_vouch_credential(
                 credential,
@@ -297,50 +330,9 @@ class ToolGuard:
                 did,
                 resource,
             )
-
-        # 4. The credential must be for *this* call. A credential for
-        #    read_file reports/q3.txt must not authorise reports/q4.txt.
-        try:
-            expected_resource = compute_resource(args, resource_fn)
-        except Exception as exc:
-            return (
-                Refusal("credential does not match request", tool_name, str(exc)),
-                did,
-                resource,
-            )
-
-        intent = passport.intent or {}
-        if intent.get("action") != tool_name:
-            return (
-                Refusal(
-                    "credential does not match request",
-                    tool_name,
-                    f"intent.action is {intent.get('action')!r}, called {tool_name!r}",
-                ),
-                did,
-                resource,
-            )
-        if intent.get("target") != self._config.target:
-            return (
-                Refusal(
-                    "credential does not match request",
-                    tool_name,
-                    f"intent.target is {intent.get('target')!r}, "
-                    f"this server is {self._config.target!r}",
-                ),
-                did,
-                resource,
-            )
-        if intent.get("resource") != expected_resource:
-            return (
-                Refusal(
-                    "credential does not match request",
-                    tool_name,
-                    "intent.resource does not match these arguments",
-                ),
-                did,
-                resource,
-            )
+        mismatch = self._intent_mismatch(passport.intent, tool_name, expected_resource)
+        if mismatch is not None:
+            return mismatch, did, resource
 
         # 5. Shield.
         decision = self._shield.check(
@@ -353,6 +345,32 @@ class ToolGuard:
             return Refusal(decision.reason, tool_name), did, resource
 
         return None, did, resource
+
+    def _intent_mismatch(
+        self, intent: Any, tool_name: str, expected_resource: str
+    ) -> Optional[Refusal]:
+        """A refusal when ``intent`` is not exactly this call, else None."""
+        intent = intent if isinstance(intent, dict) else {}
+        if intent.get("action") != tool_name:
+            return Refusal(
+                "credential does not match request",
+                tool_name,
+                f"intent.action is {_short(intent.get('action'))}, called {tool_name!r}",
+            )
+        if intent.get("target") != self._config.target:
+            return Refusal(
+                "credential does not match request",
+                tool_name,
+                f"intent.target is {_short(intent.get('target'))}, "
+                f"this server is {self._config.target!r}",
+            )
+        if intent.get("resource") != expected_resource:
+            return Refusal(
+                "credential does not match request",
+                tool_name,
+                "intent.resource does not match these arguments",
+            )
+        return None
 
     # -- wrapping ----------------------------------------------------------
 
@@ -412,6 +430,7 @@ _STATUS_REFUSALS = {
     "revoked": "credential revoked",
     "suspended": "credential suspended",
     "status_unavailable": "revocation status unavailable",
+    "this credential was already used": "credential already used",
 }
 
 
@@ -420,6 +439,12 @@ def _claimed_issuer(credential: Dict[str, Any]) -> Optional[str]:
     if isinstance(issuer, dict):
         issuer = issuer.get("id")
     return issuer if isinstance(issuer, str) and issuer else None
+
+
+def _short(value: Any) -> str:
+    """A bounded repr of an unverified value, for a refusal detail."""
+    text = repr(value)
+    return text if len(text) <= 80 else text[:77] + "..."
 
 
 def _printable(value: str) -> Optional[str]:

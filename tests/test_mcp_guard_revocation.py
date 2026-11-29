@@ -169,3 +169,33 @@ def test_chain_roots_default_to_trusted_issuers_and_env_overrides(tmp_path):
     assert cfg.chain_roots() == ["did:web:b.example", "did:web:yourcompany.com"]
     with pytest.raises(VouchMcpConfigError):
         GuardConfig.from_env(server_name="files", env=dict(env, VOUCH_TRUSTED_ROOTS="not a root!"))
+
+
+def test_deeply_nested_credentials_are_refused_cleanly(tmp_path):
+    guard = _guard(tmp_path, _Host())
+    deep_text = "[" * 5000 + "]" * 5000
+    refusal = guard.check("read_file", {"path": "reports/q3.txt", "credential": deep_text})
+    assert refusal.reason == "no credential"
+    deep = cur = {}
+    for _ in range(3000):
+        cur["a"] = {}
+        cur = cur["a"]
+    refusal = guard.check("read_file", {"path": "reports/q3.txt", "credential": deep})
+    assert refusal.reason == "no credential"
+
+
+def test_a_wrong_call_does_not_use_up_the_credential(tmp_path):
+    guard = _guard(tmp_path, _Host(), check_revocation=False)
+    cred = json.dumps(TRUSTED.sign(action="read_file", target="files", resource="reports/q3.txt"))
+    wrong = guard.check(
+        "read_file", {"path": "reports/q4.txt", "credential": cred}, resource_fn=lambda a: a["path"]
+    )
+    assert wrong.reason == "credential does not match request"
+    ok = guard.check(
+        "read_file", {"path": "reports/q3.txt", "credential": cred}, resource_fn=lambda a: a["path"]
+    )
+    assert ok is None
+    again = guard.check(
+        "read_file", {"path": "reports/q3.txt", "credential": cred}, resource_fn=lambda a: a["path"]
+    )
+    assert again is not None and again.reason == "credential already used"

@@ -110,7 +110,9 @@ def test_sign_and_verify_roundtrip_offline_key():
     assert cred["proof"]["cryptosuite"] == "eddsa-jcs-2022"
 
     pub = Ed25519PublicKey.from_public_bytes(base64url_decode(json.loads(kp.public_key_jwk)["x"]))
-    ok, _ = Verifier.verify(cred, public_key=pub)
+    # replay_store=False: this check must not use up the credential before
+    # the verify tool sees it (each verifier accepts a credential once).
+    ok, _ = Verifier.verify(cred, public_key=pub, replay_store=False)
     assert ok is True
 
     # The verify tool accepts the genuine credential when given the key...
