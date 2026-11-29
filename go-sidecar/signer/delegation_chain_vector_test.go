@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 )
 
 // The Go side of the shared delegation-chain vector. The Python reference,
@@ -227,6 +229,69 @@ func TestDelegationChainSizeGuardVector(t *testing.T) {
 			}
 			if got := VerifyDelegationChain(cred, bc["now"].(string), 30, nil, roots); got != c.Expected {
 				t.Fatalf("got %q, want %q", got, c.Expected)
+			}
+		})
+	}
+}
+
+// test-vectors/delegation-chain/grant-proofs-pq.json: a grant's ML-DSA-44
+// member is checked whenever its key is known and required when post-quantum
+// is required; a composite grant is accepted only with the ML-DSA-44 key.
+func TestDelegationChainPostQuantumGrantVector(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "delegation-chain", "grant-proofs-pq.json"))
+	if err != nil {
+		t.Fatalf("read vector: %v", err)
+	}
+	var v struct {
+		Cases []struct {
+			Name               string            `json:"name"`
+			Now                string            `json:"now"`
+			TrustedRoots       []string          `json:"trustedRoots"`
+			MLDSA44Keys        map[string]string `json:"mldsa44Keys"`
+			RequirePostQuantum bool              `json:"requirePostQuantum"`
+			Credential         map[string]any    `json:"credential"`
+			Expected           *string           `json:"expected"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatalf("parse vector: %v", err)
+	}
+	if len(v.Cases) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, c := range v.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			keys := map[string]*mldsa44.PublicKey{}
+			for did, mk := range c.MLDSA44Keys {
+				alg, rawKey, err := MultikeyDecode(mk)
+				if err != nil || alg != "ML-DSA-44" {
+					t.Fatalf("ML-DSA-44 key for %s: %s %v", did, alg, err)
+				}
+				var k mldsa44.PublicKey
+				if err := k.UnmarshalBinary(rawKey); err != nil {
+					t.Fatal(err)
+				}
+				keys[did] = &k
+			}
+			now, err := ParseProtocolTime(c.Now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _ := verifyDelegationChainCfg(c.Credential, chainConfig{
+				now: now, skew: 30, rootDIDs: c.TrustedRoots, requirePQ: c.RequirePostQuantum,
+				mldsaResolver: func(did string) (*mldsa44.PublicKey, error) {
+					if k, ok := keys[did]; ok {
+						return k, nil
+					}
+					return nil, errors.New("no key known")
+				},
+			})
+			want := ""
+			if c.Expected != nil {
+				want = *c.Expected
+			}
+			if got != want {
+				t.Fatalf("got %q, want %q", got, want)
 			}
 		})
 	}
