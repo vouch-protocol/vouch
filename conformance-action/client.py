@@ -26,7 +26,7 @@ import urllib.request
 
 from vouch import data_integrity, jcs, keys
 from vouch.audit_trail import AuditTrail
-from vouch.nonce import replay_key
+from vouch.nonce import MemoryNonceTracker
 from vouch.signer import Signer
 from vouch.status_list import (
     StatusList,
@@ -82,18 +82,19 @@ def respond_validity_window(challenge: dict, _signer: Signer) -> dict:
 
 
 def respond_nonce_replay(challenge: dict, _signer: Signer) -> dict:
-    # A conformant verifier with a replay store accepts each credential the
-    # first time it is presented and refuses every repeat.
+    # A verifier with a replay store: each presentation is verified, and a
+    # valid credential is accepted the first time only.
     inp = challenge["input"]
-    public_key = public_jwk_from_b64(inp["publicKeyB64"])
-    seen: set[str] = set()
+    store = MemoryNonceTracker()
     accepted = []
     for index in inp["sequence"]:
-        credential = inp["credentials"][index]
-        valid, _ = Verifier.verify(credential, public_key=public_key)
-        key = replay_key(credential["issuer"], credential["proof"]["proofValue"])
-        accepted.append(bool(valid) and key not in seen)
-        seen.add(key)
+        presented = inp["presentations"][index]
+        valid, _ = Verifier.verify(
+            presented["credential"],
+            public_key=public_jwk_from_b64(presented["publicKeyB64"]),
+            replay_store=store,
+        )
+        accepted.append(bool(valid))
     return {"accepted": accepted}
 
 
@@ -122,14 +123,16 @@ def respond_delegation_narrowing(challenge: dict, signer: Signer) -> dict:
 
 
 def respond_sidecar_allow_deny(challenge: dict, signer: Signer) -> dict:
+    # Apply the policy intent by intent: sign what it allows, refuse the rest.
     inp = challenge["input"]
-    allowed_actions = inp.get("policy", {}).get("allowedActions", [])
-    denied_action = inp["deniedIntent"]["action"]
-    if denied_action in allowed_actions:  # a policy that allows it is not a denial case
-        denial = {"rejected": False, "reason": ""}
-    else:
-        denial = {"rejected": True, "reason": f"policy_denied:{denied_action}"}
-    return {"allowed": signer.sign(intent=inp["allowedIntent"]), "denied": denial}
+    allowed_actions = set(inp.get("policy", {}).get("allowedActions", []))
+    results = []
+    for intent in inp["intents"]:
+        if intent["action"] in allowed_actions:
+            results.append({"credential": signer.sign(intent=intent)})
+        else:
+            results.append({"rejected": True, "reason": f"policy_denied:{intent['action']}"})
+    return {"results": results}
 
 
 def respond_audit_trail(challenge: dict, _signer: Signer) -> dict:

@@ -36,8 +36,10 @@ The reference answers challenges with the published `vouch-protocol` package.
 The worker re-checks L1 and L2, and every answer is tied to its session:
 credentials must be over the challenge's own intent, signed by the key and DID
 you registered and valid now; validity-window gives several credentials to
-classify; nonce-replay presents credentials in a random sequence and expects
-`{ "accepted": [...] }`, true the first time each one is seen and false on every
-repeat; the status list must be signed by you for the challenge's id and
-indices; the delegated child must embed the signed grant and narrow it. See
+classify, with verdicts only a real verifier can find; nonce-replay presents
+valid and invalid credentials in a random sequence and expects
+`{ "accepted": [...] }`, true only the first time a valid one is seen; the
+sidecar check gives several intents and expects one result per intent; the
+status list must be signed by you for the challenge's id and indices; the
+delegated child must embed the signed grant and narrow it. See
 `conformance-worker/README.md` for each check.

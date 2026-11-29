@@ -63,7 +63,13 @@ async function createSession(request, env) {
   const body = await request.json();
   const implementation = body.implementation || {};
   if (!implementation.publicKeyB64) return json({ error: "implementation.publicKeyB64 is required" }, 400);
-  const session = buildSession(c, implementation, new Date().toISOString());
+  let session;
+  try {
+    session = buildSession(c, implementation, new Date().toISOString());
+  } catch {
+    // A did:key that is not the registered key, or a key that does not decode.
+    return json({ error: "implementation.did and implementation.publicKeyB64 do not belong together" }, 400);
+  }
   const sessionId = crypto.randomUUID();
   const expiresAt = new Date(Date.now() + SESSION_TTL * 1000).toISOString();
   await env.CONFORMANCE.put(`session:${sessionId}`, JSON.stringify({ ...session, expiresAt }), {

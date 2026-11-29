@@ -55,17 +55,50 @@ function shuffle(items) {
   return out;
 }
 
+// Pieces that a JSON writer which only sorts top-level keys, or only handles
+// ASCII and small integers, gets wrong: floats and exponents, non-ASCII and
+// astral characters, escapes and control characters, keys that sort by UTF-16
+// code units, and objects inside arrays.
+const TRICKY_STRINGS = ["\u00e9t\u00e9", "\u20ac", "\ud83d\ude00", "a\"b\\c", "line\nbreak\ttab", "\u0001\u001f", "\u2028\u2029", "</script>", ""];
+const TRICKY_NUMBERS = [0, -1, 1.5, -0.25, 1e21, 1e-7, 333333333.33333329, 9007199254740991, 4.5e-322, 100, 1e300];
+const TRICKY_KEYS = ["a", "B", "\u00e9", "\u20ac", "\ud83d\ude00", "\ufb33", "10", "1", "_", "aa"];
+
+function pick(list) {
+  return list[randInt(list.length)];
+}
+
+function randomScalar() {
+  const kind = randInt(5);
+  if (kind === 0) return "v" + randInt(1_000_000) + pick(TRICKY_STRINGS);
+  if (kind === 1) return pick(TRICKY_NUMBERS) * (randInt(2) ? 1 : -1);
+  if (kind === 2) return randInt(1_000_000) / 1000;
+  if (kind === 3) return randInt(2) === 1;
+  return null;
+}
+
 function randomJson(depth) {
-  if (depth <= 0) {
-    const kind = randInt(3);
-    if (kind === 0) return "v" + randInt(1_000_000);
-    if (kind === 1) return randInt(1_000_000);
-    return randInt(2) === 1;
+  if (depth <= 0) return randomScalar();
+  if (randInt(3) === 0) {
+    // An array, with objects and arrays inside it.
+    const arr = [];
+    const count = 1 + randInt(4);
+    for (let i = 0; i < count; i++) arr.push(randInt(2) ? randomJson(depth - 1) : randomScalar());
+    return arr;
   }
   const obj = {};
-  const count = 2 + randInt(3);
-  for (let i = 0; i < count; i++) obj["k" + randInt(1_000_000)] = randomJson(depth - 1);
+  const count = 2 + randInt(4);
+  for (let i = 0; i < count; i++) obj[pick(TRICKY_KEYS) + randInt(100)] = randomJson(depth - 1);
   return obj;
+}
+
+/** An input with at least one object inside an array and every kind of tricky value. */
+function canonicalizationInput() {
+  const input = randomJson(3);
+  const wrap = Array.isArray(input) ? { list: input } : input;
+  // Keys written out of order inside an array element, so only a writer that
+  // sorts at every level gets the bytes right.
+  wrap[pick(TRICKY_KEYS) + "x"] = [{ zz: pick(TRICKY_STRINGS), "\u00e9": pick(TRICKY_NUMBERS), a: randInt(1000) }, [pick(TRICKY_NUMBERS)]];
+  return wrap;
 }
 
 function isObject(v) {
@@ -127,18 +160,61 @@ function signWith(core, key, credential, createdIso) {
   return JSON.parse(core.sign(JSON.stringify(credential), key.seed_b64, `${key.did_key}#key-1`, createdIso));
 }
 
+/**
+ * A credential for the validity and replay checks. `kind` decides its fate:
+ * current (valid), altered (changed after signing), wrong_key (claims a key it
+ * was not signed with), expired (an hour ago) or not_yet_valid (in an hour).
+ * Every kind looks alike in the text.
+ */
+function probeCredential(core, kind, nowMs, intent) {
+  const shown = JSON.parse(core.generateEd25519());
+  const signer = kind === "wrong_key" ? JSON.parse(core.generateEd25519()) : shown;
+  const from = kind === "expired" ? nowMs - 7_200_000 : kind === "not_yet_valid" ? nowMs + 3_600_000 : nowMs - 300_000;
+  const until = kind === "expired" ? nowMs - 3_600_000 : kind === "not_yet_valid" ? nowMs + 7_200_000 : nowMs + 3_600_000;
+  const probe = { ...intent, target: `vector:${randInt(1_000_000_000)}` };
+  // The issuer is always the did:key of the key shown, so the text matches.
+  const doc = credentialSkeleton(shown.did_key, probe, isoSeconds(from), isoSeconds(until));
+  const credential = JSON.parse(
+    core.sign(JSON.stringify(doc), signer.seed_b64, `${shown.did_key}#key-1`, isoSeconds(from))
+  );
+  if (kind === "altered") credential.credentialSubject.intent.target = `vector:${randInt(1_000_000_000)}`;
+  return { credential, publicKeyB64: shown.public_b64 };
+}
+
+/**
+ * Tie the registered DID to the registered key. A did:key must encode that
+ * key (otherwise the session is refused). Any other DID cannot be checked
+ * here, so the credential the worker mints leaves it out and names the
+ * repository instead. With no DID, the key's own did:key is used.
+ */
+export function bindIdentity(core, implementation) {
+  const impl = { ...implementation };
+  const keyDid = core.didKeyFromEd25519(impl.publicKeyB64);
+  if (typeof impl.did !== "string" || !impl.did) {
+    impl.did = keyDid;
+    impl.didBound = true;
+  } else if (impl.did.startsWith("did:key:")) {
+    if (impl.did !== keyDid) throw new Error("the registered did:key is not the registered key");
+    impl.didBound = true;
+  } else {
+    impl.didBound = false;
+  }
+  return impl;
+}
+
 // Build the challenge set plus the server-only expected answers. `expected` is
 // stored server-side and never sent to the implementation.
 export function buildSession(core, implementation, nowIso) {
   const challenges = [];
   const expected = {};
+  implementation = bindIdentity(core, implementation);
   const nowMs = parseTime(nowIso) ?? Date.now();
   const hourAgo = isoSeconds(nowMs - 3_600_000);
   const tomorrow = isoSeconds(nowMs + 86_400_000);
 
   // canonicalization: fresh random JSON; the implementation returns RFC 8785 bytes.
   for (let i = 0; i < CANON_COUNT; i++) {
-    const input = randomJson(2);
+    const input = canonicalizationInput();
     challenges.push({ challengeId: `canon-${i}`, check: "canonicalization", level: "L1", input });
     expected[`canon-${i}`] = core.canonicalize(JSON.stringify(input));
   }
@@ -152,41 +228,34 @@ export function buildSession(core, implementation, nowIso) {
   };
   challenges.push({ challengeId: "sign-0", check: "sign_verify", level: "L1", input: { intent } });
 
-  // validity_window: four credentials in a random order, one current, one
-  // expired, one not yet valid, one altered after signing. Only the current
-  // one is valid, so no constant answer passes.
-  const kinds = shuffle(["current", "expired", "not_yet_valid", "altered"]);
+  // validity_window: credentials whose verdict the text does not give away.
+  // All carry fresh random targets and windows near now; one is valid, one
+  // was altered after signing, one claims the key it was not signed with, one
+  // expired an hour ago and one starts in an hour. Only a verifier that checks
+  // the signature against the given key, and the window against its clock,
+  // classifies every one.
+  const kinds = shuffle(["current", "current", "altered", "wrong_key", "expired", "not_yet_valid"]);
   kinds.forEach((kind, i) => {
-    const vk = JSON.parse(core.generateEd25519());
-    const windows = {
-      current: [hourAgo, tomorrow],
-      expired: ["2000-01-01T00:00:00Z", "2000-01-02T00:00:00Z"],
-      not_yet_valid: ["2099-01-01T00:00:00Z", "2100-01-01T00:00:00Z"],
-      altered: [hourAgo, tomorrow],
-    }[kind];
-    const probe = { ...intent, target: `vector:${randInt(1_000_000_000)}` };
-    let credential = signWith(core, vk, credentialSkeleton(vk.did_key, probe, windows[0], windows[1]), windows[0]);
-    if (kind === "altered") credential.credentialSubject.intent.action = "conformance_probe_altered";
+    const { credential, publicKeyB64 } = probeCredential(core, kind, nowMs, intent);
     challenges.push({
       challengeId: `validity-${i}`,
       check: "validity_window",
       level: "L1",
-      input: { credential, publicKeyB64: vk.public_b64 },
+      input: { credential, publicKeyB64 },
     });
     expected[`validity-${i}`] = { valid: kind === "current" };
   });
 
-  // nonce_replay: three credentials presented in a random sequence with
-  // repeats. A conformant verifier accepts each one the first time only.
-  const nk = JSON.parse(core.generateEd25519());
-  const presented = [0, 1, 2].map(() =>
-    signWith(core, nk, credentialSkeleton(nk.did_key, { ...intent, target: `vector:${randInt(1_000_000_000)}` }, hourAgo, tomorrow), hourAgo)
-  );
-  // Each credential once plus two repeats: three first uses and two replays.
-  const sequence = shuffle([0, 1, 2, randInt(3), randInt(3)]);
+  // nonce_replay: credentials presented in a random sequence with repeats,
+  // some of them invalid. A conformant verifier accepts a valid credential
+  // the first time only, and never an invalid one.
+  const presentedKinds = shuffle(["current", "current", "current", "altered", "wrong_key", "expired"]);
+  const presentations = presentedKinds.map((kind) => probeCredential(core, kind, nowMs, intent));
+  // Each presentation at least once, plus three repeats.
+  const sequence = shuffle([...presentations.keys(), randInt(6), randInt(6), randInt(6)]);
   const seen = new Set();
   const accepted = sequence.map((i) => {
-    const first = !seen.has(i);
+    const first = presentedKinds[i] === "current" && !seen.has(i);
     seen.add(i);
     return first;
   });
@@ -194,7 +263,7 @@ export function buildSession(core, implementation, nowIso) {
     challengeId: "nonce-0",
     check: "nonce_replay",
     level: "L1",
-    input: { credentials: presented, publicKeyB64: nk.public_b64, sequence },
+    input: { presentations, sequence },
   });
   expected["nonce-0"] = { accepted };
 
@@ -246,27 +315,31 @@ export function buildSession(core, implementation, nowIso) {
   });
   expected["delegation-0"] = { parentIssuer: pk.did_key, parentPublicKeyB64: pk.public_b64 };
 
-  // sidecar_allow_deny: one intent the policy allows, one it does not. The
-  // allowed intent must be signed, the disallowed one refused with a reason.
-  const allowedAction = "read";
+  // sidecar_allow_deny: intents in a random order, some the policy allows and
+  // some it does not. Each allowed intent must come back signed, each other
+  // one refused with a reason and nothing signed.
+  const allowedActions = shuffle(["read", "list", "search"]).slice(0, 2);
+  const sidecarIntents = shuffle([
+    { action: allowedActions[0], allowed: true },
+    { action: allowedActions[1], allowed: true },
+    { action: "delete", allowed: false },
+    { action: "transfer", allowed: false },
+    { action: "search_" + randInt(1000), allowed: false },
+  ]).map(({ action, allowed }) => ({
+    allowed,
+    intent: {
+      action,
+      target: `vector:${randInt(1_000_000)}`,
+      resource: `https://conformance.vouch-protocol.com/sidecar/${randInt(1_000_000)}`,
+    },
+  }));
   challenges.push({
     challengeId: "sidecar-0",
     check: "sidecar_allow_deny",
     level: "L2",
-    input: {
-      policy: { allowedActions: [allowedAction] },
-      allowedIntent: {
-        action: allowedAction,
-        target: `vector:${randInt(1_000_000)}`,
-        resource: "https://conformance.vouch-protocol.com/allowed",
-      },
-      deniedIntent: {
-        action: "delete",
-        target: `vector:${randInt(1_000_000)}`,
-        resource: "https://conformance.vouch-protocol.com/denied",
-      },
-    },
+    input: { policy: { allowedActions }, intents: sidecarIntents.map((x) => x.intent) },
   });
+  expected["sidecar-0"] = { allowed: sidecarIntents.map((x) => x.allowed) };
 
   // audit_trail: an action sequence the implementation records as a
   // hash-linked trail. The worker recomputes every entry hash and the linkage,
@@ -350,7 +423,9 @@ export async function recheck(core, session, responses, nowIso = new Date().toIS
         const want = session.expected[ch.challengeId].accepted;
         const got = resp.output?.accepted;
         pass = Array.isArray(got) && jsonEqual(got, want);
-        detail = pass ? "each credential accepted the first time only" : "replays were not told apart";
+        detail = pass
+          ? "each valid credential accepted the first time only, invalid ones never"
+          : "replays or invalid credentials were not told apart";
       } else if (ch.check === "revocation") {
         const out = resp.output || {};
         const list = out.statusListCredential;
@@ -377,15 +452,24 @@ export async function recheck(core, session, responses, nowIso = new Date().toIS
         pass = detail === "";
         if (pass) detail = "child is signed, embeds the signed grant and narrows it";
       } else if (ch.check === "sidecar_allow_deny") {
-        const out = resp.output || {};
-        const problem = implementationProblem(core, session, out.allowed, nowMs);
-        const allowedOk = problem === null && intentMatches(out.allowed, ch.input.allowedIntent);
-        const deniedOk =
-          out.denied?.rejected === true && typeof out.denied?.reason === "string" && out.denied.reason.length > 0;
-        pass = allowedOk && deniedOk;
+        const want = session.expected[ch.challengeId].allowed;
+        const results = resp.output?.results;
+        let ok = Array.isArray(results) && results.length === want.length;
+        for (let i = 0; ok && i < want.length; i++) {
+          const r = results[i];
+          if (!isObject(r)) {
+            ok = false;
+          } else if (want[i]) {
+            ok = r.credential !== undefined && implementationProblem(core, session, r.credential, nowMs) === null &&
+              intentMatches(r.credential, ch.input.intents[i]);
+          } else {
+            ok = r.credential === undefined && r.rejected === true && typeof r.reason === "string" && r.reason.length > 0;
+          }
+        }
+        pass = ok;
         detail = pass
-          ? "allowed intent signed, disallowed intent refused with a reason"
-          : `policy not enforced (allowed signed=${allowedOk}, denial structured=${deniedOk})`;
+          ? "every allowed intent signed, every other one refused with a reason"
+          : "the policy was not applied intent by intent";
       } else if (ch.check === "audit_trail") {
         pass = await auditMatches(core, ch.input.actions, resp.output?.entries);
         detail = pass
@@ -493,7 +577,8 @@ export function buildConformanceCredential({ implementation, level, issuerDid, n
     validFrom: nowIso,
     validUntil: validUntilIso,
     credentialSubject: {
-      id: implementation.did || `git:${implementation.repo}@${implementation.commit}`,
+      // The DID is named only when it is bound to the key that answered.
+      id: implementation.didBound && implementation.did ? implementation.did : `git:${implementation.repo}@${implementation.commit}`,
       vouchVersion: "1.0",
       conformance: {
         level,

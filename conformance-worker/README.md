@@ -20,16 +20,20 @@ constant answer passes.
 L1:
 
 - canonicalization: the bytes must equal the core's RFC 8785 output for fresh
-  random JSON.
+  random JSON with floats and exponents, non-ASCII and astral characters,
+  escapes and control characters, and objects inside arrays.
 - sign_verify: a credential over exactly the challenge intent (its target is
   fresh per session), issued by the registered DID, signed by the registered key
   for `assertionMethod`, dated inside this session and valid now.
-- validity_window: four credentials in a random order (one current, one expired,
-  one not yet valid, one altered after signing). Each must be classified, and
-  only the current one is valid.
-- nonce_replay: three credentials presented in a random sequence with repeats.
-  The answer is `{ "accepted": [true, true, false, ...] }`, one entry per
-  presentation: accepted the first time, refused on every repeat.
+- validity_window: six credentials in a random order that all look alike: two
+  current, one altered after signing, one that names a key it was not signed
+  with, one that expired an hour ago and one that starts in an hour. Only a
+  verifier that checks each signature against the given key and each window
+  against its clock classifies them all.
+- nonce_replay: `{ presentations: [{ credential, publicKeyB64 }], sequence }`,
+  valid and invalid credentials presented in a random sequence with repeats.
+  The answer is `{ "accepted": [...] }`, one entry per presentation: a valid
+  credential accepted the first time only, an invalid one never.
 
 L2:
 
@@ -41,10 +45,17 @@ L2:
   implementation, whose one-link chain embeds the signed parent grant unchanged.
   The grant's signature is checked and the step must narrow under the core's
   chain validator. Register a DID, since the grant names it as the delegatee.
-- sidecar_allow_deny: the allowed intent signed (same rules as sign_verify), the
-  denied one refused with a reason.
+- sidecar_allow_deny: `{ policy, intents }`, some allowed and some not, in a
+  random order. The answer is `{ "results": [...] }`, one per intent: a signed
+  credential (same rules as sign_verify) for each allowed intent, and
+  `{ rejected: true, reason }` with nothing signed for each other one.
 - audit_trail: every entry records the action it was given, in order, and every
   entry hash and chain link recomputes from the raw entries.
+
+The registered `did` must belong to the registered key: a did:key must encode
+it (otherwise the session is refused), and with no DID the key's own did:key is
+used. Any other DID cannot be checked by the worker, so the minted credential
+leaves it out and names the repository instead.
 
 L3 challenges reuse the same shape.
 

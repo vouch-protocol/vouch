@@ -154,14 +154,15 @@ async function honestResponses(session) {
       const r = JSON.parse(core.verify(JSON.stringify(ch.input.credential), ch.input.publicKeyB64, now, 30));
       out.push({ challengeId: ch.challengeId, output: { valid: r.valid } });
     } else if (ch.check === "nonce_replay") {
-      // A verifier with a replay store: accept a credential the first time only.
+      // A verifier with a replay store: verify each presentation, and accept a
+      // valid credential the first time only.
       const seen = new Set();
       const accepted = ch.input.sequence.map((i) => {
-        const c = ch.input.credentials[i];
-        const ok = JSON.parse(core.verify(JSON.stringify(c), ch.input.publicKeyB64, now, 30)).valid;
-        const key = `${c.issuer}\u0000${c.proof.proofValue}`;
+        const p = ch.input.presentations[i];
+        const ok = JSON.parse(core.verify(JSON.stringify(p.credential), p.publicKeyB64, now, 30)).valid;
+        const key = `${p.credential.issuer}\u0000${p.credential.proof.proofValue}`;
         const first = ok && !seen.has(key);
-        seen.add(key);
+        if (ok) seen.add(key);
         return first;
       });
       out.push({ challengeId: ch.challengeId, output: { accepted } });
@@ -170,13 +171,13 @@ async function honestResponses(session) {
     } else if (ch.check === "delegation_narrowing") {
       out.push({ challengeId: ch.challengeId, output: delegatedChild(ch.input) });
     } else if (ch.check === "sidecar_allow_deny") {
-      out.push({
-        challengeId: ch.challengeId,
-        output: {
-          allowed: implCredential(ch.input.allowedIntent),
-          denied: { rejected: true, reason: `policy_denied:${ch.input.deniedIntent.action}` },
-        },
-      });
+      const allowed = new Set(ch.input.policy.allowedActions);
+      const results = ch.input.intents.map((intent) =>
+        allowed.has(intent.action)
+          ? { credential: implCredential(intent) }
+          : { rejected: true, reason: `policy_denied:${intent.action}` }
+      );
+      out.push({ challengeId: ch.challengeId, output: { results } });
     } else if (ch.check === "audit_trail") {
       out.push({ challengeId: ch.challengeId, output: { entries: await auditEntries(ch.input.actions) } });
     }
@@ -243,7 +244,57 @@ const failsCheck = async (name, responses) =>
 ok("a constant 'invalid' answer to every validity challenge fails", await failsCheck("validity_window", replace("validity_window", { valid: false })));
 ok("a constant 'valid' answer to every validity challenge fails", await failsCheck("validity_window", replace("validity_window", { valid: true })));
 ok("the old constant replay answer fails", await failsCheck("nonce_replay", replace("nonce_replay", { firstAccepted: true, secondAccepted: false })));
-ok("accepting every presentation fails", await failsCheck("nonce_replay", replace("nonce_replay", { accepted: [true, true, true, true, true] })));
+const replayIn = session.challenges.find((c) => c.check === "nonce_replay").input;
+const fromSequence = (() => {
+  const seen = new Set();
+  return replayIn.sequence.map((i) => (seen.has(i) ? false : (seen.add(i), true)));
+})();
+ok("a replay answer read off the sequence fails (invalid credentials are in it)", await failsCheck("nonce_replay", replace("nonce_replay", { accepted: fromSequence })));
+ok("accepting every presentation fails", await failsCheck("nonce_replay", replace("nonce_replay", { accepted: replayIn.sequence.map(() => true) })));
+
+// Validity verdicts cannot be read off the text: every credential looks alike.
+const validityIns = session.challenges.filter((c) => c.check === "validity_window").map((c) => c.input.credential);
+const shapes = new Set(validityIns.map((c) => JSON.stringify(Object.keys(c)) + c.credentialSubject.intent.action + typeof c.validFrom));
+ok("validity credentials share one shape", shapes.size === 1);
+const byYear = honest.map((r) => {
+  const ch = session.challenges.find((c) => c.challengeId === r.challengeId);
+  if (ch.check !== "validity_window") return r;
+  return { ...r, output: { valid: Date.parse(ch.input.credential.validFrom) <= Date.parse(now) && Date.parse(now) <= Date.parse(ch.input.credential.validUntil) } };
+});
+ok("a validity answer from the dates alone fails", await failsCheck("validity_window", byYear));
+
+const sidecarIn = session.challenges.find((c) => c.check === "sidecar_allow_deny").input;
+const signEverything = { results: sidecarIn.intents.map((intent) => ({ credential: implCredential(intent) })) };
+ok("signing every sidecar intent fails", await failsCheck("sidecar_allow_deny", replace("sidecar_allow_deny", signEverything)));
+const refuseEverything = { results: sidecarIn.intents.map(() => ({ rejected: true, reason: "x" })) };
+ok("refusing every sidecar intent fails", await failsCheck("sidecar_allow_deny", replace("sidecar_allow_deny", refuseEverything)));
+
+// Canonicalization by a writer that sorts keys but not inside arrays fails.
+const shallow = (v) => (v && typeof v === "object" && !Array.isArray(v))
+  ? "{" + Object.keys(v).sort().map((k) => JSON.stringify(k) + ":" + shallow(v[k])).join(",") + "}"
+  : JSON.stringify(v);
+const shallowCanon = honest.map((r) => {
+  const ch = session.challenges.find((c) => c.challengeId === r.challengeId);
+  return ch.check === "canonicalization" ? { ...r, output: shallow(ch.input) } : r;
+});
+ok("a JSON writer that does not sort inside arrays fails canonicalization", await failsCheck("canonicalization", shallowCanon));
+
+// The registered DID is bound to the registered key.
+let refused = false;
+try {
+  buildSession(core, { ...implementation, did: issuer.did_key }, now);
+} catch {
+  refused = true;
+}
+ok("a did:key that is not the registered key is refused", refused);
+const webSession = buildSession(core, { ...implementation, did: "did:web:somebody-else.example" }, now);
+const webMinted = buildConformanceCredential({
+  implementation: webSession.implementation, level: "L1", issuerDid: "did:web:vouch-protocol.com:conformance",
+  nowIso: now, validUntilIso: "2027-07-03T00:00:00Z", transcriptHash: "0",
+});
+ok("a did:web that cannot be checked is left out of the minted subject", webMinted.credentialSubject.id === "git:vouch-protocol/vouch@abc123");
+const noDid = buildSession(core, { ...implementation, did: undefined }, now);
+ok("with no DID the key's own did:key is used", noDid.implementation.did === impl.did_key);
 
 const unrelated = implCredential({ action: "anything", target: "unrelated", resource: "https://unrelated.example" });
 ok("a credential over another intent fails sign_verify", await failsCheck("sign_verify", replace("sign_verify", unrelated)));
