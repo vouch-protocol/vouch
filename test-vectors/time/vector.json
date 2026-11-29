@@ -1,0 +1,637 @@
+{
+  "description": "Protocol time grammar shared by every Vouch Protocol implementation. parse: valid inputs give epoch_seconds (floor, may be negative) and nanos (0..999999999) of the UTC instant; every other input is refused. non_string: JSON values that are not strings; all refused. compare: expected is the sign of a - b at full fraction precision. window: place now against [validFrom - skew, validUntil + skew]; 'inverted' when validFrom is after validUntil (checked first). clock_skew: accepted only for whole seconds 0..120 (booleans, strings, null refused).",
+  "module": "vouch.timefmt",
+  "version": "1.0",
+  "grammar": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$ (ASCII digits only, nothing before or after), real calendar days, hours 00-23, minutes and seconds 00-59, years 0001-9999, offsets up to 23:59, and the UTC instant inside 0001-01-01T00:00:00Z..9999-12-31T23:59:59.999999999Z",
+  "parse": [
+    {
+      "input": "2026-04-26T10:00:00Z",
+      "note": "canonical",
+      "valid": true,
+      "epoch_seconds": 1777197600,
+      "nanos": 0
+    },
+    {
+      "input": "2026-04-26T10:00:00+00:00",
+      "note": "zero offset",
+      "valid": true,
+      "epoch_seconds": 1777197600,
+      "nanos": 0
+    },
+    {
+      "input": "2026-04-26T10:00:00-00:00",
+      "note": "negative zero offset names the same instant",
+      "valid": true,
+      "epoch_seconds": 1777197600,
+      "nanos": 0
+    },
+    {
+      "input": "2026-04-26T10:00:00.5Z",
+      "note": "one fraction digit",
+      "valid": true,
+      "epoch_seconds": 1777197600,
+      "nanos": 500000000
+    },
+    {
+      "input": "2026-04-26T10:00:00.123Z",
+      "note": "milliseconds",
+      "valid": true,
+      "epoch_seconds": 1777197600,
+      "nanos": 123000000
+    },
+    {
+      "input": "2026-04-26T10:00:00.123456Z",
+      "note": "microseconds",
+      "valid": true,
+      "epoch_seconds": 1777197600,
+      "nanos": 123456000
+    },
+    {
+      "input": "2026-04-26T10:00:00.123456789Z",
+      "note": "nanoseconds, all nine digits kept",
+      "valid": true,
+      "epoch_seconds": 1777197600,
+      "nanos": 123456789
+    },
+    {
+      "input": "2026-04-26T10:00:00.000000001Z",
+      "note": "one nanosecond",
+      "valid": true,
+      "epoch_seconds": 1777197600,
+      "nanos": 1
+    },
+    {
+      "input": "2026-04-26T10:00:00.1234567890Z",
+      "note": "ten fraction digits",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T10:00:00.Z",
+      "note": "empty fraction",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T10:00:00,5Z",
+      "note": "comma fraction",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T10:00:00z",
+      "note": "lower-case z",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26t10:00:00Z",
+      "note": "lower-case t",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26 10:00:00Z",
+      "note": "space separator",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T10:00:00",
+      "note": "no offset",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T10:00Z",
+      "note": "no seconds",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T10:00",
+      "note": "no seconds, no offset",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26",
+      "note": "date only",
+      "valid": false
+    },
+    {
+      "input": "20260426T100000Z",
+      "note": "basic format",
+      "valid": false
+    },
+    {
+      "input": "2026-W17-7T10:00:00Z",
+      "note": "week date",
+      "valid": false
+    },
+    {
+      "input": "2026-116T10:00:00Z",
+      "note": "ordinal date",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T12:00:00+02:00",
+      "note": "positive offset",
+      "valid": true,
+      "epoch_seconds": 1777197600,
+      "nanos": 0
+    },
+    {
+      "input": "2026-04-26T05:30:00-04:30",
+      "note": "negative offset",
+      "valid": true,
+      "epoch_seconds": 1777197600,
+      "nanos": 0
+    },
+    {
+      "input": "2026-04-26T12:00:00+0200",
+      "note": "offset without colon",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T12:00:00+02",
+      "note": "offset hours only",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T10:00:00+23:59",
+      "note": "largest offset",
+      "valid": true,
+      "epoch_seconds": 1777111260,
+      "nanos": 0
+    },
+    {
+      "input": "2026-04-26T10:00:00-23:59",
+      "note": "largest negative offset",
+      "valid": true,
+      "epoch_seconds": 1777283940,
+      "nanos": 0
+    },
+    {
+      "input": "2026-04-26T10:00:00+24:00",
+      "note": "offset hour 24",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T10:00:00+05:60",
+      "note": "offset minute 60",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T10:00:00+05:30:15",
+      "note": "offset with seconds",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T10:00:00Zjunk",
+      "note": "text after Z",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T10:00:00Z ",
+      "note": "trailing space",
+      "valid": false
+    },
+    {
+      "input": " 2026-04-26T10:00:00Z",
+      "note": "leading space",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T10:00:00Z\n",
+      "note": "trailing newline",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T10:00:00Z\u0000",
+      "note": "trailing NUL",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T10:00:00+02:00junk",
+      "note": "text after offset",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T10:00:00ZZ",
+      "note": "double Z",
+      "valid": false
+    },
+    {
+      "input": "2026-02-31T10:00:00Z",
+      "note": "February 31",
+      "valid": false
+    },
+    {
+      "input": "2026-02-29T10:00:00Z",
+      "note": "February 29 in a common year",
+      "valid": false
+    },
+    {
+      "input": "2024-02-29T10:00:00Z",
+      "note": "February 29 in a leap year",
+      "valid": true,
+      "epoch_seconds": 1709200800,
+      "nanos": 0
+    },
+    {
+      "input": "2100-02-29T10:00:00Z",
+      "note": "February 29 in a century common year",
+      "valid": false
+    },
+    {
+      "input": "2000-02-29T10:00:00Z",
+      "note": "February 29 in a 400-year leap year",
+      "valid": true,
+      "epoch_seconds": 951818400,
+      "nanos": 0
+    },
+    {
+      "input": "2026-04-31T10:00:00Z",
+      "note": "April 31",
+      "valid": false
+    },
+    {
+      "input": "2026-00-10T10:00:00Z",
+      "note": "month 00",
+      "valid": false
+    },
+    {
+      "input": "2026-13-10T10:00:00Z",
+      "note": "month 13",
+      "valid": false
+    },
+    {
+      "input": "2026-04-00T10:00:00Z",
+      "note": "day 00",
+      "valid": false
+    },
+    {
+      "input": "2016-12-31T23:59:60Z",
+      "note": "leap second",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T24:00:00Z",
+      "note": "hour 24",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T23:60:00Z",
+      "note": "minute 60",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T23:59:59Z",
+      "note": "last second of a day",
+      "valid": true,
+      "epoch_seconds": 1777247999,
+      "nanos": 0
+    },
+    {
+      "input": "0000-01-01T00:00:00Z",
+      "note": "year 0000",
+      "valid": false
+    },
+    {
+      "input": "0001-01-01T00:00:00Z",
+      "note": "first instant",
+      "valid": true,
+      "epoch_seconds": -62135596800,
+      "nanos": 0
+    },
+    {
+      "input": "9999-12-31T23:59:59Z",
+      "note": "last whole second",
+      "valid": true,
+      "epoch_seconds": 253402300799,
+      "nanos": 0
+    },
+    {
+      "input": "9999-12-31T23:59:59.999999999Z",
+      "note": "last instant",
+      "valid": true,
+      "epoch_seconds": 253402300799,
+      "nanos": 999999999
+    },
+    {
+      "input": "0001-01-01T00:00:00+00:01",
+      "note": "moves before year 0001 in UTC",
+      "valid": false
+    },
+    {
+      "input": "0001-01-01T00:59:00+00:59",
+      "note": "year 0001 midnight once moved to UTC",
+      "valid": true,
+      "epoch_seconds": -62135596800,
+      "nanos": 0
+    },
+    {
+      "input": "9999-12-31T23:59:59-00:01",
+      "note": "moves past year 9999 in UTC",
+      "valid": false
+    },
+    {
+      "input": "+10000-01-01T00:00:00Z",
+      "note": "expanded year",
+      "valid": false
+    },
+    {
+      "input": "10000-01-01T00:00:00Z",
+      "note": "five-digit year",
+      "valid": false
+    },
+    {
+      "input": "-0001-01-01T00:00:00Z",
+      "note": "negative year",
+      "valid": false
+    },
+    {
+      "input": "1969-12-31T23:59:59Z",
+      "note": "before the epoch",
+      "valid": true,
+      "epoch_seconds": -1,
+      "nanos": 0
+    },
+    {
+      "input": "1969-12-31T23:59:59.5Z",
+      "note": "fraction before the epoch",
+      "valid": true,
+      "epoch_seconds": -1,
+      "nanos": 500000000
+    },
+    {
+      "input": "1970-01-01T00:00:00Z",
+      "note": "the epoch",
+      "valid": true,
+      "epoch_seconds": 0,
+      "nanos": 0
+    },
+    {
+      "input": "2026-4-26T10:00:00Z",
+      "note": "one-digit month",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T1:00:00Z",
+      "note": "one-digit hour",
+      "valid": false
+    },
+    {
+      "input": "\uff12\uff10\uff12\uff16-04-26T10:00:00Z",
+      "note": "full-width digits",
+      "valid": false
+    },
+    {
+      "input": "\u0662\u0660\u0662\u0666-04-26T10:00:00Z",
+      "note": "Arabic-Indic digits",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T10:00:00 Z",
+      "note": "space before Z",
+      "valid": false
+    },
+    {
+      "input": "Sun, 26 Apr 2026 10:00:00 GMT",
+      "note": "RFC 1123",
+      "valid": false
+    },
+    {
+      "input": "April 26, 2026 10:00:00 UTC",
+      "note": "prose",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T10:00:00 UTC",
+      "note": "UTC word",
+      "valid": false
+    },
+    {
+      "input": "2026-04-26T10:00:00GMT",
+      "note": "GMT word",
+      "valid": false
+    },
+    {
+      "input": "1777197600",
+      "note": "epoch number as a string",
+      "valid": false
+    },
+    {
+      "input": "",
+      "note": "empty string",
+      "valid": false
+    }
+  ],
+  "non_string": [
+    1777197600,
+    null,
+    true,
+    [
+      "2026-04-26T10:00:00Z"
+    ],
+    {
+      "t": "2026-04-26T10:00:00Z"
+    }
+  ],
+  "compare": [
+    {
+      "a": "2026-04-26T10:00:00Z",
+      "b": "2026-04-26T10:00:00+00:00",
+      "expected": 0,
+      "note": "same instant, two spellings"
+    },
+    {
+      "a": "2026-04-26T12:00:00+02:00",
+      "b": "2026-04-26T10:00:00Z",
+      "expected": 0,
+      "note": "offset moves to UTC"
+    },
+    {
+      "a": "2026-04-26T10:00:00.000000001Z",
+      "b": "2026-04-26T10:00:00Z",
+      "expected": 1,
+      "note": "one nanosecond later"
+    },
+    {
+      "a": "2026-04-26T10:00:00.0000005Z",
+      "b": "2026-04-26T10:00:00.000000Z",
+      "expected": 1,
+      "note": "below a microsecond"
+    },
+    {
+      "a": "2026-04-26T10:00:00.1Z",
+      "b": "2026-04-26T10:00:00.100000000Z",
+      "expected": 0,
+      "note": "trailing zeros do not matter"
+    },
+    {
+      "a": "2026-04-26T10:00:00.999999999Z",
+      "b": "2026-04-26T10:00:01Z",
+      "expected": -1,
+      "note": "just before the next second"
+    },
+    {
+      "a": "2026-04-27T00:30:00+01:00",
+      "b": "2026-04-26T23:45:00Z",
+      "expected": -1,
+      "note": "offset crosses midnight"
+    }
+  ],
+  "window": [
+    {
+      "now": "2026-04-26T10:00:00Z",
+      "validFrom": "2026-04-26T09:00:00Z",
+      "validUntil": "2026-04-26T11:00:00Z",
+      "clockSkewSeconds": 0,
+      "expected": "ok",
+      "note": "inside"
+    },
+    {
+      "now": "2026-04-26T11:00:00Z",
+      "validFrom": "2026-04-26T09:00:00Z",
+      "validUntil": "2026-04-26T11:00:00Z",
+      "clockSkewSeconds": 0,
+      "expected": "ok",
+      "note": "at validUntil"
+    },
+    {
+      "now": "2026-04-26T11:00:00.000000001Z",
+      "validFrom": "2026-04-26T09:00:00Z",
+      "validUntil": "2026-04-26T11:00:00Z",
+      "clockSkewSeconds": 0,
+      "expected": "expired",
+      "note": "one nanosecond past validUntil"
+    },
+    {
+      "now": "2026-04-26T11:00:00Z",
+      "validFrom": "2026-04-26T09:00:00Z",
+      "validUntil": "2026-04-26T10:59:59.9999999Z",
+      "clockSkewSeconds": 0,
+      "expected": "expired",
+      "note": "validUntil below a microsecond before now"
+    },
+    {
+      "now": "2026-04-26T09:00:00Z",
+      "validFrom": "2026-04-26T09:00:00.000000001Z",
+      "validUntil": "2026-04-26T11:00:00Z",
+      "clockSkewSeconds": 0,
+      "expected": "not_yet_valid",
+      "note": "validFrom one nanosecond after now"
+    },
+    {
+      "now": "2026-04-26T09:00:00Z",
+      "validFrom": "2026-04-26T09:00:00Z",
+      "validUntil": "2026-04-26T11:00:00Z",
+      "clockSkewSeconds": 0,
+      "expected": "ok",
+      "note": "at validFrom"
+    },
+    {
+      "now": "2026-04-26T11:00:30Z",
+      "validFrom": "2026-04-26T09:00:00Z",
+      "validUntil": "2026-04-26T11:00:00Z",
+      "clockSkewSeconds": 30,
+      "expected": "ok",
+      "note": "inside the skew"
+    },
+    {
+      "now": "2026-04-26T11:00:30.000000001Z",
+      "validFrom": "2026-04-26T09:00:00Z",
+      "validUntil": "2026-04-26T11:00:00Z",
+      "clockSkewSeconds": 30,
+      "expected": "expired",
+      "note": "one nanosecond past the skew"
+    },
+    {
+      "now": "2026-04-26T08:58:00Z",
+      "validFrom": "2026-04-26T09:00:00Z",
+      "validUntil": "2026-04-26T11:00:00Z",
+      "clockSkewSeconds": 120,
+      "expected": "ok",
+      "note": "largest skew"
+    },
+    {
+      "now": "2026-04-26T08:57:59Z",
+      "validFrom": "2026-04-26T09:00:00Z",
+      "validUntil": "2026-04-26T11:00:00Z",
+      "clockSkewSeconds": 120,
+      "expected": "not_yet_valid",
+      "note": "past the largest skew"
+    },
+    {
+      "now": "2026-04-26T10:00:00Z",
+      "validFrom": "2026-04-26T11:00:00Z",
+      "validUntil": "2026-04-26T09:00:00Z",
+      "clockSkewSeconds": 0,
+      "expected": "inverted",
+      "note": "validFrom after validUntil"
+    },
+    {
+      "now": "2026-04-26T10:00:00Z",
+      "validFrom": "2026-04-26T11:00:00.000000001Z",
+      "validUntil": "2026-04-26T11:00:00Z",
+      "clockSkewSeconds": 120,
+      "expected": "inverted",
+      "note": "inverted by one nanosecond"
+    },
+    {
+      "now": "2026-04-26T10:00:00+05:30",
+      "validFrom": "2026-04-26T04:00:00Z",
+      "validUntil": "2026-04-26T04:40:00Z",
+      "clockSkewSeconds": 0,
+      "expected": "ok",
+      "note": "now with an offset"
+    }
+  ],
+  "clock_skew": [
+    {
+      "input": 0,
+      "valid": true
+    },
+    {
+      "input": 1,
+      "valid": true
+    },
+    {
+      "input": 30,
+      "valid": true
+    },
+    {
+      "input": 120,
+      "valid": true
+    },
+    {
+      "input": -1,
+      "valid": false
+    },
+    {
+      "input": 121,
+      "valid": false
+    },
+    {
+      "input": 3600,
+      "valid": false
+    },
+    {
+      "input": 9223372036854775808,
+      "valid": false
+    },
+    {
+      "input": -9223372036854775808,
+      "valid": false
+    },
+    {
+      "input": "30",
+      "valid": false
+    },
+    {
+      "input": null,
+      "valid": false
+    },
+    {
+      "input": true,
+      "valid": false
+    },
+    {
+      "input": false,
+      "valid": false
+    }
+  ]
+}
