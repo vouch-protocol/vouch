@@ -790,8 +790,10 @@ class Verifier:
           public_key: The issuer's key (`Ed25519PublicKey`, Multikey or JWK),
             for offline verification. If None, the key is found as in step 3.
           clock_skew_seconds: Allowed clock drift, 0 to 120 seconds.
-          key_resolver: Optional `did -> key` callable for the keys of the
-            delegation chain's grant issuers.
+          key_resolver: Optional `did -> key` callable, asked for the issuer's
+            key when `public_key` is not given, and for the keys of the
+            delegation chain's grant issuers. Returning None passes the
+            question on to did:key and did:web resolution.
           trusted_roots: The trusted starting points for a delegation chain:
             a list of DIDs (a bare domain means its did:web), or a
             `{did: key}` map (its keys are also used for those issuers). When
@@ -1209,6 +1211,8 @@ def verify(
     check_status: bool = True,
     replay_store: Optional[Any] = None,
     require_post_quantum: bool = False,
+    status_fetch: Optional[Callable[[str], Dict[str, Any]]] = None,
+    max_depth: Optional[int] = None,
 ) -> VerifyOutcome:
     """Verify a Vouch Credential in one line.
 
@@ -1235,7 +1239,8 @@ def verify(
         (raw bytes or Multikey). Without it, a did:web issuer's DID document
         is consulted.
       now, expected_resource, check_status, replay_store,
-      require_post_quantum: see :meth:`Verifier.verify`.
+      require_post_quantum, status_fetch, max_depth: see
+      :meth:`Verifier.verify`; every one is passed through.
 
     Returns:
       ``(is_valid, CredentialPassport | None)``, with ``.reason`` when not
@@ -1260,7 +1265,9 @@ def verify(
         require_post_quantum=require_post_quantum,
         expected_resource=expected_resource,
         check_status=check_status,
+        status_fetch=status_fetch,
         replay_store=replay_store,
+        max_depth=max_depth,
     )
 
 

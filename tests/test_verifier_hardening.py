@@ -1013,3 +1013,21 @@ def test_identity_generated_keys_pass_the_strict_checks():
     from vouch.ed25519_check import check_public_key
 
     check_public_key(raw)
+
+
+def test_the_one_line_verify_passes_every_option_through():
+    import inspect
+
+    import vouch.verifier as V
+
+    full = set(inspect.signature(V.Verifier.verify).parameters) - {
+        "credential",
+        "public_key",
+        "clock_skew_seconds",
+        "mldsa44_key_resolver",
+    }
+    one_line = set(inspect.signature(V.verify).parameters)
+    assert full <= one_line
+    signer = _did_key_signer()
+    good, fetch = _with_status(signer, bits=(7,))
+    assert vouch.verify(good, status_fetch=fetch).reason == "revoked"
