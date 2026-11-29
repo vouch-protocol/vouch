@@ -47,10 +47,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repeats a member name, so every sidecar signs exactly what was sent. The
   nesting depth is checked first, and after that the first problem in the body
   decides the answer. They serve only their exact paths (`//sign` gets 404,
-  with no redirect). A request sends one Host header and one each of the
-  Content-Type, Content-Length and Authorization headers, and sends its body
+  with no redirect). A request sends one Host header and at most one
+  Content-Type, Content-Length and Authorization header, and sends its body
   with a Content-Length header. A body sent with Transfer-Encoding is refused,
-  and a Content-Length above the 1 MiB limit gets 413 before anything is read.
+  and so is a body shorter than its Content-Length. A Content-Length above the
+  1 MiB limit gets 413 before anything is read.
   All three sign `credentialStatus` on `/sign/hybrid`,
   and all three answer a missing post-quantum key with 409 and the same
   advice: run `vouch init --did <did> --add-post-quantum-key`.

@@ -1460,11 +1460,12 @@ The HTTP side has a few rules of its own:
 - A path must be exactly one of the paths above. `//sign`, `/./sign` and
   `/%73ign` get 404, never a redirect, and a full URL in place of the path gets
   400.
-- A request sends one Host header and one each of the Content-Type,
-  Content-Length and Authorization headers, and sends its body with a
+- A request sends one Host header and at most one Content-Type,
+  Content-Length and Authorization header, and sends its body with a
   Content-Length header.
-- A body sent with Transfer-Encoding is refused, and a Content-Length above the
-  1 MiB limit gets 413 before anything is read.
+- A body sent with Transfer-Encoding is refused, and so is a body shorter than
+  its Content-Length. A Content-Length above the 1 MiB limit gets 413 before
+  anything is read.
 
 ### How long a credential lasts
 

@@ -161,8 +161,8 @@ All three refuse, with a `400` answer, a request that holds a number beyond plus
 Requests follow a few HTTP rules too:
 
 - A path must be exactly one of the paths in the table. `//sign`, `/./sign` and `/%73ign` get `404`, never a redirect, and a full URL in place of the path gets `400`.
-- A request sends one Host header and one each of the Content-Type, Content-Length and Authorization headers, and sends its body with a Content-Length header. A signing request sends `Content-Type: application/json`.
-- A body sent with Transfer-Encoding is refused, and a Content-Length above the 1 MiB limit gets `413` before anything is read.
+- A request sends one Host header and at most one Content-Type, Content-Length and Authorization header, and sends its body with a Content-Length header. A signing request sends `Content-Type: application/json`.
+- A body sent with Transfer-Encoding is refused, and so is a body shorter than its Content-Length. A Content-Length above the 1 MiB limit gets `413` before anything is read.
 
 ### Settings that keep it safe
 

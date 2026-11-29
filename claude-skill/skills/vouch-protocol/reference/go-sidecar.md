@@ -119,10 +119,11 @@ must be strict JSON. The nesting depth is checked first, and after that the
 first problem in the body decides the answer.
 
 A path must be exactly one of the served paths, so `//sign` gets 404 with no
-redirect. A request sends one Host header and one each of the Content-Type,
-Content-Length and Authorization headers, and sends its body with a
-Content-Length header. A body sent with Transfer-Encoding is refused, and a
-Content-Length above the 1 MiB limit gets 413 before anything is read.
+redirect. A request sends one Host header and at most one Content-Type,
+Content-Length and Authorization header, and sends its body with a
+Content-Length header. A body sent with Transfer-Encoding is refused, and so
+is a body shorter than its Content-Length. A Content-Length above the 1 MiB
+limit gets 413 before anything is read.
 
 `credentialStatus` is signed on `/sign/hybrid` too. When the identity has no
 saved post-quantum key, `/sign/hybrid` answers 409 with the same advice as the
