@@ -46,3 +46,20 @@ def test_full_verify_agrees(case):
         cred, public_key=leaf_key, now=_at(case["now"]), trusted_roots=case["trustedRoots"]
     )
     assert ok is (case["expected"] is None)
+
+
+PQ_VECTOR = ROOT / "test-vectors" / "delegation-chain" / "grant-proofs-pq.json"
+PQ_CASES = json.loads(PQ_VECTOR.read_text(encoding="utf-8"))["cases"]
+
+
+@pytest.mark.parametrize("case", PQ_CASES, ids=[c["name"] for c in PQ_CASES])
+def test_post_quantum_grant_verdict(case):
+    pytest.importorskip("pqcrypto")
+    got = verify_delegation_chain(
+        case["credential"],
+        now=_at(case["now"]),
+        trusted_roots=case["trustedRoots"],
+        mldsa44_key_resolver=case["mldsa44Keys"].get,
+        require_post_quantum=case["requirePostQuantum"],
+    )
+    assert got == case["expected"]
