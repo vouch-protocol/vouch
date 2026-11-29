@@ -315,3 +315,59 @@ def test_old_shares_need_the_did():
     for did in (None, ""):
         with pytest.raises(ValueError, match="pass the DID"):
             recover_identity(old[:2], did=did)
+
+
+def _shares_over(body, threshold=2, shares=2):
+    """Shares over any backup body J, with a good check value, as a splitter
+    would make them."""
+    import hashlib
+
+    pieces = split_secret(hashlib.sha256(body).digest() + body, threshold=threshold, shares=shares)
+    set_id = b"\x22" * 8
+    return [
+        SHARE_PREFIX + base64.b64encode(set_id + bytes([threshold]) + p).decode() for p in pieces
+    ]
+
+
+_SEED_TEXT = base64.b64encode(b"\x07" * 32).decode()
+
+
+@pytest.mark.parametrize(
+    "body, reason",
+    [
+        (b'{"keys":[],"seed":', "it is not valid JSON text"),
+        (b'{"keys":[],"seed":"' + _SEED_TEXT.encode() + b'","v":2', "it is not valid JSON text"),
+        (b'{"keys":[],"seed":"\xff\xfe","v":2}', "it is not valid JSON text"),
+        (b'{"keys":[],"n":' + b"7" * 5000 + b',"v":2}', "it is not valid JSON text"),
+        (b'{"keys":[],"n":NaN,"v":2}', "it is not valid JSON text"),
+        (b'{"keys":[],"n":-Infinity,"v":2}', "it is not valid JSON text"),
+        (b'{"keys":[],"n":1e400,"v":2}', "it is not valid JSON text"),
+        (b'{"keys":[],"n":"\\ud800","v":2}', "it is not valid JSON text"),
+        (
+            b'{"keys":' + b"[" * 64 + b"]" * 64 + b"}",
+            "it is nested too deeply (more than 64 levels)",
+        ),
+        (
+            b'{"keys":' + b"[" * 3000 + b"]" * 3000 + b"}",
+            "it is nested too deeply (more than 64 levels)",
+        ),
+        (b"[" * 70 + b"\xff", "it is nested too deeply (more than 64 levels)"),
+        (b'{"v": 2}', "it is not in canonical form"),
+    ],
+)
+def test_a_broken_backup_body_gets_a_fixed_reason(body, reason):
+    with pytest.raises(ValueError) as error:
+        recover_identity(_shares_over(body))
+    text = str(error.value)
+    assert text == f"the recovered backup cannot be read: {reason}"
+    # Nothing from the JSON parser itself shows through.
+    for internal in ("Expecting", "line 1", "char ", "Exceeds the limit", "codec", "recursion"):
+        assert internal not in text
+
+
+def test_a_backup_at_the_depth_limit_is_read_past_the_scan():
+    # 64 levels pass the scan; the body is then refused for what it holds.
+    body = b'{"keys":' + b"[" * 63 + b"]" * 63 + b',"seed":"' + _SEED_TEXT.encode() + b'","v":2}'
+    with pytest.raises(ValueError) as error:
+        recover_identity(_shares_over(body))
+    assert "nested too deeply" not in str(error.value)

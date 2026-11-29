@@ -47,6 +47,10 @@ from vouch.keys import (
     StoredKey,
     _check_stored_key,
     _ed25519_jwk_pair,
+    _json_too_deep,
+    _JSONProblem,
+    _load_json_text,
+    _TOO_DEEP_TEXT,
 )
 
 # ---------------------------------------------------------------------------
@@ -360,19 +364,25 @@ def _decode_share(share: str) -> tuple:
 
 
 def _parse_backup(body: bytes) -> tuple:
-    """Read J, which must be exactly its own canonical JSON with the known members."""
+    """Read J, which must be exactly its own canonical JSON with the known members.
 
-    def refuse(name: str) -> Any:
-        raise ValueError(f"{name} is not JSON")
-
+    The reasons are fixed texts, as in the Go and Rust readers: what the JSON
+    parser says about broken text is never passed on.
+    """
+    # Depth first, by the scan every reader shares, so the answer never
+    # depends on the interpreter's recursion limit.
+    if _json_too_deep(body):
+        raise ValueError(_TOO_DEEP_TEXT)
     try:
-        backup = json.loads(body.decode("utf-8"), parse_constant=refuse)
-        if canonicalize(backup) != body:
-            raise ValueError("it is not in canonical form")
-    except RecursionError:
-        raise ValueError("it is nested too deeply") from None
-    except (UnicodeError, TypeError) as e:
-        raise ValueError(f"it is not valid JSON text: {e}") from None
+        backup = _load_json_text(body.decode("utf-8"))
+    except (UnicodeError, _JSONProblem):
+        raise ValueError("it is not valid JSON text") from None
+    try:
+        canonical = canonicalize(backup)
+    except (ValueError, TypeError, UnicodeError, RecursionError):
+        raise ValueError("it is not valid JSON text") from None
+    if canonical != body:
+        raise ValueError("it is not in canonical form")
     if not isinstance(backup, dict) or not (
         {"v", "seed", "keys"} <= set(backup) <= {"v", "seed", "keys", "did"}
     ):
