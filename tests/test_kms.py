@@ -661,3 +661,63 @@ def test_no_region_anywhere_is_left_to_botocore(monkeypatch):
     monkeypatch.delenv("AWS_REGION", raising=False)
     AWSKMSProvider(key_id="alias/agent").public_key_bytes()
     assert made["region_name"] is None
+
+
+def test_one_caller_giving_up_does_not_stop_a_shared_fetch(monkeypatch):
+    import threading
+    import time
+
+    import vouch.kms as kms
+
+    monkeypatch.setattr(kms, "_CLOUD_TIMEOUT_SECONDS", 1)
+    release = threading.Event()
+    key = Ed25519PrivateKey.generate()
+
+    class Stuck(kms.CloudKMSProvider):
+        def __init__(self):
+            self._public_raw = kms._ed25519_raw(key.public_key())
+
+        def _sign_remote(self, payload):
+            release.wait(30)
+            return key.sign(payload)
+
+    class Fresh(kms.CloudKMSProvider):
+        def __init__(self):
+            self._public_raw = None
+
+        def _fetch_public_key(self):
+            return key.public_key()
+
+    stuck = Stuck()
+    blockers = []
+    for _ in range(kms._CLOUD_WORKER_COUNT):  # every worker busy
+        thread = threading.Thread(target=lambda: pytest.raises(KMSError, stuck.sign_bytes, b"x"))
+        thread.start()
+        blockers.append(thread)
+    try:
+        time.sleep(0.2)
+        fresh = Fresh()
+        results = {}
+
+        def call(name, delay, fn):
+            time.sleep(delay)
+            try:
+                fn()
+                results[name] = "ok"
+            except BaseException as e:  # noqa: BLE001 - recorded for the assertion
+                results[name] = type(e)
+
+        first = threading.Thread(target=call, args=("first", 0, lambda: fresh.sign_bytes(b"m")))
+        second = threading.Thread(target=call, args=("second", 0.6, fresh.public_key_bytes))
+        first.start()
+        second.start()
+        # The workers free up after the first caller gave up (at 1 s) and
+        # before the second one's own deadline (at 1.6 s).
+        threading.Timer(1.25, release.set).start()
+        first.join(10)
+        second.join(10)
+        assert results == {"first": KMSError, "second": "ok"}
+    finally:
+        release.set()
+        for thread in blockers:
+            thread.join(10)

@@ -5,6 +5,7 @@ Handles secure storage, encryption, and retrieval of agent identities.
 Uses Scrypt for key derivation and ChaCha20Poly1305 for authenticated encryption.
 """
 
+import errno
 import os
 import re
 import json
@@ -520,10 +521,12 @@ def _ed25519_jwk_pair(seed: bytes) -> Tuple[str, str]:
 
 
 def _strict_b64url(value: Any) -> bytes:
-    """Strict base64url (a JWK member), with or without padding, written the
-    canonical way, as every reader takes it."""
+    """Strict base64url (a JWK member), unpadded or with exactly the padding
+    its length needs, written the canonical way, as every reader takes it."""
     text = value.rstrip("=") if isinstance(value, str) else ""
-    if not text or not re.fullmatch(r"[A-Za-z0-9_-]+", text) or len(value) - len(text) > 2:
+    if not text or not re.fullmatch(r"[A-Za-z0-9_-]+", text):
+        raise ValueError("not base64url")
+    if len(value) - len(text) not in (0, -len(text) % 4) or len(text) % 4 == 1:
         raise ValueError("not base64url")
     raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
     if base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii") != text:
@@ -577,6 +580,20 @@ def _check_ed25519_halves(private_jwk: Any, public_jwk: Any) -> None:
         or ("x" in private and private["x"] != x)
     ):
         raise _damaged("its public key does not match its private key")
+
+
+def _unpadded_private_jwk(private_jwk: str) -> str:
+    """The private JWK text with its "d" written without padding.
+
+    A "d" with the padding its length needs is read, but jwcrypto 1.6 refuses
+    one, so the text handed on is written the canonical way. Text without
+    padding is handed on exactly as saved.
+    """
+    private = _load_json_text(private_jwk)
+    if not private["d"].endswith("="):
+        return private_jwk
+    private["d"] = private["d"].rstrip("=")
+    return json.dumps(private, sort_keys=True, separators=(",", ":"))
 
 
 def _identity_from_data(data: Dict[str, Any], did: str, password: Optional[str]) -> KeyPair:
@@ -635,7 +652,7 @@ def _identity_from_data(data: Dict[str, Any], did: str, password: Optional[str])
         return KeyPair(
             did=data["id"],
             public_key_jwk=public_key,
-            private_key_jwk=private_key_jwk,
+            private_key_jwk=_unpadded_private_jwk(private_key_jwk),
             additional_keys=rows,
             other_keys=others,
         )
@@ -709,9 +726,27 @@ class KeyManager:
         self._ensure_dir()
 
     def _ensure_dir(self):
-        """Ensure keys directory exists with secure permissions."""
-        if not os.path.exists(self.key_dir):
+        """Ensure keys directory exists with secure permissions.
+
+        Raises:
+          OSError: the keystore folder cannot be made or used, for example a
+            link in its place that loops or leads nowhere. The message names
+            the folder.
+        """
+        if os.path.isdir(self.key_dir):
+            return
+        if os.path.lexists(self.key_dir):
+            raise OSError(
+                errno.ENOTDIR,
+                f"cannot use the keystore {self.key_dir}: it is not a folder, or it is a "
+                "link that loops or leads nowhere",
+            )
+        try:
             os.makedirs(self.key_dir, mode=0o700, exist_ok=True)
+        except OSError as e:
+            raise OSError(
+                e.errno, f"cannot use the keystore {self.key_dir}: {e.strerror or e}"
+            ) from None
 
     def _get_filename(self, did: str) -> str:
         """
@@ -1035,7 +1070,9 @@ class KeyManager:
         import stat
 
         identities = []
-        pattern = os.path.join(self.key_dir, "*.json")
+        # The folder's own name is not a pattern: a HOME such as "/home/a[1]"
+        # must still list its identities.
+        pattern = os.path.join(glob.escape(self.key_dir), "*.json")
         for filepath in glob.glob(pattern):
             try:
                 # Anything that is not a regular file (a directory, a link, a

@@ -474,3 +474,78 @@ def test_depth_scan_and_parser_take_only_text(value):
     assert _json_too_deep(value) is False
     with pytest.raises(_JSONProblem, match="not valid JSON"):
         _load_json_text(value)
+
+
+# ---------------------------------------------------------------------------
+# Round four: folder names that look like patterns, padding, link loops
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("folder", ["home[1]", "a*b", "q?x", "[!x]"])
+def test_keystore_in_a_folder_whose_name_looks_like_a_pattern(tmp_path, folder):
+    km = KeyManager(str(tmp_path / folder / ".vouch" / "keys"))
+    keys = generate_identity("agent.example.com")
+    km.create_identity(keys)
+    assert [entry["did"] for entry in km.list_identities()] == [DID]
+
+
+@pytest.mark.parametrize("padding, accepted", [("", True), ("=", True), ("==", False)])
+def test_identity_file_d_takes_only_the_padding_its_length_needs(tmp_path, padding, accepted):
+    keys = generate_identity("agent.example.com")
+    private = json.loads(keys.private_key_jwk)
+    private["d"] += padding
+    text = _identity_text(keys, private_key=json.dumps(private))
+    km = KeyManager(str(tmp_path / "keys"))
+    with open(km._get_filename(DID), "w") as f:
+        f.write(text)
+    if accepted:
+        loaded = km.load_identity(DID)
+        # Handed on without padding, so every jwcrypto release takes it.
+        assert json.loads(loaded.private_key_jwk) == json.loads(keys.private_key_jwk)
+        from vouch.signer import Signer
+
+        Signer(private_key=loaded.private_key_jwk, did=DID)
+    else:
+        with pytest.raises(IdentityDamagedError, match="cannot be read"):
+            km.load_identity(DID)
+    bare = tmp_path / "agent.jwk"
+    bare.write_text(json.dumps(private))
+    if accepted:
+        assert load_identity_file(str(bare)).private_key_jwk == keys.private_key_jwk
+    else:
+        with pytest.raises(IdentityDamagedError, match="32-byte"):
+            load_identity_file(str(bare))
+
+
+def test_a_link_loop_is_not_a_regular_file(tmp_path):
+    os.symlink("b.jwk", tmp_path / "a.jwk")
+    os.symlink("a.jwk", tmp_path / "b.jwk")
+    os.symlink("self.jwk", tmp_path / "self.jwk")
+    for name in ("a.jwk", "self.jwk"):
+        with pytest.raises(IdentityDamagedError, match="not a regular file"):
+            load_identity_file(str(tmp_path / name))
+        with pytest.raises(sidecar.SidecarError, match="not a regular file"):
+            sidecar.resolve_identity(key_path=str(tmp_path / name), did=DID, environ={})
+
+
+def test_a_looping_keystore_folder_gives_a_clean_error(tmp_path):
+    loop = tmp_path / "keys"
+    os.symlink("keys/sub", loop)
+    with pytest.raises(OSError) as error:
+        KeyManager(str(loop))
+    assert error.value.strerror.startswith(f"cannot use the keystore {loop}")
+    dangling = tmp_path / "gone"
+    os.symlink(tmp_path / "nowhere", dangling)
+    with pytest.raises(OSError, match="cannot use the keystore"):
+        KeyManager(str(dangling))
+    # A link to a real folder is a usable keystore.
+    (tmp_path / "real").mkdir()
+    os.symlink(tmp_path / "real", tmp_path / "linked")
+    assert KeyManager(str(tmp_path / "linked")).list_identities() == []
+
+
+def test_named_path_with_a_trailing_slash_is_resolved_like_realpath(tmp_path):
+    keys = generate_identity()
+    path = tmp_path / "agent.jwk"
+    path.write_text(keys.private_key_jwk)
+    assert load_identity_file(str(path) + "/").public_key_jwk == keys.public_key_jwk

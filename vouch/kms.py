@@ -285,9 +285,13 @@ def _submit(call: Callable[..., Any], *args: Any) -> Any:
         return _WORKERS.submit(call, *args)
 
 
-def _await(future: Any, started: float) -> Any:
+def _await(future: Any, started: float, shared: bool = False) -> Any:
     """The result of a call to a key service, waiting until
     _CLOUD_TIMEOUT_SECONDS after ``started`` at most.
+
+    A call only this caller waits for is cancelled when it gives up, so it
+    does not take a worker later. A ``shared`` call (other callers wait for
+    it too, each with its own deadline) is never cancelled.
 
     Raises:
       KMSError: the service did not answer in time.
@@ -297,11 +301,17 @@ def _await(future: Any, started: float) -> Any:
     remaining = max(0.0, started + _CLOUD_TIMEOUT_SECONDS - time.monotonic())
     try:
         return future.result(timeout=remaining)
-    except concurrent.futures.TimeoutError:
-        future.cancel()
+    except (concurrent.futures.TimeoutError, concurrent.futures.CancelledError):
+        if not shared:
+            future.cancel()
         raise KMSError(
             f"the cloud key service did not answer within {_CLOUD_TIMEOUT_SECONDS} seconds"
         ) from None
+
+
+def _failed(future: Any) -> bool:
+    """Whether a call has ended without a result."""
+    return future.done() and (future.cancelled() or future.exception() is not None)
 
 
 def _within_deadline(call: Callable[..., Any], *args: Any) -> Any:
@@ -388,21 +398,32 @@ class CloudKMSProvider:
         raw = self._public_raw
         if raw is not None:
             return raw
+        started_fetch = False
         with _STATE_LOCK:
             if self._public_raw is not None:
                 return self._public_raw
             pending = getattr(self, "_public_fetch", None)
-            # A fetch the parent process started before a fork never ends here.
-            if pending is None or pending[0] != _GENERATION:
+            # A fetch the parent process started before a fork never ends
+            # here, and one that failed is not waited for again.
+            if pending is None or pending[0] != _GENERATION or _failed(pending[1]):
                 pending = (_GENERATION, _submit(self._fetch_public_raw))
                 self._public_fetch = pending
-        try:
-            return _await(pending[1], started)
-        except BaseException:
-            with _STATE_LOCK:
-                if getattr(self, "_public_fetch", None) is pending:
-                    self._public_fetch = None
-            raise
+                started_fetch = True
+        if started_fetch:
+            # Outside the lock: the callback runs here at once if the fetch
+            # has already ended, and it takes the lock.
+            pending[1].add_done_callback(lambda done, mine=pending: self._fetch_ended(mine, done))
+        # Every caller waits with its own deadline, and giving up never stops
+        # the fetch the others are waiting for.
+        return _await(pending[1], started, shared=True)
+
+    def _fetch_ended(self, mine: Any, done: Any) -> None:
+        """Forget a public key fetch that failed, so the next caller tries again."""
+        if not _failed(done):
+            return
+        with _STATE_LOCK:
+            if getattr(self, "_public_fetch", None) is mine:
+                self._public_fetch = None
 
     def _client_for(self, make: Callable[[], Any]) -> Any:
         """The SDK client: the one given to the provider, or one made here once.

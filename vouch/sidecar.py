@@ -39,12 +39,15 @@ import base64
 import getpass
 import hashlib
 import hmac
+import io
 import ipaddress
 import json
 import os
 import re
+import socket
 import sys
 import threading
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -289,10 +292,14 @@ class ResolvedIdentity:
 
 
 def _b64url_decode(value: str) -> bytes:
-    """Strict base64url, with or without padding, written the canonical way
-    (as the Go and TypeScript sidecars read it)."""
+    """Strict base64url, unpadded or with exactly the padding its length
+    needs, written the canonical way (as the Go and TypeScript sidecars read
+    it)."""
     text = value.rstrip("=") if isinstance(value, str) else ""
-    if not text or not re.fullmatch(r"[A-Za-z0-9_-]+", text) or len(value) - len(text) > 2:
+    padding = len(value) - len(text) if isinstance(value, str) else 0
+    if not text or not re.fullmatch(r"[A-Za-z0-9_-]+", text):
+        raise ValueError("not base64url")
+    if padding not in (0, -len(text) % 4) or len(text) % 4 == 1:
         raise ValueError("not base64url")
     raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
     if _b64url_encode(raw) != text:
@@ -340,8 +347,9 @@ def _checked_private_jwk(raw: Any) -> str:
     # "x" is compared as exact, unpadded base64url text, as every reader does.
     if "x" in jwk and stated != _b64url_encode(public):
         raise SidecarError("the public key in the key file does not match its private key")
+    # Written the one canonical way: jwcrypto 1.6 refuses a padded "d".
     return json.dumps(
-        {"kty": "OKP", "crv": "Ed25519", "d": d, "x": _b64url_encode(public)},
+        {"kty": "OKP", "crv": "Ed25519", "d": _b64url_encode(seed), "x": _b64url_encode(public)},
         separators=(",", ":"),
     )
 
@@ -423,7 +431,10 @@ def _identity_from_keystore(
     ask_passphrase: Optional[Callable[[str], str]],
     need_post_quantum: bool = False,
 ) -> ResolvedIdentity:
-    km = KeyManager()
+    try:
+        km = KeyManager()
+    except OSError as e:
+        raise SidecarError(e.strerror or str(e)) from None
     stored = sorted({entry["did"] for entry in km.list_identities()})
     if not did:
         if not stored:
@@ -577,9 +588,13 @@ def is_loopback_host(host: str) -> bool:
     if host.lower() == "localhost":
         return True
     try:
-        return ipaddress.ip_address(host.strip("[]")).is_loopback
+        address = ipaddress.ip_address(host.strip("[]"))
     except ValueError:
         return False
+    # ::ffff:127.0.0.1 is 127.0.0.1. Whether CPython says so on its own
+    # depends on its patch level, so the IPv4 address is checked instead.
+    mapped = getattr(address, "ipv4_mapped", None)
+    return (address if mapped is None else mapped).is_loopback
 
 
 def _host_name(host_header: str) -> Optional[str]:
@@ -641,6 +656,8 @@ def load_allowlist(path: str, did: str) -> FrozenSet[str]:
     if not isinstance(doc, dict):
         raise SidecarError(f"{path} is not an allow-list")
     issuer = doc.get("issuer")
+    if "issuer" in doc and not isinstance(issuer, str):
+        raise SidecarError(f"{path} cannot be used: its issuer is not a DID")
     if issuer and issuer != did:
         raise SidecarError(f"{path} is for {issuer}, but this sidecar signs as {did}")
     actions = doc.get("actions")
@@ -857,7 +874,7 @@ class Sidecar:
             raise _Refusal(405, "method not allowed")
         if not self._authorized(headers):
             raise _Refusal(401, "a valid bearer token is required", challenge=True)
-        media_type = headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        media_type = headers.get("content-type", "").split(";", 1)[0].strip(" \t").lower()
         if media_type != "application/json":
             raise _Refusal(415, "Content-Type must be application/json")
         if len(body) > MAX_BODY_BYTES:
@@ -1085,10 +1102,94 @@ def _utc_now() -> str:
 # ---------------------------------------------------------------------------
 
 
+# How long a client has to send its request, as in the Go sidecar
+# (ReadHeaderTimeout, ReadTimeout and WriteTimeout): the request line and
+# headers within HEADER_SECONDS of the connection opening, the whole request
+# within REQUEST_SECONDS. Each limit counts in total, not per read.
+HEADER_SECONDS = 5
+REQUEST_SECONDS = 15
+WRITE_SECONDS = 15
+# How many connections are served at once. Each holds a thread until it is
+# answered or its time runs out; more are answered 503 and closed at once.
+MAX_CONNECTIONS = 64
+_BUSY_TEXT = "the sidecar is busy: too many connections at once. Try again"
+
+
+def _unfold(value: str) -> str:
+    """A header value with folded lines (obs-fold: a line break followed by a
+    space or tab) joined by one space, as Go reads them."""
+    return re.sub(r"[ \t]*\r?\n[ \t]*", " ", value)
+
+
+class _DeadlineReader(io.RawIOBase):
+    """Reads a client's socket, giving up when the request's time runs out.
+
+    A socket timeout bounds each read on its own, so a client sending one
+    byte every few seconds could hold a connection, and a thread, forever.
+    Before every read the timeout is set to the time left instead.
+    """
+
+    def __init__(self, connection: Any) -> None:
+        super().__init__()
+        self._connection = connection
+        self.deadline = time.monotonic() + HEADER_SECONDS
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int:
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            raise socket.timeout("the request took too long to arrive")
+        self._connection.settimeout(left)
+        return self._connection.recv_into(buffer)
+
+
+class _TimedWriter(io.BufferedIOBase):
+    """Writes the answer, each write given WRITE_SECONDS at most."""
+
+    def __init__(self, connection: Any) -> None:
+        super().__init__()
+        self._connection = connection
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data: Any) -> int:
+        self._connection.settimeout(WRITE_SECONDS)
+        self._connection.sendall(data)
+        return len(data)
+
+
 class _RequestHandler(BaseHTTPRequestHandler):
     server_version = "vouch-sidecar"
     sys_version = ""
-    timeout = 15
+    timeout = HEADER_SECONDS
+
+    def setup(self) -> None:
+        super().setup()
+        # Replace the plain socket files with ones that keep to the deadlines.
+        # The file setup() made is closed first, so the socket is really
+        # closed when the request ends.
+        self.rfile.close()
+        self._reader = _DeadlineReader(self.connection)
+        self.rfile = io.BufferedReader(self._reader)
+        self.wfile = _TimedWriter(self.connection)
+        self._request_deadline = time.monotonic() + REQUEST_SECONDS
+
+    def handle_one_request(self) -> None:
+        started = time.monotonic()
+        self._reader.deadline = started + HEADER_SECONDS
+        self._request_deadline = started + REQUEST_SECONDS
+        super().handle_one_request()
+
+    def __getattr__(self, name: str) -> Any:
+        # Every method reaches _dispatch (OPTIONS, TRACE, names http.server
+        # does not know, lowercase ones), so each gets the sidecar's own
+        # answer, as in the Go sidecar, instead of http.server's 501 page.
+        if name.startswith("do_"):
+            return self._dispatch
+        raise AttributeError(name)
 
     def _raw_target(self) -> str:
         """The request target exactly as sent. http.server tidies self.path
@@ -1119,7 +1220,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             # only paths are served here.
             self._refuse_early(sidecar, target, "the request target must be a path")
             return
-        declared = (self.headers.get("Content-Length") or "").strip(" \t")
+        declared = _unfold(self.headers.get("Content-Length") or "").strip(" \t")
         if declared and not re.fullmatch(r"[0-9]+", declared):
             self._refuse_early(
                 sidecar, target, "invalid request: the Content-Length header is not a number"
@@ -1130,8 +1231,23 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self._refuse_early(sidecar, target, "the request is too large", status=413)
             return
         length = int(declared or 0)
-        body = self.rfile.read(length) if length else b""
-        self._send(sidecar.handle(self.command, target, dict(self.headers.items()), body))
+        # The headers are in; the body has until the request's own deadline.
+        self._reader.deadline = self._request_deadline
+        try:
+            body = self.rfile.read(length) if length else b""
+        except socket.timeout:
+            body = b""
+        if len(body) != length:
+            # The client stopped sending, or closed its side: what arrived
+            # is not what it meant to send, so it is never signed.
+            self._refuse_early(
+                sidecar,
+                target,
+                "invalid request: the body is shorter than its Content-Length header",
+            )
+            return
+        headers = {name: _unfold(value) for name, value in self.headers.items()}
+        self._send(sidecar.handle(self.command, target, headers, body))
 
     def _refuse_early(
         self, sidecar: "Sidecar", target: str, reason: str, status: int = 400
@@ -1149,20 +1265,66 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if response.www_authenticate:
             self.send_header("WWW-Authenticate", "Bearer")
         self.end_headers()
-        self.wfile.write(response.body)
-
-    do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = _dispatch
+        if self.command != "HEAD":  # a HEAD answer has the headers only
+            self.wfile.write(response.body)
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         """The sidecar writes its own JSON log lines."""
 
 
+class _SidecarServer(ThreadingHTTPServer):
+    """One thread per connection, MAX_CONNECTIONS at most."""
+
+    daemon_threads = True
+
+    def __init__(self, address: Tuple[str, int], sidecar: Sidecar) -> None:
+        super().__init__(address, _RequestHandler)
+        self.sidecar = sidecar
+        self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self._slots.acquire(blocking=False):
+            self._turn_away(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
+
+    def _turn_away(self, request: Any) -> None:
+        """Answer 503 without a thread, and close."""
+        self.sidecar._log("WARN", "refused", status=503, reason=_BUSY_TEXT)
+        body = (_BUSY_TEXT + "\n").encode("utf-8")
+        head = (
+            "HTTP/1.0 503 Service Unavailable\r\nContent-Type: text/plain; charset=utf-8\r\n"
+            f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n"
+        ).encode("ascii")
+        try:
+            request.settimeout(1)
+            request.sendall(head + body)
+        except OSError:
+            pass
+        self.shutdown_request(request)
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """A client that goes away mid-answer is logged in one line, not with
+        a traceback on stderr."""
+        error = sys.exc_info()[1]
+        self.sidecar._log(
+            "WARN", "connection ended early", error=type(error).__name__ if error else ""
+        )
+
+
 def make_server(sidecar: Sidecar, host: str, port: int) -> ThreadingHTTPServer:
     """Bind the HTTP server. Call ``serve_forever()`` on the result."""
-    server = ThreadingHTTPServer((host, port), _RequestHandler)
-    server.daemon_threads = True
-    server.sidecar = sidecar  # type: ignore[attr-defined]
-    return server
+    return _SidecarServer((host, port), sidecar)
 
 
 # ---------------------------------------------------------------------------
@@ -1331,12 +1493,15 @@ def build_sidecar(args: argparse.Namespace, log_stream: Optional[TextIO] = None)
         os.environ.pop(name, None)
 
     allowed = load_allowlist(args.allowlist, identity.did) if args.allowlist else None
-    signer = Signer(
-        private_key=identity.private_jwk,
-        did=identity.did,
-        default_expiry_seconds=default_seconds,
-        mldsa44_keypair=identity.mldsa44,
-    )
+    try:
+        signer = Signer(
+            private_key=identity.private_jwk,
+            did=identity.did,
+            default_expiry_seconds=default_seconds,
+            mldsa44_keypair=identity.mldsa44,
+        )
+    except Exception as e:  # noqa: BLE001 - shown as a startup problem, never a traceback
+        raise SidecarError(f"cannot use the signing key: {e}") from None
     sidecar = Sidecar(
         signer,
         SidecarConfig(
@@ -1367,10 +1532,15 @@ def run(args: argparse.Namespace) -> int:
     """Start the sidecar and serve until interrupted. Returns an exit code."""
     try:
         sidecar = build_sidecar(args, log_stream=sys.stdout)
-        server = make_server(sidecar, args.host, args.port)
     except SidecarError as e:
         print(f"vouch sidecar: {e}", file=sys.stderr)
         return 1
+    except OSError as e:
+        # Only listening is reported as a listening problem.
+        print(f"vouch sidecar: cannot start: {e.strerror or e}", file=sys.stderr)
+        return 1
+    try:
+        server = make_server(sidecar, args.host, args.port)
     except OSError as e:
         print(f"vouch sidecar: cannot listen on {args.host}:{args.port}: {e}", file=sys.stderr)
         return 1
