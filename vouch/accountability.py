@@ -38,10 +38,10 @@ import base64
 import hashlib
 import secrets
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Dict, Optional, Tuple
 
-from . import data_integrity
+from . import data_integrity, timefmt
 from .jcs import canonicalize
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -64,14 +64,15 @@ class AccountabilityError(Exception):
 
 
 def _iso(dt: datetime) -> str:
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return timefmt.format_protocol_time(dt)
 
 
 def _parse_iso(s: str) -> datetime:
+    """Parse a protocol time with the one strict grammar (vouch.timefmt)."""
     try:
-        return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    except (TypeError, ValueError) as exc:
-        raise AccountabilityError(f"malformed timestamp: {s!r}") from exc
+        return timefmt.parse_protocol_time(s)
+    except timefmt.ProtocolTimeError as exc:
+        raise AccountabilityError(f"malformed timestamp: {str(s)[:64]!r}") from exc
 
 
 def _mb64(b: bytes) -> str:
@@ -254,7 +255,7 @@ def commit_outcome(
     normalized_anchor = _normalize_anchor(anchor)
 
     issuer = signer.get_did()
-    issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    issued = timefmt.resolve_now(valid_from, "valid_from")
 
     commitment_block: Dict[str, Any] = {
         "algorithm": COMMITMENT_ALGORITHM,
@@ -404,7 +405,7 @@ def attest_outcome(
     if _mb64(commitment_digest(revealed_claim, revealed_salt)) != committed_digest:
         raise AccountabilityError("revealed claim does not match the commitment digest")
 
-    settled = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    settled = timefmt.resolve_now(valid_from, "valid_from")
 
     reveal: Dict[str, Any] = {"claim": revealed_claim}
     if revealed_salt is not None:

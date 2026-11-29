@@ -53,13 +53,13 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any, Dict, Optional, Tuple, Union
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from . import data_integrity, jcs
+from . import data_integrity, jcs, timefmt
 from .multikey import _b58decode
 from .status_list import (
     CONSEQUENCE_CRITICAL,
@@ -154,7 +154,7 @@ def build_authority_state(
     if not issuer_did:
         raise AuthorityStateError("issuer_did is required")
 
-    issued_at = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    issued_at = timefmt.resolve_now(valid_from, "valid_from")
     expires_at = issued_at + timedelta(seconds=valid_seconds)
 
     return {
@@ -314,7 +314,7 @@ def verify_authority_state(
     if not isinstance(vm, str) or vm.split("#", 1)[0] != issuer_did:
         return False, None
 
-    now = (at_time or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    now = timefmt.resolve_now(at_time, "at_time")
     valid_from = _parse_iso_opt(cred.get("validFrom"))
     valid_until = _parse_iso_opt(cred.get("validUntil"))
     if valid_from is None or valid_until is None:
@@ -505,7 +505,7 @@ def cosign_signing_input(
         "authorityEpoch": authority_epoch,
         "status": status,
         "nonce": nonce,
-        "created": _iso(created.astimezone(timezone.utc)),
+        "created": _iso(created),
     }
     return jcs.canonicalize(payload)
 
@@ -534,7 +534,7 @@ def build_live_authority_cosign(
     """
     if status not in VALID_AUTHORITY_STATUSES:
         raise AuthorityStateError(f"status must be one of {VALID_AUTHORITY_STATUSES}")
-    created = (created or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    created = timefmt.resolve_now(created, "created")
     nonce = nonce or uuid.uuid4().hex
     signing_input = cosign_signing_input(
         authority_did=authority_did,
@@ -604,7 +604,7 @@ def verify_live_authority_cosign(
     created = _parse_iso_opt(cosign.get("created"))
     if created is None:
         return LiveCosignResult(False, "cosign_bad_created")
-    moment = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    moment = timefmt.resolve_now(now)
     age = (moment - created).total_seconds()
     if age > max_age_seconds:
         return LiveCosignResult(False, f"cosign_stale:age={int(age)}s>{max_age_seconds}s")
@@ -650,17 +650,14 @@ def _epoch_str(epoch: Optional[int]) -> str:
 
 
 def _iso(dt: datetime) -> str:
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return timefmt.format_protocol_time(dt)
 
 
 def _parse_iso_opt(value: Optional[str]) -> Optional[datetime]:
-    if not value or not isinstance(value, str):
-        return None
+    """Parse a protocol time with the strict grammar; None when absent or malformed."""
     try:
-        if value.endswith("Z"):
-            return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-        return datetime.fromisoformat(value).astimezone(timezone.utc)
-    except (ValueError, TypeError):
+        return timefmt.parse_protocol_time(value)  # type: ignore[arg-type]
+    except timefmt.ProtocolTimeError:
         return None
 
 

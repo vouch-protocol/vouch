@@ -29,8 +29,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any, Dict, Optional, Tuple
+
+from . import timefmt
 
 
 # Threshold band conventions described in Specification §11.5. Implementers MAY
@@ -139,12 +141,7 @@ def compute_trust_at(
     except ValueError as exc:
         raise TrustEntropyError(f"malformed validFrom: {exc}") from exc
 
-    if at_time is None:
-        at_time = datetime.now(timezone.utc)
-    elif at_time.tzinfo is None:
-        at_time = at_time.replace(tzinfo=timezone.utc)
-    else:
-        at_time = at_time.astimezone(timezone.utc)
+    at_time = timefmt.resolve_now(at_time, "at_time")
 
     elapsed_seconds = (at_time - issued_at).total_seconds()
     if elapsed_seconds < 0:
@@ -172,11 +169,7 @@ def evaluate_trust(
     if threshold < 0:
         raise TrustEntropyError(f"threshold must be non-negative, got {threshold}")
 
-    eval_time = at_time
-    if eval_time is None:
-        eval_time = datetime.now(timezone.utc)
-    elif eval_time.tzinfo is None:
-        eval_time = eval_time.replace(tzinfo=timezone.utc)
+    eval_time = timefmt.resolve_now(at_time, "at_time")
 
     trust = compute_trust_at(session_voucher, eval_time)
 
@@ -263,10 +256,7 @@ def time_until_threshold(
 
     seconds_to_threshold = math.log(initial_trust / threshold) / decay_lambda
 
-    if from_time is None:
-        from_time = datetime.now(timezone.utc)
-    elif from_time.tzinfo is None:
-        from_time = from_time.replace(tzinfo=timezone.utc)
+    from_time = timefmt.resolve_now(from_time, "from_time")
 
     issued_at = _parse_iso_utc(session_voucher["validFrom"])
     elapsed = max(0.0, (from_time - issued_at).total_seconds())
@@ -347,9 +337,7 @@ def verify_session_voucher(
     if not verified:
         return False, "voucher_signature_invalid"
 
-    now = at_time or datetime.now(timezone.utc)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=timezone.utc)
+    now = timefmt.resolve_now(at_time, "at_time")
     if (now - valid_until).total_seconds() > clock_skew_seconds:
         return False, "voucher_expired"
     if (valid_from - now).total_seconds() > clock_skew_seconds:
@@ -358,11 +346,8 @@ def verify_session_voucher(
 
 
 def _parse_iso_utc(iso_str: str) -> datetime:
-    """Parse -VC ISO timestamp format used in Vouch credentials."""
-    if iso_str.endswith("Z"):
-        return datetime.strptime(iso_str, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    # Fallback for full ISO-8601 with offset (e.g., +00:00).
-    return datetime.fromisoformat(iso_str).astimezone(timezone.utc)
+    """Parse a protocol time with the one strict grammar (vouch.timefmt)."""
+    return timefmt.parse_protocol_time(iso_str)
 
 
 __all__ = [
