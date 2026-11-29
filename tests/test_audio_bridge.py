@@ -148,6 +148,7 @@ class TestAudioAuth:
 
 class TestAudioEmbed:
     def test_embed_invalid_base64(self):
+        pytest.importorskip("numpy")
         resp = client.post(
             "/audio/embed",
             json={
@@ -162,6 +163,7 @@ class TestAudioEmbed:
         assert "base64" in data["error"].lower() or "invalid" in data["error"].lower()
 
     def test_embed_too_small(self):
+        pytest.importorskip("numpy")
         tiny = base64.b64encode(b"abc").decode()
         resp = client.post(
             "/audio/embed",

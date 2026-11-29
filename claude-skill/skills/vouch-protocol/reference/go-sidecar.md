@@ -38,8 +38,9 @@ Flags:
 | `--did` | the saved identity | The agent DID this sidecar signs as. Needed only when the keystore holds more than one identity, or with `--dev` |
 | `--host` | 127.0.0.1 | Address to listen on. To listen beyond this machine, also set `VOUCH_SIDECAR_TOKEN`; `/sign` then requires `Authorization: Bearer <token>` |
 | `--port` | 8877 | HTTP listen port |
-| `--key` | the keystore | Path to a private Ed25519 JWK file or an identity file, in place of the identity `vouch init` saved under `~/.vouch/keys`. `VOUCH_ED25519_SEED` (64 hex characters) is the alternative |
+| `--key` | the keystore | Path to a private Ed25519 JWK file or an identity file, in place of the identity `vouch init` saved under `~/.vouch/keys`. `VOUCH_ED25519_SEED` (64 hex characters) is the alternative. A passphrase-locked file passed with `--key` is refused: keep it in the keystore. The path may be a link, as in a Kubernetes Secret mount: the sidecar follows it and checks the file it points to |
 | `--dev` | off | Local testing: use a random key that lasts for this run only |
+| `--kms` | off | Sign with an Ed25519 key in AWS KMS or Google Cloud KMS, such as `aws:alias/vouch-agent` or `gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1`. Also `VOUCH_SIDECAR_KMS`. Cannot be combined with `--key`, `--dev`, `VOUCH_ED25519_SEED`, `--hybrid` or `-s/--sensitive` |
 | `--allowlist` | sign any action | Path to an allow-list JSON file such as the one `vouch onboard` writes. Only the actions it names are signed |
 | `--default-validity` | 5m | How long a credential lasts when the caller sends no `validSeconds`. Also `VOUCH_SIDECAR_DEFAULT_VALIDITY` |
 | `--max-validity` | 1h | Longest validity a caller may ask for. Also `VOUCH_SIDECAR_MAX_VALIDITY` |
@@ -49,6 +50,12 @@ Flags:
 | `--verbose` | off | Log every request |
 
 With no flags at all, `vouch-sidecar` signs as the identity `vouch init` saved.
+
+If that identity is locked with a passphrase, the sidecar opens it with
+`VOUCH_KEY_PASSPHRASE`, or asks for the passphrase when you run it in a
+terminal. When `VOUCH_KEY_PASSPHRASE` is set and the identity file is not
+locked, it refuses to start, so a locked file swapped for an unlocked one is
+noticed.
 
 The caller decides how long each credential lasts by sending `validSeconds`.
 `--default-validity` is what a caller gets when it sends none, and
@@ -102,6 +109,25 @@ Response (`200 OK`):
 With `--hybrid`, `proof` is an array of two proofs, one `eddsa-jcs-2022`
 (`proofValue` in base58btc) and one `mldsa44-jcs-2024` (`proofValue` in
 base64url-nopad multibase), over the same document.
+
+The Go sidecar gives the same answer to the same signing request as the Python
+and TypeScript sidecars. All three refuse, with a 400 answer, a request that holds a
+number beyond plus or minus 9007199254740991 (2^53-1), text that is not valid
+Unicode, objects or lists nested more than 64 levels deep, or an object that
+repeats a member name, so every sidecar signs exactly what was sent. The body
+must be strict JSON. The nesting depth is checked first, and after that the
+first problem in the body decides the answer.
+
+A path must be exactly one of the served paths, so `//sign` gets 404 with no
+redirect. A request sends one Host header and at most one Content-Type,
+Content-Length and Authorization header, and sends its body with a
+Content-Length header. A body sent with Transfer-Encoding is refused, and so
+is a body shorter than its Content-Length. A Content-Length above the 1 MiB
+limit gets 413 before anything is read.
+
+`credentialStatus` is signed on `/sign/hybrid` too. When the identity has no
+saved post-quantum key, `/sign/hybrid` answers 409 with the same advice as the
+other sidecars: run `vouch init --did <did> --add-post-quantum-key`.
 
 ### Other endpoints
 
@@ -176,9 +202,33 @@ signing. Mount the private key from a secret.
 
 ### KMS-backed
 
-Pass a `--kms-config` flag pointing at an AWS / GCP / Azure KMS config.
-The sidecar fetches signing capability from KMS without ever holding
-the raw private key.
+Pass `--kms` with a cloud key and the sidecar signs with Ed25519 keys in AWS KMS
+or Google Cloud KMS. The private key never leaves the service, and every
+signature the service returns is checked against the key's public half before
+it is used.
+
+```bash
+vouch-sidecar --kms aws:alias/vouch-agent --did did:web:agent.example.com
+vouch-sidecar --kms gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1
+```
+
+`VOUCH_SIDECAR_KMS` works in place of the flag. The sidecar uses the usual AWS
+credential chain, or Google application default credentials. Without `--did`
+it signs as a `did:key` of the key's public half, and a `--did` that is the
+did:key of a different key is refused. `--kms` cannot be combined with `--key`,
+`--dev`, `VOUCH_ED25519_SEED`, `--hybrid` or `-s/--sensitive`. A cloud key signs
+Ed25519 proofs only, so `/sign/hybrid` with a cloud key answers 409, and the
+post-quantum key stays with a saved identity.
+
+AWS keys use key spec `ECC_NIST_EDWARDS25519` with key usage `SIGN_VERIFY`, and
+the caller needs `kms:Sign` and `kms:GetPublicKey`. The region comes from a key
+ARN, from `AWS_REGION` or from the AWS config file. The sidecar signs with the
+key ARN the service reports, so moving an alias to another key later cannot
+swap the key it signs with.
+Google keys use purpose `ASYMMETRIC_SIGN` with algorithm `EC_SIGN_ED25519`, name a
+key version, and need `roles/cloudkms.signerVerifier`. Each call to the key
+service is bounded at 10 seconds. Azure Key Vault and Azure Managed HSM do not
+offer Ed25519 keys, so they cannot sign these credentials.
 
 ## Go API surface (for direct use)
 

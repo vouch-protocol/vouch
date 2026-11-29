@@ -1,6 +1,6 @@
 // Multikey encoding for verification methods.
 //
-// Mirrors vouch/multikey.py and typescript/src/multikey.ts. Per 
+// Mirrors vouch/multikey.py and typescript/src/multikey.ts. Per
 // Controlled Identifiers specification, public keys in DID Documents are
 // encoded as a Multikey:
 //
@@ -24,9 +24,9 @@ import (
 
 // Multicodec prefixes as 2-byte sequences.
 var (
-	Ed25519PubPrefix = []byte{0xed, 0x01}
+	Ed25519PubPrefix  = []byte{0xed, 0x01}
 	Ed25519PrivPrefix = []byte{0x80, 0x26}
-	MLDSA44PubPrefix = []byte{0x87, 0x24}
+	MLDSA44PubPrefix  = []byte{0x87, 0x24}
 	MLDSA44PrivPrefix = []byte{0x88, 0x24}
 )
 

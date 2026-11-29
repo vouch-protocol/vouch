@@ -33,7 +33,10 @@ impl MlDsa44KeyPair {
         })
     }
 
-    /// Import a key pair from raw secret + public key bytes (validated).
+    /// Import a key pair from raw secret + public key bytes. Both must parse,
+    /// and the secret key must be exactly the one key generation makes for the
+    /// public key (see [`crate::mldsa_check`]); a pair whose halves do not
+    /// belong together is refused.
     pub fn from_bytes(secret: &[u8], public: &[u8]) -> Result<Self> {
         let sk_arr: [u8; MLDSA44_SECRET_LEN] =
             secret.try_into().map_err(|_| CoreError::InvalidKeyLength {
@@ -49,6 +52,11 @@ impl MlDsa44KeyPair {
             .map_err(|e| CoreError::Crypto(format!("bad ml-dsa secret key: {e}")))?;
         ml_dsa_44::PublicKey::try_from_bytes(pk_arr)
             .map_err(|e| CoreError::Crypto(format!("bad ml-dsa public key: {e}")))?;
+        if !crate::mldsa_check::mldsa44_keys_match(&pk_arr, &sk_arr) {
+            return Err(CoreError::Crypto(
+                "the ML-DSA-44 public key does not match its private key".into(),
+            ));
+        }
         Ok(Self {
             secret_bytes: sk_arr,
             public_bytes: pk_arr,
@@ -111,5 +119,49 @@ mod tests {
         assert_eq!(sig.len(), MLDSA44_SIG_LEN);
         assert!(verify(&kp.public_key(), msg, &sig).unwrap());
         assert!(!verify(&kp.public_key(), b"other", &sig).unwrap());
+    }
+
+    fn assert_mismatch(result: Result<MlDsa44KeyPair>) {
+        let err = result.err().expect("a mismatched pair must be refused");
+        assert!(
+            err.to_string()
+                .contains("the ML-DSA-44 public key does not match its private key"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn from_bytes_accepts_a_matching_pair() {
+        let kp = MlDsa44KeyPair::generate().unwrap();
+        let back = MlDsa44KeyPair::from_bytes(&kp.secret_key(), &kp.public_key()).unwrap();
+        assert_eq!(back.public_key(), kp.public_key());
+        assert_eq!(back.secret_key(), kp.secret_key());
+    }
+
+    #[test]
+    fn from_bytes_refuses_halves_of_two_different_keys() {
+        let a = MlDsa44KeyPair::generate().unwrap();
+        let b = MlDsa44KeyPair::generate().unwrap();
+        assert_mismatch(MlDsa44KeyPair::from_bytes(&a.secret_key(), &b.public_key()));
+        assert_mismatch(MlDsa44KeyPair::from_bytes(&b.secret_key(), &a.public_key()));
+    }
+
+    #[test]
+    fn from_bytes_refuses_a_damaged_t0() {
+        // t0 starts at byte 128 + 8 * 96 = 896 and runs to the end.
+        let kp = MlDsa44KeyPair::generate().unwrap();
+        for at in [896, 2000, MLDSA44_SECRET_LEN - 1] {
+            let mut sk = kp.secret_key();
+            sk[at] ^= 0x01;
+            assert_mismatch(MlDsa44KeyPair::from_bytes(&sk, &kp.public_key()));
+        }
+    }
+
+    #[test]
+    fn from_bytes_refuses_a_damaged_public_key() {
+        let kp = MlDsa44KeyPair::generate().unwrap();
+        let mut pk = kp.public_key();
+        pk[700] ^= 0x01;
+        assert_mismatch(MlDsa44KeyPair::from_bytes(&kp.secret_key(), &pk));
     }
 }

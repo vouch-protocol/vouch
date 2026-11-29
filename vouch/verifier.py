@@ -20,7 +20,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from jwcrypto import jwk, jws
 from jwcrypto.common import JWException
-import httpx
 
 from . import data_integrity, did_web, multikey
 
@@ -250,40 +249,20 @@ class Verifier:
 
         Returns:
           JWK public key or None if resolution fails.
+
+        The DID document is fetched by vouch.did_web, so the fetch is bounded
+        in time and size and goes only to a checked public address.
         """
         try:
-            # Parse did:web format
-            # did:web:example.com -> https://example.com/.well-known/did.json
-            # did:web:example.com:path -> https://example.com/path/did.json
-            parts = did.split(":")
-            if len(parts) < 3:
-                return None
-
-            domain_and_path = ":".join(parts[2:])
-            path_parts = domain_and_path.split(":")
-            domain = path_parts[0]
-
-            if len(path_parts) > 1:
-                path = "/".join(path_parts[1:])
-                url = f"https://{domain}/{path}/did.json"
-            else:
-                url = f"https://{domain}/.well-known/did.json"
-
-            # Fetch DID document
-            with httpx.Client(timeout=10.0) as client:
-                response = client.get(url)
-                response.raise_for_status()
-                did_doc = response.json()
-
-            # Extract verification method
-            verification_methods = did_doc.get("verificationMethod", [])
-            if not verification_methods:
-                return None
-
-            # Get first Ed25519 key
-            for method in verification_methods:
-                pub_key_jwk = method.get("publicKeyJwk", {})
-                if pub_key_jwk.get("kty") == "OKP" and pub_key_jwk.get("crv") == "Ed25519":
+            doc = did_web.resolve_did_web_sync(did, timeout=10.0)
+            # The first Ed25519 key published as a JWK.
+            for method in doc.verification_methods:
+                pub_key_jwk = method.public_key_jwk
+                if (
+                    isinstance(pub_key_jwk, dict)
+                    and pub_key_jwk.get("kty") == "OKP"
+                    and pub_key_jwk.get("crv") == "Ed25519"
+                ):
                     return jwk.JWK(**pub_key_jwk)
 
             return None
@@ -984,9 +963,12 @@ def _coerce_ed25519_public_key(
     jwk_dict: Optional[Dict[str, Any]] = None
     if isinstance(public_key, str):
         try:
-            jwk_dict = json.loads(public_key)
-        except json.JSONDecodeError:
+            parsed = json.loads(public_key)
+        except (ValueError, RecursionError):
             return None
+        if not isinstance(parsed, dict):  # JSON text, but not a JWK object
+            return None
+        jwk_dict = parsed
     elif isinstance(public_key, dict):
         jwk_dict = public_key
 

@@ -90,22 +90,45 @@ can back it with your own store.
 
 ## Recover the root
 
-Split the root into shares so any threshold rebuild it. Distribute the shares to
-guardians or separate locations. Fewer than the threshold reveal nothing.
+Split the identity into shares so any threshold of them bring it back.
+Distribute the shares to guardians or separate locations. Fewer than the
+threshold reveal nothing.
+
+The shares carry the whole identity. Each set holds the DID, the Ed25519 key and
+any further keys, such as the ML-DSA-44 post-quantum key in `#key-2`, plus a
+check value. Shares start with `vouch-recovery-2:`.
 
 ```python
-from vouch import split_identity, recover_identity, Signer
+from vouch import split_identity, recover_identity
+from vouch.keys import KeyManager
 
-# Splitting needs the root's key, so create the root with allow_key_export=True.
-root = Agent("alice.example", allow_key_export=True)
-shares = split_identity(root, threshold=2, shares=3)
+keys = KeyManager().load_identity("did:web:root.example", password)
+shares = split_identity(keys, threshold=2, shares=3)      # give one to each guardian
 
-# Later, any two shares rebuild the exact same identity.
-recovered = recover_identity([shares[0], shares[2]], did=root.did)
-signer = Signer.from_keypair(recovered)
+# Later, on a new device, any two shares bring the identity back, post-quantum key included.
+recovered = recover_identity([shares[0], shares[2]])
+KeyManager().create_identity(recovered, password)
 ```
 
-This is the recovery and escrow path. The seed is reconstructed only during a
+`recover_identity(shares, did=...)` names the identity when the shares carry no
+DID. Shares from before the `vouch-recovery-2:` format do not hold the DID, so
+pass the DID to recover them. `vouch-recovery-2:` shares made without a DID,
+with none from the caller, give the identity's did:key.
+
+In TypeScript, `splitIdentity({ privateKeyJwk, did, additionalKeys }, { threshold, shares })`
+makes the shares and `recoverIdentity(shares)` returns the key, the DID and
+`additionalKeys`. In Go the whole-identity pair is `signer.SplitBackup` and
+`signer.RecoverBackup` (the older `SplitIdentity` and `RecoverIdentity` make
+seed-only shares). In the Rust core it is `recovery::split_backup` and
+`recover_backup`, and `recovery_json::split_identity_keys` and `recover_identity`.
+For `vouch-recovery-2:` shares made without a DID, `recover_backup` leaves `did`
+as `None`, while `recovery_json::recover_identity` and the bindings give the
+did:key. The bindings expose `recovery_split_identity_keys` and `recovery_recover_identity`
+(`RecoverySplitIdentityKeys` and `RecoveryRecoverIdentity` in .NET,
+`recoverySplitIdentityKeys` and `recoveryRecoverIdentity` in JVM and Swift,
+`vouch_recovery_split_identity_keys` and `vouch_recovery_recover_identity` in C).
+
+This is the recovery and escrow path. The key is reconstructed only during a
 deliberate recovery, so do it on a trusted device and re-seal afterwards. It is
 distinct from threshold signing, where the key is never reassembled.
 
@@ -118,16 +141,26 @@ distinct from threshold signing, where the key is never reassembled.
   the root anchor is what establishes trust.
 - Revocation is enforced at verify time against the oracle the verifier supplies,
   so the relying party controls the revocation source of truth.
-- For recovery, shares carry no integrity tag, so a wrong or corrupted share
-  yields a wrong secret rather than an error; add your own checksum if you need
-  to detect a bad share.
+- Recovery checks its input. Too few shares give a clear error ("this backup
+  needs N shares"), a damaged or altered share is an error, shares from two
+  different backups are refused, and a DID passed to recovery that disagrees
+  with the shares is refused. A share at index 0, a threshold below 2, line
+  breaks inside a share and loose base64 are refused. Spaces and line breaks
+  around a share are fine. Shares made before the `vouch-recovery-2:` format
+  still recover the Ed25519 key when you pass the DID. For checked shares, use
+  `split_identity`.
+  `split_secret` and `combine_shares` work on raw bytes.
+- Fewer shares than the threshold reveal nothing about the keys.
+- Splitting checks that the ML-DSA-44 private key belongs to its public key,
+  with no post-quantum library needed, and refuses a key that does not, or
+  the same key given twice.
 
 ## API summary
 
 - `enroll_device(root, device_did=, action=, target=, resource=, valid_seconds=)`
 - `verify_delegated_chain(credentials, trusted_roots=, revoked=, require_action=, ...)`
 - `DeviceRegistry()` with `enroll`, `revoke`, `is_revoked`, `active_devices`
-- `split_identity(keypair, threshold=, shares=)` and `recover_identity(shares, did=)`
+- `split_identity(keys, threshold=, shares=)` and `recover_identity(shares, did=)`
 - Byte-level primitives: `split_secret(secret, threshold=, shares=)` and
   `combine_shares(shares)`
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 
 import styles from './IdentityDemos.module.css';
 
@@ -101,7 +101,6 @@ function Enrollment() {
 const TOTAL_SHARES = 5;
 const THRESHOLD = 3;
 const ORIGINAL_DID = 'did:key:z6MkhaXgBZD9…9F5G';
-const WRONG_DIDS = ['did:key:z6MkqR3v…c2Lp', 'did:key:z6MksT8n…a91X'];
 
 function Recovery() {
   const [held, setHeld] = useState<Set<number>>(new Set([0, 2]));
@@ -115,12 +114,6 @@ function Recovery() {
     });
   };
 
-  // A deterministic, illustrative stand-in for "wrong number of shares
-  // reconstructs a different DID, not an error": the real property under
-  // test is that interpolation with too few points yields the wrong value,
-  // not a crash.
-  const wrongDid = useMemo(() => WRONG_DIDS[held.size % WRONG_DIDS.length], [held.size]);
-
   const count = held.size;
   const met = count >= THRESHOLD;
 
@@ -128,9 +121,9 @@ function Recovery() {
     <div className={styles.demo}>
       <div>
         <p className="text-ink-soft leading-relaxed mb-5">
-          The root identity&apos;s seed splits into {TOTAL_SHARES} shares, any {THRESHOLD} of which rebuild it exactly.
-          Distribute them to guardians or separate locations. Fewer than the threshold combine to a share-length result,
-          but not the original identity, and reveal nothing about it.
+          The root identity splits into {TOTAL_SHARES} shares, any {THRESHOLD} of which bring it back exactly: its DID,
+          its Ed25519 key and its post-quantum key. Distribute them to guardians or separate locations. Fewer than the
+          threshold reveal nothing about the keys, and recovery refuses them with a clear message.
         </p>
         <div className="eyebrow-faint mb-2">Choose which shares you hold</div>
         <div className={styles.shareRow}>
@@ -155,21 +148,21 @@ function Recovery() {
         </div>
         <div className={styles.card}>
           <div className={styles.cardLabel}>Recovered from {count} share{count === 1 ? '' : 's'}</div>
-          <div className={styles.mono}>{count === 0 ? '· nothing to combine ·' : met ? ORIGINAL_DID : wrongDid}</div>
+          <div className={styles.mono}>{count === 0 ? '· nothing to combine ·' : met ? ORIGINAL_DID : '· not enough shares ·'}</div>
         </div>
         <div className={styles.verdict}>
           <span
             className={styles.badge}
             style={{ color: met ? ALLOW : DENY, borderColor: met ? ALLOW : DENY }}
           >
-            {count === 0 ? '· IDLE ·' : met ? '✓ SAME IDENTITY' : '✕ WRONG IDENTITY'}
+            {count === 0 ? '· IDLE ·' : met ? '✓ SAME IDENTITY' : '✕ REFUSED'}
           </span>
           <span className={styles.reason}>
             {count === 0
               ? 'select at least one share'
               : met
                 ? 'threshold met · recovered seed signs identically to the original'
-                : 'below threshold · a structurally valid but wrong seed, not an error'}
+                : `below threshold · this backup needs ${THRESHOLD} shares to recover, and ${count} ${count === 1 ? 'was' : 'were'} given`}
           </span>
         </div>
       </div>

@@ -213,7 +213,7 @@ def _build_default_signer() -> Optional[Signer]:
     #    (an encrypted identity needs a passphrase we cannot prompt for here).
     try:
         km = KeyManager()
-        paths = glob.glob(os.path.join(km.key_dir, "*.json"))
+        paths = glob.glob(os.path.join(glob.escape(km.key_dir), "*.json"))
     except OSError as e:
         # No usable keystore folder (for example, a home folder that cannot be
         # written). There is no saved identity to sign as.

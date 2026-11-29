@@ -504,11 +504,7 @@ def step_heartbeat(state: OnboardState, io: WizardIO) -> None:
             return
     quorum = state.heartbeat_quorum if state.tier == "regulated" else 1
     state.heartbeat_quorum = quorum
-    manifest = _HEARTBEAT_MANIFEST.format(
-        did=state.did or "did:web:agent.acme.example",
-        quorum=quorum,
-        replicas=quorum,
-    )
+    manifest = _heartbeat_manifest(state.did or "did:web:agent.acme.example", quorum)
     out_path = str(Path(state.out_dir) / "vouch-heartbeat.yaml")
     io.write(out_path, manifest)
     io.out(f"  Quorum: {quorum} validator{'s' if quorum != 1 else ''}")
@@ -953,18 +949,31 @@ func loadAllowed(path string) (map[string]bool, error) {
 }
 
 
-_HEARTBEAT_MANIFEST = """# Vouch Heartbeat validator deployment.
+_HEARTBEAT_MANIFEST = """# Vouch Protocol heartbeat validators for agent {did}.
 #
-# Runs {quorum} validator(s) against issuer {did}. For regulated tier the
-# spec requires a quorum of 3 (this manifest reflects that). Each validator
-# polls the agent's heartbeat endpoint and votes on session health; a
-# quorum of valid votes is required for long-running sessions to continue
-# producing credentials.
-apiVersion: apps/v1
-kind: Deployment
+# Runs {quorum} validator(s). Each has its own signing key, made on its first
+# start and kept on its own volume, and its own address:
+#   vouch-heartbeat-0.vouch-heartbeat:8088 (and -1, -2, ... for more)
+# At every interval the agent sends a signed heartbeat to each validator
+# (POST /heartbeat). A validator that accepts it answers with a short-lived,
+# signed SessionVoucher. When the heartbeats stop, the vouchers run out and
+# the agent's trust decays away.{quorum_note}
+apiVersion: v1
+kind: Service
 metadata:
   name: vouch-heartbeat
 spec:
+  clusterIP: None
+  selector: {{ app: vouch-heartbeat }}
+  ports:
+    - port: 8088
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: vouch-heartbeat
+spec:
+  serviceName: vouch-heartbeat
   replicas: {replicas}
   selector:
     matchLabels: {{ app: vouch-heartbeat }}
@@ -972,17 +981,54 @@ spec:
     metadata:
       labels: {{ app: vouch-heartbeat }}
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {{ type: RuntimeDefault }}
       containers:
         - name: validator
-          image: ghcr.io/vouch-protocol/heartbeat:latest
-          env:
-            - name: VOUCH_ISSUER_DID
-              value: "{did}"
-            - name: VOUCH_QUORUM
-              value: "{quorum}"
+          image: ghcr.io/vouch-protocol/heartbeat:0.1.0
+          args: ["--host", "0.0.0.0", "--create-identity", "--agent", "{did}"]
           ports:
             - containerPort: 8088
+          readinessProbe:
+            httpGet: {{ path: /healthz, port: 8088 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {{ drop: [ALL] }}
+          resources:
+            requests: {{ cpu: 50m, memory: 128Mi }}
+            limits: {{ cpu: 500m, memory: 512Mi }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 16Mi
 """
+
+_HEARTBEAT_QUORUM_NOTE = """
+#
+# Regulated tier: each of these {quorum} validators checks the heartbeats on its
+# own and returns its own signed voucher. A verifier can require current
+# vouchers from at least {need} of the {quorum} before it trusts the session,
+# checking each one with vouch.trust_entropy.verify_session_voucher and that
+# validator's public key: GET /healthz names its did:key, and the key is the
+# part after "did:key:"."""
+
+
+def _heartbeat_manifest(did: str, quorum: int) -> str:
+    """The Kubernetes manifest for `quorum` heartbeat validators of agent `did`."""
+    note = _HEARTBEAT_QUORUM_NOTE.format(quorum=quorum, need=quorum // 2 + 1) if quorum > 1 else ""
+    return _HEARTBEAT_MANIFEST.format(did=did, quorum=quorum, replicas=quorum, quorum_note=note)
 
 
 # ---------------------------------------------------------------------------

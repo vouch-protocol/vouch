@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "did": "did:web:legacy.ts.example",
+  "publicKeyJwk": "{\"crv\":\"Ed25519\",\"x\":\"OKJPlB75csvl8ou159Yd0hJ5_JlxtmniTNIxquy3ir8\",\"kty\":\"OKP\"}",
+  "encrypted": true,
+  "kdf": {
+    "salt": "6+QShmLdD/tOZT25D66DGA==",
+    "n": 16384,
+    "r": 8,
+    "p": 1
+  },
+  "cipher": {
+    "algo": "chacha20-poly1305",
+    "nonce": "RYWccZLFJmrS/3iJ",
+    "ciphertext": "h4grdgiQBG0/8ksXytXtlVKZTQMzlNXIt+VjO2L8iAqLJvkStuKx2DPkYd4JdgZFeo2WeYO2tkt5cNx2NXlqwOOKOHwZruHDBe7893c+K6oOKy7m8fqXF+wGw0joniWQVnhsjDVR5fOBRhwGw5kzqW9GUuvNIKOtmANjIDnaABXu",
+    "tag": "d2C0GYbb++dJpuBWjskhRw=="
+  }
+}

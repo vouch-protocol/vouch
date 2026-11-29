@@ -161,14 +161,14 @@ func TestLockedIdentityIsRefusedWithAWayForward(t *testing.T) {
 	dir := t.TempDir()
 	path, _ := keystorePath(dir, testDID)
 	locked := mustJSON(t, map[string]any{
-		"v": 1, "id": testDID, "encrypted": true,
+		"v": 1, "id": testDID, "encrypted": true, "public_key": `{"kty":"OKP"}`,
 		"cipher": map[string]string{"algo": "chacha20-poly1305", "ciphertext": "AAAA"},
 	})
 	if err := os.WriteFile(path, locked, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	_, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: dir})
-	if err == nil || !strings.Contains(err.Error(), "passphrase") || !strings.Contains(err.Error(), "vouch sidecar") {
+	if err == nil || !strings.Contains(err.Error(), "passphrase") || !strings.Contains(err.Error(), passphraseEnv) {
 		t.Fatalf("a locked identity should explain what to do: %v", err)
 	}
 }
@@ -331,7 +331,10 @@ func TestAConfiguredKeyWinsOverDevMode(t *testing.T) {
 func TestIdentityFileLayouts(t *testing.T) {
 	seed := seedOf(9)
 	jwk := privateJWK(t, seed)
-	asObject := mustJSON(t, map[string]any{"id": testDID, "encrypted": false, "private_key": jwk})
+	asObject := mustJSON(t, map[string]any{
+		"id": testDID, "encrypted": false, "private_key": jwk,
+		"public_key": string(mustJSON(t, map[string]string{"kty": "OKP", "crv": "Ed25519", "x": jwk["x"]})),
+	})
 
 	for name, raw := range map[string][]byte{"string": identityFile(t, testDID, seed), "object": asObject} {
 		got, did, _, err := identityFromKeyFile(raw)
@@ -384,6 +387,12 @@ func TestBadKeyFilesAreRefused(t *testing.T) {
 // and stdin closed, the way a container starts it.
 func runMain(t *testing.T, home string, args ...string) (string, error) {
 	t.Helper()
+	return runMainWithEnv(t, home, nil, args...)
+}
+
+// runMainWithEnv is runMain with extra environment entries for the child.
+func runMainWithEnv(t *testing.T, home string, extra []string, args ...string) (string, error) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMainProcess$")
@@ -407,6 +416,7 @@ func runMain(t *testing.T, home string, args ...string) (string, error) {
 		"VOUCH_SIDECAR_TEST_ARGS="+strings.Join(args, "\x1f"),
 		"HOME="+home, "USERPROFILE="+home,
 	)
+	cmd.Env = append(cmd.Env, extra...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }

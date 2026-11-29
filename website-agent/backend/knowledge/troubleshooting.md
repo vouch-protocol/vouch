@@ -143,7 +143,8 @@ A link in the chain failed verification. Sub-reasons:
 - `delegation_link_tampered`: a link's `parentProofValue` doesn't match
   the signed grant it carries. The chain was reassembled incorrectly.
 - `verifier_budget_exceeded`: the chain crossed this verifier's own cost
-  budget (depth or cumulative validity). There is no fixed protocol cap.
+  budget (depth, cumulative validity, or the number of caveats). There is no
+  fixed protocol cap.
 - `untrusted_principal`: the chain root isn't in the verifier's trust set.
 - `delegation_signature_invalid`: the signed grant a link carries
   (`parentCredential`) failed signature verification.
@@ -190,7 +191,27 @@ across both.
 - Port already in use: `netstat -an | grep 8877`
 - DID not resolvable: see "DID resolution failed" above
 - Key file unreadable: check permissions and ownership
+- Identity file reported as damaged: restore the file from a backup. The
+  Python, Go and TypeScript readers all refuse the same files, and the message
+  says why:
+  - "its 'encrypted' member is not true or false"
+  - "its public key does not match its private key"
+  - "it is not a regular file", "it is too large" (over 1 MiB) or "it is not
+    UTF-8 text"
+  - "it is not valid JSON", which includes NaN and Infinity
+  - "it repeats a member name"
+  - "it is nested too deeply (more than 64 levels)"
+  - "it holds a number that is too long" (more than 4300 digits)
+  - "its passphrase settings are malformed" or "its passphrase settings ask
+    for too much memory or time"
 - Run with `--verbose` for startup details
+
+### Sidecar answers 500 "signing failed: the cloud key service did not sign"
+
+The cloud key service refused to sign, or did not answer within 10 seconds. The
+sidecar's log has the service's error. Check that the caller has `kms:Sign` (AWS)
+or `roles/cloudkms.signerVerifier` (Google) on the key, and that the sidecar can
+reach the service.
 
 ### Calls to sidecar hang
 

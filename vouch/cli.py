@@ -2001,6 +2001,13 @@ def _guided_start() -> "list[str] | None":
         print("  Please enter 1, 2, 3, or 4.")
 
 
+def _add_validator_arguments(parser: argparse.ArgumentParser) -> None:
+    """The flags of `vouch validator`, defined without importing FastAPI."""
+    from .validator_flags import add_arguments
+
+    add_arguments(parser)
+
+
 def main(argv: "list[str] | None" = None) -> int:
     """Main entry point for the CLI.
 
@@ -2426,6 +2433,13 @@ def main(argv: "list[str] | None" = None) -> int:
 
     sidecar_mod.add_arguments(p_sidecar)
 
+    p_validator = subparsers.add_parser(
+        "validator",
+        help="Run a heartbeat validator: it checks an agent's signed heartbeats and issues "
+        "short-lived SessionVouchers",
+    )
+    _add_validator_arguments(p_validator)
+
     p_onboard = subparsers.add_parser(
         "onboard",
         help="Guided six-step wizard to adopt Vouch (identity, allow-list, verifier, heartbeat)",
@@ -2537,6 +2551,21 @@ def main(argv: "list[str] | None" = None) -> int:
         return cmd_run(args)
     elif args.command == "sidecar":
         return sidecar_mod.run(args)
+    elif args.command == "validator":
+        # Loaded only here: the validator needs the [server] extra (FastAPI),
+        # and every other command must work without it.
+        try:
+            from . import validator_server as validator_mod
+        except ImportError as e:
+            if (e.name or "").split(".")[0] not in ("fastapi", "starlette", "uvicorn"):
+                raise
+            print(
+                'vouch validator needs the server packages: pip install "vouch-protocol[server]"',
+                file=sys.stderr,
+            )
+            return 1
+
+        return validator_mod.run(args)
     elif args.command == "onboard":
         from . import onboard as onboard_mod
 

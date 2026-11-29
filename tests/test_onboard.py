@@ -115,6 +115,53 @@ def test_website_preview_matches_what_the_wizard_writes(workspace, monkeypatch, 
     assert preview.strip() == body.strip()
 
 
+def _website_preview(artifact):
+    page = Path(__file__).resolve().parent.parent / "website/src/app/onboard/onboard-data.ts"
+    if not page.exists():
+        pytest.skip("website sources are not part of this checkout")
+    source = page.read_text()
+    start = source.index("preview: `", source.index(f"artifact: '{artifact}'")) + len("preview: `")
+    return source[start : source.index("`,\n    eta:", start)].replace("\\`", "`")
+
+
+def test_website_heartbeat_preview_is_the_wizard_manifest(workspace):
+    """The page shows the standard-tier manifest exactly as the wizard writes it."""
+    assert run(workspace, domain="agent.acme.example") == 0
+    written = (workspace.out / "vouch-heartbeat.yaml").read_text()
+    assert written == onboard._heartbeat_manifest("did:web:agent.acme.example", 1)
+    assert _website_preview("vouch-heartbeat.yaml") == written.rstrip("\n")
+
+
+@pytest.mark.parametrize("quorum", [1, 3])
+def test_heartbeat_manifest_meets_the_restricted_pod_security_standard(quorum):
+    yaml = pytest.importorskip("yaml")
+    service, statefulset = yaml.safe_load_all(onboard._heartbeat_manifest(DID, quorum))
+    assert service["kind"] == "Service" and statefulset["kind"] == "StatefulSet"
+    assert statefulset["spec"]["replicas"] == quorum
+    pod = statefulset["spec"]["template"]["spec"]
+    assert pod["securityContext"]["runAsNonRoot"] is True
+    assert pod["securityContext"]["seccompProfile"] == {"type": "RuntimeDefault"}
+    assert not {"hostNetwork", "hostPID", "hostIPC", "volumes"} & set(pod)
+    (container,) = pod["containers"]
+    security = container["securityContext"]
+    assert security["allowPrivilegeEscalation"] is False
+    assert security["capabilities"] == {"drop": ["ALL"]}
+    assert security["readOnlyRootFilesystem"] is True
+    assert "privileged" not in security
+    assert [m["mountPath"] for m in container["volumeMounts"]] == ["/data"]
+    resources = container["resources"]
+    assert set(resources["requests"]) == set(resources["limits"]) == {"cpu", "memory"}
+    assert container["args"] == ["--host", "0.0.0.0", "--create-identity", "--agent", DID]
+
+
+def test_regulated_manifest_asks_verifiers_for_a_quorum_they_can_check():
+    text = onboard._heartbeat_manifest(DID, 3)
+    assert "at least 2 of the 3" in text
+    assert "vouch.trust_entropy.verify_session_voucher" in text and "GET /healthz" in text
+    assert "every one of" not in text
+    assert "Regulated tier" not in onboard._heartbeat_manifest(DID, 1)
+
+
 def test_every_template_placeholder_is_known():
     state = onboard.OnboardState(did=DID, public_key_jwk=generate_identity(DOMAIN).public_key_jwk)
     values = onboard._starter_values(state)

@@ -148,39 +148,22 @@ class AsyncVerifier:
         return None
 
     async def _resolve_did_web(self, did: str) -> Optional[str]:
-        """Async DID resolution with connection pooling."""
+        """Async DID resolution: the first Ed25519 key the DID document
+        publishes as a JWK, as JSON text, or None.
+
+        The document is fetched by vouch.did_web on a worker thread, so the
+        fetch is bounded in time and size and goes only to a checked public
+        address.
+        """
         try:
-            # Parse did:web format
-            parts = did.split(":")
-            if len(parts) < 3:
-                return None
-
-            domain_and_path = ":".join(parts[2:])
-            path_parts = domain_and_path.split(":")
-            domain = path_parts[0]
-
-            if len(path_parts) > 1:
-                path = "/".join(path_parts[1:])
-                url = f"https://{domain}/{path}/did.json"
-            else:
-                url = f"https://{domain}/.well-known/did.json"
-
-            # Use pooled client if available
-            client = self._http_client or httpx.AsyncClient(timeout=self._http_timeout)
-
-            try:
-                response = await client.get(url)
-                response.raise_for_status()
-                did_doc = response.json()
-            finally:
-                if not self._http_client:
-                    await client.aclose()
-
-            # Extract verification method
-            verification_methods = did_doc.get("verificationMethod", [])
-            for method in verification_methods:
-                pub_key_jwk = method.get("publicKeyJwk", {})
-                if pub_key_jwk.get("kty") == "OKP" and pub_key_jwk.get("crv") == "Ed25519":
+            doc = await did_web.resolve_did_web(did, timeout=self._http_timeout)
+            for method in doc.verification_methods:
+                pub_key_jwk = method.public_key_jwk
+                if (
+                    isinstance(pub_key_jwk, dict)
+                    and pub_key_jwk.get("kty") == "OKP"
+                    and pub_key_jwk.get("crv") == "Ed25519"
+                ):
                     return json.dumps(pub_key_jwk)
 
             return None

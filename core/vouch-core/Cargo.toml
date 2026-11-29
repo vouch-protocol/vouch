@@ -12,7 +12,7 @@ crate-type = ["lib"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 # ECMAScript-compliant float formatting (RFC 8785 number serialization), so JCS
 # matches JavaScript's Number.prototype.toString byte-for-byte.
 ryu-js = "1"
@@ -20,6 +20,10 @@ ryu-js = "1"
 ed25519-dalek = { version = "2", features = ["zeroize"] }
 fips204 = "0.4"
 sha2 = "0.10"
+# SHAKE-128 and SHAKE-256, to check that a saved ML-DSA-44 private key belongs to
+# its public key (src/mldsa_check.rs). Already built for fips204; listed here to
+# use it directly.
+sha3 = "0.10"
 bs58 = "0.5"
 base64 = "0.22"
 # AES-256-GCM for the robot black-box encrypted, tamper-evident event log.

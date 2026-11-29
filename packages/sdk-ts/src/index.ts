@@ -45,8 +45,14 @@ export {
   MemoryKeyStore,
   EncryptedFileKeyStore,
   resolveDefaultStore,
+  IdentityError,
+  IdentityLockedError,
+  WrongPasswordError,
+  IdentityDamagedError,
+  IdentityExistsError,
+  IdentityNotFoundError,
 } from './keystore';
-export type { KeyStore, StoredIdentity } from './keystore';
+export type { KeyStore, StoredIdentity, StoredKey } from './keystore';
 export { enrollDevice, verifyDelegatedChain, DeviceRegistry } from './fleet';
 export type {
   EnrollDeviceOptions,
@@ -58,8 +64,9 @@ export {
   combineShares,
   splitIdentity,
   recoverIdentity,
+  SHARE_PREFIX as RECOVERY_SHARE_PREFIX,
 } from './recovery';
-export type { SplitOptions, RecoveredIdentity } from './recovery';
+export type { SplitOptions, RecoveredIdentity, RecoveryKey, SplittableIdentity } from './recovery';
 export {
   ThresholdError,
   ThresholdSigner,

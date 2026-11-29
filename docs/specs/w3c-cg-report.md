@@ -666,24 +666,21 @@ preference.
 
 | Tier | Reference implementation | Key storage | Typical deployment |
 |---|---|---|---|
-| Production | Go (`go-sidecar/`) | KMS / HSM / file | Audited, regulated, or high-throughput |
-| Lightweight | Python (`vouch.sidecar.*`) | File or env | Non-regulated self-hosted, Python-native stacks |
-| Lightweight | TypeScript (`packages/sdk-ts/sidecar/`) | File or env | Non-regulated self-hosted, Node-native stacks |
+| Production | Go (`go-sidecar/`) | Cloud KMS / file | Audited, regulated, or high-throughput |
+| Lightweight | Python (`vouch.sidecar.*`) | File, env or cloud KMS | Non-regulated self-hosted, Python-native stacks |
+| Lightweight | TypeScript (`packages/sdk-ts/src/sidecar/`) | File or env | Non-regulated self-hosted, Node-native stacks |
 | Development | Python `dev_sidecar` (`website-agent/backend/vouch_agent/dev_sidecar.py`) | Ephemeral, in-memory | Local development, demos |
 
-The **Lightweight** tier deliberately omits features available in the
-Production tier:
+The **Production** tier adds sensitive-mode JWE wrapping, which the
+**Lightweight** tier deliberately leaves out. When an implementation
+requires it, deployers MUST migrate to the Production tier sidecar. The
+HTTP wire contract is identical across tiers, so this migration is a
+single environment-variable change at the client.
 
-- Dual-proof post-quantum signing (Section 13)
-- KMS / HSM key integration
-- Sensitive-mode JWE wrapping
-- Heartbeat session validation (Section 11)
-- Multi-tenancy
-
-When an implementation requires any of these, deployers MUST migrate to
-the Production tier sidecar. The HTTP wire contract is identical across
-tiers, so this migration is a single environment-variable change at the
-client.
+All three sign the dual-proof post-quantum profile (Section 13) with
+`--hybrid`. `--kms` (a cloud key) is in the Python and Go sidecars. Each
+sidecar process signs as one DID. Heartbeat session validation (Section 11) runs in a separate
+validator service (`vouch validator`).
 
 All three sidecars expose the following HTTP API:
 

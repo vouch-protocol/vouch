@@ -194,9 +194,11 @@ Post-quantum signing is built into the sidecar:
 
 All `/sign` requests now produce credentials carrying the proof set.
 
-The sidecar signs with the two keys saved in your identity, saved without a
-passphrase (`vouch init --yes`). For an identity locked with a passphrase, use
-the Python sidecar, `vouch sidecar --hybrid`, which asks for it. `vouch init`
+The sidecar signs with the two keys saved in your identity. If the identity is
+locked with a passphrase, the sidecar opens it with `VOUCH_KEY_PASSPHRASE`, or
+asks for the passphrase when you run it in a terminal. A cloud key (`--kms`)
+signs Ed25519 proofs only, so it cannot be combined with `--hybrid`, and
+`/sign/hybrid` with a cloud key answers 409. `vouch init`
 creates both keys, the Ed25519 key and the ML-DSA-44 key, and saves them together,
 so the same pair signs on every start and the `#key-2` you publish stays true.
 For an identity made before the second key was saved, upgrade the package
@@ -204,7 +206,8 @@ For an identity made before the second key was saved, upgrade the package
 `vouch init --domain <your domain> --add-post-quantum-key` (or
 `--did <your DID>` in place of `--domain`, for any identity). It keeps your
 existing key and adds the new one. The Python sidecar,
-`vouch sidecar --hybrid`, uses the same saved keys.
+`vouch sidecar --hybrid`, and the TypeScript sidecar, `vouch-sidecar-ts --hybrid`
+(it needs `@noble/post-quantum`), use the same saved keys.
 
 ## Test vector
 

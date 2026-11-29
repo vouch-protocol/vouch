@@ -12,6 +12,7 @@ Run it::
     vouch sidecar --allowlist vouch-allowlist.json  # only sign the listed actions
     vouch sidecar --default-validity 10m --max-validity 2h
     vouch sidecar --did did:web:localhost --dev     # throwaway key, local testing
+    vouch sidecar --kms aws:alias/vouch-agent       # sign with an Ed25519 key in AWS KMS
 
 Endpoints:
 
@@ -38,17 +39,19 @@ import base64
 import getpass
 import hashlib
 import hmac
+import io
 import ipaddress
 import json
 import os
 import re
+import socket
 import sys
 import threading
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, TextIO, Tuple
-from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -63,6 +66,7 @@ from vouch.keys import (
     WrongPasswordError,
     generate_identity,
 )
+from vouch.keys import _MAX_JSON_DEPTH, _JSONProblem, _json_too_deep, _load_json_text
 from vouch.keys import _read_rows as read_key_rows
 from vouch.signer import Signer
 
@@ -74,6 +78,7 @@ TOKEN_ENV = "VOUCH_SIDECAR_TOKEN"
 HOST_ENV = "VOUCH_SIDECAR_HOST"
 DEFAULT_VALIDITY_ENV = "VOUCH_SIDECAR_DEFAULT_VALIDITY"
 MAX_VALIDITY_ENV = "VOUCH_SIDECAR_MAX_VALIDITY"
+KMS_ENV = "VOUCH_SIDECAR_KMS"
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8877
@@ -87,14 +92,40 @@ KEY_FROM_FILE = "key file"
 KEY_FROM_ENV = "environment"
 KEY_FROM_KEYSTORE = "keystore"
 KEY_EPHEMERAL = "ephemeral"
+KEY_FROM_CLOUD = "cloud key"
 
 PQ_SAVED = "saved"
 PQ_PER_RUN = "per-run"
 PQ_NONE = "none"
-_NO_SAVED_PQ_KEY = (
-    "this identity has no saved post-quantum key. Start the sidecar with --hybrid on the "
-    "identity `vouch init` saved, or with an identity file that carries one"
+# The Go sidecar sends the same text.
+_CLOUD_DID_NOT_SIGN = "signing failed: the cloud key service did not sign"
+
+# The Go sidecar sends the same text.
+_NO_PQ_WITH_CLOUD_KEY = (
+    "this sidecar signs with a cloud key, which has no post-quantum key. "
+    "Use /sign, or start the sidecar on a saved identity with --hybrid for post-quantum proofs"
 )
+
+# The Go sidecar sends the same text. The flags it names do not exist in
+# releases that would replace the identity, so an older `vouch` stops with an
+# error instead of making a new identity.
+_NO_SAVED_PQ_KEY = (
+    "this identity has no saved post-quantum key. Upgrade the Python package "
+    "(pip install -U vouch-protocol), then run `vouch init --did <your DID> "
+    "--add-post-quantum-key`: it keeps your key and adds the post-quantum one"
+)
+
+
+def _upgrade_advice(did: str) -> str:
+    """_NO_SAVED_PQ_KEY with the identity's own DID filled in (as Go's upgradeAdvice)."""
+    if not did:
+        return _NO_SAVED_PQ_KEY
+    return (
+        "this identity has no saved post-quantum key. Upgrade the Python package "
+        f"(pip install -U vouch-protocol), then run `vouch init --did {did} "
+        "--add-post-quantum-key`: it keeps your key and adds the post-quantum one"
+    )
+
 
 # What to do about a missing post-quantum key, by where the key came from.
 _NO_PQ_KEY_BY_SOURCE = {
@@ -117,11 +148,86 @@ def _no_pq_key_message(source: str, did: str, file_names_identity: bool) -> str:
             f"`vouch init --did {did} --add-post-quantum-key` to add one, or start the "
             f"sidecar with `--did {did}` instead of --key, which adds it"
         )
-    return _NO_PQ_KEY_BY_SOURCE.get(source, _NO_SAVED_PQ_KEY)
+    return _NO_PQ_KEY_BY_SOURCE.get(source) or _upgrade_advice(did)
 
 
 PROOF_CLASSICAL = "eddsa-jcs-2022"
 PROOF_HYBRID = "eddsa-jcs-2022+mldsa44-jcs-2024"
+
+
+# Numbers every sidecar can carry exactly: JavaScript and Go hold JSON numbers
+# as doubles, so a larger one would be signed as a different value.
+_MAX_SAFE_INTEGER = (1 << 53) - 1
+_NUMBER_LIMIT_TEXT = (
+    f"numbers in an intent must be between -{_MAX_SAFE_INTEGER} and {_MAX_SAFE_INTEGER}"
+)
+
+
+class _NumberTooLarge(ValueError):
+    pass
+
+
+class _RepeatedRequestMember(ValueError):
+    pass
+
+
+def _unique_request_members(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    """Readers differ on which copy of a repeated member wins, so a request
+    that repeats one is refused, as in the Go and TypeScript sidecars."""
+    result: Dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise _RepeatedRequestMember(key)
+        result[key] = value
+    return result
+
+
+def _bounded_int(text: str) -> int:
+    if len(text.lstrip("-")) > 16:  # 2^53-1 has 16 digits
+        raise _NumberTooLarge(text)
+    value = int(text)
+    if abs(value) > _MAX_SAFE_INTEGER:
+        raise _NumberTooLarge(text)
+    return value
+
+
+def _bounded_float(text: str) -> float:
+    value = float(text)
+    if not abs(value) <= _MAX_SAFE_INTEGER:
+        raise _NumberTooLarge(text)
+    return value
+
+
+def _no_constant(name: str) -> Any:
+    raise ValueError(f"{name} is not JSON")
+
+
+# How deeply a request may nest objects and lists. The Go and TypeScript
+# sidecars use the same limit, checked the same way: one scan of the raw body
+# before it is parsed (vouch.keys._json_too_deep).
+MAX_REQUEST_DEPTH = _MAX_JSON_DEPTH
+_TOO_DEEP_TEXT = f"the request is nested too deeply (more than {MAX_REQUEST_DEPTH} levels)"
+_NOT_UNICODE_TEXT = "cannot sign this intent: it contains text that is not valid Unicode"
+
+
+def _request_problem(value: Any) -> Optional[str]:
+    """Why a decoded request cannot be signed exactly, or None: a string that
+    is not valid Unicode (a lone surrogate, keys included). Depth was checked
+    on the raw body already."""
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            try:
+                item.encode("utf-8")
+            except UnicodeEncodeError:
+                return _NOT_UNICODE_TEXT
+        elif isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return None
 
 
 class SidecarError(ValueError):
@@ -186,7 +292,19 @@ class ResolvedIdentity:
 
 
 def _b64url_decode(value: str) -> bytes:
-    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+    """Strict base64url, unpadded or with exactly the padding its length
+    needs, written the canonical way (as the Go and TypeScript sidecars read
+    it)."""
+    text = value.rstrip("=") if isinstance(value, str) else ""
+    padding = len(value) - len(text) if isinstance(value, str) else 0
+    if not text or not re.fullmatch(r"[A-Za-z0-9_-]+", text):
+        raise ValueError("not base64url")
+    if padding not in (0, -len(text) % 4) or len(text) % 4 == 1:
+        raise ValueError("not base64url")
+    raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    if _b64url_encode(raw) != text:
+        raise ValueError("not canonical base64url")
+    return raw
 
 
 def _b64url_encode(raw: bytes) -> str:
@@ -207,9 +325,12 @@ def _checked_private_jwk(raw: Any) -> str:
     The public half stated in the JWK must match the private half.
     """
     try:
-        jwk = json.loads(raw) if isinstance(raw, str) else raw
-    except json.JSONDecodeError:
-        raise SidecarError("the private key is not a JWK") from None
+        # As strict as an identity file: no NaN, no 4301-digit integers.
+        jwk = _load_json_text(raw) if isinstance(raw, str) else raw
+    except _JSONProblem as problem:
+        if str(problem).startswith("it is not valid JSON"):
+            raise SidecarError("the private key is not a JWK") from None
+        raise SidecarError(f"the private key is not a JWK: {problem}") from None
     if not isinstance(jwk, dict) or jwk.get("kty") != "OKP" or jwk.get("crv") != "Ed25519":
         raise SidecarError("the key must be an Ed25519 JWK (kty OKP, crv Ed25519)")
     d = jwk.get("d")
@@ -223,41 +344,54 @@ def _checked_private_jwk(raw: Any) -> str:
         raise SidecarError("the private key must be 32 bytes, base64url-encoded")
     public = _public_from_seed(seed)
     stated = jwk.get("x")
-    if stated:
-        try:
-            matches = hmac.compare_digest(_b64url_decode(stated), public)
-        except (ValueError, TypeError):
-            matches = False
-        if not matches:
-            raise SidecarError("the public key in the key file does not match its private key")
+    # "x" is compared as exact, unpadded base64url text, as every reader does.
+    if "x" in jwk and stated != _b64url_encode(public):
+        raise SidecarError("the public key in the key file does not match its private key")
+    # Written the one canonical way: jwcrypto 1.6 refuses a padded "d".
     return json.dumps(
-        {"kty": "OKP", "crv": "Ed25519", "d": d, "x": _b64url_encode(public)},
+        {"kty": "OKP", "crv": "Ed25519", "d": _b64url_encode(seed), "x": _b64url_encode(public)},
         separators=(",", ":"),
     )
 
 
 def _identity_from_key_file(path: str, did: Optional[str]) -> ResolvedIdentity:
-    def refuse(name: str) -> Any:
-        raise ValueError(name)
+    from vouch.keys import _check_ed25519_halves, _damaged, _read_json_file
 
     try:
-        with open(path, "r") as f:
-            data = json.load(f, parse_constant=refuse)
+        # A path named on the command line may be a link (a Kubernetes
+        # Secret volume): it is followed, and the file it leads to is checked.
+        data = _read_json_file(path, follow_links=True)
     except OSError as e:
         raise SidecarError(f"cannot read the key file: {e.strerror or e}") from None
-    except ValueError:
-        raise SidecarError("the key file is not valid JSON") from None
-    if not isinstance(data, dict):
-        raise SidecarError("the key file is not valid JSON")
+    except IdentityDamagedError as e:
+        raise SidecarError(f"the key file is damaged: {e}") from None
 
     file_did = data.get("id") if isinstance(data.get("id"), str) else None
-    if data.get("encrypted"):
+    if type(data.get("encrypted", False)) is not bool:
+        raise SidecarError("the key file is damaged: its 'encrypted' member is not true or false")
+    if data.get("encrypted", False):
         raise SidecarError(
             "the key file is locked with a passphrase. Keep it in the keystore and start "
             "the sidecar with --did, which asks for the passphrase"
         )
     private = data["private_key"] if "private_key" in data else data
+    if isinstance(private, str):
+        # The JWK text inside the file is held to the same rules as the file.
+        try:
+            _load_json_text(private)
+        except _JSONProblem as problem:
+            if not str(problem).startswith("it is not valid JSON"):
+                raise SidecarError(f"the key file is damaged: {_damaged(str(problem))}") from None
     private_jwk = _checked_private_jwk(private)
+    if file_did is not None:
+        # An identity file states its public key; it must be this key's.
+        public_key = data.get("public_key")
+        try:
+            if not isinstance(public_key, str) or not public_key:
+                raise _damaged("it has no public key")
+            _check_ed25519_halves(private_jwk, public_key)
+        except IdentityDamagedError as e:
+            raise SidecarError(f"the key file is damaged: {e}") from None
 
     if did and file_did and did != file_did:
         raise SidecarError(f"the key file is for {file_did}, but --did is {did}")
@@ -297,7 +431,10 @@ def _identity_from_keystore(
     ask_passphrase: Optional[Callable[[str], str]],
     need_post_quantum: bool = False,
 ) -> ResolvedIdentity:
-    km = KeyManager()
+    try:
+        km = KeyManager()
+    except OSError as e:
+        raise SidecarError(e.strerror or str(e)) from None
     stored = sorted({entry["did"] for entry in km.list_identities()})
     if not did:
         if not stored:
@@ -307,8 +444,18 @@ def _identity_from_keystore(
                 f"several identities found ({', '.join(stored)}): choose one with --did"
             )
         did = stored[0]
-    if km.get_public_key(did) is None:
-        raise _no_key_error(did)
+    try:
+        stored = km._read_file(did)
+    except FileNotFoundError:
+        raise _no_key_error(did) from None
+    except IdentityDamagedError as e:
+        raise SidecarError(f"the identity for {did} is damaged: {e}") from None
+    except ValueError:  # a DID that makes no usable file name
+        raise _no_key_error(did) from None
+    except OSError as e:
+        raise SidecarError(f"cannot read the identity for {did}: {e.strerror or e}") from None
+    if stored.get("id") != did:
+        raise SidecarError(f"the keystore file for {did} names a different identity")
 
     # A passphrase set in the environment is always used, so a locked file
     # swapped for an unlocked one is noticed instead of loaded.
@@ -358,7 +505,24 @@ def _identity_from_keystore(
     )
 
 
-def resolve_identity(
+def resolve_identity(*args: Any, **kwargs: Any) -> ResolvedIdentity:
+    """Work out which agent to sign as and load its key (see
+    _resolve_identity). A --did that is the did:key of a different key is
+    refused, because every credential would fail to verify."""
+    identity = _resolve_identity(*args, **kwargs)
+    if identity.did.startswith("did:key:"):
+        from .multikey import encode_ed25519_public
+
+        jwk = json.loads(identity.private_jwk)
+        own = "did:key:" + encode_ed25519_public(_public_from_seed(_b64url_decode(jwk["d"])))
+        if identity.did != own:
+            raise SidecarError(
+                f"--did {identity.did} is the did:key of a different key; this key's did:key is {own}"
+            )
+    return identity
+
+
+def _resolve_identity(
     *,
     did: Optional[str] = None,
     key_path: Optional[str] = None,
@@ -398,10 +562,8 @@ def resolve_identity(
             raise SidecarError(f"--did is required with {explicit[0]}")
         if env_jwk:
             return ResolvedIdentity(chosen, _checked_private_jwk(env_jwk), KEY_FROM_ENV)
-        try:
-            seed = bytes.fromhex(env_seed.strip())
-        except ValueError:
-            seed = b""
+        text = env_seed.strip()
+        seed = bytes.fromhex(text) if re.fullmatch(r"[0-9a-fA-F]{64}", text) else b""
         if len(seed) != 32:
             # The value is not echoed: it is a secret.
             raise SidecarError(f"{SEED_ENV} must be 64 hex characters")
@@ -426,9 +588,38 @@ def is_loopback_host(host: str) -> bool:
     if host.lower() == "localhost":
         return True
     try:
-        return ipaddress.ip_address(host.strip("[]")).is_loopback
+        address = ipaddress.ip_address(host.strip("[]"))
     except ValueError:
         return False
+    # ::ffff:127.0.0.1 is 127.0.0.1. Whether CPython says so on its own
+    # depends on its patch level, so the IPv4 address is checked instead.
+    mapped = getattr(address, "ipv4_mapped", None)
+    return (address if mapped is None else mapped).is_loopback
+
+
+def _host_name(host_header: str) -> Optional[str]:
+    """The host name a Host header names, or None when the header is malformed.
+
+    A port, when there is one, must be exactly ":" and 1 to 5 digits up to
+    65535. A zone id ([::1%25lo]) is refused: it names an interface, which a
+    local request has no reason to send.
+    """
+    host = host_header
+    rest = ""
+    if host.startswith("["):  # [::1]:8877
+        host, closed, rest = host[1:].partition("]")
+        if not closed:
+            return None
+    elif host.count(":") == 1:  # name:port
+        host, _, port = host.partition(":")
+        rest = ":" + port
+    if rest:
+        port_match = re.fullmatch(r":([0-9]{1,5})", rest)
+        if not port_match or int(port_match.group(1)) > 65535:
+            return None
+    if "%" in host:
+        return None
+    return host
 
 
 def check_exposure(host: str, token: str) -> None:
@@ -444,15 +635,29 @@ def check_exposure(host: str, token: str) -> None:
 def load_allowlist(path: str, did: str) -> FrozenSet[str]:
     """Read the action names from an allow-list file such as vouch-allowlist.json."""
     try:
-        with open(path, "r") as f:
-            doc = json.load(f)
+        with open(path, "rb") as f:
+            raw = f.read()
     except OSError as e:
         raise SidecarError(f"cannot read the allow-list: {e.strerror or e}") from None
-    except json.JSONDecodeError:
+    # The same strict reading as identity files: depth first, then no NaN or
+    # Infinity, and no integer longer than every reader can hold.
+    if _json_too_deep(raw):
+        raise SidecarError(
+            f"{path} cannot be used: it is nested too deeply (more than {_MAX_JSON_DEPTH} levels)"
+        )
+    try:
+        doc = _load_json_text(raw.decode("utf-8"))
+    except UnicodeDecodeError:
         raise SidecarError(f"{path} is not valid JSON") from None
+    except _JSONProblem as problem:
+        if str(problem).startswith("it is not valid JSON"):
+            raise SidecarError(f"{path} is not valid JSON") from None
+        raise SidecarError(f"{path} cannot be used: {problem}") from None
     if not isinstance(doc, dict):
         raise SidecarError(f"{path} is not an allow-list")
     issuer = doc.get("issuer")
+    if "issuer" in doc and not isinstance(issuer, str):
+        raise SidecarError(f"{path} cannot be used: its issuer is not a DID")
     if issuer and issuer != did:
         raise SidecarError(f"{path} is for {issuer}, but this sidecar signs as {did}")
     actions = doc.get("actions")
@@ -538,10 +743,11 @@ class Sidecar:
         if config.post_quantum not in (PQ_SAVED, PQ_PER_RUN, PQ_NONE):
             raise SidecarError("post_quantum must be saved, per-run or none")
         if config.hybrid and config.post_quantum == PQ_NONE:
-            raise SidecarError(_NO_SAVED_PQ_KEY)
-        if config.post_quantum == PQ_SAVED or config.hybrid:
-            # Have the ML-DSA-44 key ready now. With --hybrid, a missing
-            # package stops startup instead of failing every request.
+            raise SidecarError(_upgrade_advice(config.did))
+        if config.post_quantum != PQ_NONE:
+            # Have the ML-DSA-44 key ready now, so /pubkey lists it from the
+            # start (a per-run key, as --dev makes, included). With --hybrid,
+            # a missing package stops startup instead of failing every request.
             try:
                 if config.hybrid:
                     from vouch import data_integrity_hybrid
@@ -549,9 +755,12 @@ class Sidecar:
                     data_integrity_hybrid._import_pqcrypto()
                 self._pq_multikey = signer.public_key_mldsa44_multikey()
             except ImportError:
-                raise SidecarError(
-                    "--hybrid needs the post-quantum package: pip install pqcrypto"
-                ) from None
+                if config.hybrid:
+                    raise SidecarError(
+                        "--hybrid needs the post-quantum package: pip install pqcrypto"
+                    ) from None
+                # Without the package no per-run key can be made; /pubkey
+                # lists the Ed25519 key alone.
 
     # -- public surface -----------------------------------------------------
 
@@ -561,11 +770,17 @@ class Sidecar:
 
     def handle(self, method: str, target: str, headers: Mapping[str, str], body: bytes) -> Response:
         """Answer one HTTP request. Never raises."""
-        lowered = {k.lower(): v for k, v in headers.items()}
-        path = urlsplit(target).path
+        # Header values are used with the spaces and tabs around them removed,
+        # as in the Go and TypeScript sidecars.
+        lowered = {k.lower(): v.strip(" \t") for k, v in headers.items()}
+        # The path is the raw request target up to any query, compared as it
+        # is: no percent-decoding and no tidying of "//" or "/./".
+        path = target.partition("?")[0]
         signing = path in ("/sign", "/sign/hybrid")
         info: Dict[str, Any] = {}
         try:
+            if not path.startswith("/"):
+                raise _Refusal(400, "the request target must be a path")
             self._guard_host(lowered.get("host", ""))
             response = self._route(method, path, lowered, body, info)
         except _Refusal as refusal:
@@ -576,6 +791,10 @@ class Sidecar:
                 www_authenticate=refusal.challenge,
             )
             info["reason"] = refusal.reason
+        except Exception as e:  # noqa: BLE001 - never drop the connection without an answer
+            reason = f"internal error: {type(e).__name__}"
+            response = Response(500, (reason + "\n").encode("utf-8"), "text/plain; charset=utf-8")
+            info["reason"] = reason
 
         if self._cfg.verbose:
             self._log("DEBUG", "request", method=method, path=_clip(path), status=response.status)
@@ -626,12 +845,8 @@ class Sidecar:
     def _guard_host(self, host_header: str) -> None:
         if not self._cfg.loopback_only:
             return
-        host = host_header.strip()
-        if host.startswith("["):  # [::1]:8877
-            host = host[1:].split("]", 1)[0]
-        elif host.count(":") == 1:  # name:port
-            host = host.rsplit(":", 1)[0]
-        if not is_loopback_host(host):
+        host = _host_name(host_header)
+        if host is None or not is_loopback_host(host):
             raise _Refusal(403, "this sidecar only answers local requests")
 
     def _authorized(self, headers: Mapping[str, str]) -> bool:
@@ -659,15 +874,33 @@ class Sidecar:
             raise _Refusal(405, "method not allowed")
         if not self._authorized(headers):
             raise _Refusal(401, "a valid bearer token is required", challenge=True)
-        media_type = headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        media_type = headers.get("content-type", "").split(";", 1)[0].strip(" \t").lower()
         if media_type != "application/json":
             raise _Refusal(415, "Content-Type must be application/json")
         if len(body) > MAX_BODY_BYTES:
-            raise _Refusal(400, "the request is too large")
+            raise _Refusal(413, "the request is too large")
+        # Depth first, on the raw body, whatever else is wrong with it.
+        if _json_too_deep(body, MAX_REQUEST_DEPTH):
+            raise _Refusal(400, _TOO_DEEP_TEXT)
         try:
-            request = json.loads(body.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+            request = json.loads(
+                body.decode("utf-8"),
+                parse_int=_bounded_int,
+                parse_float=_bounded_float,
+                parse_constant=_no_constant,
+                object_pairs_hook=_unique_request_members,
+            )
+        except _NumberTooLarge:
+            raise _Refusal(400, _NUMBER_LIMIT_TEXT) from None
+        except _RepeatedRequestMember:
+            raise _Refusal(400, "invalid request: the body repeats a member name") from None
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
             raise _Refusal(400, "invalid request: the body is not JSON") from None
+        # Unicode before the shape, in the order the Go and TypeScript
+        # sidecars check them too.
+        problem = _request_problem(request)
+        if problem is not None:
+            raise _Refusal(400, problem)
         if not isinstance(request, dict):
             raise _Refusal(400, "invalid request: the body must be a JSON object")
 
@@ -676,6 +909,15 @@ class Sidecar:
             raise _Refusal(400, "this sidecar signs an intent; the payload form is not served here")
         if not isinstance(intent, dict):
             raise _Refusal(400, "the request needs an intent with action, target and resource")
+        # Checked here, after the intent is known to be an object and before its
+        # members are, in the same place as the Go and TypeScript sidecars.
+        if post_quantum and self._cfg.post_quantum == PQ_NONE:
+            raise _Refusal(
+                409,
+                _NO_PQ_WITH_CLOUD_KEY
+                if self._cfg.key_source == KEY_FROM_CLOUD
+                else _upgrade_advice(self._cfg.did),
+            )
         for name in ("action", "target", "resource"):
             if not isinstance(intent.get(name), str) or not intent[name]:
                 raise _Refusal(400, f"intent.{name} is required and must be a string")
@@ -700,12 +942,7 @@ class Sidecar:
         if status is not None:
             if not isinstance(status, dict):
                 raise _Refusal(400, "credentialStatus must be an object")
-            if post_quantum:
-                raise _Refusal(400, "credentialStatus is not available with the proof set here")
             options["credential_status"] = status
-        if post_quantum and self._cfg.post_quantum == PQ_NONE:
-            raise _Refusal(409, _NO_SAVED_PQ_KEY)
-
         try:
             if post_quantum:
                 info["proof"] = PROOF_HYBRID
@@ -718,8 +955,25 @@ class Sidecar:
             raise _Refusal(
                 501, "post-quantum signing needs the pqcrypto package on the sidecar"
             ) from None
-        except ValueError as e:
-            raise _Refusal(400, f"cannot sign this intent: {e}") from None
+        except RecursionError:
+            raise _Refusal(400, _TOO_DEEP_TEXT) from None
+        except Exception as e:  # noqa: BLE001 - sorted below
+            from .kms import KMSError
+
+            if isinstance(e, KMSError) or self._cfg.key_source == KEY_FROM_CLOUD:
+                # The key service failed, not the request. The caller gets a
+                # fixed text (the service's own error can name accounts and
+                # roles); the detail goes to this sidecar's log only. The Go
+                # sidecar sends the same text.
+                self._log(
+                    "ERROR",
+                    "the cloud key service did not sign",
+                    error=_clip(f"{type(e).__name__}: {e}"),
+                )
+                raise _Refusal(500, _CLOUD_DID_NOT_SIGN) from None
+            if isinstance(e, ValueError):
+                raise _Refusal(400, f"cannot sign this intent: {e}") from None
+            raise _Refusal(500, f"internal error: {type(e).__name__}") from None
 
         info["credential_id"] = credential.get("id", "")
         info["valid_until"] = credential.get("validUntil", "")
@@ -848,22 +1102,161 @@ def _utc_now() -> str:
 # ---------------------------------------------------------------------------
 
 
+# How long a client has to send its request, as in the Go sidecar
+# (ReadHeaderTimeout, ReadTimeout and WriteTimeout): the request line and
+# headers within HEADER_SECONDS of the connection opening, the whole request
+# within REQUEST_SECONDS. Each limit counts in total, not per read.
+HEADER_SECONDS = 5
+REQUEST_SECONDS = 15
+WRITE_SECONDS = 15
+# How many connections are served at once. Each holds a thread until it is
+# answered or its time runs out; more are answered 503 and closed at once.
+MAX_CONNECTIONS = 64
+_BUSY_TEXT = "the sidecar is busy: too many connections at once. Try again"
+
+
+def _unfold(value: str) -> str:
+    """A header value with folded lines (obs-fold: a line break followed by a
+    space or tab) joined by one space, as Go reads them."""
+    return re.sub(r"[ \t]*\r?\n[ \t]*", " ", value)
+
+
+class _DeadlineReader(io.RawIOBase):
+    """Reads a client's socket, giving up when the request's time runs out.
+
+    A socket timeout bounds each read on its own, so a client sending one
+    byte every few seconds could hold a connection, and a thread, forever.
+    Before every read the timeout is set to the time left instead.
+    """
+
+    def __init__(self, connection: Any) -> None:
+        super().__init__()
+        self._connection = connection
+        self.deadline = time.monotonic() + HEADER_SECONDS
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int:
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            raise socket.timeout("the request took too long to arrive")
+        self._connection.settimeout(left)
+        return self._connection.recv_into(buffer)
+
+
+class _TimedWriter(io.BufferedIOBase):
+    """Writes the answer, each write given WRITE_SECONDS at most."""
+
+    def __init__(self, connection: Any) -> None:
+        super().__init__()
+        self._connection = connection
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data: Any) -> int:
+        self._connection.settimeout(WRITE_SECONDS)
+        self._connection.sendall(data)
+        return len(data)
+
+
 class _RequestHandler(BaseHTTPRequestHandler):
     server_version = "vouch-sidecar"
     sys_version = ""
-    timeout = 15
+    timeout = HEADER_SECONDS
+
+    def setup(self) -> None:
+        super().setup()
+        # Replace the plain socket files with ones that keep to the deadlines.
+        # The file setup() made is closed first, so the socket is really
+        # closed when the request ends.
+        self.rfile.close()
+        self._reader = _DeadlineReader(self.connection)
+        self.rfile = io.BufferedReader(self._reader)
+        self.wfile = _TimedWriter(self.connection)
+        self._request_deadline = time.monotonic() + REQUEST_SECONDS
+
+    def handle_one_request(self) -> None:
+        started = time.monotonic()
+        self._reader.deadline = started + HEADER_SECONDS
+        self._request_deadline = started + REQUEST_SECONDS
+        super().handle_one_request()
+
+    def __getattr__(self, name: str) -> Any:
+        # Every method reaches _dispatch (OPTIONS, TRACE, names http.server
+        # does not know, lowercase ones), so each gets the sidecar's own
+        # answer, as in the Go sidecar, instead of http.server's 501 page.
+        if name.startswith("do_"):
+            return self._dispatch
+        raise AttributeError(name)
+
+    def _raw_target(self) -> str:
+        """The request target exactly as sent. http.server tidies self.path
+        (it turns "//sign" into "/sign"), and paths are matched as sent."""
+        words = self.requestline.split()
+        return words[1] if len(words) >= 2 else self.path
 
     def _dispatch(self) -> None:
         sidecar: Sidecar = self.server.sidecar  # type: ignore[attr-defined]
-        try:
-            length = int(self.headers.get("Content-Length") or 0)
-        except ValueError:
-            length = -1
-        if length < 0 or length > MAX_BODY_BYTES:
-            self._send(Response(400, b"the request is too large\n", "text/plain; charset=utf-8"))
+        target = self._raw_target()
+        if not self.headers.get_all("Host"):
+            self._refuse_early(sidecar, target, "invalid request: the request has no Host header")
             return
-        body = self.rfile.read(length) if length else b""
-        self._send(sidecar.handle(self.command, self.path, dict(self.headers.items()), body))
+        # Readers differ on which copy of a repeated header counts.
+        for name in ("Host", "Content-Type", "Content-Length", "Authorization"):
+            if len(self.headers.get_all(name) or []) > 1:
+                self._refuse_early(
+                    sidecar, target, f"invalid request: the request repeats the {name} header"
+                )
+                return
+        if self.headers.get_all("Transfer-Encoding"):
+            self._refuse_early(
+                sidecar, target, "invalid request: send the body with a Content-Length header"
+            )
+            return
+        if not target.startswith("/"):
+            # An absolute-form target (http://host/sign) names its own host;
+            # only paths are served here.
+            self._refuse_early(sidecar, target, "the request target must be a path")
+            return
+        declared = _unfold(self.headers.get("Content-Length") or "").strip(" \t")
+        if declared and not re.fullmatch(r"[0-9]+", declared):
+            self._refuse_early(
+                sidecar, target, "invalid request: the Content-Length header is not a number"
+            )
+            return
+        if len(declared) > 16 or int(declared or 0) > MAX_BODY_BYTES:
+            # Refused before any of the body is read.
+            self._refuse_early(sidecar, target, "the request is too large", status=413)
+            return
+        length = int(declared or 0)
+        # The headers are in; the body has until the request's own deadline.
+        self._reader.deadline = self._request_deadline
+        try:
+            body = self.rfile.read(length) if length else b""
+        except socket.timeout:
+            body = b""
+        if len(body) != length:
+            # The client stopped sending, or closed its side: what arrived
+            # is not what it meant to send, so it is never signed.
+            self._refuse_early(
+                sidecar,
+                target,
+                "invalid request: the body is shorter than its Content-Length header",
+            )
+            return
+        headers = {name: _unfold(value) for name, value in self.headers.items()}
+        self._send(sidecar.handle(self.command, target, headers, body))
+
+    def _refuse_early(
+        self, sidecar: "Sidecar", target: str, reason: str, status: int = 400
+    ) -> None:
+        """Answer before the request reaches the sidecar, logged like any other
+        refusal. The body was not read, so the connection is closed after."""
+        sidecar._log("WARN", "refused", status=status, reason=reason, path=_clip(target))
+        self.close_connection = True
+        self._send(Response(status, (reason + "\n").encode("utf-8"), "text/plain; charset=utf-8"))
 
     def _send(self, response: Response) -> None:
         self.send_response(response.status)
@@ -872,20 +1265,68 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if response.www_authenticate:
             self.send_header("WWW-Authenticate", "Bearer")
         self.end_headers()
-        self.wfile.write(response.body)
-
-    do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = _dispatch
+        if self.command != "HEAD":  # a HEAD answer has the headers only
+            self.wfile.write(response.body)
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         """The sidecar writes its own JSON log lines."""
 
 
+class _SidecarServer(ThreadingHTTPServer):
+    """One thread per connection, MAX_CONNECTIONS at most."""
+
+    daemon_threads = True
+    # A burst of clients waits in the listen queue instead of being reset.
+    request_queue_size = 128
+
+    def __init__(self, address: Tuple[str, int], sidecar: Sidecar) -> None:
+        super().__init__(address, _RequestHandler)
+        self.sidecar = sidecar
+        self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self._slots.acquire(blocking=False):
+            self._turn_away(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
+
+    def _turn_away(self, request: Any) -> None:
+        """Answer 503 without a thread, and close."""
+        self.sidecar._log("WARN", "refused", status=503, reason=_BUSY_TEXT)
+        body = (_BUSY_TEXT + "\n").encode("utf-8")
+        head = (
+            "HTTP/1.0 503 Service Unavailable\r\nContent-Type: text/plain; charset=utf-8\r\n"
+            f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n"
+        ).encode("ascii")
+        try:
+            request.settimeout(1)
+            request.sendall(head + body)
+        except OSError:
+            pass
+        self.shutdown_request(request)
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """A client that goes away mid-answer is logged in one line, not with
+        a traceback on stderr."""
+        error = sys.exc_info()[1]
+        self.sidecar._log(
+            "WARN", "connection ended early", error=type(error).__name__ if error else ""
+        )
+
+
 def make_server(sidecar: Sidecar, host: str, port: int) -> ThreadingHTTPServer:
     """Bind the HTTP server. Call ``serve_forever()`` on the result."""
-    server = ThreadingHTTPServer((host, port), _RequestHandler)
-    server.daemon_threads = True
-    server.sidecar = sidecar  # type: ignore[attr-defined]
-    return server
+    return _SidecarServer((host, port), sidecar)
 
 
 # ---------------------------------------------------------------------------
@@ -930,7 +1371,70 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="Sign with the post-quantum proof set (Ed25519 plus ML-DSA-44)",
     )
+    parser.add_argument(
+        "--kms",
+        default=env.get(KMS_ENV) or None,
+        help="Sign with a cloud key instead of a saved identity: aws:<key id, ARN or alias> "
+        "or gcp:<key version name>. The key must be Ed25519. AWS takes its region from a key "
+        "ARN or from AWS_REGION; both use the service's usual credentials",
+    )
     parser.add_argument("--verbose", action="store_true", help="Log every request")
+
+
+def cloud_provider(spec: str, did: Optional[str]) -> Any:
+    """The cloud key provider for a --kms value: "aws:<key>" or "gcp:<key version>".
+
+    Raises:
+      SidecarError: the value names no supported service.
+    """
+    from . import kms
+
+    service, _, key = spec.partition(":")
+    if not key:
+        raise SidecarError("--kms needs aws:<key id> or gcp:<key version name>")
+    try:
+        if service == "aws":
+            return kms.AWSKMSProvider(key_id=key, did=did)
+        if service == "gcp":
+            if "/cryptoKeyVersions/" not in key:
+                raise SidecarError(
+                    "--kms gcp: needs the full name of a key version, ending in /cryptoKeyVersions/<n>"
+                )
+            return kms.GCPKMSProvider(key_name=key, did=did)
+        if service == "azure":
+            raise kms.KMSError(kms._AZURE_HAS_NO_ED25519)
+    except ValueError as e:
+        raise SidecarError(str(e)) from None
+    raise SidecarError(f"--kms names an unknown service {service!r}: use aws: or gcp:")
+
+
+def _build_cloud_signer(args: argparse.Namespace, default_seconds: int) -> Tuple[Any, str]:
+    """A Signer backed by the cloud key named by --kms, and the DID it signs as."""
+    from . import kms
+
+    clashes = [name for name, given in (("--key", args.key), ("--dev", args.dev)) if given]
+    clashes += [name for name in (SEED_ENV, PRIVATE_KEY_ENV) if os.environ.get(name)]
+    if clashes:
+        raise SidecarError(f"--kms signs with a cloud key, so leave out {' and '.join(clashes)}")
+    if args.hybrid:
+        raise SidecarError(
+            "--hybrid needs the post-quantum key saved with an identity; a cloud key signs "
+            "Ed25519 proofs only. Leave out --kms to sign with the saved identity"
+        )
+    provider = cloud_provider(args.kms, args.did)
+    try:
+        signer = provider.signer(default_expiry_seconds=default_seconds)
+    except ImportError as e:
+        raise SidecarError(str(e)) from None
+    except kms.KMSError as e:
+        raise SidecarError(str(e)) from None
+    except Exception as e:  # noqa: BLE001 - a cloud SDK error, shown as it is
+        if type(e).__name__ == "NoRegionError":
+            raise SidecarError(
+                "no AWS region is set: set AWS_REGION, or name the key by its full ARN"
+            ) from None
+        raise SidecarError(f"cannot use the cloud key: {e}") from None
+    return signer, signer.did
 
 
 def _ask_passphrase(did: str) -> str:
@@ -948,6 +1452,26 @@ def build_sidecar(args: argparse.Namespace, log_stream: Optional[TextIO] = None)
     token = os.environ.get(TOKEN_ENV, "")
     check_exposure(args.host, token)
     default_seconds, max_seconds = validity_window(args.default_validity, args.max_validity)
+    if getattr(args, "kms", None):
+        signer, did = _build_cloud_signer(args, default_seconds)
+        for name in (PASSPHRASE_ENV, TOKEN_ENV):
+            os.environ.pop(name, None)
+        return Sidecar(
+            signer,
+            SidecarConfig(
+                did=did,
+                key_source=KEY_FROM_CLOUD,
+                token=token,
+                allowed_actions=load_allowlist(args.allowlist, did) if args.allowlist else None,
+                default_valid_seconds=default_seconds,
+                max_valid_seconds=max_seconds,
+                hybrid=False,
+                post_quantum=PQ_NONE,
+                loopback_only=is_loopback_host(args.host),
+                verbose=args.verbose,
+            ),
+            log_stream=log_stream,
+        )
     identity = resolve_identity(
         did=args.did,
         key_path=args.key,
@@ -971,12 +1495,15 @@ def build_sidecar(args: argparse.Namespace, log_stream: Optional[TextIO] = None)
         os.environ.pop(name, None)
 
     allowed = load_allowlist(args.allowlist, identity.did) if args.allowlist else None
-    signer = Signer(
-        private_key=identity.private_jwk,
-        did=identity.did,
-        default_expiry_seconds=default_seconds,
-        mldsa44_keypair=identity.mldsa44,
-    )
+    try:
+        signer = Signer(
+            private_key=identity.private_jwk,
+            did=identity.did,
+            default_expiry_seconds=default_seconds,
+            mldsa44_keypair=identity.mldsa44,
+        )
+    except Exception as e:  # noqa: BLE001 - shown as a startup problem, never a traceback
+        raise SidecarError(f"cannot use the signing key: {e}") from None
     sidecar = Sidecar(
         signer,
         SidecarConfig(
@@ -1007,10 +1534,15 @@ def run(args: argparse.Namespace) -> int:
     """Start the sidecar and serve until interrupted. Returns an exit code."""
     try:
         sidecar = build_sidecar(args, log_stream=sys.stdout)
-        server = make_server(sidecar, args.host, args.port)
     except SidecarError as e:
         print(f"vouch sidecar: {e}", file=sys.stderr)
         return 1
+    except OSError as e:
+        # Only listening is reported as a listening problem.
+        print(f"vouch sidecar: cannot start: {e.strerror or e}", file=sys.stderr)
+        return 1
+    try:
+        server = make_server(sidecar, args.host, args.port)
     except OSError as e:
         print(f"vouch sidecar: cannot listen on {args.host}:{args.port}: {e}", file=sys.stderr)
         return 1

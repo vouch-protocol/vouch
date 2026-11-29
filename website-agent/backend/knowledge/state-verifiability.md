@@ -309,6 +309,70 @@ unsigned SessionVoucher carrying configured trust parameters. Vouchers
 issued by a validator quorum carry the `authorityEpoch` of the heartbeat
 they renew.
 
+## Running a validator service
+
+`vouch validator` runs one heartbeat validator as a small web service. It needs
+`pip install "vouch-protocol[server]"`.
+
+The agent does the calling. At every interval it sends a signed heartbeat
+(`POST /heartbeat`), and the validator answers with a short-lived
+SessionVoucher signed by the validator's own key. Validators do not poll agents.
+
+```bash
+vouch validator --create-identity --agent did:web:agent.example.com
+```
+
+| Flag | Default | Notes |
+|---|---|---|
+| `--agent <DID>` | `did:key` agents only | An agent the validator accepts, as a `did:key` or `did:web` DID. Write a `did:web` host that is not plain ASCII in its punycode form (`xn--...`). Repeat the flag, or set `VOUCH_VALIDATOR_AGENTS` (comma or space separated). A `did:web` agent's key is fetched from its DID document over HTTPS only when that agent is listed. With none listed, the validator accepts `did:key` agents only, and on an address other machines can reach it refuses to start unless you pass `--accept-any-did-key` (or set `VOUCH_VALIDATOR_ACCEPT_ANY_DID_KEY=1`) |
+| `--did` | the only saved identity | Picks the validator's own identity from the keystore, as the sidecar does |
+| `--key <file>` | the keystore | Uses a key file instead |
+| `--create-identity` | off | Makes a did:key identity, only when the keystore holds no identity file at all. It is saved locked when `VOUCH_KEY_PASSPHRASE` is set |
+| `--dev` | off | Uses a throwaway key. Needs `--did`, as in `--dev --did <DID>` |
+| `--host` | 127.0.0.1 | Address to listen on. Also `VOUCH_VALIDATOR_HOST` |
+| `--port` | 8088 | HTTP listen port |
+| `--interval` | 60s | How often the agent is expected to send a heartbeat |
+| `--max-missed` | 2 | Intervals that may be missed before a session lapses |
+| `--voucher-validity` | 2m | How long each SessionVoucher lasts. Must be at least `--interval` |
+
+A locked identity opens only with `VOUCH_KEY_PASSPHRASE`. The validator never
+prompts for a passphrase.
+
+Other endpoints: `GET /sessions/{did}/{session_id}`,
+`GET /vouchers/{did}/{session_id}` and `GET /healthz` (it names the validator's
+own DID). `POST /revoke` works only when `VOUCH_VALIDATOR_REVOKE_TOKEN` is set,
+and the caller sends `Authorization: Bearer <token>`. Once a voucher has
+expired, the session has lapsed or the DID was revoked, `GET /sessions/...`
+reports `has_active_voucher` as false (and `lapsed`), and `GET /vouchers/...`
+answers 404.
+
+The validator keeps its limits small. Request bodies can be up to 1 MiB, with at
+most 10,000 action leaf hashes. Each agent can hold at most 100 sessions. An
+idle session is kept for at least 10 intervals, and long enough that an old
+heartbeat cannot be replayed into it, then forgotten (10 minutes with the
+defaults).
+
+There is a container image, `ghcr.io/vouch-protocol/heartbeat:0.1.0`. It keeps
+its key in `/data` and runs as a non-root user:
+
+```bash
+docker run -p 8088:8088 -v vouch-heartbeat:/data ghcr.io/vouch-protocol/heartbeat:0.1.0 \
+  --host 0.0.0.0 --create-identity --agent did:web:agent.example.com
+```
+
+For a local trial on your own machine, publish the port on 127.0.0.1 and use
+`--accept-any-did-key` in place of `--agent`. Give the trial agent a did:key
+identity: a `did:web:localhost` agent never resolves, while a did:key agent
+works with no DID document.
+
+The `vouch-heartbeat.yaml` that `vouch onboard` writes is a Kubernetes Service
+and StatefulSet: one validator per pod, each with its own key on its own volume
+and its own address (`vouch-heartbeat-0.vouch-heartbeat:8088`, and so on). For
+the Regulated tier it runs three validators, and each returns its own voucher. A
+verifier can require current vouchers from at least 2 of the 3, checking each
+one with `vouch.trust_entropy.verify_session_voucher` and that validator's key
+(its DID is on `GET /healthz`).
+
 ## Validator Quorum (M-of-N)
 
 Single validators are single points of failure. A regulated deployment

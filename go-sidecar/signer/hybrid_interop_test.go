@@ -27,18 +27,18 @@ import (
 )
 
 type hybridVector struct {
-	Description         string `json:"description"`
-	Version           string `json:"version"`
-	Ed25519           struct {
-		SeedB64    string `json:"seed_b64"`
+	Description string `json:"description"`
+	Version     string `json:"version"`
+	Ed25519     struct {
+		SeedB64      string `json:"seed_b64"`
 		PublicKeyB64 string `json:"public_key_b64"`
 	} `json:"ed25519"`
 	Mldsa44 struct {
 		PublicKeyB64 string `json:"public_key_b64"`
 		SecretKeyB64 string `json:"secret_key_b64"`
 	} `json:"mldsa44"`
-	ExpectedCanonicalSHA256B64 string     `json:"expected_canonical_sha256_b64"`
-	SignedCredential      map[string]any `json:"signed_credential"`
+	ExpectedCanonicalSHA256B64 string         `json:"expected_canonical_sha256_b64"`
+	SignedCredential           map[string]any `json:"signed_credential"`
 }
 
 func loadHybridInteropVector(t *testing.T) hybridVector {

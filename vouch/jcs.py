@@ -62,32 +62,55 @@ def _emit(value: Any) -> str:
 
 def _emit_number(value: float | int) -> str:
     # JCS forbids NaN and Infinity (RFC 8785 §3.2.2.3).
+    if isinstance(value, bool):  # bool is a subclass of int in Python; guard above.
+        raise TypeError("JCS: booleans handled by separate branch")
     if isinstance(value, float):
         if math.isnan(value) or math.isinf(value):
             raise ValueError("JCS: NaN and Infinity are not permitted")
-        # Integer-valued floats serialize as integers (RFC 8785 §3.2.2.3).
-        if value.is_integer() and -(2**53) <= value <= (2**53):
-            value = int(value)
-        else:
-            # ECMAScript Number.prototype.toString equivalent — Python's repr()
-            # is close but emits `1e+20` where ECMAScript emits `100000000000000000000`.
-            # Use a shortest-round-trip serialization.
-            s = repr(value)
-            # Normalize exponent capitalization and sign formatting per ES.
-            return _normalize_float_repr(s)
-    if isinstance(value, bool):  # bool is a subclass of int in Python; guard above.
-        raise TypeError("JCS: booleans handled by separate branch")
-    return str(int(value))
+        return _es_number_to_string(value)
+    # Integers inside the 64-bit range are written exactly, as the Rust core
+    # and the Go sidecar write them. Beyond it they are numbers like any other
+    # (the nearest double, in ECMAScript form), as every other language reads them.
+    number = int(value)
+    if -(2**63) <= number <= 2**64 - 1:
+        return str(number)
+    try:
+        as_double = float(number)
+    except OverflowError:
+        raise ValueError("JCS: the number is too large to write") from None
+    return _es_number_to_string(as_double)
 
 
-def _normalize_float_repr(s: str) -> str:
-    # Python repr for floats may produce forms like '1e+20' or '0.5'.
-    # ECMAScript toString uses lowercase 'e', no '+' after 'e' for positive,
-    # and uses positional form for magnitudes between 1e-6 and 1e21 (exclusive).
-    # This is a best-effort minimal normalizer; full ES coverage requires a
-    # dedicated library if exotic floats are encountered.
-    s = s.lower().replace("e+", "e")
-    return s
+def _es_number_to_string(value: float) -> str:
+    """ECMAScript Number::toString (ECMA-262 §6.1.6.1.20), which RFC 8785
+    §3.2.2.3 requires for every number.
+
+    Python's repr() gives the same shortest round-trip digits as ECMAScript,
+    but lays them out differently (``1e-07``, ``1e+16``); this rebuilds the
+    ECMAScript layout from those digits.
+    """
+    from decimal import Decimal
+
+    if value == 0:
+        return "0"  # -0 is written as 0
+    if value < 0:
+        return "-" + _es_number_to_string(-value)
+    # float.__repr__, so a float subclass (numpy.float64) gives the same digits.
+    digits_tuple, exponent = Decimal(float.__repr__(value)).as_tuple()[1:]
+    digits = "".join(str(d) for d in digits_tuple).rstrip("0") or "0"
+    exponent += len("".join(str(d) for d in digits_tuple)) - len(digits)
+    k = len(digits)
+    n = exponent + k  # value = 0.digits * 10^n
+    if k <= n <= 21:
+        return digits + "0" * (n - k)
+    if 0 < n <= 21:
+        return digits[:n] + "." + digits[n:]
+    if -6 < n <= 0:
+        return "0." + "0" * (-n) + digits
+    e = n - 1
+    sign = "+" if e >= 0 else "-"
+    mantissa = digits if k == 1 else digits[0] + "." + digits[1:]
+    return f"{mantissa}e{sign}{abs(e)}"
 
 
 def _emit_string(value: str) -> str:

@@ -226,8 +226,8 @@ func TestSignRequiresPostAndJSON(t *testing.T) {
 func TestSignRejectsOversizedBody(t *testing.T) {
 	h := localHandler(t, newTestSigner(t), serverConfig{})
 	huge := `{"intent":{"action":"a","target":"t","resource":"` + strings.Repeat("x", maxBodyBytes) + `"}}`
-	if rec := do(t, h, http.MethodPost, "/sign", huge); rec.Code != http.StatusBadRequest {
-		t.Fatalf("status %d, want 400", rec.Code)
+	if rec := do(t, h, http.MethodPost, "/sign", huge); rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status %d, want 413", rec.Code)
 	}
 }
 
@@ -354,7 +354,9 @@ func TestLocalSidecarIgnoresForeignHostNames(t *testing.T) {
 	s := newTestSigner(t)
 	local := localHandler(t, s, serverConfig{})
 
-	for _, host := range []string{"evil.example:8877", "evil.example", "127.0.0.1.evil.example:8877", "10.0.0.5:8877", ""} {
+	for _, host := range []string{"evil.example:8877", "evil.example", "127.0.0.1.evil.example:8877", "10.0.0.5:8877",
+		"[::1]]", "[[::1]]", "[::1]:", "[::1]:123456", "[::1]:+80", "[::1]:65536", "[::1%25lo]:8877", "[::1%lo]",
+		"localhost:", "localhost:80x", "127.0.0.1:-1", "[::1", "localhost:１２", ""} {
 		for _, path := range []string{"/sign", "/pubkey", "/health"} {
 			method, body := http.MethodGet, ""
 			if path == "/sign" {
@@ -366,7 +368,7 @@ func TestLocalSidecarIgnoresForeignHostNames(t *testing.T) {
 			}
 		}
 	}
-	for _, host := range []string{"localhost:8877", "127.0.0.1:8877", "[::1]:8877", "localhost"} {
+	for _, host := range []string{"localhost:8877", "127.0.0.1:8877", "[::1]:8877", "localhost", "[::1]", "[::1]:65535", "LOCALHOST:1", "::1"} {
 		rec := do(t, local, http.MethodPost, "/sign", goodIntent, func(r *http.Request) { r.Host = host })
 		if rec.Code != http.StatusOK {
 			t.Fatalf("Host %q: status %d, want 200", host, rec.Code)

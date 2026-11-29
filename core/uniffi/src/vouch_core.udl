@@ -74,6 +74,8 @@ namespace vouch_core {
     [Throws=CoreError]
     string recovery_split_identity(string seed_b64, u16 threshold, u16 shares);
     [Throws=CoreError]
+    string recovery_split_identity_keys(string identity_json, u16 threshold, u16 shares);
+    [Throws=CoreError]
     string recovery_recover_identity(string shares_json, string did);
 
     // Post-quantum ML-DSA-44 and dual proofs.

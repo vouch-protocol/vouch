@@ -66,7 +66,7 @@ if (await client.connect()) {
 
 ## Hybrid Post-Quantum Profile
 
-Optional `hybrid-eddsa-mldsa44-jcs-2026` cryptosuite carries Ed25519 + ML-DSA-44 composite signatures over the same canonical bytes. Aligns with NIST CNSA 2.0 / NSM-10 migration timelines.
+The optional `hybrid-eddsa-mldsa44-jcs-2026` profile signs a credential with two separate Data Integrity proofs, an `eddsa-jcs-2022` proof (Ed25519) and an `mldsa44-jcs-2024` proof (ML-DSA-44), over the same canonical bytes. Each proof verifies on its own, and a verifier accepts the credential only when both do. Aligns with NIST CNSA 2.0 / NSM-10 migration timelines.
 
 ```typescript
 import { Signer, generateMLDSA44KeyPair } from '@vouch-protocol-official/sdk';
@@ -77,6 +77,109 @@ const mldsaKeys = await generateMLDSA44KeyPair();
 
 See the full implementation guide at [docs/hybrid-pq-implementation-guide.md](https://github.com/vouch-protocol/vouch/blob/main/docs/hybrid-pq-implementation-guide.md).
 
+## Saved identities
+
+`EncryptedFileKeyStore` keeps identities in `~/.vouch/keys`, in the same files `vouch init` writes. An identity made by `vouch init` opens here, and one saved here opens in `vouch init`, `vouch sidecar` and the Go sidecar. Each file holds the Ed25519 key and, when the identity has one, its ML-DSA-44 key in the `#key-2` slot. With a passphrase, both private keys are sealed with scrypt and ChaCha20-Poly1305.
+
+```typescript
+import { EncryptedFileKeyStore, WrongPasswordError } from '@vouch-protocol-official/sdk';
+
+const store = new EncryptedFileKeyStore({ password: process.env.VOUCH_KEY_PASSPHRASE });
+const identity = await store.load('did:web:agent.example.com');
+identity.additionalKeys; // [{ id: '#key-2', alg: 'ML-DSA-44', publicKey, privateKey }]
+```
+
+The store creates new identity files and never replaces or changes one that is already saved. Saving an identity that is already saved changes nothing, and `Agent.create('agent.example', { password })` keeps and loads the identity it saved on an earlier run, as `vouch init` keeps an existing identity. To add a post-quantum key to a saved identity, run `vouch init --did <your DID> --add-post-quantum-key`.
+
+The store reads identity files by the same rules as the Python and Go readers: a regular file of at most 1 MiB, holding UTF-8 JSON whose stated public key matches its private key. The JSON must be strict: no repeated member names, no NaN or Infinity, no number longer than 4300 digits, and no nesting deeper than 64 levels.
+
+Identities saved by earlier releases of this store still open here. To use one with `vouch init` or a sidecar, convert it once; the key and the passphrase stay the same:
+
+```typescript
+await new EncryptedFileKeyStore({ password: process.env.VOUCH_KEY_PASSPHRASE }).migrate('did:web:agent.example.com');
+```
+
+The store tells the cases apart with typed errors: `IdentityLockedError` (a passphrase is needed), `WrongPasswordError` (the passphrase is wrong, or one was given for an identity that is not locked), `IdentityDamagedError` (the file was changed or is broken; nothing is replaced on its own) and `IdentityNotFoundError`. Saving a different identity under a name already in use throws `IdentityExistsError`.
+
+A few more methods answer without opening a key:
+
+- `identities()` lists the saved identities, each with its `did`, whether it is `locked`, its `layout` (`current`, or `earlier` for files from earlier releases of this store) and its `file`.
+- `isLocked(did)` says whether an identity is locked with a passphrase.
+- `getPublicKey(did)` gives the saved public key JWK, or `null` when the store does not hold that identity in the current layout.
+- `filename(did)` gives the file an identity is saved under.
+
+`ensurePostQuantumKey(did)` loads an identity and throws when it has no saved post-quantum key, with the `vouch init --did <your DID> --add-post-quantum-key` advice. `delete(did)` removes the file saved under that name, a damaged one included, and refuses a folder or a readable file that names another DID. A loaded identity carries `additionalKeys` (such as its ML-DSA-44 key in `#key-2`) and `otherKeys` (rows of key types this release does not know, kept so that saving the identity again carries them through).
+
+## Signing sidecar
+
+The package includes `vouch-sidecar-ts`, a small local HTTP server that holds the agent's signing key in its own process, so the model that asks for signatures never has the key. It answers the same requests as the Python sidecar (`vouch sidecar`) and the Go sidecar, so a tool wrapper written for one works with all three. The three give the same answer to the same signing request: all three sign `credentialStatus` on `/sign/hybrid`, and all three answer a missing post-quantum key with `409` and the same advice.
+
+After `npm install @vouch-protocol-official/sdk`:
+
+```bash
+npx vouch-sidecar-ts                                   # the identity `vouch init` saved
+npx vouch-sidecar-ts --allowlist vouch-allowlist.json  # sign only the actions it lists
+npx vouch-sidecar-ts --default-validity 10m --max-validity 2h
+npx vouch-sidecar-ts --hybrid                          # the post-quantum proof set
+npx vouch-sidecar-ts --did did:web:localhost --dev     # a throwaway key for local testing
+```
+
+### Which key it signs with
+
+- By default, the identity `vouch init` saved in `~/.vouch/keys`: the only one there, or the one you name with `--did`.
+- A locked identity opens with `VOUCH_KEY_PASSPHRASE`, or with a passphrase prompt (nothing is shown as you type) when the sidecar runs in a terminal.
+- `--key <file>` uses a private Ed25519 JWK file or an identity file instead. A locked identity file passed with `--key` is refused: keep it in the keystore. The path may be a link, as in a Kubernetes Secret mount: the sidecar follows it and checks the file it points to.
+- `VOUCH_ED25519_SEED` (64 hex characters) uses a key from the environment, together with `--did`.
+- `--dev` uses a random key that lasts for this run only.
+
+With none of these, the sidecar does not start. It never makes up a lasting key. A DID that is a did:key must be the did:key of the key the sidecar signs with. Secrets read from the environment are removed from it as soon as they are read.
+
+Identities in `~/.vouch/keys` are read as the Python and Go sidecars read them. One saved by an earlier release of the TypeScript store is pointed at `EncryptedFileKeyStore.migrate` instead. `VOUCH_PRIVATE_KEY` and `VOUCH_DID` (read by the Python sidecar) and `--kms` / `VOUCH_SIDECAR_KMS` (in the Python and Go sidecars) stop it with a message that says what to use here.
+
+### Endpoints
+
+| Endpoint | What it returns |
+| --- | --- |
+| `POST /sign` | a Verifiable Credential for the intent, with an `eddsa-jcs-2022` proof |
+| `POST /sign/hybrid` | the same, with the post-quantum proof set |
+| `GET /health` | readiness, the DID, the key source, the validity settings and the last signature time |
+| `GET /did` | the DID and its verification method |
+| `GET /pubkey` | the public keys as Multikeys |
+| `GET /.well-known/did.json` | the DID document for the signing key |
+
+A signing request names the intent, and may say how long the credential should last:
+
+```bash
+curl -s http://127.0.0.1:8877/sign -H 'Content-Type: application/json' \
+  -d '{"intent": {"action": "read.file", "target": "report", "resource": "https://api.example.com/r/1"}, "validSeconds": 120}'
+```
+
+`reputationScore`, `delegationChain` and `credentialStatus` may be added too. The sidecar builds the credential itself, and its dates always come from the sidecar's own clock.
+
+All three refuse, with a `400` answer, a request that holds a number beyond plus or minus 9007199254740991 (2^53-1), text that is not valid Unicode, objects or lists nested more than 64 levels deep, or an object that repeats a member name, so every sidecar signs exactly what was sent. The body must be strict JSON, so NaN and Infinity are refused too. The nesting depth is checked first, and after that the first problem in the body decides the answer, with the same words from all three sidecars.
+
+Requests follow a few HTTP rules too:
+
+- A path must be exactly one of the paths in the table. `//sign`, `/./sign` and `/%73ign` get `404`, never a redirect, and a full URL in place of the path gets `400`.
+- A request sends one Host header and at most one Content-Type, Content-Length and Authorization header, and sends its body with a Content-Length header. A signing request sends `Content-Type: application/json`.
+- A body sent with Transfer-Encoding is refused, and so is a body shorter than its Content-Length. A Content-Length above the 1 MiB limit gets `413` before anything is read.
+
+### Settings that keep it safe
+
+- It listens on `127.0.0.1` and answers only requests that name a local host, which stops a web page from reaching it through a host name pointed at your machine.
+- To listen on another address (`--host`, or `VOUCH_SIDECAR_HOST`), set `VOUCH_SIDECAR_TOKEN`. The signing endpoints then need `Authorization: Bearer <token>`.
+- A caller gets `--default-validity` (5 minutes) when it names no validity, and can ask for at most `--max-validity` (1 hour). Both can also be set with `VOUCH_SIDECAR_DEFAULT_VALIDITY` and `VOUCH_SIDECAR_MAX_VALIDITY`.
+- `--allowlist` reads the `vouch-allowlist.json` that `vouch onboard` writes, and signs only the actions it names.
+- Request bodies are limited to 1 MiB.
+- Logs are JSON lines on standard output. They name the action and the credential ID, and never carry a key, the token or the request body. `--verbose` logs every request.
+- `Ctrl-C` or `SIGTERM` stops it cleanly, after the requests in flight finish.
+
+### Post-quantum signing
+
+`--hybrid` signs with the identity's saved ML-DSA-44 key from its `#key-2` slot, so the same key signs on every run and the published DID document stays true. It needs the optional `@noble/post-quantum` package. With `--dev`, a post-quantum key is made for the run.
+
+When the identity has no saved post-quantum key, `--hybrid` does not start and `/sign/hybrid` answers `409`, and both say to run `vouch init --did <your DID> --add-post-quantum-key`, which keeps your key and adds the post-quantum one.
+
 ## What's exported
 
 - `Signer`, `Verifier`, `generateIdentity`, credential issuance and verification (v1.0+)
@@ -85,6 +188,8 @@ See the full implementation guide at [docs/hybrid-pq-implementation-guide.md](ht
 - `encodeEd25519Public`, `encodeMLDSA44Public`, `decodeMultikey`, `multikeyAlgorithm`, Multikey verification methods
 - `buildProof`, `verifyProof`, `eddsa-jcs-2022` Data Integrity primitives
 - `buildHybridProof`, `verifyHybridProof`, `generateMLDSA44KeyPair`, hybrid post-quantum primitives
+- `MemoryKeyStore`, `EncryptedFileKeyStore`, `resolveDefaultStore`, saved identities, with the errors `IdentityError`, `IdentityLockedError`, `WrongPasswordError`, `IdentityDamagedError`, `IdentityExistsError` and `IdentityNotFoundError`
+- `splitIdentity`, `recoverIdentity`, `splitSecret`, `combineShares`, recovery shares, and `RECOVERY_SHARE_PREFIX` (`vouch-recovery-2:`, the text every share starts with)
 - `VouchClient` and the daemon client error types, daemon-delegation client
 
 ## License

@@ -1069,6 +1069,15 @@ public func recoverySplitIdentity(seedB64: String, threshold: UInt16, shares: UI
     )
 })
 }
+public func recoverySplitIdentityKeys(identityJson: String, threshold: UInt16, shares: UInt16)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_recovery_split_identity_keys(
+        FfiConverterString.lower(identityJson),
+        FfiConverterUInt16.lower(threshold),
+        FfiConverterUInt16.lower(shares),$0
+    )
+})
+}
 public func recoverySplitSecret(secretB64: String, threshold: UInt16, shares: UInt16)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_recovery_split_secret(
@@ -1883,6 +1892,13 @@ public func thresholdSignShare(message: Data, keyShareJson: String, noncesB64: S
     )
 })
 }
+public func validateDelegationChain(requestJson: String) -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vouch_core_uniffi_fn_func_validate_delegation_chain(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
 public func verify(credentialJson: String, publicKey: Data, nowIso: String, clockSkewSeconds: Int64)throws  -> VerifyResult {
     return try  FfiConverterTypeVerifyResult.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify(
@@ -2004,6 +2020,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_recovery_split_identity() != 36521) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_recovery_split_identity_keys() != 50432) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_recovery_split_secret() != 28685) {
@@ -2301,6 +2320,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_threshold_sign_share() != 34204) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_validate_delegation_chain() != 4950) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_verify() != 57533) {

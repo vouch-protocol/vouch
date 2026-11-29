@@ -5,6 +5,7 @@ Handles secure storage, encryption, and retrieval of agent identities.
 Uses Scrypt for key derivation and ChaCha20Poly1305 for authenticated encryption.
 """
 
+import errno
 import os
 import re
 import json
@@ -121,28 +122,19 @@ class IdentityExistsError(IdentityError):
     """An identity file is already saved under this name."""
 
 
-def _pqcrypto_available() -> bool:
-    try:
-        from . import data_integrity_hybrid
-
-        data_integrity_hybrid._import_pqcrypto()
-        return True
-    except ImportError:
-        return False
-
-
 def _check_stored_key(key: StoredKey) -> None:
     """Check that a saved key is whole and that its two halves belong together.
 
-    The halves are checked by signing a probe with the private key and
-    verifying it with the public key. That needs the post-quantum package; when
-    it is missing the sizes and the Multikey are still checked.
+    The halves are checked by recomputing the public key from the private key
+    (vouch.mldsa_check), the same way every time and with no post-quantum
+    package needed.
 
     Raises:
-      IdentityDamagedError: the key is the wrong size, or its public half does
-        not verify what its private half signs.
+      IdentityDamagedError: the key is the wrong size, or its private half is
+        not the one key generation makes for its public half.
     """
-    from . import data_integrity_hybrid, multikey
+    from . import multikey
+    from .mldsa_check import mldsa44_keys_match
 
     if key.alg != MLDSA44:
         return
@@ -152,17 +144,12 @@ def _check_stored_key(key: StoredKey) -> None:
         raise IdentityDamagedError(f"saved {key.alg} public key is not a Multikey") from None
     if alg != MLDSA44 or len(public) != MLDSA44_PUBLIC_KEY_SIZE:
         raise IdentityDamagedError(f"saved {key.alg} public key is not an {MLDSA44} key")
-    if len(key.private_key) != MLDSA44_SECRET_KEY_SIZE:
+    if (
+        not isinstance(key.private_key, (bytes, bytearray))
+        or len(key.private_key) != MLDSA44_SECRET_KEY_SIZE
+    ):
         raise IdentityDamagedError(f"saved {key.alg} private key is the wrong size")
-    if not _pqcrypto_available():
-        return
-    ml_dsa_44 = data_integrity_hybrid._import_pqcrypto()
-    probe = b"vouch-protocol key check"
-    try:
-        signature = ml_dsa_44.sign(key.private_key, probe)
-    except Exception:
-        raise IdentityDamagedError(f"saved {key.alg} private key is damaged") from None
-    if not data_integrity_hybrid._mldsa44_verify(ml_dsa_44, public, probe, signature):
+    if not mldsa44_keys_match(public, bytes(key.private_key)):
         raise IdentityDamagedError(f"saved {key.alg} public key does not match its private key")
 
 
@@ -243,8 +230,8 @@ def _read_rows(
                     raise ValueError("unlocked key in a locked file")
                 sealed = row["cipher"]
                 private_key = cipher.decrypt(
-                    base64.b64decode(sealed["nonce"], validate=True),
-                    base64.b64decode(sealed["ciphertext"], validate=True),
+                    _canonical_b64(sealed["nonce"], "bad nonce"),
+                    _canonical_b64(sealed["ciphertext"], "bad ciphertext"),
                     _row_binding(data["id"], key_id, alg, public_key),
                 )
             else:
@@ -265,6 +252,445 @@ def _read_rows(
         _check_stored_key(key)
         loaded.append(key)
     return loaded, unknown
+
+
+# Limits every reader of identity files shares (Python, Go, TypeScript).
+_MAX_IDENTITY_FILE_BYTES = 1 << 20
+_MAX_SCRYPT_MEMORY = 256 << 20  # bytes: scrypt needs 128 * N * r
+_MAX_SCRYPT_WORK = 1 << 24  # N * r * p
+
+# How deeply JSON text may nest objects and lists, in identity files, key
+# files, the JWK texts inside them, allow-lists and sidecar requests. The Go
+# and TypeScript readers use the same limit and the same scan.
+_MAX_JSON_DEPTH = 64
+_TOO_DEEP_TEXT = f"it is nested too deeply (more than {_MAX_JSON_DEPTH} levels)"
+# CPython reads at most 4300 digits into an int; every reader refuses longer
+# integers the same way.
+_MAX_INTEGER_DIGITS = 4300
+_NUMBER_TOO_LONG_TEXT = "it holds a number that is too long"
+_NOT_JSON_TEXT = "it is not valid JSON"
+_REPEATS_TEXT = "it repeats a member name"
+
+# A JSON string, written out to its end even when its closing quote is missing.
+_JSON_STRING_TEXT = re.compile(r'(?s)"(?:[^"\\]+|\\.)*"?')
+_JSON_STRING_BYTES = re.compile(rb'(?s)"(?:[^"\\]+|\\.)*"?')
+_BRACKET_STEP = [0] * 256
+for _byte, _step in ((0x5B, 1), (0x7B, 1), (0x5D, -1), (0x7D, -1)):  # [ { ] }
+    _BRACKET_STEP[_byte] = _step
+_NOT_BRACKETS = bytes(b for b in range(256) if b not in b"[]{}")
+
+
+def _json_too_deep(text: Any, limit: int = _MAX_JSON_DEPTH) -> bool:
+    """Whether JSON text nests objects and lists more than ``limit`` deep.
+
+    One scan of the raw text, before it is parsed: every "[" or "{" outside a
+    string adds a level and every "]" or "}" takes one away (escapes inside
+    strings are honoured). The answer does not depend on what else is wrong
+    with the text, nor on the reader's recursion limit.
+
+    Args:
+      text: the JSON text, as str or as UTF-8 bytes. Anything else is not
+        JSON text at all, and is left for the parser to refuse.
+      limit: the deepest nesting allowed.
+    """
+    if isinstance(text, (bytes, bytearray)):
+        stripped = _JSON_STRING_BYTES.sub(b"", bytes(text))
+    elif isinstance(text, str):
+        stripped = _JSON_STRING_TEXT.sub("", text).encode("ascii", "ignore")
+    else:
+        return False
+    brackets = stripped.translate(None, _NOT_BRACKETS)
+    depth = 0
+    for byte in brackets:
+        depth += _BRACKET_STEP[byte]
+        if depth > limit:
+            return True
+    return False
+
+
+class _JSONProblem(ValueError):
+    """Why a JSON text cannot be read, said the way a damaged file is described."""
+
+
+class _RepeatedMember(ValueError):
+    """An object names the same member twice."""
+
+
+class _NumberTooLong(ValueError):
+    """An integer with more digits than every reader can hold."""
+
+
+def _unique_members(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    """json.loads hook: readers differ on which copy of a repeated member
+    wins, so a repeated member is refused."""
+    result: Dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise _RepeatedMember(key)
+        result[key] = value
+    return result
+
+
+def _bounded_integer(text: str) -> int:
+    """json.loads hook: an integer of at most 4300 digits."""
+    if len(text) - text.startswith("-") > _MAX_INTEGER_DIGITS:
+        raise _NumberTooLong(text[:16])
+    try:
+        return int(text)
+    except ValueError:  # a lower limit set for this interpreter
+        raise _NumberTooLong(text[:16]) from None
+
+
+def _load_json_text(text: str, unique_members: bool = False) -> Any:
+    """Parse JSON text the strict way every identity reader shares.
+
+    Depth comes first, then the text is parsed: NaN and Infinity are refused,
+    and so are integers longer than 4300 digits and, with ``unique_members``,
+    repeated member names. The first problem met in the text decides.
+
+    Raises:
+      _JSONProblem: with the reason the text cannot be read.
+    """
+    if not isinstance(text, str):
+        raise _JSONProblem(_NOT_JSON_TEXT)
+    if _json_too_deep(text):
+        raise _JSONProblem(_TOO_DEEP_TEXT)
+    try:
+        return json.loads(
+            text,
+            parse_constant=_refuse_constant,
+            parse_int=_bounded_integer,
+            object_pairs_hook=_unique_members if unique_members else None,
+        )
+    except _NumberTooLong:
+        raise _JSONProblem(_NUMBER_TOO_LONG_TEXT) from None
+    except _RepeatedMember:
+        raise _JSONProblem(_REPEATS_TEXT) from None
+    except (ValueError, TypeError, RecursionError):
+        raise _JSONProblem(_NOT_JSON_TEXT) from None
+
+
+def _is_locked_data(data: Dict[str, Any]) -> bool:
+    """Whether a file is locked. "encrypted" must be absent, true or false."""
+    encrypted = data.get("encrypted", False)
+    if type(encrypted) is not bool:
+        raise _damaged("its 'encrypted' member is not true or false")
+    return encrypted
+
+
+def _read_whole(fd: int, limit: int) -> bytes:
+    """Read from ``fd`` until its end, or until more than ``limit`` bytes."""
+    chunks: List[bytes] = []
+    size = 0
+    while size <= limit:
+        chunk = os.read(fd, limit + 1 - size)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        size += len(chunk)
+    return b"".join(chunks)
+
+
+def _read_json_file(path: str, follow_links: bool = False) -> Dict[str, Any]:
+    """Read an identity file: a regular file of at most 1 MiB, holding UTF-8
+    JSON text that is an object.
+
+    Files found in the keystore are never read through a link. A path the
+    user names (``follow_links``), such as a Kubernetes Secret volume where
+    every file is a link, is resolved first; the file it leads to gets the
+    same checks.
+
+    Raises:
+      FileNotFoundError: there is no file at ``path``.
+      IdentityDamagedError: anything else is wrong with it.
+    """
+    import stat
+
+    expected: Optional[os.stat_result] = None
+    target = path
+    if follow_links:
+        target = os.path.realpath(path)
+        expected = os.lstat(target)  # FileNotFoundError when the link leads nowhere
+        if not stat.S_ISREG(expected.st_mode):
+            # Not even opened: opening a device or a FIFO can have effects.
+            raise _damaged("it is not a regular file")
+    # Open without following a link and without blocking on a FIFO, then
+    # check the file that was opened, so it cannot be swapped in between.
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(target, flags)
+    except FileNotFoundError:
+        raise
+    except OSError:
+        if os.path.islink(target):
+            raise _damaged("it is not a regular file") from None
+        raise
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise _damaged("it is not a regular file")
+        if expected is not None and (info.st_dev, info.st_ino) != (
+            expected.st_dev,
+            expected.st_ino,
+        ):
+            raise _damaged("it was replaced while it was being read")
+        if info.st_size > _MAX_IDENTITY_FILE_BYTES:
+            raise _damaged("it is too large")
+        raw = _read_whole(fd, _MAX_IDENTITY_FILE_BYTES)
+    finally:
+        os.close(fd)
+    if len(raw) > _MAX_IDENTITY_FILE_BYTES:
+        raise _damaged("it is too large")
+    if _json_too_deep(raw):
+        raise _damaged(_TOO_DEEP_TEXT)
+    try:
+        data = _load_json_text(raw.decode("utf-8"), unique_members=True)
+    except UnicodeDecodeError:
+        raise _damaged("it is not UTF-8 text") from None
+    except _JSONProblem as problem:
+        raise _damaged(str(problem)) from None
+    if not isinstance(data, dict):
+        raise _damaged("it is not a JSON object")
+    stack: List[Any] = [data]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            try:
+                item.encode("utf-8")
+            except UnicodeEncodeError:
+                raise _damaged("it holds text that is not valid Unicode") from None
+        elif isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return data
+
+
+def _scrypt_settings(params: Any) -> Tuple[bytes, int, int, int]:
+    """The salt and scrypt cost a locked file names, refused when they are
+    malformed or would take too much memory or time."""
+    if not isinstance(params, dict):
+        raise _damaged("its passphrase settings are malformed")
+    n, r, p = params.get("n"), params.get("r"), params.get("p")
+    if not all(type(v) is int for v in (n, r, p)):
+        raise _damaged("its passphrase settings are malformed")
+    if n < 2 or n & (n - 1) or r < 1 or p < 1:
+        raise _damaged("its passphrase settings are malformed")
+    # scrypt (RFC 7914) needs N < 2^(128 * r / 8). OpenSSL and Node refuse a
+    # larger N, so every reader does.
+    if 16 * r < 64 and n >= 1 << (16 * r):
+        raise _damaged("its passphrase settings are malformed")
+    # scrypt keeps 128 * N * r bytes for its table and 128 * r * p for its
+    # blocks; both are limited, and so is the work N * r * p.
+    if (
+        128 * n * r > _MAX_SCRYPT_MEMORY
+        or 128 * r * p > _MAX_SCRYPT_MEMORY
+        or n * r * p > _MAX_SCRYPT_WORK
+    ):
+        raise _damaged("its passphrase settings ask for too much memory or time")
+    salt = _canonical_b64(params.get("salt"), "its passphrase settings are malformed")
+    return salt, n, r, p
+
+
+def _b64url_text(raw: bytes) -> str:
+    """Unpadded base64url, the one way a JWK member is written."""
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _ed25519_jwk_pair(seed: bytes) -> Tuple[str, str]:
+    """The private and public JWK texts of an Ed25519 seed, written exactly as
+    generate_identity writes them.
+
+    Raises:
+      ValueError: the seed is not 32 bytes.
+    """
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    if not isinstance(seed, (bytes, bytearray)) or len(seed) != 32:
+        raise ValueError("an Ed25519 seed is 32 bytes")
+    public = (
+        Ed25519PrivateKey.from_private_bytes(bytes(seed))
+        .public_key()
+        .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    )
+    # Built from its members, not with JWK.from_pyca, which adds a "kid".
+    key = jwk.JWK(kty="OKP", crv="Ed25519", d=_b64url_text(bytes(seed)), x=_b64url_text(public))
+    return key.export_private(), key.export_public()
+
+
+def _strict_b64url(value: Any) -> bytes:
+    """Strict base64url (a JWK member), unpadded or with exactly the padding
+    its length needs, written the canonical way, as every reader takes it."""
+    text = value.rstrip("=") if isinstance(value, str) else ""
+    if not text or not re.fullmatch(r"[A-Za-z0-9_-]+", text):
+        raise ValueError("not base64url")
+    if len(value) - len(text) not in (0, -len(text) % 4) or len(text) % 4 == 1:
+        raise ValueError("not base64url")
+    raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    if base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii") != text:
+        raise ValueError("not canonical base64url")
+    return raw
+
+
+def _canonical_b64(text: Any, what: str) -> bytes:
+    """Standard, padded base64 written the one canonical way, else damage."""
+    if not isinstance(text, str):
+        raise _damaged(what)
+    try:
+        raw = base64.b64decode(text, validate=True)
+    except (ValueError, TypeError):
+        raise _damaged(what) from None
+    if base64.b64encode(raw).decode("ascii") != text:
+        raise _damaged(what)
+    return raw
+
+
+def _check_ed25519_halves(private_jwk: Any, public_jwk: Any) -> None:
+    """The stated public key must be the one the private key makes."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    if not isinstance(private_jwk, str) or not isinstance(public_jwk, str):
+        raise _damaged("its Ed25519 key cannot be read")
+    try:
+        # The JWK texts are read as strictly as the file around them.
+        private = _load_json_text(private_jwk)
+        public = _load_json_text(public_jwk)
+    except _JSONProblem as problem:
+        if str(problem) in (_TOO_DEEP_TEXT, _NUMBER_TOO_LONG_TEXT):
+            raise _damaged(str(problem)) from None
+        raise _damaged("its Ed25519 key cannot be read") from None
+    try:
+        seed = _strict_b64url(private["d"])
+        derived = (
+            Ed25519PrivateKey.from_private_bytes(seed)
+            .public_key()
+            .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        )
+        x = base64.urlsafe_b64encode(derived).rstrip(b"=").decode("ascii")
+    except Exception:
+        raise _damaged("its Ed25519 key cannot be read") from None
+    if (
+        not isinstance(public, dict)
+        or public.get("kty") != "OKP"
+        or public.get("crv") != "Ed25519"
+        or public.get("x") != x
+        or ("x" in private and private["x"] != x)
+    ):
+        raise _damaged("its public key does not match its private key")
+
+
+def _unpadded_private_jwk(private_jwk: str) -> str:
+    """The private JWK text with its "d" written without padding.
+
+    A "d" with the padding its length needs is read, but jwcrypto 1.6 refuses
+    one, so the text handed on is written the canonical way. Text without
+    padding is handed on exactly as saved.
+    """
+    private = _load_json_text(private_jwk)
+    if not private["d"].endswith("="):
+        return private_jwk
+    private["d"] = private["d"].rstrip("=")
+    return json.dumps(private, sort_keys=True, separators=(",", ":"))
+
+
+def _identity_from_data(data: Dict[str, Any], did: str, password: Optional[str]) -> KeyPair:
+    """Open the keys of an identity file already read as JSON (see
+    KeyManager.load_identity for the rules and the errors)."""
+
+    cipher: Optional[ChaCha20Poly1305] = None
+    public_key = data.get("public_key")
+    if not isinstance(public_key, str) or not public_key:
+        raise _damaged("it has no public key")
+    if _is_locked_data(data):
+        if not password:
+            raise IdentityLockedError("Password required to decrypt identity")
+
+        # Check the cheap parts first, so a crafted file cannot make the
+        # reader run scrypt before it can say no.
+        kdf_info = data.get("kdf")
+        salt, n_cost, r_block, p_parallel = _scrypt_settings(
+            kdf_info.get("params") if isinstance(kdf_info, dict) else None
+        )
+        cipher_info = data.get("cipher")
+        if not isinstance(cipher_info, dict) or not all(
+            isinstance(cipher_info.get(name), str) for name in ("nonce", "ciphertext")
+        ):
+            raise _damaged("its locked key is missing")
+        nonce = _canonical_b64(cipher_info["nonce"], "its locked key is malformed")
+        ciphertext = _canonical_b64(cipher_info["ciphertext"], "its locked key is malformed")
+        try:
+            # Derive key
+            kdf = Scrypt(salt=salt, length=32, n=n_cost, r=r_block, p=p_parallel)
+            key = kdf.derive(password.encode())
+
+            # Decrypt
+            cipher = ChaCha20Poly1305(key)
+            private_key_jwk = cipher.decrypt(nonce, ciphertext, None).decode("utf-8")
+
+        except Exception as e:
+            raise WrongPasswordError(
+                "Decryption failed. Invalid password or corrupted file."
+            ) from e
+    else:
+        if password:
+            raise WrongPasswordError(
+                f"the identity file for {did} is not locked, but a passphrase was given. "
+                "If it was saved without a passphrase, unset VOUCH_KEY_PASSPHRASE. Otherwise "
+                "it may have been replaced; check it before using it"
+            )
+        try:
+            private_key_jwk = data["private_key"]
+        except KeyError:
+            raise _damaged("it has no private key") from None
+
+    _check_ed25519_halves(private_key_jwk, public_key)
+    rows, others = _read_rows(data, cipher)
+    try:
+        return KeyPair(
+            did=data["id"],
+            public_key_jwk=public_key,
+            private_key_jwk=_unpadded_private_jwk(private_key_jwk),
+            additional_keys=rows,
+            other_keys=others,
+        )
+    except KeyError as e:
+        raise _damaged(f"it has no {e.args[0]!r} field") from None
+
+
+def load_identity_file(path: str, password: Optional[str] = None) -> KeyPair:
+    """
+    Open an identity file by its path, such as one copied out of the keystore.
+
+    Reads what `vouch init` writes (locked or unlocked, with its key list), with
+    the same checks as KeyManager.load_identity. A file holding only a private
+    Ed25519 JWK is accepted too, and gives a KeyPair without a DID. A link at
+    ``path`` (a Kubernetes Secret volume, say) is followed to the file it
+    names.
+
+    Raises:
+      FileNotFoundError: there is no file at ``path``.
+      IdentityError: locked without a password, wrong password, or damaged.
+    """
+    data = _read_json_file(path, follow_links=True)
+    if "id" not in data:
+        if data.get("kty") != "OKP" or data.get("crv") != "Ed25519" or not data.get("d"):
+            raise _damaged("it is neither an identity file nor an Ed25519 private JWK")
+        if password:
+            raise WrongPasswordError("a passphrase was given for a key file that is not locked")
+        try:
+            private_jwk, public_jwk = _ed25519_jwk_pair(_strict_b64url(data["d"]))
+        except (ValueError, TypeError):
+            raise _damaged("its private key is not a 32-byte Ed25519 key") from None
+        # "x" is compared as exact, unpadded text, as every reader does.
+        if "x" in data and data["x"] != json.loads(public_jwk)["x"]:
+            raise _damaged("its public key does not match its private key")
+        return KeyPair(private_key_jwk=private_jwk, public_key_jwk=public_jwk, did=None)
+    if not isinstance(data["id"], str):
+        raise _damaged("its 'id' is not a DID")
+    return _identity_from_data(data, data["id"], password)
 
 
 def _try_lock(fd: int) -> None:
@@ -300,9 +726,27 @@ class KeyManager:
         self._ensure_dir()
 
     def _ensure_dir(self):
-        """Ensure keys directory exists with secure permissions."""
-        if not os.path.exists(self.key_dir):
+        """Ensure keys directory exists with secure permissions.
+
+        Raises:
+          OSError: the keystore folder cannot be made or used, for example a
+            link in its place that loops or leads nowhere. The message names
+            the folder.
+        """
+        if os.path.isdir(self.key_dir):
+            return
+        if os.path.lexists(self.key_dir):
+            raise OSError(
+                errno.ENOTDIR,
+                f"cannot use the keystore {self.key_dir}: it is not a folder, or it is a "
+                "link that loops or leads nowhere",
+            )
+        try:
             os.makedirs(self.key_dir, mode=0o700, exist_ok=True)
+        except OSError as e:
+            raise OSError(
+                e.errno, f"cannot use the keystore {self.key_dir}: {e.strerror or e}"
+            ) from None
 
     def _get_filename(self, did: str) -> str:
         """
@@ -465,16 +909,9 @@ class KeyManager:
 
     def _read_file(self, did: str) -> Dict[str, Any]:
         filename = self._get_filename(did)
-        if not os.path.exists(filename):
+        if not os.path.lexists(filename):
             raise FileNotFoundError(f"Identity {did} not found")
-        try:
-            with open(filename, "r") as f:
-                data = json.load(f, parse_constant=_refuse_constant)
-        except (json.JSONDecodeError, _NotJSON):
-            raise _damaged("it is not valid JSON") from None
-        if not isinstance(data, dict):
-            raise _damaged("it is not a JSON object")
-        return data
+        return _read_json_file(filename)
 
     def load_identity(self, did: str, password: Optional[str] = None) -> KeyPair:
         """
@@ -488,63 +925,7 @@ class KeyManager:
           IdentityDamagedError: the file or a saved key is damaged. A damaged
             key is never replaced with a new one on its own.
         """
-        data = self._read_file(did)
-
-        cipher: Optional[ChaCha20Poly1305] = None
-        if data.get("encrypted"):
-            if not password:
-                raise IdentityLockedError("Password required to decrypt identity")
-
-            try:
-                # Extract KDF params
-                kdf_params = data["kdf"]["params"]
-                salt = base64.b64decode(kdf_params["salt"])
-
-                # Derive key
-                kdf = Scrypt(
-                    salt=salt,
-                    length=32,
-                    n=kdf_params["n"],
-                    r=kdf_params["r"],
-                    p=kdf_params["p"],
-                )
-                key = kdf.derive(password.encode())
-
-                # Decrypt
-                cipher_info = data["cipher"]
-                nonce = base64.b64decode(cipher_info["nonce"])
-                ciphertext = base64.b64decode(cipher_info["ciphertext"])
-
-                cipher = ChaCha20Poly1305(key)
-                private_key_jwk = cipher.decrypt(nonce, ciphertext, None).decode("utf-8")
-
-            except Exception as e:
-                raise WrongPasswordError(
-                    "Decryption failed. Invalid password or corrupted file."
-                ) from e
-        else:
-            if password:
-                raise WrongPasswordError(
-                    f"the identity file for {did} is not locked, but a passphrase was given. "
-                    "If it was saved without a passphrase, unset VOUCH_KEY_PASSPHRASE. Otherwise "
-                    "it may have been replaced; check it before using it"
-                )
-            try:
-                private_key_jwk = data["private_key"]
-            except KeyError:
-                raise _damaged("it has no private key") from None
-
-        rows, others = _read_rows(data, cipher)
-        try:
-            return KeyPair(
-                did=data["id"],
-                public_key_jwk=data["public_key"],
-                private_key_jwk=private_key_jwk,
-                additional_keys=rows,
-                other_keys=others,
-            )
-        except KeyError as e:
-            raise _damaged(f"it has no {e.args[0]!r} field") from None
+        return _identity_from_data(self._read_file(did), did, password)
 
     @contextlib.contextmanager
     def _identity_lock(self, did: str, timeout: float = 10.0) -> Iterator[None]:
@@ -638,7 +1019,7 @@ class KeyManager:
     def is_locked(self, did: str) -> bool:
         """True when the identity file for ``did`` is locked with a passphrase."""
         try:
-            return bool(self._read_file(did).get("encrypted"))
+            return _is_locked_data(self._read_file(did))
         except (FileNotFoundError, IdentityError):
             return False
 
@@ -673,12 +1054,9 @@ class KeyManager:
             filename = self._get_filename(did)
         except ValueError:
             return None
-        if not os.path.exists(filename):
-            return None
         try:
-            with open(filename, "r") as f:
-                data = json.load(f)
-        except (OSError, json.JSONDecodeError):
+            data = _read_json_file(filename)
+        except (OSError, IdentityError):
             return None
         # Different DIDs can map to the same filename, so the file has to name
         # this exact DID before its key is used for it.
@@ -689,20 +1067,25 @@ class KeyManager:
 
     def list_identities(self) -> List[Dict[str, Any]]:
         """List all stored identities."""
+        import stat
+
         identities = []
-        pattern = os.path.join(self.key_dir, "*.json")
+        # The folder's own name is not a pattern: a HOME such as "/home/a[1]"
+        # must still list its identities.
+        pattern = os.path.join(glob.escape(self.key_dir), "*.json")
         for filepath in glob.glob(pattern):
             try:
-                with open(filepath, "r") as f:
-                    data = json.load(f)
-                    identities.append(
-                        {
-                            "did": data["id"],
-                            "encrypted": data.get("encrypted", False),
-                            "file": filepath,
-                        }
-                    )
-            except Exception:
+                # Anything that is not a regular file (a directory, a link, a
+                # FIFO) is not an identity; it is passed over like a hidden file.
+                if not stat.S_ISREG(os.lstat(filepath).st_mode):
+                    continue
+                data = _read_json_file(filepath)
+                if not isinstance(data.get("id"), str) or not data["id"]:
+                    continue
+                identities.append(
+                    {"did": data["id"], "encrypted": _is_locked_data(data), "file": filepath}
+                )
+            except (OSError, IdentityError):
                 continue
         return identities
 

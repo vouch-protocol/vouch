@@ -170,7 +170,8 @@ char *vouch_recovery_combine_shares(const char *shares_json, char **err_out);
 
 /**
  * Split a root identity's base64-encoded Ed25519 seed into recovery shares.
- * Returns a JSON array of base64-encoded shares.
+ * Returns a JSON array of "vouch-recovery-2:" shares, which carry a check
+ * value that catches a damaged share.
  */
 char *vouch_recovery_split_identity(const char *seed_b64,
                                     uint16_t threshold,
@@ -178,10 +179,26 @@ char *vouch_recovery_split_identity(const char *seed_b64,
                                     char **err_out);
 
 /**
- * Recover a root identity from a JSON array of base64-encoded recovery
- * shares. Pass an empty string for `did` to derive a did:key from the
- * recovered public key instead of setting an explicit one. Returns JSON
- * {did, seed, public_key} (seed and public_key are base64).
+ * Split a whole identity into recovery shares. `identity_json` is
+ * {"did"?: string, "seed": b64, "keys"?: [{"id", "alg", "public_key",
+ * "private_key": b64}]}, so the DID and further keys such as the ML-DSA-44
+ * key in "#key-2" come back on recovery. Returns a JSON array of
+ * "vouch-recovery-2:" shares.
+ */
+char *vouch_recovery_split_identity_keys(const char *identity_json,
+                                         uint16_t threshold,
+                                         uint16_t shares,
+                                         char **err_out);
+
+/**
+ * Recover a root identity from a JSON array of recovery shares (the
+ * "vouch-recovery-2:" format, or the earlier base64 seed-only format). Pass
+ * an empty string for `did` to use the DID the shares carry, or a did:key of
+ * the recovered public key when they carry none; a DID that disagrees with
+ * the shares is an error. Shares in the earlier format do not hold the DID,
+ * so they need `did`; with an empty one they are refused. Returns JSON
+ * {did, seed, public_key, keys} (seed, public_key and each key's private_key
+ * are base64).
  */
 char *vouch_recovery_recover_identity(const char *shares_json, const char *did, char **err_out);
 

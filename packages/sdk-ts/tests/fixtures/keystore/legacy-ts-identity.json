@@ -1,0 +1,6 @@
+{
+  "did": "did:web:legacy.ts.example",
+  "passphrase": "legacy test passphrase",
+  "privateKeyJwk": "{\"crv\":\"Ed25519\",\"d\":\"mp0nMDjyonvBoD643k907CrTsrutgdLOSZ2fySdSG-A\",\"x\":\"OKJPlB75csvl8ou159Yd0hJ5_JlxtmniTNIxquy3ir8\",\"kty\":\"OKP\"}",
+  "publicKeyJwk": "{\"crv\":\"Ed25519\",\"x\":\"OKJPlB75csvl8ou159Yd0hJ5_JlxtmniTNIxquy3ir8\",\"kty\":\"OKP\"}"
+}

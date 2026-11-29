@@ -273,21 +273,25 @@ describe('key stores', () => {
 
   test('encrypted file store roundtrip and wrong password', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-ks-'));
-    const keys = await generateIdentity('agent.example');
-    const identity = {
-      privateKeyJwk: keys.privateKeyJwk,
-      publicKeyJwk: keys.publicKeyJwk,
-      did: keys.did!,
-    };
-    const loc = await new EncryptedFileKeyStore({ keyDir: dir, password: 'right' }).save(identity);
-    expect(loc).toContain('encrypted');
-    const loaded = await new EncryptedFileKeyStore({ keyDir: dir, password: 'right' }).load(
-      keys.did!
-    );
-    expect(loaded.privateKeyJwk).toBe(keys.privateKeyJwk);
-    await expect(
-      new EncryptedFileKeyStore({ keyDir: dir, password: 'wrong' }).load(keys.did!)
-    ).rejects.toThrow();
+    try {
+      const keys = await generateIdentity('agent.example');
+      const identity = {
+        privateKeyJwk: keys.privateKeyJwk,
+        publicKeyJwk: keys.publicKeyJwk,
+        did: keys.did!,
+      };
+      const loc = await new EncryptedFileKeyStore({ keyDir: dir, password: 'right' }).save(identity);
+      expect(loc).toContain('encrypted');
+      const loaded = await new EncryptedFileKeyStore({ keyDir: dir, password: 'right' }).load(
+        keys.did!
+      );
+      expect(loaded.privateKeyJwk).toBe(keys.privateKeyJwk);
+      await expect(
+        new EncryptedFileKeyStore({ keyDir: dir, password: 'wrong' }).load(keys.did!)
+      ).rejects.toThrow();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

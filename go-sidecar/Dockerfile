@@ -13,7 +13,7 @@
 #     --user "$(id -u):$(id -g)" -e HOME=/home/vouch \
 #     -e VOUCH_SIDECAR_TOKEN \
 #     -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \
-#     ghcr.io/vouch-protocol/sidecar:0.1.0 --host 0.0.0.0
+#     ghcr.io/vouch-protocol/sidecar:0.2.0 --host 0.0.0.0
 #
 # Inside a container the sidecar has to listen on all addresses for the port
 # mapping to reach it, so it requires VOUCH_SIDECAR_TOKEN. In a Kubernetes pod,

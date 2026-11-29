@@ -169,6 +169,11 @@ func BuildDataIntegrityProof(
 	switch {
 	case opts.Sign != nil:
 		signature = opts.Sign(signingInput)
+		// A backend that failed (a cloud key service that could not be
+		// reached, say) hands back no signature. Never emit a proof without one.
+		if len(signature) != ed25519.SignatureSize {
+			return DataIntegrityProof{}, errors.New("the signing backend returned no valid signature")
+		}
 	case opts.PrivateKey != nil:
 		signature = ed25519.Sign(opts.PrivateKey, signingInput)
 	default:

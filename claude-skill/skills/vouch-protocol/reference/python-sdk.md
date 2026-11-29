@@ -239,7 +239,7 @@ vouch revocation check [--did DID]      Check revocation status
 | `vouch.data_integrity_hybrid` | the post-quantum proof set (eddsa-jcs-2022 + mldsa44-jcs-2024) |
 | `vouch.multikey` | Multikey encode / decode |
 | `vouch.did_web` | did:web resolver and DID Document builder |
-| `vouch.kms` | KMS abstraction (AWS, GCP, Azure, local) |
+| `vouch.kms` | Cloud key abstraction (AWS KMS, Google Cloud KMS, local identity file) |
 | `vouch.keys` | Local keypair generation |
 | `vouch.jcs` | RFC 8785 canonicalization |
 | `vouch.status_list` | BitstringStatusList primitives |

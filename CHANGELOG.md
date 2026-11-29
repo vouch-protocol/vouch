@@ -9,6 +9,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Recovery shares carry the whole identity. `split_identity` (and
+  `splitIdentity`, `signer.SplitBackup`, `recovery_split_identity` and
+  `recovery_split_identity_keys` in the Rust core and its C, C++, .NET, Java and
+  Swift wrappers) now write `vouch-recovery-2:` shares with a check value. They
+  hold the Ed25519 key and, when given (a `KeyPair` or identity, `SplitBackup`,
+  `recovery_split_identity_keys`), the DID and the ML-DSA-44 key in `#key-2`.
+  Too few shares, a damaged share, a share at index 0 or shares from two
+  backups give an error. Shares from earlier releases still recover when you
+  pass the DID, because they do not hold it. Earlier releases cannot read the
+  new shares, so recover them with this release or a later one. `vouch-recovery-2:`
+  shares made without a DID, with none from the caller, name the identity by
+  its did:key.
+- Identity files are read by the same rules in Python, Go and TypeScript:
+  `encrypted` must be true or false, the stated public key must match the
+  private key, the file must be a regular UTF-8 file of at most 1 MiB, and its
+  scrypt settings must be well formed and within limits. The file must be
+  strict JSON: no repeated member names, no NaN or Infinity (in the file or in
+  its key texts), no number longer than 4300 digits, and no nesting deeper than
+  64 levels, which is checked first. A file that breaks a rule is reported as
+  damaged, with the reason ("it is nested too deeply (more than 64 levels)",
+  "it holds a number that is too long").
+- Making and reading recovery shares needs no post-quantum library. The
+  ML-DSA-44 key check recomputes the public key from the private key (FIPS
+  204) the same way in Python, TypeScript, Go and the Rust core. Signing with
+  ML-DSA-44 in Python still uses `pqcrypto`.
+- The Rust core and everything built on it (WASM, Swift, Kotlin, C, C++, .NET
+  and Java) refuse to sign with an ML-DSA-44 key pair whose public key does not
+  match its private key: "the ML-DSA-44 public key does not match its private key".
+- The TypeScript keystore reads and writes the identity file `vouch init` writes,
+  and never replaces a saved identity. Files in its earlier layout still open,
+  and `EncryptedFileKeyStore.migrate(did)` moves one to the new layout. Saving an
+  identity that is already saved changes nothing, and `Agent.create` keeps an
+  identity already saved for its domain. `getPublicKey` answers for the current
+  layout only.
+- The Python, Go and TypeScript sidecars give the same answer to the same
+  signing request. All three refuse, with a 400 answer, a request that holds a
+  number beyond plus or minus 9007199254740991 (2^53-1), text that is not valid
+  Unicode, objects or lists nested more than 64 levels deep, or an object that
+  repeats a member name, so every sidecar signs exactly what was sent. The
+  nesting depth is checked first, and after that the first problem in the body
+  decides the answer. They serve only their exact paths (`//sign` gets 404,
+  with no redirect). A request sends one Host header and at most one
+  Content-Type, Content-Length and Authorization header, and sends its body
+  with a Content-Length header. A body sent with Transfer-Encoding is refused,
+  and so is a body shorter than its Content-Length. A Content-Length above the
+  1 MiB limit gets 413 before anything is read.
+  All three sign `credentialStatus` on `/sign/hybrid`,
+  and all three answer a missing post-quantum key with 409 and the same
+  advice: run `vouch init --did <did> --add-post-quantum-key`.
+- The `aws` extra installs boto3 and the `gcp` extra google-cloud-kms; the
+  `azure` extra is gone, because Azure Key Vault has no Ed25519 keys.
 - `vouch grade`, the Agent Trust Index, and the web grader report the extra
   signals from evidence that checks out. Post-quantum counts a well-formed
   ML-DSA-44 key in `assertionMethod`; revocation counts a `BitstringStatusList`
@@ -22,6 +73,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Cloud keys: `AWSKMSProvider` and `GCPKMSProvider` sign with Ed25519 keys held
+  by AWS KMS or Google Cloud KMS, and `RotatingKeyProvider(backend=...)` picks
+  one by name. The Python and Go sidecars take `--kms aws:<key>` or
+  `--kms gcp:<key version>`. Every signature the service returns is checked
+  against the key's public half before it is used.
+- The Go sidecar opens passphrase-locked identities from the keystore, with
+  `VOUCH_KEY_PASSPHRASE` or a prompt on the terminal.
+- `vouch validator` runs a heartbeat validator as a service, and the image
+  `ghcr.io/vouch-protocol/heartbeat` packages it. The `vouch onboard` heartbeat
+  manifest is a Kubernetes StatefulSet with one validator per pod.
+- The TypeScript sidecar matches the Python sidecar: loopback by default, a
+  token for wider hosts, the saved identity, caller-chosen validity with a
+  default and a ceiling, the allow-list, `/sign/hybrid` with the saved
+  post-quantum key, and the DID document endpoints.
 - `vouch run -- <command>` and `vouch.fence`: start an agent inside a
   file-access fence on Linux. The kernel (Landlock) limits the agent, and every
   process it starts, to its workspace, the system runtime folders, and the paths
@@ -32,6 +97,78 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `vouch.ssrf.fetch_json` and `fetch_bytes`: https-only fetches pinned to the
   validated public address, with every redirect re-checked and limits on size
   and total time. The grader uses them for every document it fetches.
+
+### Fixed
+
+- RFC 8785 canonical form in every language: Python and Go write every number
+  as ECMAScript does (`1e-7`, `1e+21`, `10000000000000000`), TypeScript writes
+  large whole numbers the same way, the Rust core reads every decimal number
+  exactly, and Go orders members by UTF-16 code units and writes U+2028 and
+  U+2029 as themselves, so a credential canonicalizes the same in every
+  language. `test-vectors/jcs` pins the cases.
+
+### Upgrading
+
+- The sidecar image is `ghcr.io/vouch-protocol/sidecar:0.2.0`.
+- `AzureKeyVaultProvider` and `RotatingKeyProvider(backend="azure-kv")` raise
+  `KMSError`, because Azure Key Vault has no Ed25519 keys.
+- `AWSKMSProvider` takes its region from the key ARN, `AWS_REGION` or the AWS
+  config file, instead of defaulting to us-east-1.
+- Recovery shares from before the `vouch-recovery-2:` format need the DID:
+  `recover_identity(shares, did=...)`.
+- `--key` follows symlinks, so a key file mounted from a Kubernetes Secret
+  works. The file it points to must still be a regular file of at most 1 MiB.
+- The Python sidecar gives a client 5 seconds to send its headers and 15
+  seconds for the whole request, and serves at most 64 connections at once;
+  more get 503.
+- The TypeScript package (it was 3.0.0):
+  - Keystore files: `EncryptedFileKeyStore` writes the same identity files as
+    the Python CLI, and 3.0.0 cannot read them. Files from 3.0.0 still load,
+    and `migrate(did)` converts one once. The TypeScript sidecar refuses them
+    and says to run `migrate`.
+  - Saving: `save` never writes over a saved file. A different identity under
+    an existing name throws `IdentityExistsError`, and saving the same one
+    again does nothing. `Agent.create` with persistence loads the identity
+    already saved for its DID, and asks a custom store's `list()` first.
+  - Key files: `--key` is resolved by the operating system's realpath, with a
+    trailing slash dropped. base64url values take no padding or only the
+    padding their length needs, and `load` hands on `"d"` without padding.
+  - Errors carry Python's texts: `IdentityNotFoundError`, `IdentityLockedError`,
+    `WrongPasswordError` (also for a password given for an identity that is not
+    locked) and `IdentityDamagedError`. `MemoryKeyStore.load` throws
+    `IdentityNotFoundError`.
+  - Store methods: `identities()`, `getPublicKey()`, `isLocked()`,
+    `ensurePostQuantumKey()` and `migrate()` are new, and `filename()` is
+    public. `StoredIdentity` gains `additionalKeys` and `otherKeys`. `delete`
+    removes a damaged file under the name, refuses a folder or a readable file
+    that names another DID, and keeps a file it cannot read.
+  - Sidecar requests: it signs intents only, so `/sign` and
+    `createSidecarServer` no longer take `credential`, `validFrom` or
+    `created`. It adds `/sign/hybrid`, `/did`, `/pubkey` and
+    `/.well-known/did.json`. The validity comes from `validSeconds`: 300
+    seconds when it is left out, and at most `--max-validity` (3600 seconds by
+    default). It needs `Content-Type: application/json` (only spaces and tabs
+    are trimmed from it) and answers errors as text. It refuses a body shorter
+    than its Content-Length and HTTP versions other than 1.0 and 1.1, answers
+    HEAD with the headers only, and refuses an allow-list whose issuer is not a
+    string.
+  - Sidecar start: it takes `VOUCH_ED25519_SEED` in hex only, and needs a saved
+    identity or a key, in place of making a temporary one. It listens on
+    127.0.0.1, and there it answers only requests whose Host names a local
+    host; to listen on another address, pass `--host` and set
+    `VOUCH_SIDECAR_TOKEN`. `/health` reports mode `"standard"`, and an unknown
+    flag exits with code 2.
+  - Recovery: `splitIdentity` writes `vouch-recovery-2:` shares.
+    `recoverIdentity` takes 3.0.0 shares only with `opts.did`, and gives the
+    did:key for new shares made without a DID. `combineShares` refuses a share
+    at index 0.
+  - JCS: whole-number doubles at or above 2^53 are written with ECMAScript's
+    shortest digits (`1.8017545327810408e16` is `18017545327810410`), which
+    changes the signed bytes of credentials holding such numbers. Bigints are
+    accepted. `canonicalize` throws `RangeError` for text with a lone surrogate
+    and for a bigint too large for a double, so `verifyProof` and the other
+    proof verifiers throw it for such a credential instead of verifying it
+    (`Verifier.verify` reports it as not valid).
 
 ## [3.0.0] - 2026-11-10
 

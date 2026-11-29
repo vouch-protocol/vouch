@@ -39,6 +39,7 @@ public static class Vouch
     [DllImport(Lib)] private static extern IntPtr vouch_recovery_split_secret([MarshalAs(UnmanagedType.LPUTF8Str)] string secretB64, ushort threshold, ushort shares, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_recovery_combine_shares([MarshalAs(UnmanagedType.LPUTF8Str)] string sharesJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_recovery_split_identity([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, ushort threshold, ushort shares, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_recovery_split_identity_keys([MarshalAs(UnmanagedType.LPUTF8Str)] string identityJson, ushort threshold, ushort shares, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_recovery_recover_identity([MarshalAs(UnmanagedType.LPUTF8Str)] string sharesJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string did, out IntPtr err);
 
     private static string Take(IntPtr result, IntPtr err)
@@ -134,14 +135,40 @@ public static class Vouch
     // vouch_core::recovery.
 
     public static string RecoverySplitSecret(string secretB64, int threshold, int shares)
-        => Take(vouch_recovery_split_secret(secretB64, (ushort)threshold, (ushort)shares, out var err), err);
+    {
+        CheckSplit(threshold, shares);
+        return Take(vouch_recovery_split_secret(secretB64, (ushort)threshold, (ushort)shares, out var err), err);
+    }
+
+    // Refuse values the native call would truncate, so 65538 never turns into 2.
+    private static void CheckSplit(int threshold, int shares)
+    {
+        if (threshold < 2 || shares < threshold || shares > 255)
+            throw new ArgumentOutOfRangeException(nameof(threshold), "require 2 <= threshold <= shares <= 255");
+    }
 
     public static string RecoveryCombineShares(string sharesJson)
         => Take(vouch_recovery_combine_shares(sharesJson, out var err), err);
 
     public static string RecoverySplitIdentity(string seedB64, int threshold, int shares)
-        => Take(vouch_recovery_split_identity(seedB64, (ushort)threshold, (ushort)shares, out var err), err);
+    {
+        CheckSplit(threshold, shares);
+        return Take(vouch_recovery_split_identity(seedB64, (ushort)threshold, (ushort)shares, out var err), err);
+    }
 
+    // Split a whole identity: identityJson is {"did"?, "seed", "keys"?: [{"id", "alg",
+    // "public_key", "private_key"}]}, so the DID and the ML-DSA-44 key come back too.
+    public static string RecoverySplitIdentityKeys(string identityJson, int threshold, int shares)
+    {
+        CheckSplit(threshold, shares);
+        return Take(vouch_recovery_split_identity_keys(identityJson, (ushort)threshold, (ushort)shares, out var err), err);
+    }
+
+    // Recover an identity from a JSON array of recovery shares. Pass an empty did to use the
+    // DID the shares carry, or the did:key of the recovered key when they carry none; a DID
+    // that disagrees with the shares is an error. Shares from before the "vouch-recovery-2:"
+    // format do not hold the DID, so they need did: with an empty one they are refused.
+    // Returns JSON {did, seed, public_key, keys}.
     public static string RecoveryRecoverIdentity(string sharesJson, string did)
         => Take(vouch_recovery_recover_identity(sharesJson, did, out var err), err);
 }

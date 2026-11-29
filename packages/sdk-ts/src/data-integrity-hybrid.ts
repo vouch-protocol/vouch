@@ -44,7 +44,7 @@ import type { DataIntegrityProof } from './data-integrity';
 // `verify(publicKey, msg, sig)`. The 0.6.x line moved to `sign(msg, secretKey)`
 // and `verify(sig, msg, publicKey)`. We follow 0.4.x here. Wire format
 // (raw signature bytes) is identical across versions.
-interface MlDsa44 {
+export interface MlDsa44 {
   keygen(seed?: Uint8Array): { secretKey: Uint8Array; publicKey: Uint8Array };
   sign(secretKey: Uint8Array, msg: Uint8Array): Uint8Array;
   verify(publicKey: Uint8Array, msg: Uint8Array, sig: Uint8Array): boolean;
@@ -56,14 +56,17 @@ let _mlDsa44: MlDsa44 | undefined;
  * Lazily resolve the ML-DSA-44 implementation from the optional
  * `@noble/post-quantum` peer dependency. Uses `createRequire` so it works in
  * both the CJS and ESM builds (esbuild rewrites a bare `require()` into a
- * throwing shim in ESM output). Throws a clear, actionable error if the
- * optional dependency is not installed.
+ * throwing shim in ESM output, and empties `import.meta` in CJS output, so the
+ * CJS build anchors on `__filename` instead). Throws a clear, actionable error
+ * if the optional dependency is not installed.
  */
-function getMlDsa44(): MlDsa44 {
+export function getMlDsa44(): MlDsa44 {
   if (_mlDsa44) return _mlDsa44;
   let mod: { ml_dsa44?: MlDsa44; default?: { ml_dsa44?: MlDsa44 } };
   try {
-    const req = createRequire(import.meta.url);
+    const req = createRequire(
+      typeof __filename === 'string' ? __filename : import.meta.url
+    );
     mod = req('@noble/post-quantum/ml-dsa');
   } catch (err) {
     throw new Error(
@@ -79,6 +82,16 @@ function getMlDsa44(): MlDsa44 {
   }
   _mlDsa44 = impl;
   return _mlDsa44;
+}
+
+/** True when the optional `@noble/post-quantum` package can be loaded. */
+export function postQuantumAvailable(): boolean {
+  try {
+    getMlDsa44();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** The v1.6.x composite. Accepted on verification only; never emitted. */

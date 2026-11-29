@@ -22,13 +22,18 @@
 //	vouch-sidecar --did did:web:agent.example.com --allowlist vouch-allowlist.json
 //	vouch-sidecar --did did:web:agent.example.com --default-validity 10m --max-validity 2h
 //	vouch-sidecar --did did:web:localhost --dev
+//	vouch-sidecar --kms aws:alias/vouch-agent --did did:web:agent.example.com
 //
 // The sidecar signs as the identity `vouch init` saved in the keystore
 // (~/.vouch/keys): the one for --did, or the only one there when --did is left
 // out. A key can also come from --key (a private Ed25519 JWK file or an
 // identity file) or from the VOUCH_ED25519_SEED environment variable (64 hex
 // characters). With no key the sidecar does not start. For local testing,
-// --dev uses a random key that lasts for this run only.
+// --dev uses a random key that lasts for this run only. A passphrase-locked
+// identity opens from the keystore with VOUCH_KEY_PASSPHRASE, or with a prompt
+// on the terminal. --kms signs with an Ed25519 key held by AWS KMS
+// (aws:<key id, ARN or alias>) or Google Cloud KMS (gcp:<key version name>)
+// instead, using the service's usual credentials.
 //
 // The caller chooses how long each credential lasts with "validSeconds".
 // --default-validity is what a caller gets when it names none, and
@@ -61,7 +66,7 @@ import (
 // the VC + Data Integrity credential path (eddsa-jcs-2022) and the
 // hybrid post-quantum profile (hybrid-eddsa-mldsa44-jcs-2026) alongside
 // the legacy composite JWS path.
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 const (
 	seedEnv            = "VOUCH_ED25519_SEED"
@@ -80,7 +85,8 @@ func main() {
 	did := flag.String("did", "", "Agent DID. Optional when the keystore holds exactly one identity")
 	host := flag.String("host", envOr(hostEnv, defaultHost), "Address to listen on")
 	port := flag.Int("port", 8877, "HTTP listen port")
-	keyPath := flag.String("key", "", "Path to a private Ed25519 JWK file or an identity file, in place of the keystore")
+	keyPath := flag.String("key", "", "Path to a private Ed25519 JWK file or an unlocked identity file, in place of "+
+		"the keystore. A locked identity opens from the keystore, with "+passphraseEnv+" or a terminal prompt")
 	dev := flag.Bool("dev", false, "Use a random key for this run only (local testing)")
 	allowlistPath := flag.String("allowlist", "", "Path to an allow-list JSON file; only the actions it names are signed")
 	validity := flag.Duration("default-validity", envDuration(defaultValidityEnv, defaultValidity),
@@ -90,6 +96,8 @@ func main() {
 	hybrid := flag.Bool("hybrid", false, "Sign with the post-quantum proof set (Ed25519 plus ML-DSA-44)")
 	otelEndpoint := flag.String("otel-endpoint", os.Getenv(otelEndpointEnv),
 		"OpenTelemetry collector address for traces, for example http://localhost:4318")
+	kms := flag.String("kms", os.Getenv(kmsEnv),
+		"Sign with a cloud key instead of a saved identity: aws:<key id, ARN or alias> or gcp:<key version name>")
 	verbose := flag.Bool("verbose", false, "Log every request and the startup details")
 	sensitive := flag.Bool("s", false, "Enable sensitive mode (ML-KEM JWE vault)")
 	flag.BoolVar(sensitive, "sensitive", false, "Enable sensitive mode (ML-KEM JWE vault)")
@@ -97,10 +105,19 @@ func main() {
 
 	// Read the secrets once, then drop them from the environment so nothing
 	// started later by this process inherits them.
+	// The Python sidecar also reads these two; this one does not, so it says
+	// so instead of quietly signing as some other identity.
+	if os.Getenv("VOUCH_PRIVATE_KEY") != "" || os.Getenv("VOUCH_DID") != "" {
+		os.Unsetenv("VOUCH_PRIVATE_KEY")
+		fatal(errors.New("VOUCH_PRIVATE_KEY and VOUCH_DID are read by the Python sidecar only; " +
+			"use --key or VOUCH_ED25519_SEED with --did here"))
+	}
 	seedHex := os.Getenv(seedEnv)
 	token := os.Getenv(tokenEnv)
+	passphrase := os.Getenv(passphraseEnv)
 	os.Unsetenv(seedEnv)
 	os.Unsetenv(tokenEnv)
+	os.Unsetenv(passphraseEnv)
 
 	if err := checkExposure(*host, token); err != nil {
 		fatal(err)
@@ -110,21 +127,44 @@ func main() {
 		fatal(err)
 	}
 
-	id, err := resolveIdentity(keyOptions{
-		did:         *did,
-		keyPath:     *keyPath,
-		seedHex:     seedHex,
-		dev:         *dev,
-		keystoreDir: defaultKeystoreDir(),
-		random:      rand.Reader,
-	})
-	if err != nil {
-		fatal(err)
-	}
-
-	s, postQuantum, err := newSigner(id, defaultSeconds, *hybrid)
-	if err != nil {
-		fatal(err)
+	var id identity
+	var s *signer.Signer
+	var postQuantum string
+	if *kms != "" {
+		if err := cloudKeyConflicts(*keyPath, seedHex, *dev, *hybrid, *sensitive); err != nil {
+			fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), cloudTimeout)
+		key, err := cloudKeyFor(ctx, *kms)
+		cancel()
+		if err != nil {
+			fatal(err)
+		}
+		var cloudDID string
+		s, cloudDID, err = cloudSigner(key, *did, defaultSeconds)
+		if err != nil {
+			fatal(err)
+		}
+		id = identity{did: cloudDID, source: keyFromCloud}
+		postQuantum = pqNone
+	} else {
+		id, err = resolveIdentity(keyOptions{
+			did:           *did,
+			keyPath:       *keyPath,
+			seedHex:       seedHex,
+			dev:           *dev,
+			keystoreDir:   defaultKeystoreDir(),
+			random:        rand.Reader,
+			passphrase:    passphrase,
+			askPassphrase: terminalPassphrase(),
+		})
+		if err != nil {
+			fatal(err)
+		}
+		s, postQuantum, err = newSigner(id, defaultSeconds, *hybrid)
+		if err != nil {
+			fatal(err)
+		}
 	}
 
 	var allowed map[string]bool
@@ -140,6 +180,7 @@ func main() {
 		level = slog.LevelDebug
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
+	slog.SetDefault(logger)
 
 	var tracer *traceExporter
 	if *otelEndpoint != "" {
@@ -165,14 +206,7 @@ func main() {
 	})
 
 	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      15 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
+	srv := newHTTPServer(addr, handler)
 
 	publicKey, _ := s.PublicKeyMultikey()
 	logger.Info("vouch-sidecar listening",
@@ -208,6 +242,36 @@ func main() {
 	tracer.close()
 }
 
+// newHTTPServer is the server the sidecar listens with. "OPTIONS *" reaches
+// the handler too (which refuses a target that is not a path, as the Python
+// and TypeScript sidecars do) instead of Go's built-in answer.
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: timeouts.readHeader,
+		ReadTimeout:       timeouts.read,
+		// Longer than ReadTimeout, so a client that stops sending its body
+		// still gets its answer (each refusal also sets a fresh deadline).
+		WriteTimeout:                 timeouts.write,
+		IdleTimeout:                  timeouts.idle,
+		DisableGeneralOptionsHandler: true,
+	}
+}
+
+// timeouts are the server's limits; tests shorten them.
+var timeouts = struct {
+	readHeader, read, write, idle, answer time.Duration
+}{
+	readHeader: 5 * time.Second,
+	read:       15 * time.Second,
+	write:      20 * time.Second,
+	idle:       60 * time.Second,
+	// answer is how long a refusal may take to write, counted from when it
+	// is written.
+	answer: 5 * time.Second,
+}
+
 // newSigner builds the signer for an identity and says where its post-quantum
 // key comes from. The post-quantum key is the one saved with the identity;
 // only --dev, where every key lasts one run, makes one up.
@@ -220,6 +284,12 @@ func newSigner(id identity, defaultSeconds int, hybrid bool) (*signer.Signer, st
 		postQuantum = pqPerRun
 	}
 	if hybrid && postQuantum == pqNone {
+		if id.source == keyFromKeystore && id.hasKeyList {
+			// The reference reader gives the same answer: a key list without
+			// the post-quantum key means the file was altered.
+			return nil, "", fmt.Errorf("cannot add the post-quantum key for %s: identity file is damaged: "+
+				"it has a key list but no post-quantum key, so it was altered. Restore it from a backup", id.did)
+		}
 		return nil, "", errors.New(noPQKeyFor(id.source, id.did, id.fileNamesIdentity))
 	}
 	s, err := signer.New(signer.Config{
@@ -260,9 +330,12 @@ func envDuration(name string, fallback time.Duration) time.Duration {
 	return d
 }
 
+// modeLabel is the "mode" /health reports: "standard", as the Python and
+// TypeScript sidecars report it, or "sensitive" when the -s flag wraps payload
+// tokens in the ML-KEM-768 JWE vault.
 func modeLabel(sensitive bool) string {
 	if sensitive {
-		return "sensitive (ML-KEM-768 JWE vault)"
+		return "sensitive"
 	}
-	return "standard (composite JWS)"
+	return "standard"
 }

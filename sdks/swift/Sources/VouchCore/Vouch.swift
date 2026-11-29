@@ -169,6 +169,16 @@ public enum Vouch {
     public static func recoverySplitIdentity(_ seedB64: String, threshold: UInt16, shares: UInt16) throws -> String {
         try VouchCore.recoverySplitIdentity(seedB64: seedB64, threshold: threshold, shares: shares)
     }
+    /// Split a whole identity: `identityJson` is {"did"?, "seed", "keys"?: [{"id", "alg",
+    /// "public_key", "private_key"}]}, so the DID and the ML-DSA-44 key come back too.
+    public static func recoverySplitIdentityKeys(_ identityJson: String, threshold: UInt16, shares: UInt16) throws -> String {
+        try VouchCore.recoverySplitIdentityKeys(identityJson: identityJson, threshold: threshold, shares: shares)
+    }
+    /// Recover an identity from a JSON array of recovery shares. Pass an empty `did` to use the
+    /// DID the shares carry, or the did:key of the recovered key when they carry none; a DID
+    /// that disagrees with the shares is an error. Shares from before the "vouch-recovery-2:"
+    /// format do not hold the DID, so they need `did`: with an empty one they are refused.
+    /// Returns JSON {did, seed, public_key, keys}.
     public static func recoveryRecoverIdentity(_ sharesJson: String, did: String) throws -> String {
         try VouchCore.recoveryRecoverIdentity(sharesJson: sharesJson, did: did)
     }

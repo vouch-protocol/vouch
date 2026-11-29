@@ -79,9 +79,17 @@ class MemoryRateLimiter(RateLimiterInterface):
         """
         # key -> (tokens, last_update, window_start)
         self._buckets: Dict[str, Tuple[float, float, float]] = {}
-        self._lock = asyncio.Lock()
+        self._lock_obj: Optional[asyncio.Lock] = None
         self._cleanup_interval = cleanup_interval
         self._last_cleanup = time.time()
+
+    @property
+    def _lock(self) -> asyncio.Lock:
+        # Made on first use, inside a running loop (Python 3.9 needs a
+        # loop when an asyncio.Lock is made).
+        if self._lock_obj is None:
+            self._lock_obj = asyncio.Lock()
+        return self._lock_obj
 
     async def check_limit(
         self, key: str, max_requests: int, window_seconds: int

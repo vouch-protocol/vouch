@@ -69,10 +69,10 @@ enterprise = [
     "prometheus-client>=0.17.0",
 ]
 
-# Cloud KMS integrations
-aws = ["aioboto3>=12.0.0"]
-gcp = ["google-cloud-kms>=2.0.0"]
-azure = ["azure-keyvault-keys>=4.0.0"]
+# Cloud KMS integrations: Ed25519 keys in AWS KMS or Google Cloud KMS.
+# (Azure Key Vault has no Ed25519 keys, so it has no extra.)
+aws = ["boto3>=1.40.0"]
+gcp = ["google-cloud-kms>=3.0.0"]
 
 # The post-quantum profile is bundled by default (see required
 # `dependencies` above). The `pq` extra is retained as a no-op alias so

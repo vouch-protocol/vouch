@@ -28,11 +28,11 @@ const (
 
 	StatusPurposeRevocation = "revocation"
 	StatusPurposeSuspension = "suspension"
-	StatusPurposeMessage  = "message"
+	StatusPurposeMessage    = "message"
 
 	BitstringStatusListCredentialType = "BitstringStatusListCredential"
-	BitstringStatusListSubjectType  = "BitstringStatusList"
-	BitstringStatusListEntryType   = "BitstringStatusListEntry"
+	BitstringStatusListSubjectType    = "BitstringStatusList"
+	BitstringStatusListEntryType      = "BitstringStatusListEntry"
 
 	// MultibaseBase64URLPrefix is the multibase prefix for base64url-no-pad.
 	MultibaseBase64URLPrefix = "u"
@@ -41,7 +41,7 @@ const (
 var validStatusPurposes = map[string]struct{}{
 	StatusPurposeRevocation: {},
 	StatusPurposeSuspension: {},
-	StatusPurposeMessage:  {},
+	StatusPurposeMessage:    {},
 }
 
 // StatusList is an in-memory bitstring for credential status tracking.
@@ -52,9 +52,9 @@ var validStatusPurposes = map[string]struct{}{
 type StatusList struct {
 	statusListID  string
 	statusPurpose string
-	length     int
-	bits      []byte
-	nextIndex   int
+	length        int
+	bits          []byte
+	nextIndex     int
 }
 
 // NewStatusList constructs a new StatusList with the given id, purpose, and length.
@@ -86,10 +86,10 @@ func NewStatusList(statusListID, statusPurpose string, length int) (*StatusList,
 	}
 
 	return &StatusList{
-		statusListID: statusListID,
+		statusListID:  statusListID,
 		statusPurpose: statusPurpose,
-		length:    length,
-		bits:     make([]byte, length/8),
+		length:        length,
+		bits:          make([]byte, length/8),
 	}, nil
 }
 
@@ -245,12 +245,12 @@ func (s *StatusList) checkIndex(index int) error {
 // needed to reconstruct the list including nextIndex (which is NOT
 // recoverable from the encoded bitstring alone).
 type StatusListStateDict struct {
-	Version    int  `json:"version"`
-	StatusListID string `json:"statusListId"`
+	Version       int    `json:"version"`
+	StatusListID  string `json:"statusListId"`
 	StatusPurpose string `json:"statusPurpose"`
-	Length    int  `json:"length"`
-	NextIndex   int  `json:"nextIndex"`
-	EncodedList  string `json:"encodedList"`
+	Length        int    `json:"length"`
+	NextIndex     int    `json:"nextIndex"`
+	EncodedList   string `json:"encodedList"`
 }
 
 // ToStateDict serializes the StatusList to a state dict suitable for
@@ -263,12 +263,12 @@ func (s *StatusList) ToStateDict() (*StatusListStateDict, error) {
 		return nil, err
 	}
 	return &StatusListStateDict{
-		Version:    1,
-		StatusListID: s.statusListID,
+		Version:       1,
+		StatusListID:  s.statusListID,
 		StatusPurpose: s.statusPurpose,
-		Length:    s.length,
-		NextIndex:   s.nextIndex,
-		EncodedList:  encoded,
+		Length:        s.length,
+		NextIndex:     s.nextIndex,
+		EncodedList:   encoded,
 	}, nil
 }
 
@@ -305,11 +305,11 @@ func FromStateDict(state *StatusListStateDict) (*StatusList, error) {
 
 // BuildStatusListCredentialOptions configures BuildStatusListCredential.
 type BuildStatusListCredentialOptions struct {
-	IssuerDID  string
-	StatusList  *StatusList
+	IssuerDID    string
+	StatusList   *StatusList
 	CredentialID string
-	ValidSeconds int    // default: 30 days
-	ValidFrom  time.Time // default: now (UTC)
+	ValidSeconds int       // default: 30 days
+	ValidFrom    time.Time // default: now (UTC)
 }
 
 // BuildStatusListCredential constructs an unsigned BitstringStatusListCredential
@@ -346,19 +346,19 @@ func BuildStatusListCredential(opts BuildStatusListCredentialOptions) (map[strin
 
 	return map[string]any{
 		"@context": []any{"https://www.w3.org/ns/credentials/v2"},
-		"id":    listID,
+		"id":       listID,
 		"type": []any{
 			"VerifiableCredential",
 			BitstringStatusListCredentialType,
 		},
-		"issuer":   opts.IssuerDID,
-		"validFrom": issuedAt.Format("2006-01-02T15:04:05Z"),
+		"issuer":     opts.IssuerDID,
+		"validFrom":  issuedAt.Format("2006-01-02T15:04:05Z"),
 		"validUntil": expiresAt.Format("2006-01-02T15:04:05Z"),
 		"credentialSubject": map[string]any{
-			"id":       listID + "#list",
-			"type":      BitstringStatusListSubjectType,
+			"id":            listID + "#list",
+			"type":          BitstringStatusListSubjectType,
 			"statusPurpose": opts.StatusList.StatusPurpose(),
-			"encodedList":  encoded,
+			"encodedList":   encoded,
 		},
 	}, nil
 }
@@ -366,9 +366,9 @@ func BuildStatusListCredential(opts BuildStatusListCredentialOptions) (map[strin
 // BuildStatusListEntryOptions configures BuildStatusListEntry.
 type BuildStatusListEntryOptions struct {
 	StatusListCredential string
-	StatusListIndex   int
-	StatusPurpose    string // default: revocation
-	EntryID       string
+	StatusListIndex      int
+	StatusPurpose        string // default: revocation
+	EntryID              string
 }
 
 // BuildStatusListEntry constructs a credentialStatus entry for a Vouch
@@ -398,10 +398,10 @@ func BuildStatusListEntry(opts BuildStatusListEntryOptions) (map[string]any, err
 	}
 
 	return map[string]any{
-		"id":          entryID,
-		"type":         BitstringStatusListEntryType,
-		"statusPurpose":    purpose,
-		"statusListIndex":   strconv.Itoa(opts.StatusListIndex),
+		"id":                   entryID,
+		"type":                 BitstringStatusListEntryType,
+		"statusPurpose":        purpose,
+		"statusListIndex":      strconv.Itoa(opts.StatusListIndex),
 		"statusListCredential": opts.StatusListCredential,
 	}, nil
 }

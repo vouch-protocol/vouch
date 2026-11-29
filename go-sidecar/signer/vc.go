@@ -15,42 +15,42 @@ import (
 )
 
 const (
-	VCContextV2     = "https://www.w3.org/ns/credentials/v2"
-	VouchContextV1    = "https://vouch-protocol.com/contexts/v1"
-	VCType        = "VerifiableCredential"
+	VCContextV2         = "https://www.w3.org/ns/credentials/v2"
+	VouchContextV1      = "https://vouch-protocol.com/contexts/v1"
+	VCType              = "VerifiableCredential"
 	VouchCredentialType = "VouchCredential"
 	SessionVoucherType  = "SessionVoucher"
-	ProtocolVersion   = "1.0"
+	ProtocolVersion     = "1.0"
 )
 
 // Intent describes the action being authorized. action, target, and resource
 // are REQUIRED per Specification §5.4.1.
 type Intent struct {
-	Action  string     `json:"action"`
-	Target  string     `json:"target"`
-	Resource string     `json:"resource"`
-	Extra  map[string]any `json:"-"`
+	Action   string         `json:"action"`
+	Target   string         `json:"target"`
+	Resource string         `json:"resource"`
+	Extra    map[string]any `json:"-"`
 }
 
 // DelegationLink is one link in a delegation chain.
 type DelegationLink struct {
-	Issuer      string     `json:"issuer"`
-	Subject      string     `json:"subject"`
-	Intent      map[string]any `json:"intent"`
-	ValidFrom     string     `json:"validFrom,omitempty"`
-	ValidUntil    string     `json:"validUntil,omitempty"`
-	ParentProofValue string     `json:"parentProofValue,omitempty"`
+	Issuer           string         `json:"issuer"`
+	Subject          string         `json:"subject"`
+	Intent           map[string]any `json:"intent"`
+	ValidFrom        string         `json:"validFrom,omitempty"`
+	ValidUntil       string         `json:"validUntil,omitempty"`
+	ParentProofValue string         `json:"parentProofValue,omitempty"`
 }
 
 // BuildVouchCredentialOptions configures BuildVouchCredential.
 type BuildVouchCredentialOptions struct {
-	IssuerDID    string
-	Intent      map[string]any
-	ValidSeconds   int
+	IssuerDID       string
+	Intent          map[string]any
+	ValidSeconds    int
 	ReputationScore *int
 	DelegationChain []map[string]any
-	CredentialID   string
-	ValidFrom    time.Time
+	CredentialID    string
+	ValidFrom       time.Time
 
 	// CredentialStatus is an optional W3C credentialStatus entry, typically
 	// built via BuildStatusListEntry to reference a BitstringStatusListCredential
@@ -83,9 +83,9 @@ func BuildVouchCredential(opts BuildVouchCredentialOptions) (map[string]any, err
 	expiresAt := issuedAt.Add(time.Duration(validSeconds) * time.Second)
 
 	subject := map[string]any{
-		"id":      opts.IssuerDID,
+		"id":           opts.IssuerDID,
 		"vouchVersion": ProtocolVersion,
-		"intent":    opts.Intent,
+		"intent":       opts.Intent,
 	}
 
 	if opts.ReputationScore != nil {
@@ -118,12 +118,12 @@ func BuildVouchCredential(opts BuildVouchCredentialOptions) (map[string]any, err
 	}
 
 	vc := map[string]any{
-		"@context":     []any{VCContextV2, VouchContextV1},
-		"id":        credID,
-		"type":       []any{VCType, VouchCredentialType},
-		"issuer":      opts.IssuerDID,
-		"validFrom":     formatISO8601(issuedAt),
-		"validUntil":    formatISO8601(expiresAt),
+		"@context":          []any{VCContextV2, VouchContextV1},
+		"id":                credID,
+		"type":              []any{VCType, VouchCredentialType},
+		"issuer":            opts.IssuerDID,
+		"validFrom":         formatISO8601(issuedAt),
+		"validUntil":        formatISO8601(expiresAt),
 		"credentialSubject": subject,
 	}
 

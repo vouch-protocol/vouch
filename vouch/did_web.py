@@ -12,6 +12,11 @@ Usage:
 
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
+import functools
+import json
+import threading
 import urllib.parse
 from typing import Optional, List
 from dataclasses import dataclass
@@ -215,6 +220,32 @@ def did_web_to_url(did: str) -> str:
     return f"https://{domain}{path}"
 
 
+class DIDWebFetchError(httpx.TransportError, ssrf.FetchError):
+    """The DID document could not be fetched. It is an httpx.HTTPError, as this
+    module has always raised for a failed request, and a vouch.ssrf.FetchError."""
+
+
+def _fetch_document(did: str, timeout: float, verify_ssl: bool) -> DIDDocument:
+    url = did_web_to_url(did)
+    try:
+        # One bounded, pinned fetch: the host is looked up once, every address
+        # is checked, and the connection goes to a checked address, so a second
+        # DNS answer cannot point it at an internal service.
+        body = ssrf._fetch(
+            url,
+            deadline=timeout,
+            max_bytes=ssrf.DEFAULT_MAX_BYTES,
+            max_redirects=0,
+            accept="application/did+json, application/json",
+            verify=verify_ssl,
+        )
+    except ssrf.SSRFError:
+        raise
+    except ssrf.FetchError as e:
+        raise DIDWebFetchError(str(e)) from None
+    return DIDDocument.from_json(json.loads(body))
+
+
 async def resolve_did_web(
     did: str,
     timeout: float = 10.0,
@@ -224,36 +255,44 @@ async def resolve_did_web(
     Resolve a did:web identifier to a DID Document.
 
     This fetches the DID Document from the domain specified in the DID.
-    The domain is the root of trust - no central registry required.
+    The domain is the root of trust - no central registry required. The
+    fetch runs on a worker thread, so it never holds up the event loop.
 
     Args:
       did: A did:web identifier (e.g., "did:web:optum.com")
-      timeout: HTTP request timeout in seconds
+      timeout: The most seconds the whole fetch may take, from the DNS lookup
+        to the last byte
       verify_ssl: Whether to verify SSL certificates
 
     Returns:
       Parsed DIDDocument
 
     Raises:
-      ValueError: If the DID is invalid
-      httpx.HTTPError: If the request fails
+      ValueError: If the DID is invalid, or the document is not JSON
+      vouch.ssrf.SSRFError: If the DID's host is not a public address
+      httpx.HTTPError: If the request fails (a DIDWebFetchError)
     """
-    url = did_web_to_url(did)
-    ssrf.validate_url(url)  # https-only, public IPs only (blocks SSRF)
+    loop = asyncio.get_running_loop()
+    # A pool of its own, so slow DID hosts never hold the loop's default
+    # executor (which asyncio also uses for DNS lookups).
+    return await loop.run_in_executor(
+        _fetch_pool(), functools.partial(_fetch_document, did, timeout, verify_ssl)
+    )
 
-    async with httpx.AsyncClient(
-        timeout=timeout, verify=verify_ssl, follow_redirects=False
-    ) as client:
-        response = await client.get(
-            url,
-            headers={
-                "Accept": "application/did+json, application/json",
-            },
-        )
-        response.raise_for_status()
-        data = response.json()
 
-    return DIDDocument.from_json(data)
+_FETCH_WORKERS = 8
+_fetch_pool_lock = threading.Lock()
+_fetch_pool_instance: Optional[concurrent.futures.ThreadPoolExecutor] = None
+
+
+def _fetch_pool() -> concurrent.futures.ThreadPoolExecutor:
+    global _fetch_pool_instance
+    with _fetch_pool_lock:
+        if _fetch_pool_instance is None:
+            _fetch_pool_instance = concurrent.futures.ThreadPoolExecutor(
+                max_workers=_FETCH_WORKERS, thread_name_prefix="vouch-did-web"
+            )
+        return _fetch_pool_instance
 
 
 def resolve_did_web_sync(
@@ -266,20 +305,7 @@ def resolve_did_web_sync(
 
     For use in non-async contexts.
     """
-    url = did_web_to_url(did)
-    ssrf.validate_url(url)  # https-only, public IPs only (blocks SSRF)
-
-    with httpx.Client(timeout=timeout, verify=verify_ssl, follow_redirects=False) as client:
-        response = client.get(
-            url,
-            headers={
-                "Accept": "application/did+json, application/json",
-            },
-        )
-        response.raise_for_status()
-        data = response.json()
-
-    return DIDDocument.from_json(data)
+    return _fetch_document(did, timeout, verify_ssl)
 
 
 # =============================================================================

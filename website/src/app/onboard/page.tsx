@@ -82,7 +82,7 @@ export default function OnboardPage() {
             />
             <Artifact
               name="vouch-heartbeat.yaml"
-              body="Kubernetes deployment for the heartbeat validator. One replica for standard tier; three for regulated, set automatically."
+              body="Kubernetes manifest for the heartbeat validators. One validator for the standard tier and three for regulated, set automatically. Each has its own key and signs its own vouchers."
             />
           </div>
         </div>
