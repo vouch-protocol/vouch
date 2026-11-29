@@ -224,7 +224,7 @@ entry = build_status_list_entry(
 # Revoke later
 status_list.revoke(index)
 store.save(status_list)
-status_credential = signer.sign_status_list(status_list)
+published = signer.sign_status_list(status_list)   # valid_seconds=, post_quantum=True for a proof set
 # publish the signed list at the stable URL
 
 # Verifier side: credentialStatus is checked by default

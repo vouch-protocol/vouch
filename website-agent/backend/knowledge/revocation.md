@@ -97,11 +97,16 @@ store.save(status_list)
 
 # Sign the list as the issuer. Verifiers refuse an unsigned list, or one
 # signed by anyone but the credential's issuer.
-status_credential = signer.sign_status_list(status_list)
+published = signer.sign_status_list(status_list)
 
 # Publish it at the URL the credentials name
 # (typically PUT to your CDN / S3 / GitHub Pages)
 ```
+
+`sign_status_list` also takes `valid_seconds` (30 days by default),
+`valid_from`, `credential_id` (the list's URL by default) and
+`post_quantum=True` for a proof set. `vouch.verify` and
+`check_credential_status` accept the result.
 
 ### Verifier side
 

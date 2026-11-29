@@ -1502,8 +1502,10 @@ status_list.revoke(index)
 store.save(status_list)
 
 # Sign the list as the issuer and republish it at its stable URL.
-status_credential = signer.sign_status_list(status_list)
+published = signer.sign_status_list(status_list)
 \`\`\`
+
+\`sign_status_list\` also takes \`valid_seconds\` (30 days by default), \`valid_from\`, \`credential_id\` (the list's URL by default) and \`post_quantum=True\` for a proof set. \`vouch.verify\` and \`check_credential_status\` accept the result.
 
 The list must be signed by the same issuer as the credentials, for \`assertionMethod\`. Verifiers refuse an unsigned list.
 
@@ -1979,7 +1981,7 @@ Run one heartbeat validator as a small web service (needs \`pip install "vouch-p
 
 ### vouch git init
 
-Export your Vouch identity to an SSH signing key, configure git to sign commits (commit.gpgsign=true, gpg.format=ssh), upload the key to GitHub, and optionally install a commit-trailer hook and README badge.
+Export your Vouch identity to an SSH signing key, configure git to sign commits (commit.gpgsign=true, gpg.format=ssh), upload the key to GitHub, and optionally install a commit-trailer hook and README badge. The hook writes the full did:key of the signing key as the \`Vouch-DID\` trailer. If you set this up with an earlier release, run \`vouch git init\` once more to switch to the did:key trailer.
 
 - \`--no-trailer\` skip the prepare-commit-msg trailer hook
 - \`--no-badge\` skip the README badge prompt
@@ -1990,7 +1992,7 @@ Show the current Vouch git signing setup: SSH key and fingerprint, the relevant 
 
 ### vouch git verify [commit]
 
-Verify commit signatures match their Vouch-DID trailers. With no argument it checks recent commits; commits without a trailer are skipped.
+Checks that each commit's signature verifies (git decides) and that its Vouch-DID trailer is the did:key of the key that signed it, exactly. An older short did:vouch: trailer is reported as legacy (not bound to the key), never as verified; commits without a trailer are skipped. With no argument it checks recent commits.
 
 - \`[commit]\` a specific commit hash (optional positional)
 - \`-n\`, \`--count <N>\` number of recent commits to verify (default: 10)
