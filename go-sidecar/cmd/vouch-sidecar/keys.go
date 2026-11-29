@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
@@ -193,6 +194,11 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 		// A DID that makes no usable file name has no saved identity.
 		return identity{}, noKeyError(did)
 	}
+	// As in the reference (os.path.lexists), a path that cannot even be
+	// looked at, such as a link inside a loop of links, holds no identity.
+	if _, err := os.Lstat(path); err != nil {
+		return identity{}, noKeyError(did)
+	}
 	_, top, err := readIdentityFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return identity{}, noKeyError(did)
@@ -316,7 +322,10 @@ func keystorePath(dir, did string) (string, error) {
 }
 
 // realpathLoose resolves links the way Python's os.path.realpath does: as far
-// as they go, without failing on a path that does not exist.
+// as they go, without failing on a path that does not exist or on a loop of
+// links. It never recurses: links are followed within one budget of hops, and
+// a parent folder that cannot be resolved (a loop, say) leaves the path as it
+// is written.
 func realpathLoose(path string) string {
 	path = filepath.Clean(path)
 	for hops := 0; hops < 40; hops++ {
@@ -340,7 +349,7 @@ func realpathLoose(path string) string {
 	if resolved, err := filepath.EvalSymlinks(parent); err == nil {
 		return filepath.Join(resolved, filepath.Base(path))
 	}
-	return filepath.Join(realpathLoose(parent), filepath.Base(path))
+	return path
 }
 
 // listKeystore returns the DIDs of the identities saved in dir, sorted.
@@ -561,7 +570,15 @@ func openSealedRow(row keyRow, sealed cipher.AEAD, did, public string) ([]byte, 
 // to gets the strict rules (a regular file of at most 1 MiB, opened without
 // blocking and checked to be the file that was resolved).
 func readKeyFile(path string) (map[string]json.RawMessage, error) {
+	// Trailing slashes go first, as the operating system's realpath drops
+	// them ("key.json/" is key.json).
+	if trimmed := strings.TrimRight(path, "/"); trimmed != "" {
+		path = trimmed
+	}
 	target, err := filepath.EvalSymlinks(path)
+	if err != nil && linkLoop(path) {
+		return nil, keyFileError(damaged("it is not a regular file"))
+	}
 	if err == nil {
 		_, top, readErr := readIdentityFile(target)
 		if readErr == nil {
@@ -570,6 +587,12 @@ func readKeyFile(path string) (map[string]json.RawMessage, error) {
 		err = readErr
 	}
 	return nil, keyFileError(err)
+}
+
+// linkLoop reports whether resolving path runs into a loop of links.
+func linkLoop(path string) bool {
+	_, err := os.Stat(path)
+	return errors.Is(err, syscall.ELOOP)
 }
 
 // identityFromKeyFile reads a --key file's text: see keyFileKeys.
@@ -635,7 +658,7 @@ func keyFileKeys(top map[string]json.RawMessage, settle func(fileDID string) err
 // else gives a nil JWK, which checkedPrivateJWK refuses.
 func privateJWKFromValue(raw json.RawMessage) (map[string]json.RawMessage, error) {
 	var text string
-	if json.Unmarshal(raw, &text) == nil {
+	if trimmed := strings.TrimSpace(string(raw)); strings.HasPrefix(trimmed, `"`) && json.Unmarshal(raw, &text) == nil {
 		if err := jwkTextProblem(text, nil); err != nil {
 			return nil, keyFileError(err)
 		}
@@ -696,8 +719,13 @@ func jwkD(jwk map[string]json.RawMessage) string {
 // padding, written the canonical way, as every reader takes it.
 func decodeBase64URL(s string) ([]byte, error) {
 	text := strings.TrimRight(s, "=")
-	if text == "" || len(s)-len(text) > 2 {
+	if text == "" {
 		return nil, errors.New("not base64url")
+	}
+	// No padding, or exactly the padding the length needs: "==" after
+	// 4n+2 characters, "=" after 4n+3.
+	if padding := len(s) - len(text); padding > 0 && padding != (4-len(text)%4)%4 {
+		return nil, errors.New("not canonically padded base64url")
 	}
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(text)
 	if err != nil || base64.RawURLEncoding.EncodeToString(raw) != text {

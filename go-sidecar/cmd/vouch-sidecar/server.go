@@ -149,6 +149,9 @@ func loadAllowlist(path, did string) (map[string]bool, error) {
 	if err := json.Unmarshal(raw, &doc); err != nil || doc == nil {
 		return nil, fmt.Errorf("%s is not an allow-list", path)
 	}
+	if issuer, ok := member(doc, "issuer"); ok && !strings.HasPrefix(strings.TrimSpace(string(issuer)), `"`) {
+		return nil, fmt.Errorf("%s cannot be used: its issuer is not a DID", path)
+	}
 	if issuer, ok := doc["issuer"]; ok && pyTruthy(issuer) {
 		text, isText := stringField(doc, "issuer")
 		if !isText || pyjson.HasLoneSurrogate(issuer) || text != did {
@@ -284,6 +287,17 @@ func member(top map[string]json.RawMessage, name string) (json.RawMessage, bool)
 		return nil, false
 	}
 	return raw, true
+}
+
+// asciiLower lowers the ASCII letters of s and leaves every other character.
+func asciiLower(s string) string {
+	out := []byte(s)
+	for i, c := range out {
+		if c >= 'A' && c <= 'Z' {
+			out[i] = c + 'a' - 'A'
+		}
+	}
+	return string(out)
 }
 
 // pyTruthy reports whether a JSON value is true in Python: not null, false,
@@ -437,7 +451,9 @@ func (h *handler) checkTransport(next http.Handler) http.Handler {
 			early(http.StatusBadRequest, "the request target must be a path")
 			return
 		}
-		if r.ContentLength > maxBodyBytes {
+		// More than 16 digits is too large whatever the value, leading
+		// zeros included, as in the Python and TypeScript sidecars.
+		if r.ContentLength > maxBodyBytes || len(strings.Trim(r.Header.Get("Content-Length"), " \t")) > 16 {
 			early(http.StatusRequestEntityTooLarge, "the request is too large")
 			return
 		}
@@ -525,16 +541,26 @@ func (h *handler) sign(w http.ResponseWriter, r *http.Request, postQuantum bool)
 	}
 	// Only the media type counts, as in the Python and TypeScript sidecars;
 	// parameters after it are ignored.
+	// Spaces and tabs around it are trimmed, never other white space, and
+	// only ASCII letters change case (no other character lowers to one of
+	// "application/json" in Python, while Go lowers U+0130 to "i").
 	mediaType, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
-	if strings.ToLower(strings.TrimSpace(mediaType)) != "application/json" {
+	if asciiLower(strings.Trim(mediaType, " \t")) != "application/json" {
 		h.refuse(w, r, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
 		return
 	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	body, err := io.ReadAll(r.Body)
-	if err != nil {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
 		h.refuse(w, r, http.StatusRequestEntityTooLarge, "the request is too large")
+		return
+	}
+	if err != nil {
+		// The client stopped sending or closed before the whole body came.
+		w.Header().Set("Connection", "close")
+		h.refuse(w, r, http.StatusBadRequest, "invalid request: the body is shorter than its Content-Length header")
 		return
 	}
 	// The same request rules as the Python and TypeScript sidecars, so all

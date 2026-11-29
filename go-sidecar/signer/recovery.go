@@ -289,26 +289,33 @@ func checkBackupKey(key BackupKey) error {
 	if key.Alg != backupMLDSA44 {
 		return nil
 	}
+	// The reference reader's checks and words (vouch.keys._check_stored_key).
 	alg, public, err := MultikeyDecode(key.PublicKey)
-	if err != nil || alg != backupMLDSA44 || len(public) != mldsa44.PublicKeySize {
-		return errors.New("the ML-DSA-44 public key is not an ML-DSA-44 key")
+	if err != nil {
+		return errors.New("saved ML-DSA-44 public key is not a Multikey")
+	}
+	if alg != backupMLDSA44 || len(public) != mldsa44.PublicKeySize {
+		return errors.New("saved ML-DSA-44 public key is not an ML-DSA-44 key")
 	}
 	if len(key.PrivateKey) != mldsa44.PrivateKeySize {
-		return errors.New("the ML-DSA-44 private key is the wrong size")
+		return errors.New("saved ML-DSA-44 private key is the wrong size")
 	}
 	if !MLDSA44KeysMatch(public, key.PrivateKey) {
-		return errors.New("the ML-DSA-44 public key does not match its private key")
+		return errors.New("saved ML-DSA-44 public key does not match its private key")
 	}
 	return nil
 }
 
 // checkBackupKeys applies the rules every set of further keys follows, on
-// split and on recovery.
+// split and on recovery: each key is checked, then the set is checked for a
+// repeated slot or algorithm, in the reference's order.
 func checkBackupKeys(keys []BackupKey) error {
-	for i, key := range keys {
+	for _, key := range keys {
 		if err := checkBackupKey(key); err != nil {
 			return err
 		}
+	}
+	for i, key := range keys {
 		for _, earlier := range keys[:i] {
 			if earlier.ID == key.ID || earlier.Alg == key.Alg {
 				return errors.New("it repeats a key: one key per slot and per algorithm")
@@ -432,15 +439,15 @@ func RecoverBackup(shares []string, did string) (*RecoveredBackup, error) {
 		return nil, errDifferentBackups
 	}
 
-	var setID []byte
-	threshold := -1
+	// The reference's order: read every share, then check that they come from
+	// one backup, then that none is given twice.
 	pieces := make([][]byte, len(shares))
 	defer func() {
 		for _, p := range pieces {
 			clear(p)
 		}
 	}()
-	seen := map[byte]bool{}
+	headers := make([][]byte, len(shares))
 	for i, s := range shares {
 		raw, ok := strictBase64(trimShare(s)[len(SharePrefix):])
 		if !ok {
@@ -455,17 +462,21 @@ func RecoverBackup(shares []string, did string) (*RecoveredBackup, error) {
 		if raw[backupSetIDLen+1] == 0 {
 			return nil, errors.New("a recovery share is damaged: index 0 is not a share")
 		}
-		if setID == nil {
-			setID, threshold = raw[:backupSetIDLen], int(raw[backupSetIDLen])
-		} else if !bytes.Equal(setID, raw[:backupSetIDLen]) || threshold != int(raw[backupSetIDLen]) {
+		headers[i] = raw[:backupSetIDLen+1]
+		pieces[i] = raw[backupSetIDLen+1:]
+	}
+	for _, header := range headers[1:] {
+		if !bytes.Equal(header, headers[0]) {
 			return nil, errors.New("these shares come from different backups, or one of them is damaged; use shares from one backup")
 		}
-		piece := raw[backupSetIDLen+1:]
+	}
+	threshold := int(headers[0][backupSetIDLen])
+	seen := map[byte]bool{}
+	for _, piece := range pieces {
 		if seen[piece[0]] {
 			return nil, errors.New("the same share was given twice")
 		}
 		seen[piece[0]] = true
-		pieces[i] = piece
 	}
 	if len(pieces) < threshold {
 		return nil, fmt.Errorf("this backup needs %d shares to recover, and %d were given", threshold, len(pieces))
@@ -535,7 +546,7 @@ func parseBackup(body []byte) (seed []byte, did string, keys []BackupKey, err er
 		return nil, "", nil, errors.New("unknown backup version")
 	}
 	var seedText string
-	if json.Unmarshal(top["seed"], &seedText) != nil {
+	if len(top["seed"]) == 0 || top["seed"][0] != '"' || json.Unmarshal(top["seed"], &seedText) != nil {
 		return nil, "", nil, errors.New("the seed is not canonical base64")
 	}
 	seed, ok := strictBase64(seedText)
@@ -550,13 +561,14 @@ func parseBackup(body []byte) (seed []byte, did string, keys []BackupKey, err er
 			return nil, "", nil, errors.New("its DID is not a DID")
 		}
 	}
-	var rows []map[string]json.RawMessage
-	if json.Unmarshal(top["keys"], &rows) != nil || rows == nil && string(top["keys"]) != "[]" {
+	var entries []json.RawMessage
+	if len(top["keys"]) == 0 || top["keys"][0] != '[' || json.Unmarshal(top["keys"], &entries) != nil {
 		return nil, "", nil, errors.New("its key list is not a list")
 	}
-	for _, row := range rows {
+	for _, entry := range entries {
 		names := []string{"id", "alg", "public_key", "private_key"}
-		if row == nil || len(row) != len(names) {
+		var row map[string]json.RawMessage
+		if json.Unmarshal(entry, &row) != nil || row == nil || len(row) != len(names) {
 			return nil, "", nil, errors.New("a key entry is malformed")
 		}
 		values := map[string]string{}

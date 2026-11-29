@@ -344,8 +344,8 @@ func TestAllowlistIsReadByExactNames(t *testing.T) {
 		`{"actions":[{"name":"read"},{"name":"~ud800"}]}`:                              "read",
 		`{"actions":[{"name":"~ud800"},{"name":"read"}]}`:                              "read",
 		`{"actions":[{"name":"a"}],"actions":[{"name":"read"}]}`:                       "read",
+		`{"issuer":null,"actions":[{"name":"read"}]}`:                                  "read",
 		`{"issuer":"","actions":[{"name":"read"}]}`:                                    "read",
-		`{"issuer":0,"actions":[{"name":"read"}]}`:                                     "read",
 		`{"issuer":"` + testDID + `","actions":[{"name":"read"}]}`:                     "read",
 	} {
 		allowed, err := loadAllowlist(write(text), testDID)
@@ -367,7 +367,10 @@ func TestAllowlistIsReadByExactNames(t *testing.T) {
 		`{"actions":[{"name":"read"}],"x":` + nest + `}`:                      "nested too deeply (more than 64 levels)",
 		`{"actions":[{"name":"read"}],"x":` + strings.Repeat("9", 4301) + `}`: "holds a number that is too long",
 		`[{"name":"read"}]`:                                                   "is not an allow-list",
-		`{"issuer":true,"actions":[{"name":"read"}]}`:                         "but this sidecar signs as",
+		`{"issuer":true,"actions":[{"name":"read"}]}`:                         "cannot be used: its issuer is not a DID",
+		`{"issuer":0,"actions":[{"name":"read"}]}`:                            "cannot be used: its issuer is not a DID",
+		`{"issuer":["did:web:x"],"actions":[{"name":"read"}]}`:                "cannot be used: its issuer is not a DID",
+		`{"issuer":{},"actions":[{"name":"read"}]}`:                           "cannot be used: its issuer is not a DID",
 		`{"issuer":"did:web:other","actions":[{"name":"read"}]}`:              "but this sidecar signs as",
 	} {
 		if _, err := loadAllowlist(write(text), testDID); err == nil || !strings.Contains(err.Error(), want) {

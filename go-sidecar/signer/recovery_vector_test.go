@@ -1,6 +1,7 @@
 package signer
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"os"
@@ -140,5 +141,73 @@ func TestOldSharesNeedTheDID(t *testing.T) {
 	got, err := RecoverBackup(shares[1:], "did:web:old.example")
 	if err != nil || got.DID != "did:web:old.example" || got.Seed[0] != 7 {
 		t.Fatalf("with the DID: %v", err)
+	}
+}
+
+// craftedShares splits a backup body the way SplitBackup does, without its
+// checks, so the reader's answers can be tested.
+func craftedShares(t *testing.T, body []byte) []string {
+	t.Helper()
+	sum := sha256.Sum256(body)
+	pieces, err := SplitSecret(append(sum[:], body...), 2, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make([]string, len(pieces))
+	for i, piece := range pieces {
+		raw := append([]byte("setid-01"), 2)
+		out[i] = SharePrefix + base64.StdEncoding.EncodeToString(append(raw, piece...))
+	}
+	return out
+}
+
+// The reference's order: every share is read, then the shares must come from
+// one backup, then none may be given twice. Then the backup's own texts.
+func TestRecoveryAnswersInTheReferenceOrder(t *testing.T) {
+	full := recoveryVector(t)[0].Expected
+	seed, _ := base64.StdEncoding.DecodeString(full.Seed)
+	a, err := SplitBackup(seed, *full.DID, nil, 2, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := SplitBackup(seed, *full.DID, nil, 2, 3)
+	bad := SharePrefix + "!!!"
+	seedText := full.Seed
+	for name, c := range map[string]struct {
+		shares []string
+		want   string
+	}{
+		"a1 a1 b2":  {[]string{a[0], a[0], b[1]}, "these shares come from different backups, or one of them is damaged; use shares from one backup"},
+		"a1 b2 bad": {[]string{a[0], b[1], bad}, "a recovery share is damaged: it is not canonical base64"},
+		"a1 a1 bad": {[]string{a[0], a[0], bad}, "a recovery share is damaged: it is not canonical base64"},
+		"a1 a1":     {[]string{a[0], a[0]}, "the same share was given twice"},
+		"seed null": {craftedShares(t, []byte(`{"keys":[],"seed":null,"v":2}`))[:2],
+			"the recovered backup cannot be read: the seed is not canonical base64"},
+		"seed number": {craftedShares(t, []byte(`{"keys":[],"seed":5,"v":2}`))[:2],
+			"the recovered backup cannot be read: the seed is not canonical base64"},
+		"keys [1]": {craftedShares(t, []byte(`{"keys":[1],"seed":"`+seedText+`","v":2}`))[:2],
+			"the recovered backup cannot be read: a key entry is malformed"},
+		"keys [\"x\"]": {craftedShares(t, []byte(`{"keys":["x"],"seed":"`+seedText+`","v":2}`))[:2],
+			"the recovered backup cannot be read: a key entry is malformed"},
+		"keys {}": {craftedShares(t, []byte(`{"keys":{},"seed":"`+seedText+`","v":2}`))[:2],
+			"the recovered backup cannot be read: its key list is not a list"},
+		"keys null": {craftedShares(t, []byte(`{"keys":null,"seed":"`+seedText+`","v":2}`))[:2],
+			"the recovered backup cannot be read: its key list is not a list"},
+		"bad ML-DSA-44 row": {craftedShares(t, []byte(`{"keys":[{"alg":"ML-DSA-44","id":"#key-2","private_key":"AAAA","public_key":"zX"}],"seed":"`+seedText+`","v":2}`))[:2],
+			"the recovered backup cannot be read: saved ML-DSA-44 public key is not a Multikey"},
+	} {
+		_, err := RecoverBackup(c.shares, "")
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v\n want %s", name, err, c.want)
+		}
+	}
+	// Each row is checked before the set is checked for repeats.
+	row := full.Keys[0]
+	good := `{"alg":"` + row.Alg + `","id":"` + row.ID + `","private_key":"` + row.PrivateKey + `","public_key":"` + row.PublicKey + `"}`
+	damaged := `{"alg":"` + row.Alg + `","id":"` + row.ID + `","private_key":"AAAA","public_key":"` + row.PublicKey + `"}`
+	body := []byte(`{"keys":[` + good + `,` + damaged + `],"seed":"` + seedText + `","v":2}`)
+	if _, err := RecoverBackup(craftedShares(t, body)[:2], ""); err == nil ||
+		err.Error() != "the recovered backup cannot be read: saved ML-DSA-44 private key is the wrong size" {
+		t.Fatalf("a repeated slot with a damaged second row: %v", err)
 	}
 }

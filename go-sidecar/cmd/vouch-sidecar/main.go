@@ -307,9 +307,12 @@ func envDuration(name string, fallback time.Duration) time.Duration {
 	return d
 }
 
+// modeLabel is the "mode" /health reports: "standard", as the Python and
+// TypeScript sidecars report it, or "sensitive" when the -s flag wraps payload
+// tokens in the ML-KEM-768 JWE vault.
 func modeLabel(sensitive bool) string {
 	if sensitive {
-		return "sensitive (ML-KEM-768 JWE vault)"
+		return "sensitive"
 	}
-	return "standard (composite JWS)"
+	return "standard"
 }
