@@ -301,3 +301,83 @@ def test_record_from_dict_ignores_unknown_fields_and_checks_types():
 
 def test_module_exports_unavailable():
     assert issubclass(rv.RevocationUnavailable, Exception)
+
+
+def test_one_fetch_per_domain_at_a_time():
+    started = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def transport(url, timeout, max_bytes):
+        calls.append(url)
+        started.set()
+        release.wait(5)
+        return GOOD
+
+    store = HTTPRevocationStore(transport=transport)
+
+    async def scenario():
+        first = asyncio.ensure_future(store.is_revoked(REVOKED))
+        await asyncio.sleep(0.05)
+        others = [asyncio.ensure_future(store.is_revoked(REVOKED)) for _ in range(9)]
+        await asyncio.sleep(0.05)
+        release.set()
+        return await asyncio.gather(first, *others)
+
+    assert run(scenario()) == [True] * 10
+    assert len(calls) == 1
+
+
+def test_waiters_share_a_failure_and_nothing_is_cached():
+    release = threading.Event()
+    calls = []
+
+    def transport(url, timeout, max_bytes):
+        calls.append(url)
+        release.wait(5)
+        raise RuntimeError("down")
+
+    store = HTTPRevocationStore(transport=transport)
+
+    async def scenario():
+        first = asyncio.ensure_future(store.is_revoked(REVOKED))
+        await asyncio.sleep(0.05)
+        second = asyncio.ensure_future(store.is_revoked(REVOKED))
+        await asyncio.sleep(0.05)
+        release.set()
+        return await asyncio.gather(first, second, return_exceptions=True)
+
+    results = run(scenario())
+    assert all(isinstance(r, RevocationUnavailable) for r in results)
+    assert len(calls) == 1
+    assert store._inflight == {} and store._cache == {}
+
+
+def test_waiters_from_another_thread_and_loop():
+    release = threading.Event()
+    calls = []
+
+    def transport(url, timeout, max_bytes):
+        calls.append(url)
+        release.wait(5)
+        return GOOD
+
+    store = HTTPRevocationStore(transport=transport)
+    out = {}
+
+    def other_thread():
+        out["v"] = asyncio.run(store.is_revoked(REVOKED))
+
+    async def scenario():
+        first = asyncio.ensure_future(store.is_revoked(REVOKED))
+        await asyncio.sleep(0.05)
+        t = threading.Thread(target=other_thread)
+        t.start()
+        await asyncio.sleep(0.05)
+        release.set()
+        value = await first
+        t.join(5)
+        return value
+
+    assert run(scenario()) is True and out["v"] is True
+    assert len(calls) == 1

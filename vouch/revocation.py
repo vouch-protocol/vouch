@@ -6,6 +6,7 @@ Supports memory, Redis, and HTTP (remote registry) backends.
 """
 
 import asyncio
+import concurrent.futures
 import json
 import logging
 import threading
@@ -326,7 +327,8 @@ class HTTPRevocationStore(RevocationStoreInterface):
     Any other failure, and any malformed list, raises
     :class:`RevocationUnavailable`, and failures are never cached. A list is
     cached per domain for ``cache_ttl`` seconds; no lock is held while it is
-    fetched.
+    fetched, and checks for the same domain that arrive during a fetch wait for
+    that one fetch instead of starting their own.
 
     Example:
         >>> store = HTTPRevocationStore(cache_ttl=300)
@@ -354,8 +356,10 @@ class HTTPRevocationStore(RevocationStoreInterface):
         self._timeout = http_timeout
         self._transport = transport or _ssrf_registry_transport
         self._max_bytes = max_bytes
-        # Guards the cache dict only; never held while fetching.
+        # Guards the cache and in-flight dicts only; never held while fetching.
         self._lock = threading.Lock()
+        # One fetch per domain at a time: later callers wait for it.
+        self._inflight: Dict[str, "concurrent.futures.Future[List[RevocationRecord]]"] = {}
 
     @staticmethod
     def _authority(did: str) -> Optional[str]:
@@ -411,12 +415,34 @@ class HTTPRevocationStore(RevocationStoreInterface):
             cached = self._cache.get(authority)
             if cached is not None and now - cached[1] < self._cache_ttl:
                 return cached[0]
-        records = await self._fetch_revocations(authority)  # raises: nothing cached
+            shared = self._inflight.get(authority)
+            if shared is None:
+                shared = concurrent.futures.Future()
+                self._inflight[authority] = shared
+                owner = True
+            else:
+                owner = False
+        if not owner:
+            # Another check is fetching this domain's list: wait for its answer
+            # (a thread-safe future, so this works from any event loop).
+            return await asyncio.wrap_future(shared)
+        try:
+            records = await self._fetch_revocations(authority)  # raises: nothing cached
+        except BaseException as exc:
+            with self._lock:
+                self._inflight.pop(authority, None)
+            if isinstance(exc, RevocationUnavailable):
+                shared.set_exception(exc)
+            else:
+                shared.set_exception(RevocationUnavailable("revocation list could not be fetched"))
+            raise
         with self._lock:
             if authority not in self._cache and len(self._cache) >= _MAX_CACHED_DOMAINS:
                 oldest = min(self._cache, key=lambda k: self._cache[k][1])
                 del self._cache[oldest]
             self._cache[authority] = (records, time.monotonic())
+            self._inflight.pop(authority, None)
+        shared.set_result(records)
         return records
 
     async def is_revoked(self, did: str) -> bool:
