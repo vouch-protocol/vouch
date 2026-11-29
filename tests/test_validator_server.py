@@ -381,9 +381,21 @@ def test_the_memory_stores_work_across_event_loops_and_threads():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "issued_at", [5, None, [], {}, True, "0001-01-01T00:00:00+01:00", "not a time"]
-)
+@pytest.mark.parametrize("issued_at", [5, None, [], {}, True])
+def test_an_issued_at_that_is_not_a_string_is_a_bad_request(signer_identity, issued_at):
+    _, signer = signer_identity
+    app = create_validator_app(
+        coordinator=HeartbeatValidator(key_resolver=resolve, validator_did="did:web:v.example"),
+        signer=signer,
+    )
+    req = signed_session(AGENT_DID).build_request().to_dict()
+    req["issued_at"] = issued_at
+    r = TestClient(app, raise_server_exceptions=False).post("/heartbeat", json=req)
+    assert r.status_code == 400
+    assert r.json()["reasons"] == ["issued_at_must_be_a_string"]
+
+
+@pytest.mark.parametrize("issued_at", ["0001-01-01T00:00:00+01:00", "not a time", ""])
 def test_an_unreadable_issued_at_is_refused_not_a_500(signer_identity, issued_at):
     _, signer = signer_identity
     app = create_validator_app(
@@ -396,6 +408,17 @@ def test_an_unreadable_issued_at_is_refused_not_a_500(signer_identity, issued_at
     assert r.status_code == 200
     body = r.json()
     assert body["ok"] is False and body["reasons"][0].startswith("schema_invalid:issued_at")
+
+
+@pytest.mark.parametrize("issued_at", [5, None, [], {}, "0001-01-01T00:00:00+01:00"])
+def test_the_validator_itself_refuses_an_unreadable_issued_at(issued_at):
+    """Library callers (and quorums) get a schema error, never an exception."""
+    req = signed_session(AGENT_DID).build_request().to_dict()
+    req["issued_at"] = issued_at
+    result = HeartbeatValidator(key_resolver=resolve, validator_did="did:web:v.example").validate(
+        req
+    )
+    assert result.ok is False and result.reasons[0].startswith("schema_invalid:issued_at")
 
 
 @pytest.mark.parametrize("token", ["töken", " padded", "padded ", "tab\there", "", "nl\n"])

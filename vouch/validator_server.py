@@ -314,6 +314,8 @@ def create_validator_app(
             return _refused("subject_did_and_session_id_must_be_strings")
         if len(did) > MAX_DID_LENGTH or len(session_id) > MAX_SESSION_ID_LENGTH:
             return _refused("subject_did_or_session_id_too_long")
+        if "issued_at" in body and not isinstance(body["issued_at"], str):
+            return _refused("issued_at_must_be_a_string")
         hashes = body.get("actionLeafHashes")
         if isinstance(hashes, list) and len(hashes) > max_action_leaf_hashes:
             return _refused("too_many_action_leaf_hashes")
