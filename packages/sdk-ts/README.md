@@ -99,7 +99,7 @@ Identities saved by earlier releases of this store still open here. To use one w
 await new EncryptedFileKeyStore({ password: process.env.VOUCH_KEY_PASSPHRASE }).migrate('did:web:agent.example.com');
 ```
 
-Loading tells the cases apart with typed errors: `IdentityLockedError` (a passphrase is needed), `WrongPasswordError` (the passphrase is wrong, or one was given for an identity that is not locked), `IdentityDamagedError` (the file was changed or is broken; nothing is replaced on its own), `IdentityExistsError` and `IdentityNotFoundError`.
+The store tells the cases apart with typed errors: `IdentityLockedError` (a passphrase is needed), `WrongPasswordError` (the passphrase is wrong, or one was given for an identity that is not locked), `IdentityDamagedError` (the file was changed or is broken; nothing is replaced on its own) and `IdentityNotFoundError`. Saving a different identity under a name already in use throws `IdentityExistsError`.
 
 A few more methods answer without opening a key:
 
@@ -112,7 +112,7 @@ A few more methods answer without opening a key:
 
 ## Signing sidecar
 
-The package includes `vouch-sidecar-ts`, a small local HTTP server that holds the agent's signing key in its own process, so the model that asks for signatures never has the key. It answers the same requests as the Python sidecar (`vouch sidecar`) and the Go sidecar, so a tool wrapper written for one works with all three. The three give the same answer to the same request: all three sign `credentialStatus` on `/sign/hybrid`, and all three answer a missing post-quantum key with `409` and the same advice.
+The package includes `vouch-sidecar-ts`, a small local HTTP server that holds the agent's signing key in its own process, so the model that asks for signatures never has the key. It answers the same requests as the Python sidecar (`vouch sidecar`) and the Go sidecar, so a tool wrapper written for one works with all three. The three give the same answer to the same signing request: all three sign `credentialStatus` on `/sign/hybrid`, and all three answer a missing post-quantum key with `409` and the same advice.
 
 After `npm install @vouch-protocol-official/sdk`:
 
@@ -158,11 +158,11 @@ curl -s http://127.0.0.1:8877/sign -H 'Content-Type: application/json' \
 
 All three refuse, with a `400` answer, a request that holds a number beyond plus or minus 9007199254740991 (2^53-1), text that is not valid Unicode, objects or lists nested more than 64 levels deep, or an object that repeats a member name, so every sidecar signs exactly what was sent. The body must be strict JSON, so NaN and Infinity are refused too. The nesting depth is checked first, and after that the first problem in the body decides the answer, with the same words from all three sidecars.
 
-The HTTP rules are the same in all three:
+Requests follow a few HTTP rules too:
 
 - A path must be exactly one of the paths in the table. `//sign`, `/./sign` and `/%73ign` get `404`, never a redirect, and a full URL in place of the path gets `400`.
-- A request sends one Host header. One with no Host header, or one that repeats the Host, Content-Type, Content-Length or Authorization header, gets `400`.
-- A signing request sends `Content-Type: application/json`, and its body goes with a Content-Length header. A body sent with Transfer-Encoding gets `400`, and a Content-Length above 1 MiB gets `413` before anything is read.
+- A request sends one Host header and one each of the Content-Type, Content-Length and Authorization headers, and sends its body with a Content-Length header. A signing request sends `Content-Type: application/json`.
+- A body sent with Transfer-Encoding is refused, and a Content-Length above the 1 MiB limit gets `413` before anything is read.
 
 ### Settings that keep it safe
 

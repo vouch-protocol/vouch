@@ -847,7 +847,7 @@ from vouch.keys import KeyManager
 keys = KeyManager().load_identity("did:web:root.example", password)
 shares = split_identity(keys, threshold=2, shares=3)      # give one to each guardian
 
-# Any 2 bring it back, post-quantum key included.
+# Later, on a new device, any 2 bring it back, post-quantum key included.
 recovered = recover_identity([shares[0], shares[2]])
 KeyManager().create_identity(recovered, password)
 \`\`\`
@@ -1198,7 +1198,7 @@ vouch sidecar --kms aws:alias/vouch-agent --did did:web:agent.example.com
 vouch-sidecar --kms gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1
 \`\`\`
 
-The Python (\`vouch sidecar\`) and Go (\`vouch-sidecar\`) sidecars take \`--kms\`. The TypeScript sidecar does not. You can also set \`VOUCH_SIDECAR_KMS\`. They use the usual AWS credential chain, or Google application default credentials. AWS takes its region from a key ARN, from \`AWS_REGION\` or from the AWS config file, and the sidecar signs with the key ARN the service reports, so moving an alias later cannot swap keys. A \`--did\` that is the did:key of a different key is refused, and each call to the key service is bounded at 10 seconds. When the service refuses to sign or does not answer in time, the sidecar answers 500 "signing failed: the cloud key service did not sign", and its log has the service's error.
+The Python (\`vouch sidecar\`) and Go (\`vouch-sidecar\`) sidecars take \`--kms\`. You can also set \`VOUCH_SIDECAR_KMS\`. They use the usual AWS credential chain, or Google application default credentials. AWS takes its region from a key ARN, from \`AWS_REGION\` or from the AWS config file, and the sidecar signs with the key ARN the service reports, so moving an alias later cannot swap keys. A \`--did\` that is the did:key of a different key is refused, and each call to the key service is bounded at 10 seconds. When the service refuses to sign or does not answer in time, the sidecar answers 500 "signing failed: the cloud key service did not sign", and its log has the service's error.
 
 \`--kms\` cannot be combined with \`--key\`, \`--dev\`, \`VOUCH_ED25519_SEED\` or \`--hybrid\` (and in the Go sidecar not with \`-s/--sensitive\`). A cloud key signs Ed25519 proofs only, so \`/sign/hybrid\` with a cloud key answers 409, and the post-quantum key stays with a saved identity.
 `,
@@ -2761,7 +2761,7 @@ Three reference sidecars ship with the protocol. They are not interchangeable in
 
 The sidecar is security-critical, so smaller code surface is safer. The Python and TS sidecars leave out sensitive-mode JWE wrapping. When you need it, switch to the Go sidecar (\`--sensitive\`). The wire format is identical, so the client only changes one environment variable.
 
-All three sign the post-quantum proof set with \`--hybrid\` and serve \`/sign/hybrid\`. The Python and Go sidecars take a cloud key with \`--kms\`, and the TypeScript sidecar has no \`--kms\`. Each sidecar process signs as one DID.
+All three sign the post-quantum proof set with \`--hybrid\` and serve \`/sign/hybrid\`. \`--kms\` (a cloud key) is in the Python and Go sidecars. Each sidecar process signs as one DID.
 
 Two things live outside the sidecars. HSM keys are in the Pro tier, and heartbeat session validation runs in its own service, \`vouch validator\`.
 

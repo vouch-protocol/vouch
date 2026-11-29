@@ -678,9 +678,8 @@ HTTP wire contract is identical across tiers, so this migration is a
 single environment-variable change at the client.
 
 All three sign the dual-proof post-quantum profile (Section 13) with
-`--hybrid`. The Python and Go sidecars take a cloud key with `--kms`, and
-the TypeScript sidecar has no `--kms`. Each sidecar process signs as one
-DID. Heartbeat session validation (Section 11) runs in a separate
+`--hybrid`. `--kms` (a cloud key) is in the Python and Go sidecars. Each
+sidecar process signs as one DID. Heartbeat session validation (Section 11) runs in a separate
 validator service (`vouch validator`).
 
 All three sidecars expose the following HTTP API:

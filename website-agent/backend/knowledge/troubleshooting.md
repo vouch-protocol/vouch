@@ -143,7 +143,8 @@ A link in the chain failed verification. Sub-reasons:
 - `delegation_link_tampered`: a link's `parentProofValue` doesn't match
   the signed grant it carries. The chain was reassembled incorrectly.
 - `verifier_budget_exceeded`: the chain crossed this verifier's own cost
-  budget (depth or cumulative validity). There is no fixed protocol cap.
+  budget (depth, cumulative validity, or the number of caveats). There is no
+  fixed protocol cap.
 - `untrusted_principal`: the chain root isn't in the verifier's trust set.
 - `delegation_signature_invalid`: the signed grant a link carries
   (`parentCredential`) failed signature verification.

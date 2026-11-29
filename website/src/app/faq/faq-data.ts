@@ -1486,7 +1486,7 @@ signer = AWSKMSProvider(
 ).signer()
 \`\`\`
 
-Without \`did\`, a cloud key signs as a \`did:key\` of its public key. The \`RotatingKeyProvider\` class picks a backend by name (\`aws-kms\`, \`gcp-kms\` or \`local-file\`) and hands you a signer with \`get_signer()\`. The Python and Go sidecars take a cloud key with \`--kms\`, for example \`vouch sidecar --kms aws:alias/vouch-agent\`. The TypeScript sidecar has no \`--kms\`. AWS takes its region from a key ARN, from \`AWS_REGION\` or from the AWS config file, and a \`did\` that is the did:key of a different key is refused.`,
+Without \`did\`, a cloud key signs as a \`did:key\` of its public key. The \`RotatingKeyProvider\` class picks a backend by name (\`aws-kms\`, \`gcp-kms\` or \`local-file\`) and hands you a signer with \`get_signer()\`. The Python and Go sidecars take a cloud key with \`--kms\`, for example \`vouch sidecar --kms aws:alias/vouch-agent\`. AWS takes its region from a key ARN, from \`AWS_REGION\` or from the AWS config file, and a \`did\` that is the did:key of a different key is refused.`,
         helpLinks: [{ label: 'KMS integration guide', href: '/help/#kms-integration' }],
         meta: 'Unreleased - vouch/kms.py',
       },
@@ -2118,7 +2118,7 @@ Rule of thumb: if your auditor will ask about the sidecar, run the Go one. For e
       },
       {
         q: 'Why are the Python and TypeScript sidecars minimal?',
-        a: `The sidecar is security-critical, so smaller code surface is safer. Python and TS sidecars keep to what most stacks need: they sign intents with Ed25519 (or the post-quantum proof set with \`--hybrid\`) and return the credential. They intentionally leave out sensitive-mode JWE wrapping, and the TypeScript sidecar has no \`--kms\`. When you need JWE wrapping, switch to the Go sidecar (\`--sensitive\`). That switch is the design intent, not a workaround. HSM keys are in the Pro tier, and heartbeat session validation runs in its own service, \`vouch validator\`.`,
+        a: `The sidecar is security-critical, so smaller code surface is safer. Python and TS sidecars keep to what most stacks need: they sign intents with Ed25519 (or the post-quantum proof set with \`--hybrid\`) and return the credential. They intentionally leave out sensitive-mode JWE wrapping. When you need it, switch to the Go sidecar (\`--sensitive\`). That switch is the design intent, not a workaround. \`--kms\` (a cloud key) is in the Python and Go sidecars. HSM keys are in the Pro tier, and heartbeat session validation runs in its own service, \`vouch validator\`.`,
       },
       {
         q: 'Can the Go sidecar open a passphrase-locked identity?',
@@ -2126,7 +2126,7 @@ Rule of thumb: if your auditor will ask about the sidecar, run the Go one. For e
       },
       {
         q: 'Can the sidecar sign with a key in AWS KMS or Google Cloud KMS?',
-        a: `Yes. The Python (\`vouch sidecar\`) and Go (\`vouch-sidecar\`) sidecars take \`--kms\` (or the \`VOUCH_SIDECAR_KMS\` environment variable). The TypeScript sidecar has no \`--kms\`:
+        a: `Yes. The Python (\`vouch sidecar\`) and Go (\`vouch-sidecar\`) sidecars take \`--kms\` (or the \`VOUCH_SIDECAR_KMS\` environment variable):
 
 \`\`\`bash
 vouch sidecar --kms aws:alias/vouch-agent --did did:web:agent.example.com

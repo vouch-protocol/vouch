@@ -110,8 +110,8 @@ With `--hybrid`, `proof` is an array of two proofs, one `eddsa-jcs-2022`
 (`proofValue` in base58btc) and one `mldsa44-jcs-2024` (`proofValue` in
 base64url-nopad multibase), over the same document.
 
-The Go sidecar gives the same answer to the same request as the Python and
-TypeScript sidecars. All three refuse, with a 400 answer, a request that holds a
+The Go sidecar gives the same answer to the same signing request as the Python
+and TypeScript sidecars. All three refuse, with a 400 answer, a request that holds a
 number beyond plus or minus 9007199254740991 (2^53-1), text that is not valid
 Unicode, objects or lists nested more than 64 levels deep, or an object that
 repeats a member name, so every sidecar signs exactly what was sent. The body
@@ -119,10 +119,10 @@ must be strict JSON. The nesting depth is checked first, and after that the
 first problem in the body decides the answer.
 
 A path must be exactly one of the served paths, so `//sign` gets 404 with no
-redirect. A request sends one Host header, never repeats the Host,
-Content-Type, Content-Length or Authorization header, and sends its body with a
-Content-Length header. A body sent with Transfer-Encoding gets 400, and one
-above 1 MiB gets 413.
+redirect. A request sends one Host header and one each of the Content-Type,
+Content-Length and Authorization headers, and sends its body with a
+Content-Length header. A body sent with Transfer-Encoding is refused, and a
+Content-Length above the 1 MiB limit gets 413 before anything is read.
 
 `credentialStatus` is signed on `/sign/hybrid` too. When the identity has no
 saved post-quantum key, `/sign/hybrid` answers 409 with the same advice as the

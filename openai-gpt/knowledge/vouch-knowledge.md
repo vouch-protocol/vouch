@@ -1434,7 +1434,8 @@ npx vouch-sidecar-ts --did did:web:localhost --dev     # a throwaway key for loc
   also work. With none of these it does not start.
 - `--hybrid` needs a post-quantum key in the identity and the
   `@noble/post-quantum` package.
-- It has no `--kms`. For a cloud key, use the Python or Go sidecar.
+- `--kms` (a key in AWS KMS or Google Cloud KMS) is in the Python and Go
+  sidecars.
 - It listens on `127.0.0.1`. To listen on another address (`--host`), set
   `VOUCH_SIDECAR_TOKEN`, and the signing endpoints then need
   `Authorization: Bearer <token>`. Request bodies are limited to 1 MiB.
@@ -1442,7 +1443,7 @@ npx vouch-sidecar-ts --did did:web:localhost --dev     # a throwaway key for loc
 The three sidecars share one HTTP contract: `POST /sign`, `POST /sign/hybrid`,
 `GET /health`, `GET /did`, `GET /pubkey` and `GET /.well-known/did.json`. A
 caller written for one works with the other two, and the three give the same
-answer to the same request. All three sign `credentialStatus` on `/sign/hybrid`
+answer to the same signing request. All three sign `credentialStatus` on `/sign/hybrid`
 as well as on `/sign`. When the identity has no saved post-quantum key, all
 three answer `/sign/hybrid` with 409 and the same advice: run
 `vouch init --did <did> --add-post-quantum-key`.
@@ -1459,11 +1460,11 @@ The HTTP side has a few rules of its own:
 - A path must be exactly one of the paths above. `//sign`, `/./sign` and
   `/%73ign` get 404, never a redirect, and a full URL in place of the path gets
   400.
-- A request sends one Host header. One with no Host header, or one that repeats
-  the Host, Content-Type, Content-Length or Authorization header, gets 400.
-- The body goes with a Content-Length header. A body sent with
-  Transfer-Encoding gets 400, and a Content-Length above the 1 MiB limit gets
-  413 before anything is read.
+- A request sends one Host header and one each of the Content-Type,
+  Content-Length and Authorization headers, and sends its body with a
+  Content-Length header.
+- A body sent with Transfer-Encoding is refused, and a Content-Length above the
+  1 MiB limit gets 413 before anything is read.
 
 ### How long a credential lasts
 
@@ -1578,7 +1579,7 @@ vouch sidecar --kms aws:alias/vouch-agent --did did:web:agent.example.com
 ```
 
 The Python (`vouch sidecar`) and Go (`vouch-sidecar`) sidecars take the same
-flag. The TypeScript sidecar has no `--kms`. You can also set the
+flag. You can also set the
 `VOUCH_SIDECAR_KMS` environment variable. They use the usual AWS credential
 chain, or Google application default credentials.
 
@@ -2903,7 +2904,7 @@ from vouch.keys import KeyManager
 keys = KeyManager().load_identity("did:web:root.example", password)
 shares = split_identity(keys, threshold=2, shares=3)      # give one to each guardian
 
-## Later, any two shares bring the identity back, post-quantum key included.
+## Later, on a new device, any two shares bring the identity back, post-quantum key included.
 recovered = recover_identity([shares[0], shares[2]])
 KeyManager().create_identity(recovered, password)
 ```
@@ -4183,7 +4184,8 @@ A link in the chain failed verification. Sub-reasons:
 - `delegation_link_tampered`: a link's `parentProofValue` doesn't match
   the signed grant it carries. The chain was reassembled incorrectly.
 - `verifier_budget_exceeded`: the chain crossed this verifier's own cost
-  budget (depth or cumulative validity). There is no fixed protocol cap.
+  budget (depth, cumulative validity, or the number of caveats). There is no
+  fixed protocol cap.
 - `untrusted_principal`: the chain root isn't in the verifier's trust set.
 - `delegation_signature_invalid`: the signed grant a link carries
   (`parentCredential`) failed signature verification.

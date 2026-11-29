@@ -105,7 +105,7 @@ from vouch.keys import KeyManager
 keys = KeyManager().load_identity("did:web:root.example", password)
 shares = split_identity(keys, threshold=2, shares=3)      # give one to each guardian
 
-# Later, any two shares bring the identity back, post-quantum key included.
+# Later, on a new device, any two shares bring the identity back, post-quantum key included.
 recovered = recover_identity([shares[0], shares[2]])
 KeyManager().create_identity(recovered, password)
 ```

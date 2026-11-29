@@ -42,8 +42,8 @@ sensitive-mode JWE wrapping (ML-KEM 768). If you need it, switch to the Go
 sidecar (`--sensitive`). That switch is the design intent, not a workaround.
 
 All three sign the post-quantum proof set with `--hybrid` and serve
-`/sign/hybrid`. The Python and Go sidecars take a cloud key with `--kms`, and
-the TypeScript sidecar has no `--kms`. Each sidecar process signs as one DID.
+`/sign/hybrid`. `--kms` (a cloud key) is in the Python and Go sidecars. Each
+sidecar process signs as one DID.
 
 Two things live outside the sidecars. HSM keys are in the Pro tier, and
 heartbeat session validation runs in its own service, `vouch validator`.

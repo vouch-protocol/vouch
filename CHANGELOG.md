@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Too few shares, a damaged share, a share at index 0 or shares from two
   backups give an error. Shares from earlier releases still recover when you
   pass the DID, because they do not hold it. Earlier releases cannot read the
-  new shares, so make new backups with the new release. `vouch-recovery-2:`
+  new shares, so recover them with this release or a later one. `vouch-recovery-2:`
   shares made without a DID, with none from the caller, name the identity by
   its did:key.
 - Identity files are read by the same rules in Python, Go and TypeScript:
@@ -40,16 +40,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   identity that is already saved changes nothing, and `Agent.create` keeps an
   identity already saved for its domain. `getPublicKey` answers for the current
   layout only.
-- The Python, Go and TypeScript sidecars give the same answers. All three
-  refuse, with a 400 answer, a request that holds a number beyond plus or minus
-  9007199254740991 (2^53-1), text that is not valid Unicode, objects or lists
-  nested more than 64 levels deep, or an object that repeats a member name, so
-  every sidecar signs exactly what was sent. The nesting depth is checked
-  first, and after that the first problem in the body decides the answer.
-  They serve only their exact paths (`//sign` gets 404, with no redirect), and
-  a request must send one Host header, must not repeat the Host, Content-Type,
-  Content-Length or Authorization header, and must send its body with a
-  Content-Length header. All three sign `credentialStatus` on `/sign/hybrid`,
+- The Python, Go and TypeScript sidecars give the same answer to the same
+  signing request. All three refuse, with a 400 answer, a request that holds a
+  number beyond plus or minus 9007199254740991 (2^53-1), text that is not valid
+  Unicode, objects or lists nested more than 64 levels deep, or an object that
+  repeats a member name, so every sidecar signs exactly what was sent. The
+  nesting depth is checked first, and after that the first problem in the body
+  decides the answer. They serve only their exact paths (`//sign` gets 404,
+  with no redirect). A request sends one Host header and one each of the
+  Content-Type, Content-Length and Authorization headers, and sends its body
+  with a Content-Length header. A body sent with Transfer-Encoding is refused,
+  and a Content-Length above the 1 MiB limit gets 413 before anything is read.
+  All three sign `credentialStatus` on `/sign/hybrid`,
   and all three answer a missing post-quantum key with 409 and the same
   advice: run `vouch init --did <did> --add-post-quantum-key`.
 - The `aws` extra installs boto3 and the `gcp` extra google-cloud-kms; the
