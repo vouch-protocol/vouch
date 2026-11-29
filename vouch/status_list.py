@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import gzip
 import re
 import zlib
 from dataclasses import dataclass, field
@@ -166,10 +165,11 @@ class StatusList:
         Return the multibase (base64url, no pad) string of the gzip-compressed
         bitstring, per BitstringStatusList §4.2.
 
-        The gzip mtime field is fixed at 0 so that the encoded output is
-        deterministic across runs and across language implementations.
+        The gzip header is written here byte for byte (no file name, mtime 0,
+        XFL 2 for maximum compression, OS 255 "unknown") so the encoded output
+        is the same across runs, Python versions and language implementations.
         """
-        compressed = gzip.compress(bytes(self._bits), mtime=0)
+        compressed = _gzip_member(bytes(self._bits))
         b64 = base64.urlsafe_b64encode(compressed).rstrip(b"=").decode("ascii")
         return MULTIBASE_BASE64URL_PREFIX + b64
 
@@ -504,6 +504,24 @@ def _locate_bit(credential_status: Any, status_list_credential: Any) -> Tuple[by
     if index >= len(bits) * 8:
         raise StatusListError(f"statusListIndex {index} is out of range [0, {len(bits) * 8})")
     return bits, index
+
+
+# The fixed gzip header (RFC 1952): magic, CM=8, FLG=0, MTIME=0, XFL=2, OS=255.
+_GZIP_HEADER = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff"
+
+
+def _gzip_member(raw: bytes) -> bytes:
+    """One gzip member with a fixed header and a level-9 raw deflate body.
+
+    ``gzip.compress`` writes a different OS byte on some Python versions (3 on
+    3.12, 255 elsewhere), so the header is not left to it.
+    """
+    deflate = zlib.compressobj(9, zlib.DEFLATED, -zlib.MAX_WBITS, zlib.DEF_MEM_LEVEL, 0)
+    body = deflate.compress(raw) + deflate.flush()
+    trailer = (zlib.crc32(raw) & 0xFFFFFFFF).to_bytes(4, "little") + (
+        len(raw) & 0xFFFFFFFF
+    ).to_bytes(4, "little")
+    return _GZIP_HEADER + body + trailer
 
 
 def decode_bitstring(encoded: Any) -> bytes:

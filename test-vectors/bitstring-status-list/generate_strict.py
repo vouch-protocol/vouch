@@ -29,7 +29,6 @@ Run from the repository root:
 
 import base64
 import copy
-import gzip
 import json
 import struct
 import zlib
@@ -41,6 +40,7 @@ from cryptography.hazmat.primitives import serialization
 
 from vouch import data_integrity
 from vouch.status_list import (
+    _gzip_member,
     StatusList,
     StatusListError,
     build_status_list_credential,
@@ -62,7 +62,8 @@ def b64u(b: bytes) -> str:
 
 
 def gz(raw: bytes) -> bytes:
-    return gzip.compress(raw, mtime=0)
+    # The same fixed header the encoder writes, on every Python version.
+    return _gzip_member(raw)
 
 
 def bits_with(n_bytes: int, set_bits) -> bytes:

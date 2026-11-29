@@ -33,3 +33,66 @@ def test_each_check_passes():
     for check in checks:
         result = check()
         assert result.status is Status.PASS, f"{result.name}: {result.detail}"
+
+
+def test_runs_outside_a_checkout(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    monkeypatch.delenv("VOUCH_TEST_VECTORS", raising=False)
+    monkeypatch.setattr(conformance, "VECTORS_DIR", Path(tmp_path / "missing"))
+    result = conformance.check_canonicalization()
+    assert result.status is Status.PASS
+    assert conformance._jcs_vectors_path() == conformance.PACKAGED_JCS_VECTORS
+
+
+def test_vectors_folder_can_be_named(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    (tmp_path / "jcs").mkdir()
+    target = tmp_path / "jcs" / "vectors.json"
+    target.write_text(conformance.PACKAGED_JCS_VECTORS.read_text(encoding="utf-8"))
+    monkeypatch.setenv("VOUCH_TEST_VECTORS", str(tmp_path))
+    monkeypatch.setattr(conformance, "VECTORS_DIR", Path(tmp_path / "missing"))
+    assert conformance._jcs_vectors_path() == target
+
+
+def test_packaged_jcs_vectors_match_the_shared_vectors():
+    shared = conformance.VECTORS_DIR / "jcs" / "vectors.json"
+    assert shared.read_bytes() == conformance.PACKAGED_JCS_VECTORS.read_bytes()
+
+
+def test_replay_check_fails_for_a_verifier_without_replay_protection(monkeypatch):
+    real = conformance.Verifier.verify
+
+    def forgetful(credential, *args, **kwargs):
+        kwargs.pop("replay_store", None)
+        return real(credential, *args, **kwargs)
+
+    monkeypatch.setattr(conformance.Verifier, "verify", staticmethod(forgetful))
+    assert conformance.check_nonce_replay().status is Status.FAIL
+
+
+def test_revocation_check_fails_for_a_verifier_that_skips_status(monkeypatch):
+    real = conformance.Verifier.verify
+
+    def blind(credential, *args, **kwargs):
+        kwargs["check_status"] = False
+        return real(credential, *args, **kwargs)
+
+    monkeypatch.setattr(conformance.Verifier, "verify", staticmethod(blind))
+    assert conformance.check_revocation().status is Status.FAIL
+
+
+def test_validity_check_fails_for_a_verifier_that_ignores_valid_from(monkeypatch):
+    real = conformance.Verifier.verify
+
+    def no_future(credential, *args, **kwargs):
+        cred = dict(credential)
+        if cred.get("validFrom", "") > conformance.datetime.now(conformance.timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        ):
+            return True, None
+        return real(cred, *args, **kwargs)
+
+    monkeypatch.setattr(conformance.Verifier, "verify", staticmethod(no_future))
+    assert conformance.check_validity_window().status is Status.FAIL
