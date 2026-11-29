@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ML-DSA-44 key check recomputes the public key from the private key (FIPS
   204) the same way in Python, TypeScript, Go and the Rust core. Signing with
   ML-DSA-44 in Python still uses `pqcrypto`.
+- The Rust core and everything built on it (WASM, Swift, Kotlin, C, C++, .NET
+  and Java) refuse to sign with an ML-DSA-44 key pair whose public key does not
+  match its private key: "the ML-DSA-44 public key does not match its private key".
 - The TypeScript keystore reads and writes the identity file `vouch init` writes,
   and never replaces a saved identity. Files in its earlier layout still open,
   and `EncryptedFileKeyStore.migrate(did)` moves one to the new layout. Saving an
