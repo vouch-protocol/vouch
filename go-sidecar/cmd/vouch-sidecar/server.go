@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -33,6 +34,7 @@ const maxRequestDepth = maxJSONDepth
 const tooDeepText = "the request is nested too deeply (more than 64 levels)"
 
 const (
+	shortBodyText  = "invalid request: the body is shorter than its Content-Length header"
 	notJSONText    = "invalid request: the body is not JSON"
 	notObjectText  = "invalid request: the body must be a JSON object"
 	repeatText     = "invalid request: the body repeats a member name"
@@ -458,6 +460,18 @@ func (h *handler) checkTransport(next http.Handler) http.Handler {
 			early(http.StatusRequestEntityTooLarge, "the request is too large")
 			return
 		}
+		// The whole body is read first, for every request, as the Python and
+		// TypeScript sidecars read it: a body shorter than its Content-Length
+		// (the client stopped sending, or closed) is never signed.
+		body := []byte{}
+		if r.ContentLength > 0 {
+			body = make([]byte, r.ContentLength)
+			if _, err := io.ReadFull(r.Body, body); err != nil {
+				early(http.StatusBadRequest, shortBodyText)
+				return
+			}
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
 		next.ServeHTTP(w, r)
 	})
 }
@@ -465,6 +479,9 @@ func (h *handler) checkTransport(next http.Handler) http.Handler {
 // refuse answers with an error and remembers why, for the log.
 func (h *handler) refuse(w http.ResponseWriter, r *http.Request, status int, reason string) {
 	infoFrom(r).refusal = reason
+	// A fresh deadline, so the answer goes out even after the time for
+	// reading the request ran out (a client that stopped sending its body).
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(timeouts.answer))
 	http.Error(w, reason, status)
 }
 
@@ -561,7 +578,7 @@ func (h *handler) sign(w http.ResponseWriter, r *http.Request, postQuantum bool)
 	if err != nil {
 		// The client stopped sending or closed before the whole body came.
 		w.Header().Set("Connection", "close")
-		h.refuse(w, r, http.StatusBadRequest, "invalid request: the body is shorter than its Content-Length header")
+		h.refuse(w, r, http.StatusBadRequest, shortBodyText)
 		return
 	}
 	// The same request rules as the Python and TypeScript sidecars, so all
@@ -902,6 +919,9 @@ func (s *statusRecorder) WriteHeader(code int) {
 	s.status = code
 	s.ResponseWriter.WriteHeader(code)
 }
+
+// Unwrap lets http.ResponseController reach the connection.
+func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
 // observe writes the log line for each request and, for signing requests, the
 // trace span. Logs carry the action and credential ID, never the key, the

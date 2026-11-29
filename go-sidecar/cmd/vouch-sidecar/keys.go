@@ -175,6 +175,16 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	if dir == "" {
 		return identity{}, noKeyError(did)
 	}
+	// As in the reference: something in the keystore's place that is not a
+	// folder (a file, a link that leads nowhere or loops) is said so. A
+	// folder that is not there yet holds no identity.
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		if _, err := os.Lstat(dir); err == nil {
+			return identity{}, fmt.Errorf(
+				"cannot use the keystore %s: it is not a folder, or it is a link that loops or leads nowhere", dir,
+			)
+		}
+	}
 	if did == "" {
 		found := listKeystore(dir)
 		switch len(found) {
@@ -321,35 +331,92 @@ func keystorePath(dir, did string) (string, error) {
 	return path, nil
 }
 
-// realpathLoose resolves links the way Python's os.path.realpath does: as far
-// as they go, without failing on a path that does not exist or on a loop of
-// links. It never recurses: links are followed within one budget of hops, and
-// a parent folder that cannot be resolved (a loop, say) leaves the path as it
-// is written.
+// realpathLoose finds a path's real path the way Python's os.path.realpath
+// does (posixpath._joinrealpath): component by component, each link followed
+// before the ".." after it applies, parts that do not exist kept as written,
+// and a loop of links left as written from the link where it starts. hops
+// bounds the links followed in all.
 func realpathLoose(path string) string {
-	path = filepath.Clean(path)
-	for hops := 0; hops < 40; hops++ {
-		info, err := os.Lstat(path)
+	hops := 0
+	found, _ := joinRealpath("", path, map[string]*string{}, &hops)
+	if abs, err := filepath.Abs(found); err == nil {
+		return abs
+	}
+	return filepath.Clean(found)
+}
+
+const maxLinkHops = 255
+
+func joinRealpath(path, rest string, seen map[string]*string, hops *int) (string, bool) {
+	if strings.HasPrefix(rest, "/") {
+		rest = rest[1:]
+		path = "/"
+	}
+	for rest != "" {
+		var name string
+		name, rest, _ = strings.Cut(rest, "/")
+		if name == "" || name == "." {
+			continue
+		}
+		if name == ".." {
+			if path != "" {
+				var tail string
+				path, tail = splitPath(path)
+				if tail == ".." {
+					path = joinPath(joinPath(path, ".."), "..")
+				}
+			} else {
+				path = ".."
+			}
+			continue
+		}
+		next := joinPath(path, name)
+		info, err := os.Lstat(next)
 		if err != nil || info.Mode()&os.ModeSymlink == 0 {
-			break
+			path = next
+			continue
 		}
-		target, err := os.Readlink(path)
-		if err != nil {
-			break
+		if known, ok := seen[next]; ok {
+			if known != nil {
+				path = *known
+				continue
+			}
+			return joinPath(next, rest), false // a loop
 		}
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(filepath.Dir(path), target)
+		*hops++
+		target, err := os.Readlink(next)
+		if err != nil || *hops > maxLinkHops {
+			return joinPath(next, rest), false
 		}
-		path = filepath.Clean(target)
+		seen[next] = nil
+		resolved, ok := joinRealpath(path, target, seen, hops)
+		if !ok {
+			return joinPath(resolved, rest), false
+		}
+		path = resolved
+		seen[next] = &resolved
 	}
-	parent := filepath.Dir(path)
-	if parent == path {
-		return path
+	return path, true
+}
+
+// joinPath and splitPath are posixpath.join and posixpath.split.
+func joinPath(a, b string) string {
+	if strings.HasPrefix(b, "/") {
+		return b
 	}
-	if resolved, err := filepath.EvalSymlinks(parent); err == nil {
-		return filepath.Join(resolved, filepath.Base(path))
+	if a == "" || strings.HasSuffix(a, "/") {
+		return a + b
 	}
-	return path
+	return a + "/" + b
+}
+
+func splitPath(p string) (head, tail string) {
+	at := strings.LastIndex(p, "/") + 1
+	head, tail = p[:at], p[at:]
+	if strings.Trim(head, "/") != "" {
+		head = strings.TrimRight(head, "/")
+	}
+	return head, tail
 }
 
 // listKeystore returns the DIDs of the identities saved in dir, sorted.

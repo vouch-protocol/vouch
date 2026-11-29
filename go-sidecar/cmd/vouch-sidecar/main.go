@@ -247,14 +247,29 @@ func main() {
 // and TypeScript sidecars do) instead of Go's built-in answer.
 func newHTTPServer(addr string, handler http.Handler) *http.Server {
 	return &http.Server{
-		Addr:                         addr,
-		Handler:                      handler,
-		ReadHeaderTimeout:            5 * time.Second,
-		ReadTimeout:                  15 * time.Second,
-		WriteTimeout:                 15 * time.Second,
-		IdleTimeout:                  60 * time.Second,
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: timeouts.readHeader,
+		ReadTimeout:       timeouts.read,
+		// Longer than ReadTimeout, so a client that stops sending its body
+		// still gets its answer (each refusal also sets a fresh deadline).
+		WriteTimeout:                 timeouts.write,
+		IdleTimeout:                  timeouts.idle,
 		DisableGeneralOptionsHandler: true,
 	}
+}
+
+// timeouts are the server's limits; tests shorten them.
+var timeouts = struct {
+	readHeader, read, write, idle, answer time.Duration
+}{
+	readHeader: 5 * time.Second,
+	read:       15 * time.Second,
+	write:      20 * time.Second,
+	idle:       60 * time.Second,
+	// answer is how long a refusal may take to write, counted from when it
+	// is written.
+	answer: 5 * time.Second,
 }
 
 // newSigner builds the signer for an identity and says where its post-quantum

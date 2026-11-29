@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -36,13 +37,16 @@ func TestKeystoreLinkLoopsAnswerAtOnce(t *testing.T) {
 	os.Symlink("keys/sub", filepath.Join(home, "keys"))
 	folder := filepath.Join(home, "keys")
 
-	for name, dir := range map[string]string{"entry": entry, "folder": folder} {
+	for name, c := range map[string]struct{ dir, want string }{
+		"entry":  {entry, "no signing key"},
+		"folder": {folder, "cannot use the keystore " + folder + ": it is not a folder, or it is a link that loops or leads nowhere"},
+	} {
 		for _, flag := range []string{did, ""} {
 			err := within(t, name, func() error {
-				_, err := resolveIdentity(keyOptions{did: flag, keystoreDir: dir})
+				_, err := resolveIdentity(keyOptions{did: flag, keystoreDir: c.dir})
 				return err
 			})
-			if err == nil || !strings.Contains(err.Error(), "no signing key") {
+			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("%s, --did %q: %v", name, flag, err)
 			}
 		}
@@ -218,6 +222,113 @@ func TestEveryMethodGetsTheSidecarsAnswer(t *testing.T) {
 		conn.Close()
 		if _, body, _ := strings.Cut(string(reply[:total]), "\r\n\r\n"); body != "" {
 			t.Fatalf("HEAD %s sent a body: %q", path, body)
+		}
+	}
+}
+
+// Something in the keystore's place that is not a folder is said so; a
+// folder that is not there yet holds no identity.
+func TestKeystoreFolderMustBeAFolder(t *testing.T) {
+	base := t.TempDir()
+	file := filepath.Join(base, "file")
+	os.WriteFile(file, []byte("x"), 0o600)
+	dangling := filepath.Join(base, "dangling")
+	os.Symlink("nowhere", dangling)
+	loop := filepath.Join(base, "loop")
+	os.Symlink("loop", loop)
+	for _, dir := range []string{file, dangling, loop} {
+		_, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: dir})
+		want := "cannot use the keystore " + dir + ": it is not a folder, or it is a link that loops or leads nowhere"
+		if err == nil || err.Error() != want {
+			t.Fatalf("%s: %v", dir, err)
+		}
+	}
+	if _, err := resolveIdentity(keyOptions{keystoreDir: filepath.Join(base, "missing")}); err == nil || !strings.Contains(err.Error(), "no signing key") {
+		t.Fatalf("a missing folder: %v", err)
+	}
+	// A folder reached through a link is a folder.
+	real := t.TempDir()
+	saveIdentity(t, real, testDID, seedOf(5))
+	linked := filepath.Join(base, "linked")
+	os.Symlink(real, linked)
+	if id, err := resolveIdentity(keyOptions{keystoreDir: linked}); err != nil || id.did != testDID {
+		t.Fatalf("a linked folder: %v", err)
+	}
+}
+
+// Links are followed before the ".." after them, as the operating system,
+// Python and TypeScript do: keys -> a/../b with a -> x/y is x/b.
+func TestKeystoreLinkThroughDotDot(t *testing.T) {
+	home := t.TempDir()
+	os.MkdirAll(filepath.Join(home, "x", "y"), 0o700)
+	os.MkdirAll(filepath.Join(home, "x", "b"), 0o700)
+	os.Symlink("x/y", filepath.Join(home, "a"))
+	os.Symlink("a/../b", filepath.Join(home, "keys"))
+	saveIdentity(t, filepath.Join(home, "x", "b"), testDID, seedOf(5))
+	keys := filepath.Join(home, "keys")
+	if got := realpathLoose(keys); got != filepath.Join(home, "x", "b") {
+		t.Fatalf("realpathLoose: %s", got)
+	}
+	for _, flag := range []string{testDID, ""} {
+		if id, err := resolveIdentity(keyOptions{did: flag, keystoreDir: keys}); err != nil || id.did != testDID {
+			t.Fatalf("--did %q: %v", flag, err)
+		}
+	}
+	// Parts that do not exist are kept as written; a link loop is left as
+	// written from the link where it starts.
+	if got := realpathLoose(filepath.Join(home, "missing", "..", "a", "f.json")); got != filepath.Join(home, "x", "y", "f.json") {
+		t.Fatalf("missing parts: %s", got)
+	}
+}
+
+// A client that stops sending its body and keeps the connection open still
+// gets its answer once the time for reading runs out.
+func TestStalledBodyGetsAnAnswer(t *testing.T) {
+	saved := timeouts
+	defer func() { timeouts = saved }()
+	timeouts.read, timeouts.write, timeouts.readHeader = 300*time.Millisecond, 300*time.Millisecond, 300*time.Millisecond
+	srv := httptest.NewUnstartedServer(nil)
+	srv.Config = newHTTPServer("", localHandler(t, newTestSigner(t), serverConfig{}))
+	srv.Start()
+	defer srv.Close()
+	conn, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	conn.Write([]byte("POST /sign HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"intent\":"))
+	reply := make([]byte, 4096)
+	n, _ := io.ReadAtLeast(conn, reply, 12)
+	if got := string(reply[:n]); !strings.HasPrefix(got, "HTTP/1.1 400") || !strings.Contains(got, shortBodyText) {
+		t.Fatalf("stalled body: %q", got)
+	}
+}
+
+// The body is read before any other check, on every path, as in Python: a
+// short body gets the short-body answer whatever else is wrong.
+func TestShortBodyComesBeforeOtherChecks(t *testing.T) {
+	srv := httptest.NewServer(localHandler(t, newTestSigner(t), serverConfig{token: "t0ken"}))
+	defer srv.Close()
+	addr := strings.TrimPrefix(srv.URL, "http://")
+	for _, head := range []string{
+		"POST /sign HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: text/plain\r\n",
+		"PUT /sign HTTP/1.1\r\nHost: 127.0.0.1\r\n",
+		"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n",
+		"POST /nowhere HTTP/1.1\r\nHost: 127.0.0.1\r\n",
+		"POST /sign HTTP/1.1\r\nHost: evil.example\r\n",
+	} {
+		conn, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.SetDeadline(time.Now().Add(5 * time.Second))
+		conn.Write([]byte(head + "Content-Length: 50\r\n\r\n{\"a\":1}"))
+		conn.(*net.TCPConn).CloseWrite()
+		reply, _ := io.ReadAll(conn)
+		conn.Close()
+		if got := string(reply); !strings.HasPrefix(got, "HTTP/1.1 400") || !strings.Contains(got, shortBodyText) {
+			t.Fatalf("%q: %q", head, got)
 		}
 	}
 }
