@@ -1172,6 +1172,22 @@ describe('requests that end early or that Node cannot read', () => {
             method === 'POST' ? 'Content-Type must be application/json\n' : 'method not allowed\n']);
         }
       }
+      // CONNECT, which Node hands to its own listener, is answered the same way.
+      for (const [target, status, text] of [
+        ['127.0.0.1:443', 'HTTP/1.1 400 Bad Request', 'the request target must be a path\n'],
+        ['/sign', 'HTTP/1.1 405 Method Not Allowed', 'method not allowed\n'],
+        ['/sign/hybrid', 'HTTP/1.1 405 Method Not Allowed', 'method not allowed\n'],
+        ['/nowhere', 'HTTP/1.1 404 Not Found', 'not found\n'],
+      ]) {
+        const answer = await sendThen(port, `CONNECT ${target} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n`, 'end');
+        expect([target, ...statusAndText(answer)]).toEqual([target, status, text]);
+      }
+      const health = statusAndText(await sendThen(port, 'CONNECT /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n', 'end'));
+      expect([health[0], JSON.parse(health[1]).status]).toEqual(['HTTP/1.1 200 OK', 'operational']);
+      expect(statusAndText(await sendThen(port, 'CONNECT x:1 HTTP/1.1\r\n\r\n', 'end'))).toEqual([
+        'HTTP/1.1 400 Bad Request',
+        'invalid request: the request has no Host header\n',
+      ]);
       for (const [target, status] of [['/health', 'HTTP/1.1 200 OK'], ['/sign', 'HTTP/1.1 405 Method Not Allowed'], ['/nowhere', 'HTTP/1.1 404 Not Found']]) {
         const answer = await sendThen(port, `HEAD ${target} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n`, 'end');
         expect([target, ...statusAndText(answer)]).toEqual([target, status, '']);
@@ -1294,6 +1310,23 @@ describe('a keystore folder that cannot be used', () => {
     fs.mkdirSync(path.join(home, 'elsewhere'));
     fs.symlinkSync(path.join(home, 'elsewhere'), keyDir);
     expect(await startupError()).toMatch(/^no signing key found: /);
+  });
+
+  it('that its owner cannot look into holds no key, as in Python', async () => {
+    if (process.platform === 'win32' || process.getuid?.() === 0) return;
+    place('python-unlocked.json', 'did:web:python.example');
+    for (const mode of [0o000, 0o600]) {
+      fs.chmodSync(keyDir, mode);
+      try {
+        expect([mode, await startupError(['--did', 'did:web:python.example'])]).toEqual([
+          mode,
+          expect.stringMatching(/^no signing key for did:web:python\.example: /),
+        ]);
+        expect(await startupError()).toMatch(/^no signing key found: /);
+      } finally {
+        fs.chmodSync(keyDir, 0o700);
+      }
+    }
   });
 
   it('is made when it is missing, readable by its owner only', async () => {

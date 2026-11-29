@@ -286,6 +286,10 @@ describe.skipIf(!ready)('the TypeScript and Python sidecars on one identity', ()
           (target) => `${method} ${target} HTTP/1.1\r\n${host}Content-Length: 0\r\nConnection: close\r\n\r\n`
         )
       ),
+      // CONNECT, in authority form and with a path.
+      ...['127.0.0.1:443', '/sign', '/health', '/nowhere'].map(
+        (target) => `CONNECT ${target} HTTP/1.1\r\n${host}Connection: close\r\n\r\n`
+      ),
       // Content-Type: only spaces and tabs are taken off.
       `POST /sign HTTP/1.1\r\n${host}Content-Type:  \tapplication/json\t \r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]`,
     ];

@@ -30,7 +30,8 @@
 
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer, STATUS_CODES, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { Duplex } from 'node:stream';
 import * as net from 'node:net';
 import { getSystemErrorMap } from 'node:util';
 
@@ -1103,6 +1104,37 @@ export function createSidecarServer(sidecar: Sidecar | SidecarConfig): Server {
       'Content-Type: text/plain; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\n' +
       `Content-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`
     );
+  });
+  // Node hands a CONNECT request to a 'connect' listener, not to the request
+  // handler, and drops it when there is none. It is answered as the handler
+  // would answer it: an authority-form target is not a path, and a path gets
+  // the answer for its method.
+  server.on('connect', (req: IncomingMessage, socket: Duplex) => {
+    socket.on('error', () => socket.destroy());
+    const target = req.url ?? '';
+    const oneDotX = req.httpVersionMajor === 1 && (req.httpVersionMinor === 0 || req.httpVersionMinor === 1);
+    const problem = oneDotX ? transportProblem(req.rawHeaders, target) : { status: 400, reason: NOT_HTTP_TEXT };
+    let response: SidecarResponse;
+    if (problem) {
+      instance.logRefusal(problem.status, problem.reason, target);
+      response = {
+        status: problem.status,
+        body: Buffer.from(problem.reason + '\n', 'utf8'),
+        contentType: 'text/plain; charset=utf-8',
+        wwwAuthenticate: false,
+      };
+    } else {
+      response = instance.handle(req.method ?? 'CONNECT', target, req.headers, Buffer.alloc(0));
+    }
+    const head = [
+      `HTTP/1.1 ${response.status} ${STATUS_CODES[response.status] ?? ''}`,
+      `Content-Type: ${response.contentType}`,
+      `Content-Length: ${response.body.length}`,
+      ...(response.status !== 200 ? ['X-Content-Type-Options: nosniff'] : []),
+      ...(response.wwwAuthenticate ? ['WWW-Authenticate: Bearer'] : []),
+      'Connection: close',
+    ];
+    socket.end(Buffer.concat([Buffer.from(head.join('\r\n') + '\r\n\r\n', 'latin1'), response.body]));
   });
   return server;
 }

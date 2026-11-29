@@ -295,6 +295,9 @@ async function identityFromKeystore(o: ResolveIdentityOptions): Promise<Resolved
   let file: string;
   try {
     file = listing.filename(did);
+    // A file that is not there, or cannot be seen (a folder its owner cannot
+    // look into), is no key, as Python's os.path.lexists says.
+    fs.lstatSync(file);
   } catch {
     throw noKeyError(did);
   }

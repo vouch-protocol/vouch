@@ -41,9 +41,8 @@ describe('recovery vector', () => {
       const did = c.input.did || undefined;
       if (c.expected.error) {
         expect(() => recoverIdentity(c.input.shares, { did })).toThrow();
-        // The same words as the Python reference. Where Python adds its own
-        // codec's detail after "it is not valid JSON text:", the words up to
-        // there match.
+        // The same words as the Python reference, which never passes on what
+        // a parser says.
         let message = '';
         try {
           recoverIdentity(c.input.shares, { did });
@@ -52,13 +51,7 @@ describe('recovery vector', () => {
         }
         const want = pythonErrors[c.name];
         expect(want, `no Python message recorded for "${c.name}"`).toBeDefined();
-        const cut = want.indexOf('it is not valid JSON text:');
-        if (cut >= 0) {
-          const head = want.slice(0, cut + 'it is not valid JSON text:'.length);
-          expect(message.startsWith(head)).toBe(true);
-        } else {
-          expect(message).toBe(want);
-        }
+        expect(message).toBe(want);
         return;
       }
       const got = recoverIdentity(c.input.shares, { did });

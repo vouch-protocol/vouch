@@ -16,9 +16,9 @@
 import * as crypto from 'crypto';
 
 import { canonicalize } from './jcs';
-import { checkStoredKey, IdentityError } from './keystore';
+import { checkStoredKey, IdentityError, loadJsonText, MAX_FILE_DEPTH, TOO_DEEP_TEXT } from './keystore';
 import { encodeEd25519Public } from './multikey';
-import { isJsonObject, pyB64Decode, pyB64Encode } from './pycompat';
+import { isJsonObject, nestingTooDeep, pyB64Decode, pyB64Encode, PyFloat } from './pycompat';
 
 // ---------------------------------------------------------------------------
 // GF(2^8) arithmetic (AES field, reducing polynomial 0x11b)
@@ -214,19 +214,18 @@ function strictBase64(text: unknown, what: string): Uint8Array {
   return raw;
 }
 
-/** True when `text` holds no lone UTF-16 surrogate. */
-function isWellFormed(text: string): boolean {
-  return !/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(text);
-}
-
-/** Every string in a parsed JSON value, keys included, is well formed. */
-function allWellFormed(value: unknown): boolean {
-  if (typeof value === 'string') return isWellFormed(value);
-  if (Array.isArray(value)) return value.every(allWellFormed);
+/** Floats as plain numbers; integers beyond the safe range stay exact bigints. */
+function withDoubles(value: unknown): unknown {
+  if (value instanceof PyFloat) return value.value;
+  if (Array.isArray(value)) return value.map(withDoubles);
   if (isJsonObject(value)) {
-    return Object.entries(value).every(([k, v]) => isWellFormed(k) && allWellFormed(v));
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      Object.defineProperty(out, k, { value: withDoubles(v), writable: true, enumerable: true, configurable: true });
+    }
+    return out;
   }
-  return true;
+  return value;
 }
 
 function seedFromPrivateJwk(privateKeyJwk: string): Uint8Array {
@@ -353,16 +352,25 @@ function decodeShare(share: string): { setId: Buffer; threshold: number; piece: 
   };
 }
 
-/** Read J, which must be exactly its own canonical JSON with the known members. */
+/**
+ * Read J, which must be exactly its own canonical JSON with the known members
+ * (Python's `_parse_backup`). The reasons are fixed texts, as in the Python,
+ * Go and Rust readers: what a parser says about broken text is never passed on.
+ */
 function parseBackup(body: Uint8Array): { seed: Uint8Array; did: string | null; keys: RecoveryKey[] } {
+  // Depth first, by the scan every reader shares.
+  if (nestingTooDeep(body, MAX_FILE_DEPTH)) throw new Error(TOO_DEEP_TEXT);
   let backup: unknown;
+  let canonical: Uint8Array;
   try {
-    backup = JSON.parse(UTF8.decode(body));
-  } catch (e) {
-    throw new Error(`it is not valid JSON text: ${(e as Error).message}`);
+    // NaN, Infinity and integers over 4300 digits are not JSON text here,
+    // and neither is text with a lone surrogate (canonicalize refuses it).
+    backup = withDoubles(loadJsonText(UTF8.decode(body)));
+    canonical = canonicalize(backup);
+  } catch {
+    throw new Error('it is not valid JSON text');
   }
-  if (!allWellFormed(backup)) throw new Error('it is not valid JSON text: it holds a lone surrogate');
-  if (!Buffer.from(canonicalize(backup)).equals(Buffer.from(body))) {
+  if (!Buffer.from(canonical).equals(Buffer.from(body))) {
     throw new Error('it is not in canonical form');
   }
   if (

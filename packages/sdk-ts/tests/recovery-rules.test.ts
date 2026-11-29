@@ -169,17 +169,40 @@ describe('reading the backup', () => {
     expect(refusal(craft(`{"keys":[],"seed":"${escaped}","v":2}`))).toBe(unreadable('it is not in canonical form'));
     expect(refusal(craft('[]'))).toBe(unreadable('it has unexpected members'));
     expect(refusal(craft('"text"'))).toBe(unreadable('it has unexpected members'));
-    expect(refusal(craft('{"keys"'))).toMatch(/^the recovered backup cannot be read: it is not valid JSON text:/);
+    expect(refusal(craft('{"keys"'))).toBe(unreadable('it is not valid JSON text'));
+  });
+
+  test('broken text gets fixed reasons, never the words of a parser', () => {
+    const notJson = unreadable('it is not valid JSON text');
+    // Depth first, whatever else is wrong, by the scan every reader shares.
+    expect(refusal(craft('['.repeat(20000)))).toBe(unreadable('it is nested too deeply (more than 64 levels)'));
+    expect(refusal(craft(Buffer.concat([Buffer.from('{"x":' + '['.repeat(70)), Buffer.from([0xff])])))).toBe(
+      unreadable('it is nested too deeply (more than 64 levels)')
+    );
+    for (const body of [
+      `{"keys":[],"seed":"${seedText}","v":NaN}`,
+      `{"keys":[],"seed":"${seedText}","v":-Infinity}`,
+      `{"keys":[],"seed":"${seedText}","v":${'9'.repeat(4301)}}`,
+      `{"keys":[],"seed":"\\ud800","v":2}`,
+      `{"keys":[],"seed":"${seedText}","v":2,"\\udfff":1}`,
+      `{"keys":[],"seed":"${seedText}","v":1e400}`,
+      '{"keys":[],"seed":"abc',
+      `{"keys":[],"seed":"${seedText}","v":2}}`,
+      '{"keys":[' + '['.repeat(60) + ']'.repeat(60) + '],"v":2,,}',
+    ]) {
+      expect([body.slice(0, 40), refusal(craft(body))]).toEqual([body.slice(0, 40), notJson]);
+    }
+    expect(refusal(craft(Buffer.from([0x7b, 0x22, 0xff, 0x22, 0x3a, 0x31, 0x7d])))).toBe(notJson);
   });
 
   test('it must be valid UTF-8 with no lone surrogate anywhere', () => {
     const notUtf8 = Buffer.concat([Buffer.from(`{"did":"did:web:`), Buffer.from([0xc3, 0x28]), Buffer.from(`","keys":[],"seed":"${seedText}","v":2}`)]);
-    expect(refusal(craft(notUtf8))).toMatch(/^the recovered backup cannot be read: it is not valid JSON text:/);
+    expect(refusal(craft(notUtf8))).toBe(unreadable('it is not valid JSON text'));
     // An encoded surrogate (CESU-8) is not UTF-8 either.
     const cesu = Buffer.concat([Buffer.from(`{"did":"did:web:`), Buffer.from([0xed, 0xa0, 0x80]), Buffer.from(`","keys":[],"seed":"${seedText}","v":2}`)]);
-    expect(refusal(craft(cesu))).toMatch(/not valid JSON text/);
+    expect(refusal(craft(cesu))).toBe(unreadable('it is not valid JSON text'));
     const loneInRow = backup({}, [{ alg: 'X-1', id: '#key-3\\udc00', private_key: 'AAAA', public_key: 'z1' }]).replace('\\\\udc00', '\\udc00');
-    expect(refusal(craft(loneInRow))).toMatch(/not valid JSON text/);
+    expect(refusal(craft(loneInRow))).toBe(unreadable('it is not valid JSON text'));
     // A pair is fine.
     const pair = backup({ did: 'did:web:x\u{1f600}' });
     expect(recoverIdentity(craft(pair)).did).toBe('did:web:x\u{1f600}');
