@@ -1,5 +1,5 @@
 {
-  "description": "v1.7 capability-attenuation delegation-chain validation vectors. Each case is a request to the delegation validator and the expected verdict. Every conforming implementation (Rust core, Python, Go, TypeScript) MUST produce the expected verdict. Request/verdict schema is defined in core::attenuation::validate_chain_json. A runner sends `requestJson` as is when a case has it; otherwise it serialises `request`, first setting the value at `inflate.path` to `inflate.char` repeated `inflate.count` times when a case has `inflate`. Only `valid`, `code`, `dimension`, `limit` and `linkIndex` are pinned. Rules: a dimension a link writes as null or with the wrong type is refused on every link, and a malformed root bound refuses the chain; a resource with a backslash, %2F or %5C (any case), an ASCII control character, or a '.' or '..' segment (with %2e read as '.') before the first '?' or '#' is refused; rates compare child.limit * parent.window <= parent.limit * child.window in exact integers, limits are integers 0..2^53-1, windows are P[nM][nD][T[nH][nM][nS]] with ASCII digits, a month of 30 days and at most 2^53-1 seconds; budget numbers and revokedIndices are integers 0..2^53-1 and clockSkewSeconds 0..120 (an integral float such as 2.0 counts as 2); a request option that is present must be well formed (null included); trustedRoots is a list of strings and an empty list trusts nobody; times follow test-vectors/time and compare to the nanosecond; policies compare in the JSON data model (true is not 1, 9 equals 9.0); there is no fixed depth limit, a caller's maxDepth still applies, a chain whose compact JSON encoding is larger than 1 MiB is refused with limit 'size', and JSON nested deeper than 128 levels is malformed; a TTL budget refuses a link whose effective window is open.",
+  "description": "v1.7 capability-attenuation delegation-chain validation vectors. Each case is a request to the delegation validator and the expected verdict. Every conforming implementation (Rust core, Python, Go, TypeScript) MUST produce the expected verdict. Request/verdict schema is defined in core::attenuation::validate_chain_json. A runner sends `requestJson` as is when a case has it; otherwise it serialises `request`, first setting the value at `inflate.path` to `inflate.char` repeated `inflate.count` times when a case has `inflate`. Only `valid`, `code`, `dimension`, `limit` and `linkIndex` are pinned. Rules: a dimension a link writes as null or with the wrong type is refused on every link, and a malformed root bound refuses the chain; a resource with a backslash, %2F or %5C (any case), an ASCII control character, or a '.' or '..' segment (with %2e read as '.') before the first '?' or '#' is refused; a child rate (cl per cw seconds) is within its parent (pl per pw seconds) only if cl <= pl and cl * ceil(pw / cw) <= pl, in exact integers (no burst the parent forbids), limits are integers 0..2^53-1, windows are P[nM][nD][T[nH][nM][nS]] with ASCII digits, a month of 30 days and at most 2^53-1 seconds; budget numbers and revokedIndices are integers 0..2^53-1 and clockSkewSeconds 0..120 (an integral float such as 2.0 counts as 2); a request option that is present must be well formed (null included); trustedRoots is a list of strings and an empty list trusts nobody; times follow test-vectors/time and compare to the nanosecond; policies compare in the JSON data model (true is not 1, 9 equals 9.0); there is no fixed depth limit, a caller's maxDepth still applies, a chain whose compact JSON encoding is larger than 1 MiB is refused with limit 'size', and JSON nested deeper than 128 levels is malformed; a TTL budget refuses a link whose effective window is open.",
   "spec": "w3c-cg-report v1.7 §9.3-9.6",
   "now": "2026-04-26T10:00:00Z",
   "cases": [
@@ -2588,7 +2588,7 @@
       }
     },
     {
-      "name": "rate_same_average_other_window_valid",
+      "name": "rate_longer_window_burst_rejected",
       "request": {
         "chain": [
           {
@@ -2625,7 +2625,9 @@
         "nowIso": "2026-04-26T10:00:00Z"
       },
       "expect": {
-        "valid": true
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
       }
     },
     {
@@ -2729,7 +2731,7 @@
             "validFrom": "2026-04-26T09:00:00Z",
             "validUntil": "2026-04-26T12:00:00Z",
             "rate": {
-              "limit": 100,
+              "limit": 30,
               "window": "P1M"
             }
           },
@@ -2744,8 +2746,260 @@
             "validFrom": "2026-04-26T09:00:00Z",
             "validUntil": "2026-04-26T12:00:00Z",
             "rate": {
-              "limit": 3,
+              "limit": 1,
               "window": "P1D"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "rate_shorter_window_burst_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 1,
+              "window": "PT1M"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "rate_shorter_window_fits_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 2,
+              "window": "PT12M"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "rate_shorter_window_uneven_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 6,
+              "window": "PT40M"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "rate_longer_window_same_limit_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "PT1H"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 10,
+              "window": "P1D"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "name": "rate_product_past_int64_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 9007199254740991,
+              "window": "PT9007199254740991S"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 9007199254740991,
+              "window": "PT1S"
+            }
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "rate"
+      }
+    },
+    {
+      "name": "rate_largest_values_restated_valid",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 9007199254740991,
+              "window": "PT9007199254740991S"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "read",
+              "target": "t",
+              "resource": "https://x/a"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "rate": {
+              "limit": 9007199254740991,
+              "window": "PT9007199254740991S"
             }
           }
         ],

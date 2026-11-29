@@ -166,10 +166,40 @@ def _rate_link(limit, window):
 
 def test_rate_compares_exactly_without_epsilon():
     assert non_expansion(_rate_link(0, "PT1H"), _rate_link(1, "P12000D")) == "rate"
-    assert non_expansion(_rate_link(10, "PT1H"), _rate_link(240, "P1D")) is None
-    assert non_expansion(_rate_link(10, "PT1H"), _rate_link(241, "P1D")) == "rate"
     big = 9007199254740991
     assert non_expansion(_rate_link(big, "PT1S"), _rate_link(big, "PT1S")) is None
+
+
+@pytest.mark.parametrize(
+    "child,window,expected",
+    [
+        (240, "P1D", False),  # same average, but all 240 can land in one hour
+        (10, "P1D", True),  # a longer window may keep the parent's limit
+        (11, "P1D", False),
+        (1, "PT1M", False),  # 60 in an hour
+        (2, "PT12M", True),  # 10 in an hour
+        (3, "PT12M", False),  # 15 in an hour
+        (6, "PT40M", False),  # two 40-minute windows fit in an hour: 12
+        (5, "PT30M", True),
+        (10, "PT1H", True),
+        (0, "PT1S", True),
+    ],
+)
+def test_rate_never_allows_a_burst_the_parent_forbids(child, window, expected):
+    from vouch.attenuation import rate_within
+
+    secs = parse_duration_seconds(window)
+    assert rate_within(child, secs, 10, 3600) is expected
+    verdict = non_expansion(_rate_link(10, "PT1H"), _rate_link(child, window))
+    assert (verdict is None) is expected
+
+
+def test_rate_product_past_int64_is_exact():
+    from vouch.attenuation import rate_within
+
+    big = 9007199254740991
+    assert rate_within(big, 1, big, big) is False
+    assert rate_within(1, 1, big, big) is True
 
 
 # ---------------------------------------------------------------------------

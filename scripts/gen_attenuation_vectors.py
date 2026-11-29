@@ -427,7 +427,9 @@ def hardening_cases() -> List[Dict[str, Any]]:
         )
     )
 
-    # Rates: each limit over its own window, compared exactly in integers.
+    # Rates: a child never allows a burst its parent forbids. With the parent at
+    # pl per pw and the child at cl per cw, the child must have cl <= pl and
+    # cl * ceil(pw / cw) <= pl, in exact integers.
     def rate_case(name, parent_rate, child_rate, expect):
         add(
             _case(
@@ -438,7 +440,10 @@ def hardening_cases() -> List[Dict[str, Any]]:
         )
 
     rate_case(
-        "rate_same_average_other_window_valid", rate10, {"limit": 240, "window": "P1D"}, VALID
+        "rate_longer_window_burst_rejected",
+        rate10,
+        {"limit": 240, "window": "P1D"},
+        _scope("rate"),
     )
     rate_case(
         "rate_just_over_other_window_rejected",
@@ -454,8 +459,34 @@ def hardening_cases() -> List[Dict[str, Any]]:
     )
     rate_case(
         "rate_month_is_thirty_days_valid",
-        {"limit": 100, "window": "P1M"},
-        {"limit": 3, "window": "P1D"},
+        {"limit": 30, "window": "P1M"},
+        {"limit": 1, "window": "P1D"},
+        VALID,
+    )
+    rate_case(
+        "rate_shorter_window_burst_rejected",
+        rate10,
+        {"limit": 1, "window": "PT1M"},
+        _scope("rate"),
+    )
+    rate_case("rate_shorter_window_fits_valid", rate10, {"limit": 2, "window": "PT12M"}, VALID)
+    rate_case(
+        "rate_shorter_window_uneven_rejected",
+        rate10,
+        {"limit": 6, "window": "PT40M"},
+        _scope("rate"),
+    )
+    rate_case("rate_longer_window_same_limit_valid", rate10, {"limit": 10, "window": "P1D"}, VALID)
+    rate_case(
+        "rate_product_past_int64_rejected",
+        {"limit": 9007199254740991, "window": "PT9007199254740991S"},
+        {"limit": 9007199254740991, "window": "PT1S"},
+        _scope("rate"),
+    )
+    rate_case(
+        "rate_largest_values_restated_valid",
+        {"limit": 9007199254740991, "window": "PT9007199254740991S"},
+        {"limit": 9007199254740991, "window": "PT9007199254740991S"},
         VALID,
     )
     rate_case("rate_integral_float_limit_valid", rate10, {"limit": 5.0, "window": "PT1H"}, VALID)
@@ -764,8 +795,9 @@ DESCRIPTION = (
     "Rules: a dimension a link writes as null or with the wrong type is refused on every "
     "link, and a malformed root bound refuses the chain; a resource with a backslash, %2F or "
     "%5C (any case), an ASCII control character, or a '.' or '..' segment (with %2e read as "
-    "'.') before the first '?' or '#' is refused; rates compare child.limit * parent.window "
-    "<= parent.limit * child.window in exact integers, limits are integers 0..2^53-1, windows "
+    "'.') before the first '?' or '#' is refused; a child rate (cl per cw seconds) is within "
+    "its parent (pl per pw seconds) only if cl <= pl and cl * ceil(pw / cw) <= pl, in exact "
+    "integers (no burst the parent forbids), limits are integers 0..2^53-1, windows "
     "are P[nM][nD][T[nH][nM][nS]] with ASCII digits, a month of 30 days and at most 2^53-1 "
     "seconds; budget numbers and revokedIndices are integers 0..2^53-1 and clockSkewSeconds "
     "0..120 (an integral float such as 2.0 counts as 2); a request option that is present "
@@ -778,11 +810,15 @@ DESCRIPTION = (
 )
 
 
+# Cases replaced by a case with a new name (kept out of the file on rewrite).
+RETIRED = {"rate_same_average_other_window_valid"}
+
+
 def render() -> str:
     vector = json.loads(OUT.read_text(encoding="utf-8"))
     vector["description"] = DESCRIPTION
     added = new_cases() + hardening_cases()
-    names = {c["name"] for c in added}
+    names = {c["name"] for c in added} | RETIRED
     vector["cases"] = [c for c in vector["cases"] if c["name"] not in names] + added
     for case in vector["cases"]:
         got = json.loads(validate_chain_json(request_text(case)))

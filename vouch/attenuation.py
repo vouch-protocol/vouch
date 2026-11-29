@@ -21,8 +21,10 @@ The rules, in plain terms (the same in every language):
   case), an ASCII control character, or a ``.`` or ``..`` path segment (also
   spelled with ``%2e``), because a server that normalises the URL would land
   outside the parent's resource.
-* Rates are compared exactly, each limit over its own window, with integers:
-  ``child.limit * parent.window <= parent.limit * child.window``.
+* Rates may never allow a burst the parent forbids. With the parent at ``pl``
+  per ``pw`` seconds and the child at ``cl`` per ``cw`` seconds, the child is
+  within the parent only if ``cl <= pl`` and ``cl * ceil(pw / cw) <= pl``, in
+  exact integers (see :func:`rate_within`).
 * Every number in a budget or a rate is an integer of the right range.
 * Times follow the one strict grammar in :mod:`vouch.timefmt`, compared to the
   nanosecond.
@@ -260,6 +262,22 @@ def parse_duration_seconds(s: Any) -> int:
     return total
 
 
+def rate_within(child_limit: int, child_window: int, parent_limit: int, parent_window: int) -> bool:
+    """True when a child rate can never allow more events than its parent.
+
+    The parent allows ``parent_limit`` events in any ``parent_window`` seconds.
+    A child window as long as the parent's (or longer) can spend its whole
+    limit in one burst, so it needs ``child_limit <= parent_limit``. A shorter
+    child window repeats ``ceil(parent_window / child_window)`` times inside
+    one parent window, so it needs ``child_limit * ceil(...) <= parent_limit``.
+    For example, under 10 per hour: 240 per day is refused (240 at once),
+    1 per minute is refused (60 in an hour), 2 per 12 minutes is allowed (10 in
+    an hour). Exact integers, no rounding, no overflow.
+    """
+    repeats = -(-parent_window // child_window)  # ceil for positive integers
+    return child_limit <= parent_limit and child_limit * repeats <= parent_limit
+
+
 def _parse_rate(rate: Any) -> Tuple[int, int]:
     """``(limit, window_seconds)`` of a rate object.
 
@@ -457,11 +475,11 @@ def non_expansion(parent: dict, child: dict) -> Optional[str]:
     if cu is not None and pu is not None and cu > pu:
         return "time"
 
-    # rate: each limit over its own window, compared exactly in integers.
+    # rate: never a burst the parent forbids, in exact integers.
     if "rate" in child and "rate" in parent:
         c_limit, c_secs = _parse_rate(child["rate"])
         p_limit, p_secs = _parse_rate(parent["rate"])
-        if c_limit * p_secs > p_limit * c_secs:
+        if not rate_within(c_limit, c_secs, p_limit, p_secs):
             return "rate"
 
     # policy: child must be equal to or stricter than the parent's.

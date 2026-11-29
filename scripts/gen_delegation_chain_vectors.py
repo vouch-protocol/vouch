@@ -418,7 +418,8 @@ def build() -> Dict[str, Any]:
             "The comparison rules are the ones in test-vectors/delegation-attenuation: a "
             "dimension a grant writes as null or with the wrong type is refused, a malformed "
             "root bound refuses the chain, unsafe resources are refused, rates compare exactly "
-            "in integers, policies compare in the JSON data model, and there is no fixed depth "
+            "in integers with no burst the parent forbids, policies compare in the JSON data model, "
+            "and there is no fixed depth "
             "limit."
         ),
         "spec": "Specification 9.3",
@@ -570,6 +571,26 @@ def _hardening_cases(case, root, a, b, root_grant, cap_root) -> None:
         grant,
         None,
         note="six links (past the old five-link limit), each narrowing the resource and the window",
+    )
+
+    # Rates never allow a burst the parent forbids (cl <= pl and cl * ceil(pw / cw) <= pl).
+    case(
+        "rate_longer_window_burst",
+        one_hop(root_grant, dict(base, rate={"limit": 240, "window": "P1D"})),
+        "scope_exceeds_parent:rate",
+        note="240 per day under 10 per hour: the same average, but 240 could land in one hour",
+    )
+    case(
+        "rate_shorter_window_burst",
+        one_hop(root_grant, dict(base, rate={"limit": 1, "window": "PT1M"})),
+        "scope_exceeds_parent:rate",
+        note="1 per minute under 10 per hour allows 60 in an hour",
+    )
+    case(
+        "rate_shorter_window_fits",
+        one_hop(root_grant, dict(base, rate={"limit": 2, "window": "PT12M"})),
+        None,
+        note="2 per 12 minutes under 10 per hour allows at most 10 in an hour",
     )
 
 
