@@ -167,7 +167,7 @@ func VerifyDualProof(
 ) (bool, error) {
 	proofs, ok := proofSet(credential["proof"])
 	if !ok {
-		return false, errors.New("dual proof requires a proof array")
+		return false, errors.New("dual proof requires a proof array of proof objects")
 	}
 	base := unsecuredDocument(credential)
 
@@ -221,25 +221,15 @@ func verifyMLDSA44Proof(
 	if mldsa44Public == nil {
 		return false, ErrMissingMLDSA44Key
 	}
-	pv, _ := proof["proofValue"].(string)
-	if pv == "" {
-		return false, errors.New("ml-dsa proof missing proofValue")
+	if t, _ := proof["type"].(string); t != ProofTypeDataIntegrity {
+		return false, fmt.Errorf("unexpected proof type: %v", proof["type"])
 	}
-
-	var (
-		signature []byte
-		err       error
-	)
-	switch pv[0] {
-	case 'u':
-		signature, err = base64.RawURLEncoding.DecodeString(pv[1:])
-	case 'z':
-		signature, err = b58Decode(pv[1:])
-	default:
-		return false, errors.New("proofValue must be multibase base64url (u) or base58btc (z)")
+	if cs, _ := proof["cryptosuite"].(string); cs != CryptosuiteMLDSA44Jcs2024 && cs != CryptosuiteMLDSA44JcsLegacy {
+		return false, fmt.Errorf("unexpected cryptosuite: %v", proof["cryptosuite"])
 	}
+	signature, err := decodeMLDSA44ProofValue(proof["proofValue"])
 	if err != nil {
-		return false, fmt.Errorf("decode proofValue: %w", err)
+		return false, err
 	}
 
 	unsigned := copyMap(proof)
@@ -257,6 +247,54 @@ func verifyMLDSA44Proof(
 		return false, err
 	}
 	return mldsa44.Verify(mldsa44Public, legacy, nil, signature), nil
+}
+
+// decodeMLDSA44ProofValue decodes an ML-DSA-44 proofValue to exactly 2420
+// bytes. The specified form is multibase base64url without padding ("u"),
+// decoded strictly: only the base64url alphabet, no padding, no line breaks,
+// and the unused trailing bits must be zero, so each signature has exactly one
+// spelling. The pre-alignment base58btc form ("z") is accepted for credentials
+// already issued.
+func decodeMLDSA44ProofValue(raw any) ([]byte, error) {
+	pv, _ := raw.(string)
+	if pv == "" {
+		return nil, errors.New("ml-dsa proof missing proofValue")
+	}
+	var (
+		signature []byte
+		err       error
+	)
+	switch pv[0] {
+	case 'u':
+		signature, err = decodeBase64URLStrict(pv[1:])
+	case 'z':
+		signature, err = b58Decode(pv[1:])
+	default:
+		return nil, errors.New("proofValue must be multibase base64url (u) or base58btc (z)")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("decode proofValue: %w", err)
+	}
+	if len(signature) != mldsa44SignatureSize {
+		return nil, fmt.Errorf("ML-DSA-44 proofValue must decode to %d bytes, got %d", mldsa44SignatureSize, len(signature))
+	}
+	return signature, nil
+}
+
+// decodeBase64URLStrict decodes unpadded base64url and refuses anything a
+// lenient decoder would skip or repair: characters outside the base64url
+// alphabet (Go's decoder silently drops CR and LF), padding, and non-zero
+// unused trailing bits.
+func decodeBase64URLStrict(s string) ([]byte, error) {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '-', c == '_':
+		default:
+			return nil, fmt.Errorf("invalid base64url character at offset %d", i)
+		}
+	}
+	return base64.RawURLEncoding.Strict().DecodeString(s)
 }
 
 // VerifyProof verifies whichever proof shape a credential carries, so callers
@@ -312,9 +350,13 @@ func proofSet(raw any) ([]map[string]any, bool) {
 	case []any:
 		out := make([]map[string]any, 0, len(v))
 		for _, item := range v {
-			if m, ok := item.(map[string]any); ok {
-				out = append(out, m)
+			m, ok := item.(map[string]any)
+			if !ok {
+				// A member that is not a proof object cannot be checked, so
+				// the set is refused rather than read without it.
+				return nil, false
 			}
+			out = append(out, m)
 		}
 		return out, true
 	case []map[string]any:
@@ -414,6 +456,9 @@ func VerifyHybridDataIntegrityProof(
 	ed25519Public ed25519.PublicKey,
 	mldsa44Public *mldsa44.PublicKey,
 ) (bool, error) {
+	if mldsa44Public == nil {
+		return false, ErrMissingMLDSA44Key
+	}
 	rawProof, ok := credential["proof"]
 	if !ok || rawProof == nil {
 		return false, errors.New("credential has no proof object")
@@ -454,7 +499,10 @@ func VerifyHybridDataIntegrityProof(
 		return false, err
 	}
 
-	if !ed25519.Verify(ed25519Public, digest, edSig) {
+	if err := CheckEd25519PublicKey(ed25519Public); err != nil {
+		return false, fmt.Errorf("public key: %w", err)
+	}
+	if !verifyEd25519Strict(ed25519Public, digest, edSig) {
 		return false, nil
 	}
 	if !mldsa44.Verify(mldsa44Public, digest, nil, mlSig) {

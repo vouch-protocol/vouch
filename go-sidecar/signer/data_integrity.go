@@ -208,13 +208,12 @@ func VerifyDataIntegrityProof(
 	if c, _ := proofMap["cryptosuite"].(string); c != CryptosuiteEddsaJcs2022 {
 		return false, fmt.Errorf("unexpected cryptosuite: %v", proofMap["cryptosuite"])
 	}
-	pv, _ := proofMap["proofValue"].(string)
-	if pv == "" || pv[0] != 'z' {
-		return false, errors.New("missing or malformed proofValue")
-	}
-	signature, err := b58Decode(pv[1:])
+	signature, err := decodeEd25519ProofValue(proofMap["proofValue"])
 	if err != nil {
-		return false, fmt.Errorf("decode proofValue: %w", err)
+		return false, err
+	}
+	if err := CheckEd25519PublicKey(publicKey); err != nil {
+		return false, fmt.Errorf("public key: %w", err)
 	}
 
 	// Reconstruct the unsigned proof by removing proofValue.
@@ -225,7 +224,7 @@ func VerifyDataIntegrityProof(
 	if err != nil {
 		return false, err
 	}
-	if ed25519.Verify(publicKey, signingInput, signature) {
+	if verifyEd25519Strict(publicKey, signingInput, signature) {
 		return true, nil
 	}
 
@@ -234,7 +233,24 @@ func VerifyDataIntegrityProof(
 	if err != nil {
 		return false, err
 	}
-	return ed25519.Verify(publicKey, legacy, signature), nil
+	return verifyEd25519Strict(publicKey, legacy, signature), nil
+}
+
+// decodeEd25519ProofValue decodes an eddsa-jcs-2022 proofValue: multibase
+// base58btc ("z") that decodes to exactly 64 bytes.
+func decodeEd25519ProofValue(raw any) ([]byte, error) {
+	pv, _ := raw.(string)
+	if pv == "" || pv[0] != 'z' {
+		return nil, errors.New("missing or malformed proofValue")
+	}
+	signature, err := b58Decode(pv[1:])
+	if err != nil {
+		return nil, fmt.Errorf("decode proofValue: %w", err)
+	}
+	if len(signature) != ed25519.SignatureSize {
+		return nil, fmt.Errorf("proofValue must decode to %d bytes, got %d", ed25519.SignatureSize, len(signature))
+	}
+	return signature, nil
 }
 
 // ---------------------------------------------------------------------------

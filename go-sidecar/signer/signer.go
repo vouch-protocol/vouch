@@ -511,8 +511,11 @@ func VerifyCompositeJWS(jwsData []byte, edPub ed25519.PublicKey, mlPub *mldsa65.
 	if err != nil {
 		return nil, fmt.Errorf("invalid Ed25519 signature encoding: %w", err)
 	}
-	if !ed25519.Verify(edPub, signingInput, edSig) {
+	if !verifyEd25519Strict(edPub, signingInput, edSig) {
 		return nil, errors.New("Ed25519 signature verification failed")
+	}
+	if mlPub == nil {
+		return nil, errors.New("ML-DSA-65 public key is required")
 	}
 
 	// Verify ML-DSA-65

@@ -64,7 +64,7 @@ type VerifyDelegatedChainOptions struct {
 	TrustedRoots map[string][]byte
 
 	// ClockSkewSeconds tolerates clock drift when checking validity windows
-	// (default 30 if zero).
+	// (default 30 if zero; at most 120).
 	ClockSkewSeconds int64
 
 	// Revoked reports whether an identifier (a device DID or a credential id)
@@ -93,8 +93,11 @@ func VerifyDelegatedChain(
 		return FleetResult{OK: false, Reason: "empty chain"}
 	}
 	skew := opts.ClockSkewSeconds
-	if skew <= 0 {
+	if skew == 0 {
 		skew = 30
+	}
+	if CheckClockSkew(skew) != nil {
+		return FleetResult{OK: false, Reason: "clock skew must be between 0 and 120 seconds"}
 	}
 	isRevoked := opts.Revoked
 	if isRevoked == nil {
@@ -104,8 +107,10 @@ func VerifyDelegatedChain(
 	// Grants embedded in a credential's own chain resolve from the trusted
 	// roots first (did:key issuers resolve offline).
 	chainKeys := make(map[string]ed25519.PublicKey, len(opts.TrustedRoots))
+	rootDIDs := make([]string, 0, len(opts.TrustedRoots))
 	for did, k := range opts.TrustedRoots {
 		chainKeys[did] = ed25519.PublicKey(k)
+		rootDIDs = append(rootDIDs, did)
 	}
 	now := formatISO8601(time.Now())
 
@@ -131,7 +136,7 @@ func VerifyDelegatedChain(
 			key, err = Ed25519FromDIDKey(issuer)
 		}
 		if err == nil {
-			ok, passport, err = verifyCredential(cred, key, now, skew, chainKeys)
+			ok, passport, err = verifyCredential(cred, key, now, skew, chainKeys, rootDIDs)
 		}
 		if err != nil || !ok || passport == nil {
 			return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d failed verification", index)}

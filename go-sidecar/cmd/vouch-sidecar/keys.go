@@ -556,7 +556,7 @@ func postQuantumKey(top map[string]json.RawMessage, sealed cipher.AEAD) (*mldsa4
 		// reader: the public key, the private key's size, then the two halves
 		// recomputed against each other (signer.MLDSA44KeysMatch, a port of
 		// vouch/mldsa_check.py).
-		algorithm, stated, err := signer.MultikeyDecode(public)
+		algorithm, stated, err := signer.MultikeyDecode(signer.CurrentMLDSA44Multikey(public))
 		if err != nil {
 			return nil, savedKeyDamaged("public key is not a Multikey")
 		}

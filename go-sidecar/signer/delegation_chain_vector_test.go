@@ -3,6 +3,7 @@ package signer
 import (
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,15 +38,27 @@ func TestDelegationChainVector(t *testing.T) {
 		now, _ := c["now"].(string)
 		cred, _ := c["credential"].(map[string]any)
 		expected, _ := c["expected"].(string)
+		var roots []string
+		if raw, ok := c["trustedRoots"].([]any); ok {
+			for _, r := range raw {
+				roots = append(roots, asString(r))
+			}
+		} else {
+			roots = []string{chainRootDID(cred)}
+		}
 		t.Run(name, func(t *testing.T) {
-			if got := VerifyDelegationChain(cred, now, 30, nil, nil); got != expected {
+			if got := VerifyDelegationChain(cred, now, 30, nil, roots); got != expected {
 				t.Fatalf("chain verdict: got %q, want %q", got, expected)
 			}
 			key, err := Ed25519FromDIDKey(issuerOf(cred))
 			if err != nil {
 				t.Fatalf("leaf key: %v", err)
 			}
-			ok, _, err := VerifyCredential(cred, key, now, 30)
+			// The full verifier needs the chain's trusted starting point.
+			if _, _, err := VerifyCredential(cred, key, now, 30); !errors.Is(err, ErrChainRootsRequired) {
+				t.Fatalf("verify without roots: err = %v, want ErrChainRootsRequired", err)
+			}
+			ok, _, err := VerifyWith(cred, WithPublicKey(key), WithNow(now), WithTrustedRoots(roots...))
 			if err != nil {
 				t.Fatalf("verify: %v", err)
 			}
@@ -123,4 +136,15 @@ func TestFleetNarrowsActionAndTarget(t *testing.T) {
 			t.Fatalf("%s/%s: expected refusal, got ok=%v reason=%q", c.action, c.target, r.OK, r.Reason)
 		}
 	}
+}
+
+// chainRootDID returns the first link's issuer, or "" when there is no chain.
+func chainRootDID(cred map[string]any) string {
+	subject, _ := cred["credentialSubject"].(map[string]any)
+	chain, _ := subject["delegationChain"].([]any)
+	if len(chain) == 0 {
+		return ""
+	}
+	link, _ := chain[0].(map[string]any)
+	return asString(link["issuer"])
 }

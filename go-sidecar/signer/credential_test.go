@@ -89,8 +89,10 @@ func TestJCSArrayPreservesOrder(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestMultikeyRoundtrip(t *testing.T) {
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
+	// A real public key: random bytes are usually not a point on the curve,
+	// and MultikeyDecode refuses those.
+	raw, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
 		t.Fatal(err)
 	}
 	mk, err := EncodeEd25519Public(raw)
@@ -124,8 +126,8 @@ func TestMultikeyRejectsWrongLength(t *testing.T) {
 }
 
 func TestMultikeyAlgorithmHelper(t *testing.T) {
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
+	raw, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
 		t.Fatal(err)
 	}
 	mk, err := EncodeEd25519Public(raw)

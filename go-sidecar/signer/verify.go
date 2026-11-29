@@ -3,9 +3,12 @@
 // CredentialPassport and verify().
 //
 // VerifyProof (data_integrity_hybrid.go) checks only the signature, whichever
-// proof shape the credential carries; this file adds the temporal and
-// structural checks Specification §8.1 requires, and builds a passport the
-// same shape as the Python and TypeScript SDKs return.
+// proof shape the credential carries; this file adds the binding, temporal
+// and structural checks Specification §8.1 requires, and builds a passport
+// the same shape as the Python and TypeScript SDKs return.
+//
+// VerifyWith is the full verifier. VerifyCredential and Verify are the older
+// entry points; they run the same checks.
 
 package signer
 
@@ -13,9 +16,13 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/attenuation"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 )
 
 // CredentialPassport is a verified credential, with the intent and delegation
@@ -51,10 +58,237 @@ func intentString(intent map[string]any, key string) string {
 	return ""
 }
 
+// Errors the verifier returns for a caller-side problem, as opposed to an
+// invalid credential (which returns false with a nil error).
+var (
+	// ErrNoVerificationKey: no key was supplied and the issuer's key cannot be
+	// resolved here (only did:key resolves offline).
+	ErrNoVerificationKey = errors.New("vouch: no key to check the signature with")
+
+	// ErrChainRootsRequired: the credential carries a delegation chain and the
+	// caller named no trusted starting points.
+	ErrChainRootsRequired = errors.New("the chain's starting point is not trusted: pass trusted roots")
+
+	// ErrReplayStore: the replay store could not answer, so the credential is
+	// refused rather than accepted untracked.
+	ErrReplayStore = errors.New("vouch: the replay store could not be checked")
+)
+
+// SupportedVouchVersions lists every credentialSubject.vouchVersion this
+// codebase has issued. A credential with any other value, or none, is refused.
+var SupportedVouchVersions = []string{ProtocolVersion}
+
+// MaxEncodedChainBytes is the resource guard on a delegation chain: a chain
+// whose JSON encoding is larger than this is refused before any signature is
+// checked (reason "verifier_budget_exceeded"). There is no fixed depth limit;
+// a chain is limited by scope narrowing, not by its number of links.
+const MaxEncodedChainBytes = 1 << 20
+
+// ReasonBudgetExceeded is the chain reason for the encoded-size guard.
+const ReasonBudgetExceeded = "verifier_budget_exceeded"
+
+// ReplayStore remembers credentials a verifier has already accepted.
+//
+// CheckAndMark must be atomic: it records key until expiresAt and reports
+// fresh=true only for the first caller to present that key. It returns an
+// error when it cannot answer (the verifier then refuses).
+type ReplayStore interface {
+	CheckAndMark(key string, expiresAt time.Time) (fresh bool, err error)
+}
+
+// KeyResolver returns the Ed25519 public key for a DID, used for delegation
+// chain grant issuers that are not did:key. Return an error when the key
+// cannot be found.
+type KeyResolver func(did string) (ed25519.PublicKey, error)
+
+// MLDSA44KeyResolver returns the ML-DSA-44 public key for a DID, used to check
+// the post-quantum half of each delegation grant when the caller requires the
+// post-quantum profile.
+type MLDSA44KeyResolver func(did string) (*mldsa44.PublicKey, error)
+
+// VerifyOption configures VerifyWith.
+type VerifyOption func(*verifyConfig)
+
+type verifyConfig struct {
+	publicKey        []byte
+	mldsa44          *mldsa44.PublicKey
+	now              string
+	skew             int64
+	trustedRoots     []string
+	rootKeys         map[string]ed25519.PublicKey
+	keyResolver      KeyResolver
+	mldsaResolver    MLDSA44KeyResolver
+	replay           ReplayStore
+	requirePQ        bool
+	expectedResource string
+	hasExpected      bool
+	statusFetch      StatusListFetcher
+	err              error
+}
+
+// addRoot records a trusted root, accepting a bare domain for its did:web.
+func (c *verifyConfig) addRoot(value string) (string, bool) {
+	did, err := NormalizeTrustedRoot(value)
+	if err != nil {
+		if c.err == nil {
+			c.err = err
+		}
+		return "", false
+	}
+	c.trustedRoots = append(c.trustedRoots, did)
+	return did, true
+}
+
+// WithPublicKey checks the proof with this Ed25519 public key. Without it, a
+// did:key issuer's key is read from the DID; any other issuer is refused with
+// ErrNoVerificationKey. For a did:key issuer the key must be the DID's key.
+func WithPublicKey(key []byte) VerifyOption {
+	return func(c *verifyConfig) { c.publicKey = key }
+}
+
+// WithMLDSA44PublicKey supplies the issuer's ML-DSA-44 key. It also means the
+// caller requires the post-quantum profile: the credential must carry a proof
+// set, and every delegation grant must carry a valid dual proof.
+func WithMLDSA44PublicKey(key *mldsa44.PublicKey) VerifyOption {
+	return func(c *verifyConfig) {
+		c.mldsa44 = key
+		if key != nil {
+			c.requirePQ = true
+		}
+	}
+}
+
+// WithNow evaluates the validity windows at this protocol time instead of the
+// current time.
+func WithNow(nowISO string) VerifyOption {
+	return func(c *verifyConfig) { c.now = nowISO }
+}
+
+// WithClockSkew sets the allowed clock skew in seconds (0 to 120; default 30).
+func WithClockSkew(seconds int64) VerifyOption {
+	return func(c *verifyConfig) { c.skew = seconds }
+}
+
+// WithTrustedRoots names the DIDs a delegation chain may start from. A bare
+// domain is short for its did:web ("yourcompany.com" is
+// "did:web:yourcompany.com"). A credential that carries a chain is refused
+// without trusted roots; a root that is neither a DID nor a domain name makes
+// VerifyWith return an error.
+func WithTrustedRoots(dids ...string) VerifyOption {
+	return func(c *verifyConfig) {
+		for _, d := range dids {
+			c.addRoot(d)
+		}
+	}
+}
+
+// WithTrustedRootKeys names trusted roots together with their keys: each DID
+// becomes a trusted starting point and its key resolves grants it issued.
+func WithTrustedRootKeys(roots map[string]ed25519.PublicKey) VerifyOption {
+	return func(c *verifyConfig) {
+		if c.rootKeys == nil {
+			c.rootKeys = make(map[string]ed25519.PublicKey, len(roots))
+		}
+		for root, key := range roots {
+			if did, ok := c.addRoot(root); ok {
+				c.rootKeys[did] = key
+			}
+		}
+	}
+}
+
+// WithChainKeys supplies keys for delegation grant issuers that are not
+// did:key, without making them trusted starting points.
+func WithChainKeys(keys map[string]ed25519.PublicKey) VerifyOption {
+	return func(c *verifyConfig) {
+		if c.rootKeys == nil {
+			c.rootKeys = make(map[string]ed25519.PublicKey, len(keys))
+		}
+		for did, key := range keys {
+			if _, set := c.rootKeys[did]; !set {
+				c.rootKeys[did] = key
+			}
+		}
+	}
+}
+
+// WithKeyResolver resolves delegation grant issuer keys the other options do
+// not supply (for example a did:web resolver).
+func WithKeyResolver(resolver KeyResolver) VerifyOption {
+	return func(c *verifyConfig) { c.keyResolver = resolver }
+}
+
+// WithMLDSA44KeyResolver resolves each delegation grant issuer's ML-DSA-44 key
+// when the post-quantum profile is required.
+func WithMLDSA44KeyResolver(resolver MLDSA44KeyResolver) VerifyOption {
+	return func(c *verifyConfig) { c.mldsaResolver = resolver }
+}
+
+// WithRequirePostQuantum requires the post-quantum profile: the credential
+// must carry a proof set (so WithMLDSA44PublicKey is needed too) and every
+// delegation grant must carry a valid dual proof.
+func WithRequirePostQuantum() VerifyOption {
+	return func(c *verifyConfig) { c.requirePQ = true }
+}
+
+// WithReplayStore tracks accepted credentials: after every other check
+// passes, the verifier atomically checks and marks issuer + SHA-256 of the
+// proofValue, kept until validUntil plus the skew. A second presentation is
+// refused. Without a store there is no replay tracking at all.
+func WithReplayStore(store ReplayStore) VerifyOption {
+	return func(c *verifyConfig) { c.replay = store }
+}
+
+// WithStatusFetcher checks credentialStatus (Specification §11.2) with the
+// strict status check (CheckCredentialStatus): the credential's own entries,
+// with the issuer's key, and those of every delegation grant, with each grant
+// issuer's key. A revoked or suspended credential is refused, and so is one
+// whose status cannot be established. Without this option VerifyWith does not
+// read credentialStatus at all, so a verifier built on this package must pass
+// it, or call CheckCredentialStatus itself, for credentials that carry status.
+func WithStatusFetcher(fetch StatusListFetcher) VerifyOption {
+	return func(c *verifyConfig) { c.statusFetch = fetch }
+}
+
+// WithExpectedResource refuses a credential whose intent.resource is not
+// exactly resource (the request's effective resource).
+func WithExpectedResource(resource string) VerifyOption {
+	return func(c *verifyConfig) {
+		c.expectedResource = resource
+		c.hasExpected = true
+	}
+}
+
+// VerifyWith verifies a credential: the proof (every member of a proof set,
+// each made for assertionMethod by a verification method of the issuer), the
+// vouchVersion, the validity window, the intent.resource binding, the
+// delegation chain (which needs trusted roots), with WithStatusFetcher the
+// credential status, and, with a replay store, that the credential was not
+// presented before.
+//
+// The simplest call verifies a did:key credential whose chain starts at a
+// trusted root:
+//
+//	ok, passport, err := signer.VerifyWith(cred, signer.WithTrustedRoots("did:web:yourcompany.com"))
+//
+// err is non-nil for a caller-side problem (no key, no trusted roots for a
+// chain, a missing ML-DSA-44 key, a bad clock skew or now, a replay store
+// error); an invalid, expired or replayed credential returns (false, nil, nil).
+func VerifyWith(credential map[string]any, opts ...VerifyOption) (bool, *CredentialPassport, error) {
+	cfg := verifyConfig{skew: 30}
+	for _, o := range opts {
+		if o != nil {
+			o(&cfg)
+		}
+	}
+	return verifyCredentialCfg(credential, cfg)
+}
+
 // VerifyCredential verifies a credential's Data Integrity proof and its
 // validity window, and checks the required intent.resource binding
-// (Specification §5.4.1, §8.4). publicKey verifies the proof; nowISO and
-// clockSkewSeconds bound the validity window. Returns (valid, passport, err).
+// (Specification §5.4.1, §8.4). publicKey verifies the proof (nil resolves a
+// did:key issuer, anything else is refused); nowISO and clockSkewSeconds
+// bound the validity window. Returns (valid, passport, err).
 //
 // The proof is verified by shape, so a post-quantum credential carrying a
 // proof set verifies here the same way a classical one does. Pass the
@@ -63,8 +297,12 @@ func intentString(intent map[string]any, key string) string {
 // proof returns ErrMissingMLDSA44Key rather than passing on the Ed25519 proof
 // alone.
 //
-// err is non-nil for a malformed credential's key requirements; an otherwise
-// well-formed but invalid/expired credential returns (false, nil, nil).
+// A credential that carries a delegation chain needs trusted roots, which
+// this entry point cannot take: it returns ErrChainRootsRequired. Use
+// VerifyWith with WithTrustedRoots.
+//
+// err is non-nil for a caller-side problem; an otherwise well-formed but
+// invalid/expired credential returns (false, nil, nil).
 func VerifyCredential(
 	credential map[string]any,
 	publicKey []byte,
@@ -72,20 +310,93 @@ func VerifyCredential(
 	clockSkewSeconds int64,
 	mldsa44PublicKey ...*mldsa44.PublicKey,
 ) (bool, *CredentialPassport, error) {
-	return verifyCredential(credential, publicKey, nowISO, clockSkewSeconds, nil, mldsa44PublicKey...)
+	if nowISO == "" {
+		return false, nil, errors.New("parse now: empty timestamp")
+	}
+	cfg := verifyConfig{publicKey: publicKey, now: nowISO, skew: clockSkewSeconds}
+	WithMLDSA44PublicKey(optionalMLDSA44(mldsa44PublicKey))(&cfg)
+	return verifyCredentialCfg(credential, cfg)
 }
 
-// verifyCredential is VerifyCredential with keys for non-did:key delegation
-// chain grant issuers (chainKeys).
+// verifyCredential is the fleet path: chainKeys resolve grant issuers that are
+// not did:key, and trustedRoots are the chain's starting points.
 func verifyCredential(
 	credential map[string]any,
 	publicKey []byte,
 	nowISO string,
 	clockSkewSeconds int64,
 	chainKeys map[string]ed25519.PublicKey,
-	mldsa44PublicKey ...*mldsa44.PublicKey,
+	trustedRoots []string,
 ) (bool, *CredentialPassport, error) {
-	proofOK, err := VerifyProof(credential, publicKey, optionalMLDSA44(mldsa44PublicKey))
+	cfg := verifyConfig{publicKey: publicKey, now: nowISO, skew: clockSkewSeconds, trustedRoots: trustedRoots}
+	WithChainKeys(chainKeys)(&cfg)
+	return verifyCredentialCfg(credential, cfg)
+}
+
+func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *CredentialPassport, error) {
+	if cfg.err != nil {
+		return false, nil, cfg.err
+	}
+	if err := timefmt.CheckSkew(cfg.skew); err != nil {
+		return false, nil, err
+	}
+	var now time.Time
+	if cfg.now == "" {
+		now = time.Now().UTC()
+	} else {
+		parsed, err := parseISO8601(cfg.now)
+		if err != nil {
+			return false, nil, fmt.Errorf("parse now: %w", err)
+		}
+		now = parsed
+	}
+	if credential == nil {
+		return false, nil, nil
+	}
+	issuer := issuerOf(credential)
+
+	// The key that checks the proof (D1): supplied, or read from a did:key.
+	publicKey := cfg.publicKey
+	if IsDIDKey(issuer) {
+		resolved, err := Ed25519FromDIDKey(issuer)
+		if err != nil {
+			return false, nil, nil //nolint:nilerr // an unusable did:key is an invalid credential
+		}
+		if publicKey == nil {
+			publicKey = resolved
+		} else if !ed25519.PublicKey(publicKey).Equal(resolved) {
+			// The proof names the did:key's own key; a different key cannot
+			// stand in for it.
+			return false, nil, nil
+		}
+	}
+	if publicKey == nil {
+		return false, nil, ErrNoVerificationKey
+	}
+
+	// The delegation chain needs trusted starting points (D25), and an
+	// oversized chain is refused before any signature is checked (D20).
+	subjectRaw, hasSubject := credential["credentialSubject"]
+	subject, _ := subjectRaw.(map[string]any)
+	if hasSubject && subject == nil {
+		return false, nil, nil
+	}
+	chainPresent := chainIsPresent(subject)
+	if chainPresent {
+		if len(cfg.trustedRoots) == 0 {
+			return false, nil, ErrChainRootsRequired
+		}
+		if chainOverBudget(subject["delegationChain"]) {
+			return false, nil, nil
+		}
+	}
+
+	// Every proof is bound to the issuer and made for assertionMethod (D6).
+	if !proofsBoundToIssuer(credential, issuer) {
+		return false, nil, nil
+	}
+
+	proofOK, err := VerifyProof(credential, publicKey, cfg.mldsa44)
 	if err != nil {
 		if errors.Is(err, ErrMissingMLDSA44Key) {
 			return false, nil, err
@@ -95,39 +406,85 @@ func verifyCredential(
 	if !proofOK {
 		return false, nil, nil
 	}
-
-	now, err := parseISO8601(nowISO)
-	if err != nil {
-		return false, nil, fmt.Errorf("parse now: %w", err)
+	if cfg.requirePQ && !carriesPostQuantumProof(credential["proof"]) {
+		return false, nil, nil
 	}
-	validFrom, vfErr := parseISO8601(asString(credential["validFrom"]))
-	validUntil, vuErr := parseISO8601(asString(credential["validUntil"]))
+	if !proofExpiryOK(credential, now, cfg.skew) {
+		return false, nil, nil
+	}
+
+	// Validity window at full precision; an inverted window is refused.
+	validFrom, vfErr := parseISO8601Any(credential["validFrom"])
+	validUntil, vuErr := parseISO8601Any(credential["validUntil"])
 	if vfErr != nil || vuErr != nil {
 		return false, nil, nil
 	}
-
-	skew := time.Duration(clockSkewSeconds) * time.Second
-	if now.Sub(validUntil) > skew {
-		return false, nil, nil
-	}
-	if validFrom.Sub(now) > skew {
+	if timefmt.WindowState(now, &validFrom, &validUntil, cfg.skew) != timefmt.WindowOK {
 		return false, nil, nil
 	}
 
-	subject, _ := credential["credentialSubject"].(map[string]any)
 	if subject == nil {
 		return false, nil, nil
 	}
+	if !vouchVersionSupported(subject["vouchVersion"]) {
+		return false, nil, nil
+	}
 	intent, _ := subject["intent"].(map[string]any)
-	if intent == nil || asString(intent["resource"]) == "" {
+	if intent == nil {
+		return false, nil, nil
+	}
+	resource, isString := intent["resource"].(string)
+	if !isString || resource == "" {
+		return false, nil, nil
+	}
+	if cfg.hasExpected && resource != cfg.expectedResource {
 		return false, nil, nil
 	}
 
 	// Delegation chain (Specification 9.3): grant signatures, linkage, expiry,
-	// and non-expansion on every dimension. Chain issuers must be did:key here;
-	// call VerifyDelegationChain directly to supply other keys or pin roots.
-	if reason := VerifyDelegationChain(credential, nowISO, clockSkewSeconds, chainKeys, nil); reason != "" {
-		return false, nil, nil
+	// and non-expansion on every dimension.
+	var chain []DelegationLink
+	var chainGrants []map[string]any
+	if chainPresent {
+		chainCfg := chainConfig{
+			now:           now,
+			skew:          cfg.skew,
+			rootKeys:      cfg.rootKeys,
+			rootDIDs:      cfg.trustedRoots,
+			keyResolver:   cfg.keyResolver,
+			mldsaResolver: cfg.mldsaResolver,
+			requirePQ:     cfg.requirePQ,
+		}
+		reason, grants := verifyDelegationChainCfg(credential, chainCfg)
+		if reason != "" {
+			return false, nil, nil
+		}
+		chainGrants = grants
+		chain = linksFromGrants(grants)
+	}
+
+	// Status (D2): the credential's own entries, then each grant's.
+	if cfg.statusFetch != nil {
+		statusOpts := StatusCheckOptions{
+			Fetch:            cfg.statusFetch,
+			IssuerKey:        publicKey,
+			IssuerMLDSA44Key: cfg.mldsa44,
+			ClockSkewSeconds: cfg.skew,
+		}
+		if !checkCredentialStatusAt(credential, statusOpts, now).OK {
+			return false, nil, nil
+		}
+		for _, grant := range chainGrants {
+			if _, carries := grant["credentialStatus"]; !carries {
+				continue
+			}
+			grantOpts := statusOpts
+			grantOpts.IssuerKey = resolveChainKey(issuerOf(grant), cfg.rootKeys, cfg.keyResolver)
+			grantOpts.IssuerMLDSA44Key = resolveChainMLDSA44Key(issuerOf(grant), cfg.mldsaResolver)
+			if grantOpts.IssuerKey == nil || !checkCredentialStatusAt(grant, grantOpts, now).OK {
+				return false, nil, nil
+			}
+		}
 	}
 
 	var repScore *int
@@ -138,30 +495,24 @@ func verifyCredential(
 		}
 	}
 
-	var chain []DelegationLink
-	if rawChain, ok := subject["delegationChain"].([]any); ok {
-		for _, item := range rawChain {
-			linkMap, ok := item.(map[string]any)
-			if !ok {
-				continue
-			}
-			link := DelegationLink{
-				Issuer:  asString(linkMap["issuer"]),
-				Subject: asString(linkMap["subject"]),
-			}
-			if intentMap, ok := linkMap["intent"].(map[string]any); ok {
-				link.Intent = intentMap
-			}
-			link.ValidFrom = asString(linkMap["validFrom"])
-			link.ValidUntil = asString(linkMap["validUntil"])
-			link.ParentProofValue = asString(linkMap["parentProofValue"])
-			chain = append(chain, link)
+	// Replay (D3): only after every other check passed.
+	if cfg.replay != nil {
+		key, ok := replayKey(credential, issuer)
+		if !ok {
+			return false, nil, nil
+		}
+		fresh, err := cfg.replay.CheckAndMark(key, validUntil.Add(time.Duration(cfg.skew)*time.Second))
+		if err != nil {
+			return false, nil, fmt.Errorf("%w: %v", ErrReplayStore, err)
+		}
+		if !fresh {
+			return false, nil, nil
 		}
 	}
 
 	passport := &CredentialPassport{
 		Sub:             asString(subject["id"]),
-		Issuer:          issuerOf(credential),
+		Issuer:          issuer,
 		ValidFrom:       asString(credential["validFrom"]),
 		ValidUntil:      asString(credential["validUntil"]),
 		CredentialID:    asString(credential["id"]),
@@ -171,6 +522,144 @@ func verifyCredential(
 		RawCredential:   credential,
 	}
 	return true, passport, nil
+}
+
+// linksFromGrants builds the passport's chain from the signed grants, never
+// from the unsigned link fields beside them.
+func linksFromGrants(grants []map[string]any) []DelegationLink {
+	if len(grants) == 0 {
+		return nil
+	}
+	out := make([]DelegationLink, 0, len(grants))
+	for _, g := range grants {
+		gs, _ := g["credentialSubject"].(map[string]any)
+		gi, _ := gs["intent"].(map[string]any)
+		binding := parentProofBindingValue(g)
+		if len(binding) > 64 {
+			binding = binding[:64]
+		}
+		out = append(out, DelegationLink{
+			Issuer:           issuerOf(g),
+			Subject:          asString(gi["delegatee"]),
+			Intent:           gi,
+			ValidFrom:        asString(g["validFrom"]),
+			ValidUntil:       asString(g["validUntil"]),
+			ParentProofValue: binding,
+		})
+	}
+	return out
+}
+
+// chainIsPresent reports whether the subject carries a non-empty
+// delegationChain, or one of a shape the chain check refuses.
+func chainIsPresent(subject map[string]any) bool {
+	if subject == nil {
+		return false
+	}
+	raw, ok := subject["delegationChain"]
+	if !ok || raw == nil {
+		return false
+	}
+	switch v := raw.(type) {
+	case []any:
+		return len(v) > 0
+	case []map[string]any:
+		return len(v) > 0
+	}
+	return true
+}
+
+// chainOverBudget reports whether the chain's compact JSON encoding is larger
+// than MaxEncodedChainBytes, or it cannot be measured (not plain JSON, or
+// nested deeper than 128 levels). The size is measured the way every
+// implementation measures it (attenuation.EncodedSize).
+func chainOverBudget(chain any) bool {
+	over, err := attenuation.ChainBudgetExceeded(chain, -1)
+	return err != nil || over != ""
+}
+
+// carriesPostQuantumProof reports whether the proof is a proof set or the
+// earlier composite proof, the two shapes that carry an ML-DSA-44 signature.
+func carriesPostQuantumProof(raw any) bool {
+	switch p := raw.(type) {
+	case []any, []map[string]any:
+		return true
+	case map[string]any:
+		cs, _ := p["cryptosuite"].(string)
+		return cs == CryptosuiteHybridEddsaMldsa44
+	}
+	return false
+}
+
+// credentialProofs returns the credential's proof objects: the proof object,
+// or every member of a proof set. ok is false when the proof is missing or a
+// member is not an object.
+func credentialProofs(credential map[string]any) ([]map[string]any, bool) {
+	switch p := credential["proof"].(type) {
+	case map[string]any:
+		return []map[string]any{p}, true
+	case []any, []map[string]any:
+		proofs, ok := proofSet(p)
+		return proofs, ok && len(proofs) > 0
+	}
+	return nil, false
+}
+
+// proofsBoundToIssuer checks D6 for every proof: proofPurpose is
+// assertionMethod and the verificationMethod's DID (before '#') is the issuer.
+func proofsBoundToIssuer(credential map[string]any, issuer string) bool {
+	if issuer == "" {
+		return false
+	}
+	proofs, ok := credentialProofs(credential)
+	if !ok {
+		return false
+	}
+	for _, p := range proofs {
+		if purpose, _ := p["proofPurpose"].(string); purpose != "assertionMethod" {
+			return false
+		}
+		vm, _ := p["verificationMethod"].(string)
+		if vm == "" || strings.SplitN(vm, "#", 2)[0] != issuer {
+			return false
+		}
+	}
+	return true
+}
+
+// proofExpiryOK refuses a proof whose optional "expires" is malformed or past.
+func proofExpiryOK(credential map[string]any, now time.Time, skew int64) bool {
+	proofs, ok := credentialProofs(credential)
+	if !ok {
+		return false
+	}
+	for _, p := range proofs {
+		raw, present := p["expires"]
+		if !present {
+			continue
+		}
+		expires, err := parseISO8601Any(raw)
+		if err != nil {
+			return false
+		}
+		if timefmt.WindowState(now, nil, &expires, skew) != timefmt.WindowOK {
+			return false
+		}
+	}
+	return true
+}
+
+func vouchVersionSupported(raw any) bool {
+	v, ok := raw.(string)
+	if !ok {
+		return false
+	}
+	for _, s := range SupportedVouchVersions {
+		if v == s {
+			return true
+		}
+	}
+	return false
 }
 
 // optionalMLDSA44 unwraps the trailing optional ML-DSA-44 key argument.
@@ -184,38 +673,32 @@ func optionalMLDSA44(keys []*mldsa44.PublicKey) *mldsa44.PublicKey {
 // Verify verifies a credential, resolving the issuer's key automatically when
 // publicKey is nil: a did:key issuer resolves offline from the DID itself. A
 // did:web issuer without an explicit publicKey cannot be resolved here (no
-// network resolution in this package); pass the key explicitly for did:web.
+// network resolution in this package); it is refused with
+// ErrNoVerificationKey, so pass the key explicitly for did:web.
 //
 // A did:key encodes one key, so a post-quantum credential's ML-DSA-44 key can
 // never be resolved from the issuer. Pass it as the trailing optional argument.
+// A credential that carries a delegation chain needs trusted roots: use
+// VerifyWith with WithTrustedRoots.
 func Verify(
 	credential map[string]any,
 	publicKey []byte,
 	clockSkewSeconds int64,
 	mldsa44PublicKey ...*mldsa44.PublicKey,
 ) (bool, *CredentialPassport, error) {
-	if publicKey == nil {
-		issuer := issuerOf(credential)
-		if !IsDIDKey(issuer) {
-			return false, nil, errors.New(
-				"no public key supplied and issuer is not a did:key; pass publicKey explicitly",
-			)
-		}
-		resolved, err := Ed25519FromDIDKey(issuer)
-		if err != nil {
-			return false, nil, err
-		}
-		publicKey = resolved
-	}
-	return VerifyCredential(
-		credential, publicKey, formatISO8601(time.Now()), clockSkewSeconds, mldsa44PublicKey...,
-	)
+	cfg := verifyConfig{publicKey: publicKey, skew: clockSkewSeconds}
+	WithMLDSA44PublicKey(optionalMLDSA44(mldsa44PublicKey))(&cfg)
+	return verifyCredentialCfg(credential, cfg)
 }
 
+// issuerOf returns the credential's issuer DID: the issuer string, the id of
+// an issuer object, or the first entry of an issuer array. "" when none.
 func issuerOf(credential map[string]any) string {
 	switch v := credential["issuer"].(type) {
 	case string:
 		return v
+	case map[string]any:
+		return asString(v["id"])
 	case []any:
 		if len(v) > 0 {
 			return asString(v[0])
@@ -229,20 +712,25 @@ func asString(v any) string {
 	return s
 }
 
-// parseISO8601 parses a VC datetime string in either "...Z" or an RFC3339
-// offset form, returning a UTC time.
+// parseISO8601 parses a protocol time with the one strict grammar shared by
+// every implementation (internal/timefmt): YYYY-MM-DDTHH:MM:SS, an optional
+// 1-9 digit fraction kept at full precision, and Z or a +HH:MM / -HH:MM
+// offset. Returns the instant in UTC.
 func parseISO8601(s string) (time.Time, error) {
-	if s == "" {
-		return time.Time{}, errors.New("empty timestamp")
-	}
-	for _, layout := range []string{
-		"2006-01-02T15:04:05Z",
-		time.RFC3339,
-		time.RFC3339Nano,
-	} {
-		if t, err := time.Parse(layout, s); err == nil {
-			return t.UTC(), nil
-		}
-	}
-	return time.Time{}, fmt.Errorf("unrecognized timestamp: %s", s)
+	return timefmt.Parse(s)
+}
+
+// parseISO8601Any parses a decoded JSON value, refusing non-strings.
+func parseISO8601Any(v any) (time.Time, error) {
+	return timefmt.ParseAny(v)
+}
+
+// ParseProtocolTime parses a protocol time with the strict shared grammar.
+func ParseProtocolTime(s string) (time.Time, error) {
+	return timefmt.Parse(s)
+}
+
+// CheckClockSkew returns an error unless seconds is within 0..120.
+func CheckClockSkew(seconds int64) error {
+	return timefmt.CheckSkew(seconds)
 }
