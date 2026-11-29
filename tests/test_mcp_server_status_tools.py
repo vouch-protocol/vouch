@@ -313,3 +313,15 @@ def test_deeply_nested_json_is_refused_cleanly(own):
     assert notary.check_intent_freshness(deep, last_pulse="2026-08-02T10:00:00Z").startswith(
         "Error"
     )
+
+
+def test_verify_tool_is_single_use_and_says_so(own):
+    import inspect
+
+    _, _, signer = own
+    cred = json.dumps(signer.sign(action="read", target="files", resource="reports/q3.txt"))
+    assert notary.verify(cred).startswith("VERIFIED")
+    assert notary.verify(cred) == "REJECTED: this credential was already used"
+    source = inspect.getsource(notary)
+    start = source.index("def verify(credential_json")
+    assert "verifies once per server" in source[start : source.index("@mcp.tool()", start)]

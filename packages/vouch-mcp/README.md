@@ -106,7 +106,7 @@ VOUCH_MCP_TRANSPORT=http VOUCH_MCP_HOST=0.0.0.0 VOUCH_MCP_PORT=8080 VOUCH_RULES=
 | Tool | What it does |
 |---|---|
 | `sign(action, target, resource, post_quantum=False, valid_seconds=None)` | Issue a credential authorizing one action, bound to that exact resource, when the rules in `VOUCH_RULES` allow it (otherwise it returns a structured refusal). Pass `valid_seconds` to choose how long it stays valid. Set `post_quantum=True` for the post-quantum profile, which returns a proof set with an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof. |
-| `verify(credential_json, public_key=None)` | Verify a credential another agent or service presented. Any MCP client can verify without installing an SDK. |
+| `verify(credential_json, public_key=None)` | Verify a credential another agent or service presented. Any MCP client can verify without installing an SDK. Each credential verifies once per server: the server remembers what it accepted until it expires, so a second check of the same credential answers "this credential was already used". |
 | `create_session(purpose, valid_seconds, decay_lambda, initial_trust)` | Issue a trust-decaying session voucher (Heartbeat Protocol). |
 | `check_revocation(credential_json)` | Check a credential's `BitstringStatusList` entry for an issuer this server trusts: it verifies the credential, then the status list its issuer signed. Answers `ACTIVE`, `REVOKED`, `SUSPENDED`, `UNAVAILABLE`, `UNTRUSTED ISSUER`, `INVALID`, or not individually revocable. |
 | `get_identity()` | Return the agent's DID. |
