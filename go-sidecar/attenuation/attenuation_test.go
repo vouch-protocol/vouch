@@ -101,15 +101,23 @@ func TestGoMatchesDelegationVectors(t *testing.T) {
 }
 
 func TestRateComparisonIsExactAndDoesNotWrap(t *testing.T) {
-	// Largest limits and windows: products reach 2^106, far past int64.
-	if rateBroader(MaxSafeInteger, MaxSafeInteger, MaxSafeInteger, MaxSafeInteger) {
-		t.Fatal("equal rates compared as broader")
+	// Under 10 per hour: 240 per day is a burst of 240, 1 per minute is 60 in
+	// an hour, 2 per 12 minutes is 10 in an hour.
+	if RateWithin(240, 86400, 10, 3600) || RateWithin(1, 60, 10, 3600) || !RateWithin(2, 720, 10, 3600) {
+		t.Fatal("burst-safe rate rule is wrong")
 	}
-	if !rateBroader(MaxSafeInteger, MaxSafeInteger-1, MaxSafeInteger-1, MaxSafeInteger) {
-		t.Fatal("a slightly faster child rate was not caught")
+	if !RateWithin(10, 3600, 10, 3600) || RateWithin(11, 3600, 10, 3600) || !RateWithin(0, 1, 0, 1) {
+		t.Fatal("equal and zero rates compared wrongly")
 	}
-	if rateBroader(1, 3600, 2, 3600) || !rateBroader(2, 1800, 3, 3600) {
-		t.Fatal("ordinary rate comparison is wrong")
+	// Largest values: the product would wrap a uint64 without the 128-bit check.
+	if RateWithin(MaxSafeInteger, 1, MaxSafeInteger, MaxSafeInteger) {
+		t.Fatal("a huge repeated child rate was allowed")
+	}
+	if !RateWithin(MaxSafeInteger, MaxSafeInteger, MaxSafeInteger, MaxSafeInteger) {
+		t.Fatal("equal maximal rates refused")
+	}
+	if RateWithin(1, 0, 1, 1) || RateWithin(-1, 1, 1, 1) {
+		t.Fatal("a non-positive window or negative limit was allowed")
 	}
 	for _, w := range []string{"P99999999999999999999D", "PT9007199254740992S", "P1Y", "PT", "P", "P1DT", "pt1h", "PT1H1D"} {
 		if _, err := ParseDurationSeconds(w); err == nil {

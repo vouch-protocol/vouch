@@ -353,7 +353,10 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if credential == nil {
 		return false, nil, nil
 	}
-	issuer := issuerOf(credential)
+	issuer := credentialIssuerDID(credential)
+	if issuer == "" || !credentialShapeOK(credential) {
+		return false, nil, nil
+	}
 
 	// The key that checks the proof (D1): supplied, or read from a did:key.
 	publicKey := cfg.publicKey
@@ -381,6 +384,13 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if hasSubject && subject == nil {
 		return false, nil, nil
 	}
+	if raw, present := subject["delegationChain"]; present && raw != nil {
+		switch raw.(type) {
+		case []any, []map[string]any:
+		default:
+			return false, nil, nil // malformed_delegation
+		}
+	}
 	chainPresent := chainIsPresent(subject)
 	if chainPresent {
 		if len(cfg.trustedRoots) == 0 {
@@ -392,7 +402,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	}
 
 	// Every proof is bound to the issuer and made for assertionMethod (D6).
-	if !proofsBoundToIssuer(credential, issuer) {
+	if !proofsWellFormed(credential, issuer, now, cfg.skew) {
 		return false, nil, nil
 	}
 
@@ -407,9 +417,6 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		return false, nil, nil
 	}
 	if cfg.requirePQ && !carriesPostQuantumProof(credential["proof"]) {
-		return false, nil, nil
-	}
-	if !proofExpiryOK(credential, now, cfg.skew) {
 		return false, nil, nil
 	}
 
@@ -591,62 +598,113 @@ func carriesPostQuantumProof(raw any) bool {
 	return false
 }
 
-// credentialProofs returns the credential's proof objects: the proof object,
-// or every member of a proof set. ok is false when the proof is missing or a
-// member is not an object.
-func credentialProofs(credential map[string]any) ([]map[string]any, bool) {
-	switch p := credential["proof"].(type) {
+// credentialIssuerDID returns the issuer DID the verifier binds proofs to: the
+// issuer string, or the id of an issuer object, when it is a DID. "" otherwise.
+func credentialIssuerDID(credential map[string]any) string {
+	var issuer string
+	switch v := credential["issuer"].(type) {
+	case string:
+		issuer = v
 	case map[string]any:
-		return []map[string]any{p}, true
-	case []any, []map[string]any:
-		proofs, ok := proofSet(p)
-		return proofs, ok && len(proofs) > 0
+		issuer = asString(v["id"])
 	}
-	return nil, false
+	if !strings.HasPrefix(issuer, "did:") || len(issuer) <= 4 {
+		return ""
+	}
+	return issuer
 }
 
-// proofsBoundToIssuer checks D6 for every proof: proofPurpose is
-// assertionMethod and the verificationMethod's DID (before '#') is the issuer.
-func proofsBoundToIssuer(credential map[string]any, issuer string) bool {
-	if issuer == "" {
+// credentialShapeOK checks the VC envelope: @context starts with the VC 2.0
+// context and type includes VerifiableCredential and VouchCredential.
+func credentialShapeOK(credential map[string]any) bool {
+	ctx, ok := credential["@context"].([]any)
+	if !ok || len(ctx) == 0 || ctx[0] != VCContextV2 {
 		return false
 	}
-	proofs, ok := credentialProofs(credential)
-	if !ok {
-		return false
-	}
-	for _, p := range proofs {
-		if purpose, _ := p["proofPurpose"].(string); purpose != "assertionMethod" {
-			return false
-		}
-		vm, _ := p["verificationMethod"].(string)
-		if vm == "" || strings.SplitN(vm, "#", 2)[0] != issuer {
-			return false
-		}
-	}
-	return true
+	types, ok := credential["type"].([]any)
+	return ok && containsString(types, VCType) && containsString(types, VouchCredentialType)
 }
 
-// proofExpiryOK refuses a proof whose optional "expires" is malformed or past.
-func proofExpiryOK(credential map[string]any, now time.Time, skew int64) bool {
-	proofs, ok := credentialProofs(credential)
-	if !ok {
+var supportedCryptosuites = map[string]bool{
+	CryptosuiteEddsaJcs2022:       true,
+	CryptosuiteHybridEddsaMldsa44: true,
+	CryptosuiteMLDSA44Jcs2024:     true,
+	CryptosuiteMLDSA44JcsLegacy:   true,
+}
+
+func isMLDSA44Suite(cs string) bool {
+	return cs == CryptosuiteMLDSA44Jcs2024 || cs == CryptosuiteMLDSA44JcsLegacy
+}
+
+// proofWellFormed checks one proof (D6): a DataIntegrityProof with a supported
+// cryptosuite, proofPurpose assertionMethod, a verificationMethod whose DID
+// (before '#') is the issuer, a proofValue, a created that is not in the
+// future, and an expires that has not passed.
+func proofWellFormed(p map[string]any, issuer string, now time.Time, skew int64) bool {
+	if t, _ := p["type"].(string); t != ProofTypeDataIntegrity {
 		return false
 	}
-	for _, p := range proofs {
-		raw, present := p["expires"]
-		if !present {
-			continue
+	if cs, _ := p["cryptosuite"].(string); !supportedCryptosuites[cs] {
+		return false
+	}
+	if purpose, _ := p["proofPurpose"].(string); purpose != "assertionMethod" {
+		return false
+	}
+	vm, _ := p["verificationMethod"].(string)
+	if vm == "" || strings.SplitN(vm, "#", 2)[0] != issuer {
+		return false
+	}
+	if pv, _ := p["proofValue"].(string); pv == "" {
+		return false
+	}
+	if raw, present := p["created"]; present {
+		created, err := parseISO8601Any(raw)
+		if err != nil || timefmt.WindowState(now, &created, nil, skew) != timefmt.WindowOK {
+			return false
 		}
+	}
+	if raw, present := p["expires"]; present {
 		expires, err := parseISO8601Any(raw)
-		if err != nil {
-			return false
-		}
-		if timefmt.WindowState(now, nil, &expires, skew) != timefmt.WindowOK {
+		if err != nil || timefmt.WindowState(now, nil, &expires, skew) != timefmt.WindowOK {
 			return false
 		}
 	}
 	return true
+}
+
+// proofsWellFormed checks every proof the credential carries: a single
+// eddsa-jcs-2022 or earlier composite proof, or a proof set of exactly one
+// eddsa-jcs-2022 and one ML-DSA-44 proof, each well formed and bound to the
+// issuer.
+func proofsWellFormed(credential map[string]any, issuer string, now time.Time, skew int64) bool {
+	switch raw := credential["proof"].(type) {
+	case map[string]any:
+		if !proofWellFormed(raw, issuer, now, skew) {
+			return false
+		}
+		cs, _ := raw["cryptosuite"].(string)
+		return cs == CryptosuiteEddsaJcs2022 || cs == CryptosuiteHybridEddsaMldsa44
+	case []any, []map[string]any:
+		proofs, ok := proofSet(raw)
+		if !ok || len(proofs) != 2 {
+			return false
+		}
+		ed, ml := 0, 0
+		for _, p := range proofs {
+			if !proofWellFormed(p, issuer, now, skew) {
+				return false
+			}
+			cs, _ := p["cryptosuite"].(string)
+			switch {
+			case cs == CryptosuiteEddsaJcs2022:
+				ed++
+			case isMLDSA44Suite(cs):
+				ml++
+			}
+		}
+		return ed == 1 && ml == 1
+	}
+	return false
 }
 
 func vouchVersionSupported(raw any) bool {

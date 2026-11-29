@@ -20,8 +20,10 @@
 //     an ASCII control character, or a "." or ".." path segment (also spelled
 //     with %2e), because a server that normalises the URL would land outside
 //     the parent's resource.
-//   - Rates compare exactly, each limit over its own window, in integers:
-//     child.limit * parent.window <= parent.limit * child.window.
+//   - A rate may never allow a burst the parent forbids: with the parent at
+//     pl per pw seconds and the child at cl per cw seconds, the child is
+//     within the parent only if cl <= pl and cl * ceil(pw / cw) <= pl, in
+//     exact integers.
 //   - Every number in a budget or a rate is an integer of the right range.
 //   - Times follow the one strict protocol grammar, compared to the
 //     nanosecond.
@@ -505,12 +507,32 @@ func parseRate(rate interface{}) (int64, int64, error) {
 	return limit, secs, nil
 }
 
-// rateBroader reports child.limit * parent.window > parent.limit * child.window
-// in exact 128-bit integers.
+// RateWithin reports whether a child rate can never allow more events than its
+// parent: a longer child window lets the whole child limit through in one
+// burst, so it needs childLimit <= parentLimit; a shorter child window repeats
+// ceil(parentWindow / childWindow) times inside one parent window, so it needs
+// childLimit * ceil(...) <= parentLimit. For example, under 10 per hour: 240
+// per day is refused (240 at once), 1 per minute is refused (60 in an hour),
+// 2 per 12 minutes is allowed (10 in an hour). Exact integers, no overflow.
+// Windows must be positive.
+func RateWithin(childLimit, childWindow, parentLimit, parentWindow int64) bool {
+	if childLimit < 0 || parentLimit < 0 || childWindow <= 0 || parentWindow <= 0 {
+		return false
+	}
+	if childLimit > parentLimit {
+		return false
+	}
+	repeats := uint64(parentWindow / childWindow)
+	if parentWindow%childWindow != 0 {
+		repeats++
+	}
+	hi, lo := bits.Mul64(uint64(childLimit), repeats)
+	return hi == 0 && lo <= uint64(parentLimit)
+}
+
+// rateBroader is the negation of RateWithin, argument order (child, parent).
 func rateBroader(cLimit, cSecs, pLimit, pSecs int64) bool {
-	lh, ll := bits.Mul64(uint64(cLimit), uint64(pSecs))
-	rh, rl := bits.Mul64(uint64(pLimit), uint64(cSecs))
-	return lh > rh || (lh == rh && ll > rl)
+	return !RateWithin(cLimit, cSecs, pLimit, pSecs)
 }
 
 // policyNotWeaker reports whether the child policy is equal to or stricter
@@ -681,7 +703,7 @@ func nonExpansion(parent, child map[string]interface{}) string {
 		return "time"
 	}
 
-	// rate: each limit over its own window, compared exactly in integers.
+	// rate: never a burst the parent forbids, in exact integers.
 	if cRate, cHas := child["rate"]; cHas {
 		if pRate, pHas := parent["rate"]; pHas {
 			cl, cs, _ := parseRate(cRate)

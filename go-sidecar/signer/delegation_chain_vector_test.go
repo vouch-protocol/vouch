@@ -148,3 +148,75 @@ func chainRootDID(cred map[string]any) string {
 	link, _ := chain[0].(map[string]any)
 	return asString(link["issuer"])
 }
+
+// test-vectors/delegation-chain/size-guard.json: a chain over 1 MiB is refused
+// before any signature is checked; just under, the padded grant's signature is
+// what fails.
+func TestDelegationChainSizeGuardVector(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "delegation-chain", "size-guard.json"))
+	if err != nil {
+		t.Fatalf("read vector: %v", err)
+	}
+	var v struct {
+		MaxChainBytes int `json:"maxChainBytes"`
+		Cases         []struct {
+			Name     string `json:"name"`
+			BaseCase string `json:"baseCase"`
+			Inflate  struct {
+				Path  []any  `json:"path"`
+				Char  string `json:"char"`
+				Count int    `json:"count"`
+			} `json:"inflate"`
+			Expected string `json:"expected"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatalf("parse vector: %v", err)
+	}
+	if v.MaxChainBytes != MaxEncodedChainBytes || len(v.Cases) == 0 {
+		t.Fatalf("limit %d (Go %d), %d cases", v.MaxChainBytes, MaxEncodedChainBytes, len(v.Cases))
+	}
+	base := map[string]map[string]any{}
+	for _, c := range loadDelegationChainCases(t) {
+		base[c["name"].(string)] = c
+	}
+	for _, c := range v.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			bc, ok := base[c.BaseCase]
+			if !ok {
+				t.Fatalf("base case %q missing", c.BaseCase)
+			}
+			// A fresh copy of the base credential, padded at the path.
+			b, _ := json.Marshal(bc["credential"])
+			var cred map[string]any
+			_ = json.Unmarshal(b, &cred)
+			var node any = cred
+			for i, step := range c.Inflate.Path {
+				last := i == len(c.Inflate.Path)-1
+				switch key := step.(type) {
+				case string:
+					m := node.(map[string]any)
+					if last {
+						m[key] = strings.Repeat(c.Inflate.Char, c.Inflate.Count)
+					} else {
+						node = m[key]
+					}
+				case float64:
+					arr := node.([]any)
+					if last {
+						arr[int(key)] = strings.Repeat(c.Inflate.Char, c.Inflate.Count)
+					} else {
+						node = arr[int(key)]
+					}
+				}
+			}
+			var roots []string
+			for _, r := range bc["trustedRoots"].([]any) {
+				roots = append(roots, r.(string))
+			}
+			if got := VerifyDelegationChain(cred, bc["now"].(string), 30, nil, roots); got != c.Expected {
+				t.Fatalf("got %q, want %q", got, c.Expected)
+			}
+		})
+	}
+}
