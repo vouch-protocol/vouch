@@ -734,14 +734,17 @@ action = sub_agent.sign(
 
 ## Pass a grant on
 
-When an agent hands part of its authority to another agent, the new grant names its parent by a digest (a short fingerprint of the exact grant above it), and the next agent is handed the grant chain: a list of grants with the root first. Each step adds one grant, and a grant cannot be moved under a different parent. A sub-grant handed on alone is refused at signing with "this grant names a parent grant; pass the whole grant chain". Pass the chain instead.
+When an agent hands part of its authority to another agent, the new grant names its parent by a digest (a short fingerprint of the exact grant above it), and the agent receiving it is handed the grant chain: a list of grants with the root first. Each step adds one grant, and every grant is tied to its exact parent. A sub-grant handed on alone is refused at signing with "this grant names a parent grant; pass the whole grant chain". Pass the chain instead.
 
-In Python, the agent that holds a grant (or a chain) passes it on with one call (an \`Agent\` has \`agent.delegate(..., parent_credential=chain)\` for the same job):
+Here the sub-agent from the chain above (the holder of \`chain\`) passes part of its grant to a helper. In Python, the agent that holds a grant (or a chain) passes it on with one call (an \`Agent\` has \`agent.delegate(..., parent_credential=chain)\` for the same job):
 
 \`\`\`python
 import vouch
+from vouch import grant_chain
+
+helper_did = "did:web:helper.example.com"
 sub = vouch.delegate(action="read", target="claim:HC-001", resource="claims/HC-001/notes",
-                     to=helper_did, signer=agent, parent=chain)
+                     to=helper_did, signer=sub_agent, parent=chain)
 handoff = grant_chain(chain, sub)   # hand this list to the helper
 \`\`\`
 
@@ -750,16 +753,17 @@ In TypeScript:
 \`\`\`typescript
 import { grantChain } from '@vouch-protocol-official/sdk';
 
-const sub = await agent.delegate({ action: 'read', target: 'claim:HC-001',
+const helperDid = 'did:web:helper.example.com';
+const sub = await subAgent.delegate({ action: 'read', target: 'claim:HC-001',
   resource: 'claims/HC-001/notes', to: helperDid, parentCredential: chain });
 const handoff = grantChain(chain, sub); // hand this array to the helper
 \`\`\`
 
-From the command line, \`--parent\` takes the grant or chain file you were handed and \`--out\` writes the chain to hand on:
+From the command line, \`--parent\` takes the grant or chain file you were handed and \`--out\` writes the chain to hand on. The sub-agent runs the first line, and the helper signs under the result with the second. The action is written out as JSON so it stays inside the grant:
 
 \`\`\`bash
 vouch delegate --to did:web:helper.example.com --action read --resource claims/HC-001/notes --parent chain.json --out sub-chain.json
-vouch sign "read the notes" --parent sub-chain.json
+vouch sign --json '{"action":"read","target":"claim:HC-001","resource":"claims/HC-001/notes"}' --parent sub-chain.json
 \`\`\`
 
 Chains built the older nested way still verify.

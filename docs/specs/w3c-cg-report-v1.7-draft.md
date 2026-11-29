@@ -63,25 +63,24 @@ A grant made by a delegatee (a sub-grant) does not copy the chain above it. It n
 
 **Delivery.** A grant chain is a JSON array of grants, root first. A signer accepts a single grant (a root grant, or an older grant that embeds its chain) or a grant chain. A single grant that carries `parentGrantDigest` without its ancestors is refused at signing, because the signer cannot build the links without them. Before signing, the signer checks each delegatee against the next grant's issuer, each binding rule below, that the last delegatee is the signer, and that the new intent does not widen the effective capability.
 
-**Binding rule (verifiers).** For every embedded `delegationChain`, each link's grant MUST be bound to the grant before it. The checks run in this order, and the first failure wins:
+**Binding rule (verifiers).** For every embedded `delegationChain`, each link's grant MUST be bound to the grant before it. The checks are made one link at a time, root first, and the first link that fails decides the reason. For each link, in this order:
 
-1. A `parentGrantDigest` that is present but not a string, or a `delegationChain` inside a grant that is present but not a list, is `malformed_delegation` (null is never the same as absent). A grant that carries both a digest and a non-empty embedded chain is `malformed_delegation`.
-2. The first link's grant MUST be a root grant. If it carries a digest or a non-empty embedded chain, the verifier reports `delegation_parent_mismatch`.
-3. For link `i >= 2`, the grant's `parentGrantDigest` MUST equal the digest of the grant in link `i-1`, or (the older nested form) its embedded chain MUST be JCS-equal to links `1 .. i-1` of this credential. With neither, or with a value that does not match, the verifier reports `delegation_parent_mismatch`.
-4. A grant that cannot be put in JCS form is `malformed_delegation`.
+1. The types. A `parentGrantDigest` that is present but not a string, or a `delegationChain` inside a grant that is present but not a list, is `malformed_delegation` (null is never the same as absent). A grant that carries both a digest and a non-empty embedded chain is `malformed_delegation`.
+2. For the first link, the root check. Its grant MUST be a root grant. If it carries a digest or a non-empty embedded chain, the verifier reports `delegation_parent_mismatch`.
+3. For link `i >= 2`, the binding. The grant's `parentGrantDigest` MUST equal the digest of the grant in link `i-1`, or (the older nested form) its embedded chain MUST be JCS-equal to links `1 .. i-1` of this credential. With neither, or with a value that does not match, the verifier reports `delegation_parent_mismatch`. A grant that cannot be put in JCS form is `malformed_delegation`.
 
 This check runs at the end of the chain pre-filter, before any key is resolved or fetched, and only when every link's `parentCredential` is an object. Otherwise the per-link loop reports `delegation_link_unsigned` as before. The cost is one JCS and one SHA-256 per link, bounded by the size guard.
 
-**Fleet.** When credentials are presented separately, root first, a credential that carries `parentGrantDigest` is checked against its neighbour before any credential is verified: the first credential MUST NOT carry one, and credential `i >= 1` MUST carry the digest of credential `i-1`. A mismatch is `delegation_parent_mismatch` for that credential index. A credential without a digest is read as before.
+**Fleet.** When credentials are presented separately, root first, a credential that carries `parentGrantDigest` is checked against its neighbour before any credential is verified: the first credential MUST NOT carry one, and credential `i >= 1` MUST carry the digest of credential `i-1`. A mismatch is `delegation_parent_mismatch`, and a digest that is not a string, or a credential with no JCS form, is `malformed_delegation`. The refusal names the credential: `credential {i}: delegation_parent_mismatch` or `credential {i}: malformed_delegation`. A credential without a digest is read as before.
 
-**Older nested form.** A grant that embeds its own `delegationChain` (each link embedding its `parentCredential`) is still accepted. Its embedded chain MUST agree with the credential's chain as step 3 above describes, which stops a grant from being moved under a different parent. The 1 MiB size guard and the absence of a depth limit (Section 9.4) are unchanged; the guard now limits the work a verifier does, and a flat chain of many links stays well inside it.
+**Older nested form.** A grant that embeds its own `delegationChain` (each link embedding its `parentCredential`) is still accepted. Its embedded chain MUST agree with the credential's chain as the binding rule above describes, so every grant is tied to its exact parent. The 1 MiB size guard and the absence of a depth limit (Section 9.4) are unchanged; the guard now limits the work a verifier does, and a flat chain of many links stays well inside it.
 
 ### 9.3 Chain Validation
 
 To verify a delegation chain, the verifier:
 
-1. Before any signature is checked, refuses a chain whose encoded size (the UTF-8 length of its JCS form) exceeds the verifier's budget (the reference verifiers use 1 MiB), and requires the relying party's trusted starting points (trusted roots). With none, the chain is refused ("the chain's starting point is not trusted").
-2. Validates the outermost Vouch Credential signature, and checks that every grant is bound to the grant before it (Section 9.2.1), reporting `delegation_parent_mismatch` or `malformed_delegation` before any key is resolved.
+1. Before any signature is checked, refuses a chain whose encoded size (the UTF-8 length of its JCS form) exceeds the verifier's budget (the reference verifiers use 1 MiB), requires the relying party's trusted starting points (trusted roots; with none, the chain is refused with "the chain's starting point is not trusted"), and checks that every grant is bound to the grant before it (Section 9.2.1), reporting `delegation_parent_mismatch` or `malformed_delegation`. None of this needs a key, so it runs before any key is resolved or fetched.
+2. Validates the outermost Vouch Credential signature.
 3. For each link: verifies that every proof on the grant is made for `assertionMethod` by a verification method of the link's issuer and that it verifies (when the relying party requires the post-quantum profile, or the grant issuer's DID Document lists an ML-DSA-44 key under `assertionMethod`, the grant's proof set verifies in full); that `parentProofValue` binds to the grant; that the grant names a `delegatee` equal to the link's `subject`; and that the grant is within its validity window. A grant that carries `credentialStatus` is checked as Section 11.2 describes.
 4. Verifies that each link's `subject` matches the `issuer` of the next link, and that the last link's `subject` is the credential's issuer.
 5. Verifies that the first grant's issuer is one of the trusted roots.
@@ -98,7 +97,7 @@ Whether a particular narrowing is *acceptable* is not a protocol concern. The sy
 
 ### 9.4 Chain Growth and Verifier Cost Budgets
 
-There is no fixed maximum chain depth. The non-expansion rule (Section 9.3, step 5) is the control on authority: because no link can broaden its parent, authority along a chain can only stay equal or shrink, and can never grow without bound.
+There is no fixed maximum chain depth. The non-expansion rule (Section 9.3, step 6) is the control on authority: because no link can broaden its parent, authority along a chain can only stay equal or shrink, and can never grow without bound.
 
 Earlier revisions (through v1.6.2) required a fixed maximum depth (RECOMMENDED 5 hops). That control is removed: at the limit, an agent that still needs to hand a slice of its authority to another agent cannot delegate, so it proxies the other agent's requests or shares its credentials, both of which grant broader authority and destroy the audit trail.
 
@@ -106,7 +105,7 @@ Cost control moves to the verifier. A verifier MAY cap the work it will spend va
 
 ### 9.5 Non-expansion (normative)
 
-Delegation links MUST NOT broaden the parent's authority on any dimension. A link MAY restate a capability unchanged or attenuate (narrow) it. This non-expansion property is the normative basis for Section 9.3 step 5, and follows the object-capability tradition of restate-or-attenuate, consistent with UCAN and W3C ZCAP-LD.
+Delegation links MUST NOT broaden the parent's authority on any dimension. A link MAY restate a capability unchanged or attenuate (narrow) it. This non-expansion property is the normative basis for Section 9.3 step 6, and follows the object-capability tradition of restate-or-attenuate, consistent with UCAN and W3C ZCAP-LD.
 
 ### 9.6 Chain-Cascade Revocation
 
@@ -120,13 +119,13 @@ Key rotation is NOT treated as a cascade trigger. Delegation links SHOULD be iss
 
 ### 17.1 Level 1 (L1): Credential
 
-A conformant L1 verifier that accepts a delegation chain MUST enforce the non-expansion rule (Section 9.3, step 5). Non-expansion is a core validity property of any presented chain, so v1.7 places the check at L1: any verifier that accepts a chain enforces it, even at L1.
+A conformant L1 verifier that accepts a delegation chain MUST enforce the non-expansion rule (Section 9.3, step 6). Non-expansion is a core validity property of any presented chain, so v1.7 places the check at L1: any verifier that accepts a chain enforces it, even at L1.
 
 ### 17.2 Level 2 (L2): Sidecar + Delegation + Revocation
 
 Replace the v1.6.2 delegation bullet, which read "Support delegation chains per Section 9, including the resource-narrowing rule and the depth limit of five links," with:
 
-- Support delegation chains per Section 9, including the non-expansion rule (no link broader than its parent on any of action/target/resource/time/rate/policy; restate or attenuate), the burst-safe rate rule, trusted roots for every chain, and verifier-side cost budgets. There is no fixed depth limit.
+- Support delegation chains per Section 9, including the non-expansion rule (no link broader than its parent on any of action/target/resource/time/rate/policy; restate or attenuate), the burst-safe rate rule, trusted roots for every chain, the binding rule that ties every grant to its exact parent (Section 9.2.1), and verifier-side cost budgets. There is no fixed depth limit.
 
 ---
 
@@ -134,7 +133,7 @@ Replace the v1.6.2 delegation bullet, which read "Support delegation chains per 
 
 Replace the v1.6.2 vector description, which read "Linear chains of depth 1, 3, and 5 with valid and invalid resource-narrowing examples," with:
 
-- Chains demonstrating valid attenuation on each dimension (action, target, resource, time, rate, policy), a valid restatement (re-delegation with unchanged scope), invalid widening on each dimension, and a chain rejected by a verifier cost budget. All three reference implementations (Python, TypeScript, Go) MUST produce identical accept/reject decisions and identical rejection reasons for every vector. The shared, machine-readable vectors are published at `test-vectors/delegation-attenuation/vector.json`, and the Python, TypeScript, and Go SDKs each run them (a module-level runner and a verifier-wiring runner) so that any divergence fails a build.
+- Chains demonstrating valid attenuation on each dimension (action, target, resource, time, rate, policy), a valid restatement (re-delegation with unchanged scope), invalid widening on each dimension, a chain rejected by a verifier cost budget, and flat chains with the binding checked on every link. All three reference implementations (Python, TypeScript, Go) MUST produce identical accept/reject decisions and identical rejection reasons for every vector. The shared, machine-readable vectors are published at `test-vectors/delegation-attenuation/vector.json`, and the flat-chain and binding vectors at `test-vectors/delegation-chain/flat.json`, and the Python, TypeScript, and Go SDKs each run them (a module-level runner and a verifier-wiring runner) so that any divergence fails a build.
 
 ---
 

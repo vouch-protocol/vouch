@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 import styles from './DelegationDemos.module.css';
 import { tamperLastGrant, verifyAction, type Core, type Verdict } from './chain';
@@ -55,13 +55,15 @@ const short = (did: string) => `${did.slice(0, 16)}…${did.slice(-6)}`;
 const GROUPS: Array<{ title: string; ids: string[] }> = [
   { title: 'The sub-agent acts', ids: ['a', 'b', 'c', 'd'] },
   { title: 'The sub-agent re-delegates', ids: ['e1', 'e2'] },
-  { title: 'Someone attacks the chain', ids: ['f', 'g'] },
+  { title: 'Chains the verifier refuses', ids: ['f', 'g', 'h'] },
 ];
 
 const REASONS: Record<string, string> = {
   'scope_exceeds_parent:action': 'scope_exceeds_parent:action, the action is broader than the grant above it',
   'scope_exceeds_parent:policy': 'scope_exceeds_parent:policy, the spend is above the cap in the grant above it',
   delegation_signature_invalid: 'delegation_signature_invalid, a parent grant was not signed by the key it names',
+  delegation_parent_mismatch: 'delegation_parent_mismatch, a grant does not name the exact grant above it',
+  malformed_delegation: 'malformed_delegation, a grant’s link to its parent is not written the way the protocol asks',
 };
 
 type Step = { label: string; state: 'ok' | 'fail' | 'skipped' };
@@ -70,17 +72,19 @@ function stepsFor(v: Verdict): Step[] {
   const r = v.chainReason;
   let failAt = -1;
   if (r) {
-    if (r.startsWith('scope_exceeds_parent')) failAt = 3;
-    else if (r === 'untrusted_principal') failAt = 2;
-    else if (r.includes('subject') || r.includes('issuer_mismatch')) failAt = 1;
-    else failAt = 0;
+    if (r.startsWith('scope_exceeds_parent')) failAt = 4;
+    else if (r === 'untrusted_principal') failAt = 1;
+    else if (r === 'delegation_parent_mismatch') failAt = 2;
+    else if (r === 'malformed_delegation' || r.includes('subject') || r.includes('issuer_mismatch')) failAt = 0;
+    else failAt = 3;
   } else if (!v.holderValid || !v.coreAccepts) {
-    failAt = 4;
+    failAt = 5;
   }
   const labels = [
-    'every grant is signed by the key it names',
     'each grant names the next holder, and the chain ends at the sender',
     'the chain starts at Alice, the only root this verifier trusts',
+    'every grant sits under the exact grant above it (its digest matches)',
+    'every grant is signed by the key it names',
     'no step is broader than the grant above it (non-expansion)',
     'the sender’s own signature and time window verify',
   ];
@@ -125,14 +129,28 @@ function Delegation() {
 
   const current = fixtures.cases.find((c) => c.id === caseId) as Fixture;
 
-  const outcome = useMemo(() => {
-    if (!core) return null;
+  const [outcome, setOutcome] = useState<{ verdict: Verdict; steps: Step[] } | null>(null);
+
+  useEffect(() => {
+    if (!core) return;
+    let active = true;
+    setOutcome(null);
     // Case f edits the assistant's grant here, live, after it was signed.
     const credential = current.tamper
       ? tamperLastGrant(current.credential, current.tamper.action)
       : current.credential;
-    const verdict = verifyAction(core, credential, [fixtures.root], fixtures.now);
-    return { credential, verdict, steps: stepsFor(verdict) };
+    verifyAction(core, credential, [fixtures.root], fixtures.now)
+      .then((verdict) => {
+        if (active) setOutcome({ verdict, steps: stepsFor(verdict) });
+      })
+      .catch((e) => {
+        if (!active) return;
+        setErrorMsg(e instanceof Error ? e.message : String(e));
+        setStatus('error');
+      });
+    return () => {
+      active = false;
+    };
   }, [core, current]);
 
   const subject = current.credential.credentialSubject as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -220,6 +238,15 @@ function Delegation() {
                   The assistant&apos;s grant now reads: {current.tamper.action.join(' + ')}
                   <br />
                   Its signature was made over: read
+                </div>
+              </div>
+            )}
+
+            {current.id === 'h' && (
+              <div className={styles.card}>
+                <div className={styles.cardLabel}>What you just saw</div>
+                <div className={styles.mono}>
+                  The assistant’s grant is signed and valid, but it names a different grant above it than the one in this chain, so its digest does not match and the verifier refuses it.
                 </div>
               </div>
             )}

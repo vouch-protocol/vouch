@@ -202,6 +202,43 @@ forged_leaf = mallory.sign(
 add("g", "A grant that claims to be Alice's, signed by someone else", mallory, "DENIED",
     forged_leaf)
 
+# h) the assistant's grant is valid and signed, but it was made under a second,
+# separate grant from Alice, so its digest names that grant and not the one above
+# it in this chain. Every signature, window and scope checks out; only the
+# binding to the grant above fails.
+other_root = alice.sign(
+    intent={
+        "action": ["read", "update"],
+        "target": "calendar",
+        "resource": CALENDAR,
+        "delegatee": assistant.did,
+        "policy": {"maxSpend": 50},
+    },
+    valid_from=T0,
+    valid_seconds=3600,
+)
+other_sub = assistant.sign(
+    intent={
+        "action": "read",
+        "target": "calendar",
+        "resource": CALENDAR,
+        "delegatee": sub_agent.did,
+        "policy": {"maxSpend": 20},
+    },
+    parent_credential=other_root,
+    valid_from=T0,
+    valid_seconds=3600,
+)
+other_chain = sub_agent.sign(
+    intent={"action": "read", "target": "calendar", "resource": CALENDAR},
+    parent_credential=grant_chain(other_root, other_sub),
+    valid_from=NOW,
+)["credentialSubject"]["delegationChain"]
+moved = [chain[0], other_chain[1]]
+read = {"action": "read", "target": "calendar", "resource": CALENDAR}
+add("h", "A grant moved under another parent", sub_agent, "DENIED",
+    hand_built(sub_agent, read, moved), refusal=try_sign(sub_agent, read, [root_grant, other_sub]))
+
 fixtures = {
     "now": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"),
     "root": alice.did,

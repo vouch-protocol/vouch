@@ -194,7 +194,7 @@ for case, extra, act in (
     actual, why = verdict(g_leaf, grandchild)
     report(case, "DENIED", actual, f"{refused}; verifier: {why}")
 
-print("\nAttacks on the chain itself")
+print("\nChanges to the chain itself")
 
 
 def tamper(links):

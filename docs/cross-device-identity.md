@@ -61,6 +61,13 @@ assert result.ok
 by the one before it, that the resource only narrows, and that the validity
 windows nest.
 
+The credentials are presented root first. A grant that passes on part of a
+device's scope names the grant above it by `parentGrantDigest`, so each one
+follows the credential it was made under: the first credential carries no
+digest, and each later one carries the digest of the one before it. Before any
+credential is verified, a mismatch is refused as
+`credential {i}: delegation_parent_mismatch`.
+
 ## 4. Revoke a lost device
 
 Track devices with a `DeviceRegistry` and revoke one when it is lost. Its actions

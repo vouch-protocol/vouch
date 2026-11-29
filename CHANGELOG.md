@@ -203,9 +203,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Flat delegation chains. A grant made by a delegatee names its parent by a SHA-256
   digest (`credentialSubject.parentGrantDigest`) instead of copying the chain above it,
   and the delegatee receives the grant chain, a list of grants with the root first. A
-  credential's chain grows by one grant per step, and a grant cannot be moved under a
-  different parent. Chains built the older nested way keep verifying, and now must
-  agree with the credential's own chain. A grant that does not match its parent is
+  credential's chain grows by one grant per step, and every grant is tied to its exact
+  parent. Chains built the older nested way keep verifying, and each embedded chain
+  agrees with the credential's own chain. A grant that does not match its parent is
   refused with `delegation_parent_mismatch`.
   - Python: `vouch.grant_digest`, `vouch.grant_chain`, `Agent.delegate(..., parent_credential=)`,
     and `parent_credential=` on sign (a grant or a grant chain).
@@ -214,6 +214,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - TypeScript: `grantDigest`, `grantChain`, and `parentCredential` (a grant or an array).
   - Go: `GrantDigest`, `GrantChain` and `SignOptions.ParentChain`.
   - MCP: the `delegate` tool takes an optional `parent` and returns the grant chain to hand on.
+  - Rust core: `vouch_core::grant_chain` (`grant_digest`, `grant_chain`, `parent_grants`,
+    `chain_binding_problem`, `presented_chain_problem`). The core's chain check applies the
+    binding rule before any key is looked up, so every binding that verifies through the
+    core gets it.
+  - C ABI: `vouch_grant_digest` and `vouch_presented_chain_problem` (C and C++:
+    `grant_digest` and `presented_chain_problem` in `vouch.hpp`).
+  - WASM: `grantDigest`. UniFFI: `grant_digest` and `presented_chain_problem`.
+  - .NET, JVM and Swift: `Vouch.GrantDigest` / `Vouch.grantDigest` and
+    `PresentedChainProblem` / `presentedChainProblem`.
+  - Fleet chains (credentials presented one by one, root first): a credential that carries
+    `parentGrantDigest` is checked against its neighbour before any credential is verified.
+    The first credential carries none, and each later one carries the digest of the one
+    before it. A mismatch is refused as `credential {i}: delegation_parent_mismatch`, and a
+    digest of the wrong type as `credential {i}: malformed_delegation`. Python, TypeScript,
+    Go and the .NET, JVM and Swift fleet verifiers apply it.
   - Shared vectors: `test-vectors/delegation-chain/flat.json`.
 - `vouch trust <domain or DID>`, `vouch untrust` and `vouch verify --trust`: name
   the trusted starting points for delegation chains. The list lives in
@@ -283,6 +298,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Python, `parentCredential: chain` in TypeScript, `SignOptions.ParentChain` in Go.
   `vouch delegate --parent chain.json --out sub-chain.json` writes one. A single root
   grant, and chains built the older nested way, still work as before.
+- Verifying nested chains. A chain built the older nested way verifies when each grant's
+  embedded chain matches the links before it in the credential. Verifiers read
+  both forms with no change. Upgrade signers and verifiers together: a sub-grant made
+  by a newer signer carries `parentGrantDigest`, which the newer verifiers read.
+- Fleets. Credentials presented one by one, root first, are checked for their
+  `parentGrantDigest` before any credential is verified (see Added). A fleet that
+  presents sub-grants passes them in order, each right after the credential it was made under.
 - Python 3.1.0 verification:
   - `vouch.verify` and `Verifier.verify` without a key resolve the issuer or
     refuse. For a did:web issuer checked offline, pass `public_key=`.

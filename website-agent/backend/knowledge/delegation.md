@@ -72,7 +72,7 @@ and the SHA-256 of the JCS form of the whole parent grant, proof included. It
 is compared as an exact string. The agent that receives a sub-grant is handed
 the **grant chain**: a list of grants, root first. A credential signed under a
 grant chain carries one link per grant in `delegationChain`, so the chain grows
-by one grant per step and a grant cannot be moved under a different parent.
+by one grant per step and every grant is tied to its exact parent.
 Chains built the older nested way (a grant that embeds its own chain) still
 verify.
 
@@ -103,6 +103,7 @@ To pass part of a grant you hold on to another agent, give it (or the grant
 chain you were handed) as `parent=`, then hand the delegatee the grant chain:
 
 ```python
+# agent_signer is the agent's own Signer, the delegate that `grant` names.
 sub = vouch.delegate(
     action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
     to="did:web:sub.example.com", signer=agent_signer, parent=grant,
@@ -113,7 +114,9 @@ sub_tools = vouch.protect([submit_claim], parent=handoff)
 
 `Agent.delegate(..., parent_credential=...)` does the same on an `Agent`. In
 TypeScript use `grantChain(parent, grant)` and the `parentCredential` option
-(a grant or an array). In Go use `GrantChain` and `SignOptions.ParentChain`.
+(a grant or an array). In Go, a single root grant goes in
+`SignOptions.ParentCredential` and a grant chain (from `GrantChain`) goes in
+`SignOptions.ParentChain`; set one of them, never both.
 
 ## Construction (lower level)
 
@@ -162,12 +165,13 @@ grant; pass the whole grant chain (a list, root first)". A single root grant
 (the first grant in a chain) can still be passed alone.
 
 From the command line, `vouch delegate` writes the grant or the chain to hand
-on:
+on. Here the sub-agent runs the first line with the chain it was handed, and
+the worker signs under the result with the second. The action is written out as
+JSON so the target and resource stay inside the grant:
 
 ```bash
-vouch delegate --to did:web:sub.example.com --action submit_claim \
-  --resource orders/HC-001 --parent chain.json --out sub-chain.json
-vouch sign "submit the claim" --parent sub-chain.json
+vouch delegate --to did:web:worker.example.com --action submit_claim --target claim:HC-001 --resource orders/HC-001/notes --parent chain.json --out worker-chain.json
+vouch sign --json '{"action":"submit_claim","target":"claim:HC-001","resource":"orders/HC-001/notes"}' --parent worker-chain.json
 ```
 
 ## Verification

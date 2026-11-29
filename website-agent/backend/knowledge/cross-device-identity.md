@@ -66,7 +66,12 @@ assert result.ok
 `verify_delegated_chain` confirms every signature, that each step is authorized
 by the one before it (the child's issuer is the parent's delegatee), that the
 resource only narrows, and that the validity windows nest. The credentials are
-ordered root-first: `[root_grant, ...intermediate grants, leaf_action]`.
+ordered root-first: `[root_grant, ...intermediate grants, leaf_action]`. A grant that passes
+on part of a device's scope names the grant above it by `parentGrantDigest`, so each
+one is presented right after the credential it was made under: the first credential
+carries no digest, and each later one carries the digest of the one before it.
+Before any credential is verified, a mismatch is refused as
+`credential {i}: delegation_parent_mismatch`.
 
 ## Revoke a lost device
 
