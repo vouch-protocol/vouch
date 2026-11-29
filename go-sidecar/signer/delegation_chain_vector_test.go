@@ -54,11 +54,16 @@ func TestDelegationChainVector(t *testing.T) {
 			if err != nil {
 				t.Fatalf("leaf key: %v", err)
 			}
-			// The full verifier needs the chain's trusted starting point.
-			if _, _, err := VerifyCredential(cred, key, now, 30); !errors.Is(err, ErrChainRootsRequired) {
+			// The full verifier needs the chain's trusted starting point: a
+			// chain (a non-empty list) without roots is a caller error.
+			ok0, _, err := VerifyCredential(cred, key, now, 30)
+			if ok0 {
+				t.Fatal("verified without trusted roots")
+			}
+			if chainRootDID(cred) != "" && !errors.Is(err, ErrChainRootsRequired) {
 				t.Fatalf("verify without roots: err = %v, want ErrChainRootsRequired", err)
 			}
-			ok, _, err := VerifyWith(cred, WithPublicKey(key), WithNow(now), WithTrustedRoots(roots...))
+			ok, _, err := VerifyWith(cred, WithPublicKey(key), WithNow(now), WithTrustedRoots(roots...), WithoutReplayStore())
 			if err != nil {
 				t.Fatalf("verify: %v", err)
 			}
@@ -111,7 +116,13 @@ func TestSignerRefusesWidenedChild(t *testing.T) {
 		t.Fatalf("in-scope child refused: %v", err)
 	}
 	roots := map[string]ed25519.PublicKey{principal.DID(): principal.PublicKeyEd25519()}
-	if got := VerifyDelegationChain(child, formatISO8601(time.Now()), 30, roots, nil); got != "" {
+	if got := VerifyDelegationChain(child, formatISO8601(time.Now()), 30, roots, nil); got != "untrusted_principal" {
+		t.Fatalf("a chain checked with no trusted roots: %q", got)
+	}
+	if got := VerifyDelegationChain(child, formatISO8601(time.Now()), 30, roots, []string{}); got != "untrusted_principal" {
+		t.Fatalf("a chain checked with an empty root list: %q", got)
+	}
+	if got := VerifyDelegationChain(child, formatISO8601(time.Now()), 30, roots, []string{principal.DID()}); got != "" {
 		t.Fatalf("in-scope chain refused: %s", got)
 	}
 }

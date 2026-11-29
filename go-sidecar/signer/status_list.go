@@ -447,7 +447,7 @@ func BuildStatusListEntry(opts BuildStatusListEntryOptions) (map[string]any, err
 // inside the bitstring; statusPurpose is one of the defined purposes on both
 // sides and the two match; the list's type is an array containing
 // BitstringStatusListCredential; its id equals statusListCredential; and
-// encodedList follows DecodeBitstring.
+// encodedList follows DecodeBitstring; and statusSize, when present, is 1.
 func VerifyStatus(credentialStatus, statusListCredential map[string]any) (bool, error) {
 	bits, index, err := locateStatusBit(credentialStatus, statusListCredential)
 	if err != nil {
@@ -510,6 +510,10 @@ func locateStatusBit(credentialStatus, statusListCredential map[string]any) ([]b
 	if actualPurpose, _ := subject["statusPurpose"].(string); actualPurpose != declaredPurpose {
 		return nil, 0, errors.New("statusPurpose of the credential entry and of the status list do not match")
 	}
+	// statusSize, when present, must be 1: this profile reads one bit (D38).
+	if !statusSizeIsOne(credentialStatus) || !statusSizeIsOne(subject) {
+		return nil, 0, errors.New("statusSize other than 1 is not supported")
+	}
 	rawIndex, ok := credentialStatus["statusListIndex"].(string)
 	if !ok || !validStatusIndex(rawIndex) {
 		return nil, 0, errors.New("statusListIndex must be a decimal string with no sign, spaces or leading zeros")
@@ -530,6 +534,24 @@ func locateStatusBit(credentialStatus, statusListCredential map[string]any) ([]b
 		return nil, 0, fmt.Errorf("statusListIndex %d is out of range [0, %d)", index, len(bits)*8)
 	}
 	return bits, index, nil
+}
+
+// statusSizeIsOne reports whether m has no statusSize or a statusSize of the
+// JSON number 1.
+func statusSizeIsOne(m map[string]any) bool {
+	raw, present := m["statusSize"]
+	if !present {
+		return true
+	}
+	switch v := raw.(type) {
+	case float64:
+		return v == 1
+	case int:
+		return v == 1
+	case int64:
+		return v == 1
+	}
+	return false
 }
 
 func containsString(arr []any, target string) bool {

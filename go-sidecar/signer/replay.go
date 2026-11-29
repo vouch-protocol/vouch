@@ -1,10 +1,13 @@
-// Replay tracking for the verifier (WithReplayStore).
+// Replay protection for the verifier, on by default in VerifyWith.
 //
-// A verifier with a replay store refuses a credential it has already
-// accepted. The key is the issuer plus SHA-256 of the proofValue (the
-// eddsa-jcs-2022 member of a proof set), both hashed so every key has the same
-// size, and it is kept until the credential's validUntil plus the clock skew.
-// Without a store there is no replay tracking.
+// Vouch Protocol remembers every credential it accepts until it expires, so
+// the same credential can never be used twice; if you run more than one
+// server, give them one shared store (WithReplayStore). VerifyWith keeps one
+// in-memory store per process by default; WithoutReplayStore turns it off.
+// The key is ReplayKey(issuer, proofValue of the eddsa-jcs-2022 or composite
+// proof), kept until validUntil plus the clock skew. A credential whose
+// validity window is longer than the maximum replay window (12 hours by
+// default) is refused, so retention never exceeds it.
 
 package signer
 
@@ -16,9 +19,25 @@ import (
 	"time"
 )
 
-// replayKey derives the replay key for a credential: SHA-256(issuer) and
-// SHA-256(proofValue), hex, joined by ':'. ok is false when the credential has
-// no proofValue to key on.
+// ReplayKey is the replay key for a credential, the same in every
+// implementation: hex(SHA-256(issuer UTF-8 || 0x00 || SHA-256(proofValue
+// UTF-8))). A DID never contains a NUL, so the two parts cannot run together.
+// It returns "" when either part is empty.
+func ReplayKey(issuer, proofValue string) string {
+	if issuer == "" || proofValue == "" {
+		return ""
+	}
+	inner := sha256.Sum256([]byte(proofValue))
+	h := sha256.New()
+	h.Write([]byte(issuer))
+	h.Write([]byte{0})
+	h.Write(inner[:])
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// replayKey derives the replay key for a credential from its issuer and the
+// eddsa-jcs-2022 (or earlier composite) proofValue. ok is false when the
+// credential has no such proofValue.
 func replayKey(credential map[string]any, issuer string) (string, bool) {
 	var pv string
 	switch p := credential["proof"].(type) {
@@ -36,12 +55,24 @@ func replayKey(credential map[string]any, issuer string) (string, bool) {
 			}
 		}
 	}
-	if issuer == "" || pv == "" {
-		return "", false
-	}
-	ih := sha256.Sum256([]byte(issuer))
-	ph := sha256.Sum256([]byte(pv))
-	return hex.EncodeToString(ih[:]) + ":" + hex.EncodeToString(ph[:]), true
+	key := ReplayKey(issuer, pv)
+	return key, key != ""
+}
+
+// DefaultMaxReplayWindow is the longest validity window a verifier with a
+// replay store accepts, so it never has to remember a credential for longer.
+const DefaultMaxReplayWindow = 12 * time.Hour
+
+var (
+	defaultReplayOnce  sync.Once
+	defaultReplayStore *MemoryReplayStore
+)
+
+// DefaultReplayStore is the process-wide in-memory store VerifyWith uses
+// unless the caller passes WithReplayStore or WithoutReplayStore.
+func DefaultReplayStore() *MemoryReplayStore {
+	defaultReplayOnce.Do(func() { defaultReplayStore = NewMemoryReplayStore(0) })
+	return defaultReplayStore
 }
 
 // ErrReplayStoreFull is returned by MemoryReplayStore when it holds its

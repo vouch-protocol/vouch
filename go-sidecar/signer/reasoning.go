@@ -359,12 +359,13 @@ func CheckReasonedActionAt(
 	}
 
 	rawReceipt, hasReceipt := jblock["escrowReceipt"]
-	if !hasReceipt || rawReceipt == nil {
+	if !hasReceipt {
 		if requireEscrow {
 			return ReasonMissingEscrow, nil
 		}
 		return "", nil
 	}
+	// A present escrowReceipt, null included, must be a valid receipt (D29).
 	receipt, _ := rawReceipt.(map[string]any)
 	ok, rsubject := VerifyEscrowReceipt(receipt, escrowPublicKey)
 	if !ok {

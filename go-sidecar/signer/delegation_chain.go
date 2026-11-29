@@ -17,14 +17,18 @@ import (
 // vouch.verifier.verify_delegation_chain (Python is the reference); the shared
 // vectors in test-vectors/delegation-chain are the contract.
 //
-// rootKeys supplies keys for non-did:key grant issuers. rootDIDs, when non-nil,
-// is the set of trusted root DIDs the chain must start from. did:key issuers
-// always resolve offline. A chain whose JSON encoding is larger than
-// MaxEncodedChainBytes is refused with "verifier_budget_exceeded" before any
-// signature is checked; there is no fixed depth limit.
+// rootDIDs names the trusted root DIDs the chain must start from; with none
+// (nil or empty) a present chain is refused with "untrusted_principal".
+// rootKeys supplies keys for non-did:key grant issuers; did:key issuers
+// resolve offline, and a supplied key for a did:key must be the key the DID
+// encodes.
 //
-// This function checks the chain alone. The full verifier (VerifyWith) also
-// requires the caller to name trusted roots whenever a chain is present.
+// Before any key is resolved or signature checked: a chain whose JCS encoding
+// is larger than MaxEncodedChainBytes is refused with
+// "verifier_budget_exceeded" (there is no fixed depth limit), then the
+// trusted roots must be known, then the link fields alone must show a
+// continuous chain (each link's issuer is the previous link's subject) that
+// starts at a trusted root.
 func VerifyDelegationChain(
 	credential map[string]any,
 	nowISO string,
@@ -56,10 +60,18 @@ type chainConfig struct {
 	rootDIDs      []string
 	keyResolver   KeyResolver
 	mldsaResolver MLDSA44KeyResolver
-	// requirePQ: every grant must carry a valid dual proof (an eddsa-jcs-2022
-	// and an ML-DSA-44 proof, both made by the grant's issuer).
+	// requirePQ: every grant must carry a post-quantum proof (a proof set, or
+	// the earlier composite proof) and its ML-DSA-44 key must be known.
 	requirePQ bool
 }
+
+const (
+	reasonMalformedDelegation = "malformed_delegation"
+	reasonUntrustedPrincipal  = "untrusted_principal"
+	reasonSubjectIssuer       = "delegation_subject_issuer_mismatch"
+	reasonSignatureInvalid    = "delegation_signature_invalid"
+	reasonKeyUnresolved       = "delegation_issuer_key_unresolved"
+)
 
 // verifyDelegationChainCfg returns the reason code ("" when valid) and, when
 // valid, the signed grants in chain order.
@@ -69,7 +81,7 @@ func verifyDelegationChainCfg(credential map[string]any, cfg chainConfig) (strin
 		return "", nil
 	}
 	raw, present := subject["delegationChain"]
-	if !present || raw == nil {
+	if !present {
 		return "", nil
 	}
 	var chain []map[string]any
@@ -78,32 +90,50 @@ func verifyDelegationChainCfg(credential map[string]any, cfg chainConfig) (strin
 		for _, item := range v {
 			m, ok := item.(map[string]any)
 			if !ok {
-				return "malformed_delegation", nil
+				return reasonMalformedDelegation, nil
 			}
 			chain = append(chain, m)
 		}
 	case []map[string]any:
 		chain = v
 	default:
-		return "malformed_delegation", nil
+		// null, {}, "", 0 and false are malformed, never "no chain" (D29).
+		return reasonMalformedDelegation, nil
 	}
 	if len(chain) == 0 {
 		return "", nil
 	}
 	if over, err := attenuation.ChainBudgetExceeded(raw, -1); err != nil {
-		return "malformed_delegation", nil
+		return reasonMalformedDelegation, nil
 	} else if over != "" {
 		return ReasonBudgetExceeded, nil
 	}
-	skew := cfg.skew
+	if len(cfg.rootDIDs) == 0 {
+		return reasonUntrustedPrincipal, nil
+	}
+
+	// Pre-filter from the link fields alone, before any key is resolved
+	// (D30): well-formed links, a continuous chain, a trusted start.
+	for _, link := range chain {
+		_, ok1 := link["issuer"].(string)
+		_, ok2 := link["subject"].(string)
+		if !ok1 || !ok2 {
+			return reasonMalformedDelegation, nil
+		}
+	}
+	for i := 1; i < len(chain); i++ {
+		if chain[i-1]["subject"].(string) != chain[i]["issuer"].(string) {
+			return reasonSubjectIssuer, nil
+		}
+	}
+	if !containsDID(cfg.rootDIDs, chain[0]["issuer"].(string)) {
+		return reasonUntrustedPrincipal, nil
+	}
 
 	grants := make([]map[string]any, 0, len(chain))
 	for _, link := range chain {
-		linkIssuer, ok1 := link["issuer"].(string)
-		linkSubject, ok2 := link["subject"].(string)
-		if !ok1 || !ok2 {
-			return "malformed_delegation", nil
-		}
+		linkIssuer := link["issuer"].(string)
+		linkSubject := link["subject"].(string)
 		grant, _ := link["parentCredential"].(map[string]any)
 		if grant == nil {
 			return "delegation_link_unsigned", nil
@@ -113,30 +143,24 @@ func verifyDelegationChainCfg(credential map[string]any, cfg chainConfig) (strin
 		default:
 			return "delegation_link_unsigned", nil
 		}
-		if issuerOf(grant) != linkIssuer {
+		grantIssuer := credentialIssuerDID(grant)
+		if grantIssuer == "" || grantIssuer != linkIssuer {
 			return "delegation_link_issuer_mismatch", nil
 		}
-		key := resolveChainKey(linkIssuer, cfg.rootKeys, cfg.keyResolver)
-		if key == nil {
-			return "delegation_issuer_key_unresolved", nil
+		if reason := verifyGrant(grant, grantIssuer, cfg); reason != "" {
+			return reason, nil
 		}
-		if cfg.requirePQ {
-			mlKey := resolveChainMLDSA44Key(linkIssuer, cfg.mldsaResolver)
-			if mlKey == nil {
-				return "delegation_issuer_key_unresolved", nil
+		if bound, ok := link["parentProofValue"]; ok {
+			// A present null is malformed, never "absent" (D29); any other
+			// value must bind to the grant's proof.
+			if bound == nil {
+				return reasonMalformedDelegation, nil
 			}
-			if !verifyGrantDualProof(grant, linkIssuer, key, mlKey) {
-				return "delegation_signature_invalid", nil
-			}
-		} else if !verifyGrantProof(grant, linkIssuer, key) {
-			return "delegation_signature_invalid", nil
-		}
-		if bound, ok := link["parentProofValue"]; ok && bound != nil {
 			binding := parentProofBindingValue(grant)
 			if len(binding) > 64 {
 				binding = binding[:64]
 			}
-			if s, _ := bound.(string); s != binding {
+			if s, isString := bound.(string); !isString || s != binding {
 				return "delegation_link_tampered", nil
 			}
 		}
@@ -149,41 +173,27 @@ func verifyDelegationChainCfg(credential map[string]any, cfg chainConfig) (strin
 		if delegatee != linkSubject {
 			return "delegation_subject_mismatch", nil
 		}
+		if grant["validFrom"] == nil || grant["validUntil"] == nil {
+			return reasonMalformedDelegation, nil
+		}
 		from, fErr := parseISO8601Any(grant["validFrom"])
 		until, uErr := parseISO8601Any(grant["validUntil"])
-		if fErr != nil || uErr != nil || from.After(until) {
-			return "malformed_delegation", nil
+		if fErr != nil || uErr != nil {
+			return reasonMalformedDelegation, nil
 		}
-		switch timefmt.WindowState(cfg.now, &from, &until, skew) {
+		switch timefmt.WindowState(cfg.now, &from, &until, cfg.skew) {
 		case timefmt.WindowExpired:
 			return "delegation_expired", nil
 		case timefmt.WindowNotYetValid:
 			return "delegation_not_yet_valid", nil
+		case timefmt.WindowInverted:
+			return reasonMalformedDelegation, nil
 		}
 		grants = append(grants, grant)
 	}
 
-	for i := 1; i < len(chain); i++ {
-		if asString(chain[i-1]["subject"]) != asString(chain[i]["issuer"]) {
-			return "delegation_subject_issuer_mismatch", nil
-		}
-	}
-	if asString(chain[len(chain)-1]["subject"]) != issuerOf(credential) {
-		return "delegation_subject_issuer_mismatch", nil
-	}
-
-	if cfg.rootDIDs != nil {
-		root := asString(chain[0]["issuer"])
-		trusted := false
-		for _, d := range cfg.rootDIDs {
-			if d == root {
-				trusted = true
-				break
-			}
-		}
-		if !trusted {
-			return "untrusted_principal", nil
-		}
+	if chain[len(chain)-1]["subject"].(string) != credentialIssuerDID(credential) {
+		return reasonSubjectIssuer, nil
 	}
 
 	views := make([]map[string]any, 0, len(grants)+1)
@@ -197,30 +207,122 @@ func verifyDelegationChainCfg(credential map[string]any, cfg chainConfig) (strin
 	return "", grants
 }
 
+func containsDID(dids []string, did string) bool {
+	for _, d := range dids {
+		if d == did {
+			return true
+		}
+	}
+	return false
+}
+
+// verifyGrant checks a grant's proofs with the top-level proof rules (D32):
+// every member an object made for assertionMethod by a verification method
+// of the grant issuer; a single eddsa-jcs-2022 proof, the earlier composite
+// proof, or a set of exactly one eddsa-jcs-2022 and one ML-DSA-44 proof; each
+// with an exact type and cryptosuite, a proofValue, a valid created and an
+// expires that has not passed. The Ed25519 proof always verifies. The ML-DSA-44
+// proof is checked whenever the issuer's ML-DSA-44 key is known, and required
+// when the post-quantum profile is. The composite proof needs the ML-DSA-44
+// key.
+func verifyGrant(grant map[string]any, issuer string, cfg chainConfig) string {
+	var members []any
+	switch p := grant["proof"].(type) {
+	case map[string]any:
+		members = []any{p}
+	case []any:
+		members = p
+	case []map[string]any:
+		for _, m := range p {
+			members = append(members, m)
+		}
+	}
+	for _, item := range members {
+		m, ok := item.(map[string]any)
+		if !ok || !grantProofBound(m, issuer) {
+			return reasonSignatureInvalid
+		}
+	}
+	if !proofsWellFormed(grant, issuer, cfg.now, cfg.skew) {
+		return reasonSignatureInvalid
+	}
+	key := resolveChainKey(issuer, cfg.rootKeys, cfg.keyResolver)
+	if key == nil {
+		return reasonKeyUnresolved
+	}
+	mlKey := resolveChainMLDSA44Key(issuer, cfg.mldsaResolver)
+
+	switch p := grant["proof"].(type) {
+	case map[string]any:
+		if cs, _ := p["cryptosuite"].(string); cs == CryptosuiteHybridEddsaMldsa44 {
+			if mlKey == nil {
+				return reasonSignatureInvalid
+			}
+			ok, err := VerifyHybridDataIntegrityProof(grant, key, mlKey)
+			if err != nil || !ok {
+				return reasonSignatureInvalid
+			}
+			return ""
+		}
+		if cfg.requirePQ {
+			return reasonSignatureInvalid
+		}
+		ok, err := VerifyDataIntegrityProof(grant, key)
+		if err != nil || !ok {
+			return reasonSignatureInvalid
+		}
+		return ""
+	default:
+		if !cfg.requirePQ && mlKey == nil {
+			// A classical verifier checks the classical member of the set.
+			if !verifyGrantProof(grant, issuer, key) {
+				return reasonSignatureInvalid
+			}
+			return ""
+		}
+		if mlKey == nil {
+			return reasonSignatureInvalid
+		}
+		ok, err := VerifyDualProof(grant, key, mlKey)
+		if err != nil || !ok {
+			return reasonSignatureInvalid
+		}
+		return ""
+	}
+}
+
 // resolveChainKey resolves a grant issuer's Ed25519 key: supplied keys first,
 // then the resolver, then did:key offline. A key that fails the strict
-// Ed25519 checks counts as unresolved.
+// Ed25519 checks counts as unresolved, and a supplied key is never replaced by
+// another source (D31). For a did:key issuer, the DID must decode and any
+// supplied key must be the key it encodes.
 func resolveChainKey(did string, rootKeys map[string]ed25519.PublicKey, resolver KeyResolver) ed25519.PublicKey {
-	if k, ok := rootKeys[did]; ok {
+	var didKey ed25519.PublicKey
+	if IsDIDKey(did) {
+		k, err := Ed25519FromDIDKey(did)
+		if err != nil {
+			return nil
+		}
+		didKey = k
+	}
+	usable := func(k ed25519.PublicKey) ed25519.PublicKey {
 		if CheckEd25519PublicKey(k) != nil {
+			return nil
+		}
+		if didKey != nil && !didKey.Equal(k) {
 			return nil
 		}
 		return k
 	}
+	if k, ok := rootKeys[did]; ok {
+		return usable(k)
+	}
 	if resolver != nil {
 		if k, err := resolver(did); err == nil && k != nil {
-			if CheckEd25519PublicKey(k) != nil {
-				return nil
-			}
-			return k
+			return usable(k)
 		}
 	}
-	if IsDIDKey(did) {
-		if k, err := Ed25519FromDIDKey(did); err == nil {
-			return k
-		}
-	}
-	return nil
+	return didKey
 }
 
 func resolveChainMLDSA44Key(did string, resolver MLDSA44KeyResolver) *mldsa44.PublicKey {
@@ -244,28 +346,28 @@ func grantProofBound(proof map[string]any, issuer string) bool {
 	return vm != "" && strings.SplitN(vm, "#", 2)[0] == issuer
 }
 
-// verifyGrantProof checks a grant's eddsa-jcs-2022 proof (the classical member
-// of a proof set), made by the issuer for assertionMethod.
+// verifyGrantProof checks the eddsa-jcs-2022 proof of a grant (the proof, or
+// the classical member of its proof set), made by the issuer for
+// assertionMethod.
 func verifyGrantProof(grant map[string]any, issuer string, key ed25519.PublicKey) bool {
 	var proofs []map[string]any
 	switch p := grant["proof"].(type) {
 	case map[string]any:
 		proofs = []map[string]any{p}
-	case []any:
-		for _, item := range p {
-			if m, ok := item.(map[string]any); ok {
-				proofs = append(proofs, m)
-			}
+	case []any, []map[string]any:
+		set, ok := proofSet(p)
+		if !ok {
+			return false
 		}
-	case []map[string]any:
-		proofs = p
+		proofs = set
 	}
+	verified := false
 	for _, proof := range proofs {
-		if cs, present := proof["cryptosuite"]; present && cs != nil && cs != CryptosuiteEddsaJcs2022 {
+		if cs, _ := proof["cryptosuite"].(string); cs != CryptosuiteEddsaJcs2022 {
 			continue
 		}
 		if !grantProofBound(proof, issuer) {
-			continue
+			return false
 		}
 		candidate := make(map[string]any, len(grant))
 		for k, v := range grant {
@@ -274,26 +376,12 @@ func verifyGrantProof(grant map[string]any, issuer string, key ed25519.PublicKey
 			}
 		}
 		candidate["proof"] = proof
-		if ok, err := VerifyDataIntegrityProof(candidate, key); err == nil && ok {
-			return true
-		}
-	}
-	return false
-}
-
-// verifyGrantDualProof checks a grant under the post-quantum profile: the
-// grant carries a proof set, every member is bound to the issuer for
-// assertionMethod, and both the Ed25519 and the ML-DSA-44 proofs verify.
-func verifyGrantDualProof(grant map[string]any, issuer string, key ed25519.PublicKey, mlKey *mldsa44.PublicKey) bool {
-	proofs, ok := proofSet(grant["proof"])
-	if !ok || len(proofs) == 0 {
-		return false
-	}
-	for _, p := range proofs {
-		if !grantProofBound(p, issuer) {
+		ok, err := VerifyDataIntegrityProof(candidate, key)
+		if err != nil || !ok {
+			// Every Ed25519 member must verify.
 			return false
 		}
+		verified = true
 	}
-	verified, err := VerifyDualProof(grant, key, mlKey)
-	return err == nil && verified
+	return verified
 }

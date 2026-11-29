@@ -190,9 +190,10 @@ func VerifyIntentFreshness(
 	}
 	jblock := justificationBlock(credential)
 	rawReceipt, present := jblock["escrowReceipt"]
-	if !present || rawReceipt == nil {
+	if !present {
 		return fmt.Sprintf("%s:tier=%d", ReasonIntentSealMissing, tier), nil
 	}
+	// A present escrowReceipt, null included, must be a valid receipt (D29).
 	receipt, _ := rawReceipt.(map[string]any)
 	ok, rsubject := VerifyEscrowReceipt(receipt, escrowPublicKey)
 	if !ok {

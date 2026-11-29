@@ -53,7 +53,7 @@ func TestProofSetVector(t *testing.T) {
 	}
 	for _, c := range v.Cases {
 		t.Run(c.Name, func(t *testing.T) {
-			ok, _, err := VerifyWith(c.Credential, WithPublicKey(edKey), WithMLDSA44PublicKey(&mlKey), WithNow(v.Now))
+			ok, _, err := VerifyWith(c.Credential, WithPublicKey(edKey), WithMLDSA44PublicKey(&mlKey), WithNow(v.Now), WithoutReplayStore())
 			if err != nil {
 				t.Fatalf("caller error: %v", err)
 			}
@@ -129,7 +129,7 @@ func TestEd25519StrictVector(t *testing.T) {
 		}
 	}
 	for _, c := range v.Credentials {
-		ok, _, _ := VerifyWith(c.Credential, WithNow(c.Now))
+		ok, _, _ := VerifyWith(c.Credential, WithNow(c.Now), WithoutReplayStore())
 		if ok != c.Valid {
 			t.Errorf("credential %s: valid=%v, want %v", c.Name, ok, c.Valid)
 		}

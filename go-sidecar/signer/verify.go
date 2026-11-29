@@ -72,6 +72,14 @@ var (
 	// ErrReplayStore: the replay store could not answer, so the credential is
 	// refused rather than accepted untracked.
 	ErrReplayStore = errors.New("vouch: the replay store could not be checked")
+
+	// ErrCredentialAlreadyUsed: the credential was accepted before; a second
+	// presentation is refused.
+	ErrCredentialAlreadyUsed = errors.New("this credential was already used")
+
+	// ErrReplayWindowTooLong: with a replay store, a credential whose validity
+	// window is longer than the maximum replay window is refused.
+	ErrReplayWindowTooLong = errors.New("validity window too long for replay protection")
 )
 
 // SupportedVouchVersions lists every credentialSubject.vouchVersion this
@@ -119,6 +127,8 @@ type verifyConfig struct {
 	keyResolver      KeyResolver
 	mldsaResolver    MLDSA44KeyResolver
 	replay           ReplayStore
+	noReplay         bool
+	maxReplayWindow  time.Duration
 	requirePQ        bool
 	expectedResource string
 	hasExpected      bool
@@ -231,12 +241,33 @@ func WithRequirePostQuantum() VerifyOption {
 	return func(c *verifyConfig) { c.requirePQ = true }
 }
 
-// WithReplayStore tracks accepted credentials: after every other check
-// passes, the verifier atomically checks and marks issuer + SHA-256 of the
-// proofValue, kept until validUntil plus the skew. A second presentation is
-// refused. Without a store there is no replay tracking at all.
+// WithReplayStore sets the store that remembers accepted credentials, for
+// example one shared by several servers. After every other check passes the
+// verifier atomically checks and marks ReplayKey(issuer, proofValue), kept
+// until validUntil plus the skew; a second presentation is refused with
+// ErrCredentialAlreadyUsed. VerifyWith uses DefaultReplayStore when no store
+// is given.
 func WithReplayStore(store ReplayStore) VerifyOption {
-	return func(c *verifyConfig) { c.replay = store }
+	return func(c *verifyConfig) {
+		c.replay = store
+		c.noReplay = store == nil
+	}
+}
+
+// WithoutReplayStore turns replay protection off for this call: the same
+// credential then verifies every time it is presented.
+func WithoutReplayStore() VerifyOption {
+	return func(c *verifyConfig) {
+		c.replay = nil
+		c.noReplay = true
+	}
+}
+
+// WithMaxReplayWindow sets the longest validity window accepted while a replay
+// store is in use (default DefaultMaxReplayWindow, 12 hours). A credential
+// with a longer window is refused with ErrReplayWindowTooLong.
+func WithMaxReplayWindow(d time.Duration) VerifyOption {
+	return func(c *verifyConfig) { c.maxReplayWindow = d }
 }
 
 // WithStatusFetcher checks credentialStatus (Specification §11.2) with the
@@ -271,15 +302,26 @@ func WithExpectedResource(resource string) VerifyOption {
 //
 //	ok, passport, err := signer.VerifyWith(cred, signer.WithTrustedRoots("did:web:yourcompany.com"))
 //
+// Replay protection is on by default: VerifyWith remembers every credential
+// it accepts (DefaultReplayStore, one per process) until it expires, so a
+// second presentation is refused with ErrCredentialAlreadyUsed, and a
+// credential whose validity window is longer than 12 hours is refused with
+// ErrReplayWindowTooLong. Pass WithReplayStore for a store shared by several
+// servers, or WithoutReplayStore to turn it off.
+//
 // err is non-nil for a caller-side problem (no key, no trusted roots for a
 // chain, a missing ML-DSA-44 key, a bad clock skew or now, a replay store
-// error); an invalid, expired or replayed credential returns (false, nil, nil).
+// error) and for the two replay refusals above; any other invalid or expired
+// credential returns (false, nil, nil).
 func VerifyWith(credential map[string]any, opts ...VerifyOption) (bool, *CredentialPassport, error) {
 	cfg := verifyConfig{skew: 30}
 	for _, o := range opts {
 		if o != nil {
 			o(&cfg)
 		}
+	}
+	if cfg.replay == nil && !cfg.noReplay {
+		cfg.replay = DefaultReplayStore()
 	}
 	return verifyCredentialCfg(credential, cfg)
 }
@@ -299,7 +341,9 @@ func VerifyWith(credential map[string]any, opts ...VerifyOption) (bool, *Credent
 //
 // A credential that carries a delegation chain needs trusted roots, which
 // this entry point cannot take: it returns ErrChainRootsRequired. Use
-// VerifyWith with WithTrustedRoots.
+// VerifyWith with WithTrustedRoots. This entry point keeps no replay store
+// (it is for checking a credential at a given time); VerifyWith remembers
+// accepted credentials by default.
 //
 // err is non-nil for a caller-side problem; an otherwise well-formed but
 // invalid/expired credential returns (false, nil, nil).
@@ -384,7 +428,9 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if hasSubject && subject == nil {
 		return false, nil, nil
 	}
-	if raw, present := subject["delegationChain"]; present && raw != nil {
+	// A present delegationChain must be a list; null, {}, "", 0 or false is
+	// malformed, never "no chain" (D29). An empty list is no chain.
+	if raw, present := subject["delegationChain"]; present {
 		switch raw.(type) {
 		case []any, []map[string]any:
 		default:
@@ -393,11 +439,12 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	}
 	chainPresent := chainIsPresent(subject)
 	if chainPresent {
-		if len(cfg.trustedRoots) == 0 {
-			return false, nil, ErrChainRootsRequired
-		}
+		// The size guard runs before the roots check (D35).
 		if chainOverBudget(subject["delegationChain"]) {
 			return false, nil, nil
+		}
+		if len(cfg.trustedRoots) == 0 {
+			return false, nil, ErrChainRootsRequired
 		}
 	}
 
@@ -504,6 +551,13 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 
 	// Replay (D3): only after every other check passed.
 	if cfg.replay != nil {
+		maxWindow := cfg.maxReplayWindow
+		if maxWindow <= 0 {
+			maxWindow = DefaultMaxReplayWindow
+		}
+		if validUntil.Sub(validFrom) > maxWindow {
+			return false, nil, ErrReplayWindowTooLong
+		}
 		key, ok := replayKey(credential, issuer)
 		if !ok {
 			return false, nil, nil
@@ -513,7 +567,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 			return false, nil, fmt.Errorf("%w: %v", ErrReplayStore, err)
 		}
 		if !fresh {
-			return false, nil, nil
+			return false, nil, ErrCredentialAlreadyUsed
 		}
 	}
 
@@ -576,7 +630,7 @@ func chainIsPresent(subject map[string]any) bool {
 	return true
 }
 
-// chainOverBudget reports whether the chain's compact JSON encoding is larger
+// chainOverBudget reports whether the chain's JCS encoding is larger
 // than MaxEncodedChainBytes, or it cannot be measured (not plain JSON, or
 // nested deeper than 128 levels). The size is measured the way every
 // implementation measures it (attenuation.EncodedSize).
@@ -737,7 +791,8 @@ func optionalMLDSA44(keys []*mldsa44.PublicKey) *mldsa44.PublicKey {
 // A did:key encodes one key, so a post-quantum credential's ML-DSA-44 key can
 // never be resolved from the issuer. Pass it as the trailing optional argument.
 // A credential that carries a delegation chain needs trusted roots: use
-// VerifyWith with WithTrustedRoots.
+// VerifyWith with WithTrustedRoots. Verify keeps no replay store; VerifyWith
+// remembers accepted credentials by default, and is the entry point to use.
 func Verify(
 	credential map[string]any,
 	publicKey []byte,

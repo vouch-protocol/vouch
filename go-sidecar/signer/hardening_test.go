@@ -3,9 +3,11 @@ package signer
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"math/big"
@@ -488,14 +490,13 @@ func TestProofValueDecodingIsStrict(t *testing.T) {
 	pv := cred["proof"].([]any)[mlIndex].(map[string]any)["proofValue"].(string)
 	raw, _ := base64.RawURLEncoding.DecodeString(pv[1:])
 	mutations := map[string]string{
-		"padding":           pv + "==",
-		"newline":           pv[:100] + "\n" + pv[100:],
-		"carriage return":   pv[:100] + "\r" + pv[100:],
-		"space":             pv[:100] + " " + pv[100:],
-		"std alphabet":      "u" + base64.RawStdEncoding.EncodeToString(raw),
-		"trailing byte":     "u" + base64.RawURLEncoding.EncodeToString(append(append([]byte{}, raw...), 0)),
-		"truncated":         "u" + base64.RawURLEncoding.EncodeToString(raw[:len(raw)-1]),
-		"base58 extra byte": "z" + b58Encode(append(append([]byte{}, raw...), 0)),
+		"padding":         pv + "==",
+		"newline":         pv[:100] + "\n" + pv[100:],
+		"carriage return": pv[:100] + "\r" + pv[100:],
+		"space":           pv[:100] + " " + pv[100:],
+		"std alphabet":    "u" + base64.RawStdEncoding.EncodeToString(raw),
+		"trailing byte":   "u" + base64.RawURLEncoding.EncodeToString(append(append([]byte{}, raw...), 0)),
+		"truncated":       "u" + base64.RawURLEncoding.EncodeToString(raw[:len(raw)-1]),
 	}
 	// Non-canonical trailing bits: 2420 bytes leave two unused bits in the
 	// last character, zero in the canonical spelling; set one of them.
@@ -509,11 +510,12 @@ func TestProofValueDecodingIsStrict(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	// The pre-alignment base58btc spelling of the same signature still verifies.
+	// A base58btc spelling of the same signature is refused: base58 is only
+	// read inside the earlier composite profile (D34).
 	legacy := deepCopy(t, cred)
 	legacy["proof"].([]any)[mlIndex].(map[string]any)["proofValue"] = "z" + b58Encode(raw)
-	if ok, _, err := Verify(legacy, nil, 30, ml); !ok || err != nil {
-		t.Fatalf("legacy base58 ML-DSA proofValue refused: %v", err)
+	if ok, _, _ := Verify(legacy, nil, 30, ml); ok {
+		t.Fatal("a base58 ML-DSA proofValue in a proof set verified")
 	}
 	// Ed25519 proofValue that is not 64 bytes.
 	single, _ := s.Sign(SignOptions{Intent: validIntent()})
@@ -697,11 +699,11 @@ func TestPostQuantumRequirementCoversEveryGrant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _, err := VerifyWith(pqCred, WithMLDSA44PublicKey(leaf.PublicKeyMLDSA44()), WithTrustedRoots(root.DID()), resolver); !ok || err != nil {
+	if ok, _, err := VerifyWith(pqCred, WithMLDSA44PublicKey(leaf.PublicKeyMLDSA44()), WithTrustedRoots(root.DID()), resolver, WithoutReplayStore()); !ok || err != nil {
 		t.Fatalf("post-quantum chain refused: %v", err)
 	}
 	// Without the grant issuer's ML-DSA key, the grant cannot be checked.
-	if ok, _, _ := VerifyWith(pqCred, WithMLDSA44PublicKey(leaf.PublicKeyMLDSA44()), WithTrustedRoots(root.DID())); ok {
+	if ok, _, _ := VerifyWith(pqCred, WithMLDSA44PublicKey(leaf.PublicKeyMLDSA44()), WithTrustedRoots(root.DID()), WithoutReplayStore()); ok {
 		t.Fatal("a grant verified without its issuer's ML-DSA-44 key")
 	}
 }
@@ -721,12 +723,17 @@ func TestReplayStoreRefusesASecondPresentation(t *testing.T) {
 	if ok, _, err := VerifyWith(cred, WithReplayStore(store)); !ok || err != nil {
 		t.Fatalf("first: %v %v", ok, err)
 	}
-	if ok, _, _ := VerifyWith(cred, WithReplayStore(store)); ok {
-		t.Fatal("replayed credential accepted")
+	if ok, _, err := VerifyWith(cred, WithReplayStore(store)); ok || !errors.Is(err, ErrCredentialAlreadyUsed) {
+		t.Fatalf("replayed credential: ok=%v err=%v", ok, err)
 	}
-	// Without a store there is no replay tracking.
-	if ok, _, _ := VerifyWith(cred); !ok {
-		t.Fatal("verification without a store refused")
+	if ErrCredentialAlreadyUsed.Error() != "this credential was already used" {
+		t.Fatalf("refusal text changed: %q", ErrCredentialAlreadyUsed)
+	}
+	// Turned off, there is no replay tracking.
+	for i := 0; i < 2; i++ {
+		if ok, _, _ := VerifyWith(cred, WithoutReplayStore()); !ok {
+			t.Fatal("verification without a store refused")
+		}
 	}
 	// A store that cannot answer refuses.
 	if ok, _, err := VerifyWith(cred, WithReplayStore(failingStore{})); ok || !errors.Is(err, ErrReplayStore) {
@@ -807,12 +814,12 @@ func TestVerifyWithStatusFetcher(t *testing.T) {
 		}
 		return nil, errors.New("not found")
 	})
-	if ok, _, err := VerifyWith(cred, fetch); !ok || err != nil {
+	if ok, _, err := VerifyWith(cred, fetch, WithoutReplayStore()); !ok || err != nil {
 		t.Fatalf("not revoked: %v %v", ok, err)
 	}
 	_ = lst.Revoke(idx)
 	published = publish()
-	if ok, _, _ := VerifyWith(cred, fetch); ok {
+	if ok, _, _ := VerifyWith(cred, fetch, WithoutReplayStore()); ok {
 		t.Fatal("revoked credential accepted")
 	}
 	// A list signed by someone else is unavailable, so the credential is refused.
@@ -821,7 +828,7 @@ func TestVerifyWithStatusFetcher(t *testing.T) {
 	_ = lst.Reinstate(idx)
 	forged, _ := other.AttachProof(listCred)
 	published = deepCopy(t, forged)
-	if ok, _, _ := VerifyWith(cred, fetch); ok {
+	if ok, _, _ := VerifyWith(cred, fetch, WithoutReplayStore()); ok {
 		t.Fatal("a status list signed by another key was trusted")
 	}
 }
@@ -896,5 +903,60 @@ func TestProofContextMustBeTheDocuments(t *testing.T) {
 	other["proof"].(map[string]any)["@context"] = []any{"https://example.com/other"}
 	if ok, _ := VerifyDataIntegrityProof(other, s.PublicKeyEd25519()); ok {
 		t.Fatal("a proof with a different @context verified")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Replay protection on by default (D3 revised, D36)
+// ---------------------------------------------------------------------------
+
+func TestVerifyWithRemembersCredentialsByDefault(t *testing.T) {
+	s := didKeySigner(t)
+	cred, _ := s.Sign(SignOptions{Intent: validIntent()})
+	if ok, _, err := VerifyWith(cred); !ok || err != nil {
+		t.Fatalf("first presentation: %v %v", ok, err)
+	}
+	if ok, _, err := VerifyWith(cred); ok || !errors.Is(err, ErrCredentialAlreadyUsed) {
+		t.Fatalf("second presentation: ok=%v err=%v", ok, err)
+	}
+	// The older entry points keep no replay store.
+	if ok, _, err := Verify(cred, nil, 30); !ok || err != nil {
+		t.Fatalf("Verify: %v %v", ok, err)
+	}
+}
+
+func TestReplayStoreRefusesWindowsLongerThanTheReplayWindow(t *testing.T) {
+	s := didKeySigner(t)
+	long, _ := s.Sign(SignOptions{Intent: validIntent(), ValidSeconds: 12*3600 + 1})
+	if ok, _, err := VerifyWith(long); ok || !errors.Is(err, ErrReplayWindowTooLong) {
+		t.Fatalf("13-hour window: ok=%v err=%v", ok, err)
+	}
+	if ErrReplayWindowTooLong.Error() != "validity window too long for replay protection" {
+		t.Fatalf("refusal text changed: %q", ErrReplayWindowTooLong)
+	}
+	if ok, _, err := VerifyWith(long, WithMaxReplayWindow(24*time.Hour)); !ok || err != nil {
+		t.Fatalf("raised window: %v %v", ok, err)
+	}
+	exact, _ := s.Sign(SignOptions{Intent: validIntent(), ValidSeconds: 12 * 3600})
+	if ok, _, err := VerifyWith(exact); !ok || err != nil {
+		t.Fatalf("exactly 12 hours: %v %v", ok, err)
+	}
+	if ok, _, err := VerifyWith(long, WithoutReplayStore()); !ok || err != nil {
+		t.Fatalf("no store, no window limit: %v %v", ok, err)
+	}
+}
+
+func TestReplayKeyFormula(t *testing.T) {
+	issuer, pv := "did:key:z6MkExample", "z3abc"
+	inner := sha256.Sum256([]byte(pv))
+	h := sha256.Sum256(append(append([]byte(issuer), 0), inner[:]...))
+	if got := ReplayKey(issuer, pv); got != hex.EncodeToString(h[:]) || len(got) != 64 {
+		t.Fatalf("replay key %s", got)
+	}
+	if ReplayKey("", pv) != "" || ReplayKey(issuer, "") != "" {
+		t.Fatal("an empty part gave a key")
+	}
+	if ReplayKey("did:a", "bc") == ReplayKey("did:ab", "c") {
+		t.Fatal("the two parts ran together")
 	}
 }

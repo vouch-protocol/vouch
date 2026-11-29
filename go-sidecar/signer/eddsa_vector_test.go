@@ -77,7 +77,7 @@ func TestEddsaVectorVerifies(t *testing.T) {
 	// The full verifier, inside the credential's window, with the key supplied
 	// for its did:web issuer.
 	from := asString(v.Signed["validFrom"])
-	if ok, _, err := VerifyWith(v.Signed, WithPublicKey(pub), WithNow(from)); !ok || err != nil {
+	if ok, _, err := VerifyWith(v.Signed, WithPublicKey(pub), WithNow(from), WithoutReplayStore()); !ok || err != nil {
 		t.Fatalf("full verify: %v %v", ok, err)
 	}
 	// Any field changed after signing is refused.

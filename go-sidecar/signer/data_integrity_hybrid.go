@@ -13,8 +13,8 @@
 //
 // Encodings differ by cryptosuite and are not interchangeable:
 //   - eddsa-jcs-2022 proofValue is "z" + base58btc(signature).
-//   - mldsa44-jcs-2024 proofValue is "u" + base64url-nopad(signature). The
-//     pre-alignment "z" + base58btc form is accepted on verification.
+//   - mldsa44-jcs-2024 proofValue is "u" + base64url-nopad(signature), the
+//     only form accepted for a proof-set member.
 //
 // DID Document layout:
 //
@@ -210,9 +210,8 @@ var ErrMissingMLDSA44Key = errors.New(
 )
 
 // verifyMLDSA44Proof checks a single mldsa44-jcs proof against the unsecured
-// document. The specified base64url-nopad proofValue ("u") and the
-// pre-alignment base58btc form ("z") are both accepted, as are the aligned
-// 64-byte signing input and the pre-alignment 32-byte digest.
+// document. The proofValue is base64url-nopad ("u"); the aligned 64-byte
+// signing input and the pre-alignment 32-byte digest are both accepted.
 func verifyMLDSA44Proof(
 	base map[string]any,
 	proof map[string]any,
@@ -250,28 +249,20 @@ func verifyMLDSA44Proof(
 }
 
 // decodeMLDSA44ProofValue decodes an ML-DSA-44 proofValue to exactly 2420
-// bytes. The specified form is multibase base64url without padding ("u"),
-// decoded strictly: only the base64url alphabet, no padding, no line breaks,
-// and the unused trailing bits must be zero, so each signature has exactly one
-// spelling. The pre-alignment base58btc form ("z") is accepted for credentials
-// already issued.
+// bytes. It is multibase base64url without padding ("u"), decoded strictly:
+// only the base64url alphabet, no padding, no line breaks, and the unused
+// trailing bits must be zero, so each signature has exactly one spelling.
+// base58btc ("z") is accepted only inside the earlier composite profile, which
+// has its own decoder (D34).
 func decodeMLDSA44ProofValue(raw any) ([]byte, error) {
 	pv, _ := raw.(string)
 	if pv == "" {
 		return nil, errors.New("ml-dsa proof missing proofValue")
 	}
-	var (
-		signature []byte
-		err       error
-	)
-	switch pv[0] {
-	case 'u':
-		signature, err = decodeBase64URLStrict(pv[1:])
-	case 'z':
-		signature, err = b58Decode(pv[1:])
-	default:
-		return nil, errors.New("proofValue must be multibase base64url (u) or base58btc (z)")
+	if pv[0] != 'u' {
+		return nil, errors.New("ML-DSA-44 proofValue must be multibase base64url (u)")
 	}
+	signature, err := decodeBase64URLStrict(pv[1:])
 	if err != nil {
 		return nil, fmt.Errorf("decode proofValue: %w", err)
 	}

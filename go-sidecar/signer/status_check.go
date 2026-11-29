@@ -133,10 +133,14 @@ func checkCredentialStatusAt(credential map[string]any, opts StatusCheckOptions,
 		return statusUnavailable("status list could not be fetched")
 	}
 	key := opts.IssuerKey
-	if key == nil && IsDIDKey(issuer) {
-		if resolved, err := Ed25519FromDIDKey(issuer); err == nil {
-			key = resolved
+	if IsDIDKey(issuer) {
+		// A did:key issuer's key is the one the DID encodes; a supplied key
+		// must be that key, and a did:key that does not decode has none.
+		resolved, err := Ed25519FromDIDKey(issuer)
+		if err != nil || (key != nil && !key.Equal(resolved)) {
+			return statusUnavailable("no key to check the status list signature with")
 		}
+		key = resolved
 	}
 
 	lists := map[string]map[string]any{}
@@ -225,15 +229,17 @@ func checkStatusList(
 			return "status list issuer is not the credential issuer"
 		}
 	}
+	// A missing bound is open; a present one, null included, must be a
+	// protocol time (D29).
 	var from, until *time.Time
-	if raw := lst["validFrom"]; raw != nil {
+	if raw, present := lst["validFrom"]; present {
 		t, err := parseISO8601Any(raw)
 		if err != nil {
 			return "status list validity window is malformed"
 		}
 		from = &t
 	}
-	if raw := lst["validUntil"]; raw != nil {
+	if raw, present := lst["validUntil"]; present {
 		t, err := parseISO8601Any(raw)
 		if err != nil {
 			return "status list validity window is malformed"
@@ -271,6 +277,32 @@ func checkStatusList(
 		vm, _ := p["verificationMethod"].(string)
 		if vm == "" || strings.SplitN(vm, "#", 2)[0] != issuer {
 			return "status list proof is not made by the credential issuer"
+		}
+		// The proof's created must be a real time no later than now (plus
+		// skew) and its expires, when given, must not have passed (D38);
+		// null is malformed (D29).
+		var created, expires *time.Time
+		if raw, present := p["created"]; present {
+			t, err := parseISO8601Any(raw)
+			if err != nil {
+				return "status list proof created is malformed"
+			}
+			created = &t
+		}
+		if raw, present := p["expires"]; present {
+			t, err := parseISO8601Any(raw)
+			if err != nil {
+				return "status list proof expires is malformed"
+			}
+			expires = &t
+		}
+		switch timefmt.WindowState(now, created, expires, skew) {
+		case timefmt.WindowNotYetValid:
+			return "status list proof is created in the future"
+		case timefmt.WindowExpired:
+			return "status list proof has expired"
+		case timefmt.WindowInverted:
+			return "status list proof expires before it is created"
 		}
 	}
 	if key == nil {
