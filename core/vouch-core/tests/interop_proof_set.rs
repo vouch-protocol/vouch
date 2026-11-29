@@ -1,15 +1,13 @@
-//! Proof sets (two separate proofs, eddsa-jcs-2022 and mldsa44-jcs-2024)
-//! against the shared vectors, Rust side. The Python reference, TypeScript and
+//! Proof sets (two separate proofs, eddsa-jcs-2022 and mldsa44-jcs-2024) and
+//! strict Ed25519 against the shared vectors, Rust side. The Python reference, TypeScript and
 //! Go read the SAME files and must give the SAME answer for every case.
 
-use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
 
 use vouch_core::credentials::verify_with_keys;
 use vouch_core::delegation::ChainOptions;
-use vouch_core::hybrid::verify_dual;
 use vouch_core::multikey;
 
 fn load(rel: &str) -> Value {
@@ -18,25 +16,6 @@ fn load(rel: &str) -> Value {
         .join(rel);
     let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {rel}: {e}"));
     serde_json::from_str(&text).expect("parse vector")
-}
-
-#[test]
-fn proof_set_vector_matches_reference() {
-    let v = load("proof-set-eddsa-mldsa44/vector.json");
-    let ed = STANDARD
-        .decode(v["ed25519"]["public_key_b64"].as_str().unwrap())
-        .unwrap();
-    let ml = STANDARD
-        .decode(v["mldsa44"]["public_key_b64"].as_str().unwrap())
-        .unwrap();
-    let cases = v["cases"].as_array().unwrap();
-    assert!(cases.len() >= 10);
-    for case in cases {
-        let name = case["name"].as_str().unwrap();
-        // A malformed proof set counts as false.
-        let got = matches!(verify_dual(&case["credential"], &ed, &ml), Ok(true));
-        assert_eq!(Some(got), case["expected"].as_bool(), "case {name}");
-    }
 }
 
 /// The full verifier with post-quantum required, over the proof-set profile
