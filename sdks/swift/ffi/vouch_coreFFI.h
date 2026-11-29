@@ -266,6 +266,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_build_proof(RustBuffer credential_js
 RustBuffer uniffi_vouch_core_uniffi_fn_func_canonicalize(RustBuffer json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_CHECK_CREDENTIAL_STATUS
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_CHECK_CREDENTIAL_STATUS
+RustBuffer uniffi_vouch_core_uniffi_fn_func_check_credential_status(RustBuffer credential_json, RustBuffer status_lists_json, RustBuffer issuer_public_key, RustBuffer issuer_mldsa44_public_key, RustBuffer now_iso, int64_t clock_skew_seconds, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_DECODE_MULTIKEY
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_DECODE_MULTIKEY
 RustBuffer uniffi_vouch_core_uniffi_fn_func_decode_multikey(RustBuffer multikey, RustCallStatus *_Nonnull out_status
@@ -869,6 +874,11 @@ int8_t uniffi_vouch_core_uniffi_fn_func_verify_proof(RustBuffer credential_json,
 int8_t uniffi_vouch_core_uniffi_fn_func_verify_status(RustBuffer credential_status_json, RustBuffer status_list_credential_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_WITH_ROOTS
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_WITH_ROOTS
+RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_with_roots(RustBuffer credential_json, RustBuffer public_key, RustBuffer now_iso, int64_t clock_skew_seconds, RustBuffer trusted_roots, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERSION
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERSION
 RustBuffer uniffi_vouch_core_uniffi_fn_func_version(RustCallStatus *_Nonnull out_status
@@ -1170,6 +1180,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_build_proof(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_CANONICALIZE
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_CANONICALIZE
 uint16_t uniffi_vouch_core_uniffi_checksum_func_canonicalize(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_CHECK_CREDENTIAL_STATUS
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_CHECK_CREDENTIAL_STATUS
+uint16_t uniffi_vouch_core_uniffi_checksum_func_check_credential_status(void
     
 );
 #endif
@@ -1890,6 +1906,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_proof(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_STATUS
 uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_status(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_WITH_ROOTS
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_WITH_ROOTS
+uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_with_roots(void
     
 );
 #endif

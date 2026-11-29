@@ -131,17 +131,39 @@ pub fn verify_proof(credential_json: String, public_key: Vec<u8>) -> Result<bool
     )?)
 }
 
+/// Verify a credential's proof, validity window and delegation chain. A
+/// credential that carries a delegation chain is refused here because no
+/// trusted starting point is named: use [`verify_with_roots`] for those.
 pub fn verify(
     credential_json: String,
     public_key: Vec<u8>,
     now_iso: String,
     clock_skew_seconds: i64,
 ) -> Result<VerifyResult, CoreError> {
-    let r = credentials::verify(
+    verify_with_roots(
+        credential_json,
+        public_key,
+        now_iso,
+        clock_skew_seconds,
+        Vec::new(),
+    )
+}
+
+/// [`verify`] with the trusted starting points (root DIDs) a delegation chain
+/// must begin from. A credential without a chain needs none.
+pub fn verify_with_roots(
+    credential_json: String,
+    public_key: Vec<u8>,
+    now_iso: String,
+    clock_skew_seconds: i64,
+    trusted_roots: Vec<String>,
+) -> Result<VerifyResult, CoreError> {
+    let r = credentials::verify_with_roots(
         &parse(&credential_json)?,
         &public_key,
         &now_iso,
         clock_skew_seconds,
+        &trusted_roots,
     )?;
     Ok(VerifyResult {
         proof_valid: r.proof_valid,
@@ -336,6 +358,9 @@ pub fn verify_composite(
     )?)
 }
 
+/// Apply the strict status list profile and read the bit. This does not check
+/// the list's signature, issuer or window: a verifier must call
+/// [`check_credential_status`] instead.
 pub fn verify_status(
     credential_status_json: String,
     status_list_credential_json: String,
@@ -344,6 +369,33 @@ pub fn verify_status(
         &parse(&credential_status_json)?,
         &parse(&status_list_credential_json)?,
     )?)
+}
+
+/// The full status check a verifier must run for a credential that carries
+/// `credentialStatus`: `status_lists_json` is a JSON object mapping each
+/// statusListCredential URL to the list fetched from it. Pass no issuer key
+/// for a did:key issuer. Returns JSON {ok, reason, detail}.
+pub fn check_credential_status(
+    credential_json: String,
+    status_lists_json: String,
+    issuer_public_key: Option<Vec<u8>>,
+    issuer_mldsa44_public_key: Option<Vec<u8>>,
+    now_iso: String,
+    clock_skew_seconds: i64,
+) -> Result<String, CoreError> {
+    let lists = parse(&status_lists_json)?;
+    let lists = lists
+        .as_object()
+        .ok_or_else(|| CoreError::Core("status lists must be a JSON object".into()))?;
+    let r = status_list::check_credential_status(
+        &parse(&credential_json)?,
+        lists,
+        issuer_public_key.as_deref(),
+        issuer_mldsa44_public_key.as_deref(),
+        &now_iso,
+        clock_skew_seconds,
+    )?;
+    Ok(serde_json::json!({"ok": r.ok, "reason": r.reason, "detail": r.detail}).to_string())
 }
 
 // ---------------------------------------------------------------------------

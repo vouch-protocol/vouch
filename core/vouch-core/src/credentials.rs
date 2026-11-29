@@ -167,58 +167,19 @@ pub fn check_vouch_version(credential: &Value) -> Result<()> {
     }
 }
 
-/// True when `s` is a syntactically valid URI (RFC 3986): a scheme (a letter,
-/// then letters, digits, '+', '-' or '.') and ':', followed only by characters
-/// a URI may carry (unreserved, reserved, or '%' with two hex digits). No
-/// whitespace, control or non-ASCII characters.
-pub fn is_uri(s: &str) -> bool {
-    let b = s.as_bytes();
-    let Some(colon) = b.iter().position(|&c| c == b':') else {
-        return false;
-    };
-    if colon == 0 || !b[0].is_ascii_alphabetic() {
-        return false;
-    }
-    if !b[1..colon]
-        .iter()
-        .all(|&c| c.is_ascii_alphanumeric() || c == b'+' || c == b'-' || c == b'.')
-    {
-        return false;
-    }
-    let rest = &b[colon + 1..];
-    let mut i = 0;
-    while i < rest.len() {
-        let c = rest[i];
-        if c == b'%' {
-            if i + 2 >= rest.len() {
-                return false;
-            }
-            if !(rest[i + 1].is_ascii_hexdigit() && rest[i + 2].is_ascii_hexdigit()) {
-                return false;
-            }
-            i += 3;
-            continue;
-        }
-        let ok = c.is_ascii_alphanumeric() || b"-._~:/?#[]@!$&'()*+,;=".contains(&c);
-        if !ok {
-            return false;
-        }
-        i += 1;
-    }
-    true
-}
-
 /// Refuse a credential whose `credentialSubject.intent.resource` is missing,
-/// empty, not a string, or not a URI (Specification 5.4.1 and 15).
+/// not a string, or empty. The resource is a non-empty string naming what the
+/// credential is for (Specification 5.4.1); relative names such as
+/// "reports/q3.txt" are valid, so no URI syntax is required.
 pub fn check_intent_resource(credential: &Value) -> Result<()> {
     let resource = credential
         .get("credentialSubject")
         .and_then(|s| s.get("intent"))
         .and_then(|i| i.get("resource"));
     match resource.and_then(|r| r.as_str()) {
-        Some(r) if !r.is_empty() && is_uri(r) => Ok(()),
+        Some(r) if !r.is_empty() => Ok(()),
         _ => Err(CoreError::Json(
-            "intent.resource is REQUIRED and must be a URI".into(),
+            "intent.resource is REQUIRED and must be a non-empty string".into(),
         )),
     }
 }
@@ -506,27 +467,21 @@ mod tests {
             }
             assert!(verify(&c, &pk(), NOW, 30).is_err(), "{path}");
         }
-        for bad in [
-            json!(""),
-            json!("not a uri"),
-            json!("users_table"),
-            json!("https://x/a b"),
-            json!("https://x/%zz"),
-            json!("1http://x"),
-            json!(42),
-        ] {
+        for bad in [json!(""), json!(42), Value::Null, json!(["https://x"])] {
             let mut c = ok.clone();
             c["credentialSubject"]["intent"]["resource"] = bad.clone();
             assert!(verify(&c, &pk(), NOW, 30).is_err(), "{bad}");
         }
-        for good in [
-            "https://api.example.com/v1/users",
-            "urn:uuid:1",
-            "postgresql://db.example/prod?sslmode=require",
-            "mcp://server/tool",
-        ] {
-            assert!(is_uri(good), "{good}");
-        }
+        // A relative name is a valid resource (it is signed, so re-sign it).
+        let mut o = opts();
+        o.intent["resource"] = json!("reports/q3.txt");
+        let signed = sign_vouch_credential(
+            &o,
+            &[5u8; 32],
+            &BuildProofOptions::new("did:web:agent.example.com#key-1", "2026-04-26T10:00:00Z"),
+        )
+        .unwrap();
+        assert!(verify(&signed, &pk(), NOW, 30).unwrap().is_valid());
     }
 
     #[test]

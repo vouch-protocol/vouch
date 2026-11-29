@@ -38,9 +38,13 @@ namespace vouch_core {
     [Throws=CoreError]
     boolean verify_proof(string credential_json, bytes public_key);
 
-    // Credential verification with validity window.
+    // Credential verification with validity window. A credential that carries
+    // a delegation chain needs the trusted starting points: use
+    // verify_with_roots (verify refuses such a credential).
     [Throws=CoreError]
     VerifyResult verify(string credential_json, bytes public_key, string now_iso, i64 clock_skew_seconds);
+    [Throws=CoreError]
+    VerifyResult verify_with_roots(string credential_json, bytes public_key, string now_iso, i64 clock_skew_seconds, sequence<string> trusted_roots);
 
     // Delegation: build a link and validate a chain's time-bound rule.
     [Throws=CoreError]
@@ -95,6 +99,10 @@ namespace vouch_core {
     // Revocation (BitstringStatusList).
     [Throws=CoreError]
     boolean verify_status(string credential_status_json, string status_list_credential_json);
+    // The full status check a verifier must run for a credential that carries
+    // credentialStatus. Returns JSON {ok, reason, detail}.
+    [Throws=CoreError]
+    string check_credential_status(string credential_json, string status_lists_json, bytes? issuer_public_key, bytes? issuer_mldsa44_public_key, string now_iso, i64 clock_skew_seconds);
 
     // Robotics (Phase 5). JSON-in / JSON-out; keys are bytes, binary fields are
     // multibase strings. A verifier returns the JSON literal null for "no result".

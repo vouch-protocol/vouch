@@ -179,8 +179,37 @@ pub extern "C" fn vouch_verify_proof(
     })
 }
 
-/// Verify a credential's proof and validity window. Returns JSON
-/// {proofValid, timeValid, valid}.
+/// Run the full credential verifier and return its JSON verdict
+/// {proofValid, timeValid, chainValid, valid, chainReason}.
+fn verify_json(
+    cred: &str,
+    pk: &[u8],
+    now: &str,
+    clock_skew_seconds: i64,
+    roots: &[String],
+) -> Result<String, String> {
+    let cred: serde_json::Value = serde_json::from_str(cred).map_err(|e| format!("json: {e}"))?;
+    let opts = vouch_core::delegation::ChainOptions {
+        trusted_roots: Some(roots),
+        ..Default::default()
+    };
+    let (r, reason) =
+        vouch_core::credentials::verify_explained(&cred, pk, now, clock_skew_seconds, &opts)
+            .map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({
+        "proofValid": r.proof_valid,
+        "timeValid": r.time_valid,
+        "chainValid": r.chain_valid,
+        "valid": r.is_valid(),
+        "chainReason": reason,
+    })
+    .to_string())
+}
+
+/// Verify a credential's proof, validity window and delegation chain. Returns
+/// JSON {proofValid, timeValid, chainValid, valid, chainReason}. A credential
+/// that carries a delegation chain is refused here because no trusted starting
+/// point is named: use vouch_verify_with_roots for those.
 #[no_mangle]
 pub extern "C" fn vouch_verify(
     credential_json: *const c_char,
@@ -193,8 +222,30 @@ pub extern "C" fn vouch_verify(
         let cred = cstr_in(credential_json)?;
         let pk = unb64(&cstr_in(public_b64)?)?;
         let now = cstr_in(now_iso)?;
-        let r = core::verify(cred, pk, now, clock_skew_seconds).map_err(|e| e.to_string())?;
-        Ok(serde_json::json!({"proofValid": r.proof_valid, "timeValid": r.time_valid, "valid": r.valid}).to_string())
+        verify_json(&cred, &pk, &now, clock_skew_seconds, &[])
+    })
+}
+
+/// vouch_verify with the trusted starting points a delegation chain must begin
+/// from: trusted_roots_json is a JSON array of root DID strings, for example
+/// ["did:web:yourcompany.com"]. A credential without a chain needs none (pass
+/// "[]"). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}.
+#[no_mangle]
+pub extern "C" fn vouch_verify_with_roots(
+    credential_json: *const c_char,
+    public_b64: *const c_char,
+    now_iso: *const c_char,
+    clock_skew_seconds: i64,
+    trusted_roots_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let cred = cstr_in(credential_json)?;
+        let pk = unb64(&cstr_in(public_b64)?)?;
+        let now = cstr_in(now_iso)?;
+        let roots: Vec<String> = serde_json::from_str(&cstr_in(trusted_roots_json)?)
+            .map_err(|_| "trusted_roots_json must be a JSON array of strings".to_string())?;
+        verify_json(&cred, &pk, &now, clock_skew_seconds, &roots)
     })
 }
 
@@ -234,8 +285,10 @@ pub extern "C" fn vouch_verify_composite(
     })
 }
 
-/// Verify a credential's revocation status against a BitstringStatusList
-/// credential. Returns "true" (set/revoked) or "false".
+/// Apply the strict BitstringStatusList profile and read the credential's bit.
+/// Returns "true" (set/revoked) or "false". This does not check the list's
+/// signature, issuer or validity window: a verifier must call
+/// vouch_check_credential_status instead.
 #[no_mangle]
 pub extern "C" fn vouch_verify_status(
     credential_status_json: *const c_char,
@@ -248,6 +301,40 @@ pub extern "C" fn vouch_verify_status(
         Ok(bool_str(
             core::verify_status(cs, sl).map_err(|e| e.to_string())?,
         ))
+    })
+}
+
+/// The full status check a verifier must run for a credential that carries
+/// credentialStatus. status_lists_json is a JSON object mapping each
+/// statusListCredential URL to the list fetched from it. issuer_public_b64 and
+/// issuer_mldsa44_public_b64 are optional (NULL): with no Ed25519 key a did:key
+/// issuer's key comes from the DID; the ML-DSA-44 key is needed only for a
+/// list with a dual proof. Returns JSON {ok, reason, detail}, where reason is
+/// status_ok, no_status, revoked, suspended or status_unavailable.
+#[no_mangle]
+pub extern "C" fn vouch_check_credential_status(
+    credential_json: *const c_char,
+    status_lists_json: *const c_char,
+    issuer_public_b64: *const c_char,
+    issuer_mldsa44_public_b64: *const c_char,
+    now_iso: *const c_char,
+    clock_skew_seconds: i64,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let cred = cstr_in(credential_json)?;
+        let lists = cstr_in(status_lists_json)?;
+        let ed = match cstr_in_opt(issuer_public_b64)? {
+            Some(s) => Some(unb64(&s)?),
+            None => None,
+        };
+        let ml = match cstr_in_opt(issuer_mldsa44_public_b64)? {
+            Some(s) => Some(unb64(&s)?),
+            None => None,
+        };
+        let now = cstr_in(now_iso)?;
+        core::check_credential_status(cred, lists, ed, ml, now, clock_skew_seconds)
+            .map_err(|e| e.to_string())
     })
 }
 

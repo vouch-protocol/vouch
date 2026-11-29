@@ -57,18 +57,23 @@ public enum Vouch {
         try VouchCore.verifyProof(credentialJson: credentialJson, publicKey: publicKey)
     }
 
-    /// Verify the proof and the validity window. `clockSkewSeconds` tolerates drift.
+    /// Verify the proof, the validity window and the delegation chain.
+    /// `clockSkewSeconds` tolerates drift (0 to 120). A credential that carries
+    /// a delegation chain needs `trustedRoots`: the root DIDs the chain must
+    /// start from, for example `["did:web:yourcompany.com"]`.
     public static func verify(
         _ credentialJson: String,
         publicKey: Data,
         now: String,
-        clockSkewSeconds: Int64 = 30
+        clockSkewSeconds: Int64 = 30,
+        trustedRoots: [String] = []
     ) throws -> VerifyResult {
-        try VouchCore.verify(
+        try VouchCore.verifyWithRoots(
             credentialJson: credentialJson,
             publicKey: publicKey,
             nowIso: now,
-            clockSkewSeconds: clockSkewSeconds
+            clockSkewSeconds: clockSkewSeconds,
+            trustedRoots: trustedRoots
         )
     }
 
@@ -85,10 +90,34 @@ public enum Vouch {
 
     // MARK: Revocation
 
+    /// Apply the strict status list profile and read the bit. A verifier must
+    /// call `checkCredentialStatus`, which also checks the list's signature,
+    /// issuer and validity window.
     public static func verifyStatus(_ credentialStatusJson: String, statusListCredentialJson: String) throws -> Bool {
         try VouchCore.verifyStatus(
             credentialStatusJson: credentialStatusJson,
             statusListCredentialJson: statusListCredentialJson
+        )
+    }
+
+    /// The full status check for a credential that carries credentialStatus.
+    /// `statusListsJson` maps each list URL to the fetched list; leave the keys
+    /// nil for a did:key issuer. Returns JSON {ok, reason, detail}.
+    public static func checkCredentialStatus(
+        _ credentialJson: String,
+        statusListsJson: String,
+        issuerPublicKey: Data? = nil,
+        issuerMldsa44PublicKey: Data? = nil,
+        now: String,
+        clockSkewSeconds: Int64 = 30
+    ) throws -> String {
+        try VouchCore.checkCredentialStatus(
+            credentialJson: credentialJson,
+            statusListsJson: statusListsJson,
+            issuerPublicKey: issuerPublicKey,
+            issuerMldsa44PublicKey: issuerMldsa44PublicKey,
+            nowIso: now,
+            clockSkewSeconds: clockSkewSeconds
         )
     }
 

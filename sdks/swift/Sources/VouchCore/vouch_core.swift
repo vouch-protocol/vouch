@@ -941,6 +941,31 @@ fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
         }
     }
 }
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
+    typealias SwiftType = [String]
+
+    public static func write(_ value: [String], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterString.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [String]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterString.read(from: &buf))
+        }
+        return seq
+    }
+}
 public func buildDelegationLink(issuer: String, subject: String, intentJson: String, validFrom: String?, validUntil: String?, parentProofValue: String?)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_build_delegation_link(
@@ -967,6 +992,18 @@ public func canonicalize(json: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_canonicalize(
         FfiConverterString.lower(json),$0
+    )
+})
+}
+public func checkCredentialStatus(credentialJson: String, statusListsJson: String, issuerPublicKey: Data?, issuerMldsa44PublicKey: Data?, nowIso: String, clockSkewSeconds: Int64)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_check_credential_status(
+        FfiConverterString.lower(credentialJson),
+        FfiConverterString.lower(statusListsJson),
+        FfiConverterOptionData.lower(issuerPublicKey),
+        FfiConverterOptionData.lower(issuerMldsa44PublicKey),
+        FfiConverterString.lower(nowIso),
+        FfiConverterInt64.lower(clockSkewSeconds),$0
     )
 })
 }
@@ -1952,6 +1989,17 @@ public func verifyStatus(credentialStatusJson: String, statusListCredentialJson:
     )
 })
 }
+public func verifyWithRoots(credentialJson: String, publicKey: Data, nowIso: String, clockSkewSeconds: Int64, trustedRoots: [String])throws  -> VerifyResult {
+    return try  FfiConverterTypeVerifyResult.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_verify_with_roots(
+        FfiConverterString.lower(credentialJson),
+        FfiConverterData.lower(publicKey),
+        FfiConverterString.lower(nowIso),
+        FfiConverterInt64.lower(clockSkewSeconds),
+        FfiConverterSequenceString.lower(trustedRoots),$0
+    )
+})
+}
 public func version() -> String {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_vouch_core_uniffi_fn_func_version($0
@@ -1981,6 +2029,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_canonicalize() != 47212) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_check_credential_status() != 44978) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_decode_multikey() != 44008) {
@@ -2341,6 +2392,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_verify_status() != 26347) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_with_roots() != 57715) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_version() != 28413) {

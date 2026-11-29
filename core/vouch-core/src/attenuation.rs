@@ -21,8 +21,9 @@
 //!   case), an ASCII control character, or a `.` or `..` path segment (also
 //!   spelled with `%2e`), because a server that normalises the URL would land
 //!   outside the parent's resource.
-//! * Rates are compared exactly, each limit over its own window, in integers:
-//!   `child.limit * parent.window <= parent.limit * child.window`.
+//! * A child rate never allows a burst its parent forbids, in exact integers:
+//!   `child.limit <= parent.limit` and `child.limit * ceil(parent.window /
+//!   child.window) <= parent.limit` ([`rate_within`]).
 //! * Every number in a budget or a rate is an integer of the right range.
 //! * Times follow the one strict grammar in [`crate::time`], compared to the
 //!   nanosecond.
@@ -387,6 +388,35 @@ fn parse_rate(rate: &Value) -> Result<(i64, i64)> {
     Ok((limit, secs))
 }
 
+/// True when a child rate can never allow more events than its parent.
+///
+/// The parent allows `parent_limit` events in any `parent_window` seconds. A
+/// child window as long as the parent's (or longer) can spend its whole limit
+/// in one burst, so it needs `child_limit <= parent_limit`. A shorter child
+/// window repeats `ceil(parent_window / child_window)` times inside one parent
+/// window, so it also needs `child_limit * ceil(...) <= parent_limit`. Under
+/// 10 per hour: 240 per day is refused (240 at once), 1 per minute is refused
+/// (60 in an hour), 2 per 12 minutes is allowed (10 in an hour). Exact
+/// integers, no rounding, no overflow. Windows must be positive.
+pub fn rate_within(
+    child_limit: i64,
+    child_window: i64,
+    parent_limit: i64,
+    parent_window: i64,
+) -> bool {
+    if child_window <= 0 || parent_window <= 0 {
+        return false;
+    }
+    let (cl, cw, pl, pw) = (
+        i128::from(child_limit),
+        i128::from(child_window),
+        i128::from(parent_limit),
+        i128::from(parent_window),
+    );
+    let repeats = (pw + cw - 1) / cw; // ceil for positive integers
+    cl <= pl && cl * repeats <= pl
+}
+
 /// Child policy must be equal to or stricter than the parent's. Numeric values
 /// narrow by the key's name: a key starting with "max" is a ceiling (the child
 /// may lower it, never raise it), a key starting with "min" is a floor (the
@@ -543,13 +573,13 @@ pub fn non_expansion(parent: &Value, child: &Value) -> std::result::Result<(), D
         }
     }
 
-    // rate: each limit over its own window, compared exactly in integers.
+    // rate: never a burst the parent forbids, in exact integers.
     if let (Some(cr), Some(pr)) = (child.get("rate"), parent.get("rate")) {
         let (Ok((c_limit, c_secs)), Ok((p_limit, p_secs))) = (parse_rate(cr), parse_rate(pr))
         else {
             return Err(Dimension::Rate);
         };
-        if i128::from(c_limit) * i128::from(p_secs) > i128::from(p_limit) * i128::from(c_secs) {
+        if !rate_within(c_limit, c_secs, p_limit, p_secs) {
             return Err(Dimension::Rate);
         }
     }
@@ -644,8 +674,8 @@ fn malformed(detail: impl Into<String>) -> DelegationReject {
 /// Validate a delegation chain ordered root -> leaf under the v1.7 rules.
 ///
 /// * `trusted_roots`: `None` skips the root-trust check (the caller anchors
-///   trust elsewhere); a list names the trusted roots, and an empty list
-///   trusts nobody.
+///   trust elsewhere); a list names the trusted roots (a bare domain stands
+///   for its did:web), and an empty list trusts nobody.
 /// * `revoked_link_indices` are links the caller has resolved as revoked
 ///   (credential- or DID-level); any hit rejects the whole chain (cascade).
 /// * `budget` caps the verifier's work; `None` fields are unlimited. There is
@@ -699,7 +729,10 @@ pub fn validate_chain(
     // Root trust.
     if let Some(roots) = trusted_roots {
         let root_issuer = link_str(&chain[0], "issuer").unwrap_or("");
-        if !roots.iter().any(|r| r == root_issuer) {
+        if !roots
+            .iter()
+            .any(|r| crate::delegation::root_matches(r, root_issuer))
+        {
             return Err(DelegationReject::UntrustedPrincipal);
         }
     }

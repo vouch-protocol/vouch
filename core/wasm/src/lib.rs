@@ -140,6 +140,39 @@ pub fn verify_proof(credential_json: &str, public_b64: &str) -> Result<bool, JsE
 // Credentials + verification (with temporal window)
 // --------------------------------------------------------------------------
 
+fn verify_verdict(
+    credential_json: &str,
+    public_b64: &str,
+    now_iso: &str,
+    clock_skew_seconds: i32,
+    roots: &[String],
+) -> Result<String, JsError> {
+    let opts = delegation::ChainOptions {
+        trusted_roots: Some(roots),
+        ..Default::default()
+    };
+    let (r, reason) = credentials::verify_explained(
+        &parse(credential_json)?,
+        &b64d(public_b64)?,
+        now_iso,
+        clock_skew_seconds as i64,
+        &opts,
+    )
+    .map_err(jerr)?;
+    Ok(json!({
+        "proofValid": r.proof_valid,
+        "timeValid": r.time_valid,
+        "chainValid": r.chain_valid,
+        "valid": r.is_valid(),
+        "chainReason": reason,
+    })
+    .to_string())
+}
+
+/// Verify a credential's proof, validity window and delegation chain. Returns
+/// {proofValid, timeValid, chainValid, valid, chainReason} as a JSON string. A
+/// credential that carries a delegation chain is refused here because no
+/// trusted starting point is named: use verifyWithRoots for those.
 #[wasm_bindgen(js_name = verify)]
 pub fn verify(
     credential_json: &str,
@@ -147,16 +180,34 @@ pub fn verify(
     now_iso: &str,
     clock_skew_seconds: i32,
 ) -> Result<String, JsError> {
-    let r = credentials::verify(
-        &parse(credential_json)?,
-        &b64d(public_b64)?,
+    verify_verdict(
+        credential_json,
+        public_b64,
         now_iso,
-        clock_skew_seconds as i64,
+        clock_skew_seconds,
+        &[],
     )
-    .map_err(jerr)?;
-    Ok(
-        json!({ "proofValid": r.proof_valid, "timeValid": r.time_valid, "valid": r.is_valid() })
-            .to_string(),
+}
+
+/// verify with the trusted starting points a delegation chain must begin
+/// from: `trusted_roots_json` is a JSON array of root DID strings, for example
+/// '["did:web:yourcompany.com"]'. A credential without a chain needs none.
+#[wasm_bindgen(js_name = verifyWithRoots)]
+pub fn verify_with_roots(
+    credential_json: &str,
+    public_b64: &str,
+    now_iso: &str,
+    clock_skew_seconds: i32,
+    trusted_roots_json: &str,
+) -> Result<String, JsError> {
+    let roots: Vec<String> = serde_json::from_str(trusted_roots_json)
+        .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
+    verify_verdict(
+        credential_json,
+        public_b64,
+        now_iso,
+        clock_skew_seconds,
+        &roots,
     )
 }
 
@@ -361,6 +412,9 @@ pub fn verify_composite(
 // Revocation (BitstringStatusList)
 // --------------------------------------------------------------------------
 
+/// Apply the strict status list profile and read the bit. This does not check
+/// the list's signature, issuer or window: a verifier must call
+/// checkCredentialStatus instead.
 #[wasm_bindgen(js_name = verifyStatus)]
 pub fn verify_status(
     credential_status_json: &str,
@@ -371,6 +425,44 @@ pub fn verify_status(
         &parse(status_list_credential_json)?,
     )
     .map_err(jerr)
+}
+
+/// The full status check a verifier must run for a credential that carries
+/// credentialStatus. `status_lists_json` maps each statusListCredential URL to
+/// the list fetched from it. Pass null/undefined for the issuer keys to take a
+/// did:key issuer's key from the DID; the ML-DSA-44 key is needed only for a
+/// list with a dual proof. Returns {ok, reason, detail} as a JSON string.
+#[wasm_bindgen(js_name = checkCredentialStatus)]
+pub fn check_credential_status(
+    credential_json: &str,
+    status_lists_json: &str,
+    issuer_public_b64: Option<String>,
+    issuer_mldsa44_public_b64: Option<String>,
+    now_iso: &str,
+    clock_skew_seconds: i32,
+) -> Result<String, JsError> {
+    let lists = parse(status_lists_json)?;
+    let lists = lists
+        .as_object()
+        .ok_or_else(|| JsError::new("status lists must be a JSON object"))?;
+    let ed = match issuer_public_b64 {
+        Some(s) => Some(b64d(&s)?),
+        None => None,
+    };
+    let ml = match issuer_mldsa44_public_b64 {
+        Some(s) => Some(b64d(&s)?),
+        None => None,
+    };
+    let r = status_list::check_credential_status(
+        &parse(credential_json)?,
+        lists,
+        ed.as_deref(),
+        ml.as_deref(),
+        now_iso,
+        clock_skew_seconds as i64,
+    )
+    .map_err(jerr)?;
+    Ok(json!({"ok": r.ok, "reason": r.reason, "detail": r.detail}).to_string())
 }
 
 // --------------------------------------------------------------------------
@@ -1327,6 +1419,33 @@ pub fn reasoning_check_reasoned_action(
     ))
 }
 
+/// Verify a ReasonedActionCredential against the verifier's clock: also
+/// refuses a sealedAt or depositedAt later than `now` plus the skew
+/// ("seal_in_future"). Returns null on success, else the stable reason string.
+#[wasm_bindgen(js_name = reasoningCheckReasonedActionAt)]
+pub fn reasoning_check_reasoned_action_at(
+    credential_json: &str,
+    public_b64: &str,
+    escrow_public_b64: Option<String>,
+    require_escrow: bool,
+    now_iso: &str,
+    clock_skew_seconds: i32,
+) -> Result<Option<String>, JsError> {
+    let escrow_key = match escrow_public_b64 {
+        Some(s) => Some(b64d(&s)?),
+        None => None,
+    };
+    reasoning::check_reasoned_action_at(
+        &parse(credential_json)?,
+        &b64d(public_b64)?,
+        escrow_key.as_deref(),
+        require_escrow,
+        now_iso,
+        clock_skew_seconds as i64,
+    )
+    .map_err(jerr)
+}
+
 /// Classify an execution time against the pulse schedule. Returns
 /// {in_window, in_gap, seconds_into_window} as a JSON string.
 #[wasm_bindgen(js_name = reasoningPulseWindow)]
@@ -1346,8 +1465,10 @@ pub fn reasoning_pulse_window(
 }
 
 /// Verify intent freshness for a credential at a consequence tier, using the
-/// reference tier policy. Returns null when accepted, else the stable reason
-/// string (e.g. "intent_seal_stale:...").
+/// reference tier policy, without an escrow key or a clock: a tier that needs a
+/// fresh seal is refused (it needs a verified escrow receipt). A verifier
+/// calls reasoningRecheckIntentFreshness, which verifies the escrow receipt
+/// and uses the verifier's clock.
 #[wasm_bindgen(js_name = reasoningVerifyIntentFreshness)]
 pub fn reasoning_verify_intent_freshness(
     credential_json: &str,
@@ -1359,6 +1480,35 @@ pub fn reasoning_verify_intent_freshness(
         tier as i64,
         last_pulse,
         reasoning::default_requirement(tier as i64),
+    )
+    .map_err(jerr)
+}
+
+/// The intent recheck a verifier runs at a consequence tier (reference tier
+/// policy): the seal time comes from the escrow receipt, verified with
+/// `escrow_public_b64`, and is compared with the verifier's own clock `now`.
+/// Returns null when accepted, else the stable reason string.
+#[wasm_bindgen(js_name = reasoningRecheckIntentFreshness)]
+pub fn reasoning_recheck_intent_freshness(
+    credential_json: &str,
+    tier: i32,
+    last_pulse: &str,
+    now_iso: &str,
+    clock_skew_seconds: i32,
+    escrow_public_b64: Option<String>,
+) -> Result<Option<String>, JsError> {
+    let escrow_key = match escrow_public_b64 {
+        Some(s) => Some(b64d(&s)?),
+        None => None,
+    };
+    reasoning::recheck_intent_freshness(
+        &parse(credential_json)?,
+        tier as i64,
+        last_pulse,
+        reasoning::default_requirement(tier as i64),
+        now_iso,
+        clock_skew_seconds as i64,
+        escrow_key.as_deref(),
     )
     .map_err(jerr)
 }

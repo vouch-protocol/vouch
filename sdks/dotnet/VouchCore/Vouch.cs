@@ -30,6 +30,8 @@ public static class Vouch
     [DllImport(Lib)] private static extern IntPtr vouch_verify_dual([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string edPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string mldsaPubB64, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_composite([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string edPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string mldsaPubB64, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_status([MarshalAs(UnmanagedType.LPUTF8Str)] string csJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string slJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_verify_with_roots([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string pubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, long skew, [MarshalAs(UnmanagedType.LPUTF8Str)] string rootsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_check_credential_status([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string listsJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerMldsaPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, long skew, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_build_delegation_link([MarshalAs(UnmanagedType.LPUTF8Str)] string issuer, [MarshalAs(UnmanagedType.LPUTF8Str)] string subject, [MarshalAs(UnmanagedType.LPUTF8Str)] string intentJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? validFrom, [MarshalAs(UnmanagedType.LPUTF8Str)] string? validUntil, [MarshalAs(UnmanagedType.LPUTF8Str)] string? parentProofValue, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_chain_time_bound([MarshalAs(UnmanagedType.LPUTF8Str)] string chainJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, long skew, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_threshold_generate_key(ushort minSigners, ushort maxSigners, out IntPtr err);
@@ -86,9 +88,13 @@ public static class Vouch
     public static bool VerifyProof(string credentialJson, string publicB64)
         => AsBool(Take(vouch_verify_proof(credentialJson, publicB64, out var err), err));
 
-    /// <summary>Verify proof + validity window, as JSON {proofValid, timeValid, valid}.</summary>
+    /// <summary>Verify proof, validity window and delegation chain, as JSON {proofValid, timeValid, chainValid, valid, chainReason}. A credential carrying a delegation chain needs VerifyWithRoots.</summary>
     public static string Verify(string credentialJson, string publicB64, string nowIso, long clockSkewSeconds = 30)
         => Take(vouch_verify(credentialJson, publicB64, nowIso, clockSkewSeconds, out var err), err);
+
+    /// <summary>Verify with the trusted starting points (root DIDs) a delegation chain must begin from. rootsJson is a JSON array, for example ["did:web:yourcompany.com"].</summary>
+    public static string VerifyWithRoots(string credentialJson, string publicB64, string nowIso, string rootsJson, long clockSkewSeconds = 30)
+        => Take(vouch_verify_with_roots(credentialJson, publicB64, nowIso, clockSkewSeconds, rootsJson, out var err), err);
 
     /// <summary>Verify a dual proof (Ed25519 + ML-DSA-44).</summary>
     public static bool VerifyDual(string credentialJson, string ed25519PublicB64, string mldsaPublicB64)
@@ -98,9 +104,13 @@ public static class Vouch
     public static bool VerifyComposite(string credentialJson, string ed25519PublicB64, string mldsaPublicB64)
         => AsBool(Take(vouch_verify_composite(credentialJson, ed25519PublicB64, mldsaPublicB64, out var err), err));
 
-    /// <summary>Verify a credential's revocation status against a BitstringStatusList credential.</summary>
+    /// <summary>Apply the strict status list profile and read the bit. A verifier must call CheckCredentialStatus, which also checks the list's signature, issuer and window.</summary>
     public static bool VerifyStatus(string credentialStatusJson, string statusListCredentialJson)
         => AsBool(Take(vouch_verify_status(credentialStatusJson, statusListCredentialJson, out var err), err));
+
+    /// <summary>The full status check for a credential that carries credentialStatus. statusListsJson maps each list URL to the fetched list; pass null keys for a did:key issuer. Returns JSON {ok, reason, detail}.</summary>
+    public static string CheckCredentialStatus(string credentialJson, string statusListsJson, string? issuerPublicB64, string? issuerMldsaPublicB64, string nowIso, long clockSkewSeconds = 30)
+        => Take(vouch_check_credential_status(credentialJson, statusListsJson, issuerPublicB64, issuerMldsaPublicB64, nowIso, clockSkewSeconds, out var err), err);
 
     /// <summary>Build a delegation link. Pass null for optional validFrom/validUntil/parentProofValue. Returns the link as JSON.</summary>
     public static string BuildDelegationLink(string issuer, string subject, string intentJson,

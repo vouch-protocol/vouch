@@ -292,12 +292,33 @@ pub const REASON_BUDGET_EXCEEDED: &str = "verifier_budget_exceeded";
 /// number of links.
 pub const MAX_CHAIN_BYTES: usize = attenuation::MAX_CHAIN_BYTES;
 
+/// A trusted root as the caller wrote it, as a DID: a bare domain such as
+/// "yourcompany.com" means "did:web:yourcompany.com"; a full DID (did:key,
+/// did:web, ...) is used as it is.
+pub fn root_did(root: &str) -> String {
+    if root.starts_with("did:") {
+        root.to_string()
+    } else {
+        format!("did:web:{root}")
+    }
+}
+
+/// True when the caller's trusted root names `issuer` (see [`root_did`]).
+pub fn root_matches(root: &str, issuer: &str) -> bool {
+    if root.starts_with("did:") {
+        root == issuer
+    } else {
+        issuer.strip_prefix("did:web:") == Some(root)
+    }
+}
+
 /// How a verifier checks an embedded delegation chain.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ChainOptions<'a> {
     /// The trusted starting points: the chain's first grant must be issued by
     /// one of them. A chain is refused when this is `None` or empty
-    /// ([`REASON_TRUSTED_ROOTS_REQUIRED`]).
+    /// ([`REASON_TRUSTED_ROOTS_REQUIRED`]). A bare domain stands for its
+    /// did:web ([`root_did`]).
     pub trusted_roots: Option<&'a [String]>,
     /// Ed25519 keys for grant issuers that are not `did:key` (a `did:key`
     /// issuer always resolves offline from the DID itself).
@@ -470,7 +491,7 @@ pub fn verify_delegation_chain_with(
         .get("issuer")
         .and_then(|v| v.as_str())
         .unwrap_or("");
-    if !roots.iter().any(|d| d == root) {
+    if !roots.iter().any(|d| root_matches(d, root)) {
         return Some("untrusted_principal".into());
     }
 
@@ -616,6 +637,19 @@ mod tests {
             verify_delegation_chain_with(&cred, NOW, 30, &opts_with(&[])),
             Some(REASON_TRUSTED_ROOTS_REQUIRED.into())
         );
+        // A bare domain means its did:web; it never matches a did:key root.
+        let bare = vec![root.did.trim_start_matches("did:key:").to_string()];
+        assert_eq!(
+            verify_delegation_chain_with(&cred, NOW, 30, &opts_with(&bare)),
+            Some("untrusted_principal".into())
+        );
+        assert!(root_matches("yourcompany.com", "did:web:yourcompany.com"));
+        assert!(!root_matches(
+            "yourcompany.com",
+            "did:web:yourcompany.com.evil"
+        ));
+        assert!(!root_matches("yourcompany.com", "did:key:yourcompany.com"));
+        assert_eq!(root_did("yourcompany.com"), "did:web:yourcompany.com");
         let other = vec!["did:web:someone-else".to_string()];
         assert_eq!(
             verify_delegation_chain_with(&cred, NOW, 30, &opts_with(&other)),

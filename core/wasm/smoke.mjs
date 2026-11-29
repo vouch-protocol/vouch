@@ -123,11 +123,14 @@ ok(
   core.reasoningJustificationDigest(JSON.stringify(intent.reference_justification)) ===
     intent.expected_justification_digest,
 );
+const escrowPubB64 = Buffer.from(intent.escrow_public_key_hex, 'hex').toString('base64');
 for (const c of intent.cases) {
   const cj = JSON.stringify(c.credential);
   ok(`intent-recheck signature verifies: ${c.name}`, core.verifyProof(cj, intentPubB64) === true);
-  const reason = core.reasoningVerifyIntentFreshness(cj, c.tier, c.last_pulse) ?? null;
+  const reason = core.reasoningRecheckIntentFreshness(cj, c.tier, c.last_pulse, c.now, intent.clock_skew_seconds, escrowPubB64) ?? null;
   ok(`intent-recheck verdict matches: ${c.name}`, reason === c.expected_reason);
+  const check = core.reasoningCheckReasonedActionAt(cj, intentPubB64, escrowPubB64, false, c.now, intent.clock_skew_seconds) ?? null;
+  ok(`intent-recheck action check matches: ${c.name}`, check === (c.expected_check_reason ?? null));
 }
 // Execution-time reseal produces an accepted fresh seal in a later interval.
 const irSeed = Buffer.from(new Uint8Array(32).fill(7)).toString('base64');
@@ -136,7 +139,20 @@ const irHash = core.reasoningArtifactDigest(JSON.stringify({ text: 'please move 
 const irAnchors = JSON.stringify([{ type: 'user_message', claim: 'user asked', ref: 'urn:msg:42', evidenceHash: irHash }]);
 const resealed = core.reasoningResealIntent(irSeed, 'did:web:agent.example', 'did:web:agent.example#key-1', irIntent, irAnchors, 3, '2026-08-02T10:05:00Z', 'urn:uuid:aaaa', true);
 ok('intent-recheck reseal signature verifies', core.verifyProof(resealed, intentPubB64) === true);
-ok('intent-recheck reseal is accepted as fresh', (core.reasoningVerifyIntentFreshness(resealed, 3, '2026-08-02T10:05:00Z') ?? null) === null);
+ok('intent-recheck reseal is a valid action', (core.reasoningCheckReasonedAction(resealed, intentPubB64, null, false) ?? null) === null);
+ok('intent-recheck high tier needs a witnessed seal',
+  core.reasoningRecheckIntentFreshness(resealed, 3, '2026-08-02T10:05:00Z', '2026-08-02T10:05:00Z', 30, null) === 'intent_seal_missing:tier=3');
+
+// Trusted roots: a credential without a chain needs none; the strict status check.
+const vrr = JSON.parse(core.verifyWithRoots(JSON.stringify(eddsa.signed_credential), pub, '2026-04-26T10:02:00Z', 30, '[]'));
+ok('verifyWithRoots without a chain', vrr.valid === true && vrr.chainValid === true);
+const strict = rd('../../test-vectors/bitstring-status-list/strict-profile.json');
+let statusFailures = 0;
+for (const c of strict.credential_cases) {
+  const r = JSON.parse(core.checkCredentialStatus(JSON.stringify(c.credential), JSON.stringify(c.statusLists), null, null, strict.now, strict.clockSkewSeconds));
+  if (r.reason !== c.expected) statusFailures++;
+}
+ok(`checkCredentialStatus matches all ${strict.credential_cases.length} shared cases`, statusFailures === 0);
 
 console.log(`\nTOTAL: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

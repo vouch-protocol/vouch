@@ -11,7 +11,7 @@ use std::fs;
 
 use vouch_core::data_integrity::verify_proof;
 use vouch_core::reasoning::{
-    check_reasoned_action, default_requirement, justification_digest, verify_intent_freshness,
+    check_reasoned_action_at, default_requirement, justification_digest, recheck_intent_freshness,
 };
 
 fn vector() -> Value {
@@ -24,7 +24,14 @@ fn vector() -> Value {
 }
 
 fn public_key(v: &Value) -> Vec<u8> {
-    let hex = v["public_key_hex"].as_str().unwrap();
+    unhex(v["public_key_hex"].as_str().unwrap())
+}
+
+fn escrow_key(v: &Value) -> Vec<u8> {
+    unhex(v["escrow_public_key_hex"].as_str().unwrap())
+}
+
+fn unhex(hex: &str) -> Vec<u8> {
     (0..hex.len())
         .step_by(2)
         .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
@@ -53,10 +60,20 @@ fn cross_language_signature_verifies() {
             "case {}: Python-signed credential must verify in Rust",
             case["name"]
         );
-        // signature + commitment gate agrees
-        assert!(
-            check_reasoned_action(cred, &pk, None, false).is_none(),
-            "case {}: check_reasoned_action must pass",
+        // The signature and commitment gate agrees with the reference.
+        let got = check_reasoned_action_at(
+            cred,
+            &pk,
+            Some(&escrow_key(&v)),
+            false,
+            case["now"].as_str().unwrap(),
+            v["clock_skew_seconds"].as_i64().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            got.as_deref(),
+            case["expected_check_reason"].as_str(),
+            "case {}: check_reasoned_action",
             case["name"]
         );
     }
@@ -71,8 +88,16 @@ fn intent_freshness_verdict_matches_every_case() {
         let last_pulse = case["last_pulse"].as_str().unwrap();
         let cred = &case["credential"];
 
-        let got =
-            verify_intent_freshness(cred, tier, last_pulse, default_requirement(tier)).unwrap();
+        let got = recheck_intent_freshness(
+            cred,
+            tier,
+            last_pulse,
+            default_requirement(tier),
+            case["now"].as_str().unwrap(),
+            v["clock_skew_seconds"].as_i64().unwrap(),
+            Some(&escrow_key(&v)),
+        )
+        .unwrap();
         let expected = case["expected_reason"].as_str();
 
         assert_eq!(
