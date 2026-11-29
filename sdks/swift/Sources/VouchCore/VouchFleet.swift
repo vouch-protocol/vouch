@@ -15,8 +15,8 @@ import Foundation
 /// Mirrors `vouch.fleet` (Python), `fleet.ts` (TypeScript), and
 /// `go-sidecar/signer/fleet.go` (Go).
 public enum VouchFleet {
-    private static let defaultValidSeconds: Int64 = 86400
-    private static let defaultClockSkewSeconds: Int64 = 30
+    @usableFromInline static let defaultValidSeconds: Int64 = 86400
+    @usableFromInline static let defaultClockSkewSeconds: Int64 = 30
 
     /// Issues a delegation grant from the root agent to a device's DID. The
     /// returned grant authorizes deviceDid to act within the given scope; the
