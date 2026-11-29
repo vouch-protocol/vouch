@@ -379,20 +379,42 @@ def cmd_sign(args: argparse.Namespace) -> int:
         return 1
 
 
+# A credential read from a file is a small JSON document; a larger file is
+# not one.
+_MAX_CREDENTIAL_FILE_BYTES = 1024 * 1024 + 64 * 1024
+
+
+def _read_credential_argument(token: str) -> str:
+    """The credential text: the argument itself, or the contents of the file
+    it names (``vouch verify credential.json``)."""
+    if token.lstrip().startswith(("{", "[")) or not os.path.isfile(token):
+        return token
+    with open(token, "r", encoding="utf-8") as f:
+        text = f.read(_MAX_CREDENTIAL_FILE_BYTES + 1)
+    if len(text) > _MAX_CREDENTIAL_FILE_BYTES:
+        raise ValueError(f"{token} is too large to be a credential")
+    return text
+
+
 def cmd_verify(args: argparse.Namespace) -> int:
     """Verify a Vouch Credential."""
     public_key = args.key or os.environ.get("VOUCH_PUBLIC_KEY")
+    # --trust (repeatable); without it the verifier reads VOUCH_TRUSTED_ROOTS,
+    # then the list saved with `vouch trust`.
+    trusted_roots = list(args.trust) if getattr(args, "trust", None) else None
 
     try:
         try:
-            credential = json.loads(args.token)
-        except json.JSONDecodeError as e:
+            credential = json.loads(_read_credential_argument(args.token))
+        except (OSError, UnicodeDecodeError, ValueError) as e:
             print(f"Error: credential is not valid JSON: {e}", file=sys.stderr)
             return 1
 
         if public_key:
             key_source = "the key you supplied"
-            valid, passport = Verifier.verify(credential, public_key=public_key)
+            outcome = Verifier.verify(
+                credential, public_key=public_key, trusted_roots=trusted_roots
+            )
         else:
             # No key given: the signature is still checked. Use the key of an
             # identity held in the local keystore, otherwise resolve the
@@ -401,10 +423,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
             local_key = KeyManager().get_public_key(issuer) if isinstance(issuer, str) else None
             if local_key:
                 key_source = "your local keystore"
-                valid, passport = Verifier.verify(credential, public_key=local_key)
+                outcome = Verifier.verify(
+                    credential, public_key=local_key, trusted_roots=trusted_roots
+                )
             else:
                 key_source = "the issuer's DID"
-                valid, passport = resolve_and_verify(credential)
+                outcome = resolve_and_verify(credential, trusted_roots=trusted_roots)
+        valid, passport = outcome
 
         if valid and passport:
             if args.json:
@@ -418,29 +443,87 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     "credential_id": passport.credential_id,
                     "intent": passport.intent,
                 }
+                if passport.delegation_chain:
+                    result["delegation_root"] = passport.delegation_chain[0].issuer
                 print(json.dumps(result, indent=2))
             else:
                 print("✅ VALID")
                 print(f"   Subject: {passport.sub}")
                 print(f"   Issuer:  {passport.iss}")
                 print(f"   Intent:  {json.dumps(passport.intent)}")
+                if passport.delegation_chain:
+                    print(f"   Chain:   starts at {passport.delegation_chain[0].issuer}")
                 print(f"   Signature checked against {key_source}")
             return 0
         else:
+            reason = getattr(outcome, "reason", None)
             if args.json:
                 print(json.dumps({"valid": False}))
             else:
                 print("❌ INVALID")
-                if key_source == "the issuer's DID":
+                if reason:
+                    print(f"   Reason: {reason}")
+                if (
+                    key_source == "the issuer's DID"
+                    and reason == "no key to check the signature with"
+                ):
                     print(
                         "   If the issuer's key is not published at its DID yet, "
                         "pass it with --key."
                     )
+                if reason and reason.startswith("the chain's starting point is not trusted"):
+                    print(
+                        "   Name the starting point with --trust yourcompany.com, or save it "
+                        "once with: vouch trust yourcompany.com"
+                    )
             return 1
 
     except Exception as e:
-        print(f"Error verifying credential: {e}", file=sys.stderr)
+        print(f"Error verifying credential: {type(e).__name__}: {e}", file=sys.stderr)
         return 1
+
+
+def cmd_trust(args: argparse.Namespace) -> int:
+    """Save, list or remove trusted starting points for delegation chains."""
+    from vouch import trusted_roots as roots
+
+    try:
+        if args.command == "untrust":
+            removed = roots.remove_root(args.root)
+            did = roots.normalize_root(args.root)
+            if removed:
+                print(f"No longer trusted: {did}")
+                return 0
+            print(f"{did} was not in your trusted roots.")
+            return 1
+        if args.root:
+            did = roots.add_root(args.root)
+            print(f"Trusted: {did}")
+            print(f"   Saved in {roots.roots_file()}")
+            return 0
+    except roots.TrustedRootError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    except OSError as e:
+        print(f"Error: cannot save the trusted roots: {e}", file=sys.stderr)
+        return 1
+
+    from_env = roots.env_roots()
+    if from_env is not None:
+        print(f"{roots.ENV_VAR} is set, so it is used instead of the saved list:")
+        for did in from_env:
+            print(f"   {did}")
+        if not from_env:
+            print("   (it names no roots)")
+        return 0
+    saved = roots.saved_roots()
+    if not saved:
+        print("No trusted roots saved. Add one with: vouch trust yourcompany.com")
+        return 0
+    print(f"Trusted roots ({roots.roots_file()}):")
+    for did in saved:
+        print(f"   {did}")
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -2060,10 +2143,31 @@ def main(argv: "list[str] | None" = None) -> int:
     )
 
     # verify command
-    p_verify = subparsers.add_parser("verify", help="Verify a Vouch-Token")
-    p_verify.add_argument("token", help="The token to verify")
-    p_verify.add_argument("--key", help="Public key (JWK JSON) for signature verification")
+    p_verify = subparsers.add_parser("verify", help="Verify a Vouch Credential")
+    p_verify.add_argument("token", help="The credential: a file such as credential.json, or JSON")
+    p_verify.add_argument(
+        "--key", help="Public key (Multikey or JWK JSON) for signature verification"
+    )
+    p_verify.add_argument(
+        "--trust",
+        action="append",
+        metavar="DID_OR_DOMAIN",
+        help=(
+            "A trusted starting point for a delegation chain (repeatable). Without it, "
+            "VOUCH_TRUSTED_ROOTS or the list saved with 'vouch trust' is used"
+        ),
+    )
     p_verify.add_argument("--json", action="store_true", help="Output as JSON")
+
+    # trust / untrust: the saved trusted roots
+    p_trust = subparsers.add_parser(
+        "trust", help="Trust a starting point for delegation chains, or list the trusted ones"
+    )
+    p_trust.add_argument(
+        "root", nargs="?", help="A DID or a domain (yourcompany.com means did:web:yourcompany.com)"
+    )
+    p_untrust = subparsers.add_parser("untrust", help="Stop trusting a delegation starting point")
+    p_untrust.add_argument("root", help="The DID or domain to remove")
 
     # git subcommand group
     p_git = subparsers.add_parser("git", help="Git workflow commands")
@@ -2499,6 +2603,8 @@ def main(argv: "list[str] | None" = None) -> int:
         return cmd_sign(args)
     elif args.command == "verify":
         return cmd_verify(args)
+    elif args.command in ("trust", "untrust"):
+        return cmd_trust(args)
     elif args.command == "git":
         if args.git_command == "init":
             return cmd_git_init(args)

@@ -152,8 +152,9 @@ def verify_agent_call(
       credential: the caller's Vouch credential (dict or JSON string). Its
         delegation chain, if present, is verified by `Verifier.verify`.
       public_key: the issuer's Ed25519 public key (Multikey string or key
-        object). If None, only structural and temporal checks run, so
-        identity_ok is False and the call fails.
+        object). If None, only the shape and dates are checked
+        (`Verifier.check_structure_only`), so identity_ok is False and the
+        call fails.
       revoked: whether the issuer DID is revoked. Callers that have a
         revocation registry should pass the result of `is_revoked`, or use
         `verify_agent_call_async` which checks it for them.
@@ -186,15 +187,23 @@ def verify_agent_call(
     """
     reasons: List[str] = []
 
-    structurally_valid, passport = Verifier.verify(
-        credential,
-        public_key=public_key,
-        clock_skew_seconds=clock_skew_seconds,
-        now=at_time,
-    )
-    # Identity is only established when a key was supplied AND the proof verified.
-    # With no key, verify runs structural and temporal checks only, so
-    # it cannot be treated as proof of who signed the credential.
+    # Identity is only established when a key was supplied AND the proof
+    # verified. With no key, only the shape and dates are checked (the
+    # explicitly named structure-only check), which never says who signed the
+    # credential, so the call fails.
+    if public_key is None:
+        structurally_valid, passport = Verifier.check_structure_only(
+            credential,
+            clock_skew_seconds=clock_skew_seconds,
+            now=at_time,
+        )
+    else:
+        structurally_valid, passport = Verifier.verify(
+            credential,
+            public_key=public_key,
+            clock_skew_seconds=clock_skew_seconds,
+            now=at_time,
+        )
     if public_key is None:
         identity_ok = False
         reasons.append("no_public_key")

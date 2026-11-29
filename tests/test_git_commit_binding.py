@@ -1,0 +1,177 @@
+"""Commit verification (vouch.verification): git's exit code decides, and the
+Vouch-DID trailer must be the DID of the key that signed the commit."""
+
+import base64
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from vouch import verification
+
+
+class _Run:
+    def __init__(self, rc, err="", out=""):
+        self.returncode, self.stderr, self.stdout = rc, err, out
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "[GNUPG:] BADSIG 0123456789ABCDEF Good signature <attacker@example>",
+        "[GNUPG:] REVKEYSIG 0123456789ABCDEF Good signature <attacker@example>",
+        "[GNUPG:] EXPKEYSIG 0123456789ABCDEF Mallory (good signature) <m@example>",
+        'Good "git" signature for x with ED25519 key SHA256:' + "A" * 43,
+    ],
+)
+def test_git_text_never_overrides_a_failed_exit_code(monkeypatch, stderr):
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: _Run(1, stderr))
+    info = verification.verify_git_signature("deadbeef")
+    assert info["verified"] is False
+    assert info["key_fingerprint"] is None
+
+
+def test_the_trailer_must_be_a_line_of_its_own_and_unambiguous():
+    assert verification.extract_vouch_did_from_message("x\n\nVouch-DID: did:vouch:aaa\n") == (
+        "did:vouch:aaa"
+    )
+    assert verification.extract_vouch_did_from_message("see Vouch-DID: did:vouch:aaa") is None
+    two = "x\n\nVouch-DID: did:vouch:aaa\nVouch-DID: did:vouch:bbb\n"
+    assert verification.extract_vouch_did_from_message(two) is None
+
+
+def _github_commit(signature, did, verified=True):
+    return {
+        "sha": "0123456789abcdef",
+        "author": {"login": "someone"},
+        "commit": {
+            "message": f"change\n\nVouch-DID: {did}\n",
+            "verification": {"verified": verified, "signature": signature, "reason": "valid"},
+        },
+    }
+
+
+def test_github_commit_needs_a_trailer_naming_the_signing_key():
+    pgp = "-----BEGIN PGP SIGNATURE-----\nabc\n-----END PGP SIGNATURE-----"
+    result = verification.verify_commit_from_github_api(_github_commit(pgp, "did:vouch:x"), "o")
+    assert result.verified is False
+    assert "bind" in result.error
+
+
+needs_ssh = pytest.mark.skipif(
+    not shutil.which("ssh-keygen") or not shutil.which("git"), reason="needs git and ssh-keygen"
+)
+
+
+def _git(repo, *args, env=None):
+    return subprocess.run(
+        ["git", *args], cwd=repo, capture_output=True, text=True, check=True, env=env
+    )
+
+
+@pytest.fixture
+def signed_repo(tmp_path, monkeypatch):
+    """A repository whose commits are SSH-signed by a fresh Ed25519 key that
+    git trusts through a repository-local allowed_signers file."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    key = tmp_path / "id_ed25519"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+    public = (tmp_path / "id_ed25519.pub").read_text().strip()
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    allowed = tmp_path / "allowed_signers"
+    allowed.write_text(f"dev@example.com {public}\n")
+    _git(repo, "init", "-q")
+    for k, v in [
+        ("user.name", "Dev"),
+        ("user.email", "dev@example.com"),
+        ("gpg.format", "ssh"),
+        ("user.signingkey", str(key)),
+        ("gpg.ssh.allowedSignersFile", str(allowed)),
+        ("commit.gpgsign", "true"),
+    ]:
+        _git(repo, "config", k, v)
+    monkeypatch.chdir(repo)
+    did = verification.derive_did_from_ssh_pubkey(str(tmp_path / "id_ed25519.pub"))
+    return repo, did, tmp_path
+
+
+def _commit(repo, message):
+    (repo / "f.txt").write_text(os.urandom(8).hex())
+    _git(repo, "add", "f.txt")
+    _git(repo, "commit", "-q", "-m", message)
+    return _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+
+@needs_ssh
+def test_a_commit_signed_by_the_trailer_key_verifies(signed_repo):
+    repo, did, _ = signed_repo
+    commit = _commit(repo, f"work\n\nVouch-DID: {did}")
+    result = verification.verify_commit_vouch_signature(commit)
+    assert result.verified is True, result.error
+    assert result.derived_did == did
+
+
+@needs_ssh
+def test_a_trailer_naming_another_key_is_refused(signed_repo):
+    repo, did, _ = signed_repo
+    commit = _commit(repo, "work\n\nVouch-DID: did:vouch:000000000000")
+    result = verification.verify_commit_vouch_signature(commit)
+    assert result.verified is False
+    assert "mismatch" in result.error
+
+
+@needs_ssh
+def test_a_signature_from_an_untrusted_key_is_refused(signed_repo):
+    repo, did, tmp_path = signed_repo
+    # git no longer trusts the key: its exit code says no.
+    (tmp_path / "allowed_signers").write_text("")
+    commit = _commit(repo, f"work\n\nVouch-DID: {did}")
+    result = verification.verify_commit_vouch_signature(commit)
+    assert result.verified is False
+    assert result.git_verified is False
+
+
+@needs_ssh
+def test_the_github_path_binds_through_the_ssh_signature(signed_repo):
+    repo, did, _ = signed_repo
+    commit = _commit(repo, f"work\n\nVouch-DID: {did}")
+    signature = verification.commit_signature(commit)
+    assert signature and "BEGIN SSH SIGNATURE" in signature
+    ok = verification.verify_commit_from_github_api(_github_commit(signature, did), "o")
+    assert ok.verified is True, ok.error
+    other = verification.verify_commit_from_github_api(
+        _github_commit(signature, "did:vouch:000000000000"), "o"
+    )
+    assert other.verified is False
+
+
+def test_ssh_signature_parsing_refuses_junk():
+    for junk in ["", "-----BEGIN SSH SIGNATURE-----\n!!\n-----END SSH SIGNATURE-----", None]:
+        with pytest.raises(ValueError):
+            verification.ssh_signature_public_key(junk)
+    blob = b"SSHSIG" + (1).to_bytes(4, "big") + (100).to_bytes(4, "big")
+    armored = (
+        "-----BEGIN SSH SIGNATURE-----\n"
+        + base64.b64encode(blob).decode()
+        + "\n-----END SSH SIGNATURE-----"
+    )
+    with pytest.raises(ValueError):
+        verification.ssh_signature_public_key(armored)
+
+
+def test_fingerprint_matches_ssh_keygen(tmp_path):
+    if not shutil.which("ssh-keygen"):
+        pytest.skip("needs ssh-keygen")
+    key = tmp_path / "k"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+    blob = base64.b64decode(Path(str(key) + ".pub").read_text().split()[1])
+    out = subprocess.run(
+        ["ssh-keygen", "-l", "-f", str(key) + ".pub"], capture_output=True, text=True, check=True
+    ).stdout
+    assert verification.ssh_key_fingerprint(blob) in out

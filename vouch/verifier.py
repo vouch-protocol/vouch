@@ -496,7 +496,8 @@ def _structure_problem(
         return "intent.resource is missing or is not a non-empty string"
     if expected_resource is not None and resource != expected_resource:
         return "intent.resource is not the expected resource"
-    if "validFrom" not in cred or "validUntil" not in cred:
+    if not isinstance(cred.get("validFrom"), str) or not isinstance(cred.get("validUntil"), str):
+        # Both bounds are required: a missing or null bound is not "open".
         return "the credential has no validity window"
     try:
         state = timefmt.window_state(moment, cred["validFrom"], cred["validUntil"], skew)
@@ -1076,7 +1077,9 @@ def _verify(
                 clock_skew_seconds=skew,
             )
             if not result.ok:
-                return _refuse(result.reason)
+                # A grant's status says so ("delegation: revoked"), the same
+                # text as the TypeScript verifier.
+                return _refuse(result.reason if checked is cred else f"delegation: {result.reason}")
 
     if replay_store is not None:
         from .nonce import NonceStoreError

@@ -27,8 +27,7 @@
     "did:web:vouch-protocol.com#key-1"
   ],
   "assertionMethod": [
-    "did:web:vouch-protocol.com#key-1",
-    "did:web:vouch-protocol.com#mldsa44-1"
+    "did:web:vouch-protocol.com#key-1"
   ],
   "service": [
     {
