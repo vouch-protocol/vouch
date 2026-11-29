@@ -7,7 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)
 **Category:** Agent Authorization / Object Capabilities / Delegation / Policy Enforcement / Verifiable Credentials
 **Author:** Ramprasad Anandam Gaddam
-**License:** Apache 2.0
+**License:** CC0 1.0 Universal (public domain dedication)
 **Related:** PAD-002 (Chain of Custody Delegation), PAD-010 (Semantic Consent Signing), PAD-012 (Executable Usage Covenants in Media), PAD-056 (Allow-List Bounded Signing), PAD-066 (Physical Capability Scope Attenuation), PAD-085 (Two-Phase Deliberated Execution)
 
 ---
@@ -261,6 +261,6 @@ verify offline with no runtime policy service.
 ## Prior Art Declaration
 
 This document is published as a defensive disclosure to establish prior art as of
-the date above. The methods are released under Apache 2.0 and may be freely
+the date above. The methods are released under CC0 1.0 Universal and may be freely
 implemented, to prevent patenting by any party and to keep them available to the
 open Vouch Protocol ecosystem.

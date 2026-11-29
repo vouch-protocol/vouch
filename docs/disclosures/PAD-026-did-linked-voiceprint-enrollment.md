@@ -7,6 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** Biometric Authentication / Voice Processing / Decentralized Identity / Privacy  
 **Author:** Ramprasad Anandam Gaddam  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-014 (Vouch Sonic), PAD-025 (Edge-First Content Provenance), PAD-001 (Cryptographic Agent Identity)  
 
 ---

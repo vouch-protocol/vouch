@@ -51,6 +51,11 @@ const GROUPS: Group[] = [
                 start: 'vouch sidecar',
             },
             {
+                name: 'vouch run',
+                blurb: 'Start an agent inside a fence the Linux kernel enforces. It can reach its workspace and the paths you add, and never the folder that holds your keys.',
+                start: 'vouch run -- python agent.py',
+            },
+            {
                 name: 'vouch media',
                 blurb: 'Sign images so their origin can be verified, with C2PA support.',
                 start: 'vouch media sign photo.jpg',

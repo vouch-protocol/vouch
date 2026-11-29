@@ -7,7 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** AI Governance / Fair Exchange / Commitment Schemes / Multilateral Measurement  
 **Author:** Ramprasad Anandam Gaddam  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-131 (Immutable Red Line Commitment), PAD-130 (Capability-Proportional Sequential Delay), PAD-134 (Sealed Dissent Registration), PAD-125 (Census-Complete Compute Ceiling Attestation), PAD-030 (Zero-Knowledge Reputation Portability)  
 
 ---
@@ -189,6 +189,6 @@ non-committed, all over `eddsa-jcs-2022` Data Integrity proofs and JCS canonical
 ## Prior Art Declaration
 
 This document is published as a defensive disclosure to establish prior art as of the date
-above. The methods are released under Apache 2.0 and may be freely implemented, to prevent
+above. The methods are released under CC0 1.0 Universal and may be freely implemented, to prevent
 patenting by any party and to keep them available to the open Vouch Protocol ecosystem and
 to the wider AI governance and verification communities.

@@ -7,7 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** Agent Accountability / Reputation / Verifiable Credentials / Commit-Reveal  
 **Author:** Ramprasad Anandam Gaddam  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-016 (Heartbeat), PAD-030 (ZK Reputation Portability), PAD-036 (Aggregated Reputation Scoring via Verifiable State Receipts), PAD-031 (Canary Identities)  
 
 ---
@@ -206,13 +206,13 @@ anchor establishes `pre-outcome-ordering` and the consumer independently confirm
 via the `recomputeCmd`, that the stamped time precedes the settlement time. This
 is the difference between anchored and anchored before the outcome. The original
 claims are unchanged; the anchor with its precedence affordance is a disclosed
-strengthening of the pre-outcome timing property, released under Apache 2.0.
+strengthening of the pre-outcome timing property, released under CC0 1.0 Universal.
 
 ---
 
 ## Prior Art Declaration
 
 This document is published as a defensive disclosure to establish prior art as of
-the date above. The methods are released under Apache 2.0 and may be freely
+the date above. The methods are released under CC0 1.0 Universal and may be freely
 implemented, to prevent patenting by any party and to keep them available to the
 open Vouch Protocol ecosystem.

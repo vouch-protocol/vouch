@@ -7,7 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** Trust Modeling / Swarm / Delay-Tolerant Networking / Offline Verification  
 **Author:** Ramprasad Anandam Gaddam  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-016 (Heartbeat Protocol), PAD-110 (Swarm-Consensus Revocation), PAD-111 (Quorum-of-Orbits Trust Anchoring), PAD-119 (Graded Trust Decay)  
 
 ---
@@ -118,6 +118,6 @@ attestation format and the standing computation.
 ## Prior Art Declaration
 
 This document is published as a defensive disclosure to establish prior art as of
-the date above. The methods are released under Apache 2.0 and may be freely
+the date above. The methods are released under CC0 1.0 Universal and may be freely
 implemented, to prevent patenting by any party and to keep them available to the
 open Vouch Protocol ecosystem and the delay-tolerant and robotics communities.

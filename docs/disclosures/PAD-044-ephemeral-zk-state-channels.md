@@ -7,7 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** Scalability / State Channels / Zero-Knowledge Proofs / Agent-to-Agent Negotiation / Layer 2 Architectures  
 **Author:** Ramprasad Anandam Gaddam  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-001 (Cryptographic Agent Identity), PAD-019 (Glass Channel Protocol), PAD-022 (Swarm Limits Protocol), PAD-033 (ZK PQ Signature Compression), PAD-039 (JCS Multi-Party Trust State)  
 
 ---
@@ -291,8 +291,8 @@ The combination is non-obvious relative to:
 
 ## 6. Disclaimer
 
-This disclosure is published as defensive prior art under the Apache
-2.0 License. It is intended to prevent assertion of patents covering
+This disclosure is published as defensive prior art under CC0 1.0
+Universal. It is intended to prevent assertion of patents covering
 the disclosed mechanism. The author claims no exclusive rights to the
 described invention. The mechanism is published openly because the
 core mechanics of opening, negotiating, and rolling up agent-identity

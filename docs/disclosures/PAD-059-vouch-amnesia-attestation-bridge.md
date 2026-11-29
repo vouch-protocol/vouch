@@ -7,7 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** AI Safety / LLM Coding-Assistant Governance / Cryptographic Audit Trail / Cross-Project Composition / Post-Quantum-Ready Audit Logs  
 **Author:** Ramprasad Anandam Gaddam  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-039 (JCS Deterministic Multi-Party Trust State), PAD-040 (Hybrid Composite Signature Same Canonical Bytes), PAD-041 (Multikey Algorithm-Agnostic Verification), PAD-048 (Write-Only Asynchronous Context Ledger), PAD-049 (Decoupled Semantic Policy Extraction), PAD-050 (Zero-Context Deterministic Egress Interception), PAD-053 (Time-Bounded Ephemeral Rules), PAD-055 (Cross-Session Policy Re-Anchoring)  
 
 ---
@@ -317,7 +317,7 @@ This defensive publication establishes prior art on the following methods, alone
 
 ## Prior Art Declaration
 
-This disclosure is published under the Apache License 2.0 to establish prior art and prevent the patenting of these methods by any party. The methods described are intended for free, open use. The author retains no proprietary claim and explicitly waives any future patent rights arising from the disclosed methods.
+This disclosure is published under CC0 1.0 Universal to establish prior art and prevent the patenting of these methods by any party. The methods described are intended for free, open use. The author retains no proprietary claim and explicitly waives any future patent rights arising from the disclosed methods.
 
 The disclosure is timestamped at the publication date in the document header. It is published to the public Git repository at [github.com/vouch-protocol/vouch](https://github.com/vouch-protocol/vouch) and accessible to any third party performing prior-art search.
 

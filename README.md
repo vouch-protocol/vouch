@@ -454,7 +454,7 @@ To keep this space free from patent capture, the project publishes **more than 1
 
 You can use this freely in commercial and open-source projects.
 
-The defensive prior-art disclosures in `docs/disclosures` are published to keep these methods free from patent capture. Most are released under **Apache 2.0**. Some of the earlier ones are dedicated to the public domain under **CC0 1.0 Universal**. Where a disclosure states its own terms, those terms apply.
+The defensive prior-art disclosures in `docs/disclosures` are published to keep these methods free from patent capture. They are dedicated to the public domain under **CC0 1.0 Universal**, so anyone may copy, quote and build on them without asking.
 
 *The Vouch Protocol specification is being developed as a open standard submission via the open standards group. The implementation is also being proposed to the Linux Foundation's AI & Data Foundation.*
 

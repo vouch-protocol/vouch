@@ -7,7 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)
 **Category:** Agent Identity / Offline Verification / Transport Bindings
 **Author:** Ramprasad Anandam Gaddam
-**License:** Apache 2.0
+**License:** CC0 1.0 Universal (public domain dedication)
 **Related:** PAD-001 (Cryptographic Agent Identity), PAD-002 (Delegation Chains), PAD-070 (Scannable Offline Robot Passport)
 
 ---
@@ -161,6 +161,6 @@ stapling depth from a bare passport to the full root-recognition chain.
 ## Prior Art Declaration
 
 This document is a defensive publication establishing prior art as of the
-publication date above. The described methods are published under the Apache 2.0
-license as part of the Vouch Protocol project to ensure they remain freely
+publication date above. The described methods are published under CC0 1.0
+Universal as part of the Vouch Protocol project to ensure they remain freely
 implementable by the ecosystem.

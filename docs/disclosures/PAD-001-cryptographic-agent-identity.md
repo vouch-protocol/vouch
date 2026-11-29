@@ -3,7 +3,7 @@
 **Publication Date:** December 28, 2025  
 **Author:** Ramprasad Anandam Gaddam  
 **Status:** Public Prior Art  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 
 ## 1. Abstract
 

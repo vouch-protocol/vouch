@@ -7,7 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** Agent Accountability / Verifiable Credentials / Recognition / Proof of Capability  
 **Author:** Ramprasad Anandam Gaddam  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-001 (Cryptographic Agent Identity), PAD-002 (Chain of Custody Delegation), PAD-016 (Heartbeat), PAD-039 (JCS Deterministic Multi-Party Trust State), PAD-071 (Commit-Before-Outcome Verdict Credential)  
 
 ---
@@ -181,6 +181,6 @@ verifier re-probe.
 ## Prior Art Declaration
 
 This document is published as a defensive disclosure to establish prior art as of
-the date above. The methods are released under Apache 2.0 and may be freely
+the date above. The methods are released under CC0 1.0 Universal and may be freely
 implemented, to prevent patenting by any party and to keep them available to the
 open Vouch Protocol ecosystem.

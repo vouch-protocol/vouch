@@ -179,6 +179,11 @@ The agent's code calls `POST http://localhost:8877/sign` with the
 credential body and receives a signed credential back. Prompt injection
 cannot exfiltrate keys that are never in the LLM's context.
 
+On Linux, `vouch run -- python agent.py` starts the agent inside a fence
+the kernel enforces. It can reach its workspace and the paths you add,
+and never the key store, so the key is out of the agent's reach on disk
+too. `vouch run --plan -- python agent.py` shows the fence first.
+
 See `reference/sidecar.md`.
 
 ### "How do I build a delegation chain?"

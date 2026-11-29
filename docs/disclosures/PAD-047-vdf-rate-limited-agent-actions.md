@@ -7,7 +7,7 @@
 **Status:** Public Disclosure (Defensive Publication)  
 **Category:** AI Safety / Agent Governance / Verifiable Delay Functions / Runaway Loop Prevention / Autonomous Agent Containment  
 **Author:** Ramprasad Anandam Gaddam  
-**License:** Apache 2.0  
+**License:** CC0 1.0 Universal (public domain dedication)  
 **Related:** PAD-016 (Dynamic Credential Renewal), PAD-020 (Ratchet Lock Protocol), PAD-022 (Swarm Limits Protocol), PAD-039 (JCS Multi-Party Trust State), PAD-042 (Metadata Schema)  
 
 ---
@@ -257,8 +257,8 @@ The combination is non-obvious relative to:
 
 ## 6. Disclaimer
 
-This disclosure is published as defensive prior art under the Apache
-2.0 License. It is intended to prevent assertion of patents covering
+This disclosure is published as defensive prior art under CC0 1.0
+Universal. It is intended to prevent assertion of patents covering
 the disclosed mechanism. The author claims no exclusive rights to the
 described invention. The mechanism is published openly because the
 ability to cryptographically rate-limit autonomous agent actions
