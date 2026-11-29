@@ -1,13 +1,14 @@
 // Replay protection for the verifier, on by default in VerifyWith.
 //
-// Vouch Protocol remembers every credential it accepts until it expires, so
-// the same credential can never be used twice; if you run more than one
-// server, give them one shared store (WithReplayStore). VerifyWith keeps one
-// in-memory store per process by default; WithoutReplayStore turns it off.
-// The key is ReplayKey(issuer, proofValue of the eddsa-jcs-2022 or composite
-// proof), kept until validUntil plus the clock skew. A credential whose
-// validity window is longer than the maximum replay window (12 hours by
-// default) is refused, so retention never exceeds it.
+// Vouch Protocol remembers every short-lived credential it accepts until it
+// expires, so it can never be used twice; long-lived ones such as badges are
+// meant to be shown many times. If you run more than one server, give them one
+// shared store (WithReplayStore). VerifyWith keeps one in-memory store per
+// process by default; WithoutReplayStore turns it off. The key is
+// ReplayKey(issuer, proofValue of the eddsa-jcs-2022 or composite proof), kept
+// until validUntil plus the clock skew. A credential whose validity window is
+// longer than the replay window (12 hours by default) is neither refused nor
+// tracked, so retention never exceeds it.
 
 package signer
 
@@ -59,8 +60,9 @@ func replayKey(credential map[string]any, issuer string) (string, bool) {
 	return key, key != ""
 }
 
-// DefaultMaxReplayWindow is the longest validity window a verifier with a
-// replay store accepts, so it never has to remember a credential for longer.
+// DefaultMaxReplayWindow is the longest validity window that is single use:
+// a credential valid for longer is not tracked, so a store never remembers a
+// credential for longer than this.
 const DefaultMaxReplayWindow = 12 * time.Hour
 
 var (

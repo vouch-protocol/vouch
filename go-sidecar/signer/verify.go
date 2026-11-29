@@ -76,10 +76,6 @@ var (
 	// ErrCredentialAlreadyUsed: the credential was accepted before; a second
 	// presentation is refused.
 	ErrCredentialAlreadyUsed = errors.New("this credential was already used")
-
-	// ErrReplayWindowTooLong: with a replay store, a credential whose validity
-	// window is longer than the maximum replay window is refused.
-	ErrReplayWindowTooLong = errors.New("validity window too long for replay protection")
 )
 
 // SupportedVouchVersions lists every credentialSubject.vouchVersion this
@@ -263,9 +259,10 @@ func WithoutReplayStore() VerifyOption {
 	}
 }
 
-// WithMaxReplayWindow sets the longest validity window accepted while a replay
-// store is in use (default DefaultMaxReplayWindow, 12 hours). A credential
-// with a longer window is refused with ErrReplayWindowTooLong.
+// WithMaxReplayWindow sets the longest validity window that is single use
+// (default DefaultMaxReplayWindow, 12 hours). A credential with a longer
+// window is neither refused nor tracked: long-lived credentials such as badges
+// are meant to be shown many times.
 func WithMaxReplayWindow(d time.Duration) VerifyOption {
 	return func(c *verifyConfig) { c.maxReplayWindow = d }
 }
@@ -302,16 +299,16 @@ func WithExpectedResource(resource string) VerifyOption {
 //
 //	ok, passport, err := signer.VerifyWith(cred, signer.WithTrustedRoots("did:web:yourcompany.com"))
 //
-// Replay protection is on by default: VerifyWith remembers every credential
-// it accepts (DefaultReplayStore, one per process) until it expires, so a
-// second presentation is refused with ErrCredentialAlreadyUsed, and a
-// credential whose validity window is longer than 12 hours is refused with
-// ErrReplayWindowTooLong. Pass WithReplayStore for a store shared by several
+// Replay protection is on by default: VerifyWith remembers every short-lived
+// credential (valid 12 hours or less) it accepts until it expires
+// (DefaultReplayStore, one per process), so a second presentation is refused
+// with ErrCredentialAlreadyUsed. A credential valid for longer, such as a
+// badge, is not tracked. Pass WithReplayStore for a store shared by several
 // servers, or WithoutReplayStore to turn it off.
 //
 // err is non-nil for a caller-side problem (no key, no trusted roots for a
 // chain, a missing ML-DSA-44 key, a bad clock skew or now, a replay store
-// error) and for the two replay refusals above; any other invalid or expired
+// error) and for the replay refusal above; any other invalid or expired
 // credential returns (false, nil, nil).
 func VerifyWith(credential map[string]any, opts ...VerifyOption) (bool, *CredentialPassport, error) {
 	cfg := verifyConfig{skew: 30}
@@ -555,19 +552,20 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		if maxWindow <= 0 {
 			maxWindow = DefaultMaxReplayWindow
 		}
-		if validUntil.Sub(validFrom) > maxWindow {
-			return false, nil, ErrReplayWindowTooLong
-		}
-		key, ok := replayKey(credential, issuer)
-		if !ok {
-			return false, nil, nil
-		}
-		fresh, err := cfg.replay.CheckAndMark(key, validUntil.Add(time.Duration(cfg.skew)*time.Second))
-		if err != nil {
-			return false, nil, fmt.Errorf("%w: %v", ErrReplayStore, err)
-		}
-		if !fresh {
-			return false, nil, ErrCredentialAlreadyUsed
+		// A credential valid for longer than the replay window is meant to
+		// be shown many times: it is not tracked (D36).
+		if validUntil.Sub(validFrom) <= maxWindow {
+			key, ok := replayKey(credential, issuer)
+			if !ok {
+				return false, nil, nil
+			}
+			fresh, err := cfg.replay.CheckAndMark(key, validUntil.Add(time.Duration(cfg.skew)*time.Second))
+			if err != nil {
+				return false, nil, fmt.Errorf("%w: %v", ErrReplayStore, err)
+			}
+			if !fresh {
+				return false, nil, ErrCredentialAlreadyUsed
+			}
 		}
 	}
 

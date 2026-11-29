@@ -925,24 +925,34 @@ func TestVerifyWithRemembersCredentialsByDefault(t *testing.T) {
 	}
 }
 
-func TestReplayStoreRefusesWindowsLongerThanTheReplayWindow(t *testing.T) {
+func TestLongLivedCredentialsAreNotTracked(t *testing.T) {
 	s := didKeySigner(t)
+	store := NewMemoryReplayStore(10)
+	// Over 12 hours (a badge): shown many times, never remembered.
 	long, _ := s.Sign(SignOptions{Intent: validIntent(), ValidSeconds: 12*3600 + 1})
-	if ok, _, err := VerifyWith(long); ok || !errors.Is(err, ErrReplayWindowTooLong) {
-		t.Fatalf("13-hour window: ok=%v err=%v", ok, err)
+	for i := 0; i < 3; i++ {
+		if ok, _, err := VerifyWith(long, WithReplayStore(store)); !ok || err != nil {
+			t.Fatalf("long-lived presentation %d: %v %v", i, ok, err)
+		}
 	}
-	if ErrReplayWindowTooLong.Error() != "validity window too long for replay protection" {
-		t.Fatalf("refusal text changed: %q", ErrReplayWindowTooLong)
+	if store.Len() != 0 {
+		t.Fatalf("a long-lived credential was tracked: %d entries", store.Len())
 	}
-	if ok, _, err := VerifyWith(long, WithMaxReplayWindow(24*time.Hour)); !ok || err != nil {
+	// Exactly 12 hours is still single use.
+	exact, _ := s.Sign(SignOptions{Intent: validIntent(), ValidSeconds: 12 * 3600})
+	if ok, _, err := VerifyWith(exact, WithReplayStore(store)); !ok || err != nil {
+		t.Fatalf("12-hour credential: %v %v", ok, err)
+	}
+	if ok, _, err := VerifyWith(exact, WithReplayStore(store)); ok || !errors.Is(err, ErrCredentialAlreadyUsed) {
+		t.Fatalf("12-hour credential twice: ok=%v err=%v", ok, err)
+	}
+	// The threshold is configurable: raised, the long credential is single use.
+	raised := NewMemoryReplayStore(10)
+	if ok, _, err := VerifyWith(long, WithReplayStore(raised), WithMaxReplayWindow(24*time.Hour)); !ok || err != nil {
 		t.Fatalf("raised window: %v %v", ok, err)
 	}
-	exact, _ := s.Sign(SignOptions{Intent: validIntent(), ValidSeconds: 12 * 3600})
-	if ok, _, err := VerifyWith(exact); !ok || err != nil {
-		t.Fatalf("exactly 12 hours: %v %v", ok, err)
-	}
-	if ok, _, err := VerifyWith(long, WithoutReplayStore()); !ok || err != nil {
-		t.Fatalf("no store, no window limit: %v %v", ok, err)
+	if ok, _, err := VerifyWith(long, WithReplayStore(raised), WithMaxReplayWindow(24*time.Hour)); ok || !errors.Is(err, ErrCredentialAlreadyUsed) {
+		t.Fatalf("raised window twice: ok=%v err=%v", ok, err)
 	}
 }
 
