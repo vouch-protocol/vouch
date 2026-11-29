@@ -13,7 +13,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          fetch-depth: 20  # Fetch enough history for verification
+          fetch-depth: 0  # the base branch too, to check only this pull request's commits
       
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -24,9 +24,14 @@ jobs:
         run: pip install -e .
 
       - name: Verify Vouch trailers
-        # A full did:key trailer must be the key that signed its commit (this
-        # fails the job when it is not). Older short did:vouch: trailers on
-        # existing commits are accepted as legacy. A missing trailer is
-        # advisory until --strict is added.
+        # A full did:key trailer on an SSH-signed commit must be the key that
+        # signed it (this fails the job when it is not). Older short
+        # did:vouch: trailers are accepted as legacy. A missing trailer, or a
+        # did:key trailer on a commit that is not SSH-signed, is advisory
+        # until --strict is added.
+        # Only this pull request's own commits: commits GitHub re-created on
+        # the base branch (squash or rebase merges) are not this PR's to fix.
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          python scripts/verify_git_history.py --count 10 --report
+          python scripts/verify_git_history.py --range "origin/${BASE_REF}..HEAD" --report

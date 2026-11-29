@@ -624,6 +624,39 @@ def replay_identity(
     return _replay_identity(credential, proofs, clock_skew_seconds)
 
 
+def remember_once(
+    credential: Dict[str, Any],
+    replay_store: Optional[Any] = None,
+    clock_skew_seconds: Union[int, float] = 30,
+    max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
+) -> Optional[str]:
+    """Mark a credential that has passed every other check as used, for flows
+    that verify it in several steps (a fleet chain, an identity chain).
+
+    ``replay_store`` None means the process-wide default store, False means
+    no replay tracking. A credential valid longer than ``max_replay_window``
+    is not remembered (it is meant to be shown many times).
+
+    Returns:
+      None when it may be accepted, otherwise the refusal ("this credential
+      was already used", or why the store could not answer).
+    """
+    from .nonce import NonceStoreError
+
+    store = _replay_store_for(replay_store, default_replay_store)
+    if store is None or replay_window_too_long(credential, max_replay_window):
+        return None
+    mark = getattr(store, "check_and_mark_sync", None)
+    if not callable(mark):
+        return "the replay store has no synchronous check-and-mark"
+    try:
+        key, expires_at = replay_identity(credential, clock_skew_seconds)
+        first_use = mark(key, expires_at)
+    except (NonceStoreError, TypeError, ValueError):
+        return "the replay store could not answer"
+    return None if first_use is True else REASON_REPLAYED
+
+
 def replay_window_too_long(
     credential: Dict[str, Any],
     max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
@@ -723,8 +756,9 @@ class Verifier:
           allow_did_resolution: If True, fetch did:web documents for keys.
           clock_skew_seconds: Allowed clock drift for timestamp validation,
             0 to 120 seconds.
-          replay_store: Vouch Protocol remembers every credential it accepts
-            until it expires, so the same credential can never be used twice.
+          replay_store: Vouch Protocol remembers every short-lived credential
+            (valid 12 hours or less) it accepts until it expires, so the same
+            credential can never be used twice.
             By default this verifier keeps its own in-memory store. Pass a
             shared store (for example vouch.nonce.RedisNonceTracker) when
             several servers verify, or False to turn replay protection off.
@@ -917,7 +951,8 @@ class Verifier:
           5. Verify the delegation chain (Specification §9.3).
           6. Check credentialStatus, when present (unless `check_status=False`).
           7. Accept the credential only once: Vouch Protocol remembers every
-             credential it accepts until it expires, so the same credential can
+             short-lived credential (valid 12 hours or less) it accepts until it
+             expires, so the same credential can
              never be used twice.
 
         Args:
@@ -1323,6 +1358,9 @@ def _verify(
                     ),
                     now=moment,
                     clock_skew_seconds=skew,
+                    # The same budget as the DID documents: each list fetch
+                    # gets only the time left.
+                    deadline=source._deadline,
                 )
             if not result.ok:
                 # A grant's status has its own reason: "delegation_revoked",
@@ -1496,8 +1534,9 @@ def verify(
       mldsa44_public_key: the issuer's ML-DSA-44 key for a post-quantum proof
         (raw bytes or Multikey). Without it, a did:web issuer's DID document
         is consulted.
-      replay_store: Vouch Protocol remembers every credential it accepts until
-        it expires, so the same credential can never be used twice. By default
+      replay_store: Vouch Protocol remembers every short-lived credential
+        (valid 12 hours or less) it accepts until it expires, so the same
+        credential can never be used twice. By default
         the store is in memory, shared with ``Verifier.verify`` in this process;
         if you run more than one server, give them one shared store (for
         example ``vouch.nonce.RedisNonceTracker``). False turns it off.

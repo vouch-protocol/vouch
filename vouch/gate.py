@@ -82,8 +82,8 @@ class CredentialGate:
           trusted_roots: the trusted starting points of delegation chains
             (else ``trusted_keys``, then VOUCH_TRUSTED_ROOTS or the list saved
             with ``vouch trust``).
-          replay_store: this gate remembers every credential it accepts until
-            it expires, so the same credential can never be used twice (an
+          replay_store: this gate remembers every short-lived credential
+            (valid 12 hours or less) it accepts until it expires, so the same credential can never be used twice (an
             in-memory store of its own by default). If you run more than one
             server, give them one shared store; False turns it off.
         """

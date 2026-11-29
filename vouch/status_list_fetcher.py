@@ -99,6 +99,7 @@ class StatusListFetcher:
         *,
         force_refresh: bool = False,
         validate: Optional[Callable[[Dict[str, Any]], bool]] = None,
+        timeout: Optional[float] = None,
     ) -> Dict[str, Any]:
         """
         Fetch the BitstringStatusListCredential at `url`.
@@ -112,6 +113,9 @@ class StatusListFetcher:
             cached. When it returns False (or raises), the list is returned
             but not cached, so only lists that passed the caller's checks
             (signature, issuer, window) are ever served from the cache.
+          timeout: Optional seconds this fetch may take at most (a verifier's
+            remaining fetch budget); the smaller of it and ``timeout_seconds``
+            applies. Zero or less refuses without fetching.
 
         Returns:
           The parsed credential as a dict (the caller's own copy).
@@ -135,7 +139,7 @@ class StatusListFetcher:
                     del self._cache[url]
 
         # The lock is not held during the fetch.
-        credential = _parse_body(self._fetch(url))
+        credential = _parse_body(self._fetch(url, timeout))
         ttl = self._ttl_for(credential)
         if ttl > 0 and validate is not None:
             try:
@@ -157,10 +161,13 @@ class StatusListFetcher:
                 )
         return credential
 
-    def _fetch(self, url: str) -> bytes:
+    def _fetch(self, url: str, timeout: Optional[float] = None) -> bytes:
         send = self.transport or _ssrf_transport
+        limit = self.timeout_seconds if timeout is None else min(self.timeout_seconds, timeout)
+        if limit <= 0:
+            raise StatusListFetchError("no time left to fetch the status list")
         try:
-            body = send(url, self.timeout_seconds, self.max_response_bytes)
+            body = send(url, limit, self.max_response_bytes)
         except Exception as exc:  # noqa: BLE001 - every fetch failure is one error type
             raise StatusListFetchError("status list could not be fetched") from exc
         if not isinstance(body, (bytes, bytearray)):

@@ -18,10 +18,19 @@ import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 
-def get_recent_commits(count: int = 10) -> list[dict]:
-    """Get the last N commits with their messages."""
+def get_recent_commits(count: int = 10, revision_range: str | None = None) -> list[dict]:
+    """The commits to check, with their messages: the last ``count`` commits,
+    or every commit in ``revision_range`` (for a pull request, BASE..HEAD, so
+    only the pull request's own commits are checked)."""
+    if revision_range is not None:
+        if revision_range.startswith("-"):
+            print("Error: the range must not start with '-'", file=sys.stderr)
+            return []
+        selector = [revision_range]
+    else:
+        selector = [f"-{int(count)}"]
     result = subprocess.run(
-        ["git", "log", f"-{count}", "--format=%H%n%B%n---COMMIT_END---"],
+        ["git", "log", *selector, "--format=%H%n%B%n---COMMIT_END---", "--"],
         capture_output=True,
         text=True,
     )
@@ -64,21 +73,33 @@ def verify_vouch_trailer(message: str) -> tuple[bool, str | None]:
 
 
 def check_commit(commit_hash: str, did: str | None) -> tuple[str, str]:
-    """(verdict, detail) for one commit: "verified", "legacy", "missing" or
-    "failed".
+    """(verdict, detail) for one commit: "verified", "legacy", "missing",
+    "unbound" or "failed".
 
-    A full did:key trailer is checked strictly: the commit's SSH signature
-    must verify with the key it carries (no allowed-signers file needed), and
-    the trailer must be that key's did:key exactly. An older short
-    ``did:vouch:`` trailer is accepted as legacy: it is a hash of a key, so
-    it cannot be bound to the signature.
+    A full did:key trailer on an SSH-signed commit is checked strictly: the
+    signature must verify with the key it carries (no allowed-signers file
+    needed), and the trailer must be that key's did:key exactly. A did:key
+    trailer on a commit that is not SSH-signed (for example one GitHub
+    re-created when squashing or rebasing, with its own signature or none) is
+    "unbound": there is no key to bind it to. An older short ``did:vouch:``
+    trailer is accepted as legacy: it is a hash of a key, so it cannot be
+    bound to the signature.
     """
-    from vouch.verification import is_legacy_trailer, verify_commit_signature_self_contained
+    from vouch.verification import (
+        commit_signature,
+        is_legacy_trailer,
+        resolve_commit,
+        verify_commit_signature_self_contained,
+    )
 
     if did is None:
         return "missing", "No Vouch-DID trailer"
     if is_legacy_trailer(did):
         return "legacy", f"Legacy short trailer {did} (not bound to the signing key)"
+    oid = resolve_commit(commit_hash)
+    signature = commit_signature(oid) if oid else None
+    if not signature or "-----BEGIN SSH SIGNATURE-----" not in signature:
+        return "unbound", f"Vouch-DID {did} is on a commit that is not SSH-signed"
     if not did.startswith("did:key:"):
         return "failed", f"Vouch-DID {did} is not a did:key, so it cannot be bound"
     result = verify_commit_signature_self_contained(commit_hash)
@@ -96,20 +117,28 @@ def main() -> int:
         "-n", "--count", type=int, default=10, help="Number of commits to check (default: 10)"
     )
     parser.add_argument(
-        "--strict", action="store_true", help="Fail if any commit is missing Vouch-DID trailer"
+        "--range",
+        dest="revision_range",
+        metavar="BASE..HEAD",
+        help="check only the commits in this range (a pull request's own commits)",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Fail if any commit is missing a Vouch-DID trailer or has one that cannot be bound",
     )
     parser.add_argument("--report", action="store_true", help="Print detailed report")
 
     args = parser.parse_args()
 
-    commits = get_recent_commits(args.count)
+    commits = get_recent_commits(args.count, args.revision_range)
 
     if not commits:
         print("No commits found to verify")
         return 0
 
-    counts = {"verified": 0, "legacy": 0, "missing": 0, "failed": 0}
-    marks = {"verified": "✅", "legacy": "⚪", "missing": "❌", "failed": "❌"}
+    counts = {"verified": 0, "legacy": 0, "missing": 0, "unbound": 0, "failed": 0}
+    marks = {"verified": "✅", "legacy": "⚪", "missing": "❌", "unbound": "⚪", "failed": "❌"}
 
     print(f"🔍 Verifying last {len(commits)} commits...\n")
 
@@ -127,8 +156,8 @@ def main() -> int:
 
     print(
         f"\n📊 Results: {counts['verified']} bound, {counts['legacy']} legacy, "
-        f"{counts['missing']} without a trailer, {counts['failed']} failed "
-        f"(of {len(commits)})"
+        f"{counts['unbound']} not SSH-signed, {counts['missing']} without a trailer, "
+        f"{counts['failed']} failed (of {len(commits)})"
     )
 
     # A full did:key trailer that does not match its signing key always fails.
@@ -136,8 +165,11 @@ def main() -> int:
         print(f"\n❌ FAILED: {counts['failed']} commit(s) carry a trailer that is not their key")
         return 1
 
-    if args.strict and counts["missing"] > 0:
-        print(f"\n❌ FAILED: {counts['missing']} commit(s) missing Vouch-DID trailer")
+    if args.strict and counts["missing"] + counts["unbound"] > 0:
+        print(
+            f"\n❌ FAILED: {counts['missing']} commit(s) missing a Vouch-DID trailer, "
+            f"{counts['unbound']} with a trailer that cannot be bound"
+        )
         return 1
 
     if counts["missing"] == 0:

@@ -23,6 +23,7 @@ from __future__ import annotations
 import base64
 import binascii
 import re
+import time
 import zlib
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -883,11 +884,20 @@ def verify_status_list_signature(
 
 
 def _default_fetch(
-    url: str, validate: Optional[Callable[[Dict[str, Any]], bool]] = None
+    url: str,
+    validate: Optional[Callable[[Dict[str, Any]], bool]] = None,
+    timeout: Optional[float] = None,
 ) -> Dict[str, Any]:
     from .status_list_fetcher import default_fetcher
 
-    return default_fetcher().get(url, validate=validate)
+    return default_fetcher().get(url, validate=validate, timeout=timeout)
+
+
+def _time_left(deadline: Optional[float]) -> Optional[float]:
+    """Seconds left before ``deadline`` (a monotonic clock value), or None."""
+    if deadline is None:
+        return None
+    return deadline - time.monotonic()
 
 
 def check_credential_status(
@@ -897,6 +907,7 @@ def check_credential_status(
     now: Optional[datetime] = None,
     *,
     clock_skew_seconds: Union[int, float] = 30,
+    deadline: Optional[float] = None,
 ) -> StatusCheckResult:
     """Check every status entry a credential carries, failing closed.
 
@@ -930,6 +941,10 @@ def check_credential_status(
         now: The verifier's clock, timezone-aware. Defaults to the current UTC
             time.
         clock_skew_seconds: Tolerance on the list's validity window, 0 to 120.
+        deadline: Optional ``time.monotonic()`` value by which every fetch must
+            be done (a verifier's fetch budget). Each fetch of the shared
+            fetcher gets only the time left, and once it is spent no further
+            list is fetched: the result is ``status_unavailable``.
 
     Returns:
         A :class:`StatusCheckResult`.
@@ -970,7 +985,7 @@ def check_credential_status(
         def get(url: str) -> Dict[str, Any]:
             # The shared cache only keeps lists whose issuer, window and
             # signature checked out.
-            return _default_fetch(url, validate=_passes)
+            return _default_fetch(url, validate=_passes, timeout=_time_left(deadline))
 
     lists: Dict[str, Any] = {}
     for entry in entries:
@@ -983,6 +998,8 @@ def check_credential_status(
             return StatusCheckResult(False, STATUS_UNAVAILABLE, "credentialStatus is malformed")
         try:
             if url not in lists:
+                if deadline is not None and _time_left(deadline) <= 0:
+                    raise _Unavailable("the fetch time budget is spent")
                 try:
                     lists[url] = get(url)
                 except Exception as exc:  # noqa: BLE001 - any fetch failure fails closed

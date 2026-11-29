@@ -253,3 +253,93 @@ def test_the_ci_trailer_check_is_strict_for_did_key_and_accepts_legacy(signed_re
     assert history.check_commit(legacy, "did:vouch:be434c6279c0")[0] == "legacy"
     assert history.check_commit(good, None)[0] == "missing"
     assert history.check_commit(good, "did:web:example.com")[0] == "failed"
+
+
+@needs_ssh
+def test_the_ci_check_reads_an_unsigned_did_key_commit_as_unbound(signed_repo):
+    import importlib.util
+
+    root = Path(__file__).resolve().parent.parent
+    spec = importlib.util.spec_from_file_location(
+        "verify_git_history_r3", root / "scripts" / "verify_git_history.py"
+    )
+    history = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(history)
+
+    repo, did, _ = signed_repo
+    base = _commit(repo, f"work\n\nVouch-DID: {did}")
+    # The same message re-created without the SSH signature (a squash merge).
+    (repo / "f.txt").write_text("recreated")
+    _git(repo, "add", "f.txt")
+    _git(
+        repo, "-c", "commit.gpgsign=false", "commit", "-q", "-m", f"work (#12)\n\nVouch-DID: {did}"
+    )
+    recreated = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    assert history.check_commit(recreated, did)[0] == "unbound"
+    # Only the range's own commits are checked.
+    in_range = history.get_recent_commits(revision_range=f"{base}..HEAD")
+    assert [c["hash"] for c in in_range] == [recreated]
+    assert history.get_recent_commits(revision_range="--all") == []
+
+
+@needs_ssh
+def test_the_ci_check_exit_codes(signed_repo, monkeypatch):
+    import importlib.util
+    import sys as _sys
+
+    root = Path(__file__).resolve().parent.parent
+    spec = importlib.util.spec_from_file_location(
+        "verify_git_history_r3b", root / "scripts" / "verify_git_history.py"
+    )
+    history = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(history)
+
+    repo, did, _ = signed_repo
+    first = _commit(repo, f"work\n\nVouch-DID: {did}")
+    _git(
+        repo,
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        f"x\n\nVouch-DID: {did}",
+    )
+    rng = f"{first}~0..HEAD"
+    monkeypatch.setattr(_sys, "argv", ["verify_git_history.py", "--range", rng])
+    assert history.main() == 0  # unbound is advisory
+    monkeypatch.setattr(_sys, "argv", ["verify_git_history.py", "--range", rng, "--strict"])
+    assert history.main() == 1
+    _commit(repo, f"bad\n\nVouch-DID: {OTHER_KEY_DID}")
+    monkeypatch.setattr(_sys, "argv", ["verify_git_history.py", "--range", rng])
+    assert history.main() == 1  # a did:key that is not the signing key always fails
+
+
+@pytest.mark.skipif(
+    not shutil.which("git") or not shutil.which("bash"), reason="needs git and bash"
+)
+def test_the_trailer_hook_prefers_the_git_config_did_over_the_environment(tmp_path, monkeypatch):
+    from vouch.cli import PREPARE_COMMIT_MSG_HOOK
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    hook = tmp_path / "hook.sh"
+    hook.write_text(PREPARE_COMMIT_MSG_HOOK)
+    message = tmp_path / "MSG"
+
+    def run(env_did):
+        message.write_text("work\n")
+        env = dict(os.environ, VOUCH_DID=env_did) if env_did else dict(os.environ)
+        env.pop("VOUCH_DID", None) if env_did is None else None
+        subprocess.run(["bash", str(hook), str(message), ""], cwd=repo, env=env, check=True)
+        return verification.extract_vouch_did_from_message(message.read_text())
+
+    _git(repo, "config", "vouch.did", OTHER_KEY_DID)
+    assert run("did:web:agent.example") == OTHER_KEY_DID
+    _git(repo, "config", "--unset", "vouch.did")
+    assert run("did:web:agent.example") == "did:web:agent.example"
+    assert run(None) is None

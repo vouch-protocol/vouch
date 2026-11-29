@@ -46,9 +46,12 @@ VALID_SECONDS = 10 * 365 * 86400
 MLDSA44_SECRET_ENV = "VOUCH_MLDSA44_SECRET_KEY"
 MLDSA44_KEY_ID = "#key-2"
 
+# The grant covers what the contributor issuer signs: "attest" badges (and
+# further delegation) under the repository. It names no target, because a
+# dimension the root leaves out is unconstrained: each badge's own target
+# (github:<handle>) narrows it.
 INTENT = {
-    "action": "delegate",
-    "target": CONTRIBUTOR_DID,
+    "action": ["delegate", "attest"],
     "resource": REPO_RESOURCE,
     "role": "verified-contributor-issuer",
     # The grant names who it authorizes, so the contributor issuer can sign

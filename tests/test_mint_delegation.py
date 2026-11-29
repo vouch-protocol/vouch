@@ -95,26 +95,75 @@ def test_the_everyday_run_is_unchanged(root, tmp_path):
     assert delegation["proof"]["cryptosuite"] == "eddsa-jcs-2022"
 
 
-def test_the_grant_names_the_contributor_issuer_so_it_can_sign_under_it(root, tmp_path):
-    import vouch
-    from vouch import Signer
+def test_a_real_badge_under_the_reminted_grant_verifies_to_the_root(tmp_path, monkeypatch):
+    """The contributor badge workflow, end to end: the root re-mints its grant,
+    the contributor issuer mints a badge through the real script with
+    --parent, and vouch.verify follows the chain to the root."""
+    import copy
 
+    import vouch
+    from vouch import did_web, multikey
+    from vouch.ed25519_check import raw_public_key
+    from vouch.verifier import _coerce_ed25519_public_key
+
+    root_keys = generate_identity("vouch-protocol.com")
+    issuer_keys = generate_identity("vouch-protocol.com:contributors")
+    root_did, issuer_did = "did:web:vouch-protocol.com", mint.CONTRIBUTOR_DID
+
+    def doc(did, jwk_text):
+        raw = raw_public_key(_coerce_ed25519_public_key(jwk_text))
+        vm = did + "#key-1"
+        return {
+            "id": did,
+            "verificationMethod": [
+                {
+                    "id": vm,
+                    "type": "Multikey",
+                    "controller": did,
+                    "publicKeyMultibase": multikey.encode_ed25519_public(raw),
+                }
+            ],
+            "assertionMethod": [vm],
+        }
+
+    docs = {
+        root_did: doc(root_did, root_keys.public_key_jwk),
+        issuer_did: doc(issuer_did, issuer_keys.public_key_jwk),
+    }
+    monkeypatch.setattr(
+        did_web,
+        "resolve_did_web_sync",
+        lambda did, timeout=10.0, verify_ssl=True: did_web.DIDDocument.from_json(
+            copy.deepcopy(docs[did])
+        ),
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VOUCH_PRIVATE_KEY", root_keys.private_key_jwk)
+    monkeypatch.setenv("VOUCH_DID", root_did)
     assert mint.main([]) == 0
     grant = json.loads((tmp_path / "delegation.json").read_text())
-    assert grant["credentialSubject"]["intent"]["delegatee"] == mint.CONTRIBUTOR_DID
-    issuer_keys = generate_identity("contributors.example")
-    issuer = Signer(private_key=issuer_keys.private_key_jwk, did=mint.CONTRIBUTOR_DID)
-    badge = issuer.sign(
-        intent={
-            "action": "delegate",
-            "target": mint.CONTRIBUTOR_DID,
-            "resource": mint.REPO_RESOURCE,
-        },
+    intent = grant["credentialSubject"]["intent"]
+    assert intent["delegatee"] == issuer_did
+    assert intent["action"] == ["delegate", "attest"] and "target" not in intent
+
+    spec = importlib.util.spec_from_file_location(
+        "mint_contributor_credential", ROOT / "scripts" / "mint_contributor_credential.py"
+    )
+    badge_script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(badge_script)
+    badge = badge_script.mint_credential(
+        subject="someone",
+        pr_url="https://github.com/vouch-protocol/vouch/pull/123",
+        pr_number="123",
+        repo="vouch-protocol/vouch",
+        private_key=issuer_keys.private_key_jwk,
+        did=issuer_did,
         parent_credential=grant,
     )
-    outcome = vouch.verify(
-        badge,
-        public_key=issuer.get_public_key_multikey(),
-        trusted_roots={root.did: root.public_key_jwk},
-    )
+    outcome = vouch.verify(badge, trusted_roots=["vouch-protocol.com"])
     assert outcome[0] is True, outcome.reason
+    assert outcome[1].delegation_chain[0].issuer == root_did
+    # A badge is shown many times: it is long-lived, so it is not single use.
+    assert vouch.verify(badge, trusted_roots=["vouch-protocol.com"])[0] is True
+    # And it starts nowhere else.
+    assert vouch.verify(badge, trusted_roots=["other.example"])[0] is False

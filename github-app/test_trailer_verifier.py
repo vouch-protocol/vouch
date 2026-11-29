@@ -103,13 +103,22 @@ def test_a_trailer_naming_another_key_is_not_verified(signer_repo):
 
 
 @needs_ssh
-def test_a_legacy_short_trailer_is_reported_and_never_verified(signer_repo):
+def test_a_legacy_short_trailer_is_treated_like_no_trailer(signer_repo):
     repo, _did = signer_repo
     legacy = "did:vouch:be434c6279c0"
     oid, signature = _signed_commit(repo, legacy)
-    identity = _verify(_github_commit(oid, f"work\n\nVouch-DID: {legacy}", signature))
-    assert identity.verified is False
-    assert identity.legacy_trailer is True and identity.source == "vouch_trailer_legacy"
+    commit = _github_commit(oid, f"work\n\nVouch-DID: {legacy}", signature)
+    identity = _verify(commit)
+    # The same as a verified commit by an org member with no trailer: the
+    # fallback, never a trailer verification, and marked as legacy.
+    assert identity.source == "github_verified_fallback"
+    assert identity.verified is True and identity.legacy_trailer is True
+    assert identity.vouch_did is None
+    no_trailer = _verify(_github_commit(oid, "work", signature))
+    assert no_trailer.source == identity.source and no_trailer.verified is identity.verified
+    # Unverified by GitHub, it fails like a commit without a trailer.
+    unverified = _verify(_github_commit(oid, f"work\n\nVouch-DID: {legacy}", signature, False))
+    assert unverified.verified is False and unverified.source == "none"
 
 
 def test_a_gpg_signed_commit_with_a_trailer_cannot_be_bound():

@@ -261,28 +261,9 @@ def verify_delegated_chain(
 
 def _mark_leaf(credential: Dict[str, Any], replay_store: Optional[Any]) -> Optional[str]:
     """Mark the leaf action in the replay store; the refusal, or None."""
-    from vouch.nonce import NonceStoreError
-    from vouch.verifier import (
-        REASON_REPLAYED,
-        default_replay_store,
-        replay_identity,
-        replay_window_too_long,
-    )
+    from vouch.verifier import remember_once
 
-    if replay_store is False:
-        return None
-    store = default_replay_store() if replay_store in (None, True) else replay_store
-    if replay_window_too_long(credential):
-        return None  # long-lived: meant to be shown again, not remembered
-    mark = getattr(store, "check_and_mark_sync", None)
-    if not callable(mark):
-        return "the replay store has no synchronous check-and-mark"
-    try:
-        key, expires_at = replay_identity(credential)
-        first_use = mark(key, expires_at)
-    except (NonceStoreError, TypeError, ValueError):
-        return "the replay store could not answer"
-    return None if first_use is True else REASON_REPLAYED
+    return remember_once(credential, None if replay_store is True else replay_store)
 
 
 def _issuer_of(cred: Dict[str, Any]) -> Optional[str]:

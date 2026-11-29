@@ -49,8 +49,11 @@ case "$COMMIT_SOURCE" in
     merge|squash) exit 0 ;;
 esac
 
-# Get Vouch DID from environment or config
-VOUCH_DID="${VOUCH_DID:-$(git config --get vouch.did 2>/dev/null)}"
+# The trailer names the commit signing key: 'vouch git init' saves its did:key
+# as git config vouch.did, and that wins. VOUCH_DID (often an agent's identity,
+# which can differ from the commit signer) is used only when it is not set.
+CONFIG_DID="$(git config --get vouch.did 2>/dev/null)"
+VOUCH_DID="${CONFIG_DID:-${VOUCH_DID:-}}"
 
 if [ -n "$VOUCH_DID" ]; then
     # VOUCH_DID is the did:key of the commit signing key ('vouch git init'

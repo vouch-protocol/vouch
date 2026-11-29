@@ -709,7 +709,18 @@ class VouchTrailerVerifier:
         # Extract Vouch-DID trailer using shared verification logic
         vouch_did = extract_vouch_did_from_message(message)
 
-        
+        # An older short did:vouch: trailer is a hash, not a key: it cannot be
+        # bound to the signing key, so the commit is treated as if it had no
+        # trailer (the fallback below), with a warning.
+        legacy = isinstance(vouch_did, str) and vouch_did.startswith("did:vouch:")
+        if legacy:
+            logger.warning(
+                "Commit %s carries a legacy short Vouch-DID trailer; it is not bound to "
+                "the signing key and is treated as no trailer",
+                str(commit.get("sha", ""))[:12],
+            )
+            vouch_did = None
+
         # If no Vouch-DID trailer, fall back to checking if it's a verified commit
         if not vouch_did:
             # For backwards compatibility, accept commits that are verified
@@ -723,6 +734,7 @@ class VouchTrailerVerifier:
                         username=author_login,
                         email=author_email,
                         is_org_member=True,
+                        legacy_trailer=legacy,
                     )
             
             return VerifiedIdentity(

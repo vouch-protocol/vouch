@@ -167,7 +167,14 @@ def sign_session_voucher(voucher: Dict[str, Any], signer: Any) -> Dict[str, Any]
 def _validate_intent(intent: Dict[str, Any]) -> None:
     if not isinstance(intent, dict):
         raise TypeError("intent must be a dict")
-    for required in ("action", "target", "resource"):
+    # A delegation grant (it names a delegatee) may leave target out: a
+    # dimension a grant does not state is open, and each credential signed
+    # under it narrows it with its own target. Everything else states all
+    # three.
+    required_fields = (
+        ("action", "resource") if intent.get("delegatee") else ("action", "target", "resource")
+    )
+    for required in required_fields:
         if required not in intent or intent[required] in (None, ""):
             raise ValueError(
                 f"intent.{required} is REQUIRED (Specification §5.4.1): "
