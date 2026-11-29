@@ -43,7 +43,7 @@ class _Host:
     def __init__(self, body=None, error=None):
         self.body, self.error, self.fetched = body, error, []
 
-    def __call__(self, url, validate=None):
+    def __call__(self, url, validate=None, **kwargs):
         self.fetched.append(url)
         if self.error is not None:
             raise self.error
@@ -298,7 +298,7 @@ def test_verify_fetches_nothing_for_an_untrusted_issuer(own, monkeypatch):
 
 def test_verify_still_checks_a_trusted_issuers_credential(own, monkeypatch):
     _, did, signer = own
-    monkeypatch.setattr(sl, "_default_fetch", lambda url, validate=None: _list(signer, did))
+    monkeypatch.setattr(sl, "_default_fetch", lambda url, validate=None, **kw: _list(signer, did))
     out = notary.verify(json.dumps(_cred(signer, 5)))
     assert out.startswith("VERIFIED"), out
     revoked = notary.verify(json.dumps(_cred(signer, 7)))

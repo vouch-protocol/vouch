@@ -25,6 +25,7 @@ partial success lets it run.
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import inspect
 import json
@@ -401,7 +402,12 @@ class ToolGuard:
             @functools.wraps(fn)
             async def wrapper(*args: Any, **kwargs: Any) -> Any:
                 bound = _bind(fn, args, kwargs)
-                refusal = guard.check(tool_name, bound, resource_fn=resource_fn)
+                # Verification can fetch a DID document or a status list and
+                # checks signatures: run it on a worker thread, so a slow
+                # host never holds up the server's event loop.
+                refusal = await asyncio.to_thread(
+                    guard.check, tool_name, bound, resource_fn=resource_fn
+                )
                 if refusal is not None:
                     raise _tool_error(refusal)
                 bound.pop(CREDENTIAL_ARG, None)

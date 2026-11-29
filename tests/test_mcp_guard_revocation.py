@@ -199,3 +199,33 @@ def test_a_wrong_call_does_not_use_up_the_credential(tmp_path):
         "read_file", {"path": "reports/q3.txt", "credential": cred}, resource_fn=lambda a: a["path"]
     )
     assert again is not None and again.reason == "credential already used"
+
+
+def test_async_tools_verify_off_the_event_loop(tmp_path):
+    import asyncio
+    import threading
+
+    guard = _guard(tmp_path, _Host(), check_revocation=False)
+    seen = {}
+    real_check = guard.check
+
+    def spy(*args, **kwargs):
+        seen["thread"] = threading.current_thread()
+        return real_check(*args, **kwargs)
+
+    guard.check = spy
+
+    async def read_file(path: str) -> str:
+        return "read " + path
+
+    wrapped = guard.wrap(read_file, tool_name="read_file", resource_fn=lambda a: a["path"])
+    cred = json.dumps(TRUSTED.sign(action="read_file", target="files", resource="reports/q3.txt"))
+
+    async def run():
+        loop_thread = threading.current_thread()
+        out = await wrapped(path="reports/q3.txt", credential=cred)
+        return out, loop_thread
+
+    out, loop_thread = asyncio.run(run())
+    assert out == "read reports/q3.txt"
+    assert seen["thread"] is not loop_thread
