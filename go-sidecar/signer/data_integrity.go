@@ -74,14 +74,29 @@ func unsecuredDocument(credential map[string]any) map[string]any {
 }
 
 // proofConfiguration builds the Data Integrity proof configuration: the
-// unsigned proof (proofValue removed) carrying the document's @context.
-func proofConfiguration(document, unsignedProof map[string]any) map[string]any {
+// unsigned proof (proofValue removed) carrying the document's @context. A
+// proof that carries an @context of its own must carry the document's: any
+// other value would sit beside the proof unsigned, so it is refused.
+func proofConfiguration(document, unsignedProof map[string]any) (map[string]any, error) {
+	if own, present := unsignedProof["@context"]; present {
+		docCtx, docHas := document["@context"]
+		if !docHas || !sameJSON(own, docCtx) {
+			return nil, errors.New("the proof's @context is not the document's @context")
+		}
+	}
 	config := copyMap(unsignedProof)
 	delete(config, "proofValue")
 	if ctx, ok := document["@context"]; ok {
 		config["@context"] = ctx
 	}
-	return config
+	return config, nil
+}
+
+// sameJSON reports whether two values have the same JCS form.
+func sameJSON(a, b any) bool {
+	ca, errA := Canonicalize(a)
+	cb, errB := Canonicalize(b)
+	return errA == nil && errB == nil && string(ca) == string(cb)
 }
 
 // HashData computes the 64-byte W3C Data Integrity signing input for a JCS
@@ -90,7 +105,10 @@ func proofConfiguration(document, unsignedProof map[string]any) map[string]any {
 // the value that gets signed.
 func HashData(credential, unsignedProof map[string]any) ([]byte, error) {
 	document := unsecuredDocument(credential)
-	config := proofConfiguration(document, unsignedProof)
+	config, err := proofConfiguration(document, unsignedProof)
+	if err != nil {
+		return nil, err
+	}
 
 	canonicalConfig, err := Canonicalize(config)
 	if err != nil {

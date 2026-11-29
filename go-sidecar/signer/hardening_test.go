@@ -881,3 +881,20 @@ func TestVerifyWithAcceptsADomainAsATrustedRoot(t *testing.T) {
 		t.Fatalf("bad root: ok=%v err=%v", ok, err)
 	}
 }
+
+// A proof carrying an @context other than the document's is refused: that
+// value would not be covered by the signature.
+func TestProofContextMustBeTheDocuments(t *testing.T) {
+	s := didKeySigner(t)
+	cred, _ := s.Sign(SignOptions{Intent: validIntent()})
+	same := deepCopy(t, cred)
+	same["proof"].(map[string]any)["@context"] = same["@context"]
+	if ok, err := VerifyDataIntegrityProof(same, s.PublicKeyEd25519()); !ok || err != nil {
+		t.Fatalf("proof restating the document @context: %v %v", ok, err)
+	}
+	other := deepCopy(t, cred)
+	other["proof"].(map[string]any)["@context"] = []any{"https://example.com/other"}
+	if ok, _ := VerifyDataIntegrityProof(other, s.PublicKeyEd25519()); ok {
+		t.Fatal("a proof with a different @context verified")
+	}
+}
