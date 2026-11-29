@@ -638,8 +638,8 @@ func isMLDSA44Suite(cs string) bool {
 
 // proofWellFormed checks one proof (D6): a DataIntegrityProof with a supported
 // cryptosuite, proofPurpose assertionMethod, a verificationMethod whose DID
-// (before '#') is the issuer, a proofValue, a created that is not in the
-// future, and an expires that has not passed.
+// (before '#') is the issuer, a proofValue, a created that is a protocol
+// time (not compared with now), and an expires that has not passed.
 func proofWellFormed(p map[string]any, issuer string, now time.Time, skew int64) bool {
 	if t, _ := p["type"].(string); t != ProofTypeDataIntegrity {
 		return false
@@ -657,9 +657,9 @@ func proofWellFormed(p map[string]any, issuer string, now time.Time, skew int64)
 	if pv, _ := p["proofValue"].(string); pv == "" {
 		return false
 	}
+	// created must be a protocol time; it is not compared with now.
 	if raw, present := p["created"]; present {
-		created, err := parseISO8601Any(raw)
-		if err != nil || timefmt.WindowState(now, &created, nil, skew) != timefmt.WindowOK {
+		if _, err := parseISO8601Any(raw); err != nil {
 			return false
 		}
 	}
