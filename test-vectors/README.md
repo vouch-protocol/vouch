@@ -27,6 +27,39 @@ There are two families of vectors in this directory:
 Folder names match the Python module names so a porter mapping "the
 `trust_entropy` module" finds the same-named folder.
 
+## Delegation chains
+
+`delegation-chain/` is written by
+[`scripts/gen_delegation_chain_vectors.py`](../scripts/gen_delegation_chain_vectors.py).
+Keys come from fixed seeds and every time is fixed, so a rerun gives no diff
+(`--pq` also rewrites `grant-proofs-pq.json`, whose ML-DSA-44 signatures are
+randomized).
+
+| File | What it covers |
+|---|---|
+| `vector.json` | Chain verification (Specification 9.3) over the older nested form |
+| `size-guard.json` | The 1 MiB encoded-chain guard, applied to a `vector.json` case |
+| `grant-proofs-pq.json` | Grants signed with a post-quantum proof set |
+| `flat.json` | Flat chains: grant digests, sub-grants that name their parent grant, and the binding rule |
+
+`flat.json` has four lists:
+
+- `digests`: `{name, note, grant, digest}`. `grant_digest(grant)` is
+  `"u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant)))` and must equal
+  `digest` exactly.
+- `cases`: the `vector.json` case shape, `{name, note, now, trustedRoots,
+  credential, expected}`. Evaluate `verify_delegation_chain` at `now`;
+  `expected` is null for a valid chain, otherwise the reason code.
+- `generated`: `{name, note, form, links, now, trustedRoots,
+  expectedChainBytes, expectedCredentialDigest, expected}`. Chains too large to
+  check in (200 flat links, the nested form at 9 and 10 links). Build the chain
+  the top-level `generator` entry describes, check its size and digest, then
+  verify it.
+- `fleet`: `{name, note, trustedRoots, credentials, expected, index}`.
+  Credentials presented one by one, root first, to the fleet verifier;
+  `trustedRoots` maps a DID to its Multikey. A refusal reads
+  `credential {index}: {expected}`.
+
 ## Vector format
 
 Each `vector.json` shares one shape, modelled on `jcs/vectors.json`:
