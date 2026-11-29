@@ -127,6 +127,33 @@ describe('D29 null is malformed, never absent', () => {
   });
 });
 
+describe('round 3', () => {
+  const k = newKey();
+
+  it('verifyDelegationChain refuses a delegationChain of null, like the full verifier', async () => {
+    const c = sign(unsigned(k.didKey, {}, { delegationChain: null }), k);
+    expect(await verifyDelegationChain(c, { ...base, trustedRoots: [k.didKey] })).toBe('malformed_delegation');
+    expect((await Verifier.verify(c, undefined, 30, base)).error).toBe('malformed_delegation');
+    const none = sign(unsigned(k.didKey), k);
+    expect(await verifyDelegationChain(none, base)).toBeNull();
+  });
+
+  it('a max replay window of 0, a negative or a fraction is an error, with or without a store', async () => {
+    const c = sign(unsigned(k.didKey), k);
+    for (const bad of [0, -1, -3600, 1.5, Number.NaN, '60' as unknown as number]) {
+      for (const replayStore of [undefined, false as const]) {
+        await expect(
+          Verifier.verify(c, undefined, 30, { now: NOW, allowDidResolution: false, replayStore, maxReplayWindowSeconds: bad })
+        ).rejects.toThrow(TypeError);
+        await expect(
+          new Verifier().checkVouchCredential(c, { now: NOW, allowDidResolution: false, replayStore, maxReplayWindowSeconds: bad })
+        ).rejects.toThrow(TypeError);
+      }
+    }
+    expect((await Verifier.verify(c, undefined, 30, { ...base, maxReplayWindowSeconds: 1 })).isValid).toBe(true);
+  });
+});
+
 describe('D30 the chain is pre-checked before anything is fetched', () => {
   it('an untrusted start or a broken chain never resolves a key or fetches a document', async () => {
     const root = newKey();

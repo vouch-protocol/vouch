@@ -805,7 +805,11 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
   if (!cred) return refuse('the credential is not a JSON object');
 
   // Caller configuration is checked first, so a bad setting is an error
-  // whatever the credential holds.
+  // whatever the credential holds (and whether or not a store is in use).
+  const maxWindow = options.maxReplayWindowSeconds;
+  if (maxWindow !== undefined && (typeof maxWindow !== 'number' || !Number.isInteger(maxWindow) || maxWindow < 1)) {
+    throw new TypeError('maxReplayWindowSeconds must be a positive whole number of seconds');
+  }
   const [rootKeys, rootDids] = resolveRoots(ctx.trustedRoots);
   for (const [did, key] of rootKeys) if (!source.trusted.has(did)) source.trusted.set(did, key);
   const requirePq = options.requirePostQuantum === true;
@@ -922,9 +926,6 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
     // window (a badge, a certificate) is meant to be shown many times, so it
     // is not tracked, and no entry is ever kept longer than the window.
     const maxWindow = options.maxReplayWindowSeconds ?? DEFAULT_MAX_REPLAY_WINDOW_SECONDS;
-    if (!Number.isInteger(maxWindow) || maxWindow < 0) {
-      throw new TypeError('maxReplayWindowSeconds must be a whole number of seconds');
-    }
     const span = resolveNowNs(cred.validUntil as string) - resolveNowNs(cred.validFrom as string);
     if (span > BigInt(maxWindow) * 1_000_000_000n) return { isValid: true, passport: buildPassport(cred, grants) };
     let firstUse: boolean;
@@ -1109,7 +1110,8 @@ export async function verifyDelegationChain(
   if (!cred) return 'malformed_delegation';
   const subject = asObj(cred.credentialSubject);
   const chain = subject ? subject.delegationChain : undefined;
-  if (chain === undefined || chain === null || (Array.isArray(chain) && chain.length === 0)) return null;
+  // Absent or an empty list is no chain; a present null is malformed (D29).
+  if (chain === undefined || (Array.isArray(chain) && chain.length === 0)) return null;
   if (!Array.isArray(chain)) return 'malformed_delegation';
   try {
     if (chainBudgetExceeded(chain, { maxDepth: options.maxDepth, maxBytes: MAX_CHAIN_BYTES })) return REASON_BUDGET;
