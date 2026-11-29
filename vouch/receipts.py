@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from . import data_integrity
+from . import data_integrity, timefmt
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -60,11 +60,12 @@ class Signal:
 
 
 def _iso(dt: datetime) -> str:
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return timefmt.format_protocol_time(dt)
 
 
 def _parse_iso(s: str) -> datetime:
-    return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    """Parse a protocol time with the one strict grammar (vouch.timefmt)."""
+    return timefmt.parse_protocol_time(s)
 
 
 def _clamp(x: float, lo: float = -1.0, hi: float = 1.0) -> float:
@@ -103,7 +104,7 @@ def _verify(credential: Dict[str, Any], public_key: Any) -> bool:
 
 
 def _base(issuer: str, type_name: str, valid_from: Optional[datetime]) -> Dict[str, Any]:
-    issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    issued = timefmt.resolve_now(valid_from, "valid_from")
     return {
         "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
         "type": ["VerifiableCredential", type_name],

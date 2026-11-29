@@ -14,9 +14,10 @@ token (at build time, before signing) to point at the agent's reputation record.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Union
 
+from . import timefmt
 from .reputation_aggregate import ReputationScore
 from .reputation_ledger import REPUTATION_CREDENTIAL_TYPE, verify_reputation_credential
 
@@ -71,14 +72,14 @@ def _coerce(
                 return None, {}, ["snapshot signature did not verify"]
         failures: List[str] = []
         if policy.max_age_seconds is not None and at is not None:
+            moment = timefmt.require_aware(at, "at")
             try:
-                issued = datetime.strptime(value.get("validFrom"), "%Y-%m-%dT%H:%M:%SZ").replace(
-                    tzinfo=timezone.utc
-                )
-                if (at.astimezone(timezone.utc) - issued).total_seconds() > policy.max_age_seconds:
-                    failures.append("snapshot is stale")
-            except (TypeError, ValueError):
+                issued = timefmt.parse_protocol_time(value.get("validFrom"))
+            except timefmt.ProtocolTimeError:
                 failures.append("snapshot has no usable validFrom")
+            else:
+                if (moment - issued).total_seconds() > policy.max_age_seconds:
+                    failures.append("snapshot is stale")
         score = (value.get("credentialSubject") or {}).get("score") or {}
         return score.get("composite"), dict(score.get("dimensions") or {}), failures
 
@@ -93,7 +94,13 @@ def evaluate_reputation(
     public_key: Any = None,
     at: Optional[datetime] = None,
 ) -> ReputationDecision:
-    """Decide whether a reputation meets a policy. Verifies a snapshot if a key is given."""
+    """Decide whether a reputation meets a policy. Verifies a snapshot if a key is given.
+
+    Raises:
+        vouch.timefmt.ProtocolTimeError: ``at`` is a naive datetime.
+    """
+    if at is not None:
+        at = timefmt.require_aware(at, "at")
     composite, dimensions, failures = _coerce(value, public_key, policy, at)
     failures = list(failures)
 

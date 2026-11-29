@@ -43,7 +43,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from cryptography.exceptions import InvalidSignature
 
-from .. import jcs
+from .. import jcs, timefmt
 from ..multikey import _b58decode, _b58encode
 from .did_key import ed25519_public_from_did_key, is_did_key
 from .udna import DEFAULT_FACET
@@ -68,11 +68,12 @@ def _now() -> datetime:
 
 
 def _format_iso8601(dt: datetime) -> str:
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return timefmt.format_protocol_time(dt)
 
 
 def _parse_iso8601(value: str) -> datetime:
-    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    """Parse a protocol time with the one strict grammar (vouch.timefmt)."""
+    return timefmt.parse_protocol_time(value)
 
 
 @dataclass
@@ -120,9 +121,15 @@ class RouteRecord:
         )
 
     def is_expired(self, at: Optional[datetime] = None) -> bool:
+        """True once ``expires`` has passed. A malformed ``expires`` counts as
+        expired; a naive ``at`` is refused (vouch.timefmt.ProtocolTimeError)."""
         if not self.expires:
             return True
-        return (at or _now()) >= _parse_iso8601(self.expires)
+        moment = timefmt.resolve_now(at, "at")
+        try:
+            return moment >= _parse_iso8601(self.expires)
+        except timefmt.ProtocolTimeError:
+            return True
 
     def verify(self) -> bool:
         """
