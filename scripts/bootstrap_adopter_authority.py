@@ -77,6 +77,9 @@ def sign_delegation(root_private_key: str, root_did: str) -> dict:
         "target": ADOPTER_DID,
         "resource": ADOPTER_RESOURCE,
         "role": "verified-adopter-issuer",
+        # The grant names who it authorizes, so the adopter issuer can sign
+        # under it and verifiers can follow the chain back to the root.
+        "delegatee": ADOPTER_DID,
     }
     valid_from = datetime.now(timezone.utc).replace(microsecond=0)
     return signer.sign(
