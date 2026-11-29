@@ -250,7 +250,7 @@ fn parse_index(s: &str) -> Option<usize> {
 /// [`check_credential_status`], which does all of that, rather than this.
 ///
 /// The strict profile: `statusSize`, when present on the entry or the list, is
-/// the integer 1; `statusListIndex` is
+/// a number equal to 1; `statusListIndex` is
 /// a string matching `^(0|[1-9][0-9]*)$` inside the bitstring; `statusPurpose` is one of
 /// "revocation", "suspension" or "message" on both sides and the two match;
 /// the list's `type` is an array containing "BitstringStatusListCredential";
@@ -315,11 +315,12 @@ pub fn verify_status(credential_status: &Value, status_list_credential: &Value) 
     if declared != subject.get("statusPurpose").and_then(|v| v.as_str()) {
         return Err(CoreError::Json("statusPurpose mismatch".into()));
     }
-    // statusSize defaults to 1 on the entry and on the list; any other value
-    // (2, 1.5, "1", true, null) is not a one-bit list.
+    // statusSize defaults to 1 on the entry and on the list. Any JSON number
+    // equal to 1 is accepted (1 and 1.0 are one number in JavaScript); any
+    // other value (2, 1.5, "1", true, null) is not a one-bit list.
     for holder in [cs, subject] {
         if let Some(size) = holder.get("statusSize") {
-            let one = matches!(size, Value::Number(n) if n.as_u64() == Some(1));
+            let one = matches!(size, Value::Number(n) if n.as_f64() == Some(1.0));
             if !one {
                 return Err(err("statusSize must be 1 (one bit per credential)"));
             }
@@ -675,12 +676,14 @@ mod tests {
         assert!(!verify_status(&entry, &list).unwrap());
         entry["statusSize"] = serde_json::json!(1);
         assert!(!verify_status(&entry, &list).unwrap());
+        // 1.0 is the same number as 1.
+        entry["statusSize"] = serde_json::json!(1.0);
+        assert!(!verify_status(&entry, &list).unwrap());
         for bad in [
             serde_json::json!(2),
             serde_json::json!(0),
             serde_json::json!("1"),
             serde_json::json!(true),
-            serde_json::json!(1.0),
             serde_json::json!(1.5),
             serde_json::Value::Null,
         ] {

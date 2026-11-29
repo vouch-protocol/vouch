@@ -315,6 +315,50 @@ fn verify_grant_proof(
     }
 }
 
+/// The checks of [`verify_grant_proof`] that need no key: every member passes
+/// the top-level proof rules, and the shape is one `eddsa-jcs-2022` proof, the
+/// earlier composite proof, or a set of exactly one `eddsa-jcs-2022` and one
+/// ML-DSA-44 member.
+fn grant_proof_well_formed(grant: &Value, issuer: &str, now: i128, skew: i128) -> bool {
+    let Some(proof) = grant.get("proof") else {
+        return false;
+    };
+    let members: Vec<&Value> = match proof {
+        Value::Array(items) => items.iter().collect(),
+        other => vec![other],
+    };
+    if members.is_empty()
+        || !members
+            .iter()
+            .all(|m| crate::credentials::proof_member_ok(m, issuer, now, skew))
+    {
+        return false;
+    }
+    let suite = |p: &Value| {
+        let s = p
+            .get("cryptosuite")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        if s == hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID {
+            hybrid::MLDSA44_CRYPTOSUITE_ID.to_string()
+        } else {
+            s.to_string()
+        }
+    };
+    match proof {
+        Value::Object(_) => matches!(
+            suite(proof).as_str(),
+            data_integrity::CRYPTOSUITE_ID | hybrid::HYBRID_COMPOSITE_CRYPTOSUITE_ID
+        ),
+        Value::Array(items) => {
+            let mut suites: Vec<String> = items.iter().map(suite).collect();
+            suites.sort();
+            suites == [hybrid::EDDSA_CRYPTOSUITE_ID, hybrid::MLDSA44_CRYPTOSUITE_ID]
+        }
+        _ => false,
+    }
+}
+
 fn first_64(s: &str) -> String {
     s.chars().take(64).collect()
 }
@@ -404,8 +448,11 @@ pub fn verify_delegation_chain(
 /// budget, the trusted roots, then a pre-filter from the link fields alone
 /// (each link's issuer is the previous link's subject, and the first issuer
 /// is a trusted root), all before any key is resolved or signature checked.
-/// Then each link's signed grant (issuer, proof, parent binding, delegatee,
-/// window), linkage to the credential's issuer, and non-expansion across every
+/// The pre-filter also checks that the last link's subject is the credential's
+/// issuer. Then each link's signed grant: issuer, the proof's own fields and
+/// shape (before any key is looked up), the key, the signatures (post-quantum
+/// required with no ML-DSA-44 key known is "delegation_signature_invalid"),
+/// parent binding, delegatee and window; and non-expansion across every
 /// dimension.
 pub fn verify_delegation_chain_with(
     credential: &Value,
@@ -456,6 +503,12 @@ pub fn verify_delegation_chain_with(
             return Some("delegation_subject_issuer_mismatch".into());
         }
     }
+    let last_subject = chain[chain.len() - 1]
+        .get("subject")
+        .and_then(|v| v.as_str());
+    if last_subject.map(String::from) != issuer_did(credential) {
+        return Some("delegation_subject_issuer_mismatch".into());
+    }
     let root = chain[0]
         .get("issuer")
         .and_then(|v| v.as_str())
@@ -484,16 +537,20 @@ pub fn verify_delegation_chain_with(
         if grant_issuer.as_deref() != Some(link_issuer) {
             return Some("delegation_link_issuer_mismatch".into());
         }
+        // The proof's own fields and shape are checked before any key is
+        // looked up, so a malformed proof reads the same in every language.
+        if !grant_proof_well_formed(grant, link_issuer, now, skew) {
+            return Some("delegation_signature_invalid".into());
+        }
         let Some(key) = resolve_chain_key(link_issuer, grant_keys) else {
             return Some("delegation_issuer_key_unresolved".into());
         };
+        // With post-quantum required and no ML-DSA-44 key known, the grant's
+        // proof cannot meet it: verify_grant_proof refuses it.
         let mldsa_key = opts
             .mldsa_keys
             .and_then(|m| m.get(link_issuer))
             .map(|k| k.as_slice());
-        if opts.require_pq && mldsa_key.is_none() {
-            return Some("delegation_issuer_key_unresolved".into());
-        }
         if !verify_grant_proof(
             grant,
             link_issuer,
@@ -794,14 +851,14 @@ mod tests {
             verify_delegation_chain_with(&chain_of(&broken), NOW, 30, &pq),
             Some("delegation_signature_invalid".into())
         );
-        // No ML-DSA key for the issuer: unresolved.
+        // Post-quantum required and no ML-DSA key known: the proof cannot meet it.
         let none = ChainOptions {
             mldsa_keys: None,
             ..pq
         };
         assert_eq!(
             verify_delegation_chain_with(&chain_of(&dual), NOW, 30, &none),
-            Some("delegation_issuer_key_unresolved".into())
+            Some("delegation_signature_invalid".into())
         );
         // Without the requirement the classical member is what is checked.
         assert_eq!(
@@ -1012,7 +1069,18 @@ mod tests {
             ),
             Some("delegation_subject_issuer_mismatch".into())
         );
-        // With a trusted, continuous chain the key lookup is what fails.
+        // The last link must name the credential's issuer, before any key.
+        assert_eq!(
+            verify_delegation_chain_with(
+                &cred(json!([link("did:web:root", "did:web:other")])),
+                NOW,
+                30,
+                &opts_with(&roots)
+            ),
+            Some("delegation_subject_issuer_mismatch".into())
+        );
+        // With a trusted, continuous chain, a bare proof is refused by its own
+        // fields before any key is looked up.
         assert_eq!(
             verify_delegation_chain_with(
                 &cred(json!([link("did:web:root", "did:web:c")])),
@@ -1020,7 +1088,7 @@ mod tests {
                 30,
                 &opts_with(&roots)
             ),
-            Some("delegation_issuer_key_unresolved".into())
+            Some("delegation_signature_invalid".into())
         );
         // null and other non-array chains are malformed, never "absent".
         for chain in [Value::Null, json!({}), json!(""), json!(0), json!(false)] {
