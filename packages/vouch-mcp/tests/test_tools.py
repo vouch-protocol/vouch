@@ -93,6 +93,146 @@ def test_delegate_issues_a_narrowed_grant(server_with_identity):
     assert grant["proof"]["cryptosuite"] == "eddsa-jcs-2022"
 
 
+def _root_grant_to(did):
+    """A root grant issued by another principal to ``did``."""
+    from vouch import Signer
+
+    principal = generate_identity("principal.example.com")
+    signer = Signer(private_key=principal.private_key_jwk, did=principal.did)
+    return signer.sign(
+        {
+            "action": "read",
+            "target": "calendar",
+            "resource": "https://calendar.example.com/team",
+            "delegatee": did,
+        },
+        valid_seconds=3600,
+    )
+
+
+def test_delegate_with_parent_returns_a_grant_chain(server_with_identity):
+    from vouch import grant_digest
+
+    server, kp = server_with_identity
+    root = _root_grant_to(kp.did)
+    helper = generate_identity("helper.example.com")
+    out = server.delegate(
+        action="read",
+        target="calendar",
+        resource="https://calendar.example.com/team/standup",
+        to=helper.did,
+        valid_seconds=600,
+        parent=json.dumps(root),
+    )
+    chain = json.loads(out)
+    assert isinstance(chain, list) and len(chain) == 2
+    assert chain[0] == root
+    sub = chain[1]
+    assert sub["issuer"] == kp.did
+    assert "delegationChain" not in sub["credentialSubject"]
+    assert sub["credentialSubject"]["parentGrantDigest"] == grant_digest(root)
+
+
+def test_delegate_with_a_grant_chain_parent_extends_it(server_with_identity):
+    from vouch import Signer, grant_chain, grant_digest
+
+    server, kp = server_with_identity
+    root = _root_grant_to(kp.did)
+    helper = generate_identity("helper.example.com")
+    first = json.loads(
+        server.delegate(
+            action="read",
+            target="calendar",
+            resource="https://calendar.example.com/team",
+            to=helper.did,
+            valid_seconds=600,
+            parent=json.dumps(root),
+        )
+    )
+    # The helper passes the grant on again, handing the chain it received.
+    helper_signer = Signer(private_key=helper.private_key_jwk, did=helper.did)
+    other = generate_identity("other.example.com")
+    sub2 = helper_signer.sign(
+        {
+            "action": "read",
+            "target": "calendar",
+            "resource": "https://calendar.example.com/team/a",
+            "delegatee": other.did,
+        },
+        valid_seconds=300,
+        parent_credential=first,
+    )
+    chain = grant_chain(first, sub2)
+    assert [g["issuer"] for g in chain][0] == root["issuer"]
+    assert len(chain) == 3
+    assert chain[2]["credentialSubject"]["parentGrantDigest"] == grant_digest(chain[1])
+
+
+def test_delegate_with_parent_requires_a_delegatee(server_with_identity):
+    server, kp = server_with_identity
+    root = _root_grant_to(kp.did)
+    out = server.delegate(
+        action="read",
+        target="calendar",
+        resource="https://calendar.example.com/team",
+        parent=json.dumps(root),
+    )
+    assert out.startswith("Error")
+    assert "'to' is required" in out
+
+
+def test_delegate_refuses_a_parent_that_names_someone_else(server_with_identity):
+    server, _ = server_with_identity
+    stranger = generate_identity("stranger.example.com")
+    root = _root_grant_to(stranger.did)
+    helper = generate_identity("helper.example.com")
+    out = server.delegate(
+        action="read",
+        target="calendar",
+        resource="https://calendar.example.com/team",
+        to=helper.did,
+        parent=json.dumps(root),
+    )
+    assert out.startswith("Error")
+
+
+def test_delegate_refuses_a_lone_sub_grant_as_parent(server_with_identity):
+    server, kp = server_with_identity
+    root = _root_grant_to(kp.did)
+    helper = generate_identity("helper.example.com")
+    chain = json.loads(
+        server.delegate(
+            action="read",
+            target="calendar",
+            resource="https://calendar.example.com/team",
+            to=helper.did,
+            valid_seconds=600,
+            parent=json.dumps(root),
+        )
+    )
+    out = server.delegate(
+        action="read",
+        target="calendar",
+        resource="https://calendar.example.com/team",
+        to=helper.did,
+        parent=json.dumps(chain[1]),
+    )
+    assert out.startswith("Error")
+
+
+def test_delegate_refuses_a_parent_that_is_not_json(server_with_identity):
+    server, _ = server_with_identity
+    helper = generate_identity("helper.example.com")
+    out = server.delegate(
+        action="read", target="calendar", resource="x", to=helper.did, parent="not json"
+    )
+    assert out.startswith("Error")
+    out = server.delegate(
+        action="read", target="calendar", resource="x", to=helper.did, parent="42"
+    )
+    assert out.startswith("Error")
+
+
 def test_check_action_allows_and_denies(server_with_identity, tmp_path):
     server, kp = server_with_identity
     rules = tmp_path / "rules.json"

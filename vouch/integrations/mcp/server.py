@@ -803,6 +803,7 @@ def delegate(
     to: Optional[str] = None,
     valid_seconds: Optional[int] = None,
     reputation_score: Optional[int] = None,
+    parent: Optional[str] = None,
 ) -> str:
     """Issue a narrowed delegation grant to another agent.
 
@@ -821,9 +822,15 @@ def delegate(
         reputation_score: Optional reputation score that this server (the
             issuer) states about itself on the grant. It is the issuer's own
             claim; nothing checks it, and it does not limit the sub-agent.
+        parent: Optional JSON of a grant this server's identity was handed, or
+            the grant chain it was handed (a list of grants, root first). With
+            it, the new grant is a sub-grant that names its parent by digest,
+            and ``to`` is required.
 
     Returns:
-        A compact JSON delegation grant to pass to the sub-agent as its parent.
+        A compact JSON delegation grant to pass to the sub-agent as its
+        parent. With ``parent``, a compact JSON grant chain (a list of
+        grants, root first) to hand on instead.
     """
     signer = resolve_signer()
     if signer is None:
@@ -833,6 +840,15 @@ def delegate(
         )
     try:
         from vouch import delegate as _delegate
+        from vouch import grant_chain as _grant_chain
+
+        parent_value = None
+        if parent:
+            if not to:
+                return "Error issuing delegation: 'to' is required when 'parent' is given."
+            parent_value = json.loads(parent)
+            if not isinstance(parent_value, (dict, list)):
+                return "Error issuing delegation: 'parent' must be a grant or a list of grants."
 
         grant = _delegate(
             action=action,
@@ -842,9 +858,12 @@ def delegate(
             signer=signer,
             valid_seconds=valid_seconds,
             reputation_score=reputation_score,
+            parent=parent_value,
         )
         if grant is None:
             return "Error: delegation could not be issued."
+        if parent_value is not None:
+            return json.dumps(_grant_chain(parent_value, grant), separators=(",", ":"))
         return json.dumps(grant, separators=(",", ":"))
     except Exception as e:
         return f"Error issuing delegation: {e}"

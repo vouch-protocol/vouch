@@ -332,6 +332,7 @@ def delegate(
     signer: Optional[Signer] = None,
     valid_seconds: Optional[int] = None,
     reputation_score: Optional[int] = None,
+    parent: Optional[ParentCredential] = None,
 ) -> Optional[Dict[str, Any]]:
     """Issue a delegation grant in one call (the principal/supervisor side).
 
@@ -353,6 +354,11 @@ def delegate(
     verifier refuses a chain whose link does not match it. A grant issued
     without ``to`` is a plain credential that nobody can delegate under.
 
+    To pass on part of a grant you hold, give it (or the grant chain you were
+    handed, a list with the root first) as ``parent``. The result is a
+    sub-grant that names its parent grant by digest; hand the delegatee
+    ``vouch.grant_chain(parent, sub_grant)``.
+
     Returns the signed grant credential, or ``None`` if no identity resolved.
     """
     resolved = resolve_signer(signer)
@@ -366,6 +372,7 @@ def delegate(
         intent,
         valid_seconds=valid_seconds,
         reputation_score=reputation_score,
+        parent_credential=parent,
     )
 
 
