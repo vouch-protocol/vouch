@@ -101,7 +101,7 @@ Publish both keys side-by-side:
 Multikey values are base58btc (`z`) in both cases, and the ML-DSA-44 key
 carries the registered multicodec `mldsa-44-pub` (`0x1210`), so its Multikey
 starts with `z4sd`. The SDKs sign the Ed25519 proof as `#key-1` and the
-ML-DSA-44 proof as `#key-2`. The Vouch `multikey` modules handle
+ML-DSA-44 proof as `#key-2`. The Vouch Protocol `multikey` modules handle
 encoding and decoding. Note that the multibase used for a Multikey and the
 multibase used for a `proofValue` are set by different specifications, so the
 ML-DSA-44 key is `z`-prefixed while the ML-DSA-44 proof value is `u`-prefixed.
@@ -143,8 +143,11 @@ which says which key to supply.
 The verifier also refuses a downgrade. When you supply an ML-DSA-44 key, set
 `require_post_quantum=True`, or the issuer's DID document publishes an
 ML-DSA-44 key under `assertionMethod`, a credential with only a classical proof
-is refused ("a post-quantum proof is required"). Delegation grants follow the
-same rule.
+is refused ("a post-quantum proof is required"). The ML-DSA-44 key you supply
+is the credential issuer's, so it requires the post-quantum proof on the
+credential itself. A delegation grant needs its post-quantum proof when the
+post-quantum profile is required, or when the grant issuer's own ML-DSA-44 key
+is known (from `mldsa44_key_resolver=` or its DID document).
 
 ## Issuing post-quantum credentials
 

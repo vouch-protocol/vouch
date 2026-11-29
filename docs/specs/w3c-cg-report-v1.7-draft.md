@@ -55,7 +55,7 @@ A dimension that is absent on a link is treated as inherited unchanged from the 
 
 To verify a delegation chain, the verifier:
 
-1. Before any signature is checked, refuses a chain whose encoded size (compact JSON, UTF-8) exceeds the verifier's budget (the reference verifiers use 1 MiB), and requires the relying party's trusted starting points (trusted roots). With none, the chain is refused ("the chain's starting point is not trusted").
+1. Before any signature is checked, refuses a chain whose encoded size (the UTF-8 length of its JCS form) exceeds the verifier's budget (the reference verifiers use 1 MiB), and requires the relying party's trusted starting points (trusted roots). With none, the chain is refused ("the chain's starting point is not trusted").
 2. Validates the outermost Vouch Credential signature.
 3. For each link: verifies that every proof on the grant is made for `assertionMethod` by a verification method of the link's issuer and that it verifies (when the relying party requires the post-quantum profile, or the grant issuer's DID Document lists an ML-DSA-44 key under `assertionMethod`, the grant's proof set verifies in full); that `parentProofValue` binds to the grant; that the grant names a `delegatee` equal to the link's `subject`; and that the grant is within its validity window. A grant that carries `credentialStatus` is checked as Section 11.2 describes.
 4. Verifies that each link's `subject` matches the `issuer` of the next link, and that the last link's `subject` is the credential's issuer.

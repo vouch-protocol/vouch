@@ -62,21 +62,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     characters, private-key codecs as public keys and wrong key lengths are
     refused, and a `proofValue` must decode to exactly 64 bytes (Ed25519, `z`) or
     2,420 bytes (ML-DSA-44, `u`, canonical base64url without padding).
-  - When the caller supplies an ML-DSA-44 key or requires the post-quantum
-    profile, or the issuer's DID document publishes an ML-DSA-44 key, a credential
-    or grant with only a classical proof is refused. The earlier composite
-    `hybrid-eddsa-mldsa44-jcs-2026` proof still verifies with the ML-DSA-44 key.
+  - A credential must carry its post-quantum proof when the caller supplies the
+    issuer's ML-DSA-44 key (that key applies to the credential itself) or
+    requires the post-quantum profile, or when the issuer's DID document
+    publishes an ML-DSA-44 key; a classical proof alone is then refused. A
+    delegation grant needs its post-quantum proof when the post-quantum profile
+    is required or the grant issuer's own ML-DSA-44 key is known. The earlier
+    composite `hybrid-eddsa-mldsa44-jcs-2026` proof still verifies with the
+    ML-DSA-44 key.
 - Replay protection is on by default. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store. Python's
   `Verifier`, `AsyncVerifier` and `vouch.verify`, the TypeScript `Verifier` and
-  `verify()`, and Go's `VerifyWith` keep an in-memory store, and a second
-  presentation is refused with "this credential was already used". Share one
-  store across servers with `replay_store=RedisNonceTracker(...)` (TypeScript
-  `replayStore`, Go `WithReplayStore`), or turn it off for one check with
-  `replay_store=False` (`replayStore: false`, `WithoutReplayStore()`). Single
+  `verify()`, and Go's `VerifyWith` keep an in-memory store holding up to
+  1,000,000 live credentials, and a second presentation is refused with "this
+  credential was already used" (Go returns `ErrCredentialAlreadyUsed`). Share
+  one store across servers with `replay_store=RedisNonceTracker(...)`
+  (TypeScript `replayStore`, Go `WithReplayStore`), or turn it off for one check
+  with `replay_store=False` (`replayStore: false`, `WithoutReplayStore()`).
+  `AsyncVerifier` takes its store when it is made, not per call:
+  `AsyncVerifier(nonce_tracker=RedisNonceTracker(...))`, or `nonce_tracker=False`
+  to turn it off. Single
   use covers credentials valid for 12 hours or less, which is every action
   credential; a longer-lived one, such as a badge or a certificate, is meant to
   be shown many times and is neither refused nor remembered
-  (`max_replay_window=` moves that line). A credential is remembered under the SHA-256 of its
+  (`max_replay_window=`, TypeScript `maxReplayWindowSeconds`, moves that line). A credential is remembered under the SHA-256 of its
   issuer, a zero byte and the SHA-256 of its proof value, until `validUntil`
   plus the skew. The `vouch.nonce` stores record it in one `check_and_mark` step
   (Redis `SET NX EX`), refuse when the store cannot answer, and refuse new
@@ -104,12 +112,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Hasura webhook resolves the issuer's key or refuses, takes roles only from
   verified data, refuses when its stores fail, and marks replays in one step. The
   safetensors, MLflow and A2A verify helpers need a key or resolve the issuer's.
-  Git commit verification trusts git's own answer and binds the `Vouch-DID`
-  trailer to the signing key's fingerprint.
+  Git commit verification trusts git's own answer and requires the `Vouch-DID`
+  trailer to be the did:key of the key that signed the commit, so the trailer
+  binds to the signing key itself. `vouch git init` writes that full did:key
+  trailer; an older short `did:vouch:` trailer is reported as legacy, never as
+  verified.
 - Conformance: the L1 replay check presents one credential twice to a
-  verifier. The hosted worker ties every answer to its session and
-  takes the replay answer as `{ "accepted": [true, true, false, ...] }`.
+  verifier. The hosted worker ties every answer to its session: its replay
+  check presents six credentials, valid and invalid, in a sequence of nine and
+  takes the answer as `{ "accepted": [...] }`. A conformance credential proves
+  that the named implementation answered every challenge correctly in that
+  session; the repository and commit it names are as the client reported them.
   `python -m vouch.conformance` runs from an installed package.
+- The TypeScript verifier reports a refused grant with `delegation_<reason>`
+  codes (`delegation_revoked`, `delegation_suspended`,
+  `delegation_status_unavailable`), spends at most 20 seconds fetching in one
+  verification (`maxFetchMs`), and fetches only from public addresses: private,
+  loopback and link-local addresses and `localhost` are refused.
+- A status list entry with a `statusSize` other than 1 is refused.
+- Go's `WithKeyResolver` resolves the credential's own issuer as well as grant
+  issuers.
+- UniFFI's `VerifyResult` gains `chainValid` and `chainReason`. Swift's
+  `Vouch.verify(trustedRoots:)` defaults to `nil` instead of `[]`. WASM takes the
+  clock skew only as a whole number from 0 to 120 and booleans only as real
+  booleans.
 - Recovery shares carry the whole identity. `split_identity` (and
   `splitIdentity`, `signer.SplitBackup`, `recovery_split_identity` and
   `recovery_split_identity_keys` in the Rust core and its C, C++, .NET, Java and
@@ -188,6 +214,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `checkCredentialStatus`). Go: `signer.VerifyWith` with options
   (`WithTrustedRoots`, `WithPublicKey`, `WithKeyResolver`, `WithReplayStore`,
   `WithStatusFetcher`, ...) and `signer.CheckCredentialStatus`.
+- The replay key in every language, for verifiers that keep their own store:
+  Python `vouch.nonce.replay_key`, C `vouch_replay_key`, WASM `replayKey`, the
+  UniFFI, Kotlin, Swift, .NET and Java bindings (`replayKey` / `ReplayKey`),
+  TypeScript `replayKey` and Go `signer.ReplayKey`. The Rust core keeps no
+  replay state itself.
 - Shared vectors that every language runs: `test-vectors/time`,
   `test-vectors/ed25519-strict`, `test-vectors/proof-set` (the two-proof
   post-quantum form), `test-vectors/data-integrity-eddsa-jcs-2022`, the
@@ -269,6 +300,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for a credential that carries `credentialStatus`.
 - Conformance clients answer the worker's `nonce_replay` challenge as
   `{ "accepted": [...] }`.
+- Git: re-run `vouch git init` once, so new commits carry the full did:key
+  trailer. Older `did:vouch:` trailers are reported as legacy; the new trailer
+  binds to the signing key itself.
 - The sidecar image is `ghcr.io/vouch-protocol/sidecar:0.2.0`.
 - `AzureKeyVaultProvider` and `RotatingKeyProvider(backend="azure-kv")` raise
   `KMSError`, because Azure Key Vault has no Ed25519 keys.

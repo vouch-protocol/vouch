@@ -123,7 +123,7 @@ and both must verify for the credential to be accepted. See
 
 ## Signing algorithm (eddsa-jcs-2022)
 
-This is the W3C `eddsa-jcs-2022` algorithm:
+This is the `eddsa-jcs-2022` algorithm:
 
 1. Take the credential without its `proof`.
 2. Build the proof configuration: the proof options (type, cryptosuite,
@@ -136,8 +136,8 @@ This is the W3C `eddsa-jcs-2022` algorithm:
    `proof.proofValue`.
 
 Verifiers also accept the earlier signing input (one SHA-256 over the
-credential with the unsigned proof attached), so credentials issued before the
-W3C alignment keep verifying.
+credential with the unsigned proof attached), so credentials issued before this
+alignment keep verifying.
 
 Under the post-quantum profile, the same document is signed a second time with
 ML-DSA-44 under its own proof configuration, and that proof joins the

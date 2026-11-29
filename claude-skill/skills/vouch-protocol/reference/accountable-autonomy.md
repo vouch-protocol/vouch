@@ -74,7 +74,7 @@ link1 = build_capability(ceo, to=mgr.get_did(), attenuation={"action": "refund"}
                          caveats=[flag_true("shipped-only", field="shipped")])
 link2 = build_capability(mgr, to=agent.get_did(), attenuation={"action": "refund", "resource": "usd:<=200"},
                          caveats=[value_ceiling("under-200", field="amount", limit=200)], parent=link1)
-context = {"action": "refund", "shipped": True, "amount": 120}
+context = {"action": "refund", "resource": "usd:<=200", "shipped": True, "amount": 120}
 reason = verify_capability([link1, link2], keys.get, context, root_issuer=ceo.get_did())
 # None (allowed); with "action": "charge" -> "outside_capability:action"
 ```
@@ -86,14 +86,16 @@ ancestors granted (a dimension a link leaves out is inherited, and one written a
 is refused), and that it is current. It accepts a `revoked=` oracle (a set of ids or a
 callable) for link ids and DIDs.
 
-It also checks the action itself: put the `action`, `target` and `resource` being
-performed in the context, and each one must sit inside the chain's effective
-attenuation. A descendant's caveat is kept even when it reuses an ancestor's id or
+It also checks the action itself. The context must name every `action`, `target`
+and `resource` the chain constrains (`context_missing:<dimension>` otherwise), and
+each one must sit inside the chain's effective attenuation. The chain needs a
+trusted starting point, `root_issuer=` or `trusted_roots=`, and its first link
+must be issued by it. A descendant's caveat is kept even when it reuses an ancestor's id or
 has no id, so every accumulated caveat is evaluated. A malformed link or caveat is
 refused with a reason, never an exception.
 
 Structured reasons: `caveat_denied:<id>`, `outside_capability:<dimension>`,
-`caveat_malformed`, `capability_malformed`, `unrooted_capability`, `broken_chain`,
+`context_missing:<dimension>`, `caveat_malformed`, `capability_malformed`, `unrooted_capability`, `broken_chain`,
 `verifier_budget_exceeded` (only when the caller sets `max_caveats`).
 
 ## Inference Provenance (`vouch.provenance`)

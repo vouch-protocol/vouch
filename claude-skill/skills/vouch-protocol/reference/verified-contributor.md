@@ -40,11 +40,16 @@ import vouch
 
 # `credential` is the JSON from the pull request comment or the
 # certificate page. The issuer's key comes from the contributor DID
-# document, and a credential chained back to the project root names
-# that root as its trusted starting point.
-is_valid, passport = vouch.verify(credential, trusted_roots=["vouch-protocol.com"])
+# document.
+is_valid, passport = vouch.verify(credential)
 print(is_valid, passport.sub if is_valid else None)
 ```
+
+Badges issued after the project root's grants are re-minted carry a chain
+back to the root, and verify with
+`vouch.verify(credential, trusted_roots=["vouch-protocol.com"])`. Until then,
+badges are issued without the chain and verify against the contributor
+issuer's DID, as above.
 
 The certificate page verifies the same credential against the published
 contributor DID document before it is rendered. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice; long-lived ones such as badges are meant to be shown many times. A

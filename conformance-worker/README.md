@@ -7,6 +7,8 @@ derives the level, mints a signed `VouchConformanceCredential`, and serves the
 badge. Because the worker recomputes every expected answer, a transcript cannot
 be faked by replaying the public test vectors.
 
+A conformance credential proves that the named implementation answered every challenge correctly in that session. The repository and commit it names are as the client reported them; the worker does not check them independently.
+
 ## Endpoints
 
 - `POST /conformance/session` , body `{ implementation: { name, repo, commit, did?, publicKeyB64 }, levelRequested? }` returns `{ sessionId, expiresAt, challenges }`.

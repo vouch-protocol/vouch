@@ -453,7 +453,7 @@ and both must verify for the credential to be accepted. See
 
 ### Signing algorithm (eddsa-jcs-2022)
 
-This is the W3C `eddsa-jcs-2022` algorithm:
+This is the `eddsa-jcs-2022` algorithm:
 
 1. Take the credential without its `proof`.
 2. Build the proof configuration: the proof options (type, cryptosuite,
@@ -466,8 +466,8 @@ This is the W3C `eddsa-jcs-2022` algorithm:
    `proof.proofValue`.
 
 Verifiers also accept the earlier signing input (one SHA-256 over the
-credential with the unsigned proof attached), so credentials issued before the
-W3C alignment keep verifying.
+credential with the unsigned proof attached), so credentials issued before this
+alignment keep verifying.
 
 Under the post-quantum profile, the same document is signed a second time with
 ML-DSA-44 under its own proof configuration, and that proof joins the
@@ -1944,7 +1944,7 @@ Publish both keys side-by-side:
 Multikey values are base58btc (`z`) in both cases, and the ML-DSA-44 key
 carries the registered multicodec `mldsa-44-pub` (`0x1210`), so its Multikey
 starts with `z4sd`. The SDKs sign the Ed25519 proof as `#key-1` and the
-ML-DSA-44 proof as `#key-2`. The Vouch `multikey` modules handle
+ML-DSA-44 proof as `#key-2`. The Vouch Protocol `multikey` modules handle
 encoding and decoding. Note that the multibase used for a Multikey and the
 multibase used for a `proofValue` are set by different specifications, so the
 ML-DSA-44 key is `z`-prefixed while the ML-DSA-44 proof value is `u`-prefixed.
@@ -1986,8 +1986,11 @@ which says which key to supply.
 The verifier also refuses a downgrade. When you supply an ML-DSA-44 key, set
 `require_post_quantum=True`, or the issuer's DID document publishes an
 ML-DSA-44 key under `assertionMethod`, a credential with only a classical proof
-is refused ("a post-quantum proof is required"). Delegation grants follow the
-same rule.
+is refused ("a post-quantum proof is required"). The ML-DSA-44 key you supply
+is the credential issuer's, so it requires the post-quantum proof on the
+credential itself. A delegation grant needs its post-quantum proof when the
+post-quantum profile is required, or when the grant issuer's own ML-DSA-44 key
+is known (from `mldsa44_key_resolver=` or its DID document).
 
 ### Issuing post-quantum credentials
 
@@ -3113,7 +3116,7 @@ The TypeScript SDK exposes the same surface with camelCase names
 
 ## Conformance Reference
 
-Vouch conformance proves that an implementation, an SDK, a fork, or a
+Vouch Protocol conformance proves that an implementation, an SDK, a fork, or a
 port, produces byte-correct protocol output and supports the required
 feature sets. It is implementation-level, and distinct from robotics
 regulatory conformance (`check_conformance`, the ISO and EU profiles),
@@ -3169,10 +3172,12 @@ unique to your implementation. Because the verifier recomputes every
 expected answer, a pass cannot be faked by replaying the public test
 vectors. Every answer is tied to its session and no constant answer passes:
 the credentials an implementation signs must cover exactly the challenge's
-intent and be signed by its registered key, and the replay check presents
-three credentials in a random order with repeats, answered as
-`{ "accepted": [true, true, false, ...] }`. The badge links to the credential,
-so anyone can re-verify Vouch's signature and re-run the challenges.
+intent and be signed by its registered key, and the replay check presents six
+credentials, three valid and three invalid (altered, signed by the wrong key,
+expired), in a random sequence of nine with repeats, answered as
+`{ "accepted": [...] }`: true only the first time a valid one is seen. The badge
+links to the credential, so anyone can re-verify the Vouch Protocol signature
+and re-run the challenges. A conformance credential proves that the named implementation answered every challenge correctly in that session. The repository and commit it names are as the client reported them; the service does not check them independently.
 
 Until that is live, the `/conformance` page carries a self-declaration
 and shows what a verified pass will earn.
@@ -3775,7 +3780,7 @@ link1 = build_capability(ceo, to=mgr.get_did(), attenuation={"action": "refund"}
                          caveats=[flag_true("shipped-only", field="shipped")])
 link2 = build_capability(mgr, to=agent.get_did(), attenuation={"action": "refund", "resource": "usd:<=200"},
                          caveats=[value_ceiling("under-200", field="amount", limit=200)], parent=link1)
-context = {"action": "refund", "shipped": True, "amount": 120}
+context = {"action": "refund", "resource": "usd:<=200", "shipped": True, "amount": 120}
 reason = verify_capability([link1, link2], keys.get, context, root_issuer=ceo.get_did())
 ## None (allowed); with "action": "charge" -> "outside_capability:action"
 ```
@@ -3787,14 +3792,16 @@ ancestors granted (a dimension a link leaves out is inherited, and one written a
 is refused), and that it is current. It accepts a `revoked=` oracle (a set of ids or a
 callable) for link ids and DIDs.
 
-It also checks the action itself: put the `action`, `target` and `resource` being
-performed in the context, and each one must sit inside the chain's effective
-attenuation. A descendant's caveat is kept even when it reuses an ancestor's id or
+It also checks the action itself. The context must name every `action`, `target`
+and `resource` the chain constrains (`context_missing:<dimension>` otherwise), and
+each one must sit inside the chain's effective attenuation. The chain needs a
+trusted starting point, `root_issuer=` or `trusted_roots=`, and its first link
+must be issued by it. A descendant's caveat is kept even when it reuses an ancestor's id or
 has no id, so every accumulated caveat is evaluated. A malformed link or caveat is
 refused with a reason, never an exception.
 
 Structured reasons: `caveat_denied:<id>`, `outside_capability:<dimension>`,
-`caveat_malformed`, `capability_malformed`, `unrooted_capability`, `broken_chain`,
+`context_missing:<dimension>`, `caveat_malformed`, `capability_malformed`, `unrooted_capability`, `broken_chain`,
 `verifier_budget_exceeded` (only when the caller sets `max_caveats`).
 
 ### Inference Provenance (`vouch.provenance`)
@@ -4203,11 +4210,16 @@ import vouch
 
 ## `credential` is the JSON from the pull request comment or the
 ## certificate page. The issuer's key comes from the contributor DID
-## document, and a credential chained back to the project root names
-## that root as its trusted starting point.
-is_valid, passport = vouch.verify(credential, trusted_roots=["vouch-protocol.com"])
+## document.
+is_valid, passport = vouch.verify(credential)
 print(is_valid, passport.sub if is_valid else None)
 ```
+
+Badges issued after the project root's grants are re-minted carry a chain
+back to the root, and verify with
+`vouch.verify(credential, trusted_roots=["vouch-protocol.com"])`. Until then,
+badges are issued without the chain and verify against the contributor
+issuer's DID, as above.
 
 The certificate page verifies the same credential against the published
 contributor DID document before it is rendered. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice; long-lived ones such as badges are meant to be shown many times. A

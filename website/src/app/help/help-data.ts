@@ -1981,7 +1981,7 @@ Run one heartbeat validator as a small web service (needs \`pip install "vouch-p
 
 ### vouch git init
 
-Export your Vouch identity to an SSH signing key, configure git to sign commits (commit.gpgsign=true, gpg.format=ssh), upload the key to GitHub, and optionally install a commit-trailer hook and README badge. The hook writes the full did:key of the signing key as the \`Vouch-DID\` trailer. If you set this up with an earlier release, run \`vouch git init\` once more to switch to the did:key trailer.
+Export your Vouch Protocol identity to an SSH signing key, configure git to sign commits (commit.gpgsign=true, gpg.format=ssh), upload the key to GitHub, and optionally install a commit-trailer hook and README badge. The hook writes the full did:key of the signing key as the \`Vouch-DID\` trailer. If you set this up with an earlier release, run \`vouch git init\` once more to switch to the did:key trailer.
 
 - \`--no-trailer\` skip the prepare-commit-msg trailer hook
 - \`--no-badge\` skip the README badge prompt
@@ -3723,11 +3723,12 @@ Because it is a normal Vouch credential, anyone can verify it with the SDK or th
 \`\`\`python
 import vouch
 
-# The issuer's key comes from the contributor DID document, and the chain
-# starts at the project root identity.
-is_valid, passport = vouch.verify(credential, trusted_roots=["vouch-protocol.com"])
+# The issuer's key comes from the contributor DID document.
+is_valid, passport = vouch.verify(credential)
 print(is_valid, passport.sub if is_valid else None)
 \`\`\`
+
+Badges issued after the project root's grants are re-minted carry a chain back to the root, and verify with \`vouch.verify(credential, trusted_roots=["vouch-protocol.com"])\`. Until then, badges are issued without the chain and verify against the contributor issuer's DID, as above.
 
 Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice; long-lived ones such as badges are meant to be shown many times. The contributor credential is long-lived, so it verifies every time it is shown.
 

@@ -305,8 +305,10 @@ python -m vouch.conformance`}</pre>
                     <p className="text-ink leading-relaxed max-w-prose mb-6">
                         Run the conformance test in your own CI with a GitHub Action. It asks Vouch for a fresh
                         set of challenges, answers them with your implementation, and submits the transcript.
-                        Vouch re-checks every response server-side, so the result is real and bound to your exact
-                        repo and commit, with no self-declaration.
+                        Vouch Protocol re-checks every response server-side, so the result is real, with no
+                        self-declaration. A conformance credential proves that the named implementation answered
+                        every challenge correctly in that session. The repository and commit it names are as the
+                        client reported them; the service does not check them independently.
                     </p>
                     <pre className="bg-ink text-parchment font-mono text-[0.78rem] leading-relaxed p-5 overflow-x-auto max-w-3xl">{`# .github/workflows/conformance.yml
 jobs:
