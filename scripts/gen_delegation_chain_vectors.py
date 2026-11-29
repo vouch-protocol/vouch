@@ -130,9 +130,10 @@ def build() -> Dict[str, Any]:
         return _issue(signer, intent, cid, chain=chain, **kw)
 
     cases: List[Dict[str, Any]] = []
-    roots = [root.did]
+    default_roots = [root.did]
 
-    def case(name, credential, expected, now=NOW, note=""):
+    def case(name, credential, expected, now=NOW, note="", roots=None):
+        roots = roots or default_roots
         got = verify_delegation_chain(
             credential,
             now=datetime.fromisoformat(now.replace("Z", "+00:00")),
@@ -407,6 +408,7 @@ def build() -> Dict[str, Any]:
 
     _hardening_cases(case, root, a, b, root_grant, cap_root)
     _round2_cases(case, root, a, b)
+    _round3_cases(case, a)
 
     return {
         "description": (
@@ -842,6 +844,47 @@ def render_size_guard() -> str:
     return json.dumps(size_guard(), indent=2, ensure_ascii=False) + "\n"
 
 
+def _round3_cases(case, a) -> None:
+    """Link fields are checked before any grant key is looked up: a chain whose
+    last link names someone other than the leaf issuer, and a bare grant proof,
+    are refused even though the did:web grant key cannot be resolved."""
+    root = "did:web:root.example"
+
+    def leaf(cid: str, subject: str) -> Dict[str, Any]:
+        link = {
+            "issuer": root,
+            "subject": subject,
+            "parentCredential": {"issuer": root, "proof": {"type": "DataIntegrityProof"}},
+        }
+        cred = vc.build_vouch_credential(
+            issuer_did=a.did,
+            intent={"action": "read", "target": "calendar", "resource": CAL},
+            valid_seconds=86400,
+            delegation_chain=[link],
+            credential_id=cid,
+            valid_from=T0,
+        )
+        cred["proof"] = data_integrity.build_proof(
+            cred, a._raw_priv, a.verification_method_id(), created=T0
+        )
+        return cred
+
+    case(
+        "last_link_names_another_subject_key_unresolvable",
+        leaf("urn:uuid:00000000-0000-4000-8000-000000000990", "did:web:someone-else.example"),
+        "delegation_subject_issuer_mismatch",
+        note="the link names someone other than the leaf issuer; checked before any key lookup",
+        roots=[root],
+    )
+    case(
+        "trusted_did_web_grant_bare_proof_no_key",
+        leaf("urn:uuid:00000000-0000-4000-8000-000000000991", a.did),
+        "delegation_signature_invalid",
+        note="the grant's proof is only {type}: refused by its own fields before any key lookup",
+        roots=[root],
+    )
+
+
 PQ_OUT = OUT.parent / "grant-proofs-pq.json"
 
 
@@ -929,6 +972,9 @@ def pq_vector() -> Dict[str, Any]:
         return cred
 
     known = {root.did: ml_multikey}
+    existing: Dict[str, Any] = {}
+    if PQ_OUT.exists():
+        existing = {c["name"]: c for c in json.loads(PQ_OUT.read_text(encoding="utf-8"))["cases"]}
     cases = []
     for name, kind, ml_keys, require_pq, expected, note in (
         ("set_grant_both_members_valid_key_known", "set", known, False, None, ""),
@@ -981,8 +1027,38 @@ def pq_vector() -> Dict[str, Any]:
             "delegation_signature_invalid",
             "the composite cannot be checked without its ML-DSA key",
         ),
+        (
+            "set_grant_post_quantum_required_no_ml_key",
+            "set",
+            {},
+            True,
+            "delegation_signature_invalid",
+            "post-quantum is required and no ML-DSA-44 key is known for the grant issuer",
+        ),
+        (
+            "composite_grant_post_quantum_required_no_ml_key",
+            "composite",
+            {},
+            True,
+            "delegation_signature_invalid",
+            "post-quantum is required and no ML-DSA-44 key is known for the grant issuer",
+        ),
+        (
+            "ed_grant_post_quantum_required_no_ml_key",
+            "ed",
+            {},
+            True,
+            "delegation_signature_invalid",
+            "post-quantum is required and no ML-DSA-44 key is known for the grant issuer",
+        ),
     ):
-        credential = leaf(grant(kind))
+        if name in existing:
+            # Keep a case already in the file byte for byte (its ML-DSA-44
+            # signatures are randomized); only check it still holds.
+            cid(), cid()
+            credential = existing[name]["credential"]
+        else:
+            credential = leaf(grant(kind))
         got = verify_delegation_chain(
             credential,
             now=datetime.fromisoformat(NOW.replace("Z", "+00:00")),
