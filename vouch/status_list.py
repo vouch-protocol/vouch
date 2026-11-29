@@ -674,13 +674,16 @@ def default_key_resolver(issuer: str, verification_method: str) -> Any:
     the method must be one of the document's assertionMethod keys.
 
     Returns:
-        The key, or None when it cannot be resolved.
+        The key (an Ed25519PublicKey for a did:key), or None when it cannot be
+        resolved.
     """
     if issuer.startswith("did:key:"):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
         from .transport.did_key import ed25519_public_from_did_key
 
         try:
-            return ed25519_public_from_did_key(issuer)
+            return Ed25519PublicKey.from_public_bytes(ed25519_public_from_did_key(issuer))
         except (ValueError, TypeError):
             return None
     if issuer.startswith("did:web:"):
