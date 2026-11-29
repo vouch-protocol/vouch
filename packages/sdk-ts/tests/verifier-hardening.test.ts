@@ -164,8 +164,9 @@ describe('did:web keys come from the DID document', () => {
   const vm = `${did}#key-1`;
   const cred = sign(unsigned(did), k, vm);
   const method = { id: vm, type: 'Multikey', controller: did, publicKeyMultibase: k.multikey };
+  // One credential checked against many documents: replay store off.
   const run = (doc: unknown, c: Obj = cred) =>
-    Verifier.verify(c, undefined, 30, { now: NOW, fetchDidDocument: async () => doc });
+    Verifier.verify(c, undefined, 30, { now: NOW, fetchDidDocument: async () => doc, replayStore: false });
 
   it('uses the assertionMethod key the proof names', async () => {
     let asked = '';
@@ -367,10 +368,11 @@ describe('post-quantum shapes and the one-line verify', () => {
   });
 
   it('verify() forwards mldsa44PublicKey: a set stripped to its classical proof is refused', async () => {
-    expect((await verify(set, k.multikey, { ...offline, mldsa44PublicKey: ml.publicKey })).isValid).toBe(true);
+    const o = { ...offline, replayStore: false as const };
+    expect((await verify(set, k.multikey, { ...o, mldsa44PublicKey: ml.publicKey })).isValid).toBe(true);
     const stripped = { ...base, proof: (set.proof as unknown[])[0] };
-    expect((await verify(stripped, k.multikey, offline)).isValid).toBe(true);
-    const r = await verify(stripped, k.multikey, { ...offline, mldsa44PublicKey: ml.publicKey });
+    expect((await verify(stripped, k.multikey, o)).isValid).toBe(true);
+    const r = await verify(stripped, k.multikey, { ...o, mldsa44PublicKey: ml.publicKey });
     expect(r.isValid).toBe(false);
     expect(r.error).toBe('a post-quantum proof is required');
   });
@@ -379,16 +381,45 @@ describe('post-quantum shapes and the one-line verify', () => {
 describe('replay store', () => {
   const k = newKey();
 
-  it('accepts a credential once', async () => {
-    const store = new MemoryReplayStore({ now: () => NOW.getTime() });
+  it('is on by default: verify() accepts a credential once', async () => {
     const c = signedDidKey(k);
-    expect((await Verifier.verify(c, undefined, 30, { ...offline, replayStore: store })).isValid).toBe(true);
-    const again = await Verifier.verify(c, undefined, 30, { ...offline, replayStore: store });
-    expect(again.error).toBe('the credential was already used (replay)');
+    expect((await verify(c, undefined, offline)).isValid).toBe(true);
+    const again = await verify(c, undefined, offline);
+    expect(again.error).toBe('this credential was already used');
+    // The static Verifier.verify shares the same default store.
+    expect((await Verifier.verify(c, undefined, 30, offline)).error).toBe('this credential was already used');
     // A different credential from the same issuer is fine.
-    expect((await Verifier.verify(signedDidKey(k), undefined, 30, { ...offline, replayStore: store })).isValid).toBe(true);
-    // Without a store there is no replay tracking.
-    expect((await Verifier.verify(c, undefined, 30, offline)).isValid).toBe(true);
+    expect((await verify(signedDidKey(k), undefined, offline)).isValid).toBe(true);
+    // Turned off explicitly, there is no replay tracking.
+    expect((await verify(c, undefined, { ...offline, replayStore: false })).isValid).toBe(true);
+  });
+
+  it('each Verifier instance keeps its own store', async () => {
+    const c = signedDidKey(k);
+    const a = new Verifier();
+    const b = new Verifier();
+    expect((await a.checkVouchCredential(c, offline)).isValid).toBe(true);
+    expect((await a.checkVouchCredential(c, offline)).error).toBe('this credential was already used');
+    expect((await b.checkVouchCredential(c, offline)).isValid).toBe(true);
+  });
+
+  it('a shared store given by the caller is used instead', async () => {
+    const store = new MemoryReplayStore();
+    const c = signedDidKey(k);
+    expect((await verify(c, undefined, { ...offline, replayStore: store })).isValid).toBe(true);
+    expect((await new Verifier().checkVouchCredential(c, { ...offline, replayStore: store })).error).toBe(
+      'this credential was already used'
+    );
+  });
+
+  it('with a store, a window longer than 12 hours is refused', async () => {
+    const long = signedDidKey(k, { validUntil: '2026-06-01T12:00:01Z' });
+    expect((await verify(long, undefined, offline)).error).toBe('validity window too long for replay protection');
+    expect((await verify(long, undefined, { ...offline, replayStore: false })).isValid).toBe(true);
+    const twelve = signedDidKey(k, { validUntil: '2026-06-01T12:00:00Z' });
+    expect((await verify(twelve, undefined, offline)).isValid).toBe(true);
+    const custom = signedDidKey(k, { validUntil: '2026-06-02T00:00:00Z' });
+    expect((await verify(custom, undefined, { ...offline, maxReplayWindowSeconds: 86400 })).isValid).toBe(true);
   });
 
   it('forgets a credential once it has expired', async () => {
@@ -431,7 +462,7 @@ describe('status is checked by default', () => {
     validFrom: new Date('2026-05-15T00:00:00Z'),
     validSeconds: 60 * 24 * 3600,
   }) as unknown as Obj;
-  const signedList = { ...listCred, proof: buildProof(listCred, { privateKey: k.priv, verificationMethod: `${k.didKey}#key-1` }) };
+  const signedList = { ...listCred, proof: buildProof(listCred, { privateKey: k.priv, verificationMethod: `${k.didKey}#key-1`, created: new Date('2026-05-15T00:00:00Z') }) };
   const withStatus = (index: number) =>
     signedDidKey(k, { credentialStatus: buildStatusListEntry({ statusListCredential: url, statusListIndex: index }) });
   const fetchStatusList = async (u: string) => {
@@ -475,7 +506,9 @@ describe('delegation chains: trusted starting points, budget and passport', () =
   }>;
   const valid = cases.find((c) => c.name === 'valid_two_hop')!;
   const six = cases.find((c) => c.name === 'long_valid_chain_six_links')!;
-  const opts = (c: { now: string }) => ({ now: new Date(c.now), allowDidResolution: false });
+  // These checks show the same vector credential again and again, so the
+  // replay store (on by default) is off.
+  const opts = (c: { now: string }) => ({ now: new Date(c.now), allowDidResolution: false, replayStore: false as const });
   let savedHome: string | undefined;
   let savedEnv: string | undefined;
   let home: string;
@@ -594,7 +627,7 @@ describe('a delegation grant with credentialStatus is checked too', () => {
       validFrom: new Date('2026-05-15T00:00:00Z'),
       validSeconds: 60 * 24 * 3600,
     }) as unknown as Obj;
-    const signedList = { ...lc, proof: buildProof(lc, { privateKey: root.priv, verificationMethod: `${root.didKey}#key-1` }) };
+    const signedList = { ...lc, proof: buildProof(lc, { privateKey: root.priv, verificationMethod: `${root.didKey}#key-1`, created: new Date('2026-05-15T00:00:00Z') }) };
     const fetchStatusList = async () => JSON.parse(JSON.stringify(signedList));
     const leafFor = (index: number) => {
       const grant = sign(
@@ -612,7 +645,7 @@ describe('a delegation grant with credentialStatus is checked too', () => {
     };
     const o = { now: NOW, allowDidResolution: false, trustedRoots: [root.didKey], fetchStatusList };
     expect((await verify(leafFor(2), undefined, o)).isValid).toBe(true);
-    expect((await verify(leafFor(3), undefined, o)).error).toBe('delegation: revoked');
+    expect((await verify(leafFor(3), undefined, o)).error).toBe('delegation_revoked');
     expect((await verify(leafFor(3), undefined, { ...o, checkStatus: false })).isValid).toBe(true);
   });
 });

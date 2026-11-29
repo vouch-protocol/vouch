@@ -23,7 +23,7 @@ import {
 } from './did-resolve';
 import { decode as decodeMultikey } from './multikey';
 import { safeFetchJson, type JsonFetcher } from './safe-fetch';
-import { checkClockSkew, resolveNowNs, windowState, ProtocolTimeError } from './timefmt';
+import { checkClockSkew, isProtocolTime, resolveNowNs, windowState, ProtocolTimeError } from './timefmt';
 import { VC_CONTEXT_V2, VC_TYPE } from './vc';
 
 // BitstringStatusList §4.2: minimum bitstring length is 131,072 bits (16 KiB).
@@ -462,6 +462,11 @@ function locateBit(credentialStatus: unknown, statusListCredential: unknown): [U
       'statusPurpose of the credential entry and of the status list do not match'
     );
   }
+  // One bit per credential: any other statusSize, on the entry or the list,
+  // is a profile this does not read.
+  if (('statusSize' in cs && cs.statusSize !== 1) || ('statusSize' in subject && subject.statusSize !== 1)) {
+    throw new StatusListError('statusSize other than 1 is not supported');
+  }
   const rawIndex = cs.statusListIndex;
   if (typeof rawIndex !== 'string' || !INDEX_RE.test(rawIndex)) {
     throw new StatusListError(
@@ -775,6 +780,10 @@ async function checkList(
   const o = asObj(lst);
   if (!o) throw new Unavailable('status list is not a JSON object');
   if (issuerId(o.issuer) !== issuer) throw new Unavailable('status list issuer is not the credential issuer');
+  // A bound that is present must be a time: null is malformed, not open.
+  if (('validFrom' in o && o.validFrom === null) || ('validUntil' in o && o.validUntil === null)) {
+    throw new Unavailable('status list validity window is malformed');
+  }
   let state: string;
   try {
     state = windowState(nowNs, o.validFrom, o.validUntil, skew);
@@ -782,6 +791,31 @@ async function checkList(
     throw new Unavailable('status list validity window is malformed');
   }
   if (state !== 'ok') throw new Unavailable(`status list is ${state.replace(/_/g, ' ')}`);
+  for (const p of (Array.isArray(o.proof) ? o.proof : [o.proof]) as unknown[]) {
+    const proof = asObj(p);
+    if (!proof) continue; // checkListProof refuses it
+    if ('created' in proof) {
+      // A list cannot have been signed after the verifier's now.
+      let c: string;
+      try {
+        if (!isProtocolTime(proof.created)) throw new Error('bad');
+        c = windowState(nowNs, proof.created, null, skew);
+      } catch {
+        throw new Unavailable("status list proof's created is not a valid time");
+      }
+      if (c !== 'ok') throw new Unavailable('status list proof was created after now');
+    }
+    if ('expires' in proof) {
+      let s: string;
+      try {
+        if (proof.expires === null) throw new Error('null');
+        s = windowState(nowNs, null, proof.expires, skew);
+      } catch {
+        throw new Unavailable("status list proof's expires is not a valid time");
+      }
+      if (s !== 'ok') throw new Unavailable('status list proof expired');
+    }
+  }
   await checkListProof(o, issuer, resolver);
 }
 

@@ -14,6 +14,7 @@
 import * as crypto from 'crypto';
 
 import { capabilityView, inherit, nonExpansion } from './attenuation';
+import type { ReplayStore } from './replay';
 import { tryParseProtocolTimeNs } from './timefmt';
 
 import { Signer } from './signer';
@@ -76,6 +77,12 @@ export interface VerifyDelegatedChainOptions {
   requireTarget?: string;
   requireResource?: string;
   clockSkewSeconds?: number;
+  /**
+   * Replay store for the leaf action (default: the store `verify()` shares;
+   * `false` turns it off). The grants above the leaf are authorities, not
+   * presentations, so they are never marked as used.
+   */
+  replayStore?: ReplayStore | false;
 }
 
 /**
@@ -112,6 +119,7 @@ export async function verifyDelegatedChain(
       keyResolver: (did: string) => trustedRoots[did],
       trustedRoots,
       allowDidResolution: opts.allowDidResolution,
+      replayStore: index === credentials.length - 1 ? opts.replayStore : false,
     });
     if (!result.isValid || !result.passport) {
       return { ok: false, reason: `credential ${index} failed verification` };

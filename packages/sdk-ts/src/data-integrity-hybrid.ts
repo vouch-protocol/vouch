@@ -10,9 +10,10 @@
  * carrier embodiment.
  *
  * Two pre-alignment shapes are accepted on verification: the
- * `mldsa44-jcs-2026` identifier with a base58btc proofValue, and the v1.6.x
- * composite `hybrid-eddsa-mldsa44-jcs-2026` whose single proofValue was
- * base58btc(ed25519_sig || mldsa44_sig). The composite builder is retained
+ * `mldsa44-jcs-2026` identifier (its proofValue is base64url, "u", like the
+ * current one), and the v1.6.x composite `hybrid-eddsa-mldsa44-jcs-2026` whose
+ * single proofValue was base58btc(ed25519_sig || mldsa44_sig). Base58btc is
+ * read only inside that composite. The composite builder is retained
  * only so the older wire format can be reproduced for the credentials already
  * in the field (fielded robots re-signed under the v1.6.x profile).
  *
@@ -270,22 +271,18 @@ export function decodeBase64UrlStrict(s: string): Uint8Array {
 }
 
 /**
- * Decode an ML-DSA-44 proofValue to exactly 2420 bytes. The specified form is
- * multibase base64url without padding ("u"), read strictly; the pre-alignment
- * base58btc form ("z") is accepted for credentials already issued.
+ * Decode an ML-DSA-44 proofValue to exactly 2420 bytes: multibase base64url
+ * without padding ("u"), read strictly. (Base58btc appears only inside the
+ * earlier composite profile, which {@link verifyHybridProof} reads.)
  */
 export function decodeMlDsaProofValue(proofValue: unknown): Uint8Array {
   if (typeof proofValue !== 'string' || proofValue.length === 0) {
     throw new Error('ml-dsa proof missing proofValue');
   }
-  let sig: Uint8Array;
-  if (proofValue.startsWith('u')) {
-    sig = decodeBase64UrlStrict(proofValue.slice(1));
-  } else if (proofValue.startsWith('z')) {
-    sig = b58decode(proofValue.slice(1));
-  } else {
-    throw new Error('proofValue must be multibase base64url (u) or base58btc (z)');
+  if (!proofValue.startsWith('u')) {
+    throw new Error('an ML-DSA-44 proofValue must be multibase base64url (u)');
   }
+  const sig = decodeBase64UrlStrict(proofValue.slice(1));
   if (sig.length !== MLDSA44_SIG_SIZE) {
     throw new Error(`ML-DSA-44 proofValue must decode to ${MLDSA44_SIG_SIZE} bytes, got ${sig.length}`);
   }
@@ -381,8 +378,8 @@ export function isMlDsaCryptosuite(cryptosuite: unknown): boolean {
  * Verify a dual proof: both the Ed25519 and the ML-DSA-44 proof in the array
  * MUST validate. Returns true only if both are present and every proof of
  * those two kinds in the set validates. Accepts the pre-alignment
- * `mldsa44-jcs-2026` identifier, a base58btc ML-DSA proofValue, and the
- * pre-alignment signing input.
+ * `mldsa44-jcs-2026` identifier and the pre-alignment signing input; the
+ * ML-DSA proofValue must be base64url ("u").
  *
  * The rules, in order:
  *

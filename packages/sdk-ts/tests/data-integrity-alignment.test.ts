@@ -389,7 +389,7 @@ describe('dual proof set (eddsa-jcs-2022 + mldsa44-jcs-2024)', () => {
     );
   });
 
-  it('accepts a pre-alignment ML-DSA proof (2026 identifier, base58btc, legacy digest)', () => {
+  it('accepts a pre-alignment ML-DSA proof (2026 identifier, legacy digest), base64url only', () => {
     const k = makeKeys();
     const ml = generateMLDSA44KeyPair();
     const cred = sampleCredential();
@@ -416,9 +416,12 @@ describe('dual proof set (eddsa-jcs-2022 + mldsa44-jcs-2024)', () => {
       proofPurpose: 'assertionMethod',
     };
     const mlSig = ml_dsa44.sign(ml.secretKey, legacyProofDigest(cred, mlUnsigned));
-    const mlProof = { ...mlUnsigned, proofValue: 'z' + b58encode(mlSig) };
+    const mlProof = { ...mlUnsigned, proofValue: 'u' + Buffer.from(mlSig).toString('base64url') };
 
     const signed = { ...cred, proof: [edProof, mlProof] };
     expect(verifyDualProof(signed, k.publicKey, ml.publicKey)).toBe(true);
+    // Base58btc is read only inside the earlier composite profile.
+    const base58 = { ...cred, proof: [edProof, { ...mlUnsigned, proofValue: 'z' + b58encode(mlSig) }] };
+    expect(() => verifyDualProof(base58, k.publicKey, ml.publicKey)).toThrow(/base64url/);
   });
 });

@@ -29,6 +29,8 @@ describe('proof-set vector', () => {
         mldsa44PublicKey: v.mldsa44PublicKey,
         allowDidResolution: false,
         checkStatus: false,
+        // Several cases share their proofs (a reordered set), so replay is off.
+        replayStore: false,
       });
       expect(r.isValid, r.error).toBe(c.valid);
     });
@@ -65,6 +67,7 @@ describe('ed25519-strict vector', () => {
         now: c.now,
         allowDidResolution: false,
         checkStatus: false,
+        replayStore: false,
       });
       expect(r.isValid).toBe(c.valid);
     });

@@ -341,9 +341,11 @@ describe('ML-DSA-44 proof in a set', () => {
     }
   });
 
-  it('accepts the legacy base58btc ML-DSA proofValue of 2420 bytes', () => {
+  it('refuses a base58btc ML-DSA proofValue outside the composite profile', () => {
     const raw = decodeBase64UrlStrict((mlProof.proofValue as string).slice(1));
-    expect(verifyDualProof(withMl({ proofValue: 'z' + b58encode(raw) }), ed.pub, ml.publicKey)).toBe(true);
+    expect(() => verifyDualProof(withMl({ proofValue: 'z' + b58encode(raw) }), ed.pub, ml.publicKey)).toThrow(
+      /base64url/
+    );
   });
 
   it('refuses a set with a member that is not an object', () => {

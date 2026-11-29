@@ -1,18 +1,28 @@
 /**
  * A careful fetch for documents a verifier needs from the network: did:web DID
- * documents and status list credentials.
+ * documents and status list credentials. Mirrors `vouch.ssrf`.
  *
  * - https only, and no user name or password in the URL.
+ * - Only public addresses: an IP literal that is private, loopback,
+ *   link-local, multicast, reserved or otherwise not globally routable is
+ *   refused, and so is `localhost`. On Node the host is looked up once, every
+ *   address in the answer must be public, and the connection goes to a checked
+ *   address, so a second DNS answer cannot point it at an internal service.
  * - Redirects are never followed: any answer other than 200 is a failure.
- * - One total deadline covers connecting, waiting and reading the body.
+ * - One total deadline covers the lookup, connecting, waiting and reading.
  * - The body is read up to a byte cap and refused past it, before it is
  *   parsed, whatever the server's Content-Length says.
  * - Error messages are fixed text. They never repeat what the server sent.
  *
- * Uses the global `fetch` (Node 18+, browsers, React Native). Callers that need
- * something else (a proxy, a cache, an offline store) pass their own fetcher
- * to the verifier instead.
+ * Outside Node (browsers, React Native) the global `fetch` is used; the
+ * platform resolves names there, so only IP literals and `localhost` can be
+ * checked. Callers that need something else (a proxy, a cache, an offline
+ * store) pass their own fetcher to the verifier instead.
  */
+
+import * as dns from 'dns';
+import * as https from 'https';
+import * as net from 'net';
 
 import { nestingTooDeep, parsePyJson } from './pycompat';
 
@@ -30,6 +40,11 @@ export interface SafeFetchOptions {
    * differ on which copy wins). Default true.
    */
   strict?: boolean;
+  /**
+   * Resolve a host name to every address it has (Node only). Defaults to
+   * `dns.lookup` with `all: true`. Every answer is checked as public.
+   */
+  lookup?: (host: string) => Promise<Array<{ address: string; family: number }>>;
 }
 
 /** Deepest JSON nesting accepted in a fetched document (Python's vouch.ssrf.MAX_JSON_DEPTH). */
@@ -46,6 +61,116 @@ export class SafeFetchError extends Error {
 export const DEFAULT_FETCH_TIMEOUT_MS = 10_000;
 export const DEFAULT_FETCH_MAX_BYTES = 1024 * 1024;
 
+// ---------------------------------------------------------------------------
+// Which addresses are public
+// ---------------------------------------------------------------------------
+
+function v4ToInt(ip: string): number | null {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  let n = 0;
+  for (const p of parts) {
+    if (!/^[0-9]{1,3}$/.test(p) || Number(p) > 255) return null;
+    n = n * 256 + Number(p);
+  }
+  return n;
+}
+
+// IPv4 ranges that are not globally routable (IANA special-purpose registry).
+const V4_BLOCKED: Array<[string, number]> = [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],
+  ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16],
+  ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
+];
+
+function v4Public(ip: string): boolean {
+  const n = v4ToInt(ip);
+  if (n === null) return false;
+  for (const [base, bits] of V4_BLOCKED) {
+    const b = v4ToInt(base)!;
+    const size = 2 ** (32 - bits);
+    if (n >= b && n < b + size) return false;
+  }
+  return true;
+}
+
+/** The 128-bit value of an IPv6 address, or null. */
+function v6ToBig(ip: string): bigint | null {
+  let text = ip;
+  const zone = text.indexOf('%');
+  if (zone >= 0) return null; // a scoped (zone) address is never public
+  let tail: number[] = [];
+  const lastColon = text.lastIndexOf(':');
+  if (text.includes('.')) {
+    const v4 = v4ToInt(text.slice(lastColon + 1));
+    if (v4 === null) return null;
+    tail = [Math.floor(v4 / 65536), v4 % 65536];
+    text = text.slice(0, lastColon + 1) + '0:0';
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const rest = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const groups = halves.length === 2 ? [...head, ...Array(8 - head.length - rest.length).fill('0'), ...rest] : head;
+  if (groups.length !== 8) return null;
+  let n = 0n;
+  for (const g of groups) {
+    if (!/^[0-9a-fA-F]{1,4}$/.test(g)) return null;
+    n = (n << 16n) | BigInt(parseInt(g, 16));
+  }
+  if (tail.length) n = (n & ~0xffffffffn) | (BigInt(tail[0]) << 16n) | BigInt(tail[1]);
+  return n;
+}
+
+function inV6(n: bigint, prefix: string, bits: number): boolean {
+  const base = v6ToBig(prefix)!;
+  const shift = BigInt(128 - bits);
+  return n >> shift === base >> shift;
+}
+
+function v4FromBig(n: bigint): string {
+  const v = Number(n & 0xffffffffn);
+  return [v >>> 24, (v >>> 16) & 255, (v >>> 8) & 255, v & 255].join('.');
+}
+
+/**
+ * True only for a globally routable unicast address. IPv4-mapped, NAT64 and
+ * 6to4 addresses are judged by the IPv4 address they carry.
+ */
+export function isPublicAddress(ip: string): boolean {
+  if (typeof ip !== 'string') return false;
+  const kind = net.isIP(ip);
+  if (kind === 4) return v4Public(ip);
+  if (kind !== 6) return false;
+  const n = v6ToBig(ip);
+  if (n === null) return false;
+  if (n === 0n || n === 1n) return false; // unspecified, loopback
+  if (inV6(n, '::ffff:0:0', 96)) return v4Public(v4FromBig(n)); // IPv4-mapped
+  if (inV6(n, '64:ff9b::', 96)) return v4Public(v4FromBig(n)); // NAT64
+  if (inV6(n, '2002::', 16)) return v4Public(v4FromBig(n >> 80n)); // 6to4
+  for (const [prefix, bits] of [
+    ['::', 96], // IPv4-compatible (deprecated)
+    ['64:ff9b:1::', 48],
+    ['100::', 64],
+    ['2001::', 23], // IETF protocol assignments, Teredo included
+    ['2001:db8::', 32],
+    ['3fff::', 20],
+    ['5f00::', 16],
+    ['fc00::', 7],
+    ['fe80::', 10],
+    ['fec0::', 10],
+    ['ff00::', 8],
+  ] as Array<[string, number]>) {
+    if (inV6(n, prefix, bits)) return false;
+  }
+  // Global unicast is 2000::/3; everything else is reserved.
+  return inV6(n, '2000::', 3);
+}
+
+function hostOf(u: URL): string {
+  return u.hostname.startsWith('[') ? u.hostname.slice(1, -1) : u.hostname;
+}
+
 /** Parse and check a URL for {@link safeFetchBytes}. */
 export function checkHttpsUrl(url: unknown): URL {
   if (typeof url !== 'string' || url.length === 0 || url.length > 2048) {
@@ -59,7 +184,22 @@ export function checkHttpsUrl(url: unknown): URL {
   }
   if (u.protocol !== 'https:') throw new SafeFetchError('only https URLs are fetched');
   if (u.username || u.password) throw new SafeFetchError('a URL with user information is not fetched');
+  const host = hostOf(u).toLowerCase();
+  if (!host) throw new SafeFetchError('not a usable URL');
+  if (host === 'localhost' || host.endsWith('.localhost') || host === 'localhost.') {
+    throw new SafeFetchError('a local address is not fetched');
+  }
+  if (net.isIP(host) && !isPublicAddress(host)) throw new SafeFetchError('a non-public address is not fetched');
   return u;
+}
+
+function isNode(): boolean {
+  const p = (globalThis as { process?: { versions?: { node?: string } } }).process;
+  return !!p?.versions?.node;
+}
+
+async function lookupAll(host: string): Promise<Array<{ address: string; family: number }>> {
+  return dns.promises.lookup(host, { all: true, verbatim: true });
 }
 
 /** Fetch the body at `url` under the rules in the module docs. */
@@ -67,6 +207,120 @@ export async function safeFetchBytes(url: string, opts: SafeFetchOptions = {}): 
   const u = checkHttpsUrl(url);
   const timeoutMs = opts.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
   const maxBytes = opts.maxBytes ?? DEFAULT_FETCH_MAX_BYTES;
+  if (isNode()) return nodeFetch(u, timeoutMs, maxBytes, opts.lookup ?? lookupAll);
+  return platformFetch(u, timeoutMs, maxBytes);
+}
+
+/**
+ * Node: look the host up once, check every answer, and connect to a checked
+ * address (TLS still names and verifies the host).
+ */
+async function nodeFetch(
+  u: URL,
+  timeoutMs: number,
+  maxBytes: number,
+  lookup: (host: string) => Promise<Array<{ address: string; family: number }>>
+): Promise<Uint8Array> {
+  const deadline = Date.now() + timeoutMs;
+  const host = hostOf(u);
+  let address: string;
+  let family: number;
+  if (net.isIP(host)) {
+    address = host;
+    family = net.isIP(host);
+  } else {
+    let answers: Array<{ address: string; family: number }>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      answers = await Promise.race([
+        lookup(host),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('timeout')), timeoutMs);
+        }),
+      ]);
+    } catch {
+      throw new SafeFetchError('the host could not be resolved');
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    if (!Array.isArray(answers) || answers.length === 0) throw new SafeFetchError('the host could not be resolved');
+    for (const a of answers) {
+      if (!isPublicAddress(a.address)) throw new SafeFetchError('the host resolves to an address that is not public');
+    }
+    address = answers[0].address;
+    family = answers[0].family === 6 ? 6 : 4;
+  }
+  return connectAndRead(u, host, address, family, Math.max(1, deadline - Date.now()), maxBytes);
+}
+
+/**
+ * Connect to `address` for the URL `u` and read the body. Internal: callers
+ * use {@link safeFetchBytes}, which checks the address first.
+ *
+ * @internal
+ */
+export function connectAndRead(
+  u: URL,
+  host: string,
+  address: string,
+  family: number,
+  timeoutMs: number,
+  maxBytes: number,
+  tls: { ca?: string | Buffer } = {}
+): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const fail = (message: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      req.destroy();
+      reject(new SafeFetchError(message));
+    };
+    const req = https.request(
+      {
+        protocol: 'https:',
+        hostname: host,
+        port: u.port ? Number(u.port) : 443,
+        path: u.pathname + u.search,
+        method: 'GET',
+        agent: false,
+        servername: net.isIP(host) ? undefined : host,
+        headers: { accept: 'application/did+json, application/json', 'user-agent': 'vouch-protocol/fetch' },
+        ca: tls.ca,
+        lookup: (_h: string, o: { all?: boolean } | number, cb: (...args: unknown[]) => void) => {
+          if (typeof o === 'object' && o && o.all) cb(null, [{ address, family }]);
+          else cb(null, address, family);
+        },
+      } as https.RequestOptions,
+      (res) => {
+        if (res.statusCode !== 200) return fail('the server did not answer 200');
+        const declared = Number(res.headers['content-length']);
+        if (Number.isFinite(declared) && declared > maxBytes) return fail('the document is larger than the limit');
+        const chunks: Buffer[] = [];
+        let total = 0;
+        res.on('data', (c: Buffer) => {
+          total += c.length;
+          if (total > maxBytes) return fail('the document is larger than the limit');
+          chunks.push(c);
+        });
+        res.on('end', () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(new Uint8Array(Buffer.concat(chunks)));
+        });
+        res.on('error', () => fail('the document could not be read'));
+      }
+    );
+    const timer = setTimeout(() => fail('the document could not be fetched in time'), timeoutMs);
+    req.on('error', () => fail('the document could not be fetched'));
+    req.end();
+  });
+}
+
+/** Browsers and React Native: the platform fetch, with the same limits. */
+async function platformFetch(u: URL, timeoutMs: number, maxBytes: number): Promise<Uint8Array> {
   const f = (globalThis as { fetch?: typeof fetch }).fetch;
   if (typeof f !== 'function') throw new SafeFetchError('no fetch implementation is available');
 

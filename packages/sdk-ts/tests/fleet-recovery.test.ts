@@ -117,10 +117,12 @@ describe('fleet: device revocation', () => {
     const { root, device } = await rootAndDevice();
     const { grant, action } = await signedChain(root, device);
     const roots = { [root.did]: root.publicKeyJwk };
-    expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots })).ok).toBe(true);
+    // The same action is checked twice here, so the replay store is off.
+    expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots, replayStore: false })).ok).toBe(true);
     const result = await verifyDelegatedChain([grant, action], {
       trustedRoots: roots,
       revoked: new Set([device.did]),
+      replayStore: false,
     });
     expect(result.ok).toBe(false);
     expect(result.reason).toContain('revoked');
@@ -133,10 +135,13 @@ describe('fleet: device revocation', () => {
     const registry = new DeviceRegistry();
     registry.enroll(device.did, grant);
     expect(registry.activeDevices()).toEqual([device.did]);
-    expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots, revoked: registry.isRevoked })).ok).toBe(true);
+    const opts = { trustedRoots: roots, revoked: registry.isRevoked, replayStore: false as const };
+    expect((await verifyDelegatedChain([grant, action], opts)).ok).toBe(true);
     registry.revoke(device.did);
     expect(registry.activeDevices()).toEqual([]);
-    expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots, revoked: registry.isRevoked })).ok).toBe(false);
+    const after = await verifyDelegatedChain([grant, action], opts);
+    expect(after.ok).toBe(false);
+    expect(after.reason).toContain('revoked');
   });
 });
 

@@ -651,6 +651,29 @@ export function validateChain(
 
 const REQUEST_OPTIONS = ['trustedRoots', 'revokedIndices', 'budget', 'nowIso', 'clockSkewSeconds'];
 
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+/** True when every number is finite and every string (and key) is well-formed UTF-16. */
+function plainJsonValues(value: Json): boolean {
+  const stack: Json[] = [value];
+  while (stack.length) {
+    const v = stack.pop();
+    if (typeof v === 'number') {
+      if (!Number.isFinite(v)) return false;
+    } else if (typeof v === 'string') {
+      if (LONE_SURROGATE.test(v)) return false;
+    } else if (Array.isArray(v)) {
+      for (const x of v) stack.push(x);
+    } else if (v !== null && typeof v === 'object') {
+      for (const [k, x] of Object.entries(v)) {
+        if (LONE_SURROGATE.test(k)) return false;
+        stack.push(x);
+      }
+    }
+  }
+  return true;
+}
+
 /**
  * JSON boundary matching the core: request in, verdict JSON out. Infallible.
  * An option that is present must be well formed (null included).
@@ -663,6 +686,9 @@ export function validateChainJson(requestJson: string): string {
   } catch {
     return JSON.stringify(malformed('request json is not valid JSON'));
   }
+  // A number that is not finite (1e400 parses to Infinity) or a lone
+  // surrogate in any string is not plain JSON: refuse, as every language does.
+  if (!plainJsonValues(req)) return JSON.stringify(malformed('request json holds a non-finite number or a lone surrogate'));
   if (!isObj(req)) return JSON.stringify(malformed('request must be a JSON object'));
   if (!Array.isArray(req.chain)) return JSON.stringify(malformed('missing chain array'));
   for (const key of REQUEST_OPTIONS) {

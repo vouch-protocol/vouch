@@ -1,12 +1,15 @@
 /**
  * Replay protection for the verifier.
  *
- * A signed credential can be copied and presented again. A verifier given a
- * replay store accepts each credential once: after the proof and the validity
- * window pass, it asks the store to check and mark the credential in one step,
- * and refuses it when the store has seen it. Without a store there is no
- * replay tracking at all, so a credential verifies as often as it is shown
- * until it expires.
+ * A signed credential can be copied and presented again. The verifier keeps
+ * a replay store by default and accepts each credential once: after every
+ * other check passes, it asks the store to check and mark the credential in
+ * one step, and refuses it when the store has seen it ("this credential was
+ * already used"). Vouch Protocol remembers every credential it accepts until
+ * it expires, so the same credential can never be used twice; if you run more
+ * than one server, give them one shared store. With the store turned off
+ * (`replayStore: false`) a credential verifies as often as it is shown until
+ * it expires.
  *
  * The key is `SHA-256(issuer || 0x00 || SHA-256(proofValue))` in hex (the
  * proofValue of the proof the verifier checked; for a proof set, the Ed25519
@@ -31,11 +34,12 @@ export class ReplayStoreError extends Error {
  *
  * `checkAndMark` must be atomic: when `key` is not recorded (or has expired),
  * record it until `expiresAtMs` and return true; when it is recorded, return
- * false. It must throw when it cannot answer, never guess: the verifier then
- * refuses the credential.
+ * false. `nowMs` is the verifier's own clock for this check (a store may use
+ * its own). It must throw when it cannot answer, never guess: the verifier
+ * then refuses the credential.
  */
 export interface ReplayStore {
-  checkAndMark(key: string, expiresAtMs: number): boolean | Promise<boolean>;
+  checkAndMark(key: string, expiresAtMs: number, nowMs?: number): boolean | Promise<boolean>;
 }
 
 /** The replay key for a credential (64 hex characters). */
@@ -84,12 +88,12 @@ export class MemoryReplayStore implements ReplayStore {
     this.clock = opts.now ?? Date.now;
   }
 
-  checkAndMark(key: string, expiresAtMs: number): boolean {
+  checkAndMark(key: string, expiresAtMs: number, nowMs?: number): boolean {
     if (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) {
       throw new ReplayStoreError('a replay key is 64 hex characters');
     }
     if (!Number.isFinite(expiresAtMs)) throw new ReplayStoreError('the expiry must be a number');
-    const now = this.clock();
+    const now = nowMs !== undefined && Number.isFinite(nowMs) ? nowMs : this.clock();
     const until = this.seen.get(key);
     if (until !== undefined && until > now) return false;
     if (until === undefined && this.seen.size >= this.maxEntries) {

@@ -34,6 +34,7 @@ import { capabilityView, chainBudgetExceeded, firstBroaderStep } from './attenua
 import {
   CRYPTOSUITE_ID,
   ed25519PublicKeyFromRaw,
+  ed25519RawPublicKey,
   isStrictEd25519PublicKeyObject,
   PROOF_TYPE,
   verifyProof,
@@ -55,10 +56,10 @@ import {
 } from './did-resolve';
 import { decode as decodeMultikey } from './multikey';
 import { nestingTooDeep } from './pycompat';
-import { replayExpiryMs, replayKey, type ReplayStore } from './replay';
+import { MemoryReplayStore, replayExpiryMs, replayKey, type ReplayStore } from './replay';
 import type { JsonFetcher } from './safe-fetch';
-import { MAX_JSON_DEPTH } from './safe-fetch';
-import { checkCredentialStatus, type StatusKeyResolver } from './status-list';
+import { MAX_JSON_DEPTH, safeFetchJson, DEFAULT_FETCH_MAX_BYTES } from './safe-fetch';
+import { checkCredentialStatus, MAX_STATUS_LIST_BYTES, type StatusKeyResolver } from './status-list';
 import { checkClockSkew, isProtocolTime, ProtocolTimeError, resolveNowNs, windowState } from './timefmt';
 import { defaultTrustedRoots, normalizeRoot } from './trusted-roots';
 import type { CredentialPassport, CredentialVerificationResult, JWKKey, VerifierConfig } from './types';
@@ -129,17 +130,55 @@ export interface VerifyOptions {
   checkStatus?: boolean;
   /** Fetcher for status list credentials (default: https only, no redirects, 10 s, 5 MiB). */
   fetchStatusList?: JsonFetcher;
-  /** A replay store: with one, a credential is accepted once. Without one there is no replay tracking. */
-  replayStore?: ReplayStore;
+  /**
+   * Where accepted credentials are remembered, so each one is accepted once.
+   * On by default: `verify()` and the static `Verifier.verify` share one
+   * in-memory store, and each `Verifier` instance keeps its own. Pass a shared
+   * store (for example Redis) when several servers verify, or `false` to turn
+   * replay protection off.
+   */
+  replayStore?: ReplayStore | false;
   /** The most links a delegation chain may have. There is no fixed depth limit. */
   maxDepth?: number;
+  /**
+   * With a replay store, the longest validity window accepted, in seconds
+   * (default 12 hours). A longer window is refused, so the store never has to
+   * remember a credential for longer than this.
+   */
+  maxReplayWindowSeconds?: number;
+  /**
+   * The most time one verification may spend fetching DID documents and status
+   * lists, in milliseconds (default 20 000). Each fetch also has its own
+   * 10 second deadline.
+   */
+  maxFetchMs?: number;
 }
+
+/** Default longest validity window accepted with a replay store: 12 hours. */
+export const DEFAULT_MAX_REPLAY_WINDOW_SECONDS = 12 * 3600;
+/** Default total fetch time for one verification. */
+export const DEFAULT_MAX_FETCH_MS = 20_000;
+const PER_FETCH_MS = 10_000;
+
+/** The refusal when a credential's window is longer than the replay store keeps. */
+export const REASON_REPLAY_WINDOW = 'validity window too long for replay protection';
+/** The refusal for a credential presented a second time. */
+export const REASON_REPLAYED = 'this credential was already used';
+/** The refusal when a key the caller gave does not match the issuer's did:key. */
+export const REASON_KEY_NOT_DID_KEY = "the key given is not the issuer's did:key key";
+/** The refusal when the issuer's did:key does not decode to a usable key. */
+export const REASON_BAD_DID_KEY = "the issuer's did:key does not decode to a usable Ed25519 key";
+/** The refusal when a key pinned for the issuer (trusted roots, resolver) is unusable. */
+export const REASON_PINNED_UNUSABLE = 'the key pinned for the issuer is not a usable Ed25519 key';
 
 type Obj = Record<string, unknown>;
 
 function asObj(v: unknown): Obj | null {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : null;
 }
+
+/** The store `verify()` and the static `Verifier.verify` share by default. */
+const MODULE_REPLAY_STORE = new MemoryReplayStore();
 
 function refuse(error: string): CredentialVerificationResult {
   return { isValid: false, passport: null, error };
@@ -153,6 +192,67 @@ interface Keys {
   ed25519: crypto.KeyObject | null;
   mldsa44: Uint8Array | null;
   publishesMlDsa44: boolean;
+  /** Set when a key the caller supplied cannot be used: refuse, never fall back. */
+  problem?: string;
+}
+
+/** One total deadline for every fetch a verification makes. */
+class FetchBudget {
+  private readonly deadline: number;
+
+  constructor(maxMs: number) {
+    if (!Number.isFinite(maxMs) || maxMs <= 0) throw new TypeError('maxFetchMs must be a positive number');
+    this.deadline = Date.now() + maxMs;
+  }
+
+  remaining(): number {
+    return Math.min(PER_FETCH_MS, this.deadline - Date.now());
+  }
+
+  /** Wrap a fetcher so it never runs past the budget. */
+  wrap(fetcher: JsonFetcher | undefined, maxBytes: number): JsonFetcher {
+    return async (url: string) => {
+      const left = this.remaining();
+      if (left <= 0) throw new Error('the fetch time for this verification is used up');
+      if (!fetcher) return safeFetchJson(url, { timeoutMs: left, maxBytes });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        return await Promise.race([
+          fetcher(url),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('the fetch took too long')), left);
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+  }
+}
+
+function sameEd25519Key(a: crypto.KeyObject, b: crypto.KeyObject): boolean {
+  const x = ed25519RawPublicKey(a);
+  const y = ed25519RawPublicKey(b);
+  return !!x && !!y && Buffer.from(x).equals(Buffer.from(y));
+}
+
+/**
+ * A key the caller supplied for `did`, checked: it must be usable, and for a
+ * did:key it must be the key the DID encodes.
+ */
+function checkSuppliedKey(did: string, supplied: PublicKeyInput): { key: crypto.KeyObject | null; problem?: string } {
+  const key = coerceEd25519PublicKey(supplied);
+  if (!key) return { key: null, problem: REASON_PINNED_UNUSABLE };
+  if (did.startsWith('did:key:')) {
+    let own: crypto.KeyObject;
+    try {
+      own = ed25519KeyFromDidKey(did);
+    } catch {
+      return { key: null, problem: REASON_BAD_DID_KEY };
+    }
+    if (!sameEd25519Key(key, own)) return { key: null, problem: REASON_KEY_NOT_DID_KEY };
+  }
+  return { key };
 }
 
 /**
@@ -169,7 +269,7 @@ class KeySource {
     private readonly resolver: VerifyOptions['keyResolver'],
     private readonly mlResolver: VerifyOptions['mldsa44KeyResolver'],
     private readonly allowResolution: boolean,
-    private readonly fetchDoc: JsonFetcher | undefined
+    private readonly fetchDoc: JsonFetcher
   ) {
     this.trusted = new Map(trusted ?? []);
   }
@@ -183,18 +283,23 @@ class KeySource {
     return doc;
   }
 
+  /**
+   * The signer's keys: a key pinned in the trusted map, else the resolver's
+   * answer, else the DID itself. A key the caller supplied that cannot be used,
+   * or that is not the key a did:key encodes, is a refusal (`problem`), never
+   * a reason to look elsewhere.
+   */
   async keys(did: string, edVm: string | null, mlVm: string | null): Promise<Keys> {
     const found: Keys = { ed25519: null, mldsa44: null, publishesMlDsa44: false };
+    let supplied: PublicKeyInput | null | undefined;
     if (this.trusted.has(did)) {
-      found.ed25519 = coerceEd25519PublicKey(this.trusted.get(did)!);
+      supplied = this.trusted.get(did);
     } else if (this.resolver) {
-      let candidate: PublicKeyInput | null | undefined = null;
       try {
-        candidate = await this.resolver(did);
+        supplied = await this.resolver(did);
       } catch {
-        candidate = null;
+        supplied = null;
       }
-      if (candidate) found.ed25519 = coerceEd25519PublicKey(candidate);
     }
     if (this.mlResolver) {
       let ml: Uint8Array | string | null | undefined = null;
@@ -203,9 +308,20 @@ class KeySource {
       } catch {
         ml = null;
       }
-      if (ml) found.mldsa44 = coerceMLDSA44PublicKey(ml);
+      if (ml !== null && ml !== undefined) {
+        found.mldsa44 = coerceMLDSA44PublicKey(ml);
+        if (!found.mldsa44) {
+          found.problem = 'the ML-DSA-44 key supplied for the issuer is not a 1312-byte key';
+          return found;
+        }
+      }
     }
-    if (found.ed25519) return found;
+    if (supplied !== null && supplied !== undefined) {
+      const checked = checkSuppliedKey(did, supplied);
+      if (checked.problem) found.problem = checked.problem;
+      found.ed25519 = checked.key;
+      return found;
+    }
     if (did.startsWith('did:key:')) {
       try {
         found.ed25519 = ed25519KeyFromDidKey(did);
@@ -350,6 +466,7 @@ function proofProblem(proof: unknown, issuer: string, nowNs: bigint, skew: numbe
     return "a proof's created is not a valid time";
   }
   if (Object.prototype.hasOwnProperty.call(p, 'expires')) {
+    if (p.expires === null) return "a proof's expires is not a valid time";
     let state: string;
     try {
       state = windowState(nowNs, null, p.expires, skew);
@@ -434,8 +551,8 @@ function structureProblem(
   if (state === 'inverted') return "the credential's validity window ends before it starts";
   if (state === 'expired') return 'the credential expired';
   if (state === 'not_yet_valid') return 'the credential is not yet valid';
-  const chain = subject.delegationChain;
-  if (chain !== undefined && chain !== null && !Array.isArray(chain)) return 'malformed_delegation';
+  // A delegationChain that is present must be a list (null, {}, "" or false is malformed).
+  if ('delegationChain' in subject && !Array.isArray(subject.delegationChain)) return 'malformed_delegation';
   return null;
 }
 
@@ -505,6 +622,8 @@ export interface StructureOnlyOptions {
 export class Verifier {
   private trustedRootsRaw: Map<string, crypto.KeyObject>;
   private clockSkew: number;
+  /** This verifier's own replay store (on by default). */
+  readonly replayStore: ReplayStore;
 
   /**
    * @param config.trustedRoots DIDs (or bare domains, short for their did:web)
@@ -516,6 +635,7 @@ export class Verifier {
   constructor(config: VerifierConfig = {}) {
     this.trustedRootsRaw = new Map();
     this.clockSkew = checkClockSkew(config.clockSkewSeconds ?? 30);
+    this.replayStore = new MemoryReplayStore();
 
     if (config.trustedRoots) {
       for (const [did, key] of Object.entries(config.trustedRoots)) {
@@ -596,6 +716,7 @@ export class Verifier {
   ): Promise<CredentialVerificationResult> {
     const nowNs = resolveNowNs(options.now);
     const skew = checkClockSkew(clockSkewSeconds);
+    const budget = new FetchBudget(options.maxFetchMs ?? DEFAULT_MAX_FETCH_MS);
     return verifyCredential(credential, {
       explicitKey: publicKey,
       options,
@@ -604,8 +725,10 @@ export class Verifier {
         options.keyResolver,
         options.mldsa44KeyResolver,
         options.allowDidResolution ?? true,
-        options.fetchDidDocument
+        budget.wrap(options.fetchDidDocument, DEFAULT_FETCH_MAX_BYTES)
       ),
+      budget,
+      replayStore: options.replayStore === undefined ? MODULE_REPLAY_STORE : options.replayStore,
       trustedRoots: options.trustedRoots,
       nowNs,
       skew,
@@ -627,6 +750,7 @@ export class Verifier {
     const nowNs = resolveNowNs(options.now);
     let roots = options.trustedRoots;
     if (roots === undefined && this.trustedRootsRaw.size > 0) roots = [...this.trustedRootsRaw.keys()];
+    const budget = new FetchBudget(options.maxFetchMs ?? DEFAULT_MAX_FETCH_MS);
     return verifyCredential(credential, {
       explicitKey: undefined,
       options,
@@ -635,8 +759,10 @@ export class Verifier {
         options.keyResolver,
         options.mldsa44KeyResolver,
         options.allowDidResolution ?? true,
-        options.fetchDidDocument
+        budget.wrap(options.fetchDidDocument, DEFAULT_FETCH_MAX_BYTES)
       ),
+      budget,
+      replayStore: options.replayStore === undefined ? this.replayStore : options.replayStore,
       trustedRoots: roots,
       nowNs,
       skew: this.clockSkew,
@@ -648,9 +774,33 @@ interface VerifyContext {
   explicitKey: PublicKeyInput | undefined;
   options: VerifyOptions;
   source: KeySource;
+  budget: FetchBudget;
+  replayStore: ReplayStore | false;
   trustedRoots: VerifyOptions['trustedRoots'];
   nowNs: bigint;
   skew: number;
+}
+
+/**
+ * The chain checks that need no key: every link names an issuer and a subject,
+ * each link's issuer is the previous link's subject, the last link's subject
+ * is the credential's issuer, and the first link's issuer is a trusted root.
+ * Run before any key is resolved or any document fetched, so a chain from an
+ * untrusted start never makes the verifier fetch anything.
+ */
+function chainPrefilter(chain: unknown[], leafIssuer: string | null, rootDids: string[]): string | null {
+  const links: Obj[] = [];
+  for (const raw of chain) {
+    const link = asObj(raw);
+    if (!link || typeof link.issuer !== 'string' || typeof link.subject !== 'string') return 'malformed_delegation';
+    links.push(link);
+  }
+  for (let i = 1; i < links.length; i++) {
+    if (links[i - 1].subject !== links[i].issuer) return 'delegation_subject_issuer_mismatch';
+  }
+  if (links[links.length - 1].subject !== leafIssuer) return 'delegation_subject_issuer_mismatch';
+  if (!rootDids.includes(links[0].issuer as string)) return 'untrusted_principal';
+  return null;
 }
 
 async function verifyCredential(credential: unknown, ctx: VerifyContext): Promise<CredentialVerificationResult> {
@@ -686,16 +836,29 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
         return refuse('malformed_delegation');
       }
       if (!rootDids || rootDids.length === 0) return refuse(REASON_UNTRUSTED_START);
+      const pre = chainPrefilter(chain, issuer, rootDids);
+      if (pre !== null) return refuse(pre === 'untrusted_principal' ? REASON_START_NOT_LISTED : pre);
     }
 
     // The issuer's keys.
     if (ctx.explicitKey !== undefined && ctx.explicitKey !== null) {
       const ed = coerceEd25519PublicKey(ctx.explicitKey);
       if (!ed) return refuse('the public key given is not a usable Ed25519 key');
+      if (issuer.startsWith('did:key:')) {
+        // The key given must be the one the issuer's did:key encodes.
+        let own: crypto.KeyObject;
+        try {
+          own = ed25519KeyFromDidKey(issuer);
+        } catch {
+          return refuse(REASON_BAD_DID_KEY);
+        }
+        if (!sameEd25519Key(ed, own)) return refuse(REASON_KEY_NOT_DID_KEY);
+      }
       keys = { ed25519: ed, mldsa44: null, publishesMlDsa44: false };
     } else {
       keys = await source.keys(issuer, edVm(proofs), proofs.kind !== 'single' ? mlVm(proofs) : null);
-      if (!keys.ed25519) return refuse(REASON_NO_KEY);
+      if (keys.problem) return refuse(keys.problem);
+      if (!keys.ed25519) return refuse(issuer.startsWith('did:key:') ? REASON_BAD_DID_KEY : REASON_NO_KEY);
     }
     if (options.mldsa44PublicKey !== undefined) {
       keys.mldsa44 = coerceMLDSA44PublicKey(options.mldsa44PublicKey);
@@ -727,9 +890,10 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
   }
 
   if (options.checkStatus !== false) {
+    const fetchStatusList = ctx.budget.wrap(options.fetchStatusList, MAX_STATUS_LIST_BYTES);
     if ('credentialStatus' in cred) {
       const result = await checkCredentialStatus(cred, {
-        fetchStatusList: options.fetchStatusList,
+        fetchStatusList,
         keyResolver: statusKeyResolver(issuer, proofs, keys, source),
         now: options.now,
         clockSkewSeconds: skew,
@@ -742,7 +906,7 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
       if (!('credentialStatus' in grant)) continue;
       const grantIssuer = issuerDid(grant)!;
       const result = await checkCredentialStatus(grant, {
-        fetchStatusList: options.fetchStatusList,
+        fetchStatusList,
         keyResolver: async (did: string, vm: string) => {
           if (did !== grantIssuer) return null;
           const found = await source.keys(did, vm, vm);
@@ -751,21 +915,34 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
         now: options.now,
         clockSkewSeconds: skew,
       });
-      if (!result.ok) return refuse(`delegation: ${result.reason}`);
+      if (!result.ok) {
+        return refuse(
+          result.reason === 'revoked' || result.reason === 'suspended' ? 'delegation_revoked' : result.reason
+        );
+      }
     }
   }
 
-  if (options.replayStore) {
+  if (ctx.replayStore) {
+    // The store remembers a credential until it expires, so a window longer
+    // than the store keeps entries is refused rather than forgotten early.
+    const maxWindow = options.maxReplayWindowSeconds ?? DEFAULT_MAX_REPLAY_WINDOW_SECONDS;
+    if (!Number.isInteger(maxWindow) || maxWindow < 0) {
+      throw new TypeError('maxReplayWindowSeconds must be a whole number of seconds');
+    }
+    const span = resolveNowNs(cred.validUntil as string) - resolveNowNs(cred.validFrom as string);
+    if (span > BigInt(maxWindow) * 1_000_000_000n) return refuse(REASON_REPLAY_WINDOW);
     let firstUse: boolean;
     try {
-      firstUse = await options.replayStore.checkAndMark(
+      firstUse = await ctx.replayStore.checkAndMark(
         replayKey(issuer, replayProofValue(proofs)),
-        replayExpiryMs(cred.validUntil as string, skew)
+        replayExpiryMs(cred.validUntil as string, skew),
+        Number(nowNs / 1_000_000n)
       );
     } catch {
       return refuse('the replay store could not answer');
     }
-    if (!firstUse) return refuse('the credential was already used (replay)');
+    if (!firstUse) return refuse(REASON_REPLAYED);
   }
 
   return { isValid: true, passport: buildPassport(cred, grants) };
@@ -946,12 +1123,15 @@ export async function verifyDelegationChain(
   }
   const [rootKeys, rootDids] = resolveRoots(options.trustedRoots);
   if (!rootDids || rootDids.length === 0) return 'untrusted_principal';
+  const pre = chainPrefilter(chain, issuerDid(cred), rootDids);
+  if (pre !== null) return pre;
+  const budget = new FetchBudget(options.maxFetchMs ?? DEFAULT_MAX_FETCH_MS);
   const source = new KeySource(
     rootKeys,
     options.keyResolver,
     options.mldsa44KeyResolver,
     options.allowDidResolution ?? false,
-    options.fetchDidDocument
+    budget.wrap(options.fetchDidDocument, DEFAULT_FETCH_MAX_BYTES)
   );
   try {
     const [reason] = await checkChain(cred, chain, {
@@ -991,13 +1171,14 @@ async function checkChain(cred: Obj, chain: unknown[], ctx: ChainContext): Promi
     if (grantIssuer === null || grantIssuer !== link.issuer) return ['delegation_link_issuer_mismatch', []];
     const verdict = await verifyGrant(grant, grantIssuer, ctx);
     if (verdict !== null) return [verdict, []];
-    const bound = link.parentProofValue;
-    if (bound !== undefined && bound !== null && bound !== parentProofBinding(grant).slice(0, 64)) {
-      return ['delegation_link_tampered', []];
+    if ('parentProofValue' in link) {
+      // Present but null or not text is malformed (D29); text must bind.
+      if (typeof link.parentProofValue !== 'string') return ['malformed_delegation', []];
+      if (link.parentProofValue !== parentProofBinding(grant).slice(0, 64)) return ['delegation_link_tampered', []];
     }
     const grantIntent = asObj(asObj(grant.credentialSubject)?.intent);
     const delegatee = grantIntent ? grantIntent.delegatee : undefined;
-    if (!delegatee) return ['delegation_no_delegatee', []];
+    if (typeof delegatee !== 'string' || !delegatee) return ['delegation_no_delegatee', []];
     if (delegatee !== link.subject) return ['delegation_subject_mismatch', []];
     let state: string;
     try {
@@ -1041,18 +1222,23 @@ async function verifyGrant(grant: Obj, issuer: string, ctx: ChainContext): Promi
   const proofs = readProofs(grant, issuer, ctx.nowNs, ctx.skew);
   if (typeof proofs === 'string') return 'delegation_signature_invalid';
   const keys = await ctx.source.keys(issuer, edVm(proofs), proofs.kind !== 'single' ? mlVm(proofs) : null);
-  if (!keys.ed25519) return 'delegation_issuer_key_unresolved';
+  if (keys.problem || !keys.ed25519) return 'delegation_issuer_key_unresolved';
   const postQuantum = ctx.requirePostQuantum || keys.publishesMlDsa44;
   let ok: boolean;
   try {
-    if (proofs.kind === 'single' || !postQuantum) {
+    if (proofs.kind === 'single') {
       if (postQuantum) return 'delegation_signature_invalid';
-      // Without the post-quantum key, the composite cannot be split into a
-      // proof that verifies on its own.
-      if (proofs.kind === 'composite') return 'delegation_signature_invalid';
       ok = verifyProof({ ...grant, proof: proofs.eddsa }, keys.ed25519);
-    } else {
+    } else if (keys.mldsa44) {
+      // The ML-DSA-44 member is checked whenever its key is known (caller,
+      // resolver or DID document); the earlier composite too.
       ok = checkProofs(grant, proofs, keys, { postQuantum: true, explicit: false }) === null;
+    } else if (postQuantum || proofs.kind === 'composite') {
+      // Required but no key, or a composite that cannot be split into a
+      // proof that verifies on its own.
+      return 'delegation_signature_invalid';
+    } else {
+      ok = verifyProof({ ...grant, proof: proofs.eddsa }, keys.ed25519);
     }
   } catch {
     ok = false;

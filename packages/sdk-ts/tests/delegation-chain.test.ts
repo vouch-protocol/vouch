@@ -32,9 +32,12 @@ describe('delegation-chain vector', () => {
 
     test(`full verify agrees: ${c.name}`, async () => {
       const issuer = c.credential.issuer as string;
+      // The vector runs the same credential through several checks, so the
+      // replay store (on by default) is turned off here.
       const r = await Verifier.verify(c.credential, issuer.slice('did:key:'.length), 30, {
         now: new Date(c.now),
         trustedRoots: c.trustedRoots,
+        replayStore: false,
       });
       expect(r.isValid).toBe(c.expected === null);
     });
@@ -44,6 +47,7 @@ describe('delegation-chain vector', () => {
         now: new Date(c.now),
         trustedRoots: c.trustedRoots,
         allowDidResolution: false,
+        replayStore: false,
       });
       expect(r.isValid).toBe(c.expected === null);
     });

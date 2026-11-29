@@ -55,7 +55,7 @@ if (result.isValid) {
 A verdict of valid always means a signature was checked.
 
 ```typescript
-import { verify, MemoryReplayStore } from '@vouch-protocol-official/sdk';
+import { verify } from '@vouch-protocol-official/sdk';
 
 // With no key, the issuer's key is found from its DID: a did:key offline, a
 // did:web from its DID document (only a key listed under assertionMethod).
@@ -72,11 +72,13 @@ const r3 = await verify(credential, issuerPublicKey, { trustedRoots: ['yourcompa
 What the verifier checks, in order:
 
 1. The credential's shape: the VC 2.0 context first, the `VerifiableCredential` and `VouchCredential` types, an issuer DID, a supported `vouchVersion`, a non-empty `intent.resource`, and the validity window. Every proof must be made for `assertionMethod` by a verification method of the issuer, and a proof's `created` and `expires`, when present, are checked too.
-2. For a delegation chain: a chain larger than 1 MiB is refused, and the trusted starting points must be known, before any signature is checked. There is no fixed depth limit; pass `maxDepth` to set one.
-3. The issuer's key, then the signature. When no key can be found the answer is "no key to check the signature with". A post-quantum proof set needs both proofs; when you pass `mldsa44PublicKey` or `requirePostQuantum`, or the issuer's DID document publishes an ML-DSA-44 key, a classical proof alone is refused.
+2. For a delegation chain: a chain larger than 1 MiB is refused, the trusted starting points must be known, and the links must run unbroken from a trusted root to the issuer, all before any key is looked up or any document fetched. There is no fixed depth limit; pass `maxDepth` to set one.
+3. The issuer's key, then the signature. When no key can be found the answer is "no key to check the signature with". For a did:key issuer, any key you pass (directly, in trusted roots or from a resolver) must be the key the DID encodes, and a key you pinned that cannot be used is refused rather than replaced. A post-quantum proof set needs both proofs; when you pass `mldsa44PublicKey` or `requirePostQuantum`, or the issuer's DID document publishes an ML-DSA-44 key, a classical proof alone is refused.
 4. The delegation chain: every grant's signature, linkage and window, and that no step is broader than the one before it.
 5. `credentialStatus`, when present, on the credential and on every grant. The status list is fetched over https with a deadline and a size limit, its signature and issuer are checked, and any failure refuses the credential (`revoked`, `suspended` or `status_unavailable`). Pass `checkStatus: false` to turn this off.
-6. Replay, when you pass a `replayStore`: each credential is accepted once. Without a store there is no replay tracking at all.
+6. Replay. Vouch Protocol remembers every credential it accepts until it expires, so the same credential can never be used twice; if you run more than one server, give them one shared store. A second presentation is refused with "this credential was already used". `verify()` keeps one in-memory store and each `Verifier` keeps its own; pass `replayStore` to share one (for example Redis), or `replayStore: false` to turn this off. With a store, a credential valid for longer than 12 hours is refused ("validity window too long for replay protection"); `maxReplayWindowSeconds` changes the limit.
+
+DID documents and status lists are fetched over https from public addresses only: an address that is private, loopback or link-local, and `localhost`, is refused, and on Node every address a name resolves to is checked and the connection goes to a checked one. One verification spends at most 20 seconds fetching (`maxFetchMs`).
 
 The refusal reason is in `result.error`. A bad `clockSkewSeconds` (anything outside 0 to 120) or a `now` that is not a valid time throws, because it is a setting to fix rather than a credential to refuse.
 
