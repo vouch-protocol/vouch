@@ -207,7 +207,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `vouch.timefmt` (the one protocol-time parser), `Verifier.check_structure_only`,
   and `vouch.status_list.check_credential_status`, the full status check.
 - `Signer.sign_status_list(status_list)` signs a status list as the issuer, ready
-  to publish (`post_quantum=True` for a proof set).
+  to publish (`post_quantum=True` for a proof set; for a did:key issuer, use it
+  only when its credentials carry both proofs, or classical-only credentials
+  read `status_unavailable`).
 - Rust core and bindings: `verify_with_roots`, `verify_with_keys` and
   `check_credential_status` (C `vouch_verify_with_roots`, `vouch_verify_with_keys`,
   `vouch_check_credential_status`; WASM `verifyWithRoots`, `verifyWithKeys`,

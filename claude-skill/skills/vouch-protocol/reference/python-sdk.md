@@ -224,8 +224,9 @@ entry = build_status_list_entry(
 # Revoke later
 status_list.revoke(index)
 store.save(status_list)
-published = signer.sign_status_list(status_list)   # valid_seconds=, post_quantum=True for a proof set
-# publish the signed list at the stable URL
+published = signer.sign_status_list(status_list)   # valid_seconds=; post_quantum=True only if every credential carries both proofs
+# publish the signed list at the stable URL. With post_quantum=True, a did:key
+# issuer's credentials that carry a single classical proof read status_unavailable.
 
 # Verifier side: credentialStatus is checked by default
 ok, passport = vouch.verify(signed)   # refused with "revoked" once the bit is set

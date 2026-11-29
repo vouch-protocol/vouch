@@ -1262,7 +1262,7 @@ published = signer.sign_status_list(status_list)
 
 `sign_status_list` also takes `valid_seconds` (30 days by default),
 `valid_from`, `credential_id` (the list's URL by default) and
-`post_quantum=True` for a proof set. `vouch.verify` and
+`post_quantum=True` for a proof set. For a did:key issuer, a credential with a single classical proof then reads `status_unavailable`, so use `post_quantum=True` only when the issuer signs its credentials with both proofs. `vouch.verify` and
 `check_credential_status` accept the result.
 
 #### Verifier side
