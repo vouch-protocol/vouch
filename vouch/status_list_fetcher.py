@@ -5,21 +5,34 @@ Provides a reference verifier-side fetcher with an in-memory TTL cache. The
 spec's `Implementations SHOULD cache status lists locally and refresh them
 on verification failure` requirement is implemented here.
 
+Every fetch goes through :mod:`vouch.ssrf`: https only, public addresses only,
+the connection pinned to a checked address, one deadline for the whole fetch,
+a byte cap, and no redirects (a 3xx answer is an error). The JSON body is
+refused when it nests too deeply. A cached list is kept no longer than the
+cache TTL and never past the list's own ``validUntil``. Failures are never
+cached. Callers get their own copy of the list, so changing it cannot change
+the cache.
+
 Production deployments with multiple verifier instances SHOULD substitute a
-shared cache (Redis, CDN) and may want to plug in conditional-fetch handling
-(ETag, Last-Modified) which this reference fetcher supports opportunistically.
+shared cache (Redis, CDN).
 """
 
 from __future__ import annotations
 
+import copy
+import json
+import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional
+from datetime import datetime, timezone
+from typing import Any, Callable, Dict, Optional
 
-import httpx
-
+from . import ssrf, timefmt
 
 DEFAULT_CACHE_TTL_SECONDS = 300  # 5 minutes
+DEFAULT_MAX_CACHE_ENTRIES = 1024
+
+STATUS_LIST_ACCEPT = "application/vc+ld+json, application/ld+json, application/json"
 
 
 class StatusListFetchError(Exception):
@@ -29,9 +42,24 @@ class StatusListFetchError(Exception):
 @dataclass
 class _CacheEntry:
     credential: Dict[str, Any]
-    fetched_at: float
-    etag: Optional[str] = None
-    last_modified: Optional[str] = None
+    expires_at: float  # time.monotonic()
+
+
+# (url, timeout_seconds, max_bytes) -> body of a 200 answer
+Transport = Callable[[str, float, int], bytes]
+
+
+def _ssrf_transport(url: str, timeout: float, max_bytes: int) -> bytes:
+    # fetch_bytes bounds the whole fetch by three times `timeout`, so a third
+    # of the caller's budget is passed. max_redirects=0: a redirect is an
+    # error, never followed.
+    return ssrf.fetch_bytes(
+        url,
+        timeout=timeout / 3.0,
+        max_bytes=max_bytes,
+        max_redirects=0,
+        accept=STATUS_LIST_ACCEPT,
+    )
 
 
 @dataclass
@@ -39,37 +67,31 @@ class StatusListFetcher:
     """
     Synchronous HTTP fetcher for BitstringStatusListCredential URLs.
 
-    Uses an in-memory cache keyed by URL with a configurable TTL. On cache hit
-    within TTL, returns the cached credential directly. On miss or expiry,
-    issues a conditional GET (If-None-Match / If-Modified-Since when ETag /
-    Last-Modified are known) and returns the refreshed credential.
+    Uses an in-memory cache keyed by URL. On a cache hit that has not expired,
+    returns a copy of the cached credential. On a miss or expiry, fetches the
+    list again.
 
     Attributes:
       cache_ttl_seconds: How long to consider a cached credential fresh.
-        Default 300 (5 minutes).
-      timeout_seconds: HTTP request timeout. Default 10.
+        Default 300 (5 minutes). A list is never served past its own
+        ``validUntil``, whatever the TTL.
+      timeout_seconds: The most seconds one whole fetch may take, from the
+        DNS lookup to the last byte. Default 10.
       max_response_bytes: Reject responses larger than this. Default 5 MiB.
-      client: Optional pre-configured `httpx.Client`. If not provided, a
-        client is constructed on first use with sensible defaults.
+      max_cache_entries: The most URLs kept in the cache. Default 1024.
+      transport: ``(url, timeout_seconds, max_bytes) -> body bytes`` of a 200
+        answer, raising on anything else. Defaults to
+        :func:`vouch.ssrf.fetch_bytes` with redirects refused; tests replace
+        it.
     """
 
     cache_ttl_seconds: float = DEFAULT_CACHE_TTL_SECONDS
     timeout_seconds: float = 10.0
     max_response_bytes: int = 5 * 1024 * 1024
-    client: Optional[httpx.Client] = None
-    _cache: Dict[str, _CacheEntry] = field(default_factory=dict, init=False)
-
-    def _get_client(self) -> httpx.Client:
-        if self.client is None:
-            self.client = httpx.Client(
-                timeout=self.timeout_seconds,
-                follow_redirects=False,
-                headers={
-                    "User-Agent": "vouch-protocol/status-list-fetcher",
-                    "Accept": "application/json, application/ld+json",
-                },
-            )
-        return self.client
+    max_cache_entries: int = DEFAULT_MAX_CACHE_ENTRIES
+    transport: Optional[Transport] = None
+    _cache: Dict[str, _CacheEntry] = field(default_factory=dict, init=False, repr=False)
+    _lock: Any = field(default_factory=threading.Lock, init=False, repr=False)
 
     def get(self, url: str, *, force_refresh: bool = False) -> Dict[str, Any]:
         """
@@ -82,94 +104,119 @@ class StatusListFetcher:
             the case where the cached list is stale.
 
         Returns:
-          The parsed credential as a dict.
+          The parsed credential as a dict (the caller's own copy).
 
         Raises:
-          StatusListFetchError: on HTTP error, oversized response, or invalid JSON.
+          StatusListFetchError: on an unsafe URL, a fetch failure, a non-200
+            answer (redirects included), an oversized response, or a body
+            that is not a JSON object.
         """
-        if not url:
+        if not isinstance(url, str) or not url:
             raise StatusListFetchError("url is required")
         if not url.startswith("https://"):
-            raise StatusListFetchError(f"status list URL must be https://, got {url!r}")
+            raise StatusListFetchError("status list URL must be https://")
 
-        entry = self._cache.get(url)
-        now = time.monotonic()
-        if entry is not None and not force_refresh:
-            age = now - entry.fetched_at
-            if age < self.cache_ttl_seconds:
-                return entry.credential
+        if not force_refresh:
+            with self._lock:
+                entry = self._cache.get(url)
+                if entry is not None:
+                    if time.monotonic() < entry.expires_at:
+                        return copy.deepcopy(entry.credential)
+                    del self._cache[url]
 
-        headers: Dict[str, str] = {}
-        if entry is not None:
-            if entry.etag:
-                headers["If-None-Match"] = entry.etag
-            if entry.last_modified:
-                headers["If-Modified-Since"] = entry.last_modified
-
-        try:
-            response = self._get_client().get(url, headers=headers)
-        except httpx.HTTPError as exc:
-            raise StatusListFetchError(f"http error fetching {url}: {exc}") from exc
-
-        if response.status_code == 304 and entry is not None:
-            entry.fetched_at = now
-            return entry.credential
-
-        if response.status_code >= 400:
-            raise StatusListFetchError(
-                f"http {response.status_code} fetching {url}: {response.text[:200]}"
-            )
-
-        content_length = response.headers.get("content-length")
-        if content_length is not None:
-            try:
-                if int(content_length) > self.max_response_bytes:
-                    raise StatusListFetchError(
-                        f"response too large ({content_length} bytes) for {url}"
-                    )
-            except ValueError:
-                pass
-
-        body = response.content
-        if len(body) > self.max_response_bytes:
-            raise StatusListFetchError(f"response too large ({len(body)} bytes) for {url}")
-
-        try:
-            credential = response.json()
-        except ValueError as exc:
-            raise StatusListFetchError(f"invalid JSON from {url}: {exc}") from exc
-
-        if not isinstance(credential, dict):
-            raise StatusListFetchError(
-                f"expected JSON object from {url}, got {type(credential).__name__}"
-            )
-
-        self._cache[url] = _CacheEntry(
-            credential=credential,
-            fetched_at=now,
-            etag=response.headers.get("etag"),
-            last_modified=response.headers.get("last-modified"),
-        )
+        # The lock is not held during the fetch.
+        credential = _parse_body(self._fetch(url))
+        ttl = self._ttl_for(credential)
+        if ttl > 0:
+            with self._lock:
+                if url not in self._cache and len(self._cache) >= self.max_cache_entries:
+                    self._purge_expired_locked()
+                    if len(self._cache) >= self.max_cache_entries:
+                        # Make room by dropping the entry closest to expiry.
+                        soonest = min(self._cache, key=lambda k: self._cache[k].expires_at)
+                        del self._cache[soonest]
+                self._cache[url] = _CacheEntry(
+                    credential=copy.deepcopy(credential),
+                    expires_at=time.monotonic() + ttl,
+                )
         return credential
+
+    def _fetch(self, url: str) -> bytes:
+        send = self.transport or _ssrf_transport
+        try:
+            body = send(url, self.timeout_seconds, self.max_response_bytes)
+        except Exception as exc:  # noqa: BLE001 - every fetch failure is one error type
+            raise StatusListFetchError("status list could not be fetched") from exc
+        if not isinstance(body, (bytes, bytearray)):
+            raise StatusListFetchError("status list could not be fetched")
+        if len(body) > self.max_response_bytes:
+            raise StatusListFetchError("status list response is too large")
+        return bytes(body)
+
+    def _ttl_for(self, credential: Dict[str, Any]) -> float:
+        ttl = float(self.cache_ttl_seconds)
+        valid_until = credential.get("validUntil")
+        if valid_until is not None:
+            try:
+                until = timefmt.parse_protocol_time(valid_until)
+            except timefmt.ProtocolTimeError:
+                return 0.0  # unreadable: the verifier refuses it; never cache it
+            ttl = min(ttl, (until - datetime.now(timezone.utc)).total_seconds())
+        return ttl
+
+    def _purge_expired_locked(self) -> None:
+        now = time.monotonic()
+        for key in [k for k, v in self._cache.items() if v.expires_at <= now]:
+            del self._cache[key]
 
     def invalidate(self, url: Optional[str] = None) -> None:
         """
         Drop a cached entry for `url`, or the entire cache if `url` is None.
         """
-        if url is None:
-            self._cache.clear()
-        else:
-            self._cache.pop(url, None)
+        with self._lock:
+            if url is None:
+                self._cache.clear()
+            else:
+                self._cache.pop(url, None)
 
     def close(self) -> None:
-        """Close the underlying httpx client if one was created."""
-        if self.client is not None:
-            self.client.close()
-            self.client = None
+        """Drop the cache. No connection is kept open between fetches."""
+        self.invalidate()
+
+
+def _parse_body(body: bytes) -> Dict[str, Any]:
+    from .keys import _json_too_deep
+
+    # Checked on the raw text first, so a deeply nested document is refused
+    # before the parser, or anything that walks the result, can recurse on it.
+    if _json_too_deep(body, ssrf.MAX_JSON_DEPTH):
+        raise StatusListFetchError("status list JSON is nested too deeply")
+    try:
+        credential = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
+        raise StatusListFetchError("status list is not valid JSON") from exc
+    if not isinstance(credential, dict):
+        raise StatusListFetchError("status list is not a JSON object")
+    return credential
+
+
+_default_lock = threading.Lock()
+_default_instance: Optional[StatusListFetcher] = None
+
+
+def default_fetcher() -> StatusListFetcher:
+    """The process-wide fetcher used when a caller does not supply one."""
+    global _default_instance
+    with _default_lock:
+        if _default_instance is None:
+            _default_instance = StatusListFetcher()
+        return _default_instance
 
 
 __all__ = [
     "DEFAULT_CACHE_TTL_SECONDS",
+    "DEFAULT_MAX_CACHE_ENTRIES",
     "StatusListFetchError",
     "StatusListFetcher",
+    "default_fetcher",
 ]
