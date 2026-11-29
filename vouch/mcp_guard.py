@@ -20,8 +20,14 @@ rejected with ``PermissionError`` (configurable).
 Security boundary: the guard authenticates the *caller* (a valid signature from
 a trusted issuer) and, when configured, that the declared intent matches the
 route. It does NOT by itself bind the credential to the specific argument values
-of this call, and it does NOT provide replay protection; pair it with intent
-policy and the nonce tracker (``vouch.MemoryNonceTracker``) when those matter.
+of this call; pair it with intent policy when that matters.
+
+Replay protection is on: each guarded server (one ``guard_mcp`` call, one
+``guard_tools`` list, or one ``require_signed`` decorator) remembers every
+credential it accepts until it expires, so the same credential is accepted once
+across all of that server's tools. Pass ``replay_store=`` to share one store
+(for several servers or very high traffic, the shared Redis store,
+``vouch.RedisNonceTracker``), or ``replay_store=False`` to turn it off.
 """
 
 from __future__ import annotations
@@ -51,6 +57,7 @@ def require_signed(
     pass_credential: bool = False,
     inject_passport: bool = False,
     on_reject: str = "raise",
+    replay_store: Optional[Any] = None,
 ):
     """Decorator: require a valid Vouch credential before a tool runs.
 
@@ -80,6 +87,9 @@ def require_signed(
       inject_passport: pass the verified passport as ``vouch_passport``.
       on_reject: ``"raise"`` (default) raises ``PermissionError``; ``"none"``
         returns None without running the tool.
+      replay_store: where accepted credentials are remembered, so each is
+        accepted once (by default a store of this decorator's own). Pass one
+        store to several decorators to share it, or False to turn it off.
     """
     gate = CredentialGate(
         public_key=public_key,
@@ -88,6 +98,7 @@ def require_signed(
         require_action=require_action,
         require_target=require_target,
         require_resource=require_resource,
+        replay_store=replay_store,
     )
 
     # Bare-decorator support: @require_signed with no parentheses passes the
@@ -149,12 +160,21 @@ def guard_mcp(server: Any, trusted_dids: Optional[Any] = None, **guard_kwargs: A
     guarded; the credential must reach each tool under the ``vouch_credential``
     argument (see :func:`require_signed`).
 
+    Every tool of the server shares one replay store, so a credential is
+    accepted once by the whole server, not once per tool. Pass
+    ``replay_store=`` to use your own (a shared Redis store for several
+    servers) or ``replay_store=False`` to turn replay protection off.
+
     Raises:
       TypeError: if the server exposes none of the recognized hooks. Use the
         per-tool :func:`require_signed` decorator in that case.
     """
     if trusted_dids is not None:
         guard_kwargs.setdefault("trusted_dids", trusted_dids)
+    if guard_kwargs.get("replay_store") is None:
+        from vouch.nonce import MemoryNonceTracker
+
+        guard_kwargs["replay_store"] = MemoryNonceTracker()
 
     for attr, kind in (
         ("tool", "decorator"),
