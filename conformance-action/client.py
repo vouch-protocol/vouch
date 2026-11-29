@@ -24,8 +24,9 @@ import os
 import sys
 import urllib.request
 
-from vouch import jcs, keys
+from vouch import data_integrity, jcs, keys
 from vouch.audit_trail import AuditTrail
+from vouch.nonce import replay_key
 from vouch.signer import Signer
 from vouch.status_list import (
     StatusList,
@@ -81,26 +82,35 @@ def respond_validity_window(challenge: dict, _signer: Signer) -> dict:
 
 
 def respond_nonce_replay(challenge: dict, _signer: Signer) -> dict:
-    # A conformant verifier tracks credential ids and rejects a repeat.
+    # A conformant verifier with a replay store accepts each credential the
+    # first time it is presented and refuses every repeat.
+    inp = challenge["input"]
+    public_key = public_jwk_from_b64(inp["publicKeyB64"])
     seen: set[str] = set()
-    cred_id = challenge["input"]["credential"]["id"]
-    first = cred_id not in seen
-    seen.add(cred_id)
-    second = cred_id not in seen
-    return {"firstAccepted": first, "secondAccepted": second}
+    accepted = []
+    for index in inp["sequence"]:
+        credential = inp["credentials"][index]
+        valid, _ = Verifier.verify(credential, public_key=public_key)
+        key = replay_key(credential["issuer"], credential["proof"]["proofValue"])
+        accepted.append(bool(valid) and key not in seen)
+        seen.add(key)
+    return {"accepted": accepted}
 
 
-def respond_revocation(challenge: dict, _signer: Signer) -> dict:
+def respond_revocation(challenge: dict, signer: Signer) -> dict:
+    # The list is issued and signed by the implementation itself.
     inp = challenge["input"]
     status_list = StatusList(status_list_id=inp["statusListId"])
     status_list.set_status(inp["revokedIndex"], True)
     entry = lambda index: build_status_list_entry(  # noqa: E731
         status_list_credential=inp["statusListId"], status_list_index=index
     )
+    listing = build_status_list_credential(issuer_did=signer.did, status_list=status_list)
+    listing["proof"] = data_integrity.build_proof(
+        listing, signer._credential_signer(), signer.verification_method_id()
+    )
     return {
-        "statusListCredential": build_status_list_credential(
-            issuer_did="did:web:conformance.vouch-protocol.com", status_list=status_list
-        ),
+        "statusListCredential": listing,
         "revokedEntry": entry(inp["revokedIndex"]),
         "activeEntry": entry(inp["activeIndex"]),
     }
