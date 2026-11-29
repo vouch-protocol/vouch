@@ -23,7 +23,7 @@ from __future__ import annotations
 import logging
 import os
 import stat
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -91,41 +91,67 @@ def _parse_lines(text: str) -> List[str]:
     return roots
 
 
+def _read_saved() -> Tuple[List[str], Optional[str]]:
+    """(the saved roots, None), or ([], why the file is not used).
+
+    The file is opened without following a link, then checked on the open
+    handle: it must be a regular file owned by this user, not writable by
+    others, and at most 64 KiB, since anyone who can write it decides whom
+    this account trusts.
+    """
+    path = roots_file()
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except FileNotFoundError:
+        return [], None
+    except OSError:
+        return [], f"{path} cannot be opened (is it a link?)"
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return [], f"{path} is not a regular file"
+        if os.name == "posix":
+            if info.st_uid != os.getuid():
+                return [], f"{path} belongs to another user"
+            if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+                return [], f"{path} can be changed by other users (run: chmod 600 {path})"
+        if info.st_size > _MAX_FILE_BYTES:
+            return [], f"{path} is too large"
+        with os.fdopen(fd, "rb") as f:
+            fd = -1
+            data = f.read(_MAX_FILE_BYTES + 1)
+    except OSError:
+        return [], f"{path} cannot be read"
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return [], f"{path} is not UTF-8 text"
+    return _parse_lines(text), None
+
+
 def saved_roots() -> List[str]:
     """The roots saved with ``vouch trust``, or an empty list.
 
-    The file is ignored (with a warning) when it is not a regular file, is
-    larger than 64 KiB, or can be changed by other users, since anyone who can
-    write it decides whom this account trusts.
+    A file that is not safe to trust (see :func:`_read_saved`) is ignored,
+    with a warning.
     """
-    path = roots_file()
-    try:
-        info = os.lstat(path)
-    except FileNotFoundError:
-        return []
-    except OSError:
-        logger.warning("Cannot read %s; no saved trusted roots are used", path)
-        return []
-    if not stat.S_ISREG(info.st_mode):
-        logger.warning("%s is not a regular file; no saved trusted roots are used", path)
-        return []
-    if os.name == "posix" and info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-        logger.warning(
-            "%s can be changed by other users; no saved trusted roots are used (run: chmod 600 %s)",
-            path,
-            path,
-        )
-        return []
-    if info.st_size > _MAX_FILE_BYTES:
-        logger.warning("%s is too large; no saved trusted roots are used", path)
-        return []
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            text = f.read(_MAX_FILE_BYTES + 1)
-    except (OSError, UnicodeDecodeError):
-        logger.warning("Cannot read %s; no saved trusted roots are used", path)
-        return []
-    return _parse_lines(text)
+    roots, problem = _read_saved()
+    if problem is not None:
+        logger.warning("%s; no saved trusted roots are used", problem)
+    return roots
+
+
+def _saved_for_change() -> List[str]:
+    """The saved roots, for a change: a file that is ignored is never
+    overwritten, so earlier roots are not silently lost."""
+    roots, problem = _read_saved()
+    if problem is not None:
+        raise TrustedRootError(f"{problem}; fix or remove it before changing the trusted roots")
+    return roots
 
 
 def env_roots() -> Optional[List[str]]:
@@ -173,10 +199,11 @@ def add_root(value: str) -> str:
     """Save a trusted root. Returns the DID saved.
 
     Raises:
-      TrustedRootError: ``value`` is not a DID or domain name.
+      TrustedRootError: ``value`` is not a DID or domain name, or the saved
+        file exists but is not safe to use (it is left as it is).
     """
     root = normalize_root(value)
-    roots = saved_roots()
+    roots = _saved_for_change()
     if root not in roots:
         roots.append(root)
         _write(roots)
@@ -190,7 +217,7 @@ def remove_root(value: str) -> bool:
       TrustedRootError: ``value`` is not a DID or domain name.
     """
     root = normalize_root(value)
-    roots = saved_roots()
+    roots = _saved_for_change()
     if root not in roots:
         return False
     _write([r for r in roots if r != root])

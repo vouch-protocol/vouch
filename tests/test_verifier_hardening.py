@@ -113,7 +113,7 @@ def test_verify_without_key_resolves_a_did_web_issuer_through_its_document(serve
     cred = Signer(private_key=priv, did=VICTIM).sign(intent=INTENT)
     serve({VICTIM: _doc(VICTIM, [_vm(VICTIM + "#key-1", VICTIM, raw)], [VICTIM + "#key-1"])})
     assert Verifier.verify(cred)[0] is True
-    assert vouch.verify(cred)[0] is True
+    assert vouch.verify(cred, replay_store=False)[0] is True
     serve({})
     outcome = Verifier.verify(cred)
     assert outcome == (False, None) and outcome.reason == REASON_NO_KEY
@@ -147,7 +147,8 @@ def test_async_verifier_resolves_did_key_and_dual_proof_issuers(serve):
     )
 
     async def run():
-        async with AsyncVerifier() as v:
+        # One credential is checked twice here, so replay protection is off.
+        async with AsyncVerifier(nonce_tracker=False) as v:
             return (
                 (await v.check_vouch_credential(cred))[0],
                 (await v.check_vouch_credential(dual))[0],
@@ -644,9 +645,9 @@ def test_shape_rules_refuse_before_any_signature(path, value):
 def test_a_relative_resource_name_is_a_valid_resource():
     signer = _did_key_signer()
     cred = signer.sign(intent=dict(INTENT, resource="reports/q3.txt"))
-    assert Verifier.verify(cred)[0] is True
-    assert Verifier.verify(cred, expected_resource="reports/q3.txt")[0] is True
-    assert Verifier.verify(cred, expected_resource="reports/q4.txt")[0] is False
+    assert Verifier.verify(cred, replay_store=False)[0] is True
+    assert Verifier.verify(cred, expected_resource="reports/q3.txt", replay_store=False)[0] is True
+    assert Verifier.verify(cred, expected_resource="reports/q4.txt", replay_store=False)[0] is False
 
 
 def test_issuance_refuses_a_resource_that_is_not_a_string():
@@ -807,11 +808,11 @@ def test_a_revoked_grant_refuses_the_chain():
     outcome = Verifier.verify(
         leaf, trusted_roots=[root.did], status_fetch=lambda u: copy.deepcopy(doc)
     )
-    assert outcome[0] is False and outcome.reason == "delegation: revoked"
+    assert outcome[0] is False and outcome.reason == "delegation_revoked"
     assert Verifier.verify(leaf, trusted_roots=[root.did], check_status=False)[0] is True
     # An unreachable status list for the grant refuses too.
     down = Verifier.verify(leaf, trusted_roots=[root.did], status_fetch=lambda u: {}.pop("x"))
-    assert down.reason == "delegation: status_unavailable"
+    assert down.reason == "delegation_status_unavailable"
 
 
 def test_replay_store_accepts_a_credential_once():
@@ -819,12 +820,13 @@ def test_replay_store_accepts_a_credential_once():
     store = MemoryNonceTracker()
     assert Verifier.verify(cred, replay_store=store)[0] is True
     second = Verifier.verify(cred, replay_store=store)
-    assert second[0] is False and "replay" in second.reason
+    assert second[0] is False and second.reason == "this credential was already used"
     verifier = Verifier(replay_store=MemoryNonceTracker())
     assert verifier.check_vouch_credential(cred)[0] is True
     assert verifier.check_vouch_credential(cred)[0] is False
-    # Without a store there is no replay tracking.
-    assert Verifier.verify(cred)[0] is True and Verifier.verify(cred)[0] is True
+    # Turned off explicitly, there is no replay tracking.
+    assert Verifier.verify(cred, replay_store=False)[0] is True
+    assert Verifier.verify(cred, replay_store=False)[0] is True
 
 
 def test_a_failing_replay_store_refuses():
@@ -856,7 +858,7 @@ def test_async_verifier_honours_roots_and_resolvers_for_chains():
     leaf = agent.sign(intent=INTENT, parent_credential=grant)
 
     async def run():
-        v = AsyncVerifier(allow_did_resolution=False)
+        v = AsyncVerifier(allow_did_resolution=False, nonce_tracker=False)
         return (
             (await v.check_vouch_credential(leaf))[0],
             (await v.check_vouch_credential(leaf, trusted_roots=[root.did]))[0],

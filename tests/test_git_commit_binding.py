@@ -117,13 +117,63 @@ def test_a_commit_signed_by_the_trailer_key_verifies(signed_repo):
     assert result.derived_did == did
 
 
+OTHER_KEY_DID = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+
+
 @needs_ssh
 def test_a_trailer_naming_another_key_is_refused(signed_repo):
     repo, did, _ = signed_repo
-    commit = _commit(repo, "work\n\nVouch-DID: did:vouch:000000000000")
+    commit = _commit(repo, f"work\n\nVouch-DID: {OTHER_KEY_DID}")
     result = verification.verify_commit_vouch_signature(commit)
     assert result.verified is False
     assert "mismatch" in result.error
+    assert verification.verify_commit_signature_self_contained(commit).verified is False
+
+
+@needs_ssh
+def test_a_legacy_short_trailer_is_reported_and_never_verified(signed_repo):
+    repo, did, tmp_path = signed_repo
+    raw = verification.ed25519_public_key_from_ssh_blob(
+        base64.b64decode((tmp_path / "id_ed25519.pub").read_text().split()[1])
+    )
+    legacy = verification.legacy_did_from_public_key_bytes(raw)
+    commit = _commit(repo, f"work\n\nVouch-DID: {legacy}")
+    for result in (
+        verification.verify_commit_vouch_signature(commit),
+        verification.verify_commit_signature_self_contained(commit),
+    ):
+        assert result.verified is False
+        assert result.legacy is True
+        assert result.derived_did == did
+
+
+@needs_ssh
+def test_the_self_contained_check_needs_no_allowed_signers(signed_repo):
+    repo, did, tmp_path = signed_repo
+    commit = _commit(repo, f"work\n\nVouch-DID: {did}")
+    (tmp_path / "allowed_signers").write_text("")
+    assert verification.verify_commit_vouch_signature(commit).verified is False
+    assert verification.verify_commit_signature_self_contained(commit).verified is True
+
+
+@needs_ssh
+def test_vouch_git_verify_uses_the_shared_check(signed_repo, capsys):
+    from vouch import cli
+
+    repo, did, _ = signed_repo
+    good = _commit(repo, f"work\n\nVouch-DID: {did}")
+    assert cli.main(["git", "verify", good]) == 0
+    out = capsys.readouterr().out
+    assert "Verified: 1" in out
+    bad = _commit(repo, f"work\n\nVouch-DID: {OTHER_KEY_DID}")
+    assert cli.main(["git", "verify", bad, "--strict"]) == 1
+    assert "mismatch" in capsys.readouterr().out
+    assert cli.main(["git", "verify", "0" * 40, "--strict"]) == 1
+
+
+def test_a_revision_that_looks_like_an_option_is_never_passed_to_git():
+    assert verification.resolve_commit("--output=/tmp/x") is None
+    assert verification.resolve_commit("") is None
 
 
 @needs_ssh
@@ -146,9 +196,13 @@ def test_the_github_path_binds_through_the_ssh_signature(signed_repo):
     ok = verification.verify_commit_from_github_api(_github_commit(signature, did), "o")
     assert ok.verified is True, ok.error
     other = verification.verify_commit_from_github_api(
-        _github_commit(signature, "did:vouch:000000000000"), "o"
+        _github_commit(signature, OTHER_KEY_DID), "o"
     )
     assert other.verified is False
+    legacy = verification.verify_commit_from_github_api(
+        _github_commit(signature, "did:vouch:000000000000"), "o"
+    )
+    assert legacy.verified is False and legacy.legacy is True
 
 
 def test_ssh_signature_parsing_refuses_junk():

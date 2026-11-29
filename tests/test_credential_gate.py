@@ -44,9 +44,14 @@ class TestCredentialGateCore:
         assert "missing" in result.reason
 
     def test_accepts_json_string_and_dict(self, issuer, credential):
-        gate = CredentialGate(public_key=issuer.public_key_jwk)
+        gate = CredentialGate(public_key=issuer.public_key_jwk, replay_store=False)
         assert gate.check(credential).ok
         assert gate.check(json.dumps(credential)).ok
+        # By default a gate accepts a credential once.
+        once = CredentialGate(public_key=issuer.public_key_jwk)
+        assert once.check(credential).ok
+        again = once.check(json.dumps(credential))
+        assert not again.ok and "already used" in again.reason
 
     def test_trusted_keys_allowlist(self, issuer, credential):
         gate = CredentialGate(trusted_keys={issuer.did: issuer.public_key_jwk})

@@ -79,13 +79,18 @@ class TestAuditorIssueVouch:
         with pytest.raises(ValueError, match="did"):
             auditor.issue_vouch({})
 
+    # An auditor certificate is a long-lived credential that is checked again
+    # and again, not a one-time presentation, so replay protection is off.
+
     def test_issue_vouch_default_reputation(self, auditor, auditor_keypair):
         """issue_vouch() uses default reputation score when not provided."""
         _, public_key = auditor_keypair
 
         result = auditor.issue_vouch({"did": "did:web:test-agent.com"})
 
-        is_valid, passport = Verifier.verify(result["certificate"], public_key=_ed_pub(public_key))
+        is_valid, passport = Verifier.verify(
+            result["certificate"], public_key=_ed_pub(public_key), replay_store=False
+        )
 
         assert is_valid
         assert passport.reputation_score == 50  # Default
@@ -96,11 +101,11 @@ class TestAuditorIssueVouch:
         pub = _ed_pub(public_key)
 
         result = auditor.issue_vouch({"did": "did:web:test.com", "reputation_score": 150})
-        _, passport = Verifier.verify(result["certificate"], public_key=pub)
+        _, passport = Verifier.verify(result["certificate"], public_key=pub, replay_store=False)
         assert passport.reputation_score == 100
 
         result = auditor.issue_vouch({"did": "did:web:test.com", "reputation_score": -50})
-        _, passport = Verifier.verify(result["certificate"], public_key=pub)
+        _, passport = Verifier.verify(result["certificate"], public_key=pub, replay_store=False)
         assert passport.reputation_score == 0
 
     def test_issue_vouch_custom_expiry(self, auditor, auditor_keypair):
@@ -109,7 +114,9 @@ class TestAuditorIssueVouch:
 
         result = auditor.issue_vouch({"did": "did:web:test.com"}, expiry_seconds=3600)
 
-        _, passport = Verifier.verify(result["certificate"], public_key=_ed_pub(public_key))
+        _, passport = Verifier.verify(
+            result["certificate"], public_key=_ed_pub(public_key), replay_store=False
+        )
 
         vf = datetime.fromisoformat(passport.valid_from.replace("Z", "+00:00"))
         vu = datetime.fromisoformat(passport.valid_until.replace("Z", "+00:00"))
@@ -131,7 +138,9 @@ class TestAuditorVerification:
             }
         )
 
-        is_valid, passport = Verifier.verify(result["certificate"], public_key=_ed_pub(public_key))
+        is_valid, passport = Verifier.verify(
+            result["certificate"], public_key=_ed_pub(public_key), replay_store=False
+        )
 
         assert is_valid is True
         assert passport.iss == auditor.get_issuer_did()
@@ -149,7 +158,9 @@ class TestAuditorVerification:
             }
         )
 
-        _, passport = Verifier.verify(result["certificate"], public_key=_ed_pub(public_key))
+        _, passport = Verifier.verify(
+            result["certificate"], public_key=_ed_pub(public_key), replay_store=False
+        )
 
         assert passport.reputation_score == 85
         assert passport.intent["integrity_hash"] == "sha256:abc123"

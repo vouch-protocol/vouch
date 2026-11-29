@@ -41,11 +41,13 @@ def test_valid_dual_proof_verifies(pq):
     )
     assert ok is True
     assert passport.resource == INTENT["resource"]
-    # The one-line helper, with the ML-DSA-44 key as a Multikey string.
+    # The one-line helper, with the ML-DSA-44 key as a Multikey string (the
+    # same credential a second time, so replay protection is off).
     ok, _ = vouch.verify(
         cred,
         signer.get_public_key_multikey(),
         mldsa44_public_key=signer.public_key_mldsa44_multikey(),
+        replay_store=False,
     )
     assert ok is True
 

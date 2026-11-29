@@ -66,6 +66,7 @@ def test_the_full_verifiers_agree(case):
         public_key=leaf_key,
         now=_at(base["now"]),
         trusted_roots=base["trustedRoots"],
+        replay_store=False,  # chain logic, not replay
     )
     assert outcome[0] is False
     if case["expected"] == REASON_BUDGET:

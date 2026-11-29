@@ -42,8 +42,14 @@ def test_full_verify_agrees(case):
     cred = case["credential"]
     issuer = cred["issuer"]
     leaf_key = issuer.split("did:key:", 1)[1]
+    # The vector credentials last 24 hours, past the 12-hour replay window:
+    # this checks chain logic, so replay protection is off.
     ok, _ = Verifier.verify(
-        cred, public_key=leaf_key, now=_at(case["now"]), trusted_roots=case["trustedRoots"]
+        cred,
+        public_key=leaf_key,
+        now=_at(case["now"]),
+        trusted_roots=case["trustedRoots"],
+        replay_store=False,
     )
     assert ok is (case["expected"] is None)
 

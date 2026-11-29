@@ -19,6 +19,8 @@ Usage:
 import os
 import time
 import json
+import asyncio
+import inspect
 import logging
 import hashlib
 from typing import Dict, Optional, Any, Tuple
@@ -43,6 +45,21 @@ def _jwk_to_ed25519_public(public_key_jwk: str) -> Ed25519PublicKey:
     if key is None:
         raise ValueError("not a usable Ed25519 public JWK")
     return key
+
+
+class _StoreError:
+    """A store call that raised: the request is refused."""
+
+    def __init__(self, error: BaseException, kind: Optional[str] = None) -> None:
+        self.kind = kind or type(error).__name__
+
+
+def _discard(awaitable: Any) -> None:
+    """Close a coroutine that is not awaited, so nothing runs and no warning
+    is printed."""
+    close = getattr(awaitable, "close", None)
+    if callable(close):
+        close()
 
 
 @dataclass
@@ -120,6 +137,11 @@ class HasuraAuthWebhook:
         self.nonce_store = nonce_store
         self.revocation_store = revocation_store
         self._trusted_roots = trusted_roots
+        from vouch.nonce import MemoryNonceTracker
+
+        # Without a shared nonce store, this webhook remembers the credentials
+        # it accepts itself (one server). Give several servers one nonce store.
+        self._local_replay_store = MemoryNonceTracker()
 
         # Load trusted DIDs from environment
         env_trusted = os.getenv("VOUCH_TRUSTED_DIDS")
@@ -134,6 +156,10 @@ class HasuraAuthWebhook:
         """
         Authenticate a request using Vouch-Token header.
 
+        For an async Redis client (``redis.asyncio``) use
+        :meth:`authenticate_async`; here such a client is refused rather than
+        read as an answer.
+
         Args:
             headers: HTTP headers from the request.
 
@@ -142,6 +168,60 @@ class HasuraAuthWebhook:
             On success: (True, {"X-Hasura-Role": ..., "X-Hasura-User-Id": ...})
             On failure: (False, {"error": "..."})
         """
+        ok, passport = self._verify_headers(headers)
+        if not ok:
+            return False, passport
+
+        revoked = self._revocation_lookup(passport)
+        if inspect.isawaitable(revoked):
+            _discard(revoked)
+            return False, {"error": "The revocation store is asynchronous: use authenticate_async"}
+        refusal = self._revocation_verdict(revoked)
+        if refusal:
+            return False, refusal
+
+        first_use = self._replay_mark(passport)
+        if inspect.isawaitable(first_use):
+            _discard(first_use)
+            return False, {"error": "The nonce store is asynchronous: use authenticate_async"}
+        refusal = self._replay_verdict(first_use)
+        if refusal:
+            return False, refusal
+        return True, self._accept(passport)
+
+    async def authenticate_async(self, headers: Dict[str, str]) -> Tuple[bool, Dict[str, Any]]:
+        """:meth:`authenticate` for async servers and async Redis clients.
+
+        The verification (which may fetch a DID document) runs on a worker
+        thread; the stores are awaited when their calls are coroutines.
+        """
+        ok, passport = await asyncio.to_thread(self._verify_headers, headers)
+        if not ok:
+            return False, passport
+        try:
+            revoked = self._revocation_lookup(passport)
+            if inspect.isawaitable(revoked):
+                revoked = await revoked
+        except Exception as e:  # noqa: BLE001 - a store that cannot answer refuses
+            revoked = _StoreError(e)
+        refusal = self._revocation_verdict(revoked)
+        if refusal:
+            return False, refusal
+        try:
+            first_use = self._replay_mark(passport)
+            if inspect.isawaitable(first_use):
+                first_use = await first_use
+        except Exception as e:  # noqa: BLE001
+            first_use = _StoreError(e)
+        refusal = self._replay_verdict(first_use)
+        if refusal:
+            return False, refusal
+        return True, self._accept(passport)
+
+    # -- the steps ------------------------------------------------------------
+
+    def _verify_headers(self, headers: Dict[str, str]) -> Tuple[bool, Any]:
+        """(True, passport) or (False, error dict)."""
         # Extract the credential from headers.
         raw = headers.get("Vouch-Credential") or headers.get("vouch-credential")
         if not raw:
@@ -156,7 +236,7 @@ class HasuraAuthWebhook:
 
         try:
             credential = json.loads(raw) if isinstance(raw, str) else raw
-        except (json.JSONDecodeError, TypeError):
+        except (json.JSONDecodeError, TypeError, RecursionError):
             return False, {"error": "Credential is not valid JSON"}
 
         if not isinstance(credential, dict):
@@ -182,6 +262,9 @@ class HasuraAuthWebhook:
                 clock_skew_seconds=self._clock_skew,
                 allow_did_resolution=self._allow_resolution,
                 trusted_roots=roots,
+                # With a nonce store (shared by every server) that store
+                # decides; otherwise this webhook remembers credentials itself.
+                replay_store=False if self.nonce_store else self._local_replay_store,
             )
         except Exception as e:
             logger.warning(f"Credential verification error ({type(e).__name__})")
@@ -189,40 +272,60 @@ class HasuraAuthWebhook:
 
         if not valid or not passport:
             return False, {"error": "Invalid credential"}
+        return True, passport
 
-        # Check revocation (if configured). A store that cannot answer
-        # refuses: an unknown revocation state is not "not revoked".
-        if self.revocation_store:
-            try:
-                revoked = self.revocation_store.get(f"vouch:revoked:{passport.iss}")
-            except Exception as e:
-                logger.warning(f"Revocation check failed ({type(e).__name__}); refusing")
-                return False, {"error": "Revocation status unavailable"}
-            if revoked:
-                logger.warning("Revoked DID attempted access")
-                return False, {"error": "Agent key has been revoked"}
+    def _revocation_lookup(self, passport) -> Any:
+        if not self.revocation_store:
+            return None
+        try:
+            return self.revocation_store.get(f"vouch:revoked:{passport.iss}")
+        except Exception as e:  # noqa: BLE001
+            return _StoreError(e)
 
-        # Check replay (if configured): one atomic SET NX EX, keyed by the
-        # issuer and the hash of the checked proof value.
-        if self.nonce_store:
-            from vouch.verifier import replay_identity
+    @staticmethod
+    def _revocation_verdict(revoked: Any) -> Optional[Dict[str, str]]:
+        # A store that cannot answer refuses: an unknown revocation state is
+        # not "not revoked".
+        if isinstance(revoked, _StoreError):
+            logger.warning(f"Revocation check failed ({revoked.kind}); refusing")
+            return {"error": "Revocation status unavailable"}
+        if revoked:
+            logger.warning("Revoked DID attempted access")
+            return {"error": "Agent key has been revoked"}
+        return None
 
-            try:
-                key, keep_until = replay_identity(passport.raw_credential, self._clock_skew)
-                ttl = max(int(keep_until - time.time()) + 1, 1)
-                first_use = self.nonce_store.set(f"vouch:nonce:{key}", "1", nx=True, ex=ttl)
-            except Exception as e:
-                logger.warning(f"Nonce tracking failed ({type(e).__name__}); refusing")
-                return False, {"error": "Replay check unavailable"}
-            if not first_use:
-                logger.warning("Credential replay refused")
-                return False, {"error": "Token replay detected"}
+    def _replay_mark(self, passport) -> Any:
+        """One atomic SET NX EX, keyed by the issuer and the hash of the
+        checked proof value; True when this is the first use."""
+        if not self.nonce_store:
+            return True
+        from vouch.verifier import replay_identity, replay_window_too_long
 
-        # Build session variables
+        try:
+            if replay_window_too_long(passport.raw_credential):
+                return _StoreError(ValueError("window too long"), "window")
+            key, keep_until = replay_identity(passport.raw_credential, self._clock_skew)
+            ttl = max(int(keep_until - time.time()) + 1, 1)
+            return self.nonce_store.set(f"vouch:nonce:{key}", "1", nx=True, ex=ttl)
+        except Exception as e:  # noqa: BLE001
+            return _StoreError(e)
+
+    @staticmethod
+    def _replay_verdict(first_use: Any) -> Optional[Dict[str, str]]:
+        if isinstance(first_use, _StoreError):
+            if first_use.kind == "window":
+                return {"error": "validity window too long for replay protection"}
+            logger.warning(f"Nonce tracking failed ({first_use.kind}); refusing")
+            return {"error": "Replay check unavailable"}
+        if not first_use:  # SET NX answers nothing (None) when the key exists
+            logger.warning("Credential replay refused")
+            return {"error": "Token replay detected"}
+        return None
+
+    def _accept(self, passport) -> Dict[str, str]:
         session_vars = self._build_session_vars(passport)
-
         logger.info(f"Authenticated agent: {passport.iss} as {session_vars.get('X-Hasura-Role')}")
-        return True, session_vars
+        return session_vars
 
     def _build_session_vars(self, passport) -> Dict[str, str]:
         """Build Hasura session variables from passport."""

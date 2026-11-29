@@ -160,6 +160,16 @@ def cases(ed_sk, ml_sk):
     member["proofValue"] = member["proofValue"] + "="
     add("mldsa_proof_value_padded", padded, False, "base64url is written without padding")
 
+    base58 = copy.deepcopy(good)
+    member = _member(base58, "mldsa")
+    member["proofValue"] = "z" + multikey._b58encode(H._b64u_decode(member["proofValue"][1:]))
+    add(
+        "mldsa_proof_value_base58",
+        base58,
+        False,
+        "an ML-DSA-44 member's proofValue is base64url ('u') only",
+    )
+
     short = copy.deepcopy(good)
     member = _member(short, "mldsa")
     member["proofValue"] = "u" + H._b64u_encode(H._b64u_decode(member["proofValue"][1:])[:-1])

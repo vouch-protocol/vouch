@@ -27,9 +27,9 @@ SHA-256(canonical proof configuration) || SHA-256(canonical document). See
 Encodings:
   - `eddsa-jcs-2022` proofValue is "z" + base58btc(signature).
   - `mldsa44-jcs-2024` proofValue is "u" + base64url-nopad(signature), the
-    Multibase encoding the Quantum-Resistant Cryptosuites specification uses.
-    Verification also accepts the pre-alignment "z" + base58btc form and the
-    pre-alignment `mldsa44-jcs-2026` identifier.
+    Multibase encoding the Quantum-Resistant Cryptosuites specification uses,
+    and nothing else. Verification also accepts the pre-alignment
+    `mldsa44-jcs-2026` identifier.
 
 Mirrors core/vouch-core/src/hybrid.rs.
 
@@ -374,32 +374,24 @@ def hybrid_verification_method_pair(verification_method: str) -> Tuple[str, str]
 def decode_mldsa44_proof_value(proof_value: Any) -> bytes:
     """The 2420-byte ML-DSA-44 signature in an mldsa44-jcs-2024 proofValue.
 
-    The specified form is multibase base64url with no padding ("u"): only the
+    The only form is multibase base64url with no padding ("u"): only the
     base64url alphabet, exactly the length 2420 bytes encode to, and unused
-    trailing bits set to zero, so each signature has one spelling. Credentials
-    issued before the alignment used base58btc ("z"); that form is read too,
-    bounded and also exactly 2420 bytes.
+    trailing bits set to zero, so each signature has one spelling. (Base58btc
+    appears only inside the earlier composite proof, which has its own reader.)
 
     Raises:
       ValueError: for anything else.
     """
     if not isinstance(proof_value, str) or not proof_value:
         raise ValueError("ML-DSA proof missing proofValue")
-    if proof_value.startswith("u"):
-        body = proof_value[1:]
-        if len(body) != _MLDSA44_B64U_LENGTH or not _B64U_ALPHABET.fullmatch(body):
-            raise ValueError("ML-DSA-44 proofValue is not a 2420-byte base64url value")
-        signature = _b64u_decode(body)
-        if _b64u_encode(signature) != body:
-            raise ValueError("ML-DSA-44 proofValue is not canonical base64url")
-    elif proof_value.startswith("z"):
-        from .multikey import b58decode_exact
-
-        signature = b58decode_exact(proof_value[1:], MLDSA44_SIGNATURE_SIZE)
-    else:
-        raise ValueError("proofValue must be multibase base64url (u) or base58btc (z)")
-    if len(signature) != MLDSA44_SIGNATURE_SIZE:
-        raise ValueError(f"ML-DSA-44 signature must be {MLDSA44_SIGNATURE_SIZE} bytes")
+    if not proof_value.startswith("u"):
+        raise ValueError("an ML-DSA-44 proofValue is multibase base64url (u)")
+    body = proof_value[1:]
+    if len(body) != _MLDSA44_B64U_LENGTH or not _B64U_ALPHABET.fullmatch(body):
+        raise ValueError("ML-DSA-44 proofValue is not a 2420-byte base64url value")
+    signature = _b64u_decode(body)
+    if _b64u_encode(signature) != body or len(signature) != MLDSA44_SIGNATURE_SIZE:
+        raise ValueError("ML-DSA-44 proofValue is not canonical base64url")
     return signature
 
 

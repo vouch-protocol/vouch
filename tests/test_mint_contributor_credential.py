@@ -56,7 +56,8 @@ def test_code_contribution_records_authorship(issuer):
     assert intent["contributionType"] == "code"
     assert intent["pullRequest"] == 123
     assert intent["target"] == "github:someone"
-    ok, _ = Verifier.verify(cred, public_key=issuer.public_key_jwk)
+    # A contributor credential is long-lived and checked again and again.
+    ok, _ = Verifier.verify(cred, public_key=issuer.public_key_jwk, replay_store=False)
     assert ok is True
 
 
@@ -73,7 +74,8 @@ def test_design_contribution_does_not_claim_authorship(issuer):
     assert "pullRequest" not in intent
     assert intent["implementedIn"] == 123
     assert "treasury scenario" in intent["contribution"]
-    ok, _ = Verifier.verify(cred, public_key=issuer.public_key_jwk)
+    # A contributor credential is long-lived and checked again and again.
+    ok, _ = Verifier.verify(cred, public_key=issuer.public_key_jwk, replay_store=False)
     assert ok is True
 
 

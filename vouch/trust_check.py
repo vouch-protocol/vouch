@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Union
 
-from .verifier import Verifier
+from .verifier import MissingMLDSA44KeyError, Verifier
 from .trust_entropy import (
     TRUST_THRESHOLD_HIGH_STAKES,
     TRUST_THRESHOLD_LOW_STAKES,
@@ -144,6 +144,10 @@ def verify_agent_call(
     voucher_authority_epoch: Optional[int] = None,
     current_authority_status: Optional[str] = None,
     live_cosign_ok: Optional[bool] = None,
+    check_status: bool = True,
+    trusted_roots: Optional[Any] = None,
+    replay_store: Optional[Any] = None,
+    allow_did_resolution: bool = True,
 ) -> TrustVerdict:
     """
     Check an incoming agent call end to end (synchronous).
@@ -184,6 +188,16 @@ def verify_agent_call(
       live_cosign_ok: for the `critical` tier, whether a live co-sign was
         supplied and verified fresh (see
         `authority_state.verify_live_authority_cosign`).
+      check_status: check the credential's credentialStatus (default on).
+        Offline (`allow_did_resolution=False`) a credential that carries one
+        is refused unless this is False.
+      trusted_roots: the trusted starting points of a delegation chain (else
+        VOUCH_TRUSTED_ROOTS or the list saved with `vouch trust`).
+      replay_store: the call's credential is remembered until it expires, so
+        it can be used once (by default the process-wide in-memory store;
+        pass a shared store for several servers, or False to turn it off).
+      allow_did_resolution: fetch did:web documents and status lists for the
+        delegation chain and status check (default True).
     """
     reasons: List[str] = []
 
@@ -198,12 +212,21 @@ def verify_agent_call(
             now=at_time,
         )
     else:
-        structurally_valid, passport = Verifier.verify(
-            credential,
-            public_key=public_key,
-            clock_skew_seconds=clock_skew_seconds,
-            now=at_time,
-        )
+        try:
+            structurally_valid, passport = Verifier.verify(
+                credential,
+                public_key=public_key,
+                clock_skew_seconds=clock_skew_seconds,
+                now=at_time,
+                check_status=check_status,
+                trusted_roots=trusted_roots,
+                replay_store=replay_store,
+                allow_did_resolution=allow_did_resolution,
+            )
+        except MissingMLDSA44KeyError:
+            # A post-quantum credential without its ML-DSA-44 key cannot be
+            # checked: a refusal, never an exception for the caller.
+            structurally_valid, passport = False, None
     if public_key is None:
         identity_ok = False
         reasons.append("no_public_key")
@@ -319,6 +342,10 @@ async def verify_agent_call_async(
     voucher_authority_epoch: Optional[int] = None,
     current_authority_status: Optional[str] = None,
     live_cosign_ok: Optional[bool] = None,
+    check_status: bool = True,
+    trusted_roots: Optional[Any] = None,
+    replay_store: Optional[Any] = None,
+    allow_did_resolution: bool = True,
 ) -> TrustVerdict:
     """
     Same as `verify_agent_call`, but checks revocation against a registry.
@@ -364,6 +391,10 @@ async def verify_agent_call_async(
         voucher_authority_epoch=voucher_authority_epoch,
         current_authority_status=current_authority_status,
         live_cosign_ok=live_cosign_ok,
+        check_status=check_status,
+        trusted_roots=trusted_roots,
+        replay_store=replay_store,
+        allow_did_resolution=allow_did_resolution,
     )
     if unavailable:
         verdict.ok = False

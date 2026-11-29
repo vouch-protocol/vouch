@@ -210,8 +210,9 @@ def test_revoked_device_did_rejected():
     grant, action = _signed_chain(root, device)
     roots = {root.did: root.public_key_jwk}
 
-    # Before revocation: valid.
-    assert verify_delegated_chain([grant, action], trusted_roots=roots).ok
+    # Before revocation: valid. (Checked without remembering the action, so
+    # the same action can be presented again below.)
+    assert verify_delegated_chain([grant, action], trusted_roots=roots, replay_store=False).ok
 
     # Revoke the device DID: the chain through it stops verifying.
     result = verify_delegated_chain([grant, action], trusted_roots=roots, revoked={device.did})
@@ -319,3 +320,15 @@ def test_device_cannot_sign_widened_action_under_grant():
             resource="https://k8s.example/apps",
             parent_credential=grant,
         )
+
+
+def test_the_leaf_action_is_used_once_and_grants_are_not_remembered():
+    root, device = _root_and_device()
+    grant, action = _signed_chain(root, device)
+    roots = {root.did: root.public_key_jwk}
+    assert verify_delegated_chain([grant, action], trusted_roots=roots).ok
+    again = verify_delegated_chain([grant, action], trusted_roots=roots)
+    assert not again.ok and again.reason == "this credential was already used"
+    # A new action under the same grant is fine: the grant is not "used".
+    _, second = _signed_chain(root, device)
+    assert verify_delegated_chain([grant, second], trusted_roots=roots).ok

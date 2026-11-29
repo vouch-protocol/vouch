@@ -297,8 +297,10 @@ class TestVerifyOneLiner:
         ok, passport = vouch.verify(cred, public_key=pubkey)
         assert ok
         assert passport.intent["action"] == "a"
-        # JWK form is accepted too
-        assert vouch.verify(cred, public_key=keypair.public_key_jwk)[0]
+        # JWK form is accepted too (the same credential again: replay off)
+        assert vouch.verify(cred, public_key=keypair.public_key_jwk, replay_store=False)[0]
+        # And by default a second presentation is refused.
+        assert vouch.verify(cred, public_key=pubkey).reason == "this credential was already used"
 
     def test_verifies_current_credential_by_default(self, env_identity, keypair, pubkey):
         import vouch

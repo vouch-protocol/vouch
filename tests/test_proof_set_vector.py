@@ -32,6 +32,7 @@ def test_proof_set_case(case):
         public_key=VECTOR["publicKey"],
         mldsa44_public_key=VECTOR["mldsa44PublicKey"],
         now=NOW,
+        replay_store=False,  # vector logic, not replay
     )
     assert outcome[0] is case["valid"], outcome.reason
 
@@ -61,4 +62,7 @@ def test_a_classical_verifier_still_checks_the_eddsa_member():
     eddsa = next(p for p in good["proof"] if p["cryptosuite"] == "eddsa-jcs-2022")
     classical = {k: v for k, v in good.items() if k != "proof"}
     classical["proof"] = eddsa
-    assert Verifier.verify(classical, public_key=VECTOR["publicKey"], now=NOW)[0] is True
+    assert (
+        Verifier.verify(classical, public_key=VECTOR["publicKey"], now=NOW, replay_store=False)[0]
+        is True
+    )

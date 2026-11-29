@@ -21,6 +21,7 @@ import struct
 from typing import Any, Dict, Optional, Tuple
 
 from vouch import Signer, Verifier
+from vouch.verifier import MissingMLDSA44KeyError
 
 _META_KEY = "vouch_credential"
 _RESOURCE_PREFIX = "model:safetensors:sha256:"
@@ -110,6 +111,8 @@ def verify_safetensors(
     *,
     trusted_roots: Optional[Any] = None,
     allow_did_resolution: bool = True,
+    check_status: bool = True,
+    replay_store: Optional[Any] = False,
 ) -> Tuple[bool, Optional[Any]]:
     """Verify a signed safetensors file: signature AND tensor-data integrity.
 
@@ -117,7 +120,9 @@ def verify_safetensors(
     key is found from its DID (did:key offline, did:web through its DID
     document); when it cannot be found, the file does not verify. A credential
     that extends a delegation chain needs ``trusted_roots`` (or
-    ``VOUCH_TRUSTED_ROOTS`` / ``vouch trust``).
+    ``VOUCH_TRUSTED_ROOTS`` / ``vouch trust``). The artifact is checked every
+    time it is loaded, so it is not remembered as a one-time presentation
+    unless you pass a ``replay_store``.
 
     Returns ``(is_valid, passport)``. ``is_valid`` is False if the file is
     unsigned, the signature fails, or the tensor data no longer matches the
@@ -130,12 +135,17 @@ def verify_safetensors(
         return False, None
     if not isinstance(credential, dict):
         return False, None
-    ok, passport = Verifier.verify(
-        credential,
-        public_key=public_key,
-        trusted_roots=trusted_roots,
-        allow_did_resolution=allow_did_resolution,
-    )
+    try:
+        ok, passport = Verifier.verify(
+            credential,
+            public_key=public_key,
+            trusted_roots=trusted_roots,
+            allow_did_resolution=allow_did_resolution,
+            check_status=check_status,
+            replay_store=replay_store,
+        )
+    except MissingMLDSA44KeyError:
+        return False, None
     if not ok:
         return False, passport
     bound = passport.resource

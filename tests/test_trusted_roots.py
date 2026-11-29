@@ -114,11 +114,12 @@ def test_one_line_verify_with_roots_or_the_saved_list(monkeypatch):
     refused = vouch.verify(leaf)
     assert refused == (False, None)
     assert refused.reason == REASON_UNTRUSTED_START
-    assert vouch.verify(leaf, trusted_roots=[root.did])[0] is True
+    # The same credential is checked several times, so replay protection is off.
+    assert vouch.verify(leaf, trusted_roots=[root.did], replay_store=False)[0] is True
     roots.add_root(root.did)
-    assert vouch.verify(leaf)[0] is True
-    assert Verifier().check_vouch_credential(leaf)[0] is True
-    assert Verifier.verify(leaf)[0] is True
+    assert vouch.verify(leaf, replay_store=False)[0] is True
+    assert Verifier(replay_store=False).check_vouch_credential(leaf)[0] is True
+    assert Verifier.verify(leaf, replay_store=False)[0] is True
 
 
 def test_a_credential_without_a_chain_needs_no_roots():

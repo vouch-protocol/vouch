@@ -10,6 +10,18 @@ from vouch.cache import MemoryCache
 from vouch.nonce import MemoryNonceTracker
 
 
+@pytest.fixture(autouse=True)
+def _fresh_replay_store():
+    """Each test starts with an empty process-wide replay store, so a vector
+    credential one test accepted is not "already used" in the next test.
+    Inside one test, a second presentation is still refused."""
+    import vouch.verifier as verifier_module
+
+    verifier_module._process_store = None
+    yield
+    verifier_module._process_store = None
+
+
 @pytest.fixture
 def keypair() -> KeyPair:
     """Generate a fresh keypair for testing."""

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import re
 import subprocess
 from dataclasses import dataclass, field
@@ -52,6 +53,11 @@ class VerificationResult:
     is_org_member: bool = False
     """Whether the signer is an org member (for GitHub App context)."""
 
+    legacy: bool = False
+    """The trailer is an older short ``did:vouch:`` value. It is a hash of a
+    key, not the key, so it cannot be bound to the signing key: such a commit
+    is reported as legacy and never as verified."""
+
     error: Optional[str] = None
     """Error message if verification failed."""
 
@@ -68,8 +74,9 @@ def extract_vouch_did_from_message(message: str) -> Optional[str]:
     """
     Extract Vouch-DID trailer from a commit message.
 
-    The trailer format is:
-        Vouch-DID: did:vouch:abc123
+    The trailer format is the signing key's did:key:
+        Vouch-DID: did:key:z6Mk...
+    (older commits carry a short ``did:vouch:<hash>`` trailer, read as legacy)
 
     Args:
         message: The full commit message
@@ -85,6 +92,39 @@ def extract_vouch_did_from_message(message: str) -> Optional[str]:
     return found.pop() if len(found) == 1 else None
 
 
+LEGACY_TRAILER_PREFIX = "did:vouch:"
+
+
+def is_legacy_trailer(did: Optional[str]) -> bool:
+    """True for an older short ``did:vouch:<hash>`` trailer."""
+    return isinstance(did, str) and did.startswith(LEGACY_TRAILER_PREFIX)
+
+
+def resolve_commit(commit: str) -> Optional[str]:
+    """The full object id of a commit, resolved once, or None.
+
+    A value that starts with "-" is never passed to git as a revision.
+    """
+    if not isinstance(commit, str) or not commit or commit.startswith("-"):
+        return None
+    result = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", "--end-of-options", commit + "^{commit}"],
+        capture_output=True,
+        text=True,
+    )
+    oid = result.stdout.strip()
+    if result.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", oid):
+        return None
+    return oid
+
+
+def did_key_of_ed25519(raw: bytes) -> str:
+    """The did:key of a raw Ed25519 public key (what a trailer names)."""
+    from .multikey import encode_ed25519_public
+
+    return "did:key:" + encode_ed25519_public(raw)
+
+
 def extract_vouch_did_from_commit(commit_hash: str) -> Optional[str]:
     """
     Extract Vouch-DID trailer from a git commit.
@@ -95,8 +135,11 @@ def extract_vouch_did_from_commit(commit_hash: str) -> Optional[str]:
     Returns:
         The DID string if found, None otherwise
     """
+    oid = resolve_commit(commit_hash)
+    if oid is None:
+        return None
     result = subprocess.run(
-        ["git", "log", "-1", "--format=%B", commit_hash],
+        ["git", "log", "-1", "--format=%B", oid, "--"],
         capture_output=True,
         text=True,
     )
@@ -114,27 +157,30 @@ def extract_vouch_did_from_commit(commit_hash: str) -> Optional[str]:
 
 def derive_did_from_public_key_bytes(public_key_bytes: bytes) -> str:
     """
-    Derive a Vouch DID from raw Ed25519 public key bytes.
-
-    The DID is derived by:
-    1. Hashing the raw public key bytes with SHA256
-    2. Taking the first 12 hex characters
-
-    This method is language-agnostic and produces consistent DIDs.
+    The DID a Vouch-DID trailer names for raw Ed25519 public key bytes: the
+    key's ``did:key``, which carries the whole key, so a verifier can bind the
+    trailer to the commit's signing key exactly.
 
     Args:
         public_key_bytes: Raw 32-byte Ed25519 public key
 
     Returns:
-        A DID string like "did:vouch:abc123def456"
+        A DID string like "did:key:z6Mk..."
     """
+    return did_key_of_ed25519(public_key_bytes)
+
+
+def legacy_did_from_public_key_bytes(public_key_bytes: bytes) -> str:
+    """The older short trailer value, ``did:vouch:`` and the first 12 hex
+    characters of SHA-256 of the key. It is a hash, not the key, so it can only
+    be reported (as legacy), never bound."""
     did_hash = hashlib.sha256(public_key_bytes).hexdigest()[:12]
-    return f"did:vouch:{did_hash}"
+    return f"{LEGACY_TRAILER_PREFIX}{did_hash}"
 
 
 def derive_did_from_ssh_pubkey(ssh_pubkey_path: str) -> Optional[str]:
     """
-    Derive Vouch DID from an SSH public key file.
+    Derive the Vouch-DID trailer value (the did:key) from an SSH public key file.
 
     Args:
         ssh_pubkey_path: Path to the SSH public key file
@@ -314,14 +360,99 @@ def commit_signature(commit_hash: str) -> Optional[str]:
 
 
 def did_of_ssh_signature(armored: str) -> Tuple[str, str]:
-    """(the Vouch DID, the SSH fingerprint) of the key that made an SSH signature.
+    """(the did:key, the SSH fingerprint) of the key that made an SSH signature.
 
     Raises:
       ValueError: not an SSH signature made with an Ed25519 key.
     """
     blob = ssh_signature_public_key(armored)
     raw = ed25519_public_key_from_ssh_blob(blob)
-    return derive_did_from_public_key_bytes(raw), ssh_key_fingerprint(blob)
+    return did_key_of_ed25519(raw), ssh_key_fingerprint(blob)
+
+
+def _bind_trailer(result: "VerificationResult", trailer_did: str, derived_did: str) -> None:
+    """Set the verdict for a trailer against the signing key's did:key."""
+    result.derived_did = derived_did
+    if is_legacy_trailer(trailer_did):
+        result.legacy = True
+        result.error = (
+            "Legacy short Vouch-DID trailer: it is not bound to the signing key "
+            f"(the key's DID is {derived_did})"
+        )
+        return
+    if trailer_did != derived_did:
+        result.error = f"DID mismatch: trailer={trailer_did}, key={derived_did}"
+        return
+    result.verified = True
+
+
+def commit_payload(oid: str) -> Optional[bytes]:
+    """The bytes git signed for a commit: the commit object without its
+    gpgsig header."""
+    result = subprocess.run(["git", "cat-file", "commit", oid], capture_output=True)
+    if result.returncode != 0:
+        return None
+    lines = result.stdout.split(b"\n")
+    out: List[bytes] = []
+    i = 0
+    in_headers = True
+    while i < len(lines):
+        line = lines[i]
+        if in_headers and line == b"":
+            in_headers = False
+        if in_headers and line.startswith(b"gpgsig "):
+            i += 1
+            while i < len(lines) and lines[i].startswith(b" "):
+                i += 1
+            continue
+        out.append(line)
+        i += 1
+    return b"\n".join(out)
+
+
+def verify_commit_signature_self_contained(commit_hash: str) -> VerificationResult:
+    """Check a commit's Vouch-DID trailer without an allowed-signers file
+    (for CI): the commit's SSH signature must verify with the key it carries
+    (``ssh-keygen -Y check-novalidate``, its exit code decides), and the
+    trailer must be that key's did:key exactly. A legacy short trailer is
+    reported as legacy and unbound.
+    """
+    import tempfile
+
+    result = VerificationResult(verified=False, commit_hash=commit_hash, source="self_contained")
+    oid = resolve_commit(commit_hash)
+    if oid is None:
+        result.error = "Not a commit"
+        return result
+    result.trailer_did = extract_vouch_did_from_commit(oid)
+    if not result.trailer_did:
+        result.error = "No Vouch-DID trailer found in commit"
+        return result
+    signature = commit_signature(oid)
+    payload = commit_payload(oid)
+    try:
+        derived_did, _fingerprint = did_of_ssh_signature(signature or "")
+    except ValueError as e:
+        result.error = f"Cannot bind the Vouch-DID to the signing key: {e}"
+        return result
+    if payload is None:
+        result.error = "Cannot read the commit"
+        return result
+    with tempfile.TemporaryDirectory() as folder:
+        sig_path = os.path.join(folder, "commit.sig")
+        with open(sig_path, "w", encoding="ascii") as f:
+            f.write(signature or "")
+        check = subprocess.run(
+            ["ssh-keygen", "-Y", "check-novalidate", "-n", "git", "-s", sig_path],
+            input=payload,
+            capture_output=True,
+        )
+    result.git_verified = check.returncode == 0
+    if not result.git_verified:
+        result.error = "The commit's SSH signature does not verify"
+        return result
+    _bind_trailer(result, result.trailer_did, derived_did)
+    return result
 
 
 def _setup_allowed_signers(ssh_key_path: Path, allowed_signers_path: Path) -> None:
@@ -373,8 +504,10 @@ def verify_commit_vouch_signature(
     Verification steps:
     1. Extract the Vouch-DID trailer from the commit message
     2. Git verifies the signature (its exit code decides)
-    3. The Vouch DID of the key that made the commit's SSH signature (the key
-       git checked, matched by fingerprint) must equal the trailer
+    3. The trailer must be the did:key of the key that made the commit's SSH
+       signature (the key git checked, matched by fingerprint), exactly. A
+       legacy short ``did:vouch:`` trailer is reported as legacy (``legacy``
+       True) and never as verified.
 
     Args:
         commit_hash: The git commit hash
@@ -391,8 +524,14 @@ def verify_commit_vouch_signature(
         source="local",
     )
 
+    # Resolve the commit to its object id once; every git call below uses it.
+    oid = resolve_commit(commit_hash)
+    if oid is None:
+        result.error = "Not a commit"
+        return result
+
     # 1. Get Vouch-DID from commit trailer
-    trailer_did = extract_vouch_did_from_commit(commit_hash)
+    trailer_did = extract_vouch_did_from_commit(oid)
     result.trailer_did = trailer_did
 
     if not trailer_did:
@@ -400,7 +539,7 @@ def verify_commit_vouch_signature(
         return result
 
     # 2. Git must verify the signature (its exit code, nothing else).
-    sig_info = verify_git_signature(commit_hash, ssh_key_path)
+    sig_info = verify_git_signature(oid, ssh_key_path)
     result.git_verified = sig_info["verified"]
 
     if not sig_info["verified"]:
@@ -409,22 +548,18 @@ def verify_commit_vouch_signature(
 
     # 3. Bind the trailer to the key that signed: the key inside the commit's
     # SSH signature must be the one git checked (same fingerprint), and the
-    # Vouch DID derived from it must be the trailer's.
-    signature = commit_signature(commit_hash)
+    # trailer must be that key's did:key, exactly.
+    signature = commit_signature(oid)
     try:
         derived_did, fingerprint = did_of_ssh_signature(signature or "")
     except ValueError as e:
         result.error = f"Cannot bind the Vouch-DID to the signing key: {e}"
         return result
-    result.derived_did = derived_did
     if sig_info.get("key_fingerprint") != fingerprint:
+        result.derived_did = derived_did
         result.error = "Cannot bind the Vouch-DID to the signing key: fingerprints differ"
         return result
-    if derived_did != trailer_did:
-        result.error = f"DID mismatch: trailer={trailer_did}, key={derived_did}"
-        return result
-
-    result.verified = True
+    _bind_trailer(result, trailer_did, derived_did)
     return result
 
 
@@ -498,15 +633,10 @@ def verify_commit_from_github_api(
     except ValueError as e:
         result.error = f"Cannot bind the Vouch-DID to the signing key: {e}"
         return result
-    result.derived_did = derived_did
-    if derived_did != vouch_did:
-        result.error = f"DID mismatch: trailer={vouch_did}, key={derived_did}"
-        return result
-
-    # Commit is signed, verified, and its Vouch-DID is the signing key's
-    result.verified = True
-    result.source = "vouch_trailer"
-
+    _bind_trailer(result, vouch_did, derived_did)
+    if result.verified:
+        # Commit is signed, verified, and its Vouch-DID is the signing key's
+        result.source = "vouch_trailer"
     return result
 
 

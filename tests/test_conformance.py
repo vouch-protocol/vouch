@@ -65,7 +65,8 @@ def test_replay_check_fails_for_a_verifier_without_replay_protection(monkeypatch
     real = conformance.Verifier.verify
 
     def forgetful(credential, *args, **kwargs):
-        kwargs.pop("replay_store", None)
+        # Replay protection is on by default, so "forgetful" turns it off.
+        kwargs["replay_store"] = False
         return real(credential, *args, **kwargs)
 
     monkeypatch.setattr(conformance.Verifier, "verify", staticmethod(forgetful))

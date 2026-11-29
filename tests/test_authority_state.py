@@ -424,6 +424,8 @@ def test_critical_requires_live_cosign(agent_call):
     signer, cred, voucher, vkey = agent_call
     pub = signer.get_public_key_multikey()
     # Even with a current epoch, critical demands a live co-sign.
+    # The same credential is checked twice below, so replay protection is
+    # off for this comparison.
     without = verify_agent_call(
         cred,
         public_key=pub,
@@ -432,6 +434,7 @@ def test_critical_requires_live_cosign(agent_call):
         trust_threshold=0.5,
         consequence=CONSEQUENCE_CRITICAL,
         last_seen_authority_epoch=5,
+        replay_store=False,
     )
     assert without.ok is False
     assert any(r.startswith("live_cosign_required") for r in without.reasons)
@@ -445,6 +448,7 @@ def test_critical_requires_live_cosign(agent_call):
         consequence=CONSEQUENCE_CRITICAL,
         last_seen_authority_epoch=5,
         live_cosign_ok=True,
+        replay_store=False,
     )
     assert with_cosign.ok is True
     assert with_cosign.authority_ok is True

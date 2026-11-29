@@ -17,6 +17,7 @@ import os
 from typing import Any, Dict, Optional, Tuple
 
 from vouch import Signer, Verifier
+from vouch.verifier import MissingMLDSA44KeyError
 
 _RESOURCE_PREFIX = "model:sha256:"
 
@@ -88,6 +89,8 @@ def verify_model(
     *,
     trusted_roots: Optional[Any] = None,
     allow_did_resolution: bool = True,
+    check_status: bool = True,
+    replay_store: Optional[Any] = False,
 ) -> Tuple[bool, Optional[Any]]:
     """Verify a model credential AND that the on-disk content still matches.
 
@@ -95,17 +98,24 @@ def verify_model(
     principal's key is found from its DID (did:key offline, did:web through
     its DID document); when it cannot be found, the model does not verify. A
     credential that extends a delegation chain needs ``trusted_roots`` (or
-    ``VOUCH_TRUSTED_ROOTS`` / ``vouch trust``).
+    ``VOUCH_TRUSTED_ROOTS`` / ``vouch trust``). The artifact is checked every
+    time it is loaded, so it is not remembered as a one-time presentation
+    unless you pass a ``replay_store``.
 
     Returns ``(is_valid, passport)``. ``is_valid`` is False if the signature
     fails OR the recomputed digest does not match the credential's bound digest.
     """
-    ok, passport = Verifier.verify(
-        credential,
-        public_key=public_key,
-        trusted_roots=trusted_roots,
-        allow_did_resolution=allow_did_resolution,
-    )
+    try:
+        ok, passport = Verifier.verify(
+            credential,
+            public_key=public_key,
+            trusted_roots=trusted_roots,
+            allow_did_resolution=allow_did_resolution,
+            check_status=check_status,
+            replay_store=replay_store,
+        )
+    except MissingMLDSA44KeyError:
+        return False, None
     if not ok:
         return False, passport
     bound = passport.resource

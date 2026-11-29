@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Union
 
-from vouch.verifier import CredentialPassport, Verifier, verify
+from vouch.verifier import CredentialPassport, MissingMLDSA44KeyError, Verifier
 
 
 @dataclass
@@ -44,7 +44,7 @@ class CredentialGate:
 
       * ``public_key=`` - a single trusted issuer key (offline, no network).
       * ``trusted_keys=`` - a ``{did: public_key}`` map of allowed issuers
-        (offline; an issuer not in the map is rejected).
+        (offline; an issuer not in the map is rejected, whatever its DID).
       * otherwise the issuer's key is resolved automatically from ``did:web``
         (set ``allow_did_resolution=False`` to forbid network resolution).
 
@@ -63,20 +63,53 @@ class CredentialGate:
         require_action: Optional[str] = None,
         require_target: Optional[str] = None,
         require_resource: Optional[str] = None,
+        check_status: bool = True,
+        trusted_roots: Optional[Any] = None,
+        replay_store: Optional[Any] = None,
     ) -> None:
+        """
+        Args:
+          public_key: the one issuer key to accept (offline).
+          trusted_keys: ``{did: public_key}``, an offline allowlist: an issuer
+            not in the map is refused, even a did:key whose signature
+            verifies.
+          allow_did_resolution: fetch did:web documents (and status lists)
+            when no key is configured. With False nothing is fetched.
+          require_action / require_target / require_resource: exact intent
+            policy.
+          check_status: check credentialStatus (default on). Offline, a
+            credential that carries one is refused unless this is False.
+          trusted_roots: the trusted starting points of delegation chains
+            (else ``trusted_keys``, then VOUCH_TRUSTED_ROOTS or the list saved
+            with ``vouch trust``).
+          replay_store: this gate remembers every credential it accepts until
+            it expires, so the same credential can never be used twice (an
+            in-memory store of its own by default). If you run more than one
+            server, give them one shared store; False turns it off.
+        """
         self._public_key = public_key
         self._allow_did_resolution = allow_did_resolution
         self._require_action = require_action
         self._require_target = require_target
         self._require_resource = require_resource
+        self._check_status = check_status
+        self._trusted_roots = trusted_roots
 
-        # An offline allowlist of issuers gets its own Verifier with the keys
-        # registered as trusted roots, so unknown issuers can never resolve.
-        self._verifier: Optional[Verifier] = None
         if trusted_keys:
-            self._verifier = Verifier(allow_did_resolution=False)
-            for did, key in trusted_keys.items():
-                self._verifier.add_trusted_root(did, key)
+            # An offline allowlist: only these issuers, with these keys.
+            self._verifier = Verifier(
+                trusted_roots=trusted_keys,
+                allow_did_resolution=False,
+                check_status=check_status,
+                replay_store=replay_store,
+                require_trusted_issuer=True,
+            )
+        else:
+            self._verifier = Verifier(
+                allow_did_resolution=allow_did_resolution,
+                check_status=check_status,
+                replay_store=replay_store,
+            )
 
     def check(self, credential: Optional[Union[Dict[str, Any], str]]) -> GateResult:
         """Verify a credential and apply intent policy. Never raises."""
@@ -84,19 +117,25 @@ class CredentialGate:
             return GateResult(ok=False, reason="missing credential")
 
         try:
-            if self._verifier is not None:
-                ok, passport = self._verifier.check_vouch_credential(credential)
-            else:
-                ok, passport = verify(
-                    credential,
-                    public_key=self._public_key,
-                    allow_did_resolution=self._allow_did_resolution,
-                )
+            outcome = self._verifier._check(
+                credential,
+                public_key=self._public_key,
+                trusted_roots=self._trusted_roots,
+            )
+        except MissingMLDSA44KeyError:
+            return GateResult(ok=False, reason="no ML-DSA-44 key to check the post-quantum proof")
         except Exception as e:  # defensive: a malformed body must not 500
-            return GateResult(ok=False, reason=f"verification error: {e}")
+            return GateResult(ok=False, reason=f"verification error ({type(e).__name__})")
 
+        ok, passport = outcome
         if not ok or passport is None:
-            return GateResult(ok=False, reason="invalid or untrusted credential")
+            reason = getattr(outcome, "reason", None)
+            return GateResult(
+                ok=False,
+                reason=f"invalid or untrusted credential: {reason}"
+                if reason
+                else ("invalid or untrusted credential"),
+            )
 
         policy_reason = self._check_policy(passport)
         if policy_reason is not None:

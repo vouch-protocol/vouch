@@ -7,11 +7,13 @@ adds replay tracking through an async replay store.
 """
 
 import asyncio
+import concurrent.futures
 import functools
 import json
 import logging
+import threading
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Union
 
 from jwcrypto import jwk
 import httpx
@@ -19,15 +21,20 @@ import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from vouch.verifier import (
+    DEFAULT_FETCH_BUDGET_SECONDS,
+    DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
+    REASON_REPLAY_WINDOW,
+    REASON_REPLAYED,
     Passport,
     CredentialPassport,
     VerificationError,
     Verifier,
     VerifyOutcome,
     replay_identity,
+    replay_window_too_long,
 )
 from vouch.cache import CacheInterface, MemoryCache
-from vouch.nonce import NonceStoreError, NonceTrackerInterface
+from vouch.nonce import NonceStoreError
 from vouch import did_web
 
 
@@ -61,19 +68,26 @@ class AsyncVerifier:
     did:key or its did:web document), the delegation chain needs trusted
     roots, and credentialStatus is checked by default.
 
-    Replay: with a ``nonce_tracker`` (for example
-    :class:`~vouch.nonce.MemoryNonceTracker` or
-    :class:`~vouch.nonce.RedisNonceTracker`), a credential is accepted once;
-    the store is asked after every other check passes, in one atomic step, and
-    a store error refuses the credential. Without a ``nonce_tracker`` there is
-    no replay tracking at all: the same credential verifies again until it
-    expires.
+    Replay: Vouch Protocol remembers every credential it accepts until it
+    expires, so the same credential can never be used twice. Each
+    AsyncVerifier keeps its own in-memory store by default; if you run more
+    than one server, give them one shared store (for example
+    :class:`~vouch.nonce.RedisNonceTracker`) as ``nonce_tracker``. The store is
+    asked after every other check passes, in one atomic step, and a store error
+    refuses the credential. ``nonce_tracker=False`` turns replay protection off.
+    With it on, a credential whose validity window is longer than
+    ``max_replay_window`` (12 hours by default) is refused.
+
+    Fetching: verification runs on this verifier's own worker threads, so DID
+    document and status list fetches never hold up the event loop or another
+    library's threads. Each DID document fetch takes at most ``http_timeout``
+    seconds and one verification spends at most ``fetch_budget_seconds``
+    fetching. Fetched DID documents are kept in ``cache`` for five minutes.
 
     Example:
       >>> from vouch.async_verifier import AsyncVerifier
-      >>> from vouch.nonce import MemoryNonceTracker
       >>>
-      >>> verifier = AsyncVerifier(nonce_tracker=MemoryNonceTracker())
+      >>> verifier = AsyncVerifier()
       >>> async with verifier:
       ...   valid, passport = await verifier.verify(credential, public_key)
     """
@@ -82,7 +96,7 @@ class AsyncVerifier:
         self,
         trusted_roots: Optional[Dict[str, str]] = None,
         cache: Optional[CacheInterface] = None,
-        nonce_tracker: Optional[NonceTrackerInterface] = None,
+        nonce_tracker: Optional[Any] = None,
         allow_did_resolution: bool = True,
         clock_skew_seconds: int = 30,
         http_timeout: float = 10.0,
@@ -91,6 +105,9 @@ class AsyncVerifier:
         check_status: bool = True,
         status_fetch: Optional[Callable[[str], Dict[str, Any]]] = None,
         require_post_quantum: bool = False,
+        max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
+        fetch_budget_seconds: float = DEFAULT_FETCH_BUDGET_SECONDS,
+        max_workers: int = 8,
     ):
         """
         Initialize the async verifier.
@@ -98,20 +115,28 @@ class AsyncVerifier:
         Args:
           trusted_roots: Dict mapping DIDs (or bare domains) to their public
             JWK strings; also the trusted starting points of delegation chains.
-          cache: Cache implementation for public keys (legacy JWK lookups).
-          nonce_tracker: Replay store. Without one, there is no replay
-            tracking.
+          cache: Cache for fetched DID documents (and legacy JWK lookups).
+          nonce_tracker: Replay store. By default an in-memory store of this
+            verifier's own; a shared store for several servers; False to turn
+            replay protection off.
           allow_did_resolution: If True, fetch did:web documents for keys.
+            With False nothing is fetched at all, status lists included.
           clock_skew_seconds: Allowed clock drift, 0 to 120 seconds.
-          http_timeout: Timeout for DID resolution requests.
+          http_timeout: The most seconds one DID document fetch may take.
           max_connections: Max concurrent HTTP connections (legacy client).
           check_status: Check a credential's credentialStatus (default on).
           status_fetch: Optional ``url -> status list credential`` fetcher.
           require_post_quantum: Require the post-quantum proof everywhere.
+          max_replay_window: With replay protection on, the longest validity
+            window accepted, in seconds (default 12 hours).
+          fetch_budget_seconds: The most time one verification spends fetching.
+          max_workers: Worker threads of this verifier's own pool.
 
         Raises:
           ValueError: the clock skew is outside 0 to 120 seconds.
         """
+        from vouch.nonce import MemoryNonceTracker
+
         self._sync = Verifier(
             trusted_roots=trusted_roots,
             allow_did_resolution=allow_did_resolution,
@@ -119,17 +144,29 @@ class AsyncVerifier:
             check_status=check_status,
             status_fetch=status_fetch,
             require_post_quantum=require_post_quantum,
+            replay_store=False,
+            fetch_budget_seconds=fetch_budget_seconds,
         )
         self._trusted_roots: Dict[str, jwk.JWK] = self._sync._trusted_roots
         self._cache = cache or MemoryCache()
-        self._nonce_tracker = nonce_tracker
+        if nonce_tracker is False:
+            self._nonce_tracker = None
+        elif nonce_tracker is None or nonce_tracker is True:
+            self._nonce_tracker = MemoryNonceTracker()
+        else:
+            self._nonce_tracker = nonce_tracker
         self._allow_resolution = allow_did_resolution
         self._clock_skew = clock_skew_seconds
         self._check_status = check_status
         self._status_fetch = status_fetch
         self._require_post_quantum = require_post_quantum
+        self._max_replay_window = max_replay_window
+        self._fetch_budget = fetch_budget_seconds
         self._http_timeout = http_timeout
         self._max_connections = max_connections
+        self._max_workers = max(1, int(max_workers))
+        self._executor: Optional[concurrent.futures.ThreadPoolExecutor] = None
+        self._executor_lock = threading.Lock()
         self._http_client: Optional[httpx.AsyncClient] = None
 
         # Stats
@@ -154,6 +191,22 @@ class AsyncVerifier:
         if self._http_client:
             await self._http_client.aclose()
             self._http_client = None
+        self.close()
+
+    def close(self) -> None:
+        """Stop this verifier's worker threads (they start again on next use)."""
+        with self._executor_lock:
+            executor, self._executor = self._executor, None
+        if executor is not None:
+            executor.shutdown(wait=False)
+
+    def _pool(self) -> concurrent.futures.ThreadPoolExecutor:
+        with self._executor_lock:
+            if self._executor is None:
+                self._executor = concurrent.futures.ThreadPoolExecutor(
+                    max_workers=self._max_workers, thread_name_prefix="vouch-async-verifier"
+                )
+            return self._executor
 
     async def _get_public_key(self, did: str) -> Optional[str]:
         """Get public key from trusted roots, cache, or DID resolution (legacy)."""
@@ -221,27 +274,63 @@ class AsyncVerifier:
     # Modern path: Verifiable Credentials with Data Integrity proofs
     # ------------------------------------------------------------------
 
-    async def _in_worker(self, call: Callable[[], VerifyOutcome]) -> VerifyOutcome:
+    async def _in_worker(self, call: Callable[..., VerifyOutcome]) -> VerifyOutcome:
         loop = asyncio.get_running_loop()
-        # The DID fetch pool: slow DID hosts never hold the loop's default
-        # executor, which asyncio also uses for DNS lookups.
-        return await loop.run_in_executor(did_web._fetch_pool(), call)
+        loader = self._document_loader(loop)
+        return await loop.run_in_executor(self._pool(), functools.partial(call, loader))
 
-    async def _finish(self, outcome: VerifyOutcome) -> VerifyOutcome:
-        """Count the outcome and, for a valid one, mark it in the replay store."""
+    def _document_loader(self, loop: asyncio.AbstractEventLoop) -> Callable[[str, float], Any]:
+        """Load a DID document from this verifier's cache, else fetch it
+        (within ``timeout``) and keep it for five minutes. Runs on a worker
+        thread; the cache is asked on the event loop."""
+
+        def run(coro: Any, timeout: float) -> Any:
+            return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=max(timeout, 0.1))
+
+        def load(did: str, timeout: float) -> Any:
+            key = "vouch:did-document:" + did
+            try:
+                cached = run(self._cache.get(key), timeout)
+            except Exception:  # noqa: BLE001 - a cache that cannot answer is a miss
+                cached = None
+            if cached:
+                self._stats["cache_hits"] += 1
+                return did_web.DIDDocument.from_json(json.loads(cached))
+            self._stats["did_resolutions"] += 1
+            document = did_web.resolve_did_web_sync(did, timeout=min(timeout, self._http_timeout))
+            try:
+                run(self._cache.set(key, json.dumps(document.raw), 300), timeout)
+            except Exception:  # noqa: BLE001 - not caching is not a failure
+                pass
+            return document
+
+        return load
+
+    async def _finish(self, outcome: VerifyOutcome, now=None) -> VerifyOutcome:
+        """Count the outcome and, for a valid one, mark it in the replay store
+        (at the verifier's own ``now`` when the caller gave one)."""
         self._stats["verifications"] += 1
         if outcome[0] and self._nonce_tracker is not None:
             passport = outcome[1]
+            credential = passport.raw_credential
+            if replay_window_too_long(credential, self._max_replay_window):
+                self._stats["failures"] += 1
+                return VerifyOutcome(False, None, REASON_REPLAY_WINDOW)
+            mark = getattr(self._nonce_tracker, "check_and_mark", None)
+            if not callable(mark):
+                self._stats["failures"] += 1
+                return VerifyOutcome(False, None, "the replay store has no check-and-mark")
             try:
-                key, expires_at = replay_identity(passport.raw_credential, self._clock_skew)
-                first_use = await self._nonce_tracker.check_and_mark(key, expires_at)
-            except (NonceStoreError, ValueError):
+                key, expires_at = replay_identity(credential, self._clock_skew, now)
+                moment = None if now is None else now.timestamp()
+                first_use = await mark(key, expires_at, moment)
+            except (NonceStoreError, ValueError, TypeError):
                 self._stats["failures"] += 1
                 return VerifyOutcome(False, None, "the replay store could not answer")
-            if not first_use:
+            if first_use is not True:
                 self._stats["replays_blocked"] += 1
                 self._stats["failures"] += 1
-                return VerifyOutcome(False, None, "the credential was already used (replay)")
+                return VerifyOutcome(False, None, REASON_REPLAYED)
         self._stats["successes" if outcome[0] else "failures"] += 1
         return outcome
 
@@ -268,33 +357,32 @@ class AsyncVerifier:
     ) -> VerifyOutcome:
         """
         Verify a W3C Vouch Credential: :meth:`Verifier.verify` with this
-        verifier's skew, DID resolution, status and post-quantum settings,
-        its trusted roots as the chain's starting points (unless
-        `trusted_roots` is given), and replay tracking when it has a
-        `nonce_tracker`.
+        verifier's skew, DID resolution, status, post-quantum, fetch and
+        replay settings, and its trusted roots as the chain's starting points
+        (unless `trusted_roots` is given).
 
         With no `public_key`, the issuer's key is found from its did:key or
         its did:web document; when it cannot be, the answer is "not valid".
         """
-        call = functools.partial(
-            Verifier.verify,
-            credential,
-            public_key=public_key,
-            clock_skew_seconds=self._clock_skew,
-            key_resolver=key_resolver,
-            trusted_roots=self._roots(trusted_roots),
-            now=now,
-            mldsa44_public_key=mldsa44_public_key,
-            allow_did_resolution=self._allow_resolution,
-            require_post_quantum=(
-                self._require_post_quantum if require_post_quantum is None else require_post_quantum
-            ),
-            expected_resource=expected_resource,
-            check_status=self._check_status if check_status is None else check_status,
-            status_fetch=self._status_fetch,
-            max_depth=max_depth,
-        )
-        return await self._finish(await self._in_worker(call))
+
+        def call(loader: Callable[[str, float], Any]) -> VerifyOutcome:
+            return self._sync._check(
+                credential,
+                public_key=public_key,
+                key_resolver=key_resolver,
+                trusted_roots=self._roots(trusted_roots),
+                mldsa44_public_key=mldsa44_public_key,
+                now=now,
+                expected_resource=expected_resource,
+                check_status=check_status,
+                replay_store=False,
+                require_post_quantum=require_post_quantum,
+                max_depth=max_depth,
+                document_loader=loader,
+                fetch_timeout=self._http_timeout,
+            )
+
+        return await self._finish(await self._in_worker(call), now)
 
     async def check_vouch_credential(
         self,
@@ -315,21 +403,26 @@ class AsyncVerifier:
         document (the key the proof names, listed under assertionMethod),
         including the ML-DSA-44 key of a post-quantum proof. Delegation chains
         use `key_resolver` and `trusted_roots` exactly as the sync verifier
-        does. Replay is tracked when this verifier has a `nonce_tracker`.
+        does. Replay is tracked as described on the class.
         """
-        call = functools.partial(
-            self._sync.check_vouch_credential,
-            credential,
-            key_resolver=key_resolver,
-            trusted_roots=trusted_roots,
-            mldsa44_public_key=mldsa44_public_key,
-            now=now,
-            expected_resource=expected_resource,
-            check_status=check_status,
-            require_post_quantum=require_post_quantum,
-            max_depth=max_depth,
-        )
-        return await self._finish(await self._in_worker(call))
+
+        def call(loader: Callable[[str, float], Any]) -> VerifyOutcome:
+            return self._sync._check(
+                credential,
+                key_resolver=key_resolver,
+                trusted_roots=trusted_roots,
+                mldsa44_public_key=mldsa44_public_key,
+                now=now,
+                expected_resource=expected_resource,
+                check_status=check_status,
+                replay_store=False,
+                require_post_quantum=require_post_quantum,
+                max_depth=max_depth,
+                document_loader=loader,
+                fetch_timeout=self._http_timeout,
+            )
+
+        return await self._finish(await self._in_worker(call), now)
 
     async def _resolve_credential_public_key_async(
         self,
@@ -341,4 +434,4 @@ class AsyncVerifier:
             self._sync._resolve_credential_public_key, did, verification_method_id
         )
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(did_web._fetch_pool(), call)
+        return await loop.run_in_executor(self._pool(), call)

@@ -102,9 +102,10 @@ def test_sign_returns_a_credential_that_verifies():
     ok, passport = vouch.verify(credential, keys.public_key_jwk)
     assert ok and passport.action == "read.file"
 
-    # The key the sidecar publishes checks the same credential.
+    # The key the sidecar publishes checks the same credential (a second
+    # check of one credential, so replay protection is off).
     published = get(sc, "/pubkey").json()["publicKeyMultibase"]
-    assert vouch.verify(credential, published)[0]
+    assert vouch.verify(credential, published, replay_store=False)[0]
 
     # Any other key, or any change to the credential, fails.
     assert not vouch.verify(credential, generate_identity("agent.example.com").public_key_jwk)[0]
