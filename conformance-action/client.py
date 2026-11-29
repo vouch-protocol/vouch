@@ -24,15 +24,11 @@ import os
 import sys
 import urllib.request
 
-from vouch import data_integrity, jcs, keys
+from vouch import jcs, keys
 from vouch.audit_trail import AuditTrail
 from vouch.nonce import MemoryNonceTracker
 from vouch.signer import Signer
-from vouch.status_list import (
-    StatusList,
-    build_status_list_credential,
-    build_status_list_entry,
-)
+from vouch.status_list import StatusList, build_status_list_entry
 from vouch.verifier import Verifier
 
 
@@ -106,12 +102,8 @@ def respond_revocation(challenge: dict, signer: Signer) -> dict:
     entry = lambda index: build_status_list_entry(  # noqa: E731
         status_list_credential=inp["statusListId"], status_list_index=index
     )
-    listing = build_status_list_credential(issuer_did=signer.did, status_list=status_list)
-    listing["proof"] = data_integrity.build_proof(
-        listing, signer._credential_signer(), signer.verification_method_id()
-    )
     return {
-        "statusListCredential": listing,
+        "statusListCredential": signer.sign_status_list(status_list),
         "revokedEntry": entry(inp["revokedIndex"]),
         "activeEntry": entry(inp["activeIndex"]),
     }
