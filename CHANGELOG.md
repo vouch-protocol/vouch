@@ -11,9 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - On npm, `@vouch-protocol-official/sdk` 4.0.0 and `@vouch-protocol-official/core-wasm` 3.0.1
   carry the keystore, recovery, sidecar and canonical-form changes below for TypeScript
-  and the browser. The stricter verification described first under Changed comes to the
-  TypeScript SDK in its next major version, 5.0.0, and to core-wasm in its next release.
-  The upgrade notes are under "Upgrading" below.
+  and the browser. The stricter verification described first under Changed ships in
+  Python 3.1.0, the TypeScript SDK 4.1.0 and core-wasm 3.1.0. The upgrade notes are
+  under "Upgrading" below.
 
 ### Changed
 
@@ -219,7 +219,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrading
 
-- Python verification:
+- Python 3.1.0 verification:
   - `vouch.verify` and `Verifier.verify` without a key resolve the issuer or
     refuse. For a did:web issuer checked offline, pass `public_key=`.
   - A credential with `credentialStatus` is refused when its status list cannot
@@ -239,7 +239,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `prober_public_key=` and `holder=`.
   - A DID document that publishes an ML-DSA-44 key with the earlier code should
     publish it again with `0x1210` (a Multikey starting `z4sd`).
-- TypeScript, in the next major version (5.0.0): the same verification changes
+- TypeScript SDK 4.1.0: the same verification changes
   (the no-key refusal, status on by default, trusted roots for chains, strict
   times). The full status check is exported as `verifyCredentialStatus`, with
   `STATUS_RESULT_*` for its answers.
