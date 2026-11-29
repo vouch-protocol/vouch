@@ -131,19 +131,21 @@ export interface VerifyOptions {
   /** Fetcher for status list credentials (default: https only, no redirects, 10 s, 5 MiB). */
   fetchStatusList?: JsonFetcher;
   /**
-   * Where accepted credentials are remembered, so each one is accepted once.
-   * On by default: `verify()` and the static `Verifier.verify` share one
-   * in-memory store, and each `Verifier` instance keeps its own. Pass a shared
-   * store (for example Redis) when several servers verify, or `false` to turn
-   * replay protection off.
+   * Where accepted short-lived credentials are remembered, so each one is
+   * accepted once (a credential valid for longer than the replay window is
+   * shown many times and not tracked). On by default: `verify()` and the
+   * static `Verifier.verify` share one in-memory store, and each `Verifier`
+   * instance keeps its own. Pass a shared store (for example Redis) when
+   * several servers verify, or `false` to turn replay protection off.
    */
   replayStore?: ReplayStore | false;
   /** The most links a delegation chain may have. There is no fixed depth limit. */
   maxDepth?: number;
   /**
-   * With a replay store, the longest validity window accepted, in seconds
-   * (default 12 hours). A longer window is refused, so the store never has to
-   * remember a credential for longer than this.
+   * Single use applies to credentials valid for at most this many seconds
+   * (default 12 hours), so the store never keeps an entry longer. A credential
+   * with a longer window (a badge, a certificate) is meant to be shown many
+   * times: it is neither tracked nor refused.
    */
   maxReplayWindowSeconds?: number;
   /**
@@ -160,16 +162,13 @@ export const DEFAULT_MAX_REPLAY_WINDOW_SECONDS = 12 * 3600;
 export const DEFAULT_MAX_FETCH_MS = 20_000;
 const PER_FETCH_MS = 10_000;
 
-/** The refusal when a credential's window is longer than the replay store keeps. */
-export const REASON_REPLAY_WINDOW = 'validity window too long for replay protection';
+// (No refusal for long windows: a credential valid for longer than the replay
+// window is not tracked, since long-lived credentials are meant to be shown
+// many times.)
 /** The refusal for a credential presented a second time. */
 export const REASON_REPLAYED = 'this credential was already used';
-/** The refusal when a key the caller gave does not match the issuer's did:key. */
-export const REASON_KEY_NOT_DID_KEY = "the key given is not the issuer's did:key key";
-/** The refusal when the issuer's did:key does not decode to a usable key. */
-export const REASON_BAD_DID_KEY = "the issuer's did:key does not decode to a usable Ed25519 key";
-/** The refusal when a key pinned for the issuer (trusted roots, resolver) is unusable. */
-export const REASON_PINNED_UNUSABLE = 'the key pinned for the issuer is not a usable Ed25519 key';
+/** The refusal when the public key given is not the key a did:key issuer encodes (or the DID does not decode). */
+export const REASON_KEY_NOT_DID_KEY = "the public key given is not the did:key issuer's key";
 
 type Obj = Record<string, unknown>;
 
@@ -241,16 +240,19 @@ function sameEd25519Key(a: crypto.KeyObject, b: crypto.KeyObject): boolean {
  * did:key it must be the key the DID encodes.
  */
 function checkSuppliedKey(did: string, supplied: PublicKeyInput): { key: crypto.KeyObject | null; problem?: string } {
+  // A key the caller named for this DID is the only one used for it, even when
+  // it turns out to be unusable or is not the key a did:key encodes: then
+  // there is no key (no fallback to the DID itself).
   const key = coerceEd25519PublicKey(supplied);
-  if (!key) return { key: null, problem: REASON_PINNED_UNUSABLE };
+  if (!key) return { key: null, problem: REASON_NO_KEY };
   if (did.startsWith('did:key:')) {
     let own: crypto.KeyObject;
     try {
       own = ed25519KeyFromDidKey(did);
     } catch {
-      return { key: null, problem: REASON_BAD_DID_KEY };
+      return { key: null, problem: REASON_NO_KEY };
     }
-    if (!sameEd25519Key(key, own)) return { key: null, problem: REASON_KEY_NOT_DID_KEY };
+    if (!sameEd25519Key(key, own)) return { key: null, problem: REASON_NO_KEY };
   }
   return { key };
 }
@@ -308,13 +310,7 @@ class KeySource {
       } catch {
         ml = null;
       }
-      if (ml !== null && ml !== undefined) {
-        found.mldsa44 = coerceMLDSA44PublicKey(ml);
-        if (!found.mldsa44) {
-          found.problem = 'the ML-DSA-44 key supplied for the issuer is not a 1312-byte key';
-          return found;
-        }
-      }
+      if (ml !== null && ml !== undefined) found.mldsa44 = coerceMLDSA44PublicKey(ml);
     }
     if (supplied !== null && supplied !== undefined) {
       const checked = checkSuppliedKey(did, supplied);
@@ -850,15 +846,14 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
         try {
           own = ed25519KeyFromDidKey(issuer);
         } catch {
-          return refuse(REASON_BAD_DID_KEY);
+          return refuse(REASON_KEY_NOT_DID_KEY);
         }
         if (!sameEd25519Key(ed, own)) return refuse(REASON_KEY_NOT_DID_KEY);
       }
       keys = { ed25519: ed, mldsa44: null, publishesMlDsa44: false };
     } else {
       keys = await source.keys(issuer, edVm(proofs), proofs.kind !== 'single' ? mlVm(proofs) : null);
-      if (keys.problem) return refuse(keys.problem);
-      if (!keys.ed25519) return refuse(issuer.startsWith('did:key:') ? REASON_BAD_DID_KEY : REASON_NO_KEY);
+      if (keys.problem || !keys.ed25519) return refuse(REASON_NO_KEY);
     }
     if (options.mldsa44PublicKey !== undefined) {
       keys.mldsa44 = coerceMLDSA44PublicKey(options.mldsa44PublicKey);
@@ -915,23 +910,23 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
         now: options.now,
         clockSkewSeconds: skew,
       });
-      if (!result.ok) {
-        return refuse(
-          result.reason === 'revoked' || result.reason === 'suspended' ? 'delegation_revoked' : result.reason
-        );
-      }
+      // A grant's status has its own reason: delegation_revoked,
+      // delegation_suspended or delegation_status_unavailable.
+      if (!result.ok) return refuse(`delegation_${result.reason}`);
     }
   }
 
   if (ctx.replayStore) {
-    // The store remembers a credential until it expires, so a window longer
-    // than the store keeps entries is refused rather than forgotten early.
+    // Single use is for short-lived credentials (at most the replay window,
+    // 12 hours by default), which covers every action credential. A longer
+    // window (a badge, a certificate) is meant to be shown many times, so it
+    // is not tracked, and no entry is ever kept longer than the window.
     const maxWindow = options.maxReplayWindowSeconds ?? DEFAULT_MAX_REPLAY_WINDOW_SECONDS;
     if (!Number.isInteger(maxWindow) || maxWindow < 0) {
       throw new TypeError('maxReplayWindowSeconds must be a whole number of seconds');
     }
     const span = resolveNowNs(cred.validUntil as string) - resolveNowNs(cred.validFrom as string);
-    if (span > BigInt(maxWindow) * 1_000_000_000n) return refuse(REASON_REPLAY_WINDOW);
+    if (span > BigInt(maxWindow) * 1_000_000_000n) return { isValid: true, passport: buildPassport(cred, grants) };
     let firstUse: boolean;
     try {
       firstUse = await ctx.replayStore.checkAndMark(

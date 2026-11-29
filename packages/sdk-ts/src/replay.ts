@@ -5,9 +5,11 @@
  * a replay store by default and accepts each credential once: after every
  * other check passes, it asks the store to check and mark the credential in
  * one step, and refuses it when the store has seen it ("this credential was
- * already used"). Vouch Protocol remembers every credential it accepts until
- * it expires, so the same credential can never be used twice; if you run more
- * than one server, give them one shared store. With the store turned off
+ * already used"). Vouch Protocol remembers every short-lived credential it
+ * accepts until it expires, so it can never be used twice; long-lived ones
+ * such as badges are meant to be shown many times (a window longer than 12
+ * hours is not tracked). If you run more than one server, give them one
+ * shared store. With the store turned off
  * (`replayStore: false`) a credential verifies as often as it is shown until
  * it expires.
  *

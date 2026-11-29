@@ -21,9 +21,8 @@ import { buildDualProof, buildHybridProof, generateMLDSA44KeyPair } from '../src
 import { encodeEd25519Public } from '../src/multikey';
 import { buildStatusListCredential, buildStatusListEntry, checkCredentialStatus, StatusList, verifyStatus } from '../src/status-list';
 import {
-  REASON_BAD_DID_KEY,
   REASON_KEY_NOT_DID_KEY,
-  REASON_PINNED_UNUSABLE,
+  REASON_NO_KEY,
   REASON_START_NOT_LISTED,
   Verifier,
   verify,
@@ -185,24 +184,26 @@ describe('D31 a supplied key must be the did:key issuer\'s key', () => {
   it('a trusted-root key or a resolver answer for a did:key must match too', async () => {
     const forged = sign(unsigned(k.didKey), other);
     const v = new Verifier({ trustedRoots: { [k.didKey]: other.jwk as never } });
-    expect((await v.checkVouchCredential(forged, base)).error).toBe(REASON_KEY_NOT_DID_KEY);
+    expect((await v.checkVouchCredential(forged, base)).error).toBe(REASON_NO_KEY);
+    // The honest credential too: the pinned key is the only one used for the DID.
+    expect((await v.checkVouchCredential(c(), base)).error).toBe(REASON_NO_KEY);
     const viaResolver = await Verifier.verify(c(), undefined, 30, { ...base, keyResolver: () => other.multikey });
-    expect(viaResolver.error).toBe(REASON_KEY_NOT_DID_KEY);
+    expect(viaResolver.error).toBe(REASON_NO_KEY);
   });
 
   it('an unusable pinned key refuses; it never falls back to the DID', async () => {
     const r = await Verifier.verify(c(), undefined, 30, { ...base, keyResolver: () => 'zNotAKey' });
-    expect(r.error).toBe(REASON_PINNED_UNUSABLE);
+    expect(r.error).toBe(REASON_NO_KEY);
     const v = new Verifier();
     (v as unknown as { trustedRootsRaw: Map<string, unknown> }).trustedRootsRaw.set(k.didKey, 'garbage');
-    expect((await v.checkVouchCredential(c(), base)).error).toBe(REASON_PINNED_UNUSABLE);
+    expect((await v.checkVouchCredential(c(), base)).error).toBe(REASON_NO_KEY);
   });
 
   it('a did:key that does not decode refuses', async () => {
     const bad = 'did:key:z6MkNotAValidKey';
     const cred = sign(unsigned(bad), k);
-    expect((await Verifier.verify(cred, k.multikey, 30, base)).error).toBe(REASON_BAD_DID_KEY);
-    expect((await Verifier.verify(cred, undefined, 30, base)).error).toBe(REASON_BAD_DID_KEY);
+    expect((await Verifier.verify(cred, k.multikey, 30, base)).error).toBe(REASON_KEY_NOT_DID_KEY);
+    expect((await Verifier.verify(cred, undefined, 30, base)).error).toBe(REASON_NO_KEY);
   });
 });
 

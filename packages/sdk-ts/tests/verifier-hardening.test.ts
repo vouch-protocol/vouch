@@ -412,14 +412,18 @@ describe('replay store', () => {
     );
   });
 
-  it('with a store, a window longer than 12 hours is refused', async () => {
+  it('single use is for credentials valid 12 hours or less; longer ones are shown many times', async () => {
     const long = signedDidKey(k, { validUntil: '2026-06-01T12:00:01Z' });
-    expect((await verify(long, undefined, offline)).error).toBe('validity window too long for replay protection');
-    expect((await verify(long, undefined, { ...offline, replayStore: false })).isValid).toBe(true);
+    expect((await verify(long, undefined, offline)).isValid).toBe(true);
+    expect((await verify(long, undefined, offline)).isValid).toBe(true); // not tracked
     const twelve = signedDidKey(k, { validUntil: '2026-06-01T12:00:00Z' });
     expect((await verify(twelve, undefined, offline)).isValid).toBe(true);
-    const custom = signedDidKey(k, { validUntil: '2026-06-02T00:00:00Z' });
-    expect((await verify(custom, undefined, { ...offline, maxReplayWindowSeconds: 86400 })).isValid).toBe(true);
+    expect((await verify(twelve, undefined, offline)).error).toBe('this credential was already used');
+    // A wider window makes a 24-hour credential single use too.
+    const day = signedDidKey(k, { validUntil: '2026-06-02T00:00:00Z' });
+    const wide = { ...offline, maxReplayWindowSeconds: 86400 };
+    expect((await verify(day, undefined, wide)).isValid).toBe(true);
+    expect((await verify(day, undefined, wide)).error).toBe('this credential was already used');
   });
 
   it('forgets a credential once it has expired', async () => {
