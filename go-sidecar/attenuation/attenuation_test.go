@@ -145,8 +145,8 @@ func TestResourceSafety(t *testing.T) {
 	}
 }
 
-func TestEncodedSizeMatchesCompactJSON(t *testing.T) {
-	v := map[string]interface{}{"a": []interface{}{"x\"y", 1.0, 2.5, true, nil, "é\n"}, "b": map[string]interface{}{}}
+func TestEncodedSizeIsTheJCSLength(t *testing.T) {
+	v := map[string]interface{}{"b": map[string]interface{}{}, "a": []interface{}{"x\"y", 1.0, 2.5, true, nil, "é\n"}}
 	n, err := EncodedSize(v)
 	if err != nil {
 		t.Fatal(err)
@@ -164,6 +164,26 @@ func TestEncodedSizeMatchesCompactJSON(t *testing.T) {
 	}
 	if _, err := EncodedSize(math.Inf(1)); err == nil {
 		t.Fatal("infinity measured")
+	}
+}
+
+func TestValidateChainJSONRefusesTextGoWouldRepair(t *testing.T) {
+	base := `{"chain":[{"issuer":"a","subject":"b","intent":{"action":"%s"}}],"nowIso":"2026-04-26T10:00:00Z"}`
+	for _, bad := range []string{`\ud800`, `\udc00x`, `\ud800\u0041`, "\xff"} {
+		var v map[string]interface{}
+		_ = json.Unmarshal([]byte(ValidateChainJSON(strings.Replace(base, "%s", bad, 1))), &v)
+		if v["code"] != "malformed_delegation" {
+			t.Errorf("%q: %v", bad, v)
+		}
+	}
+	var v map[string]interface{}
+	_ = json.Unmarshal([]byte(ValidateChainJSON(`{"chain":[{"issuer":"a","subject":"b","policy":{"x":1e400}}],"nowIso":"2026-04-26T10:00:00Z"}`)), &v)
+	if v["code"] != "malformed_delegation" {
+		t.Errorf("1e400: %v", v)
+	}
+	_ = json.Unmarshal([]byte(ValidateChainJSON(strings.Replace(base, "%s", `\ud83d\ude00`, 1))), &v)
+	if v["valid"] != true {
+		t.Errorf("a surrogate pair was refused: %v", v)
 	}
 }
 

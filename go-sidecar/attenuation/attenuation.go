@@ -44,6 +44,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/jcs"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 )
 
@@ -154,106 +156,19 @@ func nestingExceeds(v interface{}, limit int) bool {
 	return false
 }
 
-// EncodedSize returns the UTF-8 length of v as compact JSON, written the way
-// the reference implementations write it (no HTML escaping, non-ASCII text
-// as is). It refuses values that are not plain JSON or that nest deeper than
-// MaxJSONNesting.
+// EncodedSize returns the UTF-8 length of the JCS (RFC 8785) form of v, the
+// measure every implementation uses for the chain size guard. It refuses
+// values that are not plain JSON (a non-finite number, a type JSON cannot
+// carry) or that nest deeper than MaxJSONNesting.
 func EncodedSize(v interface{}) (int, error) {
 	if nestingExceeds(v, MaxJSONNesting) {
 		return 0, errors.New("delegation chain nests too deeply")
 	}
-	return encodedSize(v)
-}
-
-func encodedSize(v interface{}) (int, error) {
-	switch t := v.(type) {
-	case nil:
-		return 4, nil
-	case bool:
-		if t {
-			return 4, nil
-		}
-		return 5, nil
-	case string:
-		return stringSize(t), nil
-	case map[string]interface{}:
-		n := 2
-		first := true
-		for k, c := range t {
-			if !first {
-				n++
-			}
-			first = false
-			cs, err := encodedSize(c)
-			if err != nil {
-				return 0, err
-			}
-			n += stringSize(k) + 1 + cs
-		}
-		return n, nil
-	case []interface{}:
-		n := 2
-		for i, c := range t {
-			if i > 0 {
-				n++
-			}
-			cs, err := encodedSize(c)
-			if err != nil {
-				return 0, err
-			}
-			n += cs
-		}
-		return n, nil
-	case []map[string]interface{}:
-		n := 2
-		for i, c := range t {
-			if i > 0 {
-				n++
-			}
-			cs, err := encodedSize(c)
-			if err != nil {
-				return 0, err
-			}
-			n += cs
-		}
-		return n, nil
-	}
-	if f, ok := asFloat(v); ok {
-		if f == math.Trunc(f) && math.Abs(f) < 1e21 {
-			return len(strconv.FormatFloat(f, 'f', -1, 64)), nil
-		}
-		return len(strconv.FormatFloat(f, 'g', -1, 64)), nil
-	}
-	// Any other Go value: measure what encoding/json writes, refusing what
-	// JSON cannot carry.
-	b, err := json.Marshal(v)
+	b, err := jcs.Canonicalize(v)
 	if err != nil {
 		return 0, fmt.Errorf("delegation chain is not plain JSON: %w", err)
 	}
 	return len(b), nil
-}
-
-func stringSize(s string) int {
-	n := 2
-	for i := 0; i < len(s); {
-		c := s[i]
-		if c < utf8.RuneSelf {
-			switch {
-			case c == '"' || c == '\\' || c == '\n' || c == '\r' || c == '\t' || c == '\b' || c == '\f':
-				n += 2
-			case c < 0x20:
-				n += 6
-			default:
-				n++
-			}
-			i++
-			continue
-		}
-		_, size := utf8.DecodeRuneInString(s[i:])
-		n += size
-		i += size
-	}
-	return n
 }
 
 // ChainBudgetExceeded returns the cost limit a delegation chain breaks, or
@@ -1013,6 +928,11 @@ func ttlExceeded(windows []span, maxTTL int64) bool {
 // str, "clockSkewSeconds"?: int}. An option that is present must be well
 // formed (null included); NaN and Infinity are not JSON.
 func ValidateChainJSON(requestJSON string) string {
+	// Text Go would quietly repair (invalid UTF-8, a lone surrogate escape
+	// read as U+FFFD) is refused, as every implementation refuses it.
+	if !utf8.ValidString(requestJSON) || pyjson.HasLoneSurrogate([]byte(requestJSON)) {
+		return marshalVerdict(malformed("request json: not valid UTF-8 JSON text"))
+	}
 	var parsed interface{}
 	if err := json.Unmarshal([]byte(requestJSON), &parsed); err != nil {
 		return marshalVerdict(malformed("request json: " + truncate(err.Error())))
