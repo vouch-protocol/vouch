@@ -23,7 +23,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from vouch.verifier import (
     DEFAULT_FETCH_BUDGET_SECONDS,
     DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
-    REASON_REPLAY_WINDOW,
     REASON_REPLAYED,
     Passport,
     CredentialPassport,
@@ -75,8 +74,9 @@ class AsyncVerifier:
     :class:`~vouch.nonce.RedisNonceTracker`) as ``nonce_tracker``. The store is
     asked after every other check passes, in one atomic step, and a store error
     refuses the credential. ``nonce_tracker=False`` turns replay protection off.
-    With it on, a credential whose validity window is longer than
-    ``max_replay_window`` (12 hours by default) is refused.
+    Single use applies to credentials valid ``max_replay_window`` (12 hours by
+    default) or less; a longer-lived credential, such as a badge or a
+    certificate, is meant to be shown many times and is not remembered.
 
     Fetching: verification runs on this verifier's own worker threads, so DID
     document and status list fetches never hold up the event loop or another
@@ -127,8 +127,9 @@ class AsyncVerifier:
           check_status: Check a credential's credentialStatus (default on).
           status_fetch: Optional ``url -> status list credential`` fetcher.
           require_post_quantum: Require the post-quantum proof everywhere.
-          max_replay_window: With replay protection on, the longest validity
-            window accepted, in seconds (default 12 hours).
+          max_replay_window: With replay protection on, credentials valid this
+            long or less (default 12 hours) are single use; longer-lived ones
+            are not remembered.
           fetch_budget_seconds: The most time one verification spends fetching.
           max_workers: Worker threads of this verifier's own pool.
 
@@ -314,8 +315,9 @@ class AsyncVerifier:
             passport = outcome[1]
             credential = passport.raw_credential
             if replay_window_too_long(credential, self._max_replay_window):
-                self._stats["failures"] += 1
-                return VerifyOutcome(False, None, REASON_REPLAY_WINDOW)
+                # Long-lived: meant to be shown again, so not remembered.
+                self._stats["successes"] += 1
+                return outcome
             mark = getattr(self._nonce_tracker, "check_and_mark", None)
             if not callable(mark):
                 self._stats["failures"] += 1

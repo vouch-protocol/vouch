@@ -263,7 +263,6 @@ def _mark_leaf(credential: Dict[str, Any], replay_store: Optional[Any]) -> Optio
     """Mark the leaf action in the replay store; the refusal, or None."""
     from vouch.nonce import NonceStoreError
     from vouch.verifier import (
-        REASON_REPLAY_WINDOW,
         REASON_REPLAYED,
         default_replay_store,
         replay_identity,
@@ -274,7 +273,7 @@ def _mark_leaf(credential: Dict[str, Any], replay_store: Optional[Any]) -> Optio
         return None
     store = default_replay_store() if replay_store in (None, True) else replay_store
     if replay_window_too_long(credential):
-        return REASON_REPLAY_WINDOW
+        return None  # long-lived: meant to be shown again, not remembered
     mark = getattr(store, "check_and_mark_sync", None)
     if not callable(mark):
         return "the replay store has no synchronous check-and-mark"

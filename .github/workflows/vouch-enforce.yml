@@ -20,8 +20,13 @@ jobs:
         with:
           python-version: "3.11"
       
+      - name: Install the package
+        run: pip install -e .
+
       - name: Verify Vouch trailers
+        # A full did:key trailer must be the key that signed its commit (this
+        # fails the job when it is not). Older short did:vouch: trailers on
+        # existing commits are accepted as legacy. A missing trailer is
+        # advisory until --strict is added.
         run: |
           python scripts/verify_git_history.py --count 10 --report
-        # Note: --strict flag omitted to start as advisory-only
-        # Add --strict when ready to enforce Vouch signing

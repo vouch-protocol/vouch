@@ -396,6 +396,54 @@ class Signer:
         )
         return mldsa_vm
 
+    def sign_status_list(
+        self,
+        status_list: Any,
+        *,
+        valid_seconds: int = 30 * 24 * 60 * 60,
+        valid_from: Optional[datetime] = None,
+        credential_id: Optional[str] = None,
+        post_quantum: bool = False,
+    ) -> Dict[str, Any]:
+        """Sign a status list as a BitstringStatusListCredential issued by
+        this signer, ready to publish at the URL credentials point at.
+
+        Verifiers check a credential's status against a list signed by the
+        credential's own issuer, for assertionMethod, so this is the one call
+        an issuer needs::
+
+            lst = StatusList(status_list_id="https://issuer.example/status/1")
+            lst.revoke(index)
+            published = signer.sign_status_list(lst)
+
+        Args:
+          status_list: a :class:`vouch.status_list.StatusList`.
+          valid_seconds: how long the list stays valid (default 30 days).
+          valid_from: start of its validity (default: now, UTC).
+          credential_id: the list credential's ``id`` (default: the list's URL).
+          post_quantum: sign with a proof set (Ed25519 and ML-DSA-44) instead of
+            the Ed25519 proof alone. Needs the raw keys in this process.
+
+        Returns:
+          The signed status list credential.
+        """
+        from . import status_list as status_list_module
+
+        unsigned = status_list_module.build_status_list_credential(
+            issuer_did=self.did,
+            status_list=status_list,
+            credential_id=credential_id,
+            valid_seconds=valid_seconds,
+            valid_from=valid_from,
+        )
+        if post_quantum:
+            return self.attach_hybrid_proof(unsigned)
+        signed = dict(unsigned)
+        signed["proof"] = data_integrity.build_proof(
+            unsigned, self._credential_signer(), self.verification_method_id()
+        )
+        return signed
+
     def attach_hybrid_proof(self, credential: Dict[str, Any]) -> Dict[str, Any]:
         """Attach a post-quantum proof set (an eddsa-jcs-2022 proof alongside an
         mldsa44-jcs-2024 proof) to a pre-built credential, for custom credential

@@ -229,3 +229,27 @@ def test_fingerprint_matches_ssh_keygen(tmp_path):
         ["ssh-keygen", "-l", "-f", str(key) + ".pub"], capture_output=True, text=True, check=True
     ).stdout
     assert verification.ssh_key_fingerprint(blob) in out
+
+
+@needs_ssh
+def test_the_ci_trailer_check_is_strict_for_did_key_and_accepts_legacy(signed_repo):
+    import importlib.util
+
+    root = Path(__file__).resolve().parent.parent
+    spec = importlib.util.spec_from_file_location(
+        "verify_git_history", root / "scripts" / "verify_git_history.py"
+    )
+    history = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(history)
+
+    repo, did, tmp_path = signed_repo
+    # CI has no allowed-signers file: the check stands on the signature alone.
+    (tmp_path / "allowed_signers").write_text("")
+    good = _commit(repo, f"work\n\nVouch-DID: {did}")
+    assert history.check_commit(good, did)[0] == "verified"
+    other = _commit(repo, f"work\n\nVouch-DID: {OTHER_KEY_DID}")
+    assert history.check_commit(other, OTHER_KEY_DID)[0] == "failed"
+    legacy = _commit(repo, "work\n\nVouch-DID: did:vouch:be434c6279c0")
+    assert history.check_commit(legacy, "did:vouch:be434c6279c0")[0] == "legacy"
+    assert history.check_commit(good, None)[0] == "missing"
+    assert history.check_commit(good, "did:web:example.com")[0] == "failed"

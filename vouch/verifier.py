@@ -60,8 +60,10 @@ MAX_CHAIN_BYTES = 1024 * 1024
 DEFAULT_FETCH_BUDGET_SECONDS = 20.0
 #: The most time one DID document fetch may take, in seconds.
 DEFAULT_FETCH_TIMEOUT_SECONDS = 10.0
-#: With a replay store, the longest validity window accepted (12 hours), so a
-#: remembered credential is never kept longer than this.
+#: With replay protection on, credentials valid this long or less (12 hours)
+#: are single use. A longer-lived credential (a badge, an auditor certificate,
+#: a contributor credential) is meant to be shown many times, so it is neither
+#: refused nor remembered, and the store never keeps anything longer than this.
 DEFAULT_MAX_REPLAY_WINDOW_SECONDS = 12 * 60 * 60
 
 #: The refusal when the issuer's key cannot be established.
@@ -75,7 +77,6 @@ REASON_START_NOT_LISTED = (
     "the chain's starting point is not trusted: it is not one of the trusted roots"
 )
 REASON_BUDGET = "verifier_budget_exceeded"
-REASON_REPLAY_WINDOW = "validity window too long for replay protection"
 
 _EDDSA = data_integrity.CRYPTOSUITE_ID
 _MLDSA = ("mldsa44-jcs-2024", "mldsa44-jcs-2026")
@@ -628,7 +629,7 @@ def replay_window_too_long(
     max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
 ) -> bool:
     """True when a verified credential's validity window is longer than the
-    replay window, so a replay store would have to keep it longer."""
+    replay window: it is meant to be shown many times, so it is not tracked."""
     return _window_seconds(credential) > float(max_replay_window)
 
 
@@ -725,9 +726,9 @@ class Verifier:
           status_fetch: Optional ``url -> status list credential`` fetcher.
           require_post_quantum: Require the post-quantum proof on every
             credential and grant.
-          max_replay_window: With replay protection on, the longest validity
-            window accepted, in seconds (default 12 hours); a longer one is
-            refused so a remembered credential never outlives it.
+          max_replay_window: With replay protection on, credentials valid this
+            long or less (default 12 hours) are single use; a longer-lived
+            credential is accepted without being remembered.
           fetch_budget_seconds: The most time one verification spends
             fetching DID documents and status lists.
           require_trusted_issuer: Accept only issuers in ``trusted_roots``
@@ -946,8 +947,9 @@ class Verifier:
             no fixed depth limit.
           mldsa44_key_resolver: Optional `did -> ML-DSA-44 key` callable for
             delegation grant issuers.
-          max_replay_window: With replay protection on, the longest validity
-            window accepted, in seconds (default 12 hours).
+          max_replay_window: With replay protection on, credentials valid this
+            long or less (default 12 hours) are single use; a longer-lived
+            credential is accepted without being remembered.
           fetch_budget_seconds: The most time this verification spends
             fetching DID documents and status lists.
 
@@ -1319,10 +1321,11 @@ def _verify(
     if replay_store is not None:
         from .nonce import NonceStoreError
 
-        # A remembered credential is kept until its window closes, so a window
-        # longer than the replay window would outlive the store's promise.
+        # Single use applies to credentials valid for the replay window or
+        # less; a longer-lived one is meant to be shown again and is not
+        # remembered (so the store never keeps anything past that window).
         if replay_window_too_long(cred, max_replay_window):
-            return _refuse(REASON_REPLAY_WINDOW)
+            return VerifyOutcome(True, _passport(cred, grants), None)
         mark = getattr(replay_store, "check_and_mark_sync", None)
         if not callable(mark):
             return _refuse("the replay store has no synchronous check-and-mark")
@@ -1857,8 +1860,10 @@ def _resolve_did_key(did: str) -> Optional[Ed25519PublicKey]:
     """
     from .ed25519_check import public_key_from_bytes
 
+    if not isinstance(did, str) or not did.startswith("did:key:"):
+        return None  # exactly "did:key:" first: no leading space, no prefix text
     try:
-        mk = did.split("did:key:", 1)[1]
+        mk = did[len("did:key:") :]
         alg, raw = multikey.decode(mk)
         if alg == "Ed25519":
             return public_key_from_bytes(raw)

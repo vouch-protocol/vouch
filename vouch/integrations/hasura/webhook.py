@@ -303,7 +303,7 @@ class HasuraAuthWebhook:
 
         try:
             if replay_window_too_long(passport.raw_credential):
-                return _StoreError(ValueError("window too long"), "window")
+                return True  # long-lived: meant to be shown again, not remembered
             key, keep_until = replay_identity(passport.raw_credential, self._clock_skew)
             ttl = max(int(keep_until - time.time()) + 1, 1)
             return self.nonce_store.set(f"vouch:nonce:{key}", "1", nx=True, ex=ttl)
@@ -313,8 +313,6 @@ class HasuraAuthWebhook:
     @staticmethod
     def _replay_verdict(first_use: Any) -> Optional[Dict[str, str]]:
         if isinstance(first_use, _StoreError):
-            if first_use.kind == "window":
-                return {"error": "validity window too long for replay protection"}
             logger.warning(f"Nonce tracking failed ({first_use.kind}); refusing")
             return {"error": "Replay check unavailable"}
         if not first_use:  # SET NX answers nothing (None) when the key exists
