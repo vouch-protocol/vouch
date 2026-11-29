@@ -657,6 +657,29 @@ from (`parentCredential`), and the proof value of the parent link (binding
 the chain cryptographically). A verifier reads each link's scope from its
 signed grant, never from the link's own unsigned fields.
 
+#### Flat form: grant digests and grant chains
+
+A grant made by a delegatee (a sub-grant) does not copy the chain above it.
+It names its direct parent grant by a digest, in
+`credentialSubject.parentGrantDigest`:
+
+```json
+"credentialSubject": {
+    "intent": { "action": "submit_claim", "target": "claim:HC-001",
+                "resource": "orders/HC-001", "delegatee": "did:web:sub.example.com" },
+    "parentGrantDigest": "u..."
+}
+```
+
+The digest is `"u"` plus the base64url (no padding) of the bytes `0x12 0x20`
+and the SHA-256 of the JCS form of the whole parent grant, proof included. It
+is compared as an exact string. The agent that receives a sub-grant is handed
+the **grant chain**: a list of grants, root first. A credential signed under a
+grant chain carries one link per grant in `delegationChain`, so the chain grows
+by one grant per step and a grant cannot be moved under a different parent.
+Chains built the older nested way (a grant that embeds its own chain) still
+verify.
+
 ### Construction (one line)
 
 The one-line path uses `vouch.delegate` on the principal side and a `parent=`
@@ -679,6 +702,22 @@ agent.tools = vouch.protect([submit_claim], parent=grant)
 ```
 
 `parent=` also works on `@signed` and `sign_intent`.
+
+To pass part of a grant you hold on to another agent, give it (or the grant
+chain you were handed) as `parent=`, then hand the delegatee the grant chain:
+
+```python
+sub = vouch.delegate(
+    action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
+    to="did:web:sub.example.com", signer=agent_signer, parent=grant,
+)
+handoff = vouch.grant_chain(grant, sub)   # a list of grants, root first
+sub_tools = vouch.protect([submit_claim], parent=handoff)
+```
+
+`Agent.delegate(..., parent_credential=...)` does the same on an `Agent`. In
+TypeScript use `grantChain(parent, grant)` and the `parentCredential` option
+(a grant or an array). In Go use `GrantChain` and `SignOptions.ParentChain`.
 
 ### Construction (lower level)
 
@@ -709,13 +748,30 @@ delegation_to_sub = agent_signer.sign(
     valid_seconds=3600,
 )
 
+## The sub-agent is handed the grant chain: a list of grants, root first.
+from vouch import grant_chain
+chain = grant_chain(delegation_to_agent, delegation_to_sub)
+
 ## Sub-agent signs the action under the chain.
 sub_signer = Signer(private_key=sub_priv_jwk, did="did:web:sub.example.com")
 action = sub_signer.sign(
     intent={"action": "submit_claim", "target": "claim:HC-001", "resource": "orders/HC-001"},
-    parent_credential=delegation_to_sub,
+    parent_credential=chain,
     valid_seconds=300,
 )
+```
+
+A sub-grant handed on alone is refused at signing: "this grant names a parent
+grant; pass the whole grant chain (a list, root first)". A single root grant
+(the first grant in a chain) can still be passed alone.
+
+From the command line, `vouch delegate` writes the grant or the chain to hand
+on:
+
+```bash
+vouch delegate --to did:web:sub.example.com --action submit_claim \
+  --resource orders/HC-001 --parent chain.json --out sub-chain.json
+vouch sign "submit the claim" --parent sub-chain.json
 ```
 
 ### Verification
@@ -758,7 +814,12 @@ Grant issuers' keys come from did:key, from their did:web DID documents, from a
 (`did -> key`).
 
 Before any signature is checked, a chain larger than 1 MiB is refused, and the
-trusted starting points must be known. Then the verifier checks at each link:
+trusted starting points must be known. The verifier also checks that every
+grant is bound to the grant before it: the first grant is a root grant, and
+each later grant carries the digest of the one above it (or, in the older
+nested form, embeds a chain equal to the links before it). A grant that is
+not bound is refused with `delegation_parent_mismatch`, before any key is
+looked up. Then the verifier checks at each link:
 
 1. Signature: the signed grant (`parentCredential`) carries a valid proof made by the link's issuer
 2. Delegatee: the grant names a delegate, and that delegate is the link's subject
@@ -820,7 +881,8 @@ inherited from its parent, so a later link is held to it.
 ### Chain length and verifier budgets
 
 There is no fixed chain-depth limit: a chain is limited by its scope, never by
-the number of links. To keep verification cheap, a chain whose encoded size
+the number of links. A chain in the flat form grows by one grant per step, so
+long chains stay small. To keep verification cheap, a chain whose encoded size
 passes 1 MiB is refused before any signature is checked
 (`verifier_budget_exceeded`). A caller can set its own budget too, such as
 `max_depth=`.
@@ -830,6 +892,9 @@ passes 1 MiB is refused before any signature is checked
 - **`delegation_link_tampered`**: a link's `parentProofValue` doesn't
   match its signed grant. Usually means the chain was reassembled out of
   order.
+- **`delegation_parent_mismatch`**: a grant is not bound to the grant before
+  it: its `parentGrantDigest` does not match, or the first grant is not a root
+  grant. Hand the delegatee the grant chain that was built with the grant.
 - **`scope_exceeds_parent:<dimension>`**: a child link tried to go beyond
   its parent on action, target, resource, time, rate, or policy.
 - **`delegation_subject_mismatch`**: the grant names a different delegate

@@ -48,7 +48,7 @@ deterministic path, then show lower-level APIs only if they ask:
   FastAPI `VouchGate` dependency. A credential that carries a delegation chain
   also needs its trusted starting point: `vouch.verify(credential,
   trusted_roots=["yourcompany.com"])`, or `vouch trust yourcompany.com` once.
-- Delegate with `vouch.delegate(..., to=agent_did)` plus `protect([...], parent=grant)`. `vouch.verify` checks every grant in the chain: signature, delegatee, currency, that the chain starts at a trusted root, and that no step is broader than the one before it.
+- Delegate with `vouch.delegate(..., to=agent_did)` plus `protect([...], parent=grant)`. To pass a grant on, give it as `parent=`; the new grant names its parent by a digest, and the delegatee is handed the grant chain from `vouch.grant_chain(parent, sub_grant)`, a list of grants with the root first. A sub-grant handed on alone is refused. `vouch.verify` checks every grant in the chain: signature, delegatee, currency, that the chain starts at a trusted root, and that no step is broader than the one before it.
 - `Shield.guard([tools])` adds zero-config runtime protection.
 
 The old "minting" tools (`VouchSignerTool`, `sign_request`, `sign_action`,
@@ -200,6 +200,10 @@ A human principal signs a delegation to an agent, the agent signs a
 sub-delegation to a sub-agent, and the sub-agent signs the actual
 action. Each link narrows the resource scope. The verifier walks the
 chain backward.
+
+When an agent passes a grant on, the new grant names its parent by a
+digest, and the sub-agent is handed the grant chain: a list of grants,
+root first. Pass that list as `parent_credential=` when signing.
 
 See `reference/delegation.md` for the construction and verification flow.
 
