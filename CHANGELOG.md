@@ -66,13 +66,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     profile, or the issuer's DID document publishes an ML-DSA-44 key, a credential
     or grant with only a classical proof is refused. The earlier composite
     `hybrid-eddsa-mldsa44-jcs-2026` proof still verifies with the ML-DSA-44 key.
-- Replay tracking is optional and atomic. Give a verifier a replay store
-  (`replay_store=`, TypeScript `replayStore`, Go `WithReplayStore`) and it
-  accepts each credential once, remembered by its issuer and the SHA-256 of its
-  proof value until `validUntil` plus the skew. The `vouch.nonce` stores record a
-  credential in one `check_and_mark` step (Redis `SET NX EX`), refuse when the
-  store cannot answer, and refuse new entries rather than forget live ones when
-  full. Without a store there is no replay tracking.
+- Replay protection is on by default. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store. Python's
+  `Verifier`, `AsyncVerifier` and `vouch.verify`, the TypeScript `Verifier` and
+  `verify()`, and Go's `VerifyWith` keep an in-memory store, and a second
+  presentation is refused with "this credential was already used". Share one
+  store across servers with `replay_store=RedisNonceTracker(...)` (TypeScript
+  `replayStore`, Go `WithReplayStore`), or turn it off for one check with
+  `replay_store=False` (`replayStore: false`, `WithoutReplayStore()`). Single
+  use covers credentials valid for 12 hours or less, which is every action
+  credential; a longer-lived one, such as a badge or a certificate, is meant to
+  be shown many times and is neither refused nor remembered
+  (`max_replay_window=` moves that line). A credential is remembered under the SHA-256 of its
+  issuer, a zero byte and the SHA-256 of its proof value, until `validUntil`
+  plus the skew. The `vouch.nonce` stores record it in one `check_and_mark` step
+  (Redis `SET NX EX`), refuse when the store cannot answer, and refuse new
+  entries rather than forget live ones when full. The Rust core keeps no state.
 - DID revocation fails closed: `RevocationRegistry.is_revoked` raises
   `RevocationUnavailable` when its store or a published list cannot answer, a
   failure is never cached, and `verify_agent_call_async` and the validator
@@ -98,8 +106,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   safetensors, MLflow and A2A verify helpers need a key or resolve the issuer's.
   Git commit verification trusts git's own answer and binds the `Vouch-DID`
   trailer to the signing key's fingerprint.
-- Conformance: the L1 replay check presents one credential twice to a verifier
-  with a replay store. The hosted worker ties every answer to its session and
+- Conformance: the L1 replay check presents one credential twice to a
+  verifier. The hosted worker ties every answer to its session and
   takes the replay answer as `{ "accepted": [true, true, false, ...] }`.
   `python -m vouch.conformance` runs from an installed package.
 - Recovery shares carry the whole identity. `split_identity` (and
@@ -172,6 +180,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `VOUCH_TRUSTED_ROOTS` overrides it for services.
 - `vouch.timefmt` (the one protocol-time parser), `Verifier.check_structure_only`,
   and `vouch.status_list.check_credential_status`, the full status check.
+- `Signer.sign_status_list(status_list)` signs a status list as the issuer, ready
+  to publish (`post_quantum=True` for a proof set).
 - Rust core and bindings: `verify_with_roots`, `verify_with_keys` and
   `check_credential_status` (C `vouch_verify_with_roots`, `vouch_verify_with_keys`,
   `vouch_check_credential_status`; WASM `verifyWithRoots`, `verifyWithKeys`,
@@ -230,7 +240,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `VOUCH_TRUSTED_ROOTS`.
   - `now` must carry a time zone, `clock_skew_seconds` must be 0 to 120, and
     protocol times must follow the strict grammar.
-  - A custom replay store implements `check_and_mark` (and
+  - Replay protection is on: code that verifies the same credential twice in
+    one flow reuses one verifier, or passes `replay_store=False` to the inner
+    check. Several servers share one store
+    (`replay_store=RedisNonceTracker(redis.Redis.from_url(...))`). A custom
+    store implements `check_and_mark` (and
     `check_and_mark_sync` for the synchronous verifier).
   - Treat `RevocationUnavailable` from `RevocationRegistry.is_revoked` as a
     refusal.

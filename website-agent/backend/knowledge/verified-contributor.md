@@ -47,7 +47,8 @@ print(is_valid, passport.sub if is_valid else None)
 ```
 
 The certificate page verifies the same credential against the published
-contributor DID document before it is rendered.
+contributor DID document before it is rendered. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice; long-lived ones such as badges are meant to be shown many times. A
+contributor credential is long-lived, so it verifies every time it is shown.
 
 ## How it works end to end
 

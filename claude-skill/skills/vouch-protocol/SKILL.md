@@ -130,8 +130,7 @@ Verification checks the credential's shape (`vouchVersion`, a non-empty
 verifier find it from a did:key or did:web issuer), that every proof belongs
 to the issuer and is made for `assertionMethod`, the validity window,
 `credentialStatus` (on by default, `check_status=False` turns it off), and any
-delegation chain, which needs trusted roots. With `replay_store=` it accepts
-each credential once; without one there is no replay tracking. DID-level
+delegation chain, which needs trusted roots. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store. DID-level
 revocation is its own check (`RevocationRegistry` with
 `verify_agent_call_async`).
 
@@ -668,7 +667,7 @@ When you see these in a user's code, mention the issue:
 - **No `resource` in intent**: the protocol requires intent to bind to a
   specific resource. A credential without one is rejected by verifiers.
 - **Delegation chain rejected**: each link must name the next delegate and stay inside its parent on action, target, resource, time, rate, and policy, and the chain must start at a trusted root. Issue grants with `vouch.delegate(..., to=did)` and verify with `trusted_roots=`. There is no fixed depth limit.
-- **No replay store where a replay matters**: a verifier without `replay_store=` accepts the same credential every time it is shown. Give it one (`vouch.nonce`) for single-use flows.
+- **Several servers with separate replay memory**: each server remembers only what it accepted, so a credential refused on one could pass on another. Give them one shared store: `replay_store=RedisNonceTracker(...)`.
 - **Treating reputation score as binary trust**: the engine ships a
   five-tier classification; use `score.tier` for policy decisions.
 

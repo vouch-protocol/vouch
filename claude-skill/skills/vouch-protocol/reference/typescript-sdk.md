@@ -85,8 +85,11 @@ A verifier never says "valid" without checking the proof: with no key and no
 way to find one, it answers "no key to check the signature with". It also
 checks `credentialStatus` by default (`checkStatus: false` turns that off), a
 credential carrying a delegation chain needs `trustedRoots` (or the list saved
-with `vouch trust`), and `replayStore` makes it accept each credential once.
-Without a replay store there is no replay tracking.
+with `vouch trust`), and it accepts each credential once. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store.
+`replayStore: false` turns that off for one check, and `replayStore` takes a
+shared store of your own (anything with `checkAndMark`). Single use covers
+credentials valid for 12 hours or less; a longer-lived one, such as a badge,
+is not remembered (`maxReplayWindowSeconds` moves that line).
 
 ## BitstringStatusList
 

@@ -863,9 +863,9 @@ the agent's keys are compromised later, the delegation cannot be used
 after expiry.
 
 #### Single-use delegation
-Set a short `validUntil` on the grant, and give the verifier a replay store
-(`replay_store=`, from `vouch.nonce`). With one, each credential is accepted
-once. Without one, a verifier does no replay tracking at all.
+Set a short `validUntil` on the grant. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store. For several
+servers, pass the shared store as `replay_store=`
+(`vouch.nonce.RedisNonceTracker`).
 
 ---
 
@@ -1217,7 +1217,7 @@ Maintain a single `StatusList` per status purpose (revocation, or optionally sus
 ```python
 from vouch import (
     generate_identity, Signer, StatusList, FilesystemStatusListStore,
-    build_status_list_credential, build_status_list_entry,
+    build_status_list_entry,
 )
 
 ## Load or create the status list
@@ -1249,20 +1249,12 @@ signed_credential = signer.sign(
 ##### Revoke later
 
 ```python
-from vouch.data_integrity import build_proof
-
 status_list.revoke(index)
 store.save(status_list)
 
-## Rebuild the status list credential and sign it. Verifiers refuse an
-## unsigned list, or one signed by anyone but the credential's issuer.
-status_credential = build_status_list_credential(
-    issuer_did="did:web:issuer.example",
-    status_list=status_list,
-)
-status_credential["proof"] = build_proof(
-    status_credential, signer._raw_priv, signer.verification_method_id()
-)
+## Sign the list as the issuer. Verifiers refuse an unsigned list, or one
+## signed by anyone but the credential's issuer.
+status_credential = signer.sign_status_list(status_list)
 
 ## Publish it at the URL the credentials name
 ## (typically PUT to your CDN / S3 / GitHub Pages)
@@ -3130,7 +3122,7 @@ level and all lower levels passes.
 **L1 Credential.** RFC 8785 JCS canonicalization, `eddsa-jcs-2022` sign
 and verify, the validity window (an expired or not-yet-valid credential is
 rejected), and replay resistance: one credential presented twice to a
-verifier with a replay store is accepted once.
+verifier is accepted once.
 
 **L2 Structural-Security.** Everything in L1, plus BitstringStatusList
 revocation (an unsigned status list is not trusted), delegation narrowing on
@@ -4213,7 +4205,8 @@ print(is_valid, passport.sub if is_valid else None)
 ```
 
 The certificate page verifies the same credential against the published
-contributor DID document before it is rendered.
+contributor DID document before it is rendered. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice; long-lived ones such as badges are meant to be shown many times. A
+contributor credential is long-lived, so it verifies every time it is shown.
 
 ### How it works end to end
 
@@ -4325,7 +4318,7 @@ assertionMethod"). For a did:web issuer the method must also be in the DID
 document, with the document's `id` and the method's `controller` equal to the
 DID, and listed under `assertionMethod`. If the key was rotated and the
 credential was signed with the old one, the verifier refuses it. A verifier
-caches resolved keys for 5 minutes; `Verifier.clear_cache()` drops them.
+caches resolved keys for 5 minutes; `Verifier().clear_cache()` drops them.
 
 #### "the signature does not verify"
 
@@ -4350,18 +4343,28 @@ most 120), is outside `validFrom` to `validUntil`. If this is unexpected:
 - For long-running agents, use SessionVoucher with shorter intent
   credentials
 
-#### "the credential was already used (replay)"
+#### "this credential was already used"
 
-Only a verifier with a replay store (`replay_store=`) says this: it accepts
-each credential once, remembering it by the issuer and a SHA-256 of its
-proof value until `validUntil` plus the skew. A verifier without a store does
-no replay tracking. Either:
+Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store. The verifier remembers a credential by its issuer and a
+SHA-256 of its proof value until `validUntil` plus the skew. Either:
 
 - Someone presented the same credential again
 - A legitimate retry reused the credential (the caller should sign a fresh one)
+- Your own code verified the same credential twice with two verifiers: reuse
+  one verifier, or pass `replay_store=False` to the inner check
+- Several servers each kept their own store: give them one shared store
+  (`replay_store=RedisNonceTracker(...)`)
 
 "the replay store could not answer" means the store failed, so the
 credential was refused.
+
+#### A long-lived credential verifies every time it is shown
+
+Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice; long-lived ones such as badges are meant to be shown many times. Single use covers credentials valid for 12 hours
+or less, which is every action credential (the sidecar caps validity at an
+hour, and the default is 5 minutes). A credential valid for longer, such as a
+contributor badge or a certificate, is accepted without being remembered.
+`max_replay_window=` (seconds) moves that line.
 
 #### "revoked", "suspended" or "status_unavailable"
 
@@ -4505,8 +4508,8 @@ curl http://localhost:8877/did
 - did:web resolution on every call: the verifier caches resolved keys for
   5 minutes, so reuse one process, or pass the key (`public_key=`) or a
   `key_resolver`
-- A Redis replay store adds one round trip per credential: run Redis close to
-  the verifier
+- A shared Redis replay store adds one round trip per credential: run Redis
+  close to the verifier
 - Status lists fetched on every verification: reuse one `StatusListFetcher`
   (it caches for 300 seconds) and pass it as `status_fetch=fetcher.get`
 
@@ -4519,9 +4522,10 @@ curl http://localhost:8877/did
 
 #### Memory growth in long-running verifier
 
-- The in-memory replay store holds at most `max_size` entries (100,000 by
-  default). When it is full of live entries it refuses new credentials rather
-  than forget one, so size it for your traffic, or use the Redis store
+- The verifier's built-in replay store is in memory and holds at most
+  1,000,000 live credentials. When it is full it first drops expired entries,
+  then refuses new credentials rather than forget a live one, so for heavy
+  traffic use the shared Redis store
 - The verifier's key cache holds at most 1,024 DIDs
 - The status list cache holds at most `max_cache_entries` lists (1,024 by
   default) on `StatusListFetcher`

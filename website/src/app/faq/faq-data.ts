@@ -279,7 +279,7 @@ A consumer does not trust a server's number: it fetches the receipts and recompu
     items: [
       {
         q: 'What does Vouch conformance mean?',
-        a: `Conformance proves that an implementation, an SDK, a fork, or a port, produces byte-correct protocol output and supports the required feature sets. It is graded in three cumulative levels. L1 Credential: canonicalization, eddsa-jcs-2022 sign and verify, the validity window, and replay resistance with a replay store. L2 Structural-Security: everything in L1 plus BitstringStatusList revocation, delegation narrowing on every dimension, the Identity Sidecar allow and deny behaviour, and a hash-linked audit trail. L3 State Verifiable plus Post-Quantum: everything in L2 plus the post-quantum proof set, the Heartbeat renewal chain, and an M-of-N validator quorum. This is separate from robotics regulatory conformance, which grades a robot against a regulation.`,
+        a: `Conformance proves that an implementation, an SDK, a fork, or a port, produces byte-correct protocol output and supports the required feature sets. It is graded in three cumulative levels. L1 Credential: canonicalization, eddsa-jcs-2022 sign and verify, the validity window, and replay resistance. L2 Structural-Security: everything in L1 plus BitstringStatusList revocation, delegation narrowing on every dimension, the Identity Sidecar allow and deny behaviour, and a hash-linked audit trail. L3 State Verifiable plus Post-Quantum: everything in L2 plus the post-quantum proof set, the Heartbeat renewal chain, and an M-of-N validator quorum. This is separate from robotics regulatory conformance, which grades a robot against a regulation.`,
         meta: 'Spec section 17',
       },
       {
@@ -1536,7 +1536,7 @@ For more aggressive primitives, [PAD-047](https://github.com/vouch-protocol/vouc
       },
       {
         q: 'How is replay attack prevention handled?',
-        a: `Give the verifier a replay store and it accepts each credential once. \`vouch.nonce\` provides two: \`MemoryNonceTracker\` for one process and \`RedisNonceTracker\` shared by every verifier instance. Pass one as \`replay_store=\` (TypeScript \`replayStore\`, Go \`WithReplayStore\`). After the proof and the validity window pass, the verifier checks and records the credential in one atomic step, keyed by the issuer and a SHA-256 of its proof value, until \`validUntil\` plus the clock skew. A store that cannot answer refuses the credential. Without a replay store there is no replay tracking at all, so the short validity window is the only limit.`,
+        a: `Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store. It is on by default. After the proof and the validity window pass, the verifier checks and records the credential in one atomic step, keyed by the issuer and a SHA-256 of its proof value, until \`validUntil\` plus the clock skew, and a second presentation is refused with "this credential was already used". For several servers, pass one shared store: \`vouch.verify(credential, replay_store=RedisNonceTracker(redis.Redis.from_url("redis://cache:6379")))\` (TypeScript \`replayStore\`, Go \`WithReplayStore\`). To turn it off for one check: \`vouch.verify(credential, replay_store=False)\` (TypeScript \`replayStore: false\`, Go \`WithoutReplayStore()\`). A store that cannot answer refuses the credential. Single use covers credentials valid for 12 hours or less, which is every action credential; a longer-lived one, such as a badge, is meant to be shown many times and is not remembered (\`max_replay_window=\` moves that line).`,
         meta: 'Shipped v1.1.3',
       },
       {
@@ -1954,7 +1954,7 @@ Run with \`--verbose\` for detailed startup logs.`,
 1. **No key** ("no key to check the signature with") - the verifier could not find the issuer's key: a did:web DID Document did not resolve (check network, TLS and the \`.well-known/did.json\` URL), and none was passed.
 2. **Key not bound to the issuer** - the proof's verificationMethod is not the issuer's, is not listed under \`assertionMethod\` in the DID Document, or the proof's purpose is not \`assertionMethod\`.
 3. **Outside the validity window** - \`validUntil\` is in the past, or \`validFrom\` in the future, beyond the clock skew.
-4. **Already used** - a verifier with a replay store has accepted this credential before.
+4. **Already used** ("this credential was already used") - the verifier accepted this credential before. Several servers need one shared replay store.
 5. **Revoked or unavailable status** - the credential's \`credentialStatus\` bit is set (\`revoked\`, \`suspended\`), or the status list could not be fetched or checked (\`status_unavailable\`).
 6. **Untrusted chain start** - the credential carries a delegation chain and no trusted roots were given, or the chain starts somewhere else.
 7. **Shape** - \`vouchVersion\` is missing or unsupported, or \`intent.resource\` is not a non-empty string.

@@ -96,8 +96,12 @@ What a "valid" answer means:
 - `credentialStatus` was checked, unless you pass `check_status=False`.
 - A delegation chain starts at one of the trusted roots (`trusted_roots=`, or
   the list saved with `vouch trust`).
-- With `replay_store=`, the credential had not been accepted before. Without
-  one there is no replay tracking.
+- The credential had not been accepted before. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store. Turn it
+  off for one check with `replay_store=False`, or share it across servers with
+  `replay_store=RedisNonceTracker(redis.Redis.from_url("redis://cache:6379"))`.
+  Single use covers credentials valid for 12 hours or less; a longer-lived
+  one, such as a badge, is meant to be shown many times and is not remembered
+  (`max_replay_window=` moves that line).
 
 The answer also carries `.reason`, a short fixed explanation when it is not
 valid. To check only a credential's shape and dates, with no signature check,
@@ -109,10 +113,9 @@ same answer:
 
 ```python
 from vouch import AsyncVerifier
-from vouch.nonce import MemoryNonceTracker
 
 async def main():
-    verifier = AsyncVerifier(nonce_tracker=MemoryNonceTracker())  # optional replay store
+    verifier = AsyncVerifier()   # remembers what it accepts; nonce_tracker= shares a store
     is_valid, passport = await verifier.verify(signed, keys.public_key_jwk)
 ```
 
@@ -197,11 +200,9 @@ await registry.revoke(
 import vouch
 from vouch import (
     StatusList,
-    build_status_list_credential,
     build_status_list_entry,
     FilesystemStatusListStore,
 )
-from vouch.data_integrity import build_proof
 
 # Issuer side
 store = FilesystemStatusListStore("/var/lib/vouch/status-1.json")
@@ -223,13 +224,7 @@ entry = build_status_list_entry(
 # Revoke later
 status_list.revoke(index)
 store.save(status_list)
-status_credential = build_status_list_credential(
-    issuer_did="did:web:issuer.example",
-    status_list=status_list,
-)
-status_credential["proof"] = build_proof(
-    status_credential, signer._raw_priv, signer.verification_method_id()
-)
+status_credential = signer.sign_status_list(status_list)
 # publish the signed list at the stable URL
 
 # Verifier side: credentialStatus is checked by default

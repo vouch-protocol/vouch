@@ -473,7 +473,7 @@ To verify a Vouch Credential, the verifier:
 5. Recomputes the signing input of Section 7.1 (the SHA-256 of the canonical proof configuration followed by the SHA-256 of the canonical credential without `proof`) and verifies the Ed25519 signature against the public key. A public key that is not canonical or has small order, and a signature whose `R` is not canonical or has small order or whose `S` is not below the group order, are refused. Under the dual-proof profile, the proofs the verifier's mode requires MUST all verify (Section 13.2).
 6. Validates the validity window: the credential is valid when `validFrom` minus the clock skew is no later than the current time, and the current time is no later than `validUntil` plus the clock skew.
 7. Validates `credentialStatus` if present (Section 11.2).
-8. With a replay store configured, accepts the credential only once (Section 12.2).
+8. Accepts the credential only once (Section 12.2), unless the relying party turned replay protection off.
 9. Returns the verified Passport.
 
 A verifier MUST NOT report a credential valid without verifying its proof. An implementation MAY offer a separately named operation that checks only a credential's shape and dates; that operation MUST NOT report who issued the credential.
@@ -509,7 +509,7 @@ Verification MUST fail if any of the following conditions are met:
 - The current time is earlier than `validFrom` minus the clock skew.
 - `credentialStatus` is present and indicates revocation or suspension, or the status cannot be established (Section 11.2), unless the relying party turned status checking off.
 - A delegation chain fails Section 9.3, or carries no trusted starting point.
-- With a replay store configured, the credential was already accepted.
+- The credential was already accepted (Section 12.2), unless the relying party turned replay protection off.
 
 ---
 
@@ -910,7 +910,7 @@ This section is structured as a STRIDE-shaped threat model per the W3C Security 
 |---|---|
 | Attacker modifies the `intent` payload of a signed credential in flight. | The Data Integrity proof (`eddsa-jcs-2022`) covers the JCS-canonicalized credential bytes (Section 7). Any modification of a covered field invalidates the proof. |
 | Attacker replays a previously-issued credential against a different resource. | The REQUIRED `intent.resource` field binds the credential to a specific resource (Section 5.4.1). Implementations MUST reject credentials where `resource` is missing or is not a non-empty string, and a relying party compares it to the resource being accessed. |
-| Attacker replays an unmodified credential to the same resource within its validity window. | Vouch Credentials carry `validFrom` and `validUntil` (default 300 s window). A verifier MAY keep a replay store. With one, after the proof and the validity window pass, it checks and records the credential in one atomic step, under a key made of the issuer and the SHA-256 of the proof value it checked, kept until `validUntil` plus the clock skew, and refuses a second presentation. A store that cannot answer refuses the credential. Without a replay store there is no replay tracking, and the validity window is the only bound. A store shared across verifier instances and restarts keeps the guarantee during operator-initiated downtime. |
+| Attacker replays an unmodified credential to the same resource within its validity window. | Vouch Credentials carry `validFrom` and `validUntil` (default 300 s window). A verifier SHOULD keep a replay store, and the reference verifiers keep one by default. After the proof and the validity window pass, the verifier checks and records the credential in one atomic step, under the key SHA-256(issuer UTF-8 \|\| 0x00 \|\| SHA-256(proofValue UTF-8)) in hex, kept until `validUntil` plus the clock skew, and refuses a second presentation. A store that cannot answer refuses the credential. Single use applies to credentials whose validity window is no longer than the verifier's replay window (12 hours in the reference verifiers), which covers every action credential. A longer-lived credential, such as a badge or a certificate, is meant to be presented many times, so it is neither refused nor remembered, and no entry is kept longer than the replay window. Several verifier instances share one store, which also keeps the guarantee across restarts. A relying party MAY turn replay protection off explicitly. |
 | Attacker downgrades the cryptosuite to a weaker algorithm. | The cryptosuite is declared explicitly in `proof.cryptosuite`. There is no negotiation surface; a verifier configured to require ML-DSA-44 (per the dual-proof policy of Section 13.2 Mode B or C) MUST reject any credential whose `proof` array does not include a valid `mldsa44-jcs-2024` proof. |
 
 ### 12.3 Repudiation
@@ -1198,7 +1198,7 @@ An L1-conforming implementation MUST:
 - Resolve issuer DIDs per Section 8.3, supporting at minimum `did:web` and `did:key`.
 - Never report a credential valid without verifying its proof (Section 8.1).
 - Enforce credential expiry against `validFrom` / `validUntil` per Sections 5.3 and 8.2.
-- Support a replay store per Section 12.2: with one configured, a credential presented twice is accepted once.
+- Keep a replay store per Section 12.2, so a credential presented twice is accepted once.
 
 L1 implementations MAY omit: delegation chains, the Identity Sidecar pattern, status-list revocation, and the State Verifiability layer.
 

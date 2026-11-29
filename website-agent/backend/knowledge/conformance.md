@@ -19,7 +19,7 @@ level and all lower levels passes.
 **L1 Credential.** RFC 8785 JCS canonicalization, `eddsa-jcs-2022` sign
 and verify, the validity window (an expired or not-yet-valid credential is
 rejected), and replay resistance: one credential presented twice to a
-verifier with a replay store is accepted once.
+verifier is accepted once.
 
 **L2 Structural-Security.** Everything in L1, plus BitstringStatusList
 revocation (an unsigned status list is not trusted), delegation narrowing on

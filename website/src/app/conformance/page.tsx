@@ -31,7 +31,7 @@ const LEVELS: Level[] = [
             'Resolve issuer DIDs (did:web, did:key at minimum)',
             'Never report a credential valid without checking its proof',
             'Enforce credential validity windows',
-            'Accept a credential once when a replay store is configured',
+            'Accept each credential only once (replay protection on by default)',
         ],
         omits: ['Delegation chains', 'Sidecar pattern', 'Status-list revocation', 'State Verifiability'],
         accent: 'parchment-warm',

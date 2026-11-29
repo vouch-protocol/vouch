@@ -60,7 +60,7 @@ Maintain a single `StatusList` per status purpose (revocation, or optionally sus
 ```python
 from vouch import (
     generate_identity, Signer, StatusList, FilesystemStatusListStore,
-    build_status_list_credential, build_status_list_entry,
+    build_status_list_entry,
 )
 
 # Load or create the status list
@@ -92,20 +92,12 @@ signed_credential = signer.sign(
 #### Revoke later
 
 ```python
-from vouch.data_integrity import build_proof
-
 status_list.revoke(index)
 store.save(status_list)
 
-# Rebuild the status list credential and sign it. Verifiers refuse an
-# unsigned list, or one signed by anyone but the credential's issuer.
-status_credential = build_status_list_credential(
-    issuer_did="did:web:issuer.example",
-    status_list=status_list,
-)
-status_credential["proof"] = build_proof(
-    status_credential, signer._raw_priv, signer.verification_method_id()
-)
+# Sign the list as the issuer. Verifiers refuse an unsigned list, or one
+# signed by anyone but the credential's issuer.
+status_credential = signer.sign_status_list(status_list)
 
 # Publish it at the URL the credentials name
 # (typically PUT to your CDN / S3 / GitHub Pages)

@@ -259,6 +259,6 @@ the agent's keys are compromised later, the delegation cannot be used
 after expiry.
 
 ### Single-use delegation
-Set a short `validUntil` on the grant, and give the verifier a replay store
-(`replay_store=`, from `vouch.nonce`). With one, each credential is accepted
-once. Without one, a verifier does no replay tracking at all.
+Set a short `validUntil` on the grant. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store. For several
+servers, pass the shared store as `replay_store=`
+(`vouch.nonce.RedisNonceTracker`).

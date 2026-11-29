@@ -1469,7 +1469,7 @@ The issuer maintains one or more \`StatusList\` instances (one per status purpos
 \`\`\`python
 from vouch import (
   Signer, StatusList, FilesystemStatusListStore,
-  build_status_list_credential, build_status_list_entry,
+  build_status_list_entry,
   generate_identity,
 )
 
@@ -1501,16 +1501,8 @@ signed_credential = signer.sign(
 status_list.revoke(index)
 store.save(status_list)
 
-# Rebuild the status list credential, sign it, and republish it at its stable URL.
-from vouch.data_integrity import build_proof
-
-status_credential = build_status_list_credential(
-  issuer_did="did:web:issuer.example",
-  status_list=status_list,
-)
-status_credential["proof"] = build_proof(
-  status_credential, signer._raw_priv, signer.verification_method_id()
-)
+# Sign the list as the issuer and republish it at its stable URL.
+status_credential = signer.sign_status_list(status_list)
 \`\`\`
 
 The list must be signed by the same issuer as the credentials, for \`assertionMethod\`. Verifiers refuse an unsigned list.
@@ -2887,7 +2879,7 @@ The agent code does not change. What changes is the DID (production agents use a
 
 Conformance grades an implementation in three cumulative levels. A level is achieved only when every check at that level and all lower levels passes.
 
-- **L1 Credential**: RFC 8785 JCS canonicalization, \`eddsa-jcs-2022\` sign and verify, the validity window (an expired or not-yet-valid credential is rejected), and replay resistance (one credential presented twice to a verifier with a replay store is accepted once).
+- **L1 Credential**: RFC 8785 JCS canonicalization, \`eddsa-jcs-2022\` sign and verify, the validity window (an expired or not-yet-valid credential is rejected), and replay resistance (one credential presented twice to a verifier is accepted once).
 - **L2 Structural-Security**: everything in L1, plus BitstringStatusList revocation, delegation narrowing on every dimension, the Identity Sidecar allow and deny behaviour, and a hash-linked audit trail.
 - **L3 State Verifiable plus Post-Quantum**: everything in L2, plus the post-quantum proof set (an \`eddsa-jcs-2022\` proof and an \`mldsa44-jcs-2024\` proof over the same document), the Heartbeat renewal chain, and an M-of-N validator quorum.
 
@@ -3734,6 +3726,8 @@ import vouch
 is_valid, passport = vouch.verify(credential, trusted_roots=["vouch-protocol.com"])
 print(is_valid, passport.sub if is_valid else None)
 \`\`\`
+
+Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice; long-lived ones such as badges are meant to be shown many times. The contributor credential is long-lived, so it verifies every time it is shown.
 
 ## Getting started
 

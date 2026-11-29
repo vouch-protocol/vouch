@@ -90,7 +90,7 @@ assertionMethod"). For a did:web issuer the method must also be in the DID
 document, with the document's `id` and the method's `controller` equal to the
 DID, and listed under `assertionMethod`. If the key was rotated and the
 credential was signed with the old one, the verifier refuses it. A verifier
-caches resolved keys for 5 minutes; `Verifier.clear_cache()` drops them.
+caches resolved keys for 5 minutes; `Verifier().clear_cache()` drops them.
 
 ### "the signature does not verify"
 
@@ -115,18 +115,28 @@ most 120), is outside `validFrom` to `validUntil`. If this is unexpected:
 - For long-running agents, use SessionVoucher with shorter intent
   credentials
 
-### "the credential was already used (replay)"
+### "this credential was already used"
 
-Only a verifier with a replay store (`replay_store=`) says this: it accepts
-each credential once, remembering it by the issuer and a SHA-256 of its
-proof value until `validUntil` plus the skew. A verifier without a store does
-no replay tracking. Either:
+Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store. The verifier remembers a credential by its issuer and a
+SHA-256 of its proof value until `validUntil` plus the skew. Either:
 
 - Someone presented the same credential again
 - A legitimate retry reused the credential (the caller should sign a fresh one)
+- Your own code verified the same credential twice with two verifiers: reuse
+  one verifier, or pass `replay_store=False` to the inner check
+- Several servers each kept their own store: give them one shared store
+  (`replay_store=RedisNonceTracker(...)`)
 
 "the replay store could not answer" means the store failed, so the
 credential was refused.
+
+### A long-lived credential verifies every time it is shown
+
+Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice; long-lived ones such as badges are meant to be shown many times. Single use covers credentials valid for 12 hours
+or less, which is every action credential (the sidecar caps validity at an
+hour, and the default is 5 minutes). A credential valid for longer, such as a
+contributor badge or a certificate, is accepted without being remembered.
+`max_replay_window=` (seconds) moves that line.
 
 ### "revoked", "suspended" or "status_unavailable"
 
@@ -270,8 +280,8 @@ curl http://localhost:8877/did
 - did:web resolution on every call: the verifier caches resolved keys for
   5 minutes, so reuse one process, or pass the key (`public_key=`) or a
   `key_resolver`
-- A Redis replay store adds one round trip per credential: run Redis close to
-  the verifier
+- A shared Redis replay store adds one round trip per credential: run Redis
+  close to the verifier
 - Status lists fetched on every verification: reuse one `StatusListFetcher`
   (it caches for 300 seconds) and pass it as `status_fetch=fetcher.get`
 
@@ -284,9 +294,10 @@ curl http://localhost:8877/did
 
 ### Memory growth in long-running verifier
 
-- The in-memory replay store holds at most `max_size` entries (100,000 by
-  default). When it is full of live entries it refuses new credentials rather
-  than forget one, so size it for your traffic, or use the Redis store
+- The verifier's built-in replay store is in memory and holds at most
+  1,000,000 live credentials. When it is full it first drops expired entries,
+  then refuses new credentials rather than forget a live one, so for heavy
+  traffic use the shared Redis store
 - The verifier's key cache holds at most 1,024 DIDs
 - The status list cache holds at most `max_cache_entries` lists (1,024 by
   default) on `StatusListFetcher`
