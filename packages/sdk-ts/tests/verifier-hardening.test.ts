@@ -290,6 +290,13 @@ describe('proof binding and credential shape', () => {
     expect((await Verifier.verify(bad, undefined, 30, offline)).error).toBe("a proof's expires is not a valid time");
   });
 
+  it('refuses a missing or null bound, which would read as an open window', async () => {
+    for (const over of [{ validUntil: null }, { validFrom: null }, { validUntil: undefined }]) {
+      const c = signedDidKey(k, over);
+      expect((await Verifier.verify(c, undefined, 30, offline)).error).toBe('the credential has no validity window');
+    }
+  });
+
   it('refuses an inverted window and loose time spellings', async () => {
     const inverted = signedDidKey(k, { validFrom: UNTIL, validUntil: FROM });
     expect((await Verifier.verify(inverted, undefined, 30, offline)).error).toBe(

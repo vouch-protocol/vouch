@@ -421,7 +421,10 @@ function structureProblem(
   if (expectedResource !== undefined && resource !== expectedResource) {
     return 'intent.resource is not the expected resource';
   }
-  if (!('validFrom' in cred) || !('validUntil' in cred)) return 'the credential has no validity window';
+  // Both bounds are required: a null bound would read as an open window.
+  if (cred.validFrom === undefined || cred.validFrom === null || cred.validUntil === undefined || cred.validUntil === null) {
+    return 'the credential has no validity window';
+  }
   let state: string;
   try {
     state = windowState(nowNs, cred.validFrom, cred.validUntil, skew);
