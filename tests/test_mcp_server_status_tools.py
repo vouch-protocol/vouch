@@ -324,4 +324,5 @@ def test_verify_tool_is_single_use_and_says_so(own):
     assert notary.verify(cred) == "REJECTED: this credential was already used"
     source = inspect.getsource(notary)
     start = source.index("def verify(credential_json")
-    assert "verifies once per server" in source[start : source.index("@mcp.tool()", start)]
+    doc = " ".join(source[start : source.index("@mcp.tool()", start)].split())
+    assert "short-lived credential (valid 12 hours or less) verifies once per server" in doc

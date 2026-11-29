@@ -274,9 +274,10 @@ def verify(credential_json: str, public_key: Optional[str] = None) -> str:
     sign produced), confirm the signature, validity window, and intent
     binding. Any MCP client can call this without installing an SDK.
 
-    A credential verifies once per server: this server remembers every
-    credential it accepts until it expires, so presenting the same one again
-    answers "this credential was already used". Verify a credential when you
+    Each short-lived credential (valid 12 hours or less) verifies once per
+    server: this server remembers every such credential it accepts until it
+    expires, so presenting the same one again answers "this credential was
+    already used". Verify a credential when you
     are about to act on it, not as a preview.
 
     Args:
