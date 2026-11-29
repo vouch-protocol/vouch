@@ -8,7 +8,7 @@ name: Swift XCFramework
 #
 # This is the second attempt. The first failed on the usual macOS-CI footguns, so
 # each one is guarded explicitly and called out inline:
-#   1. wrong runner          -> macos-14 (Apple Silicon, modern Xcode)
+#   1. wrong runner          -> macos-latest (Apple Silicon, modern Xcode)
 #   2. unselected Xcode      -> setup-xcode pins a known-good version
 #   3. missing iOS-sim arch  -> build-xcframework.sh adds aarch64-apple-ios-sim
 #   4. slow 5-target rebuild -> rust-cache persists the target dirs
@@ -36,7 +36,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -45,7 +45,7 @@ jobs:
       - name: Select Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: "15.4"
+          xcode-version: latest-stable
 
       # Guard 1+3: Rust with every Apple target the framework needs.
       - name: Install Rust + Apple targets
