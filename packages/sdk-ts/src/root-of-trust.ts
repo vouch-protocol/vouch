@@ -29,13 +29,11 @@ import { isProtocolTime, windowState } from './timefmt';
 import type { Signer } from './signer';
 import type { CredentialPassport } from './types';
 import { PROTOCOL_VERSION, VC_CONTEXT_V2, VC_TYPE, VOUCH_CONTEXT_V1 } from './vc';
-import { replayExpiryMs, replayKey, type ReplayStore } from './replay';
-import { tryParseProtocolTimeNs } from './timefmt';
+import type { ReplayStore } from './replay';
 import {
   chooseReplayStore,
-  DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
-  parentProofBinding,
-  REASON_REPLAYED,
+  REASON_WINDOW_MALFORMED,
+  rememberOnce,
   verify as verifyCredential,
   Verifier,
 } from './verifier';
@@ -366,8 +364,10 @@ export async function verifyIdentityChain(
       return { ok: false, reason: 'action_not_from_agent' };
     }
     if (store) {
-      const marked = await markAction(store, opts.actionCredential, passport.iss, clockSkew);
-      if (marked !== null) return { ok: false, reason: marked };
+      const marked = await rememberOnce(store, opts.actionCredential, passport.iss, clockSkew);
+      if (marked !== null) {
+        return { ok: false, reason: marked === REASON_WINDOW_MALFORMED ? 'action_proof_invalid' : marked };
+      }
     }
     actionPassport = passport;
   }
@@ -534,34 +534,6 @@ async function verifyActionCredential(
   } catch {
     return { passport: null };
   }
-}
-
-/**
- * Mark a verified action credential as used, with the verifier's rules: the
- * same key, and single use only for a window of 12 hours or less. Null when it
- * is a first use, otherwise the refusal.
- */
-async function markAction(
-  store: ReplayStore,
-  credential: Record<string, unknown>,
-  issuer: string,
-  clockSkew: number
-): Promise<string | null> {
-  const from = tryParseProtocolTimeNs(credential.validFrom);
-  const until = tryParseProtocolTimeNs(credential.validUntil);
-  if (from === null || until === null) return 'action_proof_invalid';
-  if (until - from > BigInt(DEFAULT_MAX_REPLAY_WINDOW_SECONDS) * 1_000_000_000n) return null;
-  let first: boolean;
-  try {
-    first = await store.checkAndMark(
-      replayKey(issuer, parentProofBinding(credential)),
-      replayExpiryMs(credential.validUntil as string, clockSkew),
-      Date.now()
-    );
-  } catch {
-    return 'the replay store could not answer';
-  }
-  return first ? null : REASON_REPLAYED;
 }
 
 /**

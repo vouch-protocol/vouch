@@ -215,27 +215,11 @@ func VerifyDelegatedChain(
 
 	// Replay (D3): only the leaf, only after every chain check passed.
 	if !opts.WithoutReplay {
-		store := opts.ReplayStore
-		if isNilStore(store) {
-			store = DefaultReplayStore()
-		}
-		from, err1 := parseISO8601(leaf.ValidFrom)
-		until, err2 := parseISO8601(leaf.ValidUntil)
-		if err1 != nil || err2 != nil {
-			return FleetResult{OK: false, Leaf: leaf, Reason: "leaf validity window is malformed"}
-		}
-		if until.Sub(from) <= DefaultMaxReplayWindow {
-			key, ok := replayKey(leaf.RawCredential, leaf.Issuer)
-			if !ok {
-				return FleetResult{OK: false, Leaf: leaf, Reason: "leaf has no proof value to track"}
+		if reason := rememberOnce(leaf, opts.ReplayStore, skew, nowTime); reason != "" {
+			if reason == "validity window is malformed" || reason == "no proof value to track" {
+				reason = "leaf " + reason
 			}
-			fresh, err := checkAndMarkAt(store, key, until.Add(time.Duration(skew)*time.Second), nowTime)
-			if err != nil {
-				return FleetResult{OK: false, Leaf: leaf, Reason: ErrReplayStore.Error()}
-			}
-			if !fresh {
-				return FleetResult{OK: false, Leaf: leaf, Reason: ErrCredentialAlreadyUsed.Error()}
-			}
+			return FleetResult{OK: false, Leaf: leaf, Reason: reason}
 		}
 	}
 

@@ -20,7 +20,7 @@ import { tryParseProtocolTimeNs } from './timefmt';
 import { Signer } from './signer';
 import type { CredentialPassport, CredentialVerificationResult } from './types';
 import type { VouchCredential } from './vc';
-import { verify } from './verifier';
+import { chooseReplayStore, rememberOnce, verify } from './verifier';
 
 type RootLike = Signer | { signer: Signer };
 
@@ -99,6 +99,9 @@ export async function verifyDelegatedChain(
   const trustedRoots = opts.trustedRoots ?? {};
   const isRevoked = revocationOracle(opts.revoked);
   const skew = opts.clockSkewSeconds ?? 30;
+  // The leaf is marked as used only after every chain check passes, so a
+  // refused chain does not use up a genuine action.
+  const store = chooseReplayStore(opts.replayStore);
 
   const passports: CredentialPassport[] = [];
   for (let index = 0; index < credentials.length; index++) {
@@ -119,7 +122,7 @@ export async function verifyDelegatedChain(
       keyResolver: (did: string) => trustedRoots[did],
       trustedRoots,
       allowDidResolution: opts.allowDidResolution,
-      replayStore: index === credentials.length - 1 ? opts.replayStore : false,
+      replayStore: false,
     });
     if (!result.isValid || !result.passport) {
       return { ok: false, reason: `credential ${index} failed verification` };
@@ -184,6 +187,17 @@ export async function verifyDelegatedChain(
     if (expected !== undefined && actual !== expected) {
       return { ok: false, leaf, reason: `leaf intent.${field} != ${expected}` };
     }
+  }
+
+  // Replay: only the leaf, only after every chain check passed.
+  if (store) {
+    const marked = await rememberOnce(
+      store,
+      leaf.rawCredential as unknown as Record<string, unknown>,
+      leaf.issuer,
+      skew
+    );
+    if (marked !== null) return { ok: false, leaf, reason: marked };
   }
 
   return { ok: true, leaf, rootDid: passports[0].issuer };

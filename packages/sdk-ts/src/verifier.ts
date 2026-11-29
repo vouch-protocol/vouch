@@ -60,7 +60,14 @@ import { MemoryReplayStore, replayExpiryMs, replayKey, type ReplayStore } from '
 import type { JsonFetcher } from './safe-fetch';
 import { MAX_JSON_DEPTH, safeFetchJson, DEFAULT_FETCH_MAX_BYTES } from './safe-fetch';
 import { checkCredentialStatus, MAX_STATUS_LIST_BYTES, type StatusKeyResolver } from './status-list';
-import { checkClockSkew, isProtocolTime, ProtocolTimeError, resolveNowNs, windowState } from './timefmt';
+import {
+  checkClockSkew,
+  isProtocolTime,
+  ProtocolTimeError,
+  resolveNowNs,
+  tryParseProtocolTimeNs,
+  windowState,
+} from './timefmt';
 import { defaultTrustedRoots, normalizeRoot } from './trusted-roots';
 import type { CredentialPassport, CredentialVerificationResult, JWKKey, VerifierConfig } from './types';
 import type { DelegationLink, Intent, VouchCredential } from './vc';
@@ -197,6 +204,38 @@ export function chooseReplayStore(given: unknown, fallback: ReplayStore = MODULE
     return given as ReplayStore;
   }
   throw new TypeError('replayStore must be a replay store, or false to turn replay protection off');
+}
+
+/** The refusal from {@link rememberOnce} when a credential's validity window cannot be read. */
+export const REASON_WINDOW_MALFORMED = 'validity window is malformed';
+
+/**
+ * Mark a credential that has passed every other check as used, for flows that
+ * verify it in several steps (a fleet chain, an identity chain), with the
+ * verifier's rules: the same key, and single use only for a window of 12 hours
+ * or less. Null when it may be accepted, otherwise the refusal.
+ */
+export async function rememberOnce(
+  store: ReplayStore,
+  credential: Record<string, unknown>,
+  issuer: string,
+  clockSkew: number
+): Promise<string | null> {
+  const from = tryParseProtocolTimeNs(credential.validFrom);
+  const until = tryParseProtocolTimeNs(credential.validUntil);
+  if (from === null || until === null) return REASON_WINDOW_MALFORMED;
+  if (until - from > BigInt(DEFAULT_MAX_REPLAY_WINDOW_SECONDS) * 1_000_000_000n) return null;
+  let first: boolean;
+  try {
+    first = await store.checkAndMark(
+      replayKey(issuer, parentProofBinding(credential)),
+      replayExpiryMs(credential.validUntil as string, clockSkew),
+      Date.now()
+    );
+  } catch {
+    return 'the replay store could not answer';
+  }
+  return first ? null : REASON_REPLAYED;
 }
 
 function refuse(error: string): CredentialVerificationResult {

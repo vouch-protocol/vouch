@@ -77,6 +77,37 @@ func checkAndMarkAt(store ReplayStore, key string, expiresAt, now time.Time) (bo
 	return store.CheckAndMark(key, expiresAt)
 }
 
+// rememberOnce marks a credential that has passed every other check as used,
+// for flows that verify it in several steps (a fleet chain, an identity
+// chain). A nil store means DefaultReplayStore. A credential valid for longer
+// than DefaultMaxReplayWindow is not tracked. It returns "" when the
+// credential may be accepted, otherwise the refusal.
+func rememberOnce(passport *CredentialPassport, store ReplayStore, skew int64, now time.Time) string {
+	if isNilStore(store) {
+		store = DefaultReplayStore()
+	}
+	from, err1 := parseISO8601(passport.ValidFrom)
+	until, err2 := parseISO8601(passport.ValidUntil)
+	if err1 != nil || err2 != nil {
+		return "validity window is malformed"
+	}
+	if until.Sub(from) > DefaultMaxReplayWindow {
+		return ""
+	}
+	key, ok := replayKey(passport.RawCredential, passport.Issuer)
+	if !ok {
+		return "no proof value to track"
+	}
+	fresh, err := checkAndMarkAt(store, key, until.Add(time.Duration(skew)*time.Second), now)
+	if err != nil {
+		return ErrReplayStore.Error()
+	}
+	if !fresh {
+		return ErrCredentialAlreadyUsed.Error()
+	}
+	return ""
+}
+
 // DefaultMaxReplayWindow is the longest validity window that is single use:
 // a credential valid for longer is not tracked, so a store never remembers a
 // credential for longer than this.
