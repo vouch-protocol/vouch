@@ -279,7 +279,8 @@ def test_the_ci_check_reads_an_unsigned_did_key_commit_as_unbound(signed_repo):
     # Only the range's own commits are checked.
     in_range = history.get_recent_commits(revision_range=f"{base}..HEAD")
     assert [c["hash"] for c in in_range] == [recreated]
-    assert history.get_recent_commits(revision_range="--all") == []
+    with pytest.raises(history.GitLogError):
+        history.get_recent_commits(revision_range="--all")
 
 
 @needs_ssh
@@ -343,3 +344,39 @@ def test_the_trailer_hook_prefers_the_git_config_did_over_the_environment(tmp_pa
     _git(repo, "config", "--unset", "vouch.did")
     assert run("did:web:agent.example") == "did:web:agent.example"
     assert run(None) is None
+
+
+@needs_ssh
+def test_the_ci_check_reports_unbound_commits_and_fails_on_a_bad_range(
+    signed_repo, monkeypatch, capsys
+):
+    import importlib.util
+    import sys as _sys
+
+    root = Path(__file__).resolve().parent.parent
+    spec = importlib.util.spec_from_file_location(
+        "verify_git_history_r4", root / "scripts" / "verify_git_history.py"
+    )
+    history = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(history)
+
+    repo, did, _ = signed_repo
+    first = _commit(repo, f"work\n\nVouch-DID: {did}")
+    _git(
+        repo,
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        f"x\n\nVouch-DID: {did}",
+    )
+    monkeypatch.setattr(_sys, "argv", ["verify_git_history.py", "--range", f"{first}..HEAD"])
+    assert history.main() == 0
+    out = capsys.readouterr().out
+    assert "All commits verified!" not in out
+    assert "1 commit(s) carry a did:key trailer but are not SSH-signed" in out
+    for bad in ("--range=no-such-ref..HEAD", "--range=--all"):
+        monkeypatch.setattr(_sys, "argv", ["verify_git_history.py", bad])
+        assert history.main() != 0

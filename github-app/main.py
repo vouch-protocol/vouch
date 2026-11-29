@@ -741,6 +741,7 @@ class VouchTrailerVerifier:
                 verified=False,
                 source="none",
                 error="No Vouch-DID trailer in commit message. Run 'vouch git init' to enable.",
+                legacy_trailer=legacy,
             )
         
         # Check if commit signature is valid

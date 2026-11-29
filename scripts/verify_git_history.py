@@ -18,6 +18,10 @@ import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 
+class GitLogError(Exception):
+    """The commits to check could not be listed (a bad range, not a repository)."""
+
+
 def get_recent_commits(count: int = 10, revision_range: str | None = None) -> list[dict]:
     """The commits to check, with their messages: the last ``count`` commits,
     or every commit in ``revision_range`` (for a pull request, BASE..HEAD, so
@@ -25,7 +29,7 @@ def get_recent_commits(count: int = 10, revision_range: str | None = None) -> li
     if revision_range is not None:
         if revision_range.startswith("-"):
             print("Error: the range must not start with '-'", file=sys.stderr)
-            return []
+            raise GitLogError("the range must not start with '-'")
         selector = [revision_range]
     else:
         selector = [f"-{int(count)}"]
@@ -37,7 +41,7 @@ def get_recent_commits(count: int = 10, revision_range: str | None = None) -> li
 
     if result.returncode != 0:
         print(f"Error getting git log: {result.stderr}", file=sys.stderr)
-        return []
+        raise GitLogError(result.stderr.strip() or "git log failed")
 
     commits = []
     current_hash = None
@@ -131,7 +135,11 @@ def main() -> int:
 
     args = parser.parse_args()
 
-    commits = get_recent_commits(args.count, args.revision_range)
+    try:
+        commits = get_recent_commits(args.count, args.revision_range)
+    except GitLogError:
+        print("❌ FAILED: the commits to check could not be listed")
+        return 2
 
     if not commits:
         print("No commits found to verify")
@@ -172,8 +180,13 @@ def main() -> int:
         )
         return 1
 
-    if counts["missing"] == 0:
+    if counts["missing"] == 0 and counts["unbound"] == 0:
         print("\n✅ All commits verified!")
+    elif counts["unbound"] > 0:
+        print(
+            f"\n⚪ {counts['unbound']} commit(s) carry a did:key trailer but are not SSH-signed, "
+            "so the trailer is not bound (advisory; --strict fails on it)"
+        )
 
     return 0
 

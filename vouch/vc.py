@@ -171,9 +171,9 @@ def _validate_intent(intent: Dict[str, Any]) -> None:
     # dimension a grant does not state is open, and each credential signed
     # under it narrows it with its own target. Everything else states all
     # three.
-    required_fields = (
-        ("action", "resource") if intent.get("delegatee") else ("action", "target", "resource")
-    )
+    delegatee = intent.get("delegatee")
+    is_grant = isinstance(delegatee, str) and bool(delegatee)
+    required_fields = ("action", "resource") if is_grant else ("action", "target", "resource")
     for required in required_fields:
         if required not in intent or intent[required] in (None, ""):
             raise ValueError(

@@ -116,9 +116,11 @@ def test_a_legacy_short_trailer_is_treated_like_no_trailer(signer_repo):
     assert identity.vouch_did is None
     no_trailer = _verify(_github_commit(oid, "work", signature))
     assert no_trailer.source == identity.source and no_trailer.verified is identity.verified
-    # Unverified by GitHub, it fails like a commit without a trailer.
+    # Unverified by GitHub, it fails like a commit without a trailer, and
+    # still says the trailer was a legacy one.
     unverified = _verify(_github_commit(oid, f"work\n\nVouch-DID: {legacy}", signature, False))
     assert unverified.verified is False and unverified.source == "none"
+    assert unverified.legacy_trailer is True
 
 
 def test_a_gpg_signed_commit_with_a_trailer_cannot_be_bound():

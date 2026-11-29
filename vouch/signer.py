@@ -423,10 +423,13 @@ class Signer:
           credential_id: the list credential's ``id`` (default: the list's URL).
           post_quantum: sign with a proof set (Ed25519 and ML-DSA-44) instead of
             the Ed25519 proof alone. Needs the raw keys in this process. A
-            verifier checks a proof-set list with the issuer's ML-DSA-44 key,
-            which a did:key cannot carry: for a did:key issuer every credential
-            pointing at such a list reads as status_unavailable, so sign a
-            did:key issuer's lists without it.
+            verifier checks a proof-set list with the issuer's ML-DSA-44 key.
+            A did:key cannot publish one, so for a did:key issuer the key is
+            known only when the verifier is checking one of that issuer's
+            dual-proof credentials (with its ML-DSA-44 key supplied): those
+            verify, but the issuer's single-proof (classical-only) credentials
+            pointing at the list read as status_unavailable. Sign a did:key
+            issuer's lists without it if it issues classical credentials.
 
         Returns:
           The signed status list credential.

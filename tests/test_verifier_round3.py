@@ -144,3 +144,12 @@ def test_an_identity_chain_action_is_accepted_once():
     assert verify_identity_chain(
         identity, recognition, trusted_root=root.did, action_credential=other
     ).ok
+
+
+@pytest.mark.parametrize("delegatee", [1, True, ["did:key:z6Mkx"], {"id": "x"}, ""])
+def test_only_a_grant_with_a_delegatee_did_may_leave_target_out(delegatee):
+    signer = _signer()
+    with pytest.raises(ValueError, match="target"):
+        signer.sign(intent={"action": "pay", "resource": "acct/1", "delegatee": delegatee})
+    grant = signer.sign(intent={"action": "pay", "resource": "acct/1", "delegatee": signer.did})
+    assert "target" not in grant["credentialSubject"]["intent"]
