@@ -312,3 +312,105 @@ def test_a_quorum_session_lapses_when_the_threshold_cannot_be_met(client):
     status = client.get(f"/sessions/{path}").json()
     assert status["lapsed"] is True and status["has_active_voucher"] is False
     assert client.get(f"/vouchers/{path}").status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Event loops and threads (Python 3.9 made asyncio locks at construction)
+# ---------------------------------------------------------------------------
+
+
+def _in_a_thread(work):
+    import threading
+
+    box = {}
+
+    def run():
+        try:
+            box["value"] = work()
+        except BaseException as e:  # noqa: BLE001 - handed back below
+            box["error"] = e
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    thread.join(30)
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
+
+
+def test_the_app_can_be_made_on_a_thread_with_no_event_loop(signer_identity):
+    _, signer = signer_identity
+    app = _in_a_thread(lambda: create_validator_app(coordinator=_quorum(), signer=signer))
+    client = TestClient(app)
+    req = signed_session(AGENT_DID).build_request().to_dict()
+    assert client.post("/heartbeat", json=req).json()["ok"] is True
+    assert client.get(f"/sessions/{AGENT_DID}/{req['session_id']}").json()["revoked"] is False
+
+
+def test_the_memory_stores_work_across_event_loops_and_threads():
+    import asyncio
+
+    from vouch.nonce import MemoryNonceTracker
+    from vouch.revocation import HTTPRevocationStore, MemoryRevocationStore, RevocationRecord
+
+    store = _in_a_thread(MemoryRevocationStore)
+    record = RevocationRecord(did=AGENT_DID, revoked_at=1, reason="test")
+    asyncio.run(store.add_revocation(record))
+    assert asyncio.run(store.is_revoked(AGENT_DID)) is True
+    assert _in_a_thread(lambda: asyncio.run(store.is_revoked(AGENT_DID))) is True
+    assert asyncio.run(store.remove_revocation(AGENT_DID)) is True
+
+    tracker = _in_a_thread(MemoryNonceTracker)
+    asyncio.run(tracker.mark_used("jti-1", 2**40))
+    assert asyncio.run(tracker.is_used("jti-1")) is True
+    assert _in_a_thread(lambda: asyncio.run(tracker.is_used("jti-1"))) is True
+    assert asyncio.run(tracker.cleanup_expired()) == 0
+
+    remote = _in_a_thread(HTTPRevocationStore)
+
+    async def none(domain):
+        return []
+
+    remote._fetch_revocations = none
+    assert asyncio.run(remote.is_revoked("did:web:x.example")) is False
+    assert asyncio.run(remote.is_revoked("did:web:y.example")) is False
+
+
+# ---------------------------------------------------------------------------
+# Malformed heartbeats and revoke tokens
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "issued_at", [5, None, [], {}, True, "0001-01-01T00:00:00+01:00", "not a time"]
+)
+def test_an_unreadable_issued_at_is_refused_not_a_500(signer_identity, issued_at):
+    _, signer = signer_identity
+    app = create_validator_app(
+        coordinator=HeartbeatValidator(key_resolver=resolve, validator_did="did:web:v.example"),
+        signer=signer,
+    )
+    req = signed_session(AGENT_DID).build_request().to_dict()
+    req["issued_at"] = issued_at
+    r = TestClient(app, raise_server_exceptions=False).post("/heartbeat", json=req)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is False and body["reasons"][0].startswith("schema_invalid:issued_at")
+
+
+@pytest.mark.parametrize("token", ["töken", " padded", "padded ", "tab\there", "", "nl\n"])
+def test_a_revoke_token_that_could_never_match_is_refused(signer_identity, token):
+    _, signer = signer_identity
+    with pytest.raises(ValueError, match="printable ASCII"):
+        create_validator_app(coordinator=_quorum(), signer=signer, revoke_token=token)
+
+
+def test_a_revoke_token_with_an_inner_space_still_matches(signer_identity):
+    _, signer = signer_identity
+    client = TestClient(
+        create_validator_app(coordinator=_quorum(), signer=signer, revoke_token="two words")
+    )
+    r = client.post(
+        "/revoke", json={"did": AGENT_DID}, headers={"Authorization": "Bearer two words"}
+    )
+    assert r.status_code == 200

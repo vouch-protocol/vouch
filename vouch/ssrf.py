@@ -120,6 +120,10 @@ _REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 # trailers too) may be at most the document cap plus this allowance.
 _MAX_HEAD_BYTES = 16 * 1024
 _ANSWER_ALLOWANCE_BYTES = 32 * 1024
+# How deeply a fetched JSON document may nest objects and lists. Real DID
+# documents, agent cards and status lists stay far below this; the identity
+# file limit in vouch.keys (64) is tighter because those files are tiny.
+MAX_JSON_DEPTH = 512
 
 
 class FetchError(Exception):
@@ -599,7 +603,10 @@ def fetch_json(
     max_bytes: int = DEFAULT_MAX_BYTES,
     max_redirects: int = DEFAULT_MAX_REDIRECTS,
 ) -> Any:
-    """`fetch_bytes` plus a UTF-8 JSON parse. Raises FetchError on a bad body."""
+    """`fetch_bytes` plus a UTF-8 JSON parse. Raises FetchError on a bad body,
+    including one nested more than `MAX_JSON_DEPTH` levels deep."""
+    from .keys import _json_too_deep
+
     body = fetch_bytes(
         url,
         timeout=timeout,
@@ -607,7 +614,11 @@ def fetch_json(
         max_redirects=max_redirects,
         accept="application/json, application/did+json, application/ld+json",
     )
+    # Checked on the raw text first, so a deeply nested document is refused
+    # before the parser, or anything that walks the result, can recurse on it.
+    if _json_too_deep(body, MAX_JSON_DEPTH):
+        raise FetchError(f"{url} returned JSON nested more than {MAX_JSON_DEPTH} levels deep")
     try:
         return json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as exc:
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise FetchError(f"{url} did not return JSON") from exc

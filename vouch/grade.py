@@ -371,7 +371,10 @@ def _parse_time(value: Any) -> Optional[datetime]:
         return None
     if offset != "Z":
         sign = 1 if offset[0] == "+" else -1
-        dt -= sign * timedelta(hours=int(offset[1:3]), minutes=int(offset[4:6]))
+        try:
+            dt -= sign * timedelta(hours=int(offset[1:3]), minutes=int(offset[4:6]))
+        except OverflowError:  # year 1 with a + offset, or 9999 with a - one
+            return None
     return dt
 
 
@@ -436,7 +439,7 @@ def _verify_assertion(
         candidate["proof"] = item
         try:
             valid = data_integrity.verify_proof(candidate, Ed25519PublicKey.from_public_bytes(raw))
-        except ValueError:
+        except (ValueError, RecursionError):  # a credential nested too deeply to check
             valid = False
         if not valid:
             return False, f"has a proof that does not verify against {detail}"
@@ -551,7 +554,11 @@ def card_identity_signal(card: Any, doc: Any, did: str, now: datetime) -> Tuple[
                     else "names no target"
                 )
             problem = f"its vouchCredential {why}"
-    named = _DID_RE.search(json.dumps(card))
+    try:
+        text = json.dumps(card)
+    except (RecursionError, TypeError, ValueError):  # nested too deeply to search
+        return "no", "agent card cannot be read"
+    named = _DID_RE.search(text)
     if named is None:
         return "no", "agent card names no DID"
     return "declared", f"agent card names {named.group(0)} but {problem}"

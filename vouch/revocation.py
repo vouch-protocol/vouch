@@ -9,6 +9,7 @@ import time
 import logging
 import json
 import asyncio
+import threading
 from abc import ABC, abstractmethod
 from typing import Optional, List, Dict
 from dataclasses import dataclass, field, asdict
@@ -92,17 +93,20 @@ class MemoryRevocationStore(RevocationStoreInterface):
 
     def __init__(self):
         self._revocations: Dict[str, RevocationRecord] = {}
-        self._lock = asyncio.Lock()
+        # A thread lock, not an asyncio one: nothing is awaited while it is
+        # held, and it works from any thread and any event loop (an asyncio
+        # lock made here fails outside a running loop on Python 3.9).
+        self._lock = threading.Lock()
 
     async def add_revocation(self, record: RevocationRecord) -> None:
         """Add a revocation record."""
-        async with self._lock:
+        with self._lock:
             self._revocations[record.did] = record
             logger.info(f"Revoked DID: {record.did} - Reason: {record.reason}")
 
     async def is_revoked(self, did: str) -> bool:
         """Check if DID is revoked."""
-        async with self._lock:
+        with self._lock:
             if did not in self._revocations:
                 return False
 
@@ -116,17 +120,17 @@ class MemoryRevocationStore(RevocationStoreInterface):
 
     async def get_revocation(self, did: str) -> Optional[RevocationRecord]:
         """Get revocation record."""
-        async with self._lock:
+        with self._lock:
             return self._revocations.get(did)
 
     async def list_revocations(self) -> List[RevocationRecord]:
         """List all revocations."""
-        async with self._lock:
+        with self._lock:
             return list(self._revocations.values())
 
     async def remove_revocation(self, did: str) -> bool:
         """Remove revocation (reinstate key)."""
-        async with self._lock:
+        with self._lock:
             if did in self._revocations:
                 del self._revocations[did]
                 logger.info(f"Reinstated DID: {did}")
@@ -234,7 +238,9 @@ class HTTPRevocationStore(RevocationStoreInterface):
         self._cache: Dict[str, tuple] = {}  # domain -> (records, fetched_at)
         self._cache_ttl = cache_ttl
         self._timeout = http_timeout
-        self._lock = asyncio.Lock()
+        # Made on first use, inside the running event loop: an asyncio lock
+        # made here fails outside a loop on Python 3.9.
+        self._lock: Optional[asyncio.Lock] = None
 
     async def _fetch_revocations(self, domain: str) -> List[RevocationRecord]:
         """Fetch revocation list from domain."""
@@ -276,6 +282,8 @@ class HTTPRevocationStore(RevocationStoreInterface):
         if not domain:
             return False
 
+        if self._lock is None:
+            self._lock = asyncio.Lock()
         async with self._lock:
             # Check cache
             if domain in self._cache:

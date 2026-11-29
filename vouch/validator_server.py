@@ -216,6 +216,18 @@ def _refused(reason: str, status: int = 400) -> JSONResponse:
     return JSONResponse({"ok": False, "reasons": [reason]}, status_code=status)
 
 
+# HTTP headers carry the token as Latin-1 text, with spaces at either end
+# trimmed, so only printable ASCII with no space at the ends can ever match.
+_TOKEN_TEXT_RULE = (
+    "the revoke token must be printable ASCII, with no space at either end: an HTTP "
+    "header could never carry any other token intact, so it would never match"
+)
+
+
+def _token_can_be_sent(token: str) -> bool:
+    return bool(token) and token == token.strip() and all(" " <= c <= "~" for c in token)
+
+
 def create_validator_app(
     coordinator: Coordinator,
     signer: Any,
@@ -253,6 +265,8 @@ def create_validator_app(
 
     if signer is None or getattr(signer, "_raw_priv", None) is None:
         raise ValueError("validator server requires a Signer with an Ed25519 key")
+    if revoke_token is not None and not _token_can_be_sent(revoke_token):
+        raise ValueError(_TOKEN_TEXT_RULE)
 
     app = FastAPI(title="Vouch Validator", version="1")
 
@@ -431,6 +445,9 @@ _KEY_FETCH_MAX_BYTES = 64 * 1024
 # Sessions are forgotten once they go this many intervals without an accepted
 # heartbeat (at least 10, and always after they would have lapsed).
 _SESSION_IDLE_INTERVALS = 10
+# The longest a voucher may last. Far longer ones overflow the date fields, and
+# a voucher is meant to run out soon after the heartbeats stop.
+_MAX_VOUCHER_SECONDS = 30 * 24 * 3600
 _MAX_SESSIONS_PER_AGENT = 100
 # All agents together. Only an open validator (--accept-any-did-key) gets near
 # it: listed agents are never refused by it. A session with its cached voucher
@@ -1051,6 +1068,11 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
         raise ValidatorSetupError(str(e)) from None
     if interval < 1 or voucher_seconds < 1:
         raise ValidatorSetupError("--interval and --voucher-validity must be at least 1 second")
+    if voucher_seconds > _MAX_VOUCHER_SECONDS:
+        raise ValidatorSetupError(
+            f"--voucher-validity ({args.voucher_validity}) is too long: a voucher may last at "
+            f"most {_MAX_VOUCHER_SECONDS // 3600}h (30 days)"
+        )
     if voucher_seconds < interval:
         raise ValidatorSetupError(
             f"--voucher-validity ({args.voucher_validity}) is shorter than --interval "
@@ -1059,6 +1081,9 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
         )
     if args.max_missed < 0:
         raise ValidatorSetupError("--max-missed cannot be negative")
+    token_text = os.environ.get(VALIDATOR_REVOKE_TOKEN_ENV, "")
+    if token_text and not _token_can_be_sent(token_text):
+        raise ValidatorSetupError(f"{VALIDATOR_REVOKE_TOKEN_ENV}: {_TOKEN_TEXT_RULE}")
 
     any_did_key = bool(getattr(args, "accept_any_did_key", False)) or not args.agents
     if not args.agents and not getattr(args, "accept_any_did_key", False):

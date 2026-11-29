@@ -323,6 +323,54 @@ def test_authority_epochs_of_forgotten_agents_are_dropped(keystore):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("validity", ["721h", "999999999999", "99999999999999"])
+def test_a_voucher_validity_over_thirty_days_is_refused(keystore, validity):
+    with pytest.raises(validator_server.ValidatorSetupError, match="at most 720h"):
+        validator_server.build_validator(
+            parse("--dev", "--did", VALIDATOR_DID, "--voucher-validity", validity)
+        )
+
+
+def test_a_thirty_day_voucher_is_issued(keystore):
+    app, _ = validator_server.build_validator(
+        parse("--dev", "--did", VALIDATOR_DID, "--voucher-validity", "720h")
+    )
+    assert TestClient(app).post("/heartbeat", json=beat(did_key_agent())).json()["ok"] is True
+
+
+@pytest.mark.parametrize("token", ["t\u00f6ken-\u00e9", " padded "])
+def test_a_revoke_token_that_could_never_match_stops_the_start(keystore, monkeypatch, token):
+    monkeypatch.setenv(validator_server.VALIDATOR_REVOKE_TOKEN_ENV, token)
+    with pytest.raises(validator_server.ValidatorSetupError, match="printable ASCII"):
+        validator_server.build_validator(parse("--create-identity"))
+    assert list(keystore.glob("*.json")) == []  # refused before any key is made
+
+
+def test_a_did_web_key_that_is_json_text_is_no_key(keystore, monkeypatch):
+    agent, _ = did_web_agent()
+    for text in ("[1]", "5", "null", '"z6Mk"'):
+        document = DIDDocument.from_json(
+            {
+                "id": agent.did,
+                "verificationMethod": [
+                    {
+                        "id": agent.did + "#key-1",
+                        "type": "Multikey",
+                        "controller": agent.did,
+                        "publicKeyMultibase": text,
+                    }
+                ],
+            }
+        )
+        monkeypatch.setattr(validator_server, "_fetch_did_document", lambda did, doc=document: doc)
+        app, _ = validator_server.build_validator(
+            parse("--dev", "--did", VALIDATOR_DID, "--agent", agent.did)
+        )
+        r = TestClient(app, raise_server_exceptions=False).post("/heartbeat", json=beat(agent))
+        assert r.status_code == 200, (text, r.text)
+        assert r.json()["reasons"] == ["signature_key_unresolved"], text
+
+
 def test_voucher_validity_shorter_than_the_interval_is_refused(keystore):
     with pytest.raises(validator_server.ValidatorSetupError, match="shorter than --interval"):
         validator_server.build_validator(

@@ -8,6 +8,7 @@ Supports both in-memory and Redis-backed storage.
 import time
 import logging
 import asyncio
+import threading
 from abc import ABC, abstractmethod
 from typing import Optional, Set
 from collections import OrderedDict
@@ -70,15 +71,18 @@ class MemoryNonceTracker(NonceTrackerInterface):
         self._nonces: OrderedDict[str, float] = OrderedDict()  # jti -> expires_at
         self._max_size = max_size
         self._cleanup_interval = cleanup_interval
-        self._lock = asyncio.Lock()
+        # A thread lock, not an asyncio one: nothing is awaited while it is
+        # held, and it works from any thread and any event loop (an asyncio
+        # lock made here fails outside a running loop on Python 3.9).
+        self._lock = threading.Lock()
         self._last_cleanup = time.time()
         self._stats = {"tracked": 0, "replays_blocked": 0, "evicted": 0}
 
     async def is_used(self, jti: str) -> bool:
         """Check if nonce was already used (replay attack)."""
-        async with self._lock:
+        with self._lock:
             # Periodic cleanup
-            await self._maybe_cleanup()
+            self._maybe_cleanup_now()
 
             if jti in self._nonces:
                 expires_at = self._nonces[jti]
@@ -93,7 +97,7 @@ class MemoryNonceTracker(NonceTrackerInterface):
 
     async def mark_used(self, jti: str, expires_at: int) -> None:
         """Mark a nonce as used."""
-        async with self._lock:
+        with self._lock:
             # Evict oldest if at capacity
             while len(self._nonces) >= self._max_size:
                 oldest = next(iter(self._nonces))
@@ -105,11 +109,15 @@ class MemoryNonceTracker(NonceTrackerInterface):
 
     async def cleanup_expired(self) -> int:
         """Remove all expired nonces."""
-        async with self._lock:
-            return await self._cleanup_internal()
+        with self._lock:
+            return self._cleanup_now()
 
     async def _cleanup_internal(self) -> int:
         """Internal cleanup without lock."""
+        return self._cleanup_now()
+
+    def _cleanup_now(self) -> int:
+        """Remove expired nonces. The caller holds the lock."""
         now = time.time()
         expired = [jti for jti, exp in self._nonces.items() if now >= exp]
 
@@ -120,9 +128,13 @@ class MemoryNonceTracker(NonceTrackerInterface):
 
     async def _maybe_cleanup(self) -> None:
         """Run cleanup if interval has passed."""
+        self._maybe_cleanup_now()
+
+    def _maybe_cleanup_now(self) -> None:
+        """Run cleanup if the interval has passed. The caller holds the lock."""
         now = time.time()
         if now - self._last_cleanup >= self._cleanup_interval:
-            await self._cleanup_internal()
+            self._cleanup_now()
             self._last_cleanup = now
 
     @property

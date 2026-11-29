@@ -31,6 +31,9 @@ PAGE_SIZE = 100
 
 # Any did:web or did:key string embedded in an agent card.
 DID_RE = re.compile(r"did:(?:web|key):[A-Za-z0-9._:%#-]+")
+# How many DIDs named in one agent card are looked up. Each did:web lookup can
+# take seconds, so a card naming thousands would hold a worker for hours.
+MAX_DIDS_PER_CARD = 10
 
 
 @dataclass
@@ -183,6 +186,19 @@ def _resolve_declared_did(did: str, sig: Dict[str, Any]) -> None:
 
 
 def resolve_domain(domain: str) -> Dict[str, Any]:
+    """The trust signals of one domain (see `_resolve_domain`). Anything that
+    goes wrong with one domain is logged and recorded as no signals, so a
+    single hostile or broken domain never stops the sweep."""
+    try:
+        return _resolve_domain(domain)
+    except Exception as exc:  # noqa: BLE001 - one domain must never stop the sweep
+        print(f"warning: {domain}: {type(exc).__name__}: {exc}"[:300], file=sys.stderr)
+        from vouch.grade import empty_signals
+
+        return empty_signals()
+
+
+def _resolve_domain(domain: str) -> Dict[str, Any]:
     """Resolve one domain and gather every trust signal we can observe.
 
     Identity (did:web) is the headline. The post-quantum, revocation and
@@ -197,14 +213,24 @@ def resolve_domain(domain: str) -> Dict[str, Any]:
     sig, cards = inspect_domain(domain, timeout=5)
 
     # Look in the agent cards for a DID the agent declares but does not serve
-    # at the bare domain.
+    # at the bare domain: at most MAX_DIDS_PER_CARD from each card.
     if not sig["has_verification_method"]:
         for card in cards:
             if not isinstance(card, dict):
                 continue
-            for did in dict.fromkeys(DID_RE.findall(json.dumps(card))):
-                if did == f"did:web:{domain}":
-                    continue
+            try:
+                text = json.dumps(card)
+            except (RecursionError, TypeError, ValueError):  # too deep to search
+                continue
+            named = [
+                did for did in dict.fromkeys(DID_RE.findall(text)) if did != f"did:web:{domain}"
+            ]
+            if len(named) > MAX_DIDS_PER_CARD:
+                sig["reasons"]["declared_dids"] = (
+                    f"checked the first {MAX_DIDS_PER_CARD} of the {len(named)} DIDs "
+                    "an agent card names"
+                )
+            for did in named[:MAX_DIDS_PER_CARD]:
                 _resolve_declared_did(did, sig)
                 if sig["has_verification_method"]:
                     break
@@ -259,6 +285,8 @@ def run(max_servers: Optional[int] = None, workers: int = 20) -> List[Dict[str, 
                 if sig.get(flag) and not signals[flag]:
                     signals[flag] = True
                     signals["reasons"][flag] = reasons.get(flag, "")
+            if reasons.get("declared_dids") and "declared_dids" not in signals["reasons"]:
+                signals["reasons"]["declared_dids"] = reasons["declared_dids"]
             state = sig.get("card_identity", "no")
             if CARD_STATES.index(state) > CARD_STATES.index(signals["card_identity"]):
                 signals["card_identity"] = state

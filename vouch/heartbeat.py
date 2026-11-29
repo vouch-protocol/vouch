@@ -200,7 +200,7 @@ def _validate_request_shape(d: Dict[str, Any]) -> None:
         raise HeartbeatError("proof must be an object")
     try:
         _parse_iso(d["issued_at"])
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise HeartbeatError(f"issued_at must be an ISO-8601 UTC timestamp: {exc}") from exc
 
 
@@ -755,6 +755,8 @@ def _iso(dt: datetime) -> str:
 
 
 def _parse_iso(s: str) -> datetime:
+    if not isinstance(s, str):
+        raise TypeError(f"a timestamp is a string, not {type(s).__name__}")
     if s.endswith("Z"):
         return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     return datetime.fromisoformat(s).astimezone(timezone.utc)
