@@ -129,7 +129,11 @@ public static class VouchFleet
                 return ChainResult.Fail($"credential {index} issuer \"{issuer}\" key could not be resolved");
             }
 
-            string result = Vouch.Verify(credentialJson, key, VouchAgent.Iso(DateTimeOffset.UtcNow), clockSkewSeconds);
+            // An embedded delegation chain starts at the fleet's root, so the
+            // fleet's trusted roots are its trusted starting points, and their
+            // keys resolve its grants.
+            string result = Vouch.VerifyWithRootKeys(
+                credentialJson, key, VouchAgent.Iso(DateTimeOffset.UtcNow), trustedRoots, clockSkewSeconds);
             if (!result.Contains("\"valid\":true"))
             {
                 return ChainResult.Fail($"credential {index} failed verification");

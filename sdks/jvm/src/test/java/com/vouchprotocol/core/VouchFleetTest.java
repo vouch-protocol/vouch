@@ -167,9 +167,16 @@ class VouchFleetTest {
                 assertFalse(result.ok, name);
                 assertEquals("credential " + index + ": " + expected, result.reason, name);
             } else {
-                // Bound chains, and a sub-grant without a digest (the older
-                // nested form, read as before), pass the binding rule.
+                // Bound chains, flat or with an older nested sub-grant, verify
+                // end to end: each presented credential is checked with the
+                // fleet's roots as the trusted starting points of its own chain.
                 assertEquals("null", Vouch.presentedChainProblem(creds), name);
+                assertTrue(result.ok, name + ": " + result.reason);
+                assertTrue(roots.containsKey(result.rootDid), name);
+                Map<String, Object> leaf = (Map<String, Object>) Json.parse(creds.get(creds.size() - 1));
+                assertEquals(leaf.get("issuer"), result.leaf.issuer(), name);
+                // Without the roots the root is not trusted.
+                assertFalse(VouchFleet.verifyDelegatedChain(creds, new HashMap<>()).ok, name);
             }
         }
     }

@@ -37,6 +37,7 @@ public static class Vouch
     [DllImport(Lib)] private static extern IntPtr vouch_presented_chain_problem([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialsJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_with_keys([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string edPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? mldsaPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, long skew, [MarshalAs(UnmanagedType.LPUTF8Str)] string rootsJson, int requirePq, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_with_roots([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string pubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, long skew, [MarshalAs(UnmanagedType.LPUTF8Str)] string rootsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_verify_with_root_keys([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string pubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, long skew, [MarshalAs(UnmanagedType.LPUTF8Str)] string rootKeysJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_check_credential_status([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string listsJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerMldsaPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, long skew, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_build_delegation_link([MarshalAs(UnmanagedType.LPUTF8Str)] string issuer, [MarshalAs(UnmanagedType.LPUTF8Str)] string subject, [MarshalAs(UnmanagedType.LPUTF8Str)] string intentJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? validFrom, [MarshalAs(UnmanagedType.LPUTF8Str)] string? validUntil, [MarshalAs(UnmanagedType.LPUTF8Str)] string? parentProofValue, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_chain_time_bound([MarshalAs(UnmanagedType.LPUTF8Str)] string chainJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, long skew, out IntPtr err);
@@ -117,6 +118,10 @@ public static class Vouch
     /// <summary>Verify with the trusted starting points (root DIDs) a delegation chain must begin from. rootsJson is a JSON array, for example ["did:web:yourcompany.com"].</summary>
     public static string VerifyWithRoots(string credentialJson, string publicB64, string nowIso, string rootsJson, long clockSkewSeconds = 30)
         => Take(vouch_verify_with_roots(credentialJson, publicB64, nowIso, clockSkewSeconds, rootsJson, out var err), err);
+
+    /// <summary>VerifyWithRoots the way a fleet verifier checks each presented credential: rootKeys is the fleet's trusted roots, root DID to base64 Ed25519 key. Its DIDs are the trusted starting points an embedded delegation chain must begin from, and its keys resolve chain grants whose issuer is not a did:key. Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}.</summary>
+    public static string VerifyWithRootKeys(string credentialJson, string publicB64, string nowIso, IReadOnlyDictionary<string, string> rootKeys, long clockSkewSeconds = 30)
+        => Take(vouch_verify_with_root_keys(credentialJson, publicB64, nowIso, clockSkewSeconds, JsonSerializer.Serialize(rootKeys), out var err), err);
 
     /// <summary>Verify a dual proof (Ed25519 + ML-DSA-44).</summary>
     public static bool VerifyDual(string credentialJson, string ed25519PublicB64, string mldsaPublicB64)

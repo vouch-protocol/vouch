@@ -151,4 +151,38 @@ final class VouchFleetTests: XCTestCase {
         let unsigned = VouchFleet.verifyDelegatedChain([grant, bound], trustedRoots: roots)
         XCTAssertEqual(unsigned.reason, "credential 1 failed verification")
     }
+
+    func testSharedFleetChainsMatchTheReference() throws {
+        // test-vectors/delegation-chain/flat.json: bound chains (flat, or with an
+        // older nested sub-grant) verify end to end with the fleet's roots as the
+        // trusted starting points of each credential's own chain; unbound ones
+        // are refused before any credential is verified.
+        let url = Bundle.module.url(forResource: "flat", withExtension: "json")!
+        let vector = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+        let fleet = vector["fleet"] as! [[String: Any]]
+        XCTAssertGreaterThanOrEqual(fleet.count, 5)
+        for c in fleet {
+            let name = c["name"] as! String
+            let creds = try (c["credentials"] as! [[String: Any]]).map {
+                String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self)
+            }
+            var roots: [String: Data] = [:]
+            for did in (c["trustedRoots"] as! [String: Any]).keys {
+                roots[did] = VouchAgent.publicKeyForIssuer(did)
+            }
+            let result = VouchFleet.verifyDelegatedChain(creds, trustedRoots: roots)
+            if let code = c["expected"] as? String {
+                let index = (c["index"] as! NSNumber).intValue
+                XCTAssertFalse(result.ok, name)
+                XCTAssertEqual(result.reason, "credential \(index): \(code)", name)
+            } else {
+                XCTAssertEqual(Vouch.presentedChainProblem(creds), "null", name)
+                XCTAssertTrue(result.ok, "\(name): \(result.reason ?? "")")
+                XCTAssertNotNil(roots[result.rootDid ?? ""], name)
+                let leaf = (c["credentials"] as! [[String: Any]]).last!
+                XCTAssertEqual(result.leaf?.issuer, leaf["issuer"] as? String, name)
+                XCTAssertFalse(VouchFleet.verifyDelegatedChain(creds, trustedRoots: [:]).ok, name)
+            }
+        }
+    }
 }

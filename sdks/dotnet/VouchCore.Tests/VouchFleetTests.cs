@@ -163,9 +163,16 @@ public class VouchFleetTests
             }
             else
             {
-                // Bound chains, and a sub-grant without a digest (the older
-                // nested form, read as before), pass the binding rule.
+                // Bound chains, flat or with an older nested sub-grant, verify
+                // end to end: each presented credential is checked with the
+                // fleet's roots as the trusted starting points of its own chain.
                 Assert.Equal("null", Vouch.PresentedChainProblem(creds));
+                Assert.True(result.Ok, $"{name}: {result.Reason}");
+                Assert.True(roots.ContainsKey(result.RootDid!), name);
+                var leaf = c.GetProperty("credentials").EnumerateArray().Last();
+                Assert.Equal(leaf.GetProperty("issuer").GetString(), result.Leaf!.Issuer);
+                // Without the roots the root is not trusted.
+                Assert.False(VouchFleet.VerifyDelegatedChain(creds, new Dictionary<string, string>()).Ok, name);
             }
         }
     }

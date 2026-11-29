@@ -88,6 +88,27 @@ public enum Vouch {
         )
     }
 
+    /// `verify` with roots the way a fleet verifier checks each presented
+    /// credential: `rootKeys` is the fleet's trusted roots, root DID to its
+    /// Ed25519 public key. Its DIDs are the trusted starting points an embedded
+    /// delegation chain must begin from, and its keys resolve chain grants
+    /// whose issuer is not a did:key.
+    public static func verifyWithRootKeys(
+        _ credentialJson: String,
+        publicKey: Data,
+        now: String,
+        clockSkewSeconds: Int64 = 30,
+        rootKeys: [String: Data]
+    ) throws -> VerifyResult {
+        try VouchCore.verifyWithRootKeys(
+            credentialJson: credentialJson,
+            publicKey: publicKey,
+            nowIso: now,
+            clockSkewSeconds: clockSkewSeconds,
+            rootKeys: rootKeys
+        )
+    }
+
     /// Verify every proof shape: one eddsa-jcs-2022 proof, a proof set
     /// (Ed25519 and ML-DSA-44) or the earlier composite proof (pass the
     /// ML-DSA-44 key for the last two; a supplied key means post-quantum is

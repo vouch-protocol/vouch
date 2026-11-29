@@ -35,6 +35,7 @@ public final class Vouch {
         Pointer vouch_presented_chain_problem(String credentialsJson, PointerByReference err);
         Pointer vouch_verify_with_keys(String cred, String edPubB64, String mldsaPubB64, String nowIso, long skew, String rootsJson, int requirePq, PointerByReference err);
         Pointer vouch_verify_with_roots(String cred, String pubB64, String nowIso, long skew, String rootsJson, PointerByReference err);
+        Pointer vouch_verify_with_root_keys(String cred, String pubB64, String nowIso, long skew, String rootKeysJson, PointerByReference err);
         Pointer vouch_check_credential_status(String cred, String listsJson, String issuerPubB64, String issuerMldsaPubB64, String nowIso, long skew, PointerByReference err);
         Pointer vouch_build_delegation_link(String issuer, String subject, String intentJson, String validFrom, String validUntil, String parentProofValue, PointerByReference err);
         Pointer vouch_verify_chain_time_bound(String chainJson, String nowIso, long skew, PointerByReference err);
@@ -155,6 +156,20 @@ public final class Vouch {
     public static String verifyWithRoots(String credentialJson, String publicB64, String nowIso, long clockSkewSeconds, String rootsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_verify_with_roots(credentialJson, publicB64, nowIso, clockSkewSeconds, rootsJson, err), err);
+    }
+
+    /** verifyWithRoots the way a fleet verifier checks each presented credential: rootKeys is the fleet's trusted roots, root DID to base64 Ed25519 key. Its DIDs are the trusted starting points an embedded delegation chain must begin from, and its keys resolve chain grants whose issuer is not a did:key. Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. */
+    public static String verifyWithRootKeys(String credentialJson, String publicB64, String nowIso, long clockSkewSeconds, java.util.Map<String, String> rootKeys) {
+        StringBuilder object = new StringBuilder("{");
+        for (java.util.Map.Entry<String, String> e : rootKeys.entrySet()) {
+            if (object.length() > 1) {
+                object.append(',');
+            }
+            object.append(VouchCredentials.str(e.getKey())).append(':').append(VouchCredentials.str(e.getValue()));
+        }
+        object.append('}');
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_verify_with_root_keys(credentialJson, publicB64, nowIso, clockSkewSeconds, object.toString(), err), err);
     }
 
     /** Verify a dual proof (Ed25519 + ML-DSA-44). */

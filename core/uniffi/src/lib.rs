@@ -5,6 +5,8 @@
 //! are `Vec<u8>`; credentials and proofs are JSON strings. Every function
 //! delegates to the canonical core, so all platforms produce identical bytes.
 
+use std::collections::{BTreeMap, HashMap};
+
 use serde_json::Value;
 
 use vouch_core::{
@@ -70,6 +72,7 @@ fn verify_result(r: credentials::VerifyResult, reason: Option<String>) -> Verify
 
 /// The shared body of the verify entry points; `roots` None means the caller
 /// named no trusted roots at all.
+#[allow(clippy::too_many_arguments)]
 fn verify_inner(
     credential_json: &str,
     ed25519_public_key: &[u8],
@@ -77,10 +80,12 @@ fn verify_inner(
     now_iso: &str,
     clock_skew_seconds: i64,
     roots: Option<&[String]>,
+    grant_keys: Option<&BTreeMap<String, Vec<u8>>>,
     require_post_quantum: bool,
 ) -> Result<VerifyResult, CoreError> {
     let opts = delegation::ChainOptions {
         trusted_roots: roots,
+        grant_keys,
         require_pq: require_post_quantum,
         ..Default::default()
     };
@@ -191,6 +196,7 @@ pub fn verify(
         &now_iso,
         clock_skew_seconds,
         None,
+        None,
         false,
     )
 }
@@ -213,6 +219,35 @@ pub fn verify_with_roots(
         &now_iso,
         clock_skew_seconds,
         Some(&trusted_roots),
+        None,
+        false,
+    )
+}
+
+/// [`verify_with_roots`] the way a fleet verifier checks each presented
+/// credential: `root_keys` is the fleet's trusted roots, a map of root DID to
+/// its Ed25519 public key. Its DIDs are the trusted starting points an
+/// embedded delegation chain must begin from, and its keys resolve chain
+/// grants whose issuer is not a `did:key` (a `did:key` issuer resolves from
+/// the DID itself, and a key given for one must be that key). Status and
+/// replay are the caller's, as for [`verify`].
+pub fn verify_with_root_keys(
+    credential_json: String,
+    public_key: Vec<u8>,
+    now_iso: String,
+    clock_skew_seconds: i64,
+    root_keys: HashMap<String, Vec<u8>>,
+) -> Result<VerifyResult, CoreError> {
+    let grant_keys: BTreeMap<String, Vec<u8>> = root_keys.into_iter().collect();
+    let roots: Vec<String> = grant_keys.keys().cloned().collect();
+    verify_inner(
+        &credential_json,
+        &public_key,
+        None,
+        &now_iso,
+        clock_skew_seconds,
+        Some(&roots),
+        Some(&grant_keys),
         false,
     )
 }
@@ -239,6 +274,7 @@ pub fn verify_with_keys(
         &now_iso,
         clock_skew_seconds,
         Some(&trusted_roots),
+        None,
         require_post_quantum,
     )
 }

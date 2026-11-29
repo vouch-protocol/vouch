@@ -148,7 +148,11 @@ public final class VouchFleet {
                 return ChainResult.fail("credential " + index + " issuer \"" + issuer + "\" key could not be resolved");
             }
 
-            String result = Vouch.verify(credentialJson, key, VouchAgent.iso(Instant.now()), clockSkewSeconds);
+            // An embedded delegation chain starts at the fleet's root, so the
+            // fleet's trusted roots are its trusted starting points, and their
+            // keys resolve its grants.
+            String result = Vouch.verifyWithRootKeys(
+                    credentialJson, key, VouchAgent.iso(Instant.now()), clockSkewSeconds, trustedRoots);
             if (!result.contains("\"valid\":true")) {
                 return ChainResult.fail("credential " + index + " failed verification");
             }

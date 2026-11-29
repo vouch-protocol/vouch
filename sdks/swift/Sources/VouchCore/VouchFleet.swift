@@ -107,8 +107,12 @@ public enum VouchFleet {
                 return .fail("credential \(index) issuer \"\(issuer)\" key could not be resolved")
             }
 
-            guard let result = try? Vouch.verify(
-                credentialJson, publicKey: publicKey, now: VouchAgent.iso(Date()), clockSkewSeconds: clockSkewSeconds
+            // An embedded delegation chain starts at the fleet's root, so the
+            // fleet's trusted roots are its trusted starting points, and their
+            // keys resolve its grants.
+            guard let result = try? Vouch.verifyWithRootKeys(
+                credentialJson, publicKey: publicKey, now: VouchAgent.iso(Date()),
+                clockSkewSeconds: clockSkewSeconds, rootKeys: trustedRoots
             ), result.valid else {
                 return .fail("credential \(index) failed verification")
             }

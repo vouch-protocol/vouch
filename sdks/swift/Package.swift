@@ -39,7 +39,8 @@ let package = Package(
             // The shared cross-language robotics interop fixture, bundled so the
             // curated-robotics interop tests load it via Bundle.module. The file
             // is a symlink to the canonical test-vectors/robotics/vector.json.
-            resources: [.process("Resources/vector.json")]
+            // flat.json links test-vectors/delegation-chain/flat.json the same way.
+            resources: [.process("Resources/vector.json"), .process("Resources/flat.json")]
         ),
     ]
 )

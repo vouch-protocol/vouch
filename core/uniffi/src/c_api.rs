@@ -12,6 +12,7 @@
 //! behavior for the C/.NET caller). Functions are written explicitly (no macro)
 //! so cbindgen, which does not expand macros, emits a declaration for each.
 
+use std::collections::BTreeMap;
 use std::ffi::{c_char, CStr, CString};
 use std::panic::{catch_unwind, UnwindSafe};
 use std::ptr;
@@ -188,9 +189,10 @@ fn verify_json(
     clock_skew_seconds: i64,
     roots: Option<&[String]>,
 ) -> Result<String, String> {
-    verify_keys_json(cred, pk, None, now, clock_skew_seconds, roots, false)
+    verify_keys_json(cred, pk, None, now, clock_skew_seconds, roots, None, false)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn verify_keys_json(
     cred: &str,
     pk: &[u8],
@@ -198,11 +200,13 @@ fn verify_keys_json(
     now: &str,
     clock_skew_seconds: i64,
     roots: Option<&[String]>,
+    grant_keys: Option<&BTreeMap<String, Vec<u8>>>,
     require_pq: bool,
 ) -> Result<String, String> {
     let cred: serde_json::Value = serde_json::from_str(cred).map_err(|e| format!("json: {e}"))?;
     let opts = vouch_core::delegation::ChainOptions {
         trusted_roots: roots,
+        grant_keys,
         require_pq,
         ..Default::default()
     };
@@ -302,7 +306,52 @@ pub extern "C" fn vouch_verify_with_keys(
             &now,
             clock_skew_seconds,
             Some(&roots),
+            None,
             require_post_quantum != 0,
+        )
+    })
+}
+
+/// vouch_verify_with_roots the way a fleet verifier checks each presented
+/// credential: root_keys_json is the fleet's trusted roots, a JSON object of
+/// root DID to its base64 Ed25519 public key, for example
+/// {"did:web:yourcompany.com": "<base64>"}. Its DIDs are the trusted starting
+/// points an embedded delegation chain must begin from, and its keys resolve
+/// chain grants whose issuer is not a did:key (a did:key issuer resolves from
+/// the DID itself, and a key given for one must be that key). Returns JSON
+/// {proofValid, timeValid, chainValid, valid, chainReason}. Status and replay
+/// are the caller's, as for vouch_verify.
+#[no_mangle]
+pub extern "C" fn vouch_verify_with_root_keys(
+    credential_json: *const c_char,
+    public_b64: *const c_char,
+    now_iso: *const c_char,
+    clock_skew_seconds: i64,
+    root_keys_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let cred = cstr_in(credential_json)?;
+        let pk = unb64(&cstr_in(public_b64)?)?;
+        let now = cstr_in(now_iso)?;
+        let given: BTreeMap<String, String> = serde_json::from_str(&cstr_in(root_keys_json)?)
+            .map_err(|_| {
+                "root_keys_json must be a JSON object of root DID to base64 key".to_string()
+            })?;
+        let mut keys = BTreeMap::new();
+        for (did, b64key) in given {
+            keys.insert(did, unb64(&b64key)?);
+        }
+        let roots: Vec<String> = keys.keys().cloned().collect();
+        verify_keys_json(
+            &cred,
+            &pk,
+            None,
+            &now,
+            clock_skew_seconds,
+            Some(&roots),
+            Some(&keys),
+            false,
         )
     })
 }
@@ -1057,5 +1106,133 @@ mod tests {
             call(vouch_presented_chain_problem, "[\"not json\", \"{}\"]").unwrap(),
             "null"
         );
+    }
+
+    /// vouch_verify_with_root_keys on one credential, as a verdict object.
+    fn verify_root_keys(cred: &Value, key_b64: &str, roots: &Value) -> Result<Value, String> {
+        let args = [
+            CString::new(cred.to_string()).unwrap(),
+            CString::new(key_b64).unwrap(),
+            CString::new("2026-11-10T12:00:00Z").unwrap(),
+            CString::new(roots.to_string()).unwrap(),
+        ];
+        let mut err: *mut c_char = ptr::null_mut();
+        let out = vouch_verify_with_root_keys(
+            args[0].as_ptr(),
+            args[1].as_ptr(),
+            args[2].as_ptr(),
+            30,
+            args[3].as_ptr(),
+            &mut err,
+        );
+        let take = |p: *mut c_char| {
+            let s = unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_owned();
+            vouch_string_free(p);
+            s
+        };
+        if out.is_null() {
+            Err(take(err))
+        } else {
+            Ok(serde_json::from_str(&take(out)).unwrap())
+        }
+    }
+
+    fn did_key_b64(did: &str) -> String {
+        b64(&vouch_core::keys::did_key_to_ed25519(did).unwrap())
+    }
+
+    #[test]
+    fn root_keys_verify_every_presented_credential_of_a_fleet_chain() {
+        // The shared fleet chains that are bound: every credential verifies with
+        // the fleet's roots as the trusted starting points of its own chain.
+        let v = flat();
+        for case in v["fleet"].as_array().unwrap() {
+            if !case["expected"].is_null() {
+                continue;
+            }
+            let mut roots = serde_json::Map::new();
+            for did in case["trustedRoots"].as_object().unwrap().keys() {
+                roots.insert(did.clone(), Value::String(did_key_b64(did)));
+            }
+            let roots = Value::Object(roots);
+            for (i, cred) in case["credentials"].as_array().unwrap().iter().enumerate() {
+                let key = did_key_b64(cred["issuer"].as_str().unwrap());
+                let got = verify_root_keys(cred, &key, &roots).unwrap();
+                assert_eq!(
+                    got["valid"],
+                    Value::Bool(true),
+                    "{} {i}: {got}",
+                    case["name"]
+                );
+                // Without the roots, a credential that carries a chain is refused.
+                let no_roots = verify_root_keys(cred, &key, &serde_json::json!({})).unwrap();
+                let has_chain = cred["credentialSubject"].get("delegationChain").is_some();
+                assert_eq!(
+                    no_roots["valid"],
+                    Value::Bool(!has_chain),
+                    "{} {i}",
+                    case["name"]
+                );
+            }
+        }
+        assert!(verify_root_keys(&serde_json::json!({}), "AAAA", &serde_json::json!([])).is_err());
+        assert!(verify_root_keys(
+            &serde_json::json!({}),
+            "AAAA",
+            &serde_json::json!({"did:web:a": "!"})
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn root_keys_resolve_a_did_web_root_grant() {
+        use vouch_core::credentials::{sign_vouch_credential, BuildCredentialOptions};
+        use vouch_core::data_integrity::BuildProofOptions;
+        use vouch_core::keys::Ed25519KeyPair;
+        let (root_seed, device_seed) = ([21u8; 32], [22u8; 32]);
+        let root_did = "did:web:root.example".to_string();
+        let root_pub = Ed25519KeyPair::from_seed(&root_seed).public_key();
+        let device_did = Ed25519KeyPair::from_seed(&device_seed).did_key();
+        let opts = |issuer: &str, intent: Value, chain: Option<Value>| BuildCredentialOptions {
+            issuer_did: issuer.into(),
+            credential_id: "urn:uuid:00000000-0000-4000-8000-000000000001".into(),
+            intent,
+            valid_from: "2026-11-10T00:00:00Z".into(),
+            valid_until: "2026-11-11T00:00:00Z".into(),
+            reputation_score: None,
+            delegation_chain: chain,
+            credential_status: None,
+        };
+        let intent =
+            serde_json::json!({"action": "read", "target": "t", "resource": "https://x/a"});
+        let mut grant_intent = intent.clone();
+        grant_intent["delegatee"] = Value::String(device_did.clone());
+        let grant = sign_vouch_credential(
+            &opts(&root_did, grant_intent, None),
+            &root_seed,
+            &BuildProofOptions::new(format!("{root_did}#key-1"), "2026-11-10T00:00:00Z"),
+        )
+        .unwrap();
+        let links =
+            vouch_core::grant_chain::check_grant_chain(std::slice::from_ref(&grant), &intent)
+                .unwrap();
+        let leaf = sign_vouch_credential(
+            &opts(&device_did, intent, Some(Value::Array(links))),
+            &device_seed,
+            &BuildProofOptions::new(
+                format!("{device_did}#{}", device_did.trim_start_matches("did:key:")),
+                "2026-11-10T00:00:00Z",
+            ),
+        )
+        .unwrap();
+        let device_key = did_key_b64(&device_did);
+        let roots = serde_json::json!({ root_did.clone(): b64(&root_pub) });
+        let ok = verify_root_keys(&leaf, &device_key, &roots).unwrap();
+        assert_eq!(ok["valid"], Value::Bool(true), "{ok}");
+        // The root grant's key comes from the fleet's roots: a wrong one fails.
+        let wrong = serde_json::json!({ root_did: b64(&[9u8; 32]) });
+        let bad = verify_root_keys(&leaf, &device_key, &wrong).unwrap();
+        assert_eq!(bad["valid"], Value::Bool(false));
+        assert_eq!(bad["chainReason"], "delegation_signature_invalid");
     }
 }

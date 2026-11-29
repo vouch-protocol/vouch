@@ -104,6 +104,24 @@ char *vouch_verify_with_keys(const char *credential_json,
                              char **err_out);
 
 /**
+ * vouch_verify_with_roots the way a fleet verifier checks each presented
+ * credential: root_keys_json is the fleet's trusted roots, a JSON object of
+ * root DID to its base64 Ed25519 public key, for example
+ * {"did:web:yourcompany.com": "<base64>"}. Its DIDs are the trusted starting
+ * points an embedded delegation chain must begin from, and its keys resolve
+ * chain grants whose issuer is not a did:key (a did:key issuer resolves from
+ * the DID itself, and a key given for one must be that key). Returns JSON
+ * {proofValid, timeValid, chainValid, valid, chainReason}. Status and replay
+ * are the caller's, as for vouch_verify.
+ */
+char *vouch_verify_with_root_keys(const char *credential_json,
+                                  const char *public_b64,
+                                  const char *now_iso,
+                                  int64_t clock_skew_seconds,
+                                  const char *root_keys_json,
+                                  char **err_out);
+
+/**
  * The replay key for a credential: lowercase hex of SHA-256(issuer || 0x00 ||
  * SHA-256(proofValue)). The core keeps no state; the caller's replay store
  * marks this key once a credential verifies.
