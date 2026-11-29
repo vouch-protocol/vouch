@@ -2,13 +2,64 @@ package attenuation
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
-// The Go validator MUST produce the same verdicts as the Rust core on the
-// shared interop vectors.
+type vectorCase struct {
+	Name        string                 `json:"name"`
+	Request     map[string]interface{} `json:"request"`
+	RequestJSON *string                `json:"requestJson"`
+	Inflate     *struct {
+		Path  []interface{} `json:"path"`
+		Char  string        `json:"char"`
+		Count int           `json:"count"`
+	} `json:"inflate"`
+	Expect map[string]interface{} `json:"expect"`
+}
+
+// requestText builds the request a case sends: requestJson as is, otherwise
+// the request with the inflate value set first.
+func requestText(t *testing.T, c vectorCase) string {
+	t.Helper()
+	if c.RequestJSON != nil {
+		return *c.RequestJSON
+	}
+	if c.Inflate != nil {
+		var node interface{} = c.Request
+		path := c.Inflate.Path
+		for i, step := range path {
+			last := i == len(path)-1
+			switch key := step.(type) {
+			case string:
+				m := node.(map[string]interface{})
+				if last {
+					m[key] = strings.Repeat(c.Inflate.Char, c.Inflate.Count)
+				} else {
+					node = m[key]
+				}
+			case float64:
+				arr := node.([]interface{})
+				if last {
+					arr[int(key)] = strings.Repeat(c.Inflate.Char, c.Inflate.Count)
+				} else {
+					node = arr[int(key)]
+				}
+			}
+		}
+	}
+	b, err := json.Marshal(c.Request)
+	if err != nil {
+		t.Fatalf("%s: marshal: %v", c.Name, err)
+	}
+	return string(b)
+}
+
+// The Go validator MUST produce the same verdicts as the Rust core and the
+// Python reference on the shared interop vectors.
 func TestGoMatchesDelegationVectors(t *testing.T) {
 	path := filepath.Join("..", "..", "test-vectors", "delegation-attenuation", "vector.json")
 	raw, err := os.ReadFile(path)
@@ -16,11 +67,7 @@ func TestGoMatchesDelegationVectors(t *testing.T) {
 		t.Fatalf("read vectors: %v", err)
 	}
 	var doc struct {
-		Cases []struct {
-			Name    string                 `json:"name"`
-			Request map[string]interface{} `json:"request"`
-			Expect  map[string]interface{} `json:"expect"`
-		} `json:"cases"`
+		Cases []vectorCase `json:"cases"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("parse vectors: %v", err)
@@ -30,9 +77,8 @@ func TestGoMatchesDelegationVectors(t *testing.T) {
 	}
 
 	for _, c := range doc.Cases {
-		reqBytes, _ := json.Marshal(c.Request)
 		var verdict map[string]interface{}
-		if err := json.Unmarshal([]byte(ValidateChainJSON(string(reqBytes))), &verdict); err != nil {
+		if err := json.Unmarshal([]byte(ValidateChainJSON(requestText(t, c))), &verdict); err != nil {
 			t.Fatalf("%s: verdict not json: %v", c.Name, err)
 		}
 		if verdict["valid"] != c.Expect["valid"] {
@@ -41,7 +87,7 @@ func TestGoMatchesDelegationVectors(t *testing.T) {
 		}
 		if c.Expect["valid"] == false {
 			if verdict["code"] != c.Expect["code"] {
-				t.Errorf("%s: code mismatch: got %v", c.Name, verdict)
+				t.Errorf("%s: code mismatch: got %v want %v", c.Name, verdict, c.Expect)
 			}
 			for _, field := range []string{"dimension", "limit", "linkIndex"} {
 				if want, ok := c.Expect[field]; ok {
@@ -52,4 +98,73 @@ func TestGoMatchesDelegationVectors(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestRateComparisonIsExactAndDoesNotWrap(t *testing.T) {
+	// Largest limits and windows: products reach 2^106, far past int64.
+	if rateBroader(MaxSafeInteger, MaxSafeInteger, MaxSafeInteger, MaxSafeInteger) {
+		t.Fatal("equal rates compared as broader")
+	}
+	if !rateBroader(MaxSafeInteger, MaxSafeInteger-1, MaxSafeInteger-1, MaxSafeInteger) {
+		t.Fatal("a slightly faster child rate was not caught")
+	}
+	if rateBroader(1, 3600, 2, 3600) || !rateBroader(2, 1800, 3, 3600) {
+		t.Fatal("ordinary rate comparison is wrong")
+	}
+	for _, w := range []string{"P99999999999999999999D", "PT9007199254740992S", "P1Y", "PT", "P", "P1DT", "pt1h", "PT1H1D"} {
+		if _, err := ParseDurationSeconds(w); err == nil {
+			t.Errorf("duration %q accepted", w)
+		}
+	}
+	if s, err := ParseDurationSeconds("PT9007199254740991S"); err != nil || s != MaxSafeInteger {
+		t.Fatalf("largest duration: %d %v", s, err)
+	}
+}
+
+func TestResourceSafety(t *testing.T) {
+	for _, r := range []string{
+		"https://x/a/../b", "https://x/a/./b", "https://x/a/%2e%2E/b", "https://x/a\\b",
+		"https://x/a%2fb", "https://x/a%5Cb", "https://x/a\x00b", "https://x/a\x7fb", "..",
+	} {
+		if !ResourceIsUnsafe(r) {
+			t.Errorf("%q not refused", r)
+		}
+	}
+	for _, r := range []string{"https://x/a/b..c", "https://x/a/.well-known", "https://x/a?x=../..", "https://x/a#.."} {
+		if ResourceIsUnsafe(r) {
+			t.Errorf("%q refused", r)
+		}
+	}
+}
+
+func TestEncodedSizeMatchesCompactJSON(t *testing.T) {
+	v := map[string]interface{}{"a": []interface{}{"x\"y", 1.0, 2.5, true, nil, "é\n"}, "b": map[string]interface{}{}}
+	n, err := EncodedSize(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// {"a":["x\"y",1,2.5,true,null,"é\n"],"b":{}} with é as two UTF-8 bytes.
+	if want := len(`{"a":["x\"y",1,2.5,true,null,"`) + 2 + len(`\n"],"b":{}}`); n != want {
+		t.Fatalf("size %d, want %d", n, want)
+	}
+	deep := interface{}("x")
+	for i := 0; i < MaxJSONNesting+1; i++ {
+		deep = []interface{}{deep}
+	}
+	if _, err := EncodedSize(deep); err == nil {
+		t.Fatal("over-deep value measured")
+	}
+	if _, err := EncodedSize(math.Inf(1)); err == nil {
+		t.Fatal("infinity measured")
+	}
+}
+
+func FuzzValidateChainJSONNeverPanics(f *testing.F) {
+	f.Add(`{"chain":[{"issuer":"a","subject":"b","rate":{"limit":1,"window":"PT1H"}}],"nowIso":"2026-04-26T10:00:00Z"}`)
+	f.Fuzz(func(t *testing.T, s string) {
+		var v map[string]interface{}
+		if err := json.Unmarshal([]byte(ValidateChainJSON(s)), &v); err != nil {
+			t.Fatalf("verdict not JSON for %q", s)
+		}
+	})
 }
