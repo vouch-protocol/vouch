@@ -36,13 +36,15 @@ principal's side.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Union
 
 from . import reasoning, timefmt
-from .reasoning import ReasonedActionError, _iso, _parse_iso
+from .reasoning import ReasonedActionError
 
 # Intent-recheck reasons (stable prefixes; carry a structured suffix).
+_NS = 1_000_000_000
+
 REASON_INTENT_SEAL_STALE = "intent_seal_stale"
 REASON_INTENT_SEAL_EXPIRED = "intent_seal_expired"
 REASON_INTENT_SEAL_MISSING = "intent_seal_missing"
@@ -67,9 +69,22 @@ class PulseWindow:
     seconds_into_window: int
 
 
-def pulse_window(last_pulse: datetime, interval_seconds: float, exec_time: datetime) -> PulseWindow:
+def _time_ns(value: Union[str, datetime], name: str) -> int:
+    if isinstance(value, datetime):
+        return timefmt.datetime_to_ns(timefmt.require_aware(value, name))
+    return reasoning._ns(value)
+
+
+def pulse_window(
+    last_pulse: Union[str, datetime],
+    interval_seconds: float,
+    exec_time: Union[str, datetime],
+) -> PulseWindow:
     """
     Classify an action's execution time against the pulse schedule.
+
+    The times may be aware datetimes or protocol-time strings, and are compared
+    at full (nanosecond) precision.
 
     Args:
         last_pulse: Issue time of the most recent heartbeat.
@@ -79,13 +94,16 @@ def pulse_window(last_pulse: datetime, interval_seconds: float, exec_time: datet
     Returns:
         A :class:`PulseWindow`. ``in_window`` is true when execution is inside the
         current window (no pulse is yet due); ``in_gap`` is true when execution is
-        past the window's end (the next pulse is overdue).
+        past the window's end (the next pulse is overdue). ``seconds_into_window``
+        is the whole seconds since the pulse, rounded down (so an execution half a
+        second before the pulse is -1, and outside the window).
     """
-    delta = int((exec_time - last_pulse).total_seconds())
+    delta_ns = _time_ns(exec_time, "exec_time") - _time_ns(last_pulse, "last_pulse")
+    interval_ns = int(round(interval_seconds * _NS))
     return PulseWindow(
-        in_window=0 <= delta < interval_seconds,
-        in_gap=delta >= interval_seconds,
-        seconds_into_window=delta,
+        in_window=0 <= delta_ns < interval_ns,
+        in_gap=delta_ns >= interval_ns,
+        seconds_into_window=delta_ns // _NS,
     )
 
 
@@ -158,13 +176,13 @@ def check_seal_freshness(
     """
     if not requirement.require_fresh_seal:
         return None
-    sealed = _parse_iso(sealed_at)
-    executed = _parse_iso(exec_time)
-    pulse = _parse_iso(last_pulse)
+    sealed = reasoning._ns(sealed_at)
+    executed = reasoning._ns(exec_time)
+    pulse = reasoning._ns(last_pulse)
     if sealed < pulse:
         return f"{REASON_INTENT_SEAL_STALE}:sealed_at={sealed_at},last_pulse={last_pulse}"
     if requirement.max_age_seconds is not None:
-        if (executed - sealed).total_seconds() > requirement.max_age_seconds:
+        if executed - sealed > requirement.max_age_seconds * _NS:
             return f"{REASON_INTENT_SEAL_EXPIRED}:sealed_at={sealed_at},max_age={requirement.max_age_seconds}s"
     return None
 
@@ -191,7 +209,8 @@ def verify_intent_freshness(
     The seal time is the receipt's verified ``depositedAt``. The checks run in
     this order, and the first failure is returned:
 
-    1. No escrow receipt -> ``intent_seal_missing:tier=<n>``.
+    1. No escrow receipt -> ``intent_seal_missing:tier=<n>`` (a receipt that
+       is present but null is malformed: ``escrow_receipt_invalid``).
     2. The receipt does not verify under ``escrow_public_key`` ->
        ``escrow_receipt_invalid``; it names another agent than the credential's
        issuer -> ``escrow_agent_mismatch``; it commits to another digest ->
@@ -206,7 +225,8 @@ def verify_intent_freshness(
     7. :func:`check_seal_freshness` with ``depositedAt`` as the seal time
        (``intent_seal_stale`` / ``intent_seal_expired``).
 
-    This checks the escrow receipt's signature but not the agent's own proof;
+    Times are compared at full (nanosecond) precision. This checks the escrow
+    receipt's signature but not the agent's own proof;
     run :func:`vouch.reasoning.check_reasoned_action` for that.
 
     Raises:
@@ -217,14 +237,15 @@ def verify_intent_freshness(
     req = requirement if requirement is not None else default_requirement(tier)
     if not req.require_fresh_seal:
         return None
-    moment = timefmt.resolve_now(now)
-    skew = timedelta(seconds=timefmt.check_clock_skew(clock_skew_seconds))
-    _parse_iso(last_pulse)
+    now_ns = timefmt.datetime_to_ns(timefmt.resolve_now(now))
+    skew_ns = timefmt.check_clock_skew(clock_skew_seconds) * _NS
+    reasoning._ns(last_pulse)
 
     jblock = _jblock(credential)
-    receipt = jblock.get("escrowReceipt")
-    if receipt is None:
+    # A present escrowReceipt that is null is malformed, not "no seal".
+    if "escrowReceipt" not in jblock:
         return f"{REASON_INTENT_SEAL_MISSING}:tier={tier}"
+    receipt = jblock["escrowReceipt"]
 
     ok, rsubject = reasoning.verify_escrow_receipt(receipt, escrow_public_key)
     if not ok or rsubject is None:
@@ -239,18 +260,18 @@ def verify_intent_freshness(
     exec_time = credential.get("validFrom")
     deposited_at = rsubject["depositedAt"]
     try:
-        executed = _parse_iso(exec_time)
-        deposited = _parse_iso(deposited_at)
-        sealed = _parse_iso(jblock["sealedAt"]) if "sealedAt" in jblock else None
+        executed = reasoning._ns(exec_time)
+        deposited = reasoning._ns(deposited_at)
+        sealed = reasoning._ns(jblock["sealedAt"]) if "sealedAt" in jblock else None
     except ReasonedActionError:
         return reasoning.REASON_MALFORMED_TIME
     if sealed is not None and sealed > deposited:
         return reasoning.REASON_SEAL_AFTER_DEPOSIT
     if deposited > executed:
         return reasoning.REASON_ESCROW_AFTER_EXECUTION
-    if deposited > moment + skew:
+    if deposited > now_ns + skew_ns:
         return f"{REASON_INTENT_SEAL_FUTURE}:sealed_at={deposited_at}"
-    if abs((executed - moment).total_seconds()) > skew.total_seconds():
+    if abs(executed - now_ns) > skew_ns:
         return f"{REASON_INTENT_EXECUTION_NOT_CURRENT}:valid_from={exec_time}"
     return check_seal_freshness(deposited_at, exec_time, last_pulse, req)
 

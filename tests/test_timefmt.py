@@ -104,11 +104,34 @@ def test_resolve_now_default_is_aware_utc():
     assert abs((now - datetime.now(timezone.utc)).total_seconds()) < 5
 
 
-def test_float_skew_limits():
-    assert timefmt.check_clock_skew(0.5) == 0.5
-    for bad in (float("nan"), float("inf"), -0.1, 120.0001):
+def test_skew_is_whole_seconds():
+    assert timefmt.check_clock_skew(30.0) == 30
+    assert isinstance(timefmt.check_clock_skew(30.0), int)
+    for bad in (0.5, 119.5, float("nan"), float("inf"), -0.1, 120.0001, -1.0):
         with pytest.raises(ProtocolTimeError):
             timefmt.check_clock_skew(bad)
+
+
+def test_year_edges_do_not_overflow():
+    plus_one = timezone(timedelta(hours=1))
+    minus_one = timezone(timedelta(hours=-1))
+    edges = [
+        datetime(1, 1, 1, 0, 30, tzinfo=plus_one),
+        datetime(9999, 12, 31, 23, 30, tzinfo=minus_one),
+    ]
+    for dt in edges:
+        with pytest.raises(ProtocolTimeError):
+            timefmt.require_aware(dt)
+        with pytest.raises(ProtocolTimeError):
+            timefmt.resolve_now(dt)
+        with pytest.raises(ProtocolTimeError):
+            timefmt.window_state(dt, None, None)
+        with pytest.raises(ProtocolTimeError):
+            timefmt.format_protocol_time(dt)
+    # The edges themselves, in UTC, are fine.
+    assert timefmt.datetime_to_ns(datetime(1, 1, 1, tzinfo=timezone.utc)) == -62135596800 * 10**9
+    top = datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=timezone.utc)
+    assert timefmt.format_protocol_time(top) == "9999-12-31T23:59:59Z"
 
 
 def test_window_bounds_can_be_datetimes_and_open():

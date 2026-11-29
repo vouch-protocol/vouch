@@ -90,6 +90,17 @@ def _anchor():
     )
 
 
+def _resign(doc, signer):
+    """Sign `doc` again after a field was written by hand."""
+    from vouch import data_integrity
+
+    unsigned = {k: v for k, v in doc.items() if k != "proof"}
+    unsigned["proof"] = data_integrity.build_proof(
+        unsigned, signer._raw_priv, signer.verification_method_id()
+    )
+    return unsigned
+
+
 AGENT, AGENT_PUB = _signer(SEED, DID)
 ESCROW, ESCROW_PUB = _signer(ESCROW_SEED, ESCROW_DID)
 OTHER_ESCROW, _ = _signer(OTHER_ESCROW_SEED, ESCROW_DID)
@@ -107,6 +118,7 @@ def _case(
     receipt_agent=DID,
     receipt_digest=None,
     escrow=None,
+    null_receipt=False,
     expected_freshness,
     expected_check,
 ):
@@ -120,6 +132,11 @@ def _case(
             deposited_at=_dt(deposited_at),
             credential_id=cred_id + "-receipt",
         )
+        if receipt["credentialSubject"]["depositedAt"] != deposited_at:
+            # A fraction the builder rounds away: write it as given and re-sign.
+            receipt["validFrom"] = deposited_at
+            receipt["credentialSubject"]["depositedAt"] = deposited_at
+            receipt = _resign(receipt, escrow or ESCROW)
     cred = sign_reasoned_action(
         AGENT,
         intent=INTENT,
@@ -129,6 +146,19 @@ def _case(
         sealed_at=_dt(sealed_at) if sealed_at else None,
         credential_id=cred_id,
     )
+    jblock = cred["credentialSubject"]["justification"]
+    changed = False
+    if cred["validFrom"] != exec_at:
+        cred["validFrom"] = exec_at
+        changed = True
+    if sealed_at and jblock.get("sealedAt") != sealed_at:
+        jblock["sealedAt"] = sealed_at
+        changed = True
+    if null_receipt:
+        jblock["escrowReceipt"] = None
+        changed = True
+    if changed:
+        cred = _resign(cred, AGENT)
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
     escrow_pub = Ed25519PublicKey.from_public_bytes(ESCROW_PUB)
@@ -312,6 +342,70 @@ def main():
             expected_freshness=None,
             expected_check="seal_after_execution",
         ),
+        _case(
+            "accept_deposit_one_nanosecond_after_pulse",
+            TIER_HIGH,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000015",
+            deposited_at="2026-08-02T10:00:00.000000001Z",
+            expected_freshness=None,
+            expected_check=None,
+        ),
+        _case(
+            "reject_deposit_one_nanosecond_before_pulse",
+            TIER_HIGH,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000016",
+            deposited_at="2026-08-02T09:59:59.999999999Z",
+            expected_freshness=(
+                "intent_seal_stale:sealed_at=2026-08-02T09:59:59.999999999Z,"
+                "last_pulse=2026-08-02T10:00:00Z"
+            ),
+            expected_check=None,
+        ),
+        _case(
+            "reject_deposit_one_nanosecond_after_execution",
+            TIER_HIGH,
+            "2026-08-02T10:00:20.000000001Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000017",
+            deposited_at="2026-08-02T10:00:20.000000002Z",
+            expected_freshness="escrow_after_execution",
+            expected_check="escrow_after_execution",
+        ),
+        _case(
+            "reject_seal_age_over_by_one_nanosecond",
+            TIER_CRITICAL,
+            "2026-08-02T10:01:10.000000001Z",
+            "2026-08-02T10:01:10Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000018",
+            deposited_at="2026-08-02T10:00:10Z",
+            expected_freshness="intent_seal_expired:sealed_at=2026-08-02T10:00:10Z,max_age=60s",
+            expected_check=None,
+        ),
+        _case(
+            "reject_sealed_at_one_nanosecond_after_deposit",
+            TIER_HIGH,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000019",
+            sealed_at="2026-08-02T10:00:10.000000001Z",
+            deposited_at="2026-08-02T10:00:10Z",
+            expected_freshness="seal_after_deposit",
+            expected_check="seal_after_deposit",
+        ),
+        _case(
+            "reject_null_escrow_receipt",
+            TIER_HIGH,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000020",
+            null_receipt=True,
+            expected_freshness="escrow_receipt_invalid",
+            expected_check="escrow_receipt_invalid",
+        ),
     ]
     vector = {
         "description": (
@@ -331,11 +425,13 @@ def main():
             "validFrom -> escrow_after_execution; depositedAt > now + skew -> "
             "intent_seal_future:sealed_at=<depositedAt>; |validFrom - now| > skew -> "
             "intent_execution_not_current:valid_from=<validFrom>; then the seal-freshness "
-            "rule with depositedAt (intent_seal_stale / intent_seal_expired)."
+            "rule with depositedAt (intent_seal_stale / intent_seal_expired). Every time "
+            "comparison uses full nanosecond precision. An escrowReceipt that is present "
+            "but null is escrow_receipt_invalid in both functions."
         ),
         "module": "vouch.intent_recheck",
         "spec_reference": "Specification 11.9",
-        "version": "2.0",
+        "version": "2.1",
         "public_key_hex": AGENT_PUB.hex(),
         "escrow_public_key_hex": ESCROW_PUB.hex(),
         "escrow_did": ESCROW_DID,

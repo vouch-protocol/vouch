@@ -1,5 +1,5 @@
 {
-  "description": "Protocol time grammar shared by every Vouch Protocol implementation. parse: valid inputs give epoch_seconds (floor, may be negative) and nanos (0..999999999) of the UTC instant; every other input is refused. non_string: JSON values that are not strings; all refused. compare: expected is the sign of a - b at full fraction precision. window: place now against [validFrom - skew, validUntil + skew]; 'inverted' when validFrom is after validUntil (checked first). clock_skew: accepted only for whole seconds 0..120 (booleans, strings, null refused).",
+  "description": "Protocol time grammar shared by every Vouch Protocol implementation. parse: valid inputs give epoch_seconds (floor, may be negative) and nanos (0..999999999) of the UTC instant; every other input is refused. non_string: JSON values that are not strings; all refused. compare: expected is the sign of a - b at full fraction precision. window: place now against [validFrom - skew, validUntil + skew]; 'inverted' when validFrom is after validUntil (checked first). clock_skew: accepted only for whole seconds 0..120 (fractions such as 0.5, booleans, strings and null refused).",
   "module": "vouch.timefmt",
   "version": "1.0",
   "grammar": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$ (ASCII digits only, nothing before or after), real calendar days, hours 00-23, minutes and seconds 00-59, years 0001-9999, offsets up to 23:59, and the UTC instant inside 0001-01-01T00:00:00Z..9999-12-31T23:59:59.999999999Z",
@@ -631,6 +631,14 @@
     },
     {
       "input": false,
+      "valid": false
+    },
+    {
+      "input": 0.5,
+      "valid": false
+    },
+    {
+      "input": 119.5,
       "valid": false
     }
   ]

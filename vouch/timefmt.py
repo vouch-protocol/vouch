@@ -25,7 +25,8 @@ The grammar (the same in every language):
 
 A caller-supplied ``now`` without a timezone is refused: a naive datetime
 means "local time" to Python, so the same value would name a different moment
-on every host. Clock skew is 0 to 120 seconds; anything else is refused.
+on every host. Clock skew is a whole number of seconds from 0 to 120; anything
+else (0.5 included) is refused.
 """
 
 from __future__ import annotations
@@ -175,7 +176,11 @@ def require_aware(dt: datetime, name: str = "now") -> datetime:
         raise ProtocolTimeError(
             f"{name} must be timezone-aware (for example datetime.now(timezone.utc))"
         )
-    return dt.astimezone(timezone.utc)
+    try:
+        return dt.astimezone(timezone.utc)
+    except OverflowError:
+        # Year 1 with a positive offset, or year 9999 with a negative one.
+        raise ProtocolTimeError(f"{name} is outside the years 0001-9999 in UTC") from None
 
 
 def resolve_now(now: Optional[datetime] = None, name: str = "now") -> datetime:
@@ -196,31 +201,35 @@ def datetime_to_ns(dt: datetime) -> int:
     return (delta.days * 86400 + delta.seconds) * _NS_PER_SECOND + delta.microseconds * 1000
 
 
-def check_clock_skew(seconds: Union[int, float]) -> Union[int, float]:
-    """Return ``seconds`` when it is an allowed clock skew (0 to 120).
+def check_clock_skew(seconds: Union[int, float]) -> int:
+    """Return ``seconds`` as an int when it is an allowed clock skew.
+
+    The skew is a whole number of seconds from 0 to 120. A float is accepted
+    only when it holds a whole number (``30.0``), since JSON readers in other
+    languages cannot tell ``30.0`` from ``30``.
 
     Raises:
-        ProtocolTimeError: Not a real number (``bool`` counts as not a number),
-            not finite, negative, or above 120.
+        ProtocolTimeError: Not a number (``bool`` counts as not a number), not
+            finite, not a whole number of seconds, negative, or above 120.
     """
     if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
         raise ProtocolTimeError(
             f"clock skew must be a number of seconds, not {type(seconds).__name__}"
         )
-    if isinstance(seconds, float) and not math.isfinite(seconds):
-        raise ProtocolTimeError("clock skew must be finite")
+    if isinstance(seconds, float):
+        if not math.isfinite(seconds):
+            raise ProtocolTimeError("clock skew must be finite")
+        if not seconds.is_integer():
+            raise ProtocolTimeError("clock skew must be a whole number of seconds")
     if seconds < 0 or seconds > MAX_CLOCK_SKEW_SECONDS:
         raise ProtocolTimeError(
             f"clock skew must be between 0 and {MAX_CLOCK_SKEW_SECONDS} seconds"
         )
-    return seconds
+    return int(seconds)
 
 
 def _skew_ns(seconds: Union[int, float]) -> int:
-    check_clock_skew(seconds)
-    if isinstance(seconds, int):
-        return seconds * _NS_PER_SECOND
-    return int(round(seconds * _NS_PER_SECOND))
+    return check_clock_skew(seconds) * _NS_PER_SECOND
 
 
 def _to_ns(value: Union[str, datetime], name: str) -> int:

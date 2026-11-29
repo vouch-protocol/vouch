@@ -218,7 +218,7 @@ WINDOW_CASES = [
 ]
 
 # Clock skew values (seconds). Accepted: whole numbers 0..120.
-SKEW_CASES = [0, 1, 30, 120, -1, 121, 3600, 2**63, -(2**63), "30", None, True, False]
+SKEW_CASES = [0, 1, 30, 120, -1, 121, 3600, 2**63, -(2**63), "30", None, True, False, 0.5, 119.5]
 
 
 def _independent_ns(value):
@@ -304,7 +304,8 @@ def main() -> None:
             "compare: expected is the sign of a - b at full fraction precision. "
             "window: place now against [validFrom - skew, validUntil + skew]; "
             "'inverted' when validFrom is after validUntil (checked first). "
-            "clock_skew: accepted only for whole seconds 0..120 (booleans, strings, null refused)."
+            "clock_skew: accepted only for whole seconds 0..120 (fractions such as 0.5, "
+            "booleans, strings and null refused)."
         ),
         "module": "vouch.timefmt",
         "version": "1.0",

@@ -37,7 +37,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from . import data_integrity, timefmt
@@ -92,6 +92,14 @@ def _parse_iso(s: str) -> datetime:
         return timefmt.parse_protocol_time(s)
     except timefmt.ProtocolTimeError as exc:
         raise ReasonedActionError(f"malformed timestamp: {str(s)[:64]!r}") from exc
+
+
+def _ns(value: Any) -> int:
+    """A protocol time in exact nanoseconds (comparisons use every digit)."""
+    try:
+        return timefmt.parse_protocol_time_ns(value)
+    except timefmt.ProtocolTimeError as exc:
+        raise ReasonedActionError(f"malformed timestamp: {str(value)[:64]!r}") from exc
 
 
 def _issuer_id(value: Any) -> Optional[str]:
@@ -272,7 +280,11 @@ def verify_escrow_receipt(
     """
     from vouch.verifier import _coerce_ed25519_public_key
 
+    from .nesting import too_deep
+
     if not isinstance(receipt, dict) or ESCROW_RECEIPT_TYPE not in _type_list(receipt):
+        return False, None
+    if too_deep(receipt):
         return False, None
     resolved = (
         _coerce_ed25519_public_key(escrow_public_key) if escrow_public_key is not None else None
@@ -284,7 +296,7 @@ def verify_escrow_receipt(
     try:
         if not data_integrity.verify_proof(receipt, resolved):
             return False, None
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return False, None
     subject = receipt.get("credentialSubject")
     if not isinstance(subject, dict):
@@ -419,6 +431,7 @@ def check_reasoned_action(
        of the issuer's DID, valid under ``public_key``) -> ``invalid_proof``.
     2. A commitment digest -> ``missing_commitment``. ``validFrom`` and any
        ``sealedAt`` follow the strict time grammar -> ``malformed_time``.
+       Times are compared at full (nanosecond) precision.
     3. ``sealedAt``, when present, is no later than ``validFrom``
        (``seal_after_execution``) and no later than ``now`` + skew
        (``seal_in_future``).
@@ -431,7 +444,9 @@ def check_reasoned_action(
        skew (``seal_in_future``).
 
     Set ``require_escrow`` to reject actions with no escrow receipt
-    (``missing_escrow``).
+    (``missing_escrow``). An ``escrowReceipt`` that is present but null is
+    malformed (``escrow_receipt_invalid``), never "no receipt". A credential
+    nested too deeply to canonicalize is ``invalid_proof``.
 
     This does not resolve evidence anchors; that needs the artifacts and is done by
     :func:`verify_justification` with a resolver.
@@ -442,11 +457,15 @@ def check_reasoned_action(
     """
     from vouch.verifier import _coerce_ed25519_public_key
 
-    moment = timefmt.resolve_now(now)
-    skew = timedelta(seconds=timefmt.check_clock_skew(clock_skew_seconds))
+    from .nesting import too_deep
+
+    now_ns = timefmt.datetime_to_ns(timefmt.resolve_now(now))
+    skew_ns = timefmt.check_clock_skew(clock_skew_seconds) * 1_000_000_000
 
     if not isinstance(credential, dict) or REASONED_ACTION_TYPE not in _type_list(credential):
         return REASON_NOT_REASONED_ACTION
+    if too_deep(credential):
+        return REASON_INVALID_PROOF
 
     resolved = _coerce_ed25519_public_key(public_key) if public_key is not None else None
     if resolved is None:
@@ -456,7 +475,7 @@ def check_reasoned_action(
     try:
         if not data_integrity.verify_proof(credential, resolved):
             return REASON_INVALID_PROOF
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return REASON_INVALID_PROOF
 
     subject = credential.get("credentialSubject")
@@ -468,19 +487,20 @@ def check_reasoned_action(
         return REASON_MISSING_COMMITMENT
 
     try:
-        executed = _parse_iso(credential.get("validFrom"))
-        sealed = _parse_iso(jblock["sealedAt"]) if "sealedAt" in jblock else None
+        executed = _ns(credential.get("validFrom"))
+        sealed = _ns(jblock["sealedAt"]) if "sealedAt" in jblock else None
     except ReasonedActionError:
         return REASON_MALFORMED_TIME
     if sealed is not None:
         if sealed > executed:
             return REASON_SEAL_AFTER_EXECUTION
-        if sealed > moment + skew:
+        if sealed > now_ns + skew_ns:
             return REASON_SEAL_IN_FUTURE
 
-    receipt = jblock.get("escrowReceipt")
-    if receipt is None:
+    # A present escrowReceipt that is null is malformed, not absent.
+    if "escrowReceipt" not in jblock:
         return REASON_MISSING_ESCROW if require_escrow else None
+    receipt = jblock["escrowReceipt"]
 
     ok, rsubject = verify_escrow_receipt(receipt, escrow_public_key)
     if not ok or rsubject is None:
@@ -490,12 +510,12 @@ def check_reasoned_action(
     if rsubject.get("committedDigest") != commitment.get("digest"):
         return REASON_ESCROW_DIGEST_MISMATCH
 
-    deposited = _parse_iso(rsubject["depositedAt"])
+    deposited = _ns(rsubject["depositedAt"])
     if sealed is not None and sealed > deposited:
         return REASON_SEAL_AFTER_DEPOSIT
     if deposited > executed:
         return REASON_ESCROW_AFTER_EXECUTION
-    if deposited > moment + skew:
+    if deposited > now_ns + skew_ns:
         return REASON_SEAL_IN_FUTURE
     return None
 

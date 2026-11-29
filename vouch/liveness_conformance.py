@@ -33,7 +33,7 @@ can be consumed by aggregated reputation.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from . import data_integrity, status_list, timefmt
@@ -48,6 +48,9 @@ CONFORMANCE_RECEIPT_TYPE = "ConformanceReceipt"
 RESULT_PASS = "pass"
 RESULT_FAIL = "fail"
 _VALID_RESULTS = (RESULT_PASS, RESULT_FAIL)
+
+
+_NS = 1_000_000_000
 
 
 class LivenessError(Exception):
@@ -72,8 +75,10 @@ def _parse_iso(value: str) -> datetime:
 
 
 def _type_list(credential: Dict[str, Any]) -> list:
-    t = credential.get("type") or []
-    return [t] if isinstance(t, str) else list(t)
+    t = credential.get("type")
+    if isinstance(t, str):
+        return [t]
+    return list(t) if isinstance(t, list) else []
 
 
 def _at_utc(at_time: datetime) -> datetime:
@@ -186,6 +191,10 @@ def verify_conformance_receipt(
     if CONFORMANCE_RECEIPT_TYPE not in _type_list(receipt):
         return False, {}
 
+    from .nesting import too_deep
+
+    if too_deep(receipt):
+        return False, {}
     resolved = _coerce_ed25519_public_key(public_key) if public_key is not None else None
     if resolved is None:
         return False, {}
@@ -201,7 +210,7 @@ def verify_conformance_receipt(
     try:
         if not data_integrity.verify_proof(receipt, resolved):
             return False, {}
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return False, {}
 
     subject = receipt.get("credentialSubject")
@@ -233,32 +242,68 @@ def _observed_at(receipt: Dict[str, Any]) -> Optional[datetime]:
         return None
 
 
+def _observed_ns(receipt: Dict[str, Any]) -> Optional[int]:
+    """The observation time in exact nanoseconds; None when unusable."""
+    subject = receipt.get("credentialSubject") if isinstance(receipt, dict) else None
+    if not isinstance(subject, dict):
+        return None
+    try:
+        return timefmt.parse_protocol_time_ns(subject.get("observedAt"))
+    except timefmt.ProtocolTimeError:
+        return None
+
+
 def _accepted(
     receipts: List[Dict[str, Any]],
     prober_public_key: Any,
     holder: str,
     at_time: Optional[datetime],
     clock_skew_seconds: Union[int, float],
-) -> List[Tuple[datetime, str]]:
-    """The (observedAt, result) pairs that count: receipts that verify with the
-    prober's key, name ``holder``, and were observed no later than ``at_time``
-    plus the clock skew. Everything else is ignored."""
+) -> List[Tuple[int, str]]:
+    """The (observedAt in nanoseconds, result) pairs that count: receipts that
+    verify with the prober's key, name ``holder``, and were observed no later
+    than ``at_time`` plus the clock skew (compared at full precision).
+    Everything else is ignored."""
     if not isinstance(holder, str) or not holder:
         raise LivenessError("holder (the DID whose receipts are counted) is required")
     if prober_public_key is None:
         raise LivenessError("prober_public_key is required to count receipts")
     moment = timefmt.resolve_now(at_time, "at_time")
-    cutoff = moment + timedelta(seconds=timefmt.check_clock_skew(clock_skew_seconds))
-    out: List[Tuple[datetime, str]] = []
+    cutoff = timefmt.datetime_to_ns(moment) + timefmt.check_clock_skew(clock_skew_seconds) * _NS
+    out: List[Tuple[int, str]] = []
     for receipt in receipts or []:
         ok, subject = verify_conformance_receipt(receipt, public_key=prober_public_key)
         if not ok or subject.get("id") != holder:
             continue
-        observed = _observed_at(receipt)
+        observed = _observed_ns(receipt)
         if observed is None or observed > cutoff:
             continue
         out.append((observed, subject["result"]))
     return out
+
+
+def _last_pass_ns(
+    receipts: List[Dict[str, Any]],
+    prober_public_key: Any,
+    holder: str,
+    at_time: Optional[datetime],
+    clock_skew_seconds: Union[int, float],
+) -> Optional[int]:
+    passes = [
+        observed
+        for observed, result in _accepted(
+            receipts, prober_public_key, holder, at_time, clock_skew_seconds
+        )
+        if result == RESULT_PASS
+    ]
+    return max(passes) if passes else None
+
+
+def _ns_to_datetime(ns: int) -> datetime:
+    seconds, nanos = divmod(ns, _NS)
+    return datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(
+        seconds=seconds, microseconds=nanos // 1000
+    )
 
 
 def last_conformant(
@@ -275,19 +320,14 @@ def last_conformant(
     Only receipts that verify with ``prober_public_key``, name ``holder`` as
     their subject, and were observed no later than ``at_time`` (default now)
     plus ``clock_skew_seconds`` count. Returns None when no such passing
-    receipt is present.
+    receipt is present. (A datetime holds microseconds; the comparisons
+    behind it use the full fraction.)
 
     Raises:
         LivenessError: ``holder`` or ``prober_public_key`` is missing.
     """
-    passes = [
-        observed
-        for observed, result in _accepted(
-            receipts, prober_public_key, holder, at_time, clock_skew_seconds
-        )
-        if result == RESULT_PASS
-    ]
-    return max(passes) if passes else None
+    last = _last_pass_ns(receipts, prober_public_key, holder, at_time, clock_skew_seconds)
+    return None if last is None else _ns_to_datetime(last)
 
 
 def consumable_trust(
@@ -341,19 +381,14 @@ def consumable_trust(
         raise LivenessError(f"baseline must be non-negative, got {baseline}")
 
     now = _at_utc(at_time)
-    last = last_conformant(
-        receipts,
-        prober_public_key=prober_public_key,
-        holder=holder,
-        at_time=now,
-        clock_skew_seconds=clock_skew_seconds,
-    )
+    last = _last_pass_ns(receipts, prober_public_key, holder, now, clock_skew_seconds)
     if last is None:
         return 0.0
 
-    elapsed_seconds = (now - last).total_seconds()
-    if elapsed_seconds <= 0:
+    elapsed_ns = timefmt.datetime_to_ns(now) - last
+    if elapsed_ns <= 0:
         return baseline
+    elapsed_seconds = elapsed_ns / _NS
 
     # Trust-entropy half-life decay (see vouch.trust_entropy.half_life_seconds):
     # trust(t) = baseline * 0.5 ** (elapsed / half_life). Reusing the same model
@@ -413,8 +448,8 @@ def should_revoke(
     last = max((observed for observed, result in counted if result == RESULT_PASS), default=None)
     if last is None:
         return True
-    elapsed_days = (now - last).total_seconds() / 86400.0
-    return elapsed_days > lapse_threshold_days
+    elapsed_ns = timefmt.datetime_to_ns(now) - last
+    return elapsed_ns > lapse_threshold_days * 86400 * _NS
 
 
 def revocation_entry(
