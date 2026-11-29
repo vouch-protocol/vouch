@@ -15,8 +15,18 @@
  *
  * Integers given as bigints are written exactly when they lie in
  * [-2^63, 2^64 - 1], as the Python, Go and Rust implementations write them;
- * beyond that they are written as the nearest double.
+ * beyond that they are written as the nearest double, and one too large for
+ * any double is refused.
+ *
+ * Text must be valid Unicode: a string or member name holding a lone UTF-16
+ * surrogate has no UTF-8 form, so the Python, Go and Rust implementations
+ * cannot read or write it, and it is refused here too rather than signed in a
+ * form only this one would verify.
  */
+
+import { isWellFormedText } from './pycompat';
+
+const NOT_UNICODE = 'JCS: the text is not valid Unicode: it holds a lone surrogate';
 
 /**
  * Canonicalize a JSON-serializable value to a UTF-8 byte sequence per
@@ -55,7 +65,7 @@ function serialize(value: unknown): string {
 
     if (t === 'bigint') return formatBigInt(value as bigint);
 
-    if (t === 'string') return JSON.stringify(value);
+    if (t === 'string') return writeString(value as string);
 
     if (Array.isArray(value)) {
         const items = value.map((v) => serialize(v));
@@ -72,12 +82,18 @@ function serialize(value: unknown): string {
         for (const k of keys) {
             const v = obj[k];
             if (v === undefined) continue; // RFC 8785: omit undefined members
-            parts.push(JSON.stringify(k) + ':' + serialize(v));
+            parts.push(writeString(k) + ':' + serialize(v));
         }
         return '{' + parts.join(',') + '}';
     }
 
     throw new TypeError(`JCS cannot serialize value of type ${t}`);
+}
+
+/** A string as RFC 8785 §3.2.2.2 writes it, refused when it is not valid Unicode. */
+function writeString(text: string): string {
+    if (!isWellFormedText(text)) throw new RangeError(NOT_UNICODE);
+    return JSON.stringify(text);
 }
 
 /**
@@ -94,8 +110,13 @@ function formatNumber(n: number): string {
 const INT64_MIN = -(BigInt(2) ** BigInt(63));
 const UINT64_MAX = BigInt(2) ** BigInt(64) - BigInt(1);
 
-/** An integer given exactly: written exactly within 64 bits, else as the nearest double. */
+/**
+ * An integer given exactly: written exactly within 64 bits, else as the
+ * nearest double, and refused when no double is near it (Python's text).
+ */
 function formatBigInt(n: bigint): string {
     if (n >= INT64_MIN && n <= UINT64_MAX) return n.toString();
-    return formatNumber(Number(n));
+    const nearest = Number(n);
+    if (!Number.isFinite(nearest)) throw new RangeError('JCS: the number is too large to write');
+    return formatNumber(nearest);
 }
