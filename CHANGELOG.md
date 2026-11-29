@@ -200,6 +200,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Flat delegation chains. A grant made by a delegatee names its parent by a SHA-256
+  digest (`credentialSubject.parentGrantDigest`) instead of copying the chain above it,
+  and the delegatee receives the grant chain, a list of grants with the root first. A
+  credential's chain grows by one grant per step, and a grant cannot be moved under a
+  different parent. Chains built the older nested way keep verifying, and now must
+  agree with the credential's own chain. A grant that does not match its parent is
+  refused with `delegation_parent_mismatch`.
+  - Python: `vouch.grant_digest`, `vouch.grant_chain`, `Agent.delegate(..., parent_credential=)`,
+    and `parent_credential=` on sign (a grant or a grant chain).
+  - CLI: `vouch delegate --to DID --action A --resource R [--target T] [--parent FILE]
+    [--valid-for D] [--out FILE]` and `vouch sign MSG --parent FILE`.
+  - TypeScript: `grantDigest`, `grantChain`, and `parentCredential` (a grant or an array).
+  - Go: `GrantDigest`, `GrantChain` and `SignOptions.ParentChain`.
+  - MCP: the `delegate` tool takes an optional `parent` and returns the grant chain to hand on.
+  - Shared vectors: `test-vectors/delegation-chain/flat.json`.
 - `vouch trust <domain or DID>`, `vouch untrust` and `vouch verify --trust`: name
   the trusted starting points for delegation chains. The list lives in
   `~/.vouch/trusted_roots` (one per line, readable only by you), and
@@ -262,6 +277,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrading
 
+- Delegation chains are flat. A grant handed on alone as a sub-grant is refused at
+  signing ("this grant names a parent grant; pass the whole grant chain"). Pass the
+  grant chain, a list of grants with the root first: `parent_credential=chain` in
+  Python, `parentCredential: chain` in TypeScript, `SignOptions.ParentChain` in Go.
+  `vouch delegate --parent chain.json --out sub-chain.json` writes one. A single root
+  grant, and chains built the older nested way, still work as before.
 - Python 3.1.0 verification:
   - `vouch.verify` and `Verifier.verify` without a key resolve the issuer or
     refuse. For a did:web issuer checked offline, pass `public_key=`.
