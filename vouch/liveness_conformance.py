@@ -33,10 +33,10 @@ can be consumed by aggregated reputation.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional, Tuple, Union
 
-from . import data_integrity, status_list
+from . import data_integrity, status_list, timefmt
 from .signer import Signer
 from .verifier import _coerce_ed25519_public_key
 
@@ -60,18 +60,15 @@ class LivenessError(Exception):
 
 
 def _iso(dt: datetime) -> str:
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return timefmt.format_protocol_time(dt)
 
 
 def _parse_iso(value: str) -> datetime:
-    if not value or not isinstance(value, str):
-        raise LivenessError(f"malformed timestamp: {value!r}")
+    """Parse a protocol time with the one strict grammar (vouch.timefmt)."""
     try:
-        if value.endswith("Z"):
-            return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-        return datetime.fromisoformat(value).astimezone(timezone.utc)
-    except (TypeError, ValueError) as exc:
-        raise LivenessError(f"malformed timestamp: {value!r}") from exc
+        return timefmt.parse_protocol_time(value)
+    except timefmt.ProtocolTimeError as exc:
+        raise LivenessError(f"malformed timestamp: {str(value)[:64]!r}") from exc
 
 
 def _type_list(credential: Dict[str, Any]) -> list:
@@ -80,11 +77,10 @@ def _type_list(credential: Dict[str, Any]) -> list:
 
 
 def _at_utc(at_time: datetime) -> datetime:
+    """``at_time`` in UTC. A naive datetime is refused (vouch.timefmt.ProtocolTimeError)."""
     if not isinstance(at_time, datetime):
         raise LivenessError("at_time must be a datetime")
-    if at_time.tzinfo is None:
-        return at_time.replace(tzinfo=timezone.utc)
-    return at_time.astimezone(timezone.utc)
+    return timefmt.require_aware(at_time, "at_time")
 
 
 # ---------------------------------------------------------------------------
@@ -137,7 +133,7 @@ def build_conformance_receipt(
     if result not in _VALID_RESULTS:
         raise LivenessError(f"result must be one of {_VALID_RESULTS}, got {result!r}")
 
-    observed = _at_utc(observed_at) if observed_at is not None else datetime.now(timezone.utc)
+    observed = _at_utc(observed_at) if observed_at is not None else timefmt.utc_now()
     signer = Signer(private_key=private_key, did=did)
 
     credential: Dict[str, Any] = {
@@ -171,9 +167,11 @@ def verify_conformance_receipt(
     Verify a ConformanceReceipt's Data Integrity proof and structure.
 
     Checks that ``receipt`` carries the ConformanceReceipt type, that its proof
+    uses ``proofPurpose: assertionMethod`` with a key of the issuer's DID and
     validates against ``public_key`` (the prober's key), and that the subject
-    carries a valid ``result``. Returns ``(ok, credentialSubject)``; the subject
-    is an empty dict when verification fails.
+    names the holder (``id``), carries a valid ``result`` and an ``observedAt``
+    in the strict protocol time grammar. Returns ``(ok, credentialSubject)``;
+    the subject is an empty dict when verification fails.
 
     Args:
         receipt: A ConformanceReceipt credential dict.
@@ -191,16 +189,29 @@ def verify_conformance_receipt(
     resolved = _coerce_ed25519_public_key(public_key) if public_key is not None else None
     if resolved is None:
         return False, {}
+    proof = receipt.get("proof")
+    issuer = receipt.get("issuer")
+    if not isinstance(proof, dict) or not isinstance(issuer, str) or not issuer:
+        return False, {}
+    vm = proof.get("verificationMethod")
+    if proof.get("proofPurpose") != "assertionMethod":
+        return False, {}
+    if not isinstance(vm, str) or vm.split("#", 1)[0] != issuer:
+        return False, {}
     try:
         if not data_integrity.verify_proof(receipt, resolved):
             return False, {}
-    except ValueError:
+    except (ValueError, TypeError):
         return False, {}
 
-    subject = receipt.get("credentialSubject") or {}
+    subject = receipt.get("credentialSubject")
     if not isinstance(subject, dict):
         return False, {}
     if subject.get("result") not in _VALID_RESULTS:
+        return False, {}
+    if not isinstance(subject.get("id"), str) or not subject["id"]:
+        return False, {}
+    if not timefmt.is_protocol_time(subject.get("observedAt")):
         return False, {}
 
     return True, subject
@@ -212,65 +223,82 @@ def verify_conformance_receipt(
 
 
 def _observed_at(receipt: Dict[str, Any]) -> Optional[datetime]:
-    """Read the observation time of a receipt, tolerating malformed entries."""
+    """Read the observation time of a receipt (strict grammar); None when unusable."""
     subject = receipt.get("credentialSubject") if isinstance(receipt, dict) else None
     if not isinstance(subject, dict):
         return None
-    stamp = subject.get("observedAt") or receipt.get("validFrom")
-    if not stamp:
-        return None
     try:
-        return _parse_iso(stamp)
+        return _parse_iso(subject.get("observedAt"))
     except LivenessError:
         return None
 
 
-def _result(receipt: Dict[str, Any]) -> Optional[str]:
-    subject = receipt.get("credentialSubject") if isinstance(receipt, dict) else None
-    if not isinstance(subject, dict):
-        return None
-    return subject.get("result")
-
-
-def last_conformant(receipts: List[Dict[str, Any]]) -> Optional[datetime]:
-    """
-    Return the latest ``observedAt`` among receipts whose ``result`` is ``"pass"``.
-
-    Returns None when no passing receipt is present. Receipts with a missing or
-    malformed observation time are ignored.
-    """
-    latest: Optional[datetime] = None
+def _accepted(
+    receipts: List[Dict[str, Any]],
+    prober_public_key: Any,
+    holder: str,
+    at_time: Optional[datetime],
+    clock_skew_seconds: Union[int, float],
+) -> List[Tuple[datetime, str]]:
+    """The (observedAt, result) pairs that count: receipts that verify with the
+    prober's key, name ``holder``, and were observed no later than ``at_time``
+    plus the clock skew. Everything else is ignored."""
+    if not isinstance(holder, str) or not holder:
+        raise LivenessError("holder (the DID whose receipts are counted) is required")
+    if prober_public_key is None:
+        raise LivenessError("prober_public_key is required to count receipts")
+    moment = timefmt.resolve_now(at_time, "at_time")
+    cutoff = moment + timedelta(seconds=timefmt.check_clock_skew(clock_skew_seconds))
+    out: List[Tuple[datetime, str]] = []
     for receipt in receipts or []:
-        if _result(receipt) != RESULT_PASS:
+        ok, subject = verify_conformance_receipt(receipt, public_key=prober_public_key)
+        if not ok or subject.get("id") != holder:
             continue
         observed = _observed_at(receipt)
-        if observed is None:
+        if observed is None or observed > cutoff:
             continue
-        if latest is None or observed > latest:
-            latest = observed
-    return latest
+        out.append((observed, subject["result"]))
+    return out
 
 
-def _latest_receipt(receipts: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """Return the receipt with the newest observation time, or None."""
-    latest: Optional[Dict[str, Any]] = None
-    latest_at: Optional[datetime] = None
-    for receipt in receipts or []:
-        observed = _observed_at(receipt)
-        if observed is None:
-            continue
-        if latest_at is None or observed > latest_at:
-            latest_at = observed
-            latest = receipt
-    return latest
+def last_conformant(
+    receipts: List[Dict[str, Any]],
+    *,
+    prober_public_key: Any,
+    holder: str,
+    at_time: Optional[datetime] = None,
+    clock_skew_seconds: Union[int, float] = 30,
+) -> Optional[datetime]:
+    """
+    Return the latest ``observedAt`` among the holder's passing receipts.
+
+    Only receipts that verify with ``prober_public_key``, name ``holder`` as
+    their subject, and were observed no later than ``at_time`` (default now)
+    plus ``clock_skew_seconds`` count. Returns None when no such passing
+    receipt is present.
+
+    Raises:
+        LivenessError: ``holder`` or ``prober_public_key`` is missing.
+    """
+    passes = [
+        observed
+        for observed, result in _accepted(
+            receipts, prober_public_key, holder, at_time, clock_skew_seconds
+        )
+        if result == RESULT_PASS
+    ]
+    return max(passes) if passes else None
 
 
 def consumable_trust(
     receipts: List[Dict[str, Any]],
     *,
     at_time: datetime,
+    prober_public_key: Any,
+    holder: str,
     half_life_days: float = 30.0,
     baseline: float = 100.0,
+    clock_skew_seconds: Union[int, float] = 30,
 ) -> float:
     """
     Compute the consumable trust of a recognition credential at ``at_time``.
@@ -280,35 +308,49 @@ def consumable_trust(
     ``half_life_days`` days. A credential last observed to conform ``half_life_days``
     ago reads at ``baseline / 2``; two half-lives ago, ``baseline / 4``; and so on.
 
+    Only receipts that verify with ``prober_public_key``, name ``holder``, and
+    were observed no later than ``at_time`` plus ``clock_skew_seconds`` count,
+    so an unsigned receipt, another holder's receipt or a future-dated receipt
+    cannot hold trust up.
+
     The value is recomputable: any verifier holding the same signed receipts and
     the same ``at_time`` derives the same number, so the trust is evidence rather
     than an asserted score.
 
     Args:
         receipts: The holder's ConformanceReceipt history.
-        at_time: The moment to evaluate trust at.
+        at_time: The moment to evaluate trust at (timezone-aware).
+        prober_public_key: The prober's public key.
+        holder: The holder DID whose receipts count.
         half_life_days: The decay half-life in days (default 30).
         baseline: The trust value at zero elapsed time (default 100).
+        clock_skew_seconds: Tolerance for receipts dated just after ``at_time``.
 
     Returns:
         A float in ``[0.0, baseline]``. Returns ``0.0`` when no passing receipt
-        is present. When ``at_time`` precedes the last passing observation, the
-        elapsed time is clamped to zero and the value is ``baseline``.
+        counts. A pass observed within the skew after ``at_time`` reads as
+        ``baseline``.
 
     Raises:
-        LivenessError: if ``half_life_days`` is not positive or ``baseline`` is
-            negative.
+        LivenessError: if ``half_life_days`` is not positive, ``baseline`` is
+            negative, or ``holder`` / ``prober_public_key`` is missing.
     """
     if half_life_days <= 0:
         raise LivenessError(f"half_life_days must be positive, got {half_life_days}")
     if baseline < 0:
         raise LivenessError(f"baseline must be non-negative, got {baseline}")
 
-    last = last_conformant(receipts)
+    now = _at_utc(at_time)
+    last = last_conformant(
+        receipts,
+        prober_public_key=prober_public_key,
+        holder=holder,
+        at_time=now,
+        clock_skew_seconds=clock_skew_seconds,
+    )
     if last is None:
         return 0.0
 
-    now = _at_utc(at_time)
     elapsed_seconds = (now - last).total_seconds()
     if elapsed_seconds <= 0:
         return baseline
@@ -325,41 +367,52 @@ def should_revoke(
     *,
     at_time: datetime,
     lapse_threshold_days: float,
+    prober_public_key: Any,
+    holder: str,
+    clock_skew_seconds: Union[int, float] = 30,
 ) -> bool:
     """
     Decide whether a lapsed recognition credential should be auto-revoked.
 
-    Returns True when either the most recent observation is a ``fail``, or no
-    passing observation has arrived within ``lapse_threshold_days`` of ``at_time``
-    (including the case of no passing receipt at all). Revocation is the automatic
-    consequence of failed or absent continuous conformance, not of a manual event.
+    Returns True when either the most recent counted observation is a ``fail``
+    (a fail wins a tie), or no passing observation has arrived within
+    ``lapse_threshold_days`` of ``at_time`` (including the case of no passing
+    receipt at all). Only receipts that verify with ``prober_public_key``, name
+    ``holder``, and were observed no later than ``at_time`` plus
+    ``clock_skew_seconds`` count.
 
     Args:
         receipts: The holder's ConformanceReceipt history.
-        at_time: The moment to evaluate at.
+        at_time: The moment to evaluate at (timezone-aware).
         lapse_threshold_days: The maximum tolerated gap, in days, since the last
             passing observation before the credential is considered lapsed.
+        prober_public_key: The prober's public key.
+        holder: The holder DID whose receipts count.
+        clock_skew_seconds: Tolerance for receipts dated just after ``at_time``.
 
     Returns:
         True if the credential should be revoked, else False.
 
     Raises:
-        LivenessError: if ``lapse_threshold_days`` is negative.
+        LivenessError: if ``lapse_threshold_days`` is negative, or ``holder`` /
+            ``prober_public_key`` is missing.
     """
     if lapse_threshold_days < 0:
         raise LivenessError(
             f"lapse_threshold_days must be non-negative, got {lapse_threshold_days}"
         )
 
-    latest = _latest_receipt(receipts)
-    if latest is not None and _result(latest) == RESULT_FAIL:
+    now = _at_utc(at_time)
+    counted = _accepted(receipts, prober_public_key, holder, now, clock_skew_seconds)
+    if not counted:
+        return True
+    newest = max(observed for observed, _ in counted)
+    if any(result == RESULT_FAIL for observed, result in counted if observed == newest):
         return True
 
-    last = last_conformant(receipts)
+    last = max((observed for observed, result in counted if result == RESULT_PASS), default=None)
     if last is None:
         return True
-
-    now = _at_utc(at_time)
     elapsed_days = (now - last).total_seconds() / 86400.0
     return elapsed_days > lapse_threshold_days
 

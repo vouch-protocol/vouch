@@ -2,17 +2,24 @@
 """
 Generate the shared intent-recheck interop vector from the Python reference.
 
-The vector pins a deterministic Ed25519 key, a set of signed
-`ReasonedActionCredential`s, and the expected intent-freshness verdict for each,
-so every SDK can prove three things against the SAME bytes:
+The vector pins deterministic Ed25519 keys (the agent and the escrow), a set of
+signed `ReasonedActionCredential`s, and the expected verdicts for each, so every
+SDK can prove four things against the SAME bytes:
 
   1. A seal built here (the credential's `eddsa-jcs-2022` proof) verifies in the
      other language (cross-language signature agreement).
   2. `justification_digest` recomputes to the pinned value (byte-exact JCS).
-  3. `verify_intent_freshness` returns the SAME reason string, so a fresh seal is
-     accepted and a stale seal is rejected identically everywhere.
+  3. `verify_intent_freshness(credential, tier, last_pulse, requirement,
+     escrow_public_key, now, clock_skew_seconds)` returns the SAME reason string.
+  4. `check_reasoned_action(credential, agent key, escrow key, now, skew)` returns
+     the SAME reason string.
 
-Run: `python3 test-vectors/intent-recheck/generate.py`
+High and critical tiers need a seal an escrow witnessed: the seal time is the
+escrow receipt's verified depositedAt, sealedAt <= depositedAt <= validFrom,
+depositedAt <= now + skew, validFrom within now +/- skew, and the receipt's
+agent is the credential's issuer.
+
+Run: `PYTHONPATH=. python3 test-vectors/intent-recheck/generate.py`
 """
 
 import base64
@@ -20,10 +27,12 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from vouch import Signer
 from vouch.intent_recheck import (
+    TIER_CRITICAL,
     TIER_HIGH,
     TIER_ROUTINE,
     default_requirement,
@@ -31,15 +40,22 @@ from vouch.intent_recheck import (
 )
 from vouch.reasoning import (
     artifact_digest,
+    build_escrow_receipt,
     build_justification,
+    check_reasoned_action,
     evidence_anchor,
     justification_digest,
     sign_reasoned_action,
 )
+from vouch.timefmt import parse_protocol_time
 
 SEED = bytes([7] * 32)
+ESCROW_SEED = bytes([9] * 32)
+OTHER_ESCROW_SEED = bytes([11] * 32)
 DID = "did:web:agent.example"
 VM = "did:web:agent.example#key-1"
+ESCROW_DID = "did:web:escrow.example"
+SKEW = 30
 
 INTENT = {
     "action": "transfer_funds",
@@ -55,19 +71,17 @@ def _b64u(b: bytes) -> str:
     return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 
 
-def _signer() -> Signer:
-    priv = Ed25519PrivateKey.from_private_bytes(SEED)
-    from cryptography.hazmat.primitives import serialization
-
+def _signer(seed: bytes, did: str):
+    priv = Ed25519PrivateKey.from_private_bytes(seed)
     raw_pub = priv.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw
     )
-    jwk = json.dumps({"kty": "OKP", "crv": "Ed25519", "d": _b64u(SEED), "x": _b64u(raw_pub)})
-    return Signer(private_key=jwk, did=DID), raw_pub
+    jwk = json.dumps({"kty": "OKP", "crv": "Ed25519", "d": _b64u(seed), "x": _b64u(raw_pub)})
+    return Signer(private_key=jwk, did=did), raw_pub
 
 
 def _dt(s: str) -> datetime:
-    return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    return parse_protocol_time(s)
 
 
 def _anchor():
@@ -76,87 +90,268 @@ def _anchor():
     )
 
 
-def _case(signer, name, tier, sealed_at, exec_at, cred_id):
+AGENT, AGENT_PUB = _signer(SEED, DID)
+ESCROW, ESCROW_PUB = _signer(ESCROW_SEED, ESCROW_DID)
+OTHER_ESCROW, _ = _signer(OTHER_ESCROW_SEED, ESCROW_DID)
+
+
+def _case(
+    name,
+    tier,
+    exec_at,
+    now,
+    cred_id,
+    *,
+    sealed_at=None,
+    deposited_at=None,
+    receipt_agent=DID,
+    receipt_digest=None,
+    escrow=None,
+    expected_freshness,
+    expected_check,
+):
     just = build_justification(INTENT, [_anchor()], commitment_level=tier)
+    receipt = None
+    if deposited_at is not None:
+        receipt = build_escrow_receipt(
+            escrow or ESCROW,
+            agent_did=receipt_agent,
+            committed_digest=receipt_digest or justification_digest(just),
+            deposited_at=_dt(deposited_at),
+            credential_id=cred_id + "-receipt",
+        )
     cred = sign_reasoned_action(
-        signer,
+        AGENT,
         intent=INTENT,
         justification=just,
+        escrow_receipt=receipt,
         valid_from=_dt(exec_at),
         sealed_at=_dt(sealed_at) if sealed_at else None,
         credential_id=cred_id,
     )
-    reason = verify_intent_freshness(cred, tier, LAST_PULSE, default_requirement(tier))
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    escrow_pub = Ed25519PublicKey.from_public_bytes(ESCROW_PUB)
+    agent_pub = Ed25519PublicKey.from_public_bytes(AGENT_PUB)
+    moment = _dt(now)
+    freshness = verify_intent_freshness(
+        cred,
+        tier,
+        LAST_PULSE,
+        default_requirement(tier),
+        escrow_public_key=escrow_pub,
+        now=moment,
+        clock_skew_seconds=SKEW,
+    )
+    check = check_reasoned_action(
+        cred, agent_pub, escrow_public_key=escrow_pub, now=moment, clock_skew_seconds=SKEW
+    )
+    if freshness != expected_freshness:
+        raise SystemExit(f"{name}: freshness {freshness!r}, expected {expected_freshness!r}")
+    if check != expected_check:
+        raise SystemExit(f"{name}: check {check!r}, expected {expected_check!r}")
     return {
         "name": name,
         "tier": tier,
         "last_pulse": LAST_PULSE,
         "interval_seconds": INTERVAL,
+        "now": now,
         "credential": cred,
-        "expected_reason": reason,  # null means accepted
+        "expected_reason": freshness,  # null means accepted
+        "expected_check_reason": check,  # check_reasoned_action; null means accepted
     }
 
 
 def main():
-    signer, raw_pub = _signer()
     ref_just = build_justification(INTENT, [_anchor()], commitment_level=TIER_HIGH)
+    stale = "intent_seal_stale:sealed_at=2026-08-02T09:59:50Z,last_pulse=2026-08-02T10:00:00Z"
+    cases = [
+        _case(
+            "accept_fresh_seal_in_window",
+            TIER_HIGH,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000001",
+            sealed_at="2026-08-02T10:00:10Z",
+            deposited_at="2026-08-02T10:00:10Z",
+            expected_freshness=None,
+            expected_check=None,
+        ),
+        _case(
+            "reject_stale_seal_in_gap",
+            TIER_HIGH,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000002",
+            sealed_at="2026-08-02T09:59:50Z",
+            deposited_at="2026-08-02T09:59:50Z",
+            expected_freshness=stale,
+            expected_check=None,
+        ),
+        _case(
+            "accept_non_sensitive_tier",
+            TIER_ROUTINE,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000003",
+            sealed_at="2026-08-02T09:59:50Z",
+            expected_freshness=None,
+            expected_check=None,
+        ),
+        _case(
+            "reject_missing_seal",
+            TIER_HIGH,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000004",
+            expected_freshness="intent_seal_missing:tier=3",
+            expected_check=None,
+        ),
+        _case(
+            "reject_agent_seal_without_escrow",
+            TIER_HIGH,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000005",
+            sealed_at="2026-08-02T10:00:10Z",
+            expected_freshness="intent_seal_missing:tier=3",
+            expected_check=None,
+        ),
+        _case(
+            "reject_sealed_at_later_than_deposit",
+            TIER_HIGH,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000006",
+            sealed_at="2026-08-02T10:00:10Z",
+            deposited_at="2026-08-02T09:59:50Z",
+            expected_freshness="seal_after_deposit",
+            expected_check="seal_after_deposit",
+        ),
+        _case(
+            "reject_deposit_after_execution",
+            TIER_HIGH,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:30Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000007",
+            deposited_at="2026-08-02T10:00:30Z",
+            expected_freshness="escrow_after_execution",
+            expected_check="escrow_after_execution",
+        ),
+        _case(
+            "reject_receipt_for_another_agent",
+            TIER_HIGH,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000008",
+            deposited_at="2026-08-02T10:00:10Z",
+            receipt_agent="did:web:other-agent.example",
+            expected_freshness="escrow_agent_mismatch",
+            expected_check="escrow_agent_mismatch",
+        ),
+        _case(
+            "reject_receipt_for_another_digest",
+            TIER_HIGH,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000009",
+            deposited_at="2026-08-02T10:00:10Z",
+            receipt_digest="uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            expected_freshness="escrow_digest_mismatch",
+            expected_check="escrow_digest_mismatch",
+        ),
+        _case(
+            "reject_receipt_signed_by_another_key",
+            TIER_HIGH,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000010",
+            deposited_at="2026-08-02T10:00:10Z",
+            escrow=OTHER_ESCROW,
+            expected_freshness="escrow_receipt_invalid",
+            expected_check="escrow_receipt_invalid",
+        ),
+        _case(
+            "reject_forward_dated_seal",
+            TIER_HIGH,
+            "2099-01-01T00:00:00Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000011",
+            sealed_at="2099-01-01T00:00:00Z",
+            deposited_at="2099-01-01T00:00:00Z",
+            expected_freshness="intent_seal_future:sealed_at=2099-01-01T00:00:00Z",
+            expected_check="seal_in_future",
+        ),
+        _case(
+            "reject_execution_not_current",
+            TIER_HIGH,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:05:00Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000012",
+            deposited_at="2026-08-02T10:00:10Z",
+            expected_freshness="intent_execution_not_current:valid_from=2026-08-02T10:00:20Z",
+            expected_check=None,
+        ),
+        _case(
+            "reject_expired_critical_seal",
+            TIER_CRITICAL,
+            "2026-08-02T10:01:30Z",
+            "2026-08-02T10:01:30Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000013",
+            deposited_at="2026-08-02T10:00:05Z",
+            expected_freshness="intent_seal_expired:sealed_at=2026-08-02T10:00:05Z,max_age=60s",
+            expected_check=None,
+        ),
+        _case(
+            "reject_seal_after_execution_without_escrow",
+            TIER_ROUTINE,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000014",
+            sealed_at="2026-08-02T10:00:25Z",
+            expected_freshness=None,
+            expected_check="seal_after_execution",
+        ),
+    ]
     vector = {
         "description": (
-            "Event-triggered intent recheck. A ReasonedActionCredential carries a "
-            "sealedAt timestamp; verify_intent_freshness binds seal freshness to the "
-            "action for sensitive tiers. Every SDK must verify the signature, "
-            "recompute justification_digest to expected_justification_digest, and "
-            "return expected_reason for each case (null == accepted)."
+            "Event-triggered intent recheck. High and critical tiers need a seal an "
+            "escrow witnessed: the seal time is the escrow receipt's verified depositedAt. "
+            "Every SDK must verify the agent's signature with public_key_hex, recompute "
+            "justification_digest to expected_justification_digest, and for each case "
+            "return expected_reason from verify_intent_freshness(credential, tier, "
+            "last_pulse, default requirement, escrow key escrow_public_key_hex, now, "
+            "clock_skew_seconds) and expected_check_reason from check_reasoned_action("
+            "credential, agent key, escrow key, now, clock_skew_seconds); null means "
+            "accepted. verify_intent_freshness order: no receipt -> "
+            "intent_seal_missing:tier=<n>; receipt invalid -> escrow_receipt_invalid; "
+            "receipt agent != issuer -> escrow_agent_mismatch; digest differs -> "
+            "escrow_digest_mismatch; malformed validFrom/sealedAt/depositedAt -> "
+            "malformed_time; sealedAt > depositedAt -> seal_after_deposit; depositedAt > "
+            "validFrom -> escrow_after_execution; depositedAt > now + skew -> "
+            "intent_seal_future:sealed_at=<depositedAt>; |validFrom - now| > skew -> "
+            "intent_execution_not_current:valid_from=<validFrom>; then the seal-freshness "
+            "rule with depositedAt (intent_seal_stale / intent_seal_expired)."
         ),
         "module": "vouch.intent_recheck",
         "spec_reference": "Specification 11.9",
-        "version": "1.0",
-        "public_key_hex": raw_pub.hex(),
+        "version": "2.0",
+        "public_key_hex": AGENT_PUB.hex(),
+        "escrow_public_key_hex": ESCROW_PUB.hex(),
+        "escrow_did": ESCROW_DID,
+        "clock_skew_seconds": SKEW,
         "did": DID,
         "verification_method": VM,
         "reference_justification": ref_just,
         "expected_justification_digest": justification_digest(ref_just),
         "expected_artifact_digest": artifact_digest(USER_MSG),
-        "cases": [
-            _case(
-                signer,
-                "accept_fresh_seal_in_window",
-                TIER_HIGH,
-                "2026-08-02T10:00:10Z",
-                "2026-08-02T10:00:20Z",
-                "urn:uuid:00000000-0000-4000-8000-000000000001",
-            ),
-            _case(
-                signer,
-                "reject_stale_seal_in_gap",
-                TIER_HIGH,
-                "2026-08-02T09:59:50Z",
-                "2026-08-02T10:00:20Z",
-                "urn:uuid:00000000-0000-4000-8000-000000000002",
-            ),
-            _case(
-                signer,
-                "accept_non_sensitive_tier",
-                TIER_ROUTINE,
-                "2026-08-02T09:59:50Z",
-                "2026-08-02T10:00:20Z",
-                "urn:uuid:00000000-0000-4000-8000-000000000003",
-            ),
-            _case(
-                signer,
-                "reject_missing_seal",
-                TIER_HIGH,
-                None,
-                "2026-08-02T10:00:20Z",
-                "urn:uuid:00000000-0000-4000-8000-000000000004",
-            ),
-        ],
+        "cases": cases,
     }
     out = Path(__file__).parent / "vector.json"
     out.write_text(json.dumps(vector, indent=2, sort_keys=False) + "\n")
     print(f"wrote {out} ({out.stat().st_size} bytes)")
     for c in vector["cases"]:
-        print(f"  {c['name']}: expected_reason={c['expected_reason']!r}")
+        print(f"  {c['name']}: {c['expected_reason']!r} / {c['expected_check_reason']!r}")
 
 
 if __name__ == "__main__":
