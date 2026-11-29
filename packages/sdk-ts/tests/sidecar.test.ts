@@ -1271,6 +1271,43 @@ describe('a running sidecar', () => {
 // Round two of the shared rules
 // ---------------------------------------------------------------------------
 
+describe('a keystore folder that cannot be used', () => {
+  const refused = () =>
+    `cannot use the keystore ${keyDir}: it is not a folder, or it is a link that loops or leads nowhere`;
+
+  it('stops startup with its name, as the Python sidecar does', async () => {
+    if (process.platform === 'win32') return;
+    fs.rmSync(keyDir, { recursive: true });
+    // A file in its place.
+    fs.writeFileSync(keyDir, 'not a folder');
+    expect(await startupError()).toBe(refused());
+    fs.rmSync(keyDir);
+    // A link that leads nowhere, and one that loops.
+    fs.symlinkSync(path.join(home, 'nowhere'), keyDir);
+    expect(await startupError()).toBe(refused());
+    expect(fs.existsSync(path.join(home, 'nowhere'))).toBe(false);
+    fs.rmSync(keyDir);
+    fs.symlinkSync(keyDir, keyDir);
+    expect(await startupError()).toBe(refused());
+    fs.rmSync(keyDir);
+    // A link to a folder is a folder.
+    fs.mkdirSync(path.join(home, 'elsewhere'));
+    fs.symlinkSync(path.join(home, 'elsewhere'), keyDir);
+    expect(await startupError()).toMatch(/^no signing key found: /);
+  });
+
+  it('is made when it is missing, readable by its owner only', async () => {
+    fs.rmSync(keyDir, { recursive: true });
+    expect(await startupError()).toMatch(/^no signing key found: /);
+    expect(fs.statSync(keyDir).isDirectory()).toBe(true);
+    if (process.platform !== 'win32') expect(fs.statSync(keyDir).mode & 0o777).toBe(0o700);
+    // A parent that is a file stops it, with the system's words.
+    fs.rmSync(path.join(home, '.vouch'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.vouch'), 'a file');
+    expect(await startupError()).toBe(`cannot use the keystore ${keyDir}: Not a directory`);
+  });
+});
+
 describe('a did:key that names a different key', () => {
   const seed = new Uint8Array(Buffer.from(SEED_HEX, 'hex'));
   const ownDidKey = (s: Uint8Array): string => {

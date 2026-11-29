@@ -12,6 +12,7 @@
  */
 
 import * as crypto from 'node:crypto';
+import * as fs from 'node:fs';
 
 import {
   checkEd25519Halves,
@@ -235,9 +236,41 @@ function identityFromKeyFile(file: string, did: string | undefined): ResolvedIde
   };
 }
 
+/**
+ * Make sure the keystore folder can be used, as Python's KeyManager does when
+ * it starts: a missing folder is made (readable by its owner only), and
+ * anything else in its place, such as a file or a link that loops or leads
+ * nowhere, stops startup with the folder's name.
+ */
+function ensureKeystoreFolder(dir: string): void {
+  try {
+    if (fs.statSync(dir).isDirectory()) return;
+  } catch {
+    // Missing, or a link that leads nowhere or loops.
+  }
+  let present = false;
+  try {
+    fs.lstatSync(dir);
+    present = true;
+  } catch {
+    present = false;
+  }
+  if (present) {
+    throw new SidecarError(
+      `cannot use the keystore ${dir}: it is not a folder, or it is a link that loops or leads nowhere`
+    );
+  }
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  } catch (e) {
+    throw new SidecarError(`cannot use the keystore ${dir}: ${describeSystemError(e)}`);
+  }
+}
+
 async function identityFromKeystore(o: ResolveIdentityOptions): Promise<ResolvedIdentity> {
   const keyDir = o.keystoreDir;
   const listing = new EncryptedFileKeyStore({ keyDir });
+  ensureKeystoreFolder(listing.directory);
   // As the Python and Go sidecars do, use only files in the layout `vouch init`
   // writes. A file from an earlier release of the TypeScript store is pointed
   // at the one-time conversion instead of being used here.
