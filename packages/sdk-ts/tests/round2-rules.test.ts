@@ -138,6 +138,18 @@ describe('round 3', () => {
     expect(await verifyDelegationChain(none, base)).toBeNull();
   });
 
+  it('only false turns replay protection off; null means the default; anything else is an error', async () => {
+    const c = sign(unsigned(k.didKey), k);
+    const o = { now: NOW, allowDidResolution: false };
+    expect((await verify(c, undefined, { ...o, replayStore: null })).isValid).toBe(true);
+    expect((await verify(c, undefined, { ...o, replayStore: null })).error).toBe('this credential was already used');
+    expect((await verify(c, undefined, { ...o, replayStore: false })).isValid).toBe(true);
+    for (const bad of [0, '', 'no', {}, true, 1]) {
+      await expect(verify(c, undefined, { ...o, replayStore: bad as never })).rejects.toThrow(TypeError);
+      await expect(new Verifier().checkVouchCredential(c, { ...o, replayStore: bad as never })).rejects.toThrow(TypeError);
+    }
+  });
+
   it('a max replay window of 0, a negative or a fraction is an error, with or without a store', async () => {
     const c = sign(unsigned(k.didKey), k);
     for (const bad of [0, -1, -3600, 1.5, Number.NaN, '60' as unknown as number]) {

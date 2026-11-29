@@ -138,7 +138,7 @@ export interface VerifyOptions {
    * instance keeps its own. Pass a shared store (for example Redis) when
    * several servers verify, or `false` to turn replay protection off.
    */
-  replayStore?: ReplayStore | false;
+  replayStore?: ReplayStore | false | null;
   /** The most links a delegation chain may have. There is no fixed depth limit. */
   maxDepth?: number;
   /**
@@ -178,6 +178,26 @@ function asObj(v: unknown): Obj | null {
 
 /** The store `verify()` and the static `Verifier.verify` share by default. */
 const MODULE_REPLAY_STORE = new MemoryReplayStore();
+
+/** The in-memory replay store `verify()` and the static `Verifier.verify` use by default. */
+export function defaultReplayStore(): ReplayStore {
+  return MODULE_REPLAY_STORE;
+}
+
+/**
+ * The store a call uses: undefined or null means the default, `false` turns
+ * replay protection off, and anything else must be a replay store.
+ *
+ * @throws TypeError any other value (so `0`, `""` or a typo never turns it off).
+ */
+function chooseReplayStore(given: unknown, fallback: ReplayStore): ReplayStore | false {
+  if (given === undefined || given === null) return fallback;
+  if (given === false) return false;
+  if (typeof given === 'object' && typeof (given as ReplayStore).checkAndMark === 'function') {
+    return given as ReplayStore;
+  }
+  throw new TypeError('replayStore must be a replay store, or false to turn replay protection off');
+}
 
 function refuse(error: string): CredentialVerificationResult {
   return { isValid: false, passport: null, error };
@@ -724,7 +744,7 @@ export class Verifier {
         budget.wrap(options.fetchDidDocument, DEFAULT_FETCH_MAX_BYTES)
       ),
       budget,
-      replayStore: options.replayStore === undefined ? MODULE_REPLAY_STORE : options.replayStore,
+      replayStore: chooseReplayStore(options.replayStore, MODULE_REPLAY_STORE),
       trustedRoots: options.trustedRoots,
       nowNs,
       skew,
@@ -758,7 +778,7 @@ export class Verifier {
         budget.wrap(options.fetchDidDocument, DEFAULT_FETCH_MAX_BYTES)
       ),
       budget,
-      replayStore: options.replayStore === undefined ? this.replayStore : options.replayStore,
+      replayStore: chooseReplayStore(options.replayStore, this.replayStore),
       trustedRoots: roots,
       nowNs,
       skew: this.clockSkew,
