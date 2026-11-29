@@ -210,7 +210,49 @@ export class ToolGuard {
       };
     }
 
-    // 2. Verify it: proof, issuer binding, proof purpose, validity window.
+    // 2. Trusted issuer, read from the credential before anything is fetched
+    //    or marked as used. The claim only narrows: step 4 confirms the
+    //    verified issuer is the same.
+    const claimed = claimedIssuer(credential);
+    if (claimed === undefined) {
+      return { refusal: { reason: 'credential did not verify', tool: toolName, detail: 'no issuer' }, did, resource };
+    }
+    did = printable(claimed);
+    if (!this.config.trustedIssuers.has(claimed)) {
+      return { refusal: { reason: 'untrusted issuer', tool: toolName, detail: did }, did, resource };
+    }
+
+    // 3. The credential must be for *this* call. A credential for
+    //    read_file reports/q3.txt must not authorise reports/q4.txt. The
+    //    claimed intent and the rules are checked before verification, so a
+    //    presentation to the wrong call is refused without the replay store
+    //    remembering the credential (it stays usable for the call it was made
+    //    for). Step 4 asks the same questions again on the verified values.
+    let expectedResource: string;
+    try {
+      expectedResource = computeResource(args, resourceFn);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return {
+        refusal: { reason: 'credential does not match request', tool: toolName, detail: message },
+        did,
+        resource,
+      };
+    }
+    const subject = credential.credentialSubject;
+    const claimedIntent =
+      subject && typeof subject === 'object' && !Array.isArray(subject)
+        ? (subject as Record<string, unknown>).intent
+        : undefined;
+    let mismatch = this.intentMismatch(claimedIntent, toolName, expectedResource);
+    if (mismatch) return { refusal: mismatch, did, resource };
+    let decision = this.rules.check(claimed, toolName, this.config.target, expectedResource);
+    if (!decision.allow) {
+      return { refusal: { reason: decision.reason, tool: toolName }, did, resource };
+    }
+
+    // 4. Verify it: proof, issuer binding, proof purpose, validity window, and
+    //    that this verifier has not accepted the same credential before.
     const result = await this.verifier.checkVouchCredential(credential);
     if (!result.isValid || !result.passport) {
       return {
@@ -224,70 +266,77 @@ export class ToolGuard {
       };
     }
     const passport = result.passport as { issuer?: string; intent?: Record<string, unknown> };
-    did = passport.issuer ?? '-';
-
-    // 3. Trusted issuer.
-    if (!this.config.trustedIssuers.has(did)) {
-      return { refusal: { reason: 'untrusted issuer', tool: toolName, detail: did }, did, resource };
-    }
-
-    // 4. The credential must be for *this* call. A credential for
-    //    read_file reports/q3.txt must not authorise reports/q4.txt.
-    let expectedResource: string;
-    try {
-      expectedResource = computeResource(args, resourceFn);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+    if (passport.issuer !== claimed) {
       return {
-        refusal: { reason: 'credential does not match request', tool: toolName, detail: message },
+        refusal: { reason: 'credential did not verify', tool: toolName, detail: 'issuer binding failed' },
         did,
         resource,
       };
     }
+    mismatch = this.intentMismatch(passport.intent, toolName, expectedResource);
+    if (mismatch) return { refusal: mismatch, did, resource };
 
-    const intent = passport.intent ?? {};
-    if (intent.action !== toolName) {
-      return {
-        refusal: {
-          reason: 'credential does not match request',
-          tool: toolName,
-          detail: `intent.action is ${JSON.stringify(intent.action)}, called ${JSON.stringify(toolName)}`,
-        },
-        did,
-        resource,
-      };
-    }
-    if (intent.target !== this.config.target) {
-      return {
-        refusal: {
-          reason: 'credential does not match request',
-          tool: toolName,
-          detail: `intent.target is ${JSON.stringify(intent.target)}, this server is ${JSON.stringify(this.config.target)}`,
-        },
-        did,
-        resource,
-      };
-    }
-    if (intent.resource !== expectedResource) {
-      return {
-        refusal: {
-          reason: 'credential does not match request',
-          tool: toolName,
-          detail: 'intent.resource does not match these arguments',
-        },
-        did,
-        resource,
-      };
-    }
-
-    // 5. Shield.
-    const decision = this.rules.check(did, toolName, this.config.target, expectedResource);
+    // 5. Shield, on the verified values.
+    decision = this.rules.check(passport.issuer, toolName, this.config.target, expectedResource);
     if (!decision.allow) {
       return { refusal: { reason: decision.reason, tool: toolName }, did, resource };
     }
 
     return { did, resource };
   }
+
+  /** A refusal when `intent` is not exactly this call, else undefined. */
+  private intentMismatch(intent: unknown, toolName: string, expectedResource: string): Refusal | undefined {
+    const fields =
+      intent && typeof intent === 'object' && !Array.isArray(intent) ? (intent as Record<string, unknown>) : {};
+    if (fields.action !== toolName) {
+      return {
+        reason: 'credential does not match request',
+        tool: toolName,
+        detail: `intent.action is ${short(fields.action)}, called ${JSON.stringify(toolName)}`,
+      };
+    }
+    if (fields.target !== this.config.target) {
+      return {
+        reason: 'credential does not match request',
+        tool: toolName,
+        detail: `intent.target is ${short(fields.target)}, this server is ${JSON.stringify(this.config.target)}`,
+      };
+    }
+    if (fields.resource !== expectedResource) {
+      return {
+        reason: 'credential does not match request',
+        tool: toolName,
+        detail: 'intent.resource does not match these arguments',
+      };
+    }
+    return undefined;
+  }
+}
+
+/** The issuer a credential claims (a string, or an object's id), unverified. */
+function claimedIssuer(credential: Record<string, unknown>): string | undefined {
+  let issuer = credential.issuer;
+  if (issuer && typeof issuer === 'object' && !Array.isArray(issuer)) {
+    issuer = (issuer as Record<string, unknown>).id;
+  }
+  return typeof issuer === 'string' && issuer.length > 0 ? issuer : undefined;
+}
+
+/** `value` for a log line or refusal detail, or '-' if it is not a plain DID-like string. */
+function printable(value: string): string {
+  return /^[\x21-\x7e]{1,512}$/.test(value) ? value : '-';
+}
+
+/** A bounded rendering of an unverified value, for a refusal detail. */
+function short(value: unknown): string {
+  let text: string;
+  try {
+    text = JSON.stringify(value) ?? String(value);
+  } catch {
+    text = String(value);
+  }
+  return text.length <= 80 ? text : `${text.slice(0, 77)}...`;
 }
 
 /** Read a rules file from disk. Node only; a bad file denies everything. */

@@ -335,6 +335,37 @@ describe('resource binding', () => {
     expect(spy).toEqual(['a|x']);
   });
 
+  it('accepts a credential once, and a refused call does not use it up', async () => {
+    const fx = await makeFixture([{ action: 'run_query', target: TARGET, resource: '**' }]);
+    const spy: string[] = [];
+    const s = new McpServer(
+      { name: 'files', version: '1.0.0' },
+      { rulesPath: fx.rulesPath, trustedIssuers: [fx.did], target: TARGET },
+    );
+    s.registerTool(
+      'run_query',
+      { inputSchema: { table: z.string(), where: z.string() } },
+      async ({ table, where }: { table: string; where: string }) => {
+        spy.push(`${table}|${where}`);
+        return { content: [] };
+      },
+    );
+
+    const { canonicalizeToString } = await import('@vouch-protocol-official/sdk');
+    const resource = canonicalizeToString({ table: 'a', where: 'x' });
+    const credential = JSON.stringify(
+      await fx.signer.sign({ action: 'run_query', target: TARGET, resource }),
+    );
+
+    const wrong = await call(s, 'run_query', { table: 'a', where: 'y', credential });
+    expect(wrong.payload?.reason).toBe('credential does not match request');
+    expect((await call(s, 'run_query', { table: 'a', where: 'x', credential })).status).toBe('ok');
+    const again = await call(s, 'run_query', { table: 'a', where: 'x', credential });
+    expect(again.status).toBe('refused');
+    expect(again.payload?.reason).toBe('credential did not verify');
+    expect(spy).toEqual(['a|x']);
+  });
+
   it('lets a resource callback widen the unit to a glob', async () => {
     const fx = await makeFixture([{ action: 'run_query', target: TARGET, resource: 'public.*' }]);
     const spy: string[] = [];
