@@ -29,8 +29,16 @@ import { isProtocolTime, windowState } from './timefmt';
 import type { Signer } from './signer';
 import type { CredentialPassport } from './types';
 import { PROTOCOL_VERSION, VC_CONTEXT_V2, VC_TYPE, VOUCH_CONTEXT_V1 } from './vc';
-import type { ReplayStore } from './replay';
-import { defaultReplayStore, REASON_REPLAYED, verify as verifyCredential, Verifier } from './verifier';
+import { replayExpiryMs, replayKey, type ReplayStore } from './replay';
+import { tryParseProtocolTimeNs } from './timefmt';
+import {
+  chooseReplayStore,
+  DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
+  parentProofBinding,
+  REASON_REPLAYED,
+  verify as verifyCredential,
+  Verifier,
+} from './verifier';
 
 // Credential type identifiers (the second entry in each `type` array).
 export const ROOT_OF_TRUST_TYPE = 'VouchRootOfTrust';
@@ -347,18 +355,19 @@ export async function verifyIdentityChain(
   // 4. Optional: bind the agent's own action to this identity.
   let actionPassport: CredentialPassport | undefined;
   if (opts.actionCredential !== undefined && opts.actionCredential !== null) {
-    const { passport, error } = await verifyActionCredential(
-      opts.actionCredential,
-      trustedRoots,
-      clockSkew,
-      opts.replayStore
-    );
-    if (error === REASON_REPLAYED) return { ok: false, reason: REASON_REPLAYED };
+    const store = chooseReplayStore(opts.replayStore);
+    // Checked without marking: the action is marked as used only once every
+    // check of the binding has passed, so a refused binding does not use it up.
+    const { passport } = await verifyActionCredential(opts.actionCredential, trustedRoots, clockSkew);
     if (!passport) {
       return { ok: false, reason: 'action_proof_invalid' };
     }
     if (passport.iss !== agentDid) {
       return { ok: false, reason: 'action_not_from_agent' };
+    }
+    if (store) {
+      const marked = await markAction(store, opts.actionCredential, passport.iss, clockSkew);
+      if (marked !== null) return { ok: false, reason: marked };
     }
     actionPassport = passport;
   }
@@ -511,25 +520,48 @@ async function verifyTrustCredential(
 async function verifyActionCredential(
   actionCredential: Record<string, unknown>,
   trustedRoots: Record<string, string> | undefined,
-  clockSkew: number,
-  replayStore: ReplayStore | false | null | undefined
+  clockSkew: number
 ): Promise<{ passport: CredentialPassport | null; error?: string }> {
   const issuer = issuerOf(actionCredential);
-  // The action is a presentation: it is marked in the same store for every
-  // issuer kind (the default one unless the caller gives another), so the same
-  // action credential is accepted once.
-  const store = replayStore === undefined || replayStore === null ? defaultReplayStore() : replayStore;
   try {
     const res =
       issuer && issuer.startsWith('did:key:')
-        ? await verifyCredential(actionCredential, undefined, { clockSkewSeconds: clockSkew, replayStore: store })
+        ? await verifyCredential(actionCredential, undefined, { clockSkewSeconds: clockSkew, replayStore: false })
         : await new Verifier({ trustedRoots, clockSkewSeconds: clockSkew }).checkVouchCredential(actionCredential, {
-            replayStore: store,
+            replayStore: false,
           });
     return { passport: res.isValid && res.passport ? res.passport : null, error: res.error };
   } catch {
     return { passport: null };
   }
+}
+
+/**
+ * Mark a verified action credential as used, with the verifier's rules: the
+ * same key, and single use only for a window of 12 hours or less. Null when it
+ * is a first use, otherwise the refusal.
+ */
+async function markAction(
+  store: ReplayStore,
+  credential: Record<string, unknown>,
+  issuer: string,
+  clockSkew: number
+): Promise<string | null> {
+  const from = tryParseProtocolTimeNs(credential.validFrom);
+  const until = tryParseProtocolTimeNs(credential.validUntil);
+  if (from === null || until === null) return 'action_proof_invalid';
+  if (until - from > BigInt(DEFAULT_MAX_REPLAY_WINDOW_SECONDS) * 1_000_000_000n) return null;
+  let first: boolean;
+  try {
+    first = await store.checkAndMark(
+      replayKey(issuer, parentProofBinding(credential)),
+      replayExpiryMs(credential.validUntil as string, clockSkew),
+      Date.now()
+    );
+  } catch {
+    return 'the replay store could not answer';
+  }
+  return first ? null : REASON_REPLAYED;
 }
 
 /**

@@ -190,7 +190,7 @@ export function defaultReplayStore(): ReplayStore {
  *
  * @throws TypeError any other value (so `0`, `""` or a typo never turns it off).
  */
-function chooseReplayStore(given: unknown, fallback: ReplayStore): ReplayStore | false {
+export function chooseReplayStore(given: unknown, fallback: ReplayStore = MODULE_REPLAY_STORE): ReplayStore | false {
   if (given === undefined || given === null) return fallback;
   if (given === false) return false;
   if (typeof given === 'object' && typeof (given as ReplayStore).checkAndMark === 'function') {
