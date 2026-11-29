@@ -80,8 +80,16 @@ class MemoryCache(CacheInterface):
         self._cache: OrderedDict[str, CacheEntry] = OrderedDict()
         self._max_size = max_size
         self._default_ttl = default_ttl
-        self._lock = asyncio.Lock()
+        self._lock_obj: Optional[asyncio.Lock] = None
         self._stats = {"hits": 0, "misses": 0, "evictions": 0}
+
+    @property
+    def _lock(self) -> asyncio.Lock:
+        # Made on first use, inside a running loop (Python 3.9 needs a
+        # loop when an asyncio.Lock is made).
+        if self._lock_obj is None:
+            self._lock_obj = asyncio.Lock()
+        return self._lock_obj
 
     async def get(self, key: str) -> Optional[str]:
         """Get a value, returning None if not found or expired."""

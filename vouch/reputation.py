@@ -132,7 +132,15 @@ class MemoryReputationStore(ReputationStoreInterface):
         self._stats: Dict[str, Dict] = defaultdict(
             lambda: {"successes": 0, "failures": 0, "last_action_at": None}
         )
-        self._lock = asyncio.Lock()
+        self._lock_obj: Optional[asyncio.Lock] = None
+
+    @property
+    def _lock(self) -> asyncio.Lock:
+        # Made on first use, inside a running loop (Python 3.9 needs a
+        # loop when an asyncio.Lock is made).
+        if self._lock_obj is None:
+            self._lock_obj = asyncio.Lock()
+        return self._lock_obj
 
     async def get_score(self, did: str) -> int:
         async with self._lock:

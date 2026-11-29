@@ -1276,6 +1276,8 @@ class _SidecarServer(ThreadingHTTPServer):
     """One thread per connection, MAX_CONNECTIONS at most."""
 
     daemon_threads = True
+    # A burst of clients waits in the listen queue instead of being reset.
+    request_queue_size = 128
 
     def __init__(self, address: Tuple[str, int], sidecar: Sidecar) -> None:
         super().__init__(address, _RequestHandler)

@@ -13,8 +13,10 @@ Usage:
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import functools
 import json
+import threading
 import urllib.parse
 from typing import Optional, List
 from dataclasses import dataclass
@@ -271,9 +273,26 @@ async def resolve_did_web(
       httpx.HTTPError: If the request fails (a DIDWebFetchError)
     """
     loop = asyncio.get_running_loop()
+    # A pool of its own, so slow DID hosts never hold the loop's default
+    # executor (which asyncio also uses for DNS lookups).
     return await loop.run_in_executor(
-        None, functools.partial(_fetch_document, did, timeout, verify_ssl)
+        _fetch_pool(), functools.partial(_fetch_document, did, timeout, verify_ssl)
     )
+
+
+_FETCH_WORKERS = 8
+_fetch_pool_lock = threading.Lock()
+_fetch_pool_instance: Optional[concurrent.futures.ThreadPoolExecutor] = None
+
+
+def _fetch_pool() -> concurrent.futures.ThreadPoolExecutor:
+    global _fetch_pool_instance
+    with _fetch_pool_lock:
+        if _fetch_pool_instance is None:
+            _fetch_pool_instance = concurrent.futures.ThreadPoolExecutor(
+                max_workers=_FETCH_WORKERS, thread_name_prefix="vouch-did-web"
+            )
+        return _fetch_pool_instance
 
 
 def resolve_did_web_sync(

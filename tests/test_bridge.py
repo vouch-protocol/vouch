@@ -121,6 +121,12 @@ class TestSign:
         assert "base64" in data["error"].lower() or "invalid" in data["error"].lower()
 
     def test_sign_too_small(self):
+        try:
+            from vouch.media.c2pa import C2PA_AVAILABLE
+        except Exception:
+            pytest.skip("media modules not available")
+        if not C2PA_AVAILABLE:
+            pytest.skip("c2pa-python not available")
         tiny = base64.b64encode(b"abc").decode()
         resp = client.post(
             "/sign",
