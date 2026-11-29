@@ -47,18 +47,41 @@ print(kp.did)               # did:web:agent.example.com
 print(kp.private_key_jwk)   # set as VOUCH_PRIVATE_KEY
 ```
 
+The server only signs what its rules allow. Point `VOUCH_RULES` at a Shield
+rules file that lists this agent's DID and the actions it may take:
+
+```json
+{
+  "version": 2,
+  "rules": [
+    {
+      "did": "did:web:agent.example.com",
+      "allow": [{"action": "read", "target": "https://api.example.com", "resource": "customer:*"}]
+    }
+  ],
+  "deny_default": true
+}
+```
+
+Without a rules file, `sign` refuses every intent with a structured refusal.
+
+To check credentials from other issuers (`check_revocation`, and a credential
+with a delegation chain in `verify`), name the issuers you trust in
+`VOUCH_TRUSTED_ISSUERS` (comma separated) or the chain starting points in
+`VOUCH_TRUSTED_ROOTS`.
+
 ## Run
 
 **Local (stdio)** for Claude Desktop, Cursor, and desktop agents:
 
 ```bash
-VOUCH_PRIVATE_KEY='...' VOUCH_DID='did:web:agent.example.com' vouch-mcp
+VOUCH_RULES=rules.json VOUCH_PRIVATE_KEY='...' VOUCH_DID='did:web:agent.example.com' vouch-mcp
 ```
 
 **Remote (Streamable HTTP)** for hosted / networked deployments:
 
 ```bash
-VOUCH_MCP_TRANSPORT=http VOUCH_MCP_HOST=0.0.0.0 VOUCH_MCP_PORT=8080 \
+VOUCH_MCP_TRANSPORT=http VOUCH_MCP_HOST=0.0.0.0 VOUCH_MCP_PORT=8080 VOUCH_RULES=rules.json \
   VOUCH_PRIVATE_KEY='...' VOUCH_DID='did:web:agent.example.com' vouch-mcp
 ```
 
@@ -70,7 +93,8 @@ VOUCH_MCP_TRANSPORT=http VOUCH_MCP_HOST=0.0.0.0 VOUCH_MCP_PORT=8080 \
       "command": "vouch-mcp",
       "env": {
         "VOUCH_DID": "did:web:agent.example.com",
-        "VOUCH_PRIVATE_KEY": "<jwk-json-string>"
+        "VOUCH_PRIVATE_KEY": "<jwk-json-string>",
+        "VOUCH_RULES": "/path/to/rules.json"
       }
     }
   }
@@ -81,18 +105,18 @@ VOUCH_MCP_TRANSPORT=http VOUCH_MCP_HOST=0.0.0.0 VOUCH_MCP_PORT=8080 \
 
 | Tool | What it does |
 |---|---|
-| `sign(action, target, resource, post_quantum=False, valid_seconds=None)` | Issue a credential authorizing one action, bound to that exact resource. Pass `valid_seconds` to choose how long it stays valid. Set `post_quantum=True` for the post-quantum profile, which returns a proof set with an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof. |
+| `sign(action, target, resource, post_quantum=False, valid_seconds=None)` | Issue a credential authorizing one action, bound to that exact resource, when the rules in `VOUCH_RULES` allow it (otherwise it returns a structured refusal). Pass `valid_seconds` to choose how long it stays valid. Set `post_quantum=True` for the post-quantum profile, which returns a proof set with an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof. |
 | `verify(credential_json, public_key=None)` | Verify a credential another agent or service presented. Any MCP client can verify without installing an SDK. |
 | `create_session(purpose, valid_seconds, decay_lambda, initial_trust)` | Issue a trust-decaying session voucher (Heartbeat Protocol). |
-| `check_revocation(credential_json)` | Check a credential's `BitstringStatusList` entry: `ACTIVE`, `REVOKED`, or not individually revocable. |
+| `check_revocation(credential_json)` | Check a credential's `BitstringStatusList` entry for an issuer this server trusts: it verifies the credential, then the status list its issuer signed. Answers `ACTIVE`, `REVOKED`, `SUSPENDED`, `UNAVAILABLE`, `UNTRUSTED ISSUER`, `INVALID`, or not individually revocable. |
 | `get_identity()` | Return the agent's DID. |
 | `evaluate_freshness(tier, snapshot_json=None, now_iso=None)` | Bounded-staleness revocation gate for offline/DTN use: decide if a last-synced revocation snapshot is fresh enough for the action's consequence tier, failing closed when too old. |
-| `check_intent_freshness(credential_json, last_pulse, tier='high')` | Event-triggered intent recheck: decide if a reasoned action's intent seal is fresh for its tier, requiring a sensitive action to be sealed after the last heartbeat boundary so timing the gap between heartbeats does not help. |
+| `check_intent_freshness(credential_json, last_pulse, tier='high', escrow_public_key=None, public_key=None, now_iso=None)` | Event-triggered intent recheck: verify a reasoned action's signature, then decide if its seal is fresh for its tier. A sensitive action needs a seal an escrow witnessed (pass the escrow's key) after the last heartbeat boundary, so timing the gap between heartbeats does not help. |
 | `verify_disconnected_edge(credential_json, public_key)` | Authenticate any disconnected-edge (DTN) credential type (freshness token, presence, ephemeris grant, revocation, bundle custody, …); returns its type and subject. |
 | `scan(text)` | Scan text (a diff, log, message, or file) for leaked Ed25519/hybrid private keys, seed env vars, and DID documents that embed a private key, before it crosses a trust boundary. |
 | `decode_did(key)` | Decode a `did:key:z...` identifier or bare Multikey and report its algorithm and public-key size, so you can confirm a peer's key is the algorithm you expect before trusting it. |
 | `delegate(action, target, resource, to=None, valid_seconds=None, reputation_score=None)` | Issue a narrowed sub-delegation grant to a worker agent; every action it signs chains under the grant and can only narrow the authority, never widen it (Spec §9.3). |
-| `check_action(tool, capabilities_json, requirements_json)` | Decide whether an agent's capabilities (filesystem/network/shell) permit a tool call. This is the authorization gate Vouch Shield applies before a tool runs. |
+| `check_action(action, target, resource, did)` | Decide whether a DID may take one action on one resource under the rules in `VOUCH_RULES`. This is the authorization gate Vouch Shield applies before a tool runs. Answers `ALLOW` or `DENY` with a stable reason. |
 | `check_trust(voucher_json, threshold=0.5, now_iso=None)` | Recompute a session voucher's *current* trust after decay (Trust Entropy) and compare it to the threshold the action requires; refuse when trust has fallen too far. |
 | `disclose_ai_origin(content_hash, content_ref=None)` | Sign a Vouch Credential attesting this agent produced the content at `content_hash`, so downstream parties verify the AI-origin claim instead of trusting an unsigned label. |
 | `create_authority_state(authority_epoch, status="active", valid_seconds=300, subject_did=None)` | Publish this authority's current state as a signed credential carrying a monotonic `authorityEpoch` and a status (`active`, `suspended`, `incident`, `exposure_breached`, `revoked`). Bump the epoch on every authority-relevant transition. |

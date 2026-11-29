@@ -93,15 +93,47 @@ def test_delegate_issues_a_narrowed_grant(server_with_identity):
     assert grant["proof"]["cryptosuite"] == "eddsa-jcs-2022"
 
 
-def test_check_action_allows_and_denies(server_with_identity):
-    server, _ = server_with_identity
-    caps = json.dumps({"filesystem": "read"})
-    assert server.check_action("read_file", caps, json.dumps({"filesystem": "read"})).startswith(
-        "ALLOW"
+def test_check_action_allows_and_denies(server_with_identity, tmp_path):
+    server, kp = server_with_identity
+    rules = tmp_path / "rules.json"
+    rules.write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "rules": [
+                    {
+                        "did": kp.did,
+                        "allow": [
+                            {
+                                "action": "read_file",
+                                "target": "filesystem",
+                                "resource": "reports/**",
+                            }
+                        ],
+                    }
+                ],
+                "deny_default": True,
+            }
+        )
     )
-    assert server.check_action("write_file", caps, json.dumps({"filesystem": "write"})).startswith(
-        "DENY"
-    )
+    server._RULES_PATH = str(rules)
+    server._shield_cache.clear()
+    try:
+        allowed = server.check_action("read_file", "filesystem", "reports/q3.txt", kp.did)
+        assert allowed.startswith("ALLOW")
+        assert server.check_action("write_file", "filesystem", "reports/q3.txt", kp.did).startswith(
+            "DENY"
+        )
+        assert server.check_action("read_file", "filesystem", "secrets/key", kp.did).startswith(
+            "DENY"
+        )
+        stranger = server.check_action(
+            "read_file", "filesystem", "reports/q3.txt", "did:web:stranger.example"
+        )
+        assert stranger == "DENY: unknown did"
+    finally:
+        server._RULES_PATH = None
+        server._shield_cache.clear()
 
 
 def test_check_trust_passes_a_fresh_voucher(server_with_identity):

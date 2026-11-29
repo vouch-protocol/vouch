@@ -57,6 +57,14 @@ def test_registered_tool_names():
 
 
 def _configure(kp):
+    """Set the identity and a Shield rules file that lets it sign the test intent.
+
+    The server only signs what its rules allow, so each test writes rules for
+    its own DID. The rules path is read when the server module loads, so it is
+    set on the module and the cached Shield is dropped.
+    """
+    import tempfile
+
     os.environ["VOUCH_PRIVATE_KEY"] = kp.private_key_jwk
     os.environ["VOUCH_DID"] = kp.did
     from vouch.autosign import reset_default_signer
@@ -64,6 +72,30 @@ def _configure(kp):
     reset_default_signer()
     from vouch.integrations.mcp import server
 
+    rules = {
+        "version": 2,
+        "rules": [
+            {
+                "did": kp.did,
+                "allow": [
+                    {
+                        "action": "read",
+                        "target": "https://api.example.com",
+                        "resource": "customer:*",
+                    }
+                ],
+            }
+        ],
+        "deny_default": True,
+    }
+    import atexit
+
+    handle, path = tempfile.mkstemp(suffix=".json")
+    with os.fdopen(handle, "w") as fh:
+        json.dump(rules, fh)
+    atexit.register(os.remove, path)
+    server._RULES_PATH = path
+    server._shield_cache.clear()
     return server
 
 
@@ -113,6 +145,14 @@ def test_verify_resolves_did_key_and_rejects_forgery():
     bad_intent = json.loads(out)
     bad_intent["credentialSubject"]["intent"]["action"] = "delete"
     assert "REJECTED" in server.verify(json.dumps(bad_intent))
+
+
+def test_sign_refuses_an_intent_the_rules_do_not_allow():
+    kp = generate_identity("agent.example.com")
+    server = _configure(kp)
+    refused = json.loads(server.sign("delete", "https://api.example.com", "customer:123"))
+    assert refused["error"] == "refused"
+    assert "proof" not in refused
 
 
 def test_verify_fails_closed_when_key_unresolvable():
