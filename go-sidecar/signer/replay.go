@@ -13,6 +13,7 @@
 package signer
 
 import (
+	"container/heap"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -81,22 +82,27 @@ func DefaultReplayStore() *MemoryReplayStore {
 // capacity of live entries: it refuses rather than forget a live one.
 var ErrReplayStoreFull = errors.New("vouch: replay store is full of live entries")
 
+// DefaultReplayCapacity is how many live entries the default in-memory store
+// holds, matching the Python reference.
+const DefaultReplayCapacity = 1_000_000
+
 // MemoryReplayStore is an in-process ReplayStore guarded by one lock. It is
 // safe for concurrent use. When it reaches capacity it first drops expired
-// entries, then refuses new ones rather than evicting live entries (evicting
-// would let a credential replay).
+// entries (in expiry order, so the purge stays cheap), then refuses new ones
+// rather than evicting live entries (evicting would let a credential replay).
 type MemoryReplayStore struct {
 	mu       sync.Mutex
 	entries  map[string]time.Time
+	byExpiry expiryHeap
 	capacity int
 	now      func() time.Time
 }
 
 // NewMemoryReplayStore returns a store for at most capacity live entries
-// (capacity <= 0 means 100,000).
+// (capacity <= 0 means DefaultReplayCapacity, 1,000,000).
 func NewMemoryReplayStore(capacity int) *MemoryReplayStore {
 	if capacity <= 0 {
-		capacity = 100_000
+		capacity = DefaultReplayCapacity
 	}
 	return &MemoryReplayStore{entries: make(map[string]time.Time), capacity: capacity, now: time.Now}
 }
@@ -107,23 +113,35 @@ func (s *MemoryReplayStore) CheckAndMark(key string, expiresAt time.Time) (bool,
 	defer s.mu.Unlock()
 	now := s.now()
 	if exp, seen := s.entries[key]; seen {
-		if now.Before(exp) || now.Equal(exp) {
+		if !now.After(exp) {
 			return false, nil
 		}
 		delete(s.entries, key)
 	}
+	// Expired entries go first, earliest expiry first; each is popped once,
+	// so this costs O(log n) per entry overall.
+	s.purgeExpired(now)
 	if len(s.entries) >= s.capacity {
-		for k, exp := range s.entries {
-			if now.After(exp) {
-				delete(s.entries, k)
-			}
-		}
-		if len(s.entries) >= s.capacity {
-			return false, ErrReplayStoreFull
-		}
+		return false, ErrReplayStoreFull
 	}
 	s.entries[key] = expiresAt
+	heap.Push(&s.byExpiry, expiryItem{key: key, expires: expiresAt})
 	return true, nil
+}
+
+// purgeExpired drops every entry whose expiry has passed, earliest first. A
+// heap item whose key was re-marked with a later expiry is skipped.
+func (s *MemoryReplayStore) purgeExpired(now time.Time) {
+	for s.byExpiry.Len() > 0 {
+		top := s.byExpiry[0]
+		if !now.After(top.expires) {
+			return
+		}
+		heap.Pop(&s.byExpiry)
+		if exp, ok := s.entries[top.key]; ok && exp.Equal(top.expires) {
+			delete(s.entries, top.key)
+		}
+	}
 }
 
 // Len returns the number of entries held (live or not yet purged).
@@ -131,4 +149,23 @@ func (s *MemoryReplayStore) Len() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.entries)
+}
+
+type expiryItem struct {
+	key     string
+	expires time.Time
+}
+
+// expiryHeap is a min-heap of entries by expiry (container/heap).
+type expiryHeap []expiryItem
+
+func (h expiryHeap) Len() int           { return len(h) }
+func (h expiryHeap) Less(i, j int) bool { return h[i].expires.Before(h[j].expires) }
+func (h expiryHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *expiryHeap) Push(x any)        { *h = append(*h, x.(expiryItem)) }
+func (h *expiryHeap) Pop() any {
+	old := *h
+	item := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return item
 }
