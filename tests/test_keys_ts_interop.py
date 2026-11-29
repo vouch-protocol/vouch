@@ -15,7 +15,7 @@ import shutil
 
 import pytest
 
-from vouch.keys import MLDSA44, KeyManager
+from vouch.keys import MLDSA44, KeyManager, _current_mldsa44_multikey
 
 FIXTURES = os.path.join(
     os.path.dirname(os.path.abspath(__file__)),
@@ -62,7 +62,9 @@ def test_a_typescript_identity_file_opens_with_the_same_keys(tmp_path, name, whi
     pq = keys.key_for(MLDSA44)
     assert pq is not None
     assert pq.id == "#key-2"
-    assert pq.public_key == identity["mldsa44_public_key"]
+    # A file saved under the retired ML-DSA-44 multicodec opens with its key
+    # written under the current one.
+    assert pq.public_key == _current_mldsa44_multikey(identity["mldsa44_public_key"])
     assert hashlib.sha256(pq.private_key).hexdigest() == identity["mldsa44_private_key_sha256"]
 
 
@@ -91,7 +93,7 @@ def test_typescript_keys_sign_credentials_that_verify(tmp_path, name, which, loc
     credential = signer.sign_hybrid(INTENT)
 
     ed_public = multikey.decode(signer.get_public_key_multikey())[1]
-    pq_public = multikey.decode(identity["mldsa44_public_key"])[1]
+    pq_public = multikey.decode(_current_mldsa44_multikey(identity["mldsa44_public_key"]))[1]
     assert data_integrity_hybrid.verify_dual(
         credential,
         ed25519_public_key=Ed25519PublicKey.from_public_bytes(ed_public),

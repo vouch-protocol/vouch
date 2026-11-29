@@ -1303,3 +1303,42 @@ def test_fifo_is_refused_without_blocking(tmp_path):
     os.mkfifo(path)
     with pytest.raises(IdentityDamagedError, match="regular file"):
         km.load_identity(did)
+
+
+# ---------------------------------------------------------------------------
+# Files saved under the retired ML-DSA-44 multicodec
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("password", [None, PASSWORD])
+def test_a_file_saved_under_the_retired_codec_opens_and_is_rewritten(km, monkeypatch, password):
+    from vouch import keys as keys_module
+    from vouch import multikey
+
+    keys = generate_identity("agent.example.com", post_quantum=True)
+    current = pq(keys).public_key
+    raw = multikey.decode(current)[1]
+    retired = "z" + multikey._b58encode(bytes([0x87, 0x24]) + raw)
+    keys.additional_keys = [
+        StoredKey(
+            id=MLDSA44_KEY_ID, alg=MLDSA44, public_key=retired, private_key=pq(keys).private_key
+        )
+    ]
+    # Write the file the way an earlier release did: the row (and, when
+    # locked, its sealed private key) names the key under the retired code.
+    with monkeypatch.context() as m:
+        m.setattr(keys_module, "_check_stored_key", lambda key: None)
+        km.save_identity(keys, password)
+    assert read(km)["keys"][0]["public_key"] == retired
+
+    loaded = km.load_identity(DID, password)
+    assert pq(loaded).public_key == current
+    assert pq(loaded).private_key == pq(keys).private_key
+
+    km.save_identity(loaded, password)
+    assert read(km)["keys"][0]["public_key"] == current
+    assert pq(km.load_identity(DID, password)).public_key == current
+
+    # Everywhere else the retired code is refused.
+    with pytest.raises(ValueError):
+        multikey.decode(retired)
