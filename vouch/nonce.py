@@ -19,6 +19,7 @@ Two stores are provided: :class:`MemoryNonceTracker` (one process) and
 """
 
 import hashlib
+import heapq
 import inspect
 import logging
 import math
@@ -179,6 +180,9 @@ class MemoryNonceTracker(NonceTrackerInterface):
         if isinstance(max_size, bool) or not isinstance(max_size, int) or max_size < 1:
             raise ValueError("max_size must be a positive integer")
         self._nonces: "OrderedDict[str, float]" = OrderedDict()  # hashed key -> expires_at
+        # (expires_at, key) in expiry order, so dropping expired entries costs
+        # O(log n) each instead of a scan of the whole store.
+        self._expiries: "list[tuple[float, str]]" = []
         self._max_size = max_size
         self._cleanup_interval = cleanup_interval
         # A thread lock, not an asyncio one: nothing is awaited while it is
@@ -213,6 +217,7 @@ class MemoryNonceTracker(NonceTrackerInterface):
                     self._stats["refused_full"] += 1
                     raise NonceStoreFullError("replay store is full of live entries")
             self._nonces[stored] = until
+            heapq.heappush(self._expiries, (until, stored))
             self._stats["tracked"] += 1
             return True
 
@@ -250,6 +255,7 @@ class MemoryNonceTracker(NonceTrackerInterface):
                     self._stats["refused_full"] += 1
                     raise NonceStoreFullError("replay store is full of live entries")
             self._nonces[stored] = until
+            heapq.heappush(self._expiries, (until, stored))
             self._stats["tracked"] += 1
 
     async def cleanup_expired(self) -> int:
@@ -262,13 +268,21 @@ class MemoryNonceTracker(NonceTrackerInterface):
         return self._cleanup_now()
 
     def _cleanup_now(self, now: Optional[float] = None) -> int:
-        """Remove expired nonces. The caller holds the lock."""
+        """Remove expired nonces, soonest first. The caller holds the lock."""
         moment = time.time() if now is None else now
-        expired = [k for k, exp in self._nonces.items() if moment >= exp]
-        for k in expired:
-            del self._nonces[k]
-        self._stats["evicted"] += len(expired)
-        return len(expired)
+        removed = 0
+        heap = self._expiries
+        while heap and heap[0][0] <= moment:
+            until, key = heapq.heappop(heap)
+            # Skip a heap entry left behind when the key was re-recorded.
+            if self._nonces.get(key) == until:
+                del self._nonces[key]
+                removed += 1
+        if len(heap) > 2 * len(self._nonces) + 1024:
+            self._expiries = [(exp, key) for key, exp in self._nonces.items()]
+            heapq.heapify(self._expiries)
+        self._stats["evicted"] += removed
+        return removed
 
     async def _maybe_cleanup(self) -> None:
         """Run cleanup if interval has passed."""

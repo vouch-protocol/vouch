@@ -282,3 +282,30 @@ def test_redis_expired_key_is_not_written():
     r = _FakeRedis()
     assert asyncio.run(RedisNonceTracker(r).check_and_mark("x", 10.0, now=20.0)) is True
     assert r.calls == []
+
+
+def test_a_full_store_refuses_quickly():
+    t = MemoryNonceTracker(max_size=50_000)
+    now = 1_000_000.0
+    for i in range(50_000):
+        t.check_and_mark_sync(f"k{i}", now + 3600, now=now)
+    started = time.perf_counter()
+    for i in range(2_000):
+        with pytest.raises(NonceStoreFullError):
+            t.check_and_mark_sync(f"new{i}", now + 3600, now=now + 1)
+    assert time.perf_counter() - started < 2.0
+
+
+def test_expired_entries_leave_in_expiry_order():
+    t = MemoryNonceTracker(max_size=3)
+    now = 1_000_000.0
+    t.check_and_mark_sync("late", now + 300, now=now)
+    t.check_and_mark_sync("soon", now + 10, now=now)
+    t.check_and_mark_sync("mid", now + 100, now=now)
+    # Full at now + 20: "soon" has expired and makes room, the others stay.
+    assert t.check_and_mark_sync("new", now + 300, now=now + 20) is True
+    assert t.check_and_mark_sync("late", now + 300, now=now + 20) is False
+    assert t.check_and_mark_sync("mid", now + 100, now=now + 20) is False
+    # An expired key recorded again is tracked under its new expiry.
+    assert t.check_and_mark_sync("mid", now + 400, now=now + 150) is True
+    assert t.check_and_mark_sync("mid", now + 400, now=now + 350) is False
