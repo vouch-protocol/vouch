@@ -32,6 +32,7 @@
  *   levels.
  */
 
+import { canonicalize } from './jcs';
 import { parseProtocolTimeNs } from './timefmt';
 
 /** Largest integer every language represents exactly (2^53 - 1). */
@@ -103,21 +104,20 @@ export function jsonNestingExceeds(value: Json, limit = MAX_JSON_NESTING): boole
 }
 
 /**
- * UTF-8 length of `value` as compact JSON.
+ * UTF-8 length of the JCS (RFC 8785) form of `value`, the size every language
+ * measures a delegation chain by.
  *
  * @throws Error the value nests deeper than {@link MAX_JSON_NESTING} or is
- *   not plain JSON.
+ *   not plain JSON (a number that is not finite, a lone surrogate).
  */
 export function encodedSize(value: Json): number {
   if (jsonNestingExceeds(value)) throw new Error('delegation chain nests too deeply');
-  let text: string | undefined;
+  if (!plainJsonValues(value)) throw new Error('delegation chain is not plain JSON');
   try {
-    text = JSON.stringify(value);
+    return canonicalize(value).length;
   } catch {
     throw new Error('delegation chain is not plain JSON');
   }
-  if (text === undefined) throw new Error('delegation chain is not plain JSON');
-  return Buffer.byteLength(text, 'utf8');
 }
 
 /**
