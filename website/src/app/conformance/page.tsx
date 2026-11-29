@@ -29,8 +29,9 @@ const LEVELS: Level[] = [
             'Issue and verify Vouch Credentials',
             'Sign with the eddsa-jcs-2022 cryptosuite (Ed25519 over RFC 8785 JCS)',
             'Resolve issuer DIDs (did:web, did:key at minimum)',
+            'Never report a credential valid without checking its proof',
             'Enforce credential validity windows',
-            'Enforce nonce-based replay resistance',
+            'Accept a credential once when a replay store is configured',
         ],
         omits: ['Delegation chains', 'Sidecar pattern', 'Status-list revocation', 'State Verifiability'],
         accent: 'parchment-warm',
@@ -44,8 +45,8 @@ const LEVELS: Level[] = [
         must: [
             'Everything from L1',
             'Identity Sidecar pattern: signing key isolated from the LLM, intent allow-list enforced before signing',
-            'Delegation chains with the resource-narrowing rule and the five-link depth bound',
-            'BitstringStatusList revocation with configurable polling',
+            'Delegation chains that narrow on every dimension and start at a trusted root, with no fixed depth limit',
+            'BitstringStatusList status, checked by default and refused when it cannot be checked',
             'Structured rejection codes for sidecar refusals',
         ],
         omits: ['Dual-proof post-quantum profile', 'Heartbeat Protocol', 'Validator quorum'],
@@ -174,6 +175,12 @@ export default function ConformancePage() {
                         other. The <code>testVectorsPassing</code> field in the declaration above names which
                         sets an implementation has cleared.
                     </p>
+                    <p className="text-ink leading-relaxed max-w-prose mb-4">
+                        The Python package carries a self-test that checks the SDK against L1 to L3 and prints the
+                        highest level it fully passes. It runs anywhere after an install:
+                    </p>
+                    <pre className="bg-ink text-parchment font-mono text-[0.78rem] leading-relaxed p-5 overflow-x-auto max-w-3xl mb-6">{`pip install vouch-protocol
+python -m vouch.conformance`}</pre>
                     <div className="flex flex-wrap gap-4">
                         <Link
                             href="https://github.com/vouch-protocol/vouch/tree/main/test-vectors"

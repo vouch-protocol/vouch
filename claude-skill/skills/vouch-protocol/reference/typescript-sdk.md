@@ -70,8 +70,9 @@ const signedHybrid = await signer.signHybrid({
 ```ts
 import { Verifier } from '@vouch-protocol-official/sdk';
 
-// verify returns { isValid, passport, error }
-const result = await Verifier.verify(signed);
+// verify returns { isValid, passport, error }. Pass the issuer's public key,
+// or leave it out to find the key from the issuer's did:key or did:web.
+const result = await Verifier.verify(signed, keys.publicKeyJwk);
 
 if (result.isValid) {
     console.log('OK', result.passport);
@@ -80,14 +81,22 @@ if (result.isValid) {
 }
 ```
 
+A verifier never says "valid" without checking the proof: with no key and no
+way to find one, it answers "no key to check the signature with". It also
+checks `credentialStatus` by default (`checkStatus: false` turns that off), a
+credential carrying a delegation chain needs `trustedRoots` (or the list saved
+with `vouch trust`), and `replayStore` makes it accept each credential once.
+Without a replay store there is no replay tracking.
+
 ## BitstringStatusList
 
 ```ts
+import * as crypto from 'crypto';
 import {
     StatusList,
+    buildProof,
     buildStatusListCredential,
     buildStatusListEntry,
-    verifyStatus,
 } from '@vouch-protocol-official/sdk';
 
 const list = new StatusList({
@@ -103,12 +112,21 @@ const entry = buildStatusListEntry({
 // Revoke
 list.revoke(idx);
 
-// Publish
+// Publish: the list must be signed by the credential's issuer, for assertionMethod.
 const statusCredential = buildStatusListCredential({
     issuerDid: 'did:web:issuer.example',
     statusList: list,
 });
+statusCredential.proof = buildProof(statusCredential as unknown as Record<string, unknown>, {
+    privateKey: crypto.createPrivateKey({ key: JSON.parse(keys.privateKeyJwk), format: 'jwk' }),
+    verificationMethod: 'did:web:issuer.example#key-1',
+});
 ```
+
+A verifier fetches the list (https only, no redirects, a size cap and a
+deadline), checks its proof, that its issuer is the credential's issuer and
+that it is current, and then reads the bit. A list it cannot fetch or check
+refuses the credential with `status_unavailable`.
 
 ## Persistence (issuer)
 

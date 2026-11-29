@@ -50,6 +50,8 @@ if not ok:
 The credential binds to the card's `url` (the stable agent identity). The input
 card is never mutated; `sign_agent_card` returns a copy.
 
+The signature is always checked. Without `public_key`, the key is found from the issuer's DID (a did:key offline, a did:web through its DID document), and when it cannot be found the check fails. A credential that extends a delegation chain also needs `trusted_roots=` (or `vouch trust yourcompany.com`).
+
 ## License
 
 Apache-2.0.

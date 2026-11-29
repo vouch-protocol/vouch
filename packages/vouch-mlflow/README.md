@@ -47,6 +47,8 @@ if not ok:
 `verify_model` checks both the signature and that the on-disk content still
 matches the digest the credential was bound to.
 
+The signature is always checked. Without `public_key`, the key is found from the issuer's DID (a did:key offline, a did:web through its DID document), and when it cannot be found the check fails. A credential that extends a delegation chain also needs `trusted_roots=` (or `vouch trust yourcompany.com`).
+
 ## License
 
 Apache-2.0.

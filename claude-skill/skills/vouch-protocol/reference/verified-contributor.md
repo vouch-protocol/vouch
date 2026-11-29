@@ -36,13 +36,14 @@ SDK or the hosted verifier. The issuer public key is published in the DID
 document at `https://vouch-protocol.com/contributors/did.json`. In Python:
 
 ```python
-from vouch import Verifier
+import vouch
 
 # `credential` is the JSON from the pull request comment or the
-# certificate page; `issuer_public_jwk` is the publicKeyJwk from the
-# contributor DID document.
-is_valid, passport = Verifier.verify_credential(credential, public_key=issuer_public_jwk)
-print(is_valid, passport.subject_did)
+# certificate page. The issuer's key comes from the contributor DID
+# document, and a credential chained back to the project root names
+# that root as its trusted starting point.
+is_valid, passport = vouch.verify(credential, trusted_roots=["vouch-protocol.com"])
+print(is_valid, passport.sub if is_valid else None)
 ```
 
 The certificate page verifies the same credential against the published

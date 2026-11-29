@@ -74,17 +74,27 @@ link1 = build_capability(ceo, to=mgr.get_did(), attenuation={"action": "refund"}
                          caveats=[flag_true("shipped-only", field="shipped")])
 link2 = build_capability(mgr, to=agent.get_did(), attenuation={"action": "refund", "resource": "usd:<=200"},
                          caveats=[value_ceiling("under-200", field="amount", limit=200)], parent=link1)
-reason = verify_capability([link1, link2], keys.get, {"shipped": True, "amount": 120}, root_issuer=ceo.get_did())
+context = {"action": "refund", "shipped": True, "amount": 120}
+reason = verify_capability([link1, link2], keys.get, context, root_issuer=ceo.get_did())
+# None (allowed); with "action": "charge" -> "outside_capability:action"
 ```
 
 Each link carries a validity window (`valid_seconds`, one hour by default), and a
 child link is kept inside its parent's window. `verify_capability` checks that each link
-was issued by the delegatee its parent names, that its attenuation stays within its
-parent's, and that it is current. It accepts a `revoked=` oracle (a set of ids or a
+was issued by the delegatee its parent names, that its attenuation stays within what its
+ancestors granted (a dimension a link leaves out is inherited, and one written as `null`
+is refused), and that it is current. It accepts a `revoked=` oracle (a set of ids or a
 callable) for link ids and DIDs.
 
-Structured reasons: `caveat_denied:<id>`, `unrooted_capability`, `broken_chain`,
-`verifier_budget_exceeded`.
+It also checks the action itself: put the `action`, `target` and `resource` being
+performed in the context, and each one must sit inside the chain's effective
+attenuation. A descendant's caveat is kept even when it reuses an ancestor's id or
+has no id, so every accumulated caveat is evaluated. A malformed link or caveat is
+refused with a reason, never an exception.
+
+Structured reasons: `caveat_denied:<id>`, `outside_capability:<dimension>`,
+`caveat_malformed`, `capability_malformed`, `unrooted_capability`, `broken_chain`,
+`verifier_budget_exceeded` (only when the caller sets `max_caveats`).
 
 ## Inference Provenance (`vouch.provenance`)
 
@@ -147,17 +157,47 @@ riding on an intent that was locked in earlier. Event-triggered intent recheck
 agent locks its current intent again at that moment and signs it, rather than
 leaning on the last heartbeat's assurance.
 
-A verifier checks that the seal was made after the most recent heartbeat and
-recently enough for the action's consequence tier (0 to 4, where the high and
-critical tiers require a fresh seal); a seal made too early is rejected with a
-stable reason string, `intent_seal_stale`. Routine, low-consequence actions are
-unaffected. The recheck reuses `eddsa-jcs-2022` signing and composes with the
-Reasoned Action Proofs and the Heartbeat Protocol, adding no new cryptography. It
-is the adversarial mirror of authority freshness: authority freshness asks
-whether the grant is still current, the secondary seal asks whether the intent
-is still current.
+The agent's own `sealedAt` is only its word, so at the high and critical tiers
+(3 and 4 on the 0 to 4 scale) the seal must be witnessed: an escrow receipt,
+signed by an escrow the verifier trusts, that names the agent and the committed
+digest. The seal time is the receipt's verified `depositedAt`. A verifier
+checks, in order:
 
-Availability: it ships in the Python SDK, the Go sidecar, and the core (Rust and WASM), with
-shared cross-language interop vectors. The native bindings
-(Swift, Kotlin/JVM, .NET, C), and the idiomatic TypeScript wrapper are on the
-roadmap for this feature.
+1. There is an escrow receipt (`intent_seal_missing:tier=<n>` if not), it
+   verifies with the escrow's key (`escrow_receipt_invalid`), and it names the
+   credential's issuer (`escrow_agent_mismatch`).
+2. `sealedAt` is no later than `depositedAt`, and `depositedAt` is no later
+   than the action's `validFrom`.
+3. `depositedAt` is not later than the verifier's own time plus the skew
+   (`intent_seal_future`), and `validFrom` is within the verifier's time plus
+   or minus the skew (`intent_execution_not_current`).
+4. `depositedAt` comes after the most recent heartbeat and is recent enough for
+   the tier, or the seal is refused with `intent_seal_stale` (or
+   `intent_seal_expired`).
+
+```python
+from vouch.intent_recheck import reseal_intent, verify_intent_freshness, TIER_HIGH
+from vouch.reasoning import LocalEscrow
+
+escrow = LocalEscrow(escrow_signer)   # the witness the verifier trusts
+cred = reseal_intent(agent_signer, intent=intent, anchors=[anchor],
+                     commitment_level=TIER_HIGH, escrow=escrow)
+
+reason = verify_intent_freshness(cred, TIER_HIGH, last_pulse,
+                                 escrow_public_key=escrow_public_key)
+# None when fresh, else a stable reason such as "intent_seal_missing:tier=3"
+```
+
+`now=` and `clock_skew_seconds=` (0 to 120) set the verifier's clock. This
+checks the escrow receipt; `vouch.reasoning.check_reasoned_action` checks the
+agent's own proof. Routine, low-consequence actions are unaffected. The
+recheck reuses `eddsa-jcs-2022` signing and composes with the Reasoned Action
+Proofs and the Heartbeat Protocol, adding no new cryptography. It is the
+adversarial mirror of authority freshness: authority freshness asks whether the
+grant is still current, the secondary seal asks whether the intent is still
+current.
+
+It ships in the Python SDK, the Go sidecar (`VerifyIntentFreshness`, which
+takes the escrow key, the verifier's time and the skew), and the core (Rust and
+WASM), with shared cross-language interop vectors. The MCP server's
+`check_intent_freshness` tool runs the same check.

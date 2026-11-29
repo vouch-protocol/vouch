@@ -253,7 +253,7 @@ A consumer does not trust a server's number: it fetches the receipts and recompu
       },
       {
         q: 'A heartbeat says the agent is still running. What stops it acting in the gap between two heartbeats?',
-        a: `A heartbeat proves an agent is still alive. It does not prove the agent still means to do what it is about to do. Because a session renews on a fixed interval, there is a window between two heartbeats where nothing is re-checked, and someone who knows the interval could line up a sensitive action to land in that gap, riding on an intent that was locked in earlier. Event-triggered intent recheck (the secondary seal) closes this: when a sensitive action is about to run, the agent locks its current intent again at that moment and signs it, rather than leaning on the last heartbeat's assurance. A verifier checks that the seal was made after the most recent heartbeat and recently enough for how sensitive the action is (consequence tiers 0 to 4 map to a freshness requirement, and the high and critical tiers demand a fresh seal); a seal made too early is rejected with a stable reason like \`intent_seal_stale\`. Routine, low-consequence actions are unaffected. It adds no new cryptography, reusing the \`eddsa-jcs-2022\` signing already there, and composes with Reasoned Action Proofs and the Heartbeat Protocol. It ships today in the Python SDK, the Go sidecar, and the core (Rust and WASM), with the other SDKs to follow.`,
+        a: `A heartbeat proves an agent is still alive. It does not prove the agent still means to do what it is about to do. Because a session renews on a fixed interval, there is a window between two heartbeats where nothing is re-checked, and someone who knows the interval could line up a sensitive action to land in that gap, riding on an intent that was locked in earlier. Event-triggered intent recheck (the secondary seal) closes this: when a sensitive action is about to run, the agent locks its current intent again at that moment and signs it, rather than leaning on the last heartbeat's assurance. A verifier checks that the seal was made after the most recent heartbeat and recently enough for how sensitive the action is (consequence tiers 0 to 4 map to a freshness requirement, and the high and critical tiers demand a fresh seal). At those tiers the seal must be witnessed by an escrow receipt the verifier checks with the escrow's key, and the action's time must be the verifier's own current time, give or take the skew. A seal made too early is rejected with a stable reason like \`intent_seal_stale\`, and a missing receipt with \`intent_seal_missing\`. Routine, low-consequence actions are unaffected. It adds no new cryptography, reusing the \`eddsa-jcs-2022\` signing already there, and composes with Reasoned Action Proofs and the Heartbeat Protocol. It ships in the Python SDK, the Go sidecar, and the core (Rust and WASM).`,
         meta: 'Shipped - vouch.reasoning / vouch.intent_recheck (Python, Rust core, WASM)',
       },
       {
@@ -279,12 +279,12 @@ A consumer does not trust a server's number: it fetches the receipts and recompu
     items: [
       {
         q: 'What does Vouch conformance mean?',
-        a: `Conformance proves that an implementation, an SDK, a fork, or a port, produces byte-correct protocol output and supports the required feature sets. It is graded in three cumulative levels. L1 Credential: canonicalization, eddsa-jcs-2022 sign and verify, the validity window, and nonce replay resistance. L2 Structural-Security: everything in L1 plus BitstringStatusList revocation, delegation narrowing with the five-link depth bound, the Identity Sidecar allow and deny behaviour, and a hash-linked audit trail. L3 State Verifiable plus Post-Quantum: everything in L2 plus the post-quantum proof set, the Heartbeat renewal chain, and an M-of-N validator quorum. This is separate from robotics regulatory conformance, which grades a robot against a regulation.`,
+        a: `Conformance proves that an implementation, an SDK, a fork, or a port, produces byte-correct protocol output and supports the required feature sets. It is graded in three cumulative levels. L1 Credential: canonicalization, eddsa-jcs-2022 sign and verify, the validity window, and replay resistance with a replay store. L2 Structural-Security: everything in L1 plus BitstringStatusList revocation, delegation narrowing on every dimension, the Identity Sidecar allow and deny behaviour, and a hash-linked audit trail. L3 State Verifiable plus Post-Quantum: everything in L2 plus the post-quantum proof set, the Heartbeat renewal chain, and an M-of-N validator quorum. This is separate from robotics regulatory conformance, which grades a robot against a regulation.`,
         meta: 'Spec section 17',
       },
       {
         q: 'How do I test my implementation?',
-        a: `Run the reference runner. It checks your implementation against the levels and reports the highest it fully satisfies: \`python -m vouch.conformance\`. It runs the checks in-process against the SDK and prints a per-check pass or fail with the highest passing level.`,
+        a: `Run the reference runner. It checks your implementation against the levels and reports the highest it fully satisfies: \`pip install vouch-protocol\`, then \`python -m vouch.conformance\`. It ships in the package, so it runs outside the repository too. It runs the checks in-process against the SDK and prints a per-check pass or fail with the highest passing level.`,
       },
       {
         q: 'Is there a verified badge?',
@@ -1224,13 +1224,15 @@ It needs Linux 5.13 or newer and no administrator rights. PAD-136 describes how 
 \`\`\`python
 import vouch
 
-grant = vouch.delegate(action="submit_claim", target="*", resource="orders",
+grant = vouch.delegate(action="submit_claim", target="claim:HC-001", resource="orders",
                        to=agent_did, signer=principal_signer)
 # ... the agent signs its action under the grant, then:
-ok, passport = vouch.verify(action_credential)
+ok, passport = vouch.verify(action_credential, trusted_roots=["yourcompany.com"])
 \`\`\`
 
-The verifier walks every link and checks each grant's signature, that it names the next delegate, that it is current, and that no step is broader than the one before it. If any link fails, the whole chain fails with a structured reason such as \`scope_exceeds_parent:resource\`. For grantors that are not \`did:key\`, pass \`trusted_roots=\` or \`key_resolver=\`. \`vouch.verifier.verify_delegation_chain\` runs the same check on its own.`,
+\`trusted_roots\` names where a chain may start (a bare domain means its did:web). You can also save it once with \`vouch trust yourcompany.com\`, or set \`VOUCH_TRUSTED_ROOTS\` for a service. A chained credential with no trusted roots is refused.
+
+The verifier walks every link and checks each grant's signature, that it names the next delegate, that it is current, that the chain starts at a trusted root, and that no step is broader than the one before it. If any link fails, the whole chain fails with a structured reason such as \`scope_exceeds_parent:resource\`. Grant issuers' keys come from did:key, did:web DID documents, a \`trusted_roots\` map or \`key_resolver=\`. \`vouch.verifier.verify_delegation_chain\` runs the same check on its own.`,
         meta: 'Specification §9 Delegation Chains',
       },
       {
@@ -1331,24 +1333,17 @@ Verifiers fetch the updated status credential, decode the bitstring, and observe
       },
       {
         q: 'How does a verifier check credential status?',
-        a: `Fetch the status list credential, then call \`verify_status\` with the credential's \`credentialStatus\` entry and the fetched list:
+        a: `It does it for you. The Python and TypeScript verifiers check \`credentialStatus\` by default:
 
 \`\`\`python
-from vouch import StatusListFetcher, verify_status
+import vouch
 
-fetcher = StatusListFetcher() # in-memory TTL cache, conditional GETs
-
-status_credential = fetcher.get(
-  signed["credentialStatus"]["statusListCredential"]
-)
-
-is_revoked = verify_status(
-  credential_status=signed["credentialStatus"],
-  status_list_credential=status_credential,
-)
+ok, passport = vouch.verify(signed)   # refused with "revoked" once the bit is set
 \`\`\`
 
-The fetcher caches by URL with a 5-minute default TTL and issues conditional GETs (\`If-None-Match\`, \`If-Modified-Since\`) so re-validation is cheap when the issuer hasn't updated the list. Set \`force_refresh=True\` on verification failure to handle stale-cache scenarios. TypeScript and Go callers can compose the equivalent with \`fetch()\` and \`net/http.Get()\` respectively.`,
+For each status entry, the verifier fetches the status list (https only, no redirects, a size cap and a deadline), checks the list's proof with an \`assertionMethod\` key of the credential's issuer, checks that the list's issuer is the credential's issuer and that the list is current, applies the strict BitstringStatusList profile, and reads the bit. Anything it cannot fetch or check refuses the credential with \`status_unavailable\`. \`check_status=False\` (TypeScript: \`checkStatus: false\`) turns the check off, so a revoked credential would still verify.
+
+The fetcher caches each list for 5 minutes, and never past the list's own \`validUntil\`. Call \`fetcher.get(url, force_refresh=True)\` for a fresh copy. The Rust core (\`check_credential_status\`) and Go (\`signer.CheckCredentialStatus\`, or \`WithStatusFetcher\` on \`VerifyWith\`) expose the same strict check; a verifier built on them must call it.`,
         helpLinks: [{ label: 'BitstringStatusList how-to', href: '/help/#credential-status' }],
         meta: 'Shipped on main, in next release',
       },
@@ -1541,7 +1536,7 @@ For more aggressive primitives, [PAD-047](https://github.com/vouch-protocol/vouc
       },
       {
         q: 'How is replay attack prevention handled?',
-        a: `\`vouch/nonce.py\` (7 KB) tracks recently-seen credential nonces and rejects duplicates. Memory or Redis backed, with configurable TTL (default 300 seconds). The verifier consults the nonce store on every verification.`,
+        a: `Give the verifier a replay store and it accepts each credential once. \`vouch.nonce\` provides two: \`MemoryNonceTracker\` for one process and \`RedisNonceTracker\` shared by every verifier instance. Pass one as \`replay_store=\` (TypeScript \`replayStore\`, Go \`WithReplayStore\`). After the proof and the validity window pass, the verifier checks and records the credential in one atomic step, keyed by the issuer and a SHA-256 of its proof value, until \`validUntil\` plus the clock skew. A store that cannot answer refuses the credential. Without a replay store there is no replay tracking at all, so the short validity window is the only limit.`,
         meta: 'Shipped v1.1.3',
       },
       {
@@ -1604,7 +1599,7 @@ For containers, pull the ready-made image with \`docker pull ghcr.io/vouch-proto
 
 1. **Issuer-side storage**: Replace \`FilesystemStatusListStore\` (development) with a shared store so multiple issuer instances can coordinate. The state-dict API is backend-agnostic; common choices are Redis (\`SET status:1 <state-json>\`), Postgres (single row with \`UPDATE\` under SELECT FOR UPDATE), or S3 (with optimistic concurrency via ETags).
 
-2. **Status list publishing**: Sign the \`BitstringStatusListCredential\` and serve it at a stable HTTPS URL, ideally with \`Cache-Control: max-age=...\` and \`ETag\` headers. The \`StatusListFetcher\` honors both. CDN-cacheable; the credential is public.
+2. **Status list publishing**: Sign the \`BitstringStatusListCredential\` with the same issuer that issues the credentials, for \`assertionMethod\`, and serve it at a stable HTTPS URL with no redirect. Verifiers refuse an unsigned list, one from another issuer, and a redirect. CDN-cacheable; the credential is public.
 
 3. **Verifier-side caching**: The reference \`StatusListFetcher\` uses an in-memory cache, fine for single-process verifiers. For multi-instance verifier fleets, wrap it with a shared cache (Redis) so a revocation is visible across the fleet within one TTL window. On verification failure, set \`force_refresh=True\` to bypass the cache and pick up the latest list.`,
         helpLinks: [{ label: 'BitstringStatusList how-to', href: '/help/#credential-status' }],
@@ -1956,14 +1951,15 @@ Run with \`--verbose\` for detailed startup logs.`,
         q: 'My credential has the right signature but verification still fails. Why?',
         a: `Common causes:
 
-1. **DID resolution failed** - the verifier could not fetch the DID Document. Check network, TLS, and the \`.well-known/did.json\` URL.
-2. **Key not in DID Document** - the signing key's verification-method ID is not in the DID Document's \`verificationMethod\` array.
-3. **Credential expired** - \`validUntil\` is in the past.
-4. **Nonce already seen** - the nonce store has a record of this credential's nonce.
-5. **Revoked at the DID level** - the issuing DID is in the revocation registry.
-6. **Revoked at the credential level** - the credential's \`credentialStatus\` bit is set in the fetched BitstringStatusListCredential.
+1. **No key** ("no key to check the signature with") - the verifier could not find the issuer's key: a did:web DID Document did not resolve (check network, TLS and the \`.well-known/did.json\` URL), and none was passed.
+2. **Key not bound to the issuer** - the proof's verificationMethod is not the issuer's, is not listed under \`assertionMethod\` in the DID Document, or the proof's purpose is not \`assertionMethod\`.
+3. **Outside the validity window** - \`validUntil\` is in the past, or \`validFrom\` in the future, beyond the clock skew.
+4. **Already used** - a verifier with a replay store has accepted this credential before.
+5. **Revoked or unavailable status** - the credential's \`credentialStatus\` bit is set (\`revoked\`, \`suspended\`), or the status list could not be fetched or checked (\`status_unavailable\`).
+6. **Untrusted chain start** - the credential carries a delegation chain and no trusted roots were given, or the chain starts somewhere else.
+7. **Shape** - \`vouchVersion\` is missing or unsupported, or \`intent.resource\` is not a non-empty string.
 
-The verifier returns structured reasons with a specific error code for each failure; check the code to see what failed.`,
+The answer carries a short fixed reason for each failure (\`.reason\` in Python, \`error\` in TypeScript); check it to see what failed.`,
       },
       {
         q: 'My verifier sees a credential as valid after I revoked it. What is going on?',
@@ -1971,8 +1967,10 @@ The verifier returns structured reasons with a specific error code for each fail
 
 Two operational adjustments:
 
-1. **Shorten the TTL** if your latency-to-revocation requirement is tighter than 5 minutes (\`StatusListFetcher(cache_ttl_seconds=60)\`).
-2. **Set \`force_refresh=True\` on verification failure** so a credential that suddenly fails for any reason triggers a fresh fetch of its status list. This is the recommended way to handle stale caches.
+1. **Shorten the TTL** if your latency-to-revocation requirement is tighter than 5 minutes: \`fetcher = StatusListFetcher(cache_ttl_seconds=60)\`, then \`vouch.verify(credential, status_fetch=fetcher.get)\`.
+2. **Fetch a fresh copy when it matters**: \`fetcher.get(url, force_refresh=True)\` skips the cache.
+
+Also check that status checking is on: verifiers check \`credentialStatus\` by default, and \`check_status=False\` turns that off.
 
 For coordinated revocations across a verifier fleet, share the cache (Redis) so an invalidation in one verifier becomes visible to all of them immediately.`,
         meta: 'Specification §11.2',

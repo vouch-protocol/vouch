@@ -50,16 +50,16 @@ Data Integrity proof sibling. Human-readable; no opaque envelopes.
 | Field | Source | Notes |
 |---|---|---|
 | `@context` | VC 2.0 | First URI MUST be the VC 2.0 context. Vouch context follows. |
-| `id` | Vouch | UUID URN, fresh per credential. Used for nonce tracking. |
+| `id` | Vouch | UUID URN, fresh per credential. |
 | `type` | VC 2.0 + Vouch | `VerifiableCredential` first, then `VouchCredential` or `SessionVoucher`. |
 | `issuer` | Vouch | The agent's DID (or list of validator DIDs for SessionVoucher). |
 | `validFrom` / `validUntil` | VC 2.0 | ISO 8601 UTC. Default validity 300 seconds. |
 | `credentialSubject.id` | VC 2.0 | The agent's DID (same as `issuer` for self-attested intent). |
-| `credentialSubject.vouchVersion` | Vouch | Protocol version, "1.0" today. |
-| `credentialSubject.intent` | Vouch | REQUIRED. `action`, `target`, `resource` all required. |
+| `credentialSubject.vouchVersion` | Vouch | Protocol version, "1.0" today. A verifier refuses a credential without it, or with a version it does not support. |
+| `credentialSubject.intent` | Vouch | REQUIRED. `action`, `target`, `resource` all required. `resource` is a non-empty string. |
 | `credentialSubject.reputationScore` | Vouch | Optional, [0, 100]. |
 | `credentialSubject.delegationChain` | Vouch | Optional, ordered list of prior delegation links. |
-| `credentialStatus` | VC + BitstringStatusList | Optional, for per-credential revocation. |
+| `credentialStatus` | VC + BitstringStatusList | Optional, for per-credential revocation. Verifiers check it by default. |
 | `proof` | Data Integrity | Sibling object with signature. |
 
 ## The `intent` field
@@ -77,10 +77,14 @@ resource:
 
 - `action`: what the agent is doing (verb, lowercase, snake_case by convention)
 - `target`: what the agent is acting on (identifier within the resource)
-- `resource`: the URL of the system being acted against
+- `resource`: a non-empty string naming what is acted on: a URL, or a
+  relative name such as `reports/q3.txt`
 
-If any are missing or empty, the credential is invalid. The verifier
-rejects with `intent_missing_field`.
+The signer refuses an intent that is missing any of the three
+("intent.target is REQUIRED ..."). The verifier refuses a credential whose
+`resource` is missing or empty ("intent.resource is missing or is not a
+non-empty string"), and with `expected_resource=` it also checks that the
+resource is the one you expect.
 
 You can add additional intent fields beyond these three (e.g.,
 `reasoning`, `idempotency_key`); they pass through verification.
@@ -100,8 +104,12 @@ You can add additional intent fields beyond these three (e.g.,
 
 - `type`: always `DataIntegrityProof`
 - `cryptosuite`: `eddsa-jcs-2022` (default) or `mldsa44-jcs-2024` (post-quantum)
-- `verificationMethod`: the DID Document `verificationMethod` ID (DID + `#fragment`)
-- `proofPurpose`: `assertionMethod` for action credentials
+- `verificationMethod`: the DID Document `verificationMethod` ID (DID + `#fragment`).
+  The DID before `#` must be the issuer's DID. For a did:web issuer, the DID
+  document's `id` must be that DID, the method's `controller` must be that DID,
+  and the method must be listed under `assertionMethod`. The verifier uses the
+  key this method names, never another key in the document.
+- `proofPurpose`: `assertionMethod`. A verifier refuses any other purpose.
 - `created`: when the signature was made
 - `proofValue`: multibase-encoded signature
   - For `eddsa-jcs-2022`: `z` prefix + base58btc of the Ed25519 signature (64 bytes)
@@ -115,13 +123,21 @@ and both must verify for the credential to be accepted. See
 
 ## Signing algorithm (eddsa-jcs-2022)
 
-1. Build the unsigned credential (no `proofValue` yet).
-2. Add proof options (type, cryptosuite, verificationMethod, proofPurpose, created).
-3. JCS-canonicalize the resulting object (RFC 8785).
-4. SHA-256 the canonical bytes.
-5. Ed25519-sign the digest.
-6. base58btc-encode the signature, prepend `z`.
-7. Store under `proof.proofValue`.
+This is the W3C `eddsa-jcs-2022` algorithm:
+
+1. Take the credential without its `proof`.
+2. Build the proof configuration: the proof options (type, cryptosuite,
+   verificationMethod, proofPurpose, created) plus the credential's `@context`.
+3. JCS-canonicalize both (RFC 8785).
+4. SHA-256 each one and join the two hashes, the proof configuration's first:
+   64 bytes in all.
+5. Ed25519-sign those 64 bytes.
+6. base58btc-encode the signature, prepend `z`, and store it under
+   `proof.proofValue`.
+
+Verifiers also accept the earlier signing input (one SHA-256 over the
+credential with the unsigned proof attached), so credentials issued before the
+W3C alignment keep verifying.
 
 Under the post-quantum profile, the same document is signed a second time with
 ML-DSA-44 under its own proof configuration, and that proof joins the
@@ -195,7 +211,8 @@ Companion to the credential. Resolves via `did:web` or `did:key`.
 ```
 
 For the post-quantum profile, add a second `verificationMethod` with the
-ML-DSA-44 Multikey (multicodec prefix `0x1207`):
+ML-DSA-44 Multikey (multicodec `mldsa-44-pub`, `0x1210`), and list it under
+`assertionMethod` too:
 
 ```json
 {
@@ -206,9 +223,9 @@ ML-DSA-44 Multikey (multicodec prefix `0x1207`):
             "publicKeyMultibase": "z6Mkh..."  // Ed25519
         },
         {
-            "id": "did:web:agent.example.com#key-pq",
+            "id": "did:web:agent.example.com#key-2",
             "type": "Multikey",
-            "publicKeyMultibase": "z87..."  // ML-DSA-44
+            "publicKeyMultibase": "z4sd..."  // ML-DSA-44
         }
     ]
 }
@@ -224,10 +241,14 @@ For `did:web`, serve this at `https://agent.example.com/.well-known/did.json`.
 Cross-language test vectors at `test-vectors/` in the repo:
 
 - `test-vectors/jcs/` - JCS canonicalization edge cases
-- `test-vectors/hybrid-eddsa-mldsa44/` - Full post-quantum credential
-- `test-vectors/bitstring-status-list/` - BitstringStatusList encoding
+- `test-vectors/data-integrity-eddsa-jcs-2022/` - the `eddsa-jcs-2022` signing input and proofs
+- `test-vectors/proof-set/` - the post-quantum proof set: two separate proofs,
+  `eddsa-jcs-2022` and `mldsa44-jcs-2024`, over one credential
+- `test-vectors/hybrid-eddsa-mldsa44/` - the earlier composite
+  `hybrid-eddsa-mldsa44-jcs-2026` proof, which still verifies
+- `test-vectors/bitstring-status-list/` - BitstringStatusList encoding and the strict profile
 
-Each has a `generate.py` script that reproduces the vector deterministically.
+Python, TypeScript, Go and the Rust core run these vectors.
 
 ## Common questions
 

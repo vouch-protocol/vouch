@@ -98,8 +98,9 @@ const signed = await signer.sign({
     },
 });
 
-// verify returns { isValid, passport, error }.
-const result = await Verifier.verify(signed);
+// verify returns { isValid, passport, error }. Pass the issuer's key, or leave
+// it out to find it from a did:key or did:web issuer.
+const result = await Verifier.verify(signed, keys.publicKeyJwk);
 console.assert(result.isValid);
 ```
 

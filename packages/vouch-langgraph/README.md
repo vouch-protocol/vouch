@@ -39,7 +39,7 @@ def bill(state):
 ```
 
 Each node step issues its own credential. Verify anywhere with
-`vouch.Verifier.verify_credential`, or read the latest with
+`vouch.verify(credential)`, or read the latest with
 `vouch.autosign.current_credential`.
 
 ## Identity
