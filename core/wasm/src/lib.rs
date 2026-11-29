@@ -147,13 +147,39 @@ fn verify_verdict(
     clock_skew_seconds: i32,
     roots: &[String],
 ) -> Result<String, JsError> {
+    verify_keys_verdict(
+        credential_json,
+        public_b64,
+        None,
+        now_iso,
+        clock_skew_seconds,
+        roots,
+        false,
+    )
+}
+
+fn verify_keys_verdict(
+    credential_json: &str,
+    public_b64: &str,
+    mldsa44_public_b64: Option<String>,
+    now_iso: &str,
+    clock_skew_seconds: i32,
+    roots: &[String],
+    require_pq: bool,
+) -> Result<String, JsError> {
     let opts = delegation::ChainOptions {
         trusted_roots: Some(roots),
+        require_pq,
         ..Default::default()
     };
-    let (r, reason) = credentials::verify_explained(
+    let ml = match mldsa44_public_b64 {
+        Some(s) => Some(b64d(&s)?),
+        None => None,
+    };
+    let (r, reason) = credentials::verify_with_keys(
         &parse(credential_json)?,
         &b64d(public_b64)?,
+        ml.as_deref(),
         now_iso,
         clock_skew_seconds as i64,
         &opts,
@@ -208,6 +234,33 @@ pub fn verify_with_roots(
         now_iso,
         clock_skew_seconds,
         &roots,
+    )
+}
+
+/// The top-level verifier for every proof shape: one eddsa-jcs-2022 proof, a
+/// proof set (Ed25519 and ML-DSA-44) or the earlier composite proof. Pass the
+/// ML-DSA-44 key for the last two (null otherwise); `requirePostQuantum`
+/// refuses a single classical proof. Returns the same verdict as verify.
+#[wasm_bindgen(js_name = verifyWithKeys)]
+pub fn verify_with_keys(
+    credential_json: &str,
+    ed25519_public_b64: &str,
+    mldsa44_public_b64: Option<String>,
+    now_iso: &str,
+    clock_skew_seconds: i32,
+    trusted_roots_json: &str,
+    require_post_quantum: bool,
+) -> Result<String, JsError> {
+    let roots: Vec<String> = serde_json::from_str(trusted_roots_json)
+        .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
+    verify_keys_verdict(
+        credential_json,
+        ed25519_public_b64,
+        mldsa44_public_b64,
+        now_iso,
+        clock_skew_seconds,
+        &roots,
+        require_post_quantum,
     )
 }
 

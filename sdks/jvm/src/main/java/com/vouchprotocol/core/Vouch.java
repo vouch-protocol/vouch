@@ -30,6 +30,7 @@ public final class Vouch {
         Pointer vouch_verify_dual(String cred, String edPubB64, String mldsaPubB64, PointerByReference err);
         Pointer vouch_verify_composite(String cred, String edPubB64, String mldsaPubB64, PointerByReference err);
         Pointer vouch_verify_status(String csJson, String slJson, PointerByReference err);
+        Pointer vouch_verify_with_keys(String cred, String edPubB64, String mldsaPubB64, String nowIso, long skew, String rootsJson, int requirePq, PointerByReference err);
         Pointer vouch_verify_with_roots(String cred, String pubB64, String nowIso, long skew, String rootsJson, PointerByReference err);
         Pointer vouch_check_credential_status(String cred, String listsJson, String issuerPubB64, String issuerMldsaPubB64, String nowIso, long skew, PointerByReference err);
         Pointer vouch_build_delegation_link(String issuer, String subject, String intentJson, String validFrom, String validUntil, String parentProofValue, PointerByReference err);
@@ -111,6 +112,12 @@ public final class Vouch {
     public static String verify(String credentialJson, String publicB64, String nowIso, long clockSkewSeconds) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_verify(credentialJson, publicB64, nowIso, clockSkewSeconds, err), err);
+    }
+
+    /** Verify every proof shape: one eddsa-jcs-2022 proof, a proof set (Ed25519 and ML-DSA-44) or the earlier composite proof (pass the ML-DSA-44 key, or null). requirePostQuantum refuses a single classical proof. */
+    public static String verifyWithKeys(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String nowIso, long clockSkewSeconds, String rootsJson, boolean requirePostQuantum) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_verify_with_keys(credentialJson, ed25519PublicB64, mldsaPublicB64, nowIso, clockSkewSeconds, rootsJson, requirePostQuantum ? 1 : 0, err), err);
     }
 
     /** Verify with the trusted starting points (root DIDs) a delegation chain must begin from. rootsJson is a JSON array, for example ["did:web:yourcompany.com"]. */

@@ -77,6 +77,30 @@ public enum Vouch {
         )
     }
 
+    /// Verify every proof shape: one eddsa-jcs-2022 proof, a proof set
+    /// (Ed25519 and ML-DSA-44) or the earlier composite proof (pass the
+    /// ML-DSA-44 key for the last two). `requirePostQuantum` refuses a single
+    /// classical proof.
+    public static func verifyWithKeys(
+        _ credentialJson: String,
+        ed25519PublicKey: Data,
+        mldsa44PublicKey: Data? = nil,
+        now: String,
+        clockSkewSeconds: Int64 = 30,
+        trustedRoots: [String] = [],
+        requirePostQuantum: Bool = false
+    ) throws -> VerifyResult {
+        try VouchCore.verifyWithKeys(
+            credentialJson: credentialJson,
+            ed25519PublicKey: ed25519PublicKey,
+            mldsa44PublicKey: mldsa44PublicKey,
+            nowIso: now,
+            clockSkewSeconds: clockSkewSeconds,
+            trustedRoots: trustedRoots,
+            requirePostQuantum: requirePostQuantum
+        )
+    }
+
     // MARK: Post-quantum
 
     public static func generateMldsa44() throws -> MlDsaKeyPair { try VouchCore.generateMldsa44() }

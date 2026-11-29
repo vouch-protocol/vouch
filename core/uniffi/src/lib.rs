@@ -172,6 +172,39 @@ pub fn verify_with_roots(
     })
 }
 
+/// The top-level verifier for every proof shape (see
+/// `vouch_core::credentials::verify_with_keys`): pass the ML-DSA-44 key for a
+/// proof set or the earlier composite proof, and `require_post_quantum` to
+/// refuse a single classical proof.
+pub fn verify_with_keys(
+    credential_json: String,
+    ed25519_public_key: Vec<u8>,
+    mldsa44_public_key: Option<Vec<u8>>,
+    now_iso: String,
+    clock_skew_seconds: i64,
+    trusted_roots: Vec<String>,
+    require_post_quantum: bool,
+) -> Result<VerifyResult, CoreError> {
+    let opts = delegation::ChainOptions {
+        trusted_roots: Some(&trusted_roots),
+        require_pq: require_post_quantum,
+        ..Default::default()
+    };
+    let (r, _) = credentials::verify_with_keys(
+        &parse(&credential_json)?,
+        &ed25519_public_key,
+        mldsa44_public_key.as_deref(),
+        &now_iso,
+        clock_skew_seconds,
+        &opts,
+    )?;
+    Ok(VerifyResult {
+        proof_valid: r.proof_valid,
+        time_valid: r.time_valid,
+        valid: r.is_valid(),
+    })
+}
+
 pub fn verify_chain_time_bound(
     chain_json: String,
     now_iso: String,

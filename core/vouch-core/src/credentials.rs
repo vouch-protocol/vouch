@@ -184,6 +184,94 @@ pub fn check_intent_resource(credential: &Value) -> Result<()> {
     }
 }
 
+/// Refuse a credential whose envelope is not a Vouch Credential: `@context` is
+/// an array starting with the VC 2.0 context, `type` is an array holding
+/// "VerifiableCredential" and "VouchCredential", and `credentialSubject` and
+/// its `intent` are objects.
+pub fn check_envelope(credential: &Value) -> Result<()> {
+    let ctx_ok = credential
+        .get("@context")
+        .and_then(|c| c.as_array())
+        .and_then(|c| c.first())
+        .and_then(|c| c.as_str())
+        == Some(VC_CONTEXT_V2);
+    if !ctx_ok {
+        return Err(CoreError::Json(
+            "the credential's @context must start with the VC 2.0 context".into(),
+        ));
+    }
+    let types_ok = credential
+        .get("type")
+        .and_then(|t| t.as_array())
+        .map(|t| {
+            [VC_TYPE, VOUCH_CREDENTIAL_TYPE]
+                .iter()
+                .all(|want| t.iter().any(|x| x.as_str() == Some(want)))
+        })
+        .unwrap_or(false);
+    if !types_ok {
+        return Err(CoreError::Json(
+            "the credential's type must include VerifiableCredential and VouchCredential".into(),
+        ));
+    }
+    let subject_ok = credential
+        .get("credentialSubject")
+        .map(|s| s.is_object() && s.get("intent").map(|i| i.is_object()).unwrap_or(false))
+        .unwrap_or(false);
+    if !subject_ok {
+        return Err(CoreError::Json(
+            "credentialSubject and its intent must be objects".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// A proof's own fields, checked before any signature: type
+/// "DataIntegrityProof", a known cryptosuite, proofPurpose "assertionMethod",
+/// a verificationMethod of the issuer's DID, a non-empty proofValue, and a
+/// `created` (when present) in the time grammar. `Ok(false)` refuses the proof;
+/// `Err` is a malformed time.
+fn proof_fields_ok(proof: &Value, issuer: &str) -> Result<bool> {
+    let Some(p) = proof.as_object() else {
+        return Ok(false);
+    };
+    if p.get("type").and_then(|v| v.as_str()) != Some(data_integrity::PROOF_TYPE) {
+        return Ok(false);
+    }
+    let known = matches!(
+        p.get("cryptosuite").and_then(|v| v.as_str()),
+        Some(
+            crate::hybrid::EDDSA_CRYPTOSUITE_ID
+                | crate::hybrid::MLDSA44_CRYPTOSUITE_ID
+                | crate::hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID
+                | crate::hybrid::HYBRID_COMPOSITE_CRYPTOSUITE_ID
+        )
+    );
+    if !known || !proof_bound_to_issuer(proof, issuer) {
+        return Ok(false);
+    }
+    let has_value = p
+        .get("proofValue")
+        .and_then(|v| v.as_str())
+        .is_some_and(|v| !v.is_empty());
+    if !has_value {
+        return Ok(false);
+    }
+    if let Some(created) = p.get("created") {
+        match created.as_str() {
+            Some(c) => {
+                parse_protocol_time_ns(c)?;
+            }
+            None => {
+                return Err(CoreError::Json(
+                    "proof.created must be a time string".into(),
+                ))
+            }
+        }
+    }
+    Ok(true)
+}
+
 /// True when the key the caller supplied is the issuer's own key as far as
 /// the core can tell offline: for a `did:key` issuer it must be exactly the key
 /// the DID encodes. For other DID methods the caller resolved the key and the
@@ -251,10 +339,47 @@ pub fn verify_with_roots(
 /// The full verifier: returns the [`VerifyResult`] and, when the chain is
 /// refused, its reason. `opts` carries the trusted roots, grant keys for
 /// non-`did:key` issuers, the post-quantum requirement and any explicit budget
-/// (see [`crate::delegation::ChainOptions`]).
+/// (see [`crate::delegation::ChainOptions`]). The credential's own proof must
+/// be a single `eddsa-jcs-2022` proof here; [`verify_with_keys`] also takes an
+/// ML-DSA-44 key for a proof set or the earlier composite proof.
 pub fn verify_explained(
     credential: &Value,
     raw_public_key: &[u8],
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    opts: &crate::delegation::ChainOptions,
+) -> Result<(VerifyResult, Option<String>)> {
+    verify_with_keys(
+        credential,
+        raw_public_key,
+        None,
+        now_iso,
+        clock_skew_seconds,
+        opts,
+    )
+}
+
+/// The top-level verifier for every proof shape a Vouch Credential carries:
+///
+/// * one `eddsa-jcs-2022` proof, verified with `ed25519_key` (refused when
+///   `opts.require_pq` is set: a single classical proof does not meet the
+///   post-quantum profile);
+/// * a proof set of exactly one `eddsa-jcs-2022` and one ML-DSA-44 proof,
+///   both verified ([`crate::hybrid::verify_dual`]; needs `mldsa44_key`);
+/// * the earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof
+///   ([`crate::hybrid::verify_composite`]; needs `mldsa44_key`).
+///
+/// Before any signature: the envelope ([`check_envelope`]), the version
+/// ([`check_vouch_version`]), the resource ([`check_intent_resource`]), an
+/// issuer that is a DID, and every proof's own fields (type, a known
+/// cryptosuite, proofPurpose "assertionMethod", a verificationMethod of the
+/// issuer's DID). For a `did:key` issuer the Ed25519 key must be the one the DID
+/// encodes. Then the window ([`verify_temporal`]) and the delegation chain
+/// (which needs trusted roots, see [`verify_with_roots`]).
+pub fn verify_with_keys(
+    credential: &Value,
+    ed25519_key: &[u8],
+    mldsa44_key: Option<&[u8]>,
     now_iso: &str,
     clock_skew_seconds: i64,
     opts: &crate::delegation::ChainOptions,
@@ -263,16 +388,26 @@ pub fn verify_explained(
     if !credential.is_object() {
         return Err(CoreError::Json("credential must be an object".into()));
     }
+    check_envelope(credential)?;
     check_vouch_version(credential)?;
     check_intent_resource(credential)?;
 
-    let proof_valid = match (issuer_did(credential), credential.get("proof")) {
-        (Some(issuer), Some(proof)) if proof.is_object() => {
-            proof_bound_to_issuer(proof, issuer)
-                && key_matches_issuer(issuer, raw_public_key)
-                && data_integrity::verify_proof(credential, raw_public_key)?
+    let issuer = issuer_did(credential).filter(|i| i.starts_with("did:") && i.len() > 4);
+    let proof_valid = match (issuer, credential.get("proof")) {
+        (Some(issuer), Some(proof)) => {
+            let members: Vec<&Value> = match proof {
+                Value::Array(items) => items.iter().collect(),
+                other => vec![other],
+            };
+            let mut fields_ok = !members.is_empty();
+            for m in &members {
+                fields_ok = fields_ok && proof_fields_ok(m, issuer)?;
+            }
+            fields_ok
+                && key_matches_issuer(issuer, ed25519_key)
+                && proof_shape_verifies(credential, proof, ed25519_key, mldsa44_key, opts)?
         }
-        // No issuer DID to bind the proof to, or no single proof object.
+        // No issuer DID to bind the proof to, or no proof.
         _ => false,
     };
     let time_valid = verify_temporal(credential, now_iso, clock_skew_seconds)?;
@@ -290,6 +425,65 @@ pub fn verify_explained(
         },
         chain_reason,
     ))
+}
+
+/// Verify the credential's proof by its shape (see [`verify_with_keys`]).
+fn proof_shape_verifies(
+    credential: &Value,
+    proof: &Value,
+    ed25519_key: &[u8],
+    mldsa44_key: Option<&[u8]>,
+    opts: &crate::delegation::ChainOptions,
+) -> Result<bool> {
+    let suite = |p: &Value| {
+        p.get("cryptosuite")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    match proof {
+        Value::Object(_) => match suite(proof).as_str() {
+            crate::hybrid::EDDSA_CRYPTOSUITE_ID => {
+                if opts.require_pq {
+                    return Ok(false);
+                }
+                data_integrity::verify_proof(credential, ed25519_key)
+            }
+            crate::hybrid::HYBRID_COMPOSITE_CRYPTOSUITE_ID => match mldsa44_key {
+                Some(ml) => crate::hybrid::verify_composite(credential, ed25519_key, ml),
+                None => Ok(false),
+            },
+            // An ML-DSA-44 proof needs its eddsa-jcs-2022 partner in a set.
+            _ => Ok(false),
+        },
+        Value::Array(items) => {
+            let mut suites: Vec<String> = items
+                .iter()
+                .map(|p| {
+                    let s = suite(p);
+                    if s == crate::hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID {
+                        crate::hybrid::MLDSA44_CRYPTOSUITE_ID.to_string()
+                    } else {
+                        s
+                    }
+                })
+                .collect();
+            suites.sort();
+            if suites
+                != [
+                    crate::hybrid::EDDSA_CRYPTOSUITE_ID,
+                    crate::hybrid::MLDSA44_CRYPTOSUITE_ID,
+                ]
+            {
+                return Ok(false); // exactly one Ed25519 and one ML-DSA-44 proof
+            }
+            match mldsa44_key {
+                Some(ml) => crate::hybrid::verify_dual(credential, ed25519_key, ml),
+                None => Ok(false),
+            }
+        }
+        _ => Ok(false),
+    }
 }
 
 /// Check that `now_iso` falls within [validFrom, validUntil] allowing
@@ -546,5 +740,90 @@ mod tests {
         )
         .unwrap();
         assert!(!verify(&signed, &pk(), NOW, 30).unwrap().proof_valid);
+    }
+
+    #[test]
+    fn envelope_must_be_a_vouch_credential() {
+        let ok = signed_with("assertionMethod", "did:web:agent.example.com#key-1");
+        for (key, value) in [
+            ("@context", Value::Null),
+            ("@context", json!("https://www.w3.org/ns/credentials/v2")),
+            ("@context", json!(["https://example.com/other"])),
+            ("type", json!(["VerifiableCredential"])),
+            ("type", json!("VouchCredential")),
+        ] {
+            let mut c = ok.clone();
+            if value.is_null() {
+                c.as_object_mut().unwrap().remove(key);
+            } else {
+                c[key] = value.clone();
+            }
+            assert!(verify(&c, &pk(), NOW, 30).is_err(), "{key} = {value}");
+        }
+        // An issuer that is not a DID is never bound.
+        let mut o = opts();
+        o.issuer_did = "agent.example.com".into();
+        let signed = sign_vouch_credential(
+            &o,
+            &[5u8; 32],
+            &BuildProofOptions::new("agent.example.com#key-1", "2026-04-26T10:00:00Z"),
+        )
+        .unwrap();
+        assert!(!verify(&signed, &pk(), NOW, 30).unwrap().proof_valid);
+        // A malformed proof.created is refused.
+        let mut c = ok.clone();
+        c["proof"]["created"] = json!("yesterday");
+        assert!(verify(&c, &pk(), NOW, 30).is_err());
+    }
+
+    #[test]
+    fn every_proof_shape_through_one_verifier() {
+        use crate::delegation::ChainOptions;
+        let seed = [5u8; 32];
+        let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
+        let unsigned = build_vouch_credential(&opts()).unwrap();
+        let dual = crate::hybrid::sign_dual(
+            &unsigned,
+            &seed,
+            &ml,
+            "did:web:agent.example.com#key-1",
+            "did:web:agent.example.com#key-2",
+            "2026-04-26T10:00:00Z",
+        )
+        .unwrap();
+        let none = ChainOptions::default();
+        let pq = ChainOptions {
+            require_pq: true,
+            ..Default::default()
+        };
+        let mlk = ml.public_key();
+        let run = |c: &Value, ml: Option<&[u8]>, o: &ChainOptions| {
+            verify_with_keys(c, &pk(), ml, NOW, 30, o).unwrap().0
+        };
+        assert!(run(&dual, Some(&mlk), &none).is_valid());
+        assert!(run(&dual, Some(&mlk), &pq).is_valid());
+        // A proof set without the ML-DSA key, or through the Ed25519-only form.
+        assert!(!run(&dual, None, &none).proof_valid);
+        assert!(!verify(&dual, &pk(), NOW, 30).unwrap().proof_valid);
+        // A single classical proof does not meet the post-quantum profile.
+        let single = signed_with("assertionMethod", "did:web:agent.example.com#key-1");
+        assert!(run(&single, Some(&mlk), &none).is_valid());
+        assert!(!run(&single, Some(&mlk), &pq).proof_valid);
+        // The ML-DSA member alone, or the set with an extra member.
+        let mut lone = dual.clone();
+        lone["proof"] = dual["proof"][1].clone();
+        assert!(!run(&lone, Some(&mlk), &none).proof_valid);
+        let mut extra = dual.clone();
+        extra["proof"]
+            .as_array_mut()
+            .unwrap()
+            .push(dual["proof"][0].clone());
+        assert!(!run(&extra, Some(&mlk), &none).proof_valid);
+        // An unknown cryptosuite in the set is refused at the top level.
+        let mut unknown = dual.clone();
+        let mut odd = dual["proof"][0].clone();
+        odd["cryptosuite"] = json!("some-unregistered-suite-2030");
+        unknown["proof"].as_array_mut().unwrap().push(odd);
+        assert!(!run(&unknown, Some(&mlk), &none).proof_valid);
     }
 }

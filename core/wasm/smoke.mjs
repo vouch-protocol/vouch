@@ -146,6 +146,12 @@ ok('intent-recheck high tier needs a witnessed seal',
 // Trusted roots: a credential without a chain needs none; the strict status check.
 const vrr = JSON.parse(core.verifyWithRoots(JSON.stringify(eddsa.signed_credential), pub, '2026-04-26T10:02:00Z', 30, '[]'));
 ok('verifyWithRoots without a chain', vrr.valid === true && vrr.chainValid === true);
+const vk = JSON.parse(core.verifyWithKeys(JSON.stringify(hybrid.signed_credential), hybrid.ed25519.public_key_b64, hybrid.mldsa44.public_key_b64, '2026-04-26T10:02:00Z', 30, '[]', false));
+ok('verifyWithKeys keeps the composite profile', vk.valid === true);
+const vkd = JSON.parse(core.verifyWithKeys(signedDual, pub, hybrid.mldsa44.public_key_b64, '2026-04-26T10:02:00Z', 30, '[]', true));
+ok('verifyWithKeys checks a proof set', vkd.proofValid === true);
+const vkc = JSON.parse(core.verifyWithKeys(JSON.stringify(eddsa.signed_credential), pub, null, '2026-04-26T10:02:00Z', 30, '[]', true));
+ok('verifyWithKeys refuses a classical proof when post-quantum is required', vkc.proofValid === false);
 const strict = rd('../../test-vectors/bitstring-status-list/strict-profile.json');
 let statusFailures = 0;
 for (const c of strict.credential_cases) {

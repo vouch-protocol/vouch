@@ -1989,6 +1989,19 @@ public func verifyStatus(credentialStatusJson: String, statusListCredentialJson:
     )
 })
 }
+public func verifyWithKeys(credentialJson: String, ed25519PublicKey: Data, mldsa44PublicKey: Data?, nowIso: String, clockSkewSeconds: Int64, trustedRoots: [String], requirePostQuantum: Bool)throws  -> VerifyResult {
+    return try  FfiConverterTypeVerifyResult.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_verify_with_keys(
+        FfiConverterString.lower(credentialJson),
+        FfiConverterData.lower(ed25519PublicKey),
+        FfiConverterOptionData.lower(mldsa44PublicKey),
+        FfiConverterString.lower(nowIso),
+        FfiConverterInt64.lower(clockSkewSeconds),
+        FfiConverterSequenceString.lower(trustedRoots),
+        FfiConverterBool.lower(requirePostQuantum),$0
+    )
+})
+}
 public func verifyWithRoots(credentialJson: String, publicKey: Data, nowIso: String, clockSkewSeconds: Int64, trustedRoots: [String])throws  -> VerifyResult {
     return try  FfiConverterTypeVerifyResult.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_with_roots(
@@ -2392,6 +2405,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_verify_status() != 26347) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_with_keys() != 26138) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_verify_with_roots() != 57715) {

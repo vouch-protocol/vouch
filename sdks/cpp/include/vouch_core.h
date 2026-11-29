@@ -81,6 +81,23 @@ char *vouch_verify_with_roots(const char *credential_json,
                               char **err_out);
 
 /**
+ * The top-level verifier for every proof shape: one eddsa-jcs-2022 proof, a
+ * proof set (Ed25519 and ML-DSA-44) or the earlier composite proof. Pass the
+ * ML-DSA-44 key (base64) for the last two, or NULL; require_post_quantum
+ * non-zero refuses a single classical proof. trusted_roots_json is a JSON
+ * array of root DIDs ("[]" for none). Returns JSON {proofValid, timeValid,
+ * chainValid, valid, chainReason}.
+ */
+char *vouch_verify_with_keys(const char *credential_json,
+                             const char *ed25519_public_b64,
+                             const char *mldsa44_public_b64,
+                             const char *now_iso,
+                             int64_t clock_skew_seconds,
+                             const char *trusted_roots_json,
+                             int32_t require_post_quantum,
+                             char **err_out);
+
+/**
  * Verify a dual proof (Ed25519 + ML-DSA-44). Returns "true"/"false".
  */
 char *vouch_verify_dual(const char *credential_json,

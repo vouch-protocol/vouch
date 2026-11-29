@@ -874,6 +874,11 @@ int8_t uniffi_vouch_core_uniffi_fn_func_verify_proof(RustBuffer credential_json,
 int8_t uniffi_vouch_core_uniffi_fn_func_verify_status(RustBuffer credential_status_json, RustBuffer status_list_credential_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_WITH_KEYS
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_WITH_KEYS
+RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_with_keys(RustBuffer credential_json, RustBuffer ed25519_public_key, RustBuffer mldsa44_public_key, RustBuffer now_iso, int64_t clock_skew_seconds, RustBuffer trusted_roots, int8_t require_post_quantum, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_WITH_ROOTS
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_WITH_ROOTS
 RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_with_roots(RustBuffer credential_json, RustBuffer public_key, RustBuffer now_iso, int64_t clock_skew_seconds, RustBuffer trusted_roots, RustCallStatus *_Nonnull out_status
@@ -1906,6 +1911,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_proof(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_STATUS
 uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_status(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_WITH_KEYS
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_WITH_KEYS
+uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_with_keys(void
     
 );
 #endif

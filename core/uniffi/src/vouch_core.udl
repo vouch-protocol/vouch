@@ -45,6 +45,10 @@ namespace vouch_core {
     VerifyResult verify(string credential_json, bytes public_key, string now_iso, i64 clock_skew_seconds);
     [Throws=CoreError]
     VerifyResult verify_with_roots(string credential_json, bytes public_key, string now_iso, i64 clock_skew_seconds, sequence<string> trusted_roots);
+    // Every proof shape: one eddsa-jcs-2022 proof, a proof set (Ed25519 and
+    // ML-DSA-44), or the earlier composite proof (both need the ML-DSA-44 key).
+    [Throws=CoreError]
+    VerifyResult verify_with_keys(string credential_json, bytes ed25519_public_key, bytes? mldsa44_public_key, string now_iso, i64 clock_skew_seconds, sequence<string> trusted_roots, boolean require_post_quantum);
 
     // Delegation: build a link and validate a chain's time-bound rule.
     [Throws=CoreError]
