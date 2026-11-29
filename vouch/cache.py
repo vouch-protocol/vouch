@@ -19,11 +19,15 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class CacheEntry:
-    """Represents a cached value with metadata."""
+    """Represents a cached value with metadata.
+
+    ``cached_at`` is a ``time.monotonic()`` reading, so a wall-clock jump can
+    neither keep an entry alive nor expire it early.
+    """
 
     value: str
     cached_at: float
-    ttl: int
+    ttl: float
     hits: int = 0
 
 
@@ -54,6 +58,10 @@ class CacheInterface(ABC):
     async def clear(self) -> None:
         """Clear all entries from cache."""
         pass
+
+    async def remaining_ttl(self, key: str) -> Optional[float]:
+        """Seconds until ``key`` expires, or None when unknown or absent."""
+        return None
 
 
 class MemoryCache(CacheInterface):
@@ -101,7 +109,7 @@ class MemoryCache(CacheInterface):
             entry = self._cache[key]
 
             # Check expiration
-            if time.time() > entry.cached_at + entry.ttl:
+            if time.monotonic() > entry.cached_at + entry.ttl:
                 del self._cache[key]
                 self._stats["misses"] += 1
                 return None
@@ -124,10 +132,19 @@ class MemoryCache(CacheInterface):
 
             self._cache[key] = CacheEntry(
                 value=value,
-                cached_at=time.time(),
+                cached_at=time.monotonic(),
                 ttl=ttl if ttl is not None else self._default_ttl,
             )
             self._cache.move_to_end(key)
+
+    async def remaining_ttl(self, key: str) -> Optional[float]:
+        """Seconds until ``key`` expires, or None when it is absent or expired."""
+        async with self._lock:
+            entry = self._cache.get(key)
+            if entry is None:
+                return None
+            left = entry.cached_at + entry.ttl - time.monotonic()
+            return left if left > 0 else None
 
     async def delete(self, key: str) -> bool:
         """Delete a key from cache."""
@@ -239,6 +256,17 @@ class RedisCache(CacheInterface):
         except Exception as e:
             logger.warning(f"Redis clear error: {e}")
 
+    async def remaining_ttl(self, key: str) -> Optional[float]:
+        """Seconds until ``key`` expires (Redis PTTL), or None when unknown."""
+        try:
+            ms = await self._redis.pttl(self._key(key))
+        except Exception as e:
+            logger.warning(f"Redis pttl error: {type(e).__name__}")
+            return None
+        if not isinstance(ms, int) or isinstance(ms, bool) or ms <= 0:
+            return None  # -2 absent, -1 no expiry: neither is copied into L1
+        return ms / 1000.0
+
     async def ping(self) -> bool:
         """Check Redis connectivity."""
         try:
@@ -272,7 +300,12 @@ class TieredCache(CacheInterface):
         self._l2 = l2_cache
 
     async def get(self, key: str) -> Optional[str]:
-        """Try L1 first, then L2, populating L1 on L2 hit."""
+        """Try L1 first, then L2, populating L1 on L2 hit.
+
+        L1 keeps a copy from L2 no longer than L2 itself would have kept it
+        (the smaller of L1's default TTL and L2's remaining TTL). When L2
+        cannot say how long it has left, the value is returned but not copied.
+        """
         # Try L1
         value = await self._l1.get(key)
         if value is not None:
@@ -281,8 +314,9 @@ class TieredCache(CacheInterface):
         # Try L2
         value = await self._l2.get(key)
         if value is not None:
-            # Populate L1
-            await self._l1.set(key, value)
+            left = await self._l2.remaining_ttl(key)
+            if left is not None and left > 0:
+                await self._l1.set(key, value, min(float(self._l1._default_ttl), left))
             return value
 
         return None
