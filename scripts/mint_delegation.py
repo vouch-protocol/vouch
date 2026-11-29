@@ -51,6 +51,9 @@ INTENT = {
     "target": CONTRIBUTOR_DID,
     "resource": REPO_RESOURCE,
     "role": "verified-contributor-issuer",
+    # The grant names who it authorizes, so the contributor issuer can sign
+    # under it and verifiers can follow the chain back to the root.
+    "delegatee": CONTRIBUTOR_DID,
 }
 
 

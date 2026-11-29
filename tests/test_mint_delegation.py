@@ -93,3 +93,28 @@ def test_the_everyday_run_is_unchanged(root, tmp_path):
     assert mint.main([]) == 0
     delegation = json.loads((tmp_path / "delegation.json").read_text())
     assert delegation["proof"]["cryptosuite"] == "eddsa-jcs-2022"
+
+
+def test_the_grant_names_the_contributor_issuer_so_it_can_sign_under_it(root, tmp_path):
+    import vouch
+    from vouch import Signer
+
+    assert mint.main([]) == 0
+    grant = json.loads((tmp_path / "delegation.json").read_text())
+    assert grant["credentialSubject"]["intent"]["delegatee"] == mint.CONTRIBUTOR_DID
+    issuer_keys = generate_identity("contributors.example")
+    issuer = Signer(private_key=issuer_keys.private_key_jwk, did=mint.CONTRIBUTOR_DID)
+    badge = issuer.sign(
+        intent={
+            "action": "delegate",
+            "target": mint.CONTRIBUTOR_DID,
+            "resource": mint.REPO_RESOURCE,
+        },
+        parent_credential=grant,
+    )
+    outcome = vouch.verify(
+        badge,
+        public_key=issuer.get_public_key_multikey(),
+        trusted_roots={root.did: root.public_key_jwk},
+    )
+    assert outcome[0] is True, outcome.reason
