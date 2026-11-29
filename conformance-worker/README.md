@@ -59,6 +59,12 @@ it (otherwise the session is refused), and with no DID the key's own did:key is
 used. Any other DID cannot be checked by the worker, so the minted credential
 leaves it out and names the repository instead.
 
+Every content rule of an answer (issuer, registered DID, a window dated in this
+session, the challenge's intent or list) is checked before its signature, and
+every failed check reports the same detail, so the worker cannot be used to
+learn whether some other credential's signature is good. One client address
+may open 20 sessions an hour.
+
 L3 challenges reuse the same shape.
 
 ## Local check
