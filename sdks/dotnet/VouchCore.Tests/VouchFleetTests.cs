@@ -1,4 +1,7 @@
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
 using VouchProtocol.Core;
 using Xunit;
 
@@ -134,5 +137,36 @@ public class VouchFleetTests
 
         var result = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, TrustedRoot(root));
         Assert.True(result.Ok, result.Reason);
+    }
+
+    [Fact]
+    public void SubGrantsMustNameTheCredentialBeforeThem()
+    {
+        // The shared fleet cases: credential 0 may not carry a parentGrantDigest,
+        // and a later one that carries one must carry the digest of the one before.
+        var vec = JsonDocument.Parse(File.ReadAllText("flat-delegation-vector.json")).RootElement;
+        foreach (var c in vec.GetProperty("fleet").EnumerateArray())
+        {
+            var creds = c.GetProperty("credentials").EnumerateArray().Select(x => x.GetRawText()).ToList();
+            var roots = new Dictionary<string, string>();
+            foreach (var r in c.GetProperty("trustedRoots").EnumerateObject())
+            {
+                roots[r.Name] = VouchAgent.PublicKeyForIssuer(r.Name)!;
+            }
+            string name = c.GetProperty("name").GetString()!;
+            var result = VouchFleet.VerifyDelegatedChain(creds, roots);
+            var expected = c.GetProperty("expected");
+            if (expected.ValueKind == JsonValueKind.String)
+            {
+                Assert.False(result.Ok, name);
+                Assert.Equal($"credential {c.GetProperty("index").GetInt32()}: {expected.GetString()}", result.Reason);
+            }
+            else
+            {
+                // Bound chains, and a sub-grant without a digest (the older
+                // nested form, read as before), pass the binding rule.
+                Assert.Equal("null", Vouch.PresentedChainProblem(creds));
+            }
+        }
     }
 }

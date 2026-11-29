@@ -127,6 +127,18 @@ final class VouchCoreTests: XCTestCase {
         XCTAssertNotEqual(key, try Vouch.replayKey(issuer: "did:web:a.example", proofValue: "z3abd"))
     }
 
+    func testGrantDigestMatchesTheSharedVector() throws {
+        // The jcs_canonical_form entry of test-vectors/delegation-chain/flat.json:
+        // the digest is over the JCS form (keys in UTF-16 order, shortest numbers).
+        let grant = #"{"z":[1.0,100.0,1e+21,0.5,-0.0],"\uff5a":"fullwidth z sorts after the emoji in UTF-16","\u00e9":"caf\u00e9\u2028","\ud83d\ude00":{"b":true,"a":null},"a":"\u00e9"}"#
+        XCTAssertEqual(try Vouch.grantDigest(grant), "uEiC9Kg0ybrE2PpNQyAdiffkoih4Yjswpnx8QMVSpEkPyYg")
+        // Key order does not change the digest; only a JSON object has one.
+        XCTAssertEqual(try Vouch.grantDigest(#"{"b":1,"a":2}"#), try Vouch.grantDigest(#"{"a":2,"b":1}"#))
+        for bad in ["[]", #""grant""#, "null", #"{"a":"#] {
+            XCTAssertThrowsError(try Vouch.grantDigest(bad))
+        }
+    }
+
     // MARK: FROST threshold signing
 
     func testThresholdFrostCeremonyProducesValidSignature() throws {

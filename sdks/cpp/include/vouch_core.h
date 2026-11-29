@@ -111,6 +111,25 @@ char *vouch_verify_with_keys(const char *credential_json,
 char *vouch_replay_key(const char *issuer, const char *proof_value, char **err_out);
 
 /**
+ * The digest of a signed grant (a JSON object, proof included), the value a
+ * sub-grant carries in credentialSubject.parentGrantDigest: "u" +
+ * base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). Digests compare as exact
+ * strings. NULL (with *err_out set) when the JSON does not parse or is not an
+ * object.
+ */
+char *vouch_grant_digest(const char *grant_json, char **err_out);
+
+/**
+ * The binding rule for credentials presented one by one, root first (a fleet
+ * chain). credentials_json is a JSON array of strings, each one credential's
+ * JSON text. Returns "null" when every sub-grant carries the digest of the
+ * credential before it (and credential 0 carries none), else JSON {"index",
+ * "code", "reason"} for the first credential that breaks it, where reason is
+ * "credential {index}: {code}". Run it before any credential is verified.
+ */
+char *vouch_presented_chain_problem(const char *credentials_json, char **err_out);
+
+/**
  * Verify a dual proof (Ed25519 + ML-DSA-44). Returns "true"/"false".
  */
 char *vouch_verify_dual(const char *credential_json,

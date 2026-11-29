@@ -323,6 +323,40 @@ pub extern "C" fn vouch_replay_key(
     })
 }
 
+/// The digest of a signed grant (a JSON object, proof included), the value a
+/// sub-grant carries in credentialSubject.parentGrantDigest: "u" +
+/// base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). Digests compare as exact
+/// strings. NULL (with *err_out set) when the JSON does not parse or is not an
+/// object.
+#[no_mangle]
+pub extern "C" fn vouch_grant_digest(
+    grant_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let grant = cstr_in(grant_json)?;
+        core::grant_digest(grant).map_err(|e| e.to_string())
+    })
+}
+
+/// The binding rule for credentials presented one by one, root first (a fleet
+/// chain). credentials_json is a JSON array of strings, each one credential's
+/// JSON text. Returns "null" when every sub-grant carries the digest of the
+/// credential before it (and credential 0 carries none), else JSON {"index",
+/// "code", "reason"} for the first credential that breaks it, where reason is
+/// "credential {index}: {code}". Run it before any credential is verified.
+#[no_mangle]
+pub extern "C" fn vouch_presented_chain_problem(
+    credentials_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let creds: Vec<String> = serde_json::from_str(&cstr_in(credentials_json)?)
+            .map_err(|_| "credentials_json must be a JSON array of strings".to_string())?;
+        Ok(core::presented_chain_problem(creds))
+    })
+}
+
 /// Verify a dual proof (Ed25519 + ML-DSA-44). Returns "true"/"false".
 #[no_mangle]
 pub extern "C" fn vouch_verify_dual(
@@ -932,4 +966,96 @@ pub extern "C" fn vouch_robotics_verify_safety_evidence(
         vouch_core::robotics_json::verify_safety_evidence(&cred, &pk, &entries)
             .map_err(|e| e.to_string())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    /// Call a one-argument C function and take its result or error.
+    fn call(
+        f: extern "C" fn(*const c_char, *mut *mut c_char) -> *mut c_char,
+        arg: &str,
+    ) -> Result<String, String> {
+        let arg = CString::new(arg).unwrap();
+        let mut err: *mut c_char = ptr::null_mut();
+        let out = f(arg.as_ptr(), &mut err);
+        let take = |p: *mut c_char| {
+            let s = unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_owned();
+            vouch_string_free(p);
+            s
+        };
+        if out.is_null() {
+            Err(take(err))
+        } else {
+            assert!(err.is_null());
+            Ok(take(out))
+        }
+    }
+
+    fn flat() -> Value {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/delegation-chain/flat.json"
+        );
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn grant_digest_matches_the_shared_digests() {
+        let v = flat();
+        for d in v["digests"].as_array().unwrap() {
+            let got = call(vouch_grant_digest, &d["grant"].to_string()).unwrap();
+            assert_eq!(got, d["digest"].as_str().unwrap(), "{}", d["name"]);
+        }
+        for bad in ["[]", "\"grant\"", "null", "{\"a\":"] {
+            assert!(call(vouch_grant_digest, bad).is_err(), "{bad}");
+        }
+        let mut err: *mut c_char = ptr::null_mut();
+        assert!(vouch_grant_digest(ptr::null(), &mut err).is_null());
+        assert!(!err.is_null());
+        vouch_string_free(err);
+    }
+
+    #[test]
+    fn presented_chain_problem_matches_the_shared_fleet_cases() {
+        let v = flat();
+        for case in v["fleet"].as_array().unwrap() {
+            let texts: Vec<String> = case["credentials"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c.to_string())
+                .collect();
+            let got: Value = serde_json::from_str(
+                &call(
+                    vouch_presented_chain_problem,
+                    &serde_json::to_string(&texts).unwrap(),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            match case["expected"].as_str() {
+                None => assert!(got.is_null(), "{}", case["name"]),
+                Some(code) => {
+                    let i = case["index"].as_u64().unwrap();
+                    assert_eq!(got["index"].as_u64(), Some(i), "{}", case["name"]);
+                    assert_eq!(got["code"].as_str(), Some(code), "{}", case["name"]);
+                    assert_eq!(
+                        got["reason"].as_str().unwrap(),
+                        format!("credential {i}: {code}")
+                    );
+                }
+            }
+        }
+        // The argument is an array of credential texts; a text that is not
+        // JSON is skipped here, as a non-object is.
+        assert!(call(vouch_presented_chain_problem, "[{}]").is_err());
+        assert!(call(vouch_presented_chain_problem, "{}").is_err());
+        assert_eq!(
+            call(vouch_presented_chain_problem, "[\"not json\", \"{}\"]").unwrap(),
+            "null"
+        );
+    }
 }

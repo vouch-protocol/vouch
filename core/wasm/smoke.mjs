@@ -178,5 +178,24 @@ ok('replayKey is 64 hex characters', /^[0-9a-f]{64}$/.test(core.replayKey('did:w
 ok('verifyWithRoots refuses an IP literal root',
   refuses(() => core.verifyWithRoots(plainCred, pub, '2026-04-26T10:02:00Z', 30, '["127.0.0.1"]')));
 
+// Flat delegation chains: every grant names the grant above it by digest, and
+// verifiers check that binding before any key is looked up.
+const flat = rd('../../test-vectors/delegation-chain/flat.json');
+ok(`grantDigest matches all ${flat.digests.length} shared digests`,
+  flat.digests.every((d) => core.grantDigest(JSON.stringify(d.grant)) === d.digest));
+for (const bad of ['[]', '"grant"', 'null', '5', '{"a":']) {
+  ok(`grantDigest refuses ${bad}`, refuses(() => core.grantDigest(bad)));
+}
+let flatFailures = 0;
+for (const c of flat.cases) {
+  const issuerKey = core.ed25519FromDidKey(c.credential.issuer);
+  const r = JSON.parse(core.verifyWithRoots(JSON.stringify(c.credential), issuerKey, c.now, 30, JSON.stringify(c.trustedRoots)));
+  if ((r.chainReason ?? null) !== c.expected || r.valid !== (c.expected === null)) {
+    flatFailures++;
+    console.log(`    flat case ${c.name}: got ${r.chainReason}, want ${c.expected}`);
+  }
+}
+ok(`verifyWithRoots matches all ${flat.cases.length} flat chain cases`, flatFailures === 0);
+
 console.log(`\nTOTAL: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

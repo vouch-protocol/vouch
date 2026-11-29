@@ -53,6 +53,14 @@ namespace vouch_core {
     VerifyResult verify_with_keys(string credential_json, bytes ed25519_public_key, bytes? mldsa44_public_key, string now_iso, i64 clock_skew_seconds, sequence<string> trusted_roots, boolean require_post_quantum);
     [Throws=CoreError]
     string replay_key(string issuer, string proof_value);
+    // The digest a sub-grant carries in credentialSubject.parentGrantDigest:
+    // "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))), proof included.
+    [Throws=CoreError]
+    string grant_digest(string grant_json);
+    // The fleet binding rule over credentials presented one by one, root first
+    // (each its JSON text): "null", or {"index", "code", "reason"} for the
+    // first credential whose parentGrantDigest does not bind it.
+    string presented_chain_problem(sequence<string> credentials);
 
     // Delegation: build a link and validate a chain's time-bound rule.
     [Throws=CoreError]

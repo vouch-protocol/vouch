@@ -125,4 +125,30 @@ final class VouchFleetTests: XCTestCase {
         let result = VouchFleet.verifyDelegatedChain([grant, action], trustedRoots: trustedRoot(root))
         XCTAssertTrue(result.ok, result.reason ?? "")
     }
+
+    func testSubGrantsMustNameTheCredentialBeforeThem() throws {
+        // The binding rule runs before any credential is verified, so these
+        // hand-written sub-grants are refused for their digest alone.
+        let root = try VouchAgent.create(domain: "root.example")
+        let device = try VouchAgent.create()
+        let grant = try VouchFleet.enrollDevice(
+            root: root, deviceDid: device.did, action: "read", target: "t", resource: "https://x/y")
+        func sub(_ digest: String) -> String {
+            #"{"issuer":"\#(device.did)","credentialSubject":{"parentGrantDigest":\#(digest)}}"#
+        }
+        let roots = trustedRoot(root)
+        let wrong = VouchFleet.verifyDelegatedChain([grant, sub(#""uEiAwrong""#)], trustedRoots: roots)
+        XCTAssertEqual(wrong.reason, "credential 1: delegation_parent_mismatch")
+        let notString = VouchFleet.verifyDelegatedChain([grant, sub("null")], trustedRoots: roots)
+        XCTAssertEqual(notString.reason, "credential 1: malformed_delegation")
+        let first = VouchFleet.verifyDelegatedChain([sub(#""uEiAwrong""#), grant], trustedRoots: roots)
+        XCTAssertEqual(first.reason, "credential 0: delegation_parent_mismatch")
+        // The right digest passes the binding rule; the unsigned sub-grant then
+        // fails its own verification.
+        let digest = try Vouch.grantDigest(grant)
+        let bound = sub("\"\(digest)\"")
+        XCTAssertEqual(Vouch.presentedChainProblem([grant, bound]), "null")
+        let unsigned = VouchFleet.verifyDelegatedChain([grant, bound], trustedRoots: roots)
+        XCTAssertEqual(unsigned.reason, "credential 1 failed verification")
+    }
 }

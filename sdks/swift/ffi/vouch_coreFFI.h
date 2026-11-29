@@ -313,6 +313,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_generate_mldsa44(RustCallStatus *_No
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_GRANT_DIGEST
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_GRANT_DIGEST
+RustBuffer uniffi_vouch_core_uniffi_fn_func_grant_digest(RustBuffer grant_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_MLDSA44_SIGN
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_MLDSA44_SIGN
 RustBuffer uniffi_vouch_core_uniffi_fn_func_mldsa44_sign(RustBuffer secret, RustBuffer public_key, RustBuffer message, RustCallStatus *_Nonnull out_status
@@ -321,6 +326,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_mldsa44_sign(RustBuffer secret, Rust
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_MLDSA44_VERIFY
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_MLDSA44_VERIFY
 int8_t uniffi_vouch_core_uniffi_fn_func_mldsa44_verify(RustBuffer public_key, RustBuffer message, RustBuffer signature, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_PRESENTED_CHAIN_PROBLEM
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_PRESENTED_CHAIN_PROBLEM
+RustBuffer uniffi_vouch_core_uniffi_fn_func_presented_chain_problem(RustBuffer credentials, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_RECOVERY_COMBINE_SHARES
@@ -1247,6 +1257,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_generate_mldsa44(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_GRANT_DIGEST
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_GRANT_DIGEST
+uint16_t uniffi_vouch_core_uniffi_checksum_func_grant_digest(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_MLDSA44_SIGN
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_MLDSA44_SIGN
 uint16_t uniffi_vouch_core_uniffi_checksum_func_mldsa44_sign(void
@@ -1256,6 +1272,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_mldsa44_sign(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_MLDSA44_VERIFY
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_MLDSA44_VERIFY
 uint16_t uniffi_vouch_core_uniffi_checksum_func_mldsa44_verify(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_PRESENTED_CHAIN_PROBLEM
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_PRESENTED_CHAIN_PROBLEM
+uint16_t uniffi_vouch_core_uniffi_checksum_func_presented_chain_problem(void
     
 );
 #endif

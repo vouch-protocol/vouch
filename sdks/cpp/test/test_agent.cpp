@@ -69,6 +69,35 @@ int main() {
     check(threw, "missing intent field throws");
   }
 
+  // Grant digests: over the JCS form, so key order does not matter, and only a
+  // JSON object has one.
+  {
+    vouch::Agent root = vouch::Agent::create();
+    std::string grant = root.sign("read", "t", "https://x/y");
+    std::string digest = vouch::grant_digest(grant);
+    check(digest.size() == 47 && digest.rfind("uEi", 0) == 0, "grant digest shape");
+    check(vouch::grant_digest("{\"b\":1,\"a\":2}") == vouch::grant_digest("{\"a\":2,\"b\":1}"),
+          "grant digest is over the JCS form");
+    bool threw = false;
+    try {
+      vouch::grant_digest("[]");
+    } catch (const vouch::VouchError&) {
+      threw = true;
+    }
+    check(threw, "grant digest refuses a non-object");
+
+    // A sub-grant must name the credential before it.
+    std::string bound = "{\"credentialSubject\":{\"parentGrantDigest\":\"" + digest + "\"}}";
+    std::string wrong = "{\"credentialSubject\":{\"parentGrantDigest\":\"" + digest + "x\"}}";
+    check(vouch::presented_chain_problem({grant, bound}) == "null", "bound sub-grant passes");
+    check(vouch::presented_chain_problem({grant, wrong}).find(
+              "\"reason\":\"credential 1: delegation_parent_mismatch\"") != std::string::npos,
+          "unbound sub-grant refused");
+    check(vouch::presented_chain_problem({bound, grant}).find(
+              "\"reason\":\"credential 0: delegation_parent_mismatch\"") != std::string::npos,
+          "first credential naming a parent refused");
+  }
+
   if (failures == 0) {
     std::printf("ALL C++ AGENT TESTS PASSED\n");
     return 0;

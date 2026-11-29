@@ -291,6 +291,31 @@ class Agent {
   int64_t default_expiry_;
 };
 
+// The digest of a signed grant (a JSON object, proof included): "u" +
+// base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). A sub-grant carries its
+// direct parent grant's digest in credentialSubject.parentGrantDigest; digests
+// compare as exact strings. Throws VouchError for anything but a JSON object.
+inline std::string grant_digest(const std::string& grant_json) {
+  char* err = nullptr;
+  return detail::take(vouch_grant_digest(grant_json.c_str(), &err), err);
+}
+
+// The binding rule for credentials presented one by one, root first (a fleet
+// chain): "null" when credential 0 carries no parentGrantDigest and every later
+// one that carries one carries the digest of the credential before it, else
+// JSON {"index", "code", "reason"} for the first credential that breaks it.
+// Run it before any credential is verified.
+inline std::string presented_chain_problem(const std::vector<std::string>& credentials) {
+  std::string array = "[";
+  for (size_t i = 0; i < credentials.size(); i++) {
+    if (i > 0) array.push_back(',');
+    array += "\"" + detail::json_escape(credentials[i]) + "\"";
+  }
+  array.push_back(']');
+  char* err = nullptr;
+  return detail::take(vouch_presented_chain_problem(array.c_str(), &err), err);
+}
+
 // Idiomatic wrappers over the robotics C ABI. Each function takes and returns
 // strings (JSON or base64), turns a NULL core result into a VouchError, and
 // frees the heap strings the core hands back. The wire format is unchanged; this

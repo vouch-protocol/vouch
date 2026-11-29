@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 
 namespace VouchProtocol.Core;
 
@@ -31,6 +33,8 @@ public static class Vouch
     [DllImport(Lib)] private static extern IntPtr vouch_verify_composite([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string edPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string mldsaPubB64, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_status([MarshalAs(UnmanagedType.LPUTF8Str)] string csJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string slJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_replay_key([MarshalAs(UnmanagedType.LPUTF8Str)] string issuer, [MarshalAs(UnmanagedType.LPUTF8Str)] string proofValue, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_grant_digest([MarshalAs(UnmanagedType.LPUTF8Str)] string grantJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_presented_chain_problem([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialsJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_with_keys([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string edPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? mldsaPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, long skew, [MarshalAs(UnmanagedType.LPUTF8Str)] string rootsJson, int requirePq, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_with_roots([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string pubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, long skew, [MarshalAs(UnmanagedType.LPUTF8Str)] string rootsJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_check_credential_status([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string listsJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerMldsaPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, long skew, out IntPtr err);
@@ -97,6 +101,14 @@ public static class Vouch
     /// <summary>The replay key for a credential (hex of SHA-256(issuer || 0x00 || SHA-256(proofValue))). The core keeps no state: keep a replay store keyed by this.</summary>
     public static string ReplayKey(string issuer, string proofValue)
         => Take(vouch_replay_key(issuer, proofValue, out var err), err);
+
+    /// <summary>The digest of a signed grant (a JSON object, proof included): "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). A sub-grant carries its direct parent grant's digest in credentialSubject.parentGrantDigest; digests compare as exact strings.</summary>
+    public static string GrantDigest(string grantJson)
+        => Take(vouch_grant_digest(grantJson, out var err), err);
+
+    /// <summary>The binding rule for credentials presented one by one, root first (a fleet chain): "null" when credential 0 carries no parentGrantDigest and every later one that carries one carries the digest of the credential before it, else JSON {index, code, reason} for the first credential that breaks it. Run it before any credential is verified.</summary>
+    public static string PresentedChainProblem(IReadOnlyList<string> credentials)
+        => Take(vouch_presented_chain_problem(JsonSerializer.Serialize(credentials), out var err), err);
 
     /// <summary>Verify every proof shape: one eddsa-jcs-2022 proof, a proof set (Ed25519 and ML-DSA-44) or the earlier composite proof (pass the ML-DSA-44 key for the last two; a supplied key means post-quantum is required). requirePostQuantum also requires it of every grant. Status and replay are the caller's.</summary>
     public static string VerifyWithKeys(string credentialJson, string ed25519PublicB64, string? mldsaPublicB64, string nowIso, string rootsJson = "[]", bool requirePostQuantum = false, long clockSkewSeconds = 30)

@@ -250,6 +250,41 @@ pub fn replay_key(issuer: String, proof_value: String) -> Result<String, CoreErr
     Ok(credentials::replay_key(&issuer, &proof_value)?)
 }
 
+/// The digest of a signed grant (a JSON object, proof included), the value a
+/// sub-grant carries in `credentialSubject.parentGrantDigest`: "u" +
+/// base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). Digests compare as exact
+/// strings. Errors when the JSON does not parse or is not an object.
+pub fn grant_digest(grant_json: String) -> Result<String, CoreError> {
+    vouch_core::grant_chain::grant_digest(&parse(&grant_json)?)
+        .map_err(|e| CoreError::Core(e.to_string()))
+}
+
+/// The binding rule for credentials presented one by one, root first (a fleet
+/// chain), each given as its JSON text: credential 0 carries no
+/// `parentGrantDigest`, and a later one that carries one carries the digest of
+/// the credential before it. Returns "null" when the chain is bound, else
+/// `{"index": i, "code": c, "reason": "credential {i}: {c}"}` for the first
+/// credential that breaks it (`c` is "delegation_parent_mismatch", or
+/// "malformed_delegation" for a digest that is not a string). A fleet verifier
+/// runs it before any credential is verified. A text that is not a JSON object
+/// is skipped here, as the reference skips it; the verifier refuses it when it
+/// checks that credential.
+pub fn presented_chain_problem(credentials: Vec<String>) -> String {
+    let parsed: Vec<Value> = credentials
+        .iter()
+        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .collect();
+    match vouch_core::grant_chain::presented_chain_problem(&parsed) {
+        None => "null".into(),
+        Some((index, code)) => serde_json::json!({
+            "index": index,
+            "code": code,
+            "reason": format!("credential {index}: {code}"),
+        })
+        .to_string(),
+    }
+}
+
 pub fn verify_chain_time_bound(
     chain_json: String,
     now_iso: String,

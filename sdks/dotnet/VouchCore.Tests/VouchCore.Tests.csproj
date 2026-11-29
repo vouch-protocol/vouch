@@ -39,6 +39,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>robotics-vector.json</Link>
     </None>
+    <None Include="../../../test-vectors/delegation-chain/flat.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>flat-delegation-vector.json</Link>
+    </None>
   </ItemGroup>
 
 </Project>

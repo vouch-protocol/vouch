@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Cross-device identity by per-device keys and delegation (the OSS path).
@@ -29,6 +31,7 @@ public final class VouchFleet {
 
     private static final int DEFAULT_VALID_SECONDS = 86400;
     private static final long DEFAULT_CLOCK_SKEW_SECONDS = 30;
+    private static final Pattern UNBOUND_REASON = Pattern.compile("\"reason\":\"([^\"]*)\"");
 
     private VouchFleet() {}
 
@@ -93,7 +96,13 @@ public final class VouchFleet {
      * (the child's issuer is the parent's delegatee), the resource may only
      * narrow, and the validity windows must nest. trustedRoots maps an
      * accepted root issuer DID to its base64 public key; the first
-     * credential's issuer MUST appear there.
+     * credential's issuer MUST appear there. Before any credential is
+     * verified, every sub-grant must be bound to the credential before it:
+     * credential 0 carries no parentGrantDigest, and a later credential that
+     * carries one carries the digest of the credential before it
+     * ({@link Vouch#presentedChainProblem}). The refusal is
+     * "credential {i}: delegation_parent_mismatch", or
+     * "credential {i}: malformed_delegation" for a digest that is not a string.
      */
     public static ChainResult verifyDelegatedChain(List<String> credentials, Map<String, String> trustedRoots) {
         return verifyDelegatedChain(credentials, trustedRoots, null, DEFAULT_CLOCK_SKEW_SECONDS, null, null, null);
@@ -109,6 +118,13 @@ public final class VouchFleet {
             String requireResource) {
         if (credentials == null || credentials.isEmpty()) {
             return ChainResult.fail("empty chain");
+        }
+        // Sub-grants name the credential above them by digest: checked from the
+        // credentials alone, before any key is looked up.
+        String unbound = Vouch.presentedChainProblem(credentials);
+        if (!"null".equals(unbound)) {
+            Matcher reason = UNBOUND_REASON.matcher(unbound);
+            return ChainResult.fail(reason.find() ? reason.group(1) : unbound);
         }
         RevocationCheck isRevoked = revoked != null ? revoked : id -> false;
 

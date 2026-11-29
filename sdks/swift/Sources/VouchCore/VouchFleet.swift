@@ -63,7 +63,13 @@ public enum VouchFleet {
     /// (the child's issuer is the parent's delegatee), the resource may only
     /// narrow, and the validity windows must nest. trustedRoots maps an
     /// accepted root issuer DID to its public key; the first credential's
-    /// issuer MUST appear there.
+    /// issuer MUST appear there. Before any credential is verified, every
+    /// sub-grant must be bound to the credential before it: credential 0
+    /// carries no `parentGrantDigest`, and a later credential that carries one
+    /// carries the digest of the credential before it
+    /// (``Vouch/presentedChainProblem(_:)``). The refusal is
+    /// "credential {i}: delegation_parent_mismatch", or
+    /// "credential {i}: malformed_delegation" for a digest that is not a string.
     public static func verifyDelegatedChain(
         _ credentials: [String],
         trustedRoots: [String: Data],
@@ -74,6 +80,13 @@ public enum VouchFleet {
         requireResource: String? = nil
     ) -> ChainResult {
         guard !credentials.isEmpty else { return .fail("empty chain") }
+        // Sub-grants name the credential above them by digest: checked from the
+        // credentials alone, before any key is looked up.
+        let unbound = Vouch.presentedChainProblem(credentials)
+        if unbound != "null" {
+            let verdict = (try? JSONSerialization.jsonObject(with: Data(unbound.utf8))) as? [String: Any]
+            return .fail(verdict?["reason"] as? String ?? unbound)
+        }
         let isRevoked: RevocationCheck = revoked ?? { _ in false }
 
         var passports: [VouchCredentials.Credential] = []

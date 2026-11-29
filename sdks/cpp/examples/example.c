@@ -305,6 +305,40 @@ int main(int argc, char **argv) {
     free(unsigned_cred);
     free(vec);
 
+    /* Flat delegation chains: a sub-grant names the grant above it by digest.
+     * The first digests entry of the shared vector is a signed root grant. */
+    char *flat = read_file("../../../test-vectors/delegation-chain/flat.json");
+    const char *digests = flat ? strstr(flat, "\"digests\"") : NULL;
+    char *root_grant = digests ? find_object(digests, "grant") : NULL;
+    char *want_digest = digests ? find_field(digests, "digest") : NULL;
+    char *got_digest = root_grant ? vouch_grant_digest(root_grant, &err) : NULL;
+    ok("grant digest matches the shared vector",
+       got_digest && want_digest && strcmp(got_digest, want_digest) == 0);
+    vouch_string_free(err);
+    err = NULL;
+    char *not_object = vouch_grant_digest("[]", &err);
+    ok("grant digest refuses a non-object", not_object == NULL && err != NULL);
+    vouch_string_free(err);
+    err = NULL;
+
+    /* The fleet binding rule: credential 0 may not name a parent grant. */
+    char *problem = vouch_presented_chain_problem(
+        "[\"{\\\"credentialSubject\\\":{\\\"parentGrantDigest\\\":\\\"uEiA\\\"}}\"]", &err);
+    ok("presented chain refuses a first credential that names a parent",
+       problem && strstr(problem, "\"reason\":\"credential 0: delegation_parent_mismatch\""));
+    vouch_string_free(problem);
+    vouch_string_free(err);
+    err = NULL;
+    char *bound = vouch_presented_chain_problem("[\"{}\",\"{}\"]", &err);
+    ok("presented chain without digests is bound", bound && strcmp(bound, "null") == 0);
+    vouch_string_free(bound);
+    vouch_string_free(err);
+    err = NULL;
+    vouch_string_free(got_digest);
+    free(root_grant);
+    free(want_digest);
+    free(flat);
+
     printf("\nTOTAL: %d pass, %d fail\n", pass, fail);
     return fail ? 1 : 0;
 }

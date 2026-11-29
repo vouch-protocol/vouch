@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 
 namespace VouchProtocol.Core;
 
@@ -74,7 +75,13 @@ public static class VouchFleet
     /// (the child's issuer is the parent's delegatee), the resource may only
     /// narrow, and the validity windows must nest. trustedRoots maps an
     /// accepted root issuer DID to its base64 public key; the first
-    /// credential's issuer MUST appear there.
+    /// credential's issuer MUST appear there. Before any credential is
+    /// verified, every sub-grant must be bound to the credential before it:
+    /// credential 0 carries no parentGrantDigest, and a later credential that
+    /// carries one carries the digest of the credential before it
+    /// (<see cref="Vouch.PresentedChainProblem"/>). The refusal is
+    /// "credential {i}: delegation_parent_mismatch", or
+    /// "credential {i}: malformed_delegation" for a digest that is not a string.
     /// </summary>
     public static ChainResult VerifyDelegatedChain(
         IReadOnlyList<string> credentials,
@@ -88,6 +95,15 @@ public static class VouchFleet
         if (credentials.Count == 0)
         {
             return ChainResult.Fail("empty chain");
+        }
+        // Sub-grants name the credential above them by digest: checked from the
+        // credentials alone, before any key is looked up.
+        using (JsonDocument unbound = JsonDocument.Parse(Vouch.PresentedChainProblem(credentials)))
+        {
+            if (unbound.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                return ChainResult.Fail(unbound.RootElement.GetProperty("reason").GetString()!);
+            }
         }
         RevocationCheck isRevoked = revoked ?? (_ => false);
 

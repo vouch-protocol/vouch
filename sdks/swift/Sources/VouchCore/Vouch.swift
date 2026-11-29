@@ -120,6 +120,23 @@ public enum Vouch {
         try VouchCore.replayKey(issuer: issuer, proofValue: proofValue)
     }
 
+    /// The digest of a signed grant (a JSON object, proof included): "u" +
+    /// base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). A sub-grant carries
+    /// its direct parent grant's digest in
+    /// `credentialSubject.parentGrantDigest`; digests compare as exact strings.
+    public static func grantDigest(_ grantJson: String) throws -> String {
+        try VouchCore.grantDigest(grantJson: grantJson)
+    }
+
+    /// The binding rule for credentials presented one by one, root first (a
+    /// fleet chain): "null" when credential 0 carries no `parentGrantDigest`
+    /// and every later one that carries one carries the digest of the
+    /// credential before it, else JSON `{index, code, reason}` for the first
+    /// credential that breaks it. Run it before any credential is verified.
+    public static func presentedChainProblem(_ credentials: [String]) -> String {
+        VouchCore.presentedChainProblem(credentials: credentials)
+    }
+
     // MARK: Post-quantum
 
     public static func generateMldsa44() throws -> MlDsaKeyPair { try VouchCore.generateMldsa44() }

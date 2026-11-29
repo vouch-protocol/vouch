@@ -31,6 +31,8 @@ public final class Vouch {
         Pointer vouch_verify_composite(String cred, String edPubB64, String mldsaPubB64, PointerByReference err);
         Pointer vouch_verify_status(String csJson, String slJson, PointerByReference err);
         Pointer vouch_replay_key(String issuer, String proofValue, PointerByReference err);
+        Pointer vouch_grant_digest(String grantJson, PointerByReference err);
+        Pointer vouch_presented_chain_problem(String credentialsJson, PointerByReference err);
         Pointer vouch_verify_with_keys(String cred, String edPubB64, String mldsaPubB64, String nowIso, long skew, String rootsJson, int requirePq, PointerByReference err);
         Pointer vouch_verify_with_roots(String cred, String pubB64, String nowIso, long skew, String rootsJson, PointerByReference err);
         Pointer vouch_check_credential_status(String cred, String listsJson, String issuerPubB64, String issuerMldsaPubB64, String nowIso, long skew, PointerByReference err);
@@ -119,6 +121,28 @@ public final class Vouch {
     public static String replayKey(String issuer, String proofValue) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_replay_key(issuer, proofValue, err), err);
+    }
+
+    /** The digest of a signed grant (a JSON object, proof included): "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). A sub-grant carries its direct parent grant's digest in credentialSubject.parentGrantDigest; digests compare as exact strings. */
+    public static String grantDigest(String grantJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_grant_digest(grantJson, err), err);
+    }
+
+    /** The binding rule for credentials presented one by one, root first (a fleet chain): "null" when credential 0 carries no parentGrantDigest and every later one that carries one carries the digest of the credential before it, else JSON {index, code, reason} for the first credential that breaks it. Run it before any credential is verified. */
+    public static String presentedChainProblem(java.util.List<String> credentials) {
+        StringBuilder array = new StringBuilder("[");
+        for (int i = 0; i < credentials.size(); i++) {
+            if (i > 0) {
+                array.append(',');
+            }
+            String c = credentials.get(i);
+            // A missing credential is no JSON object: the verifier refuses it later.
+            array.append(VouchCredentials.str(c == null ? "" : c));
+        }
+        array.append(']');
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_presented_chain_problem(array.toString(), err), err);
     }
 
     /** Verify every proof shape: one eddsa-jcs-2022 proof, a proof set (Ed25519 and ML-DSA-44) or the earlier composite proof (pass the ML-DSA-44 key, or null; a supplied key means post-quantum is required). requirePostQuantum also requires it of every grant. Status and replay are the caller's. */

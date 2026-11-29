@@ -1080,6 +1080,13 @@ public func generateMldsa44()throws  -> MlDsaKeyPair {
     )
 })
 }
+public func grantDigest(grantJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_grant_digest(
+        FfiConverterString.lower(grantJson),$0
+    )
+})
+}
 public func mldsa44Sign(secret: Data, publicKey: Data, message: Data)throws  -> Data {
     return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_mldsa44_sign(
@@ -1095,6 +1102,13 @@ public func mldsa44Verify(publicKey: Data, message: Data, signature: Data)throws
         FfiConverterData.lower(publicKey),
         FfiConverterData.lower(message),
         FfiConverterData.lower(signature),$0
+    )
+})
+}
+public func presentedChainProblem(credentials: [String]) -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vouch_core_uniffi_fn_func_presented_chain_problem(
+        FfiConverterSequenceString.lower(credentials),$0
     )
 })
 }
@@ -2095,10 +2109,16 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vouch_core_uniffi_checksum_func_generate_mldsa44() != 55783) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vouch_core_uniffi_checksum_func_grant_digest() != 2497) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vouch_core_uniffi_checksum_func_mldsa44_sign() != 64988) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_mldsa44_verify() != 56375) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_presented_chain_problem() != 49456) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_recovery_combine_shares() != 51111) {

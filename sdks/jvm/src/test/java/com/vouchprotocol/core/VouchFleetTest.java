@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -135,6 +138,40 @@ class VouchFleetTest {
         // Only the root key is supplied; the device link (did:key) resolves offline.
         VouchFleet.ChainResult result = VouchFleet.verifyDelegatedChain(List.of(grant, action), trustedRoot(root));
         assertTrue(result.ok, result.reason);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void subGrantsMustNameTheCredentialBeforeThem() throws Exception {
+        // The shared fleet cases: credential 0 may not carry a parentGrantDigest,
+        // and a later one that carries one must carry the digest of the one before.
+        Map<String, Object> vec = Json.parseObject(
+                Files.readString(Path.of("../../test-vectors/delegation-chain/flat.json")));
+        List<Object> fleet = (List<Object>) vec.get("fleet");
+        assertTrue(fleet.size() >= 5);
+        for (Object o : fleet) {
+            Map<String, Object> c = (Map<String, Object>) o;
+            String name = (String) c.get("name");
+            List<String> creds = new ArrayList<>();
+            for (Object cred : (List<Object>) c.get("credentials")) {
+                creds.add(Json.write(cred));
+            }
+            Map<String, String> roots = new HashMap<>();
+            for (String did : ((Map<String, Object>) c.get("trustedRoots")).keySet()) {
+                roots.put(did, VouchAgent.publicKeyForIssuer(did));
+            }
+            VouchFleet.ChainResult result = VouchFleet.verifyDelegatedChain(creds, roots);
+            Object expected = c.get("expected");
+            if (expected instanceof String) {
+                long index = Math.round((Double) c.get("index"));
+                assertFalse(result.ok, name);
+                assertEquals("credential " + index + ": " + expected, result.reason, name);
+            } else {
+                // Bound chains, and a sub-grant without a digest (the older
+                // nested form, read as before), pass the binding rule.
+                assertEquals("null", Vouch.presentedChainProblem(creds), name);
+            }
+        }
     }
 
     /** Signs a device action credential chained under grant, mirroring EnrollDevice's grant shape. */
