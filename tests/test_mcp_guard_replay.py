@@ -113,4 +113,41 @@ def test_module_docstring_describes_replay_protection():
     import vouch.mcp_guard as mod
 
     assert "does NOT provide replay protection" not in (mod.__doc__ or "")
-    assert "accepted once" in (mod.__doc__ or "")
+    assert "accepted once" in " ".join((mod.__doc__ or "").split())
+
+
+def test_untrusted_issuers_are_refused_before_verifying_or_remembering(monkeypatch):
+    from vouch import did_web
+
+    did, signer = _identity()
+    stranger_did, stranger = _identity()
+    store = MemoryNonceTracker(max_size=5)
+    server = _server(did, replay_store=store)
+    for i in range(10):
+        cred = stranger.sign(intent={"action": "read", "target": "t", "resource": f"r{i}"})
+        assert "not in trusted_dids" in _call(server.tools["read_file"], cred)
+    assert store.stats["active"] == 0
+    assert _call(server.tools["read_file"], _cred(signer)) == "read q3"
+
+    fetched = []
+    monkeypatch.setattr(did_web, "resolve_did_web_sync", lambda d, *a, **k: fetched.append(d))
+    web = {
+        "issuer": "did:web:evil.example",
+        "proof": {"verificationMethod": "did:web:evil.example#k"},
+    }
+    online = guard_mcp(FakeServer(), trusted_dids=[did])
+
+    @online.tool()
+    def read_file(path, *, vouch_credential=None):
+        return "read " + path
+
+    assert "not in trusted_dids" in _call(online.tools["read_file"], json.dumps(web))
+    assert fetched == []
+
+
+def test_replay_store_true_means_one_store_for_the_server():
+    did, signer = _identity()
+    server = _server(did, replay_store=True)
+    cred = _cred(signer)
+    assert _call(server.tools["read_file"], cred) == "read q3"
+    assert "already used" in _call(server.tools["delete_file"], cred)
