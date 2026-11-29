@@ -17,7 +17,9 @@ Two pieces:
 
   grant = enroll_device(root, device_did=..., action=..., target=..., resource=...)
       The root authorizes a device's DID for a scope. Hand the grant to the
-      device; it signs actions with `parent_credential=grant`.
+      device; it signs actions with `parent_credential=grant`. A device that
+      passes on part of its scope signs a sub-grant with
+      `parent_credential=grant` and hands on `vouch.grant_chain(grant, sub)`.
 
   result = verify_delegated_chain([grant, action_credential],
                                   trusted_roots={root_did: root_public_key})
@@ -33,6 +35,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Union
 
 from vouch.attenuation import capability_view, inherit, non_expansion
+from vouch.grant_chain import presented_chain_problem
 from vouch.signer import Signer
 from vouch.verifier import CredentialPassport, MissingMLDSA44KeyError, Verifier, verify
 
@@ -122,6 +125,14 @@ def verify_delegated_chain(
     same rule the verifier applies to embedded chains). Validity windows must
     nest.
 
+    Before any credential is verified, every sub-grant must be bound to the
+    credential before it: credential 0 carries no ``parentGrantDigest``, and a
+    later credential that carries one carries the digest of the credential
+    before it (`vouch.grant_chain.presented_chain_problem`). The refusal is
+    ``"credential {i}: delegation_parent_mismatch"``, or
+    ``"credential {i}: malformed_delegation"`` for a digest that is not a
+    string.
+
     Args:
       credentials: the presented chain, root grant first, leaf action last.
       trusted_roots: a ``{did: public_key}`` map of accepted root issuers. The
@@ -149,6 +160,12 @@ def verify_delegated_chain(
     """
     if not credentials:
         return FleetResult(ok=False, reason="empty chain")
+    # Sub-grants name the credential above them by digest: checked from the
+    # credentials alone, before any key is looked up.
+    unbound = presented_chain_problem(credentials)
+    if unbound is not None:
+        index, code = unbound
+        return FleetResult(ok=False, reason=f"credential {index}: {code}")
     trusted_roots = trusted_roots or {}
     is_revoked = _revocation_oracle(revoked)
     resolver_verifier = Verifier(allow_did_resolution=allow_did_resolution)

@@ -11,7 +11,7 @@
         "path": [
           "credentialSubject",
           "delegationChain",
-          0,
+          1,
           "parentCredential",
           "padding"
         ],
@@ -28,7 +28,7 @@
         "path": [
           "credentialSubject",
           "delegationChain",
-          0,
+          1,
           "parentCredential",
           "padding"
         ],

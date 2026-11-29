@@ -22,7 +22,7 @@ import json
 import sys
 from datetime import datetime, timedelta, timezone
 
-from vouch import Signer, generate_identity, multikey
+from vouch import Signer, generate_identity, grant_chain, multikey
 from vouch.verifier import Verifier, verify_delegation_chain
 
 CALENDAR = "https://calendar.example.com/alice"
@@ -112,9 +112,11 @@ sub_grant = assistant.sign(
     valid_seconds=3600,
 )
 print("  assistant -> sub-agent   read only, maxSpend $20")
+# The sub-agent is handed the grant chain: Alice's grant, then the assistant's.
+sub_chain = grant_chain(root_grant, sub_grant)
 chain = sub_agent.sign(
     intent={"action": "read", "target": "calendar", "resource": CALENDAR},
-    parent_credential=sub_grant,
+    parent_credential=sub_chain,
     valid_from=NOW,
 )["credentialSubject"]["delegationChain"]
 
@@ -123,7 +125,7 @@ print("\nSub-agent actions")
 # a) read
 leaf = sub_agent.sign(
     intent={"action": "read", "target": "calendar", "resource": CALENDAR + "/events"},
-    parent_credential=sub_grant,
+    parent_credential=sub_chain,
     valid_from=NOW,
 )
 actual, why = verdict(leaf, sub_agent)
@@ -132,7 +134,7 @@ report("a) read the calendar", "ALLOWED", actual, why)
 # b) spend $15 under the $20 cap
 leaf = sub_agent.sign(
     intent={"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 15},
-    parent_credential=sub_grant,
+    parent_credential=sub_chain,
     valid_from=NOW,
 )
 actual, why = verdict(leaf, sub_agent)
@@ -140,7 +142,7 @@ report("b) spend $15 (cap $20)", "ALLOWED", actual, why)
 
 # c) update: outside the sub-agent's grant
 update = {"action": "update", "target": "calendar", "resource": CALENDAR}
-refused = try_sign(sub_agent, update, sub_grant)
+refused = try_sign(sub_agent, update, sub_chain)
 actual, why = verdict(hand_built(sub_agent, update, chain), sub_agent)
 report(
     "c) update the calendar (granted read only)", "DENIED", actual, f"{refused}; verifier: {why}"
@@ -148,7 +150,7 @@ report(
 
 # d) spend $30 over the $20 cap
 over = {"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 30}
-refused = try_sign(sub_agent, over, sub_grant)
+refused = try_sign(sub_agent, over, sub_chain)
 actual, why = verdict(hand_built(sub_agent, over, chain), sub_agent)
 report("d) spend $30 (cap $20)", "DENIED", actual, f"{refused}; verifier: {why}")
 
@@ -172,7 +174,7 @@ for case, extra, act in (
     ("e2) grandchild granted a $100 cap", {"policy": {"maxSpend": 100}}, {"amount": 100}),
 ):
     wide = regrant(extra)
-    refused = try_sign(sub_agent, wide, sub_grant)
+    refused = try_sign(sub_agent, wide, sub_chain)
     # The dishonest path: sub-agent signs the wider grant anyway, and the
     # grandchild acts under it.
     links = copy.deepcopy(chain)

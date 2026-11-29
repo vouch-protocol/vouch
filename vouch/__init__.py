@@ -10,6 +10,10 @@ __version__ = "3.0.0"
 # Core signing/verification
 from .signer import Signer, sign
 from .verifier import Verifier, Passport, VerificationError, DelegationLink, verify
+
+# Flat delegation chains: a sub-grant names its parent grant by digest, and a
+# delegatee is handed the grant chain (a list of grants, root first).
+from .grant_chain import GrantDigestError, grant_chain, grant_digest
 from .auditor import Auditor
 
 # One-object identity and the read-friendly credential wrapper (ergonomic sugar
@@ -511,6 +515,10 @@ __all__ = [
     "VerificationError",
     "DelegationLink",
     "Auditor",
+    # Flat delegation chains
+    "grant_digest",
+    "grant_chain",
+    "GrantDigestError",
     # Root of Trust for machine identity
     "build_root_of_trust",
     "build_recognized_issuer",

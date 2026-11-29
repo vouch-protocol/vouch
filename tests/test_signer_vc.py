@@ -21,7 +21,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from jwcrypto import jwk
 
-from vouch import data_integrity, multikey, vc
+from vouch import data_integrity, grant_chain, grant_digest, multikey, vc
 from vouch.signer import Signer
 
 
@@ -302,15 +302,21 @@ def test_delegation_chain_deep_chain_allowed_v17():
     signers = [_new_signer(f"did:web:agent{i}.example.com") for i in range(8)]
 
     # Each hop restates the scope and names the next hop as its delegatee.
-    cred = signers[0].sign(intent={**intent_template, "delegatee": signers[1].did})
+    # Each sub-grant is bare and names its parent grant by digest; each hop is
+    # handed the grant chain so far.
+    grants = [signers[0].sign(intent={**intent_template, "delegatee": signers[1].did})]
     # Six hops: the sixth was previously rejected by the depth limit.
     for i, s in enumerate(signers[1:7], start=1):
-        cred = s.sign(
+        sub = s.sign(
             intent={**intent_template, "delegatee": signers[i + 1].did},
-            parent_credential=cred,
+            parent_credential=grants,
         )
+        assert "delegationChain" not in sub["credentialSubject"]
+        assert sub["credentialSubject"]["parentGrantDigest"] == grant_digest(grants[-1])
+        grants = grant_chain(grants, sub)
 
-    assert len(cred["credentialSubject"]["delegationChain"]) == 6
+    leaf = signers[7].sign(intent=dict(intent_template), parent_credential=grants)
+    assert len(leaf["credentialSubject"]["delegationChain"]) == 7
 
 
 # ---------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Generate test-vectors/delegation-chain/vector.json.
+Generate test-vectors/delegation-chain/vector.json, size-guard.json and
+flat.json (and grant-proofs-pq.json with --pq).
 
 These vectors pin delegation chain verification (Specification 9.3) across every
 SDK. Each case is a signed Vouch Credential whose `delegationChain` links embed
@@ -25,7 +26,7 @@ import json
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -63,9 +64,10 @@ def _issue(
     parent: Optional[Dict[str, Any]] = None,
     chain: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """Sign exactly as Signer.sign does, with a fixed proof `created`."""
+    """Sign as signers did before flat chains (the older nested form, which
+    vector.json pins), with a fixed proof `created`."""
     if parent is not None:
-        chain = signer._extend_delegation_chain_from_parent(parent, intent)
+        chain = _nested_chain(signer, parent, intent)
         valid_from, valid_seconds = _clamp_to_parent_window(parent, valid_from, valid_seconds)
     cred = vc.build_vouch_credential(
         issuer_did=signer.did,
@@ -79,6 +81,16 @@ def _issue(
         cred, signer._raw_priv, signer.verification_method_id(), created=valid_from
     )
     return cred
+
+
+def _nested_chain(
+    signer: Signer, parent: Dict[str, Any], intent: Dict[str, Any]
+) -> List[Dict[str, Any]]:
+    """The older nested form: the parent grant's own embedded chain, then a
+    link to the parent. A sub-grant built this way embeds the whole chain
+    above it, so each hop doubles the size."""
+    parent_chain = parent["credentialSubject"].get("delegationChain") or []
+    return list(parent_chain) + [_link(parent, signer.did, intent)]
 
 
 def _link(parent: Dict[str, Any], subject: str, child_intent: Dict[str, Any]) -> Dict[str, Any]:
@@ -805,10 +817,12 @@ SIZE_OUT = OUT.parent / "size-guard.json"
 
 def size_guard() -> Dict[str, Any]:
     """The 1 MiB encoded-chain guard. Each case copies `baseCase` from
-    vector.json and pads one grant inside its chain, so the padding breaks that
-    grant's signature: under the limit the signature check refuses it, over the
-    limit the guard refuses it first."""
-    path = ["credentialSubject", "delegationChain", 0, "parentCredential", "padding"]
+    vector.json and pads the last grant inside its chain, so the padding breaks
+    that grant's signature: under the limit the signature check refuses it,
+    over the limit the guard refuses it first. (Padding an earlier grant of a
+    nested chain would also break the next grant's binding to it, which the
+    pre-filter refuses before any signature is checked.)"""
+    path = ["credentialSubject", "delegationChain", 1, "parentCredential", "padding"]
     return {
         "description": (
             "Encoded-size guard for delegation chains. For each case, copy the credential of "
@@ -1096,6 +1110,536 @@ def pq_vector() -> Dict[str, Any]:
     }
 
 
+FLAT_OUT = OUT.parent / "flat.json"
+
+#: Every flat.json case credential is valid from T0 for one day, its proof
+#: created at T0.
+FLAT_SECONDS = 86400
+#: Fleet credentials are presented one by one and checked at the time of the
+#: run, so they stay valid for a century.
+FLEET_SECONDS = int((datetime(2126, 11, 10, tzinfo=timezone.utc) - T0).total_seconds())
+
+
+def _build(
+    signer: Signer,
+    intent: Dict[str, Any],
+    cid: str,
+    *,
+    chain: Optional[List[Dict[str, Any]]] = None,
+    digest: Optional[str] = None,
+    valid_seconds: int = FLAT_SECONDS,
+    subject_over: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """A credential exactly as Signer.sign builds it, valid from T0, with its
+    proof created at T0. `subject_over` writes credentialSubject fields by
+    hand (fields the signer never writes) before it is signed."""
+    cred = vc.build_vouch_credential(
+        issuer_did=signer.did,
+        intent=intent,
+        valid_seconds=valid_seconds,
+        delegation_chain=chain or None,
+        credential_id=cid,
+        valid_from=T0,
+        parent_grant_digest=digest,
+    )
+    cred["credentialSubject"].update(subject_over or {})
+    cred["proof"] = data_integrity.build_proof(
+        cred, signer._raw_priv, signer.verification_method_id(), created=T0
+    )
+    return cred
+
+
+def _issue_under(
+    signer: Signer,
+    intent: Dict[str, Any],
+    cid: str,
+    parent: Any,
+    *,
+    valid_seconds: int = FLAT_SECONDS,
+) -> Dict[str, Any]:
+    """Sign under a grant or a grant chain through the reference signer's own
+    checks and output: a bare sub-grant naming its parent by digest, or a
+    credential with one link per grant."""
+    chain, digest, valid_from, valid_seconds = signer._delegation_from_parent(
+        parent, intent, T0, valid_seconds
+    )
+    assert valid_from == T0
+    return _build(signer, intent, cid, chain=chain, digest=digest, valid_seconds=valid_seconds)
+
+
+def _grant_intent(delegatee: str) -> Dict[str, Any]:
+    return {"action": "read", "target": "calendar", "resource": CAL, "delegatee": delegatee}
+
+
+def _leaf_intent() -> Dict[str, Any]:
+    return {"action": "read", "target": "calendar", "resource": CAL}
+
+
+def _plain_links(grants: List[Dict[str, Any]], intent: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """One link per grant in the exact link shape, built by hand: no signer
+    check and no copying of embedded chains, for chains a verifier must refuse."""
+    links = []
+    for j, grant in enumerate(grants):
+        step = grants[j + 1]["credentialSubject"]["intent"] if j + 1 < len(grants) else intent
+        delegatee = grant["credentialSubject"]["intent"]["delegatee"]
+        links.append(_link(grant, delegatee, step))
+    return links
+
+
+def _generated(form: str, n: int) -> Dict[str, Any]:
+    """The n-link construction every runner rebuilds (the `generator` entry
+    of flat.json). Identity j is _signer(f"gen-{j}"); gen-0 is the root."""
+    people = [_signer(f"gen-{j}") for j in range(n + 1)]
+    prefix = "9" if form == "flat" else "a"
+
+    def cid(j: int) -> str:
+        return f"urn:uuid:00000000-0000-4000-{prefix}{n:03d}-{j:012d}"
+
+    grants: List[Dict[str, Any]] = []
+    for j in range(1, n + 1):
+        intent = _grant_intent(people[j].did)
+        if j == 1:
+            grant = _build(people[0], intent, cid(1))
+        elif form == "flat":
+            grant = _issue_under(people[j - 1], intent, cid(j), grants)
+        else:
+            chain = _nested_chain(people[j - 1], grants[-1], intent)
+            grant = _build(people[j - 1], intent, cid(j), chain=chain)
+        grants.append(grant)
+    leaf_intent = _leaf_intent()
+    if form == "flat":
+        return _issue_under(people[n], leaf_intent, cid(0), grants)
+    return _build(
+        people[n], leaf_intent, cid(0), chain=_nested_chain(people[n], grants[-1], leaf_intent)
+    )
+
+
+def _spellings(grant: Dict[str, Any]) -> List[Tuple[str, str, str]]:
+    """The right SHA-256 hash of `grant`, spelled every way but the right one."""
+    import base64
+
+    from vouch.jcs import canonicalize
+
+    raw = hashlib.sha256(canonicalize(grant)).digest()
+    multihash = b"\x12\x20" + raw
+
+    def b64url(data: bytes) -> str:
+        return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+    return [
+        ("base58btc", "z" + multikey._b58encode(multihash), "base58btc ('z')"),
+        (
+            "base64url_padded",
+            "u" + base64.urlsafe_b64encode(multihash).decode(),
+            "base64url with '=' padding",
+        ),
+        ("base16_upper", "F" + multihash.hex().upper(), "upper-case hex ('F')"),
+        ("no_multihash_prefix", "u" + b64url(raw), "the bare hash, without 0x12 0x20"),
+        (
+            "other_multihash_code",
+            "u" + b64url(b"\x16\x20" + raw),
+            "the same bytes labelled sha3-256 (0x16)",
+        ),
+    ]
+
+
+def flat_vector() -> Dict[str, Any]:
+    """Flat delegation chains: grant digests, sub-grants that name their parent
+    by digest, and the binding rule every verifier applies."""
+    from vouch.attenuation import encoded_size
+    from vouch.fleet import verify_delegated_chain
+    from vouch.grant_chain import grant_chain, grant_digest, presented_chain_problem
+
+    at_now = datetime.fromisoformat(NOW.replace("Z", "+00:00"))
+    root, root2, a, b, c = (_signer(n) for n in ("root", "root-2", "a", "b", "c"))
+    seq = [0]
+
+    def cid() -> str:
+        seq[0] += 1
+        return f"urn:uuid:00000000-0000-4000-b000-{seq[0]:012d}"
+
+    def grant_to(signer: Signer, delegatee: Signer, **kw: Any) -> Dict[str, Any]:
+        return _build(signer, _grant_intent(delegatee.did), cid(), **kw)
+
+    def under(grants: List[Dict[str, Any]], holder: Signer) -> Dict[str, Any]:
+        """A credential by `holder` over a chain put together by hand."""
+        return _build(holder, _leaf_intent(), cid(), chain=_plain_links(grants, _leaf_intent()))
+
+    # root -> a -> b, all read on the calendar, through the real signer.
+    g1 = grant_to(root, a)
+    g2 = _issue_under(a, _grant_intent(b.did), cid(), g1)
+    b_chain = grant_chain(g1, g2)
+    b_links = _issue_under(b, _leaf_intent(), cid(), b_chain)["credentialSubject"][
+        "delegationChain"
+    ]
+    # a also holds a grant from a second root, with the same scope.
+    g1_other = grant_to(root2, a)
+    g2_other = _issue_under(a, _grant_intent(b.did), cid(), g1_other)
+    # The older nested form of a's sub-grant: it embeds the chain above it.
+    g2_nested = grant_to(a, b, chain=_nested_chain(a, g1, _grant_intent(b.did)))
+
+    cases: List[Dict[str, Any]] = []
+
+    def case(name, credential, expected, note, roots=None):
+        roots = roots or [root.did]
+        got = verify_delegation_chain(credential, now=at_now, trusted_roots=roots)
+        if got != expected:
+            raise SystemExit(f"{name}: reference returned {got!r}, intended {expected!r}")
+        cases.append(
+            {
+                "name": name,
+                "note": note,
+                "now": NOW,
+                "trustedRoots": roots,
+                "credential": credential,
+                "expected": expected,
+            }
+        )
+
+    gen_root = _signer("gen-0").did
+    for n in (1, 2, 3, 5, 10, 20):
+        case(
+            f"flat_{n}_link{'s' if n > 1 else ''}",
+            _generated("flat", n),
+            None,
+            f"the generator's flat construction with links = {n}: every sub-grant names its "
+            "parent by digest and the credential carries one link per grant",
+            roots=[gen_root],
+        )
+
+    # Older nested grants still verify, and mix with flat ones.
+    g3_mixed = _issue_under(b, _grant_intent(c.did), cid(), g2_nested)
+    case(
+        "mixed_nested_then_flat",
+        _issue_under(c, _leaf_intent(), cid(), grant_chain(g2_nested, g3_mixed)),
+        None,
+        "a's sub-grant is in the older nested form and b's names it by digest; the first "
+        "link is copied from a's embedded chain",
+    )
+    case(
+        "second_root_chain",
+        _issue_under(b, _leaf_intent(), cid(), grant_chain(g1_other, g2_other)),
+        None,
+        "the same delegate's chain under the second root, presented honestly",
+        roots=[root2.did],
+    )
+    empty = grant_to(a, b, digest=grant_digest(g1), subject_over={"delegationChain": []})
+    case(
+        "digest_with_empty_embedded_chain",
+        under([g1, empty], b),
+        None,
+        "an empty embedded chain is no chain: the digest binds the grant",
+    )
+
+    # The first grant must be a root grant.
+    case(
+        "first_grant_names_a_parent",
+        under([g2], b),
+        "delegation_parent_mismatch",
+        "the root grant is cut off: a's sub-grant is presented as the first grant, even with "
+        "a trusted as a root",
+        roots=[a.did],
+    )
+    case(
+        "first_grant_embeds_a_chain",
+        under([g2_nested], b),
+        "delegation_parent_mismatch",
+        "an older nested sub-grant is presented as the first grant",
+        roots=[a.did],
+    )
+
+    # Every later grant must be bound to the grant before it.
+    case(
+        "second_grant_unbound",
+        under([g1, grant_to(a, b)], b),
+        "delegation_parent_mismatch",
+        "a's grant to b names no parent grant (no digest, no embedded chain)",
+    )
+    case(
+        "spliced_grant_from_another_root",
+        under([g1, g2_other], b),
+        "delegation_parent_mismatch",
+        "a holds grants from two roots; its sub-grant made under the second root's grant is "
+        "presented under the first root's grant",
+    )
+    case(
+        "digest_names_grandparent",
+        under([g1, g2, grant_to(b, c, digest=grant_digest(g1))], c),
+        "delegation_parent_mismatch",
+        "b's sub-grant carries the digest of the root grant instead of a's grant",
+    )
+    other_nested = grant_to(a, b, chain=_nested_chain(a, g1_other, _grant_intent(b.did)))
+    case(
+        "nested_embedded_chain_differs",
+        under([g1, other_nested], b),
+        "delegation_parent_mismatch",
+        "an older nested sub-grant made under the second root's grant is presented under the "
+        "first root's grant: its embedded chain is not the links before it",
+    )
+    for spelling, value, how in _spellings(g1):
+        case(
+            f"digest_spelled_{spelling}",
+            under([g1, grant_to(a, b, digest=value)], b),
+            "delegation_parent_mismatch",
+            f"the right hash of the root grant, spelled as {how}: digests compare as exact strings",
+        )
+
+    # A binding field of the wrong type, or both bindings, is malformed.
+    for name, value in (("null", None), ("number", 5), ("object", {})):
+        case(
+            f"digest_{name}",
+            under([g1, grant_to(a, b, subject_over={"parentGrantDigest": value})], b),
+            "malformed_delegation",
+            f"parentGrantDigest is {json.dumps(value)}: present, and not a string",
+        )
+    case(
+        "embedded_chain_null",
+        under([g1, grant_to(a, b, subject_over={"delegationChain": None})], b),
+        "malformed_delegation",
+        "the grant's delegationChain is null: present, and not a list",
+    )
+    both = grant_to(
+        a,
+        b,
+        chain=_nested_chain(a, g1, _grant_intent(b.did)),
+        subject_over={"parentGrantDigest": grant_digest(g1)},
+    )
+    case(
+        "both_bindings",
+        under([g1, both], b),
+        "malformed_delegation",
+        "the grant carries a digest and an embedded chain",
+    )
+
+    # Where the binding rule sits among the other checks.
+    tampered = copy.deepcopy(b_links)
+    tampered[0]["parentCredential"]["credentialSubject"]["intent"]["action"] = ["read", "delete"]
+    case(
+        "tampered_first_grant",
+        _build(b, _leaf_intent(), cid(), chain=tampered),
+        "delegation_parent_mismatch",
+        "the root grant is edited after signing: a's sub-grant no longer names it, which the "
+        "pre-filter sees before any signature is checked",
+    )
+    tampered = copy.deepcopy(b_links)
+    tampered[1]["parentCredential"]["credentialSubject"]["intent"]["action"] = "update"
+    case(
+        "tampered_last_grant",
+        _build(b, _leaf_intent(), cid(), chain=tampered),
+        "delegation_signature_invalid",
+        "a's sub-grant is edited after signing: its binding still holds, its signature does not",
+    )
+    unsigned = copy.deepcopy(b_links)
+    del unsigned[1]["parentCredential"]
+    case(
+        "link_without_grant",
+        _build(b, _leaf_intent(), cid(), chain=unsigned),
+        "delegation_link_unsigned",
+        "a link carries no grant: the binding rule is skipped and the link is refused as "
+        "unsigned, as before",
+    )
+
+    generated = []
+    for form, n, expected, note in (
+        ("flat", 200, None, "200 flat links stay well under the 1 MiB guard"),
+        ("nested", 9, None, "the older nested form at 9 links is still under the guard"),
+        (
+            "nested",
+            10,
+            "verifier_budget_exceeded",
+            "the older nested form doubles per hop: 10 links are over the guard",
+        ),
+    ):
+        leaf = _generated(form, n)
+        got = verify_delegation_chain(leaf, now=at_now, trusted_roots=[gen_root])
+        if got != expected:
+            raise SystemExit(f"{form} {n}: reference returned {got!r}, intended {expected!r}")
+        generated.append(
+            {
+                "name": f"{form}_{n}_links",
+                "note": note,
+                "form": form,
+                "links": n,
+                "now": NOW,
+                "trustedRoots": [gen_root],
+                "expectedChainBytes": encoded_size(leaf["credentialSubject"]["delegationChain"]),
+                "expectedCredentialDigest": grant_digest(leaf),
+                "expected": expected,
+            }
+        )
+
+    pq_cases = {k["name"]: k for k in json.loads(PQ_OUT.read_text(encoding="utf-8"))["cases"]}
+    pq_grant = pq_cases["set_grant_both_members_valid_key_known"]["credential"][
+        "credentialSubject"
+    ]["delegationChain"][0]["parentCredential"]
+    jcs_sample = {
+        "z": [1.0, 100.0, 1e21, 0.5, -0.0],
+        "ｚ": "fullwidth z sorts after the emoji in UTF-16",
+        "é": "café ",
+        "\U0001f600": {"b": True, "a": None},
+        "a": "é",
+    }
+    digests = [
+        {"name": name, "note": note, "grant": value, "digest": grant_digest(value)}
+        for name, value, note in (
+            ("root_grant", g1, "a root grant, proof included"),
+            ("sub_grant", g2, "a sub-grant: it carries the digest of the root grant"),
+            ("proof_set_grant", pq_grant, "a grant with a proof set: the digest covers both"),
+            (
+                "jcs_canonical_form",
+                jcs_sample,
+                "the digest is over the JCS form: keys sorted by UTF-16 code units, numbers "
+                "in shortest form, -0 written as 0",
+            ),
+        )
+    ]
+
+    # Fleet chains: credentials presented one by one, root first.
+    def fleet_grant(signer: Signer, delegatee: Signer, **kw: Any) -> Dict[str, Any]:
+        return grant_to(signer, delegatee, valid_seconds=FLEET_SECONDS, **kw)
+
+    f1 = fleet_grant(root, a)
+    f1_other = fleet_grant(root, a)  # a second grant from the same root to a
+    f2 = _issue_under(a, _grant_intent(b.did), cid(), f1, valid_seconds=FLEET_SECONDS)
+    f_leaf = _issue_under(
+        b, _leaf_intent(), cid(), grant_chain(f1, f2), valid_seconds=FLEET_SECONDS
+    )
+    f2_nested = fleet_grant(a, b, chain=_nested_chain(a, f1, _grant_intent(b.did)))
+    f_leaf_nested = _build(
+        b,
+        _leaf_intent(),
+        cid(),
+        chain=_nested_chain(b, f2_nested, _leaf_intent()),
+        valid_seconds=FLEET_SECONDS,
+    )
+    f2_null = fleet_grant(a, b, subject_over={"parentGrantDigest": None})
+    keys = {root.did: root.get_public_key_multikey(), a.did: a.get_public_key_multikey()}
+    fleet = []
+    for name, creds, root_did, expected, note in (
+        ("fleet_valid", [f1, f2, f_leaf], root.did, None, "root grant, a's sub-grant, b's action"),
+        (
+            "fleet_older_nested",
+            [f1, f2_nested, f_leaf_nested],
+            root.did,
+            None,
+            "a sub-grant without a digest (the older nested form) is read as before",
+        ),
+        (
+            "fleet_first_credential_names_a_parent",
+            [f2, f_leaf],
+            a.did,
+            (0, "delegation_parent_mismatch"),
+            "the root grant is cut off, even with a trusted as a root",
+        ),
+        (
+            "fleet_digest_mismatch",
+            [f1_other, f2, f_leaf],
+            root.did,
+            (1, "delegation_parent_mismatch"),
+            "a's sub-grant was made under another grant from the same root to a",
+        ),
+        (
+            "fleet_digest_not_a_string",
+            [f1, f2_null, f_leaf],
+            root.did,
+            (1, "malformed_delegation"),
+            "parentGrantDigest is null",
+        ),
+    ):
+        trusted = {root_did: keys[root_did]}
+        got = presented_chain_problem(creds)
+        result = verify_delegated_chain(creds, trusted_roots=trusted, replay_store=False)
+        if got != expected or result.ok is not (expected is None):
+            raise SystemExit(f"{name}: reference returned {got!r} / {result.reason!r}")
+        if expected is not None and result.reason != f"credential {expected[0]}: {expected[1]}":
+            raise SystemExit(f"{name}: fleet reason {result.reason!r}")
+        fleet.append(
+            {
+                "name": name,
+                "note": note,
+                "trustedRoots": trusted,
+                "credentials": creds,
+                "expected": None if expected is None else expected[1],
+                "index": None if expected is None else expected[0],
+            }
+        )
+
+    return {
+        "description": (
+            "Flat delegation chains. A sub-grant names the grant it was made under in "
+            "credentialSubject.parentGrantDigest: the digest of that whole grant, proof "
+            "included, 'u' + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). A credential "
+            "signed under a grant chain carries one delegationChain link per grant, root first. "
+            "`digests`: grant_digest(grant) must equal `digest`, compared as exact strings. "
+            "`cases`: the format of vector.json; evaluate verify_delegation_chain at `now` "
+            "with `trustedRoots`. The binding rule runs at the end of the pre-filter, only when "
+            "every link's parentCredential is an object, link by link: a parentGrantDigest that "
+            "is not a string, a delegationChain that is not a list, or a digest together with "
+            "a non-empty embedded chain is malformed_delegation; the first link's grant must "
+            "carry neither; every later link's grant must carry the digest of the grant before "
+            "it or (the older nested form) embed a chain JCS-equal to the links before it; "
+            "otherwise delegation_parent_mismatch. `generated`: build the chain the `generator` "
+            "entry describes for the case's `form` and `links`; the JCS length of its "
+            "delegationChain must be `expectedChainBytes` and grant_digest of the credential "
+            "`expectedCredentialDigest` (the flat_N_links cases are the same construction). "
+            "`fleet`: credentials presented one by one, root first, to the fleet verifier with "
+            "`trustedRoots` (DID to Multikey); credential 0 may not carry a parentGrantDigest, "
+            "and a later one that carries one must carry the digest of the credential before "
+            "it. `expected` is null when the chain verifies, otherwise the code, and the fleet "
+            "refusal is 'credential {index}: {expected}'. Fleet credentials stay valid until "
+            "2126, so check them at the time of the run."
+        ),
+        "spec": "Specification 9.2 and 9.3 (v1.7 draft): flat delegation chains",
+        "version": "1.0",
+        "generator": {
+            "identities": (
+                "identity j (0 to links) is the did:key of the Ed25519 seed "
+                "SHA-256(UTF-8('vouch-delegation-chain-vector:gen-' + j)); identity 0 is the root"
+            ),
+            "credential": (
+                "every credential is a Vouch Credential as signers build it: @context [VC 2.0, "
+                "https://vouch-protocol.com/contexts/v1], id, type [VerifiableCredential, "
+                "VouchCredential], issuer, validFrom 2026-11-10T00:00:00Z, validUntil "
+                "2026-11-11T00:00:00Z, credentialSubject {id: the issuer, vouchVersion: '1.0', "
+                "intent, and parentGrantDigest or delegationChain when present}, and one "
+                "eddsa-jcs-2022 proof created at validFrom by '<issuer>#key-1' for "
+                "assertionMethod"
+            ),
+            "ids": (
+                "grant j (1 to links) is urn:uuid:00000000-0000-4000-P{links:03d}-{j:012d} and "
+                "the credential the same with j = 0, where P is '9' for flat and 'a' for nested"
+            ),
+            "grantIntent": _grant_intent("<identity j>"),
+            "credentialIntent": _leaf_intent(),
+            "grants": (
+                "grant j is issued by identity j-1 to identity j; grant 1 is a root grant. "
+                "flat: grant j >= 2 carries parentGrantDigest = grant_digest(grant j-1). "
+                "nested: grant j >= 2 carries delegationChain = grant j-1's own delegationChain "
+                "(grant 1 has none) followed by the link for grant j-1"
+            ),
+            "link": (
+                "the link for grant j: {issuer: grant j's issuer, subject: identity j, intent: "
+                "the intent signed at the next step (grant j+1's, or the credential's for the "
+                "last grant), validFrom and validUntil: grant j's, parentProofValue: the first "
+                "64 characters of grant j's proofValue, parentCredential: grant j}"
+            ),
+            "credentialChain": (
+                "the credential is issued by identity `links`. flat: its delegationChain is the "
+                "links for grants 1 to `links`. nested: the last grant's own delegationChain "
+                "followed by the link for the last grant"
+            ),
+        },
+        "digests": digests,
+        "cases": cases,
+        "generated": generated,
+        "fleet": fleet,
+    }
+
+
+def render_flat() -> str:
+    return json.dumps(flat_vector(), indent=2, ensure_ascii=False) + "\n"
+
+
 if __name__ == "__main__":
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(render(), encoding="utf-8")
@@ -1105,4 +1649,7 @@ if __name__ == "__main__":
             json.dumps(pq_vector(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
         print(f"wrote {PQ_OUT.relative_to(ROOT)}")
-    print(f"wrote {OUT.relative_to(ROOT)} and {SIZE_OUT.relative_to(ROOT)}")
+    FLAT_OUT.write_text(render_flat(), encoding="utf-8")
+    print(
+        f"wrote {OUT.relative_to(ROOT)}, {SIZE_OUT.relative_to(ROOT)} and {FLAT_OUT.relative_to(ROOT)}"
+    )

@@ -28,7 +28,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from vouch.keys import KeyPair, generate_identity
 from vouch.keystore import KeyStore, resolve_default_store
-from vouch.signer import Signer
+from vouch.signer import ParentCredential, Signer
 from vouch.verifier import CredentialPassport, Verifier, verify
 
 logger = logging.getLogger(__name__)
@@ -243,10 +243,11 @@ class Agent:
         resource: Optional[str] = None,
         valid_seconds: Optional[int] = None,
         reputation_score: Optional[int] = None,
-        parent_credential: Optional[Dict[str, Any]] = None,
+        parent_credential: Optional[ParentCredential] = None,
     ) -> Dict[str, Any]:
         """Sign an intent as a Vouch Credential. Same return as
-        :meth:`Signer.sign`.
+        :meth:`Signer.sign`; ``parent_credential`` is a grant or a grant chain
+        (a list of grants, root first).
         """
         return self._signer.sign(
             intent,
@@ -267,12 +268,18 @@ class Agent:
         to: Optional[str] = None,
         valid_seconds: Optional[int] = None,
         reputation_score: Optional[int] = None,
+        parent_credential: Optional[ParentCredential] = None,
     ) -> Dict[str, Any]:
         """Issue a delegation grant from this agent (the principal side).
 
         Hand the returned grant to a delegatee and pass it as
         ``parent_credential=`` to its :meth:`sign` calls; the resource-narrowing
         rule (Specification §9.3) then constrains what it can sign.
+
+        To pass on part of a grant this agent holds, give that grant (or the
+        grant chain it was handed) as ``parent_credential``. The result is a
+        sub-grant that names its parent grant by digest; hand the delegatee
+        ``vouch.grant_chain(parent_credential, sub_grant)``.
         """
         intent: Dict[str, Any] = {"action": action, "target": target, "resource": resource}
         if to:
@@ -281,6 +288,7 @@ class Agent:
             intent,
             valid_seconds=valid_seconds,
             reputation_score=reputation_score,
+            parent_credential=parent_credential,
         )
 
     # -- verification ---------------------------------------------------------

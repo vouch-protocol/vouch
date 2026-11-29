@@ -17,11 +17,13 @@ import webbrowser
 import hashlib
 import base64
 from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from jwcrypto import jwk
 from cryptography.hazmat.primitives import serialization
 
 from vouch.signer import Signer
+from vouch.grant_chain import REASON_PARENT_MISMATCH
 from vouch.verifier import Verifier, verify as resolve_and_verify
 from vouch.keys import (
     MLDSA44,
@@ -260,8 +262,10 @@ def cmd_init(args: argparse.Namespace) -> int:
         return 1
 
 
-def cmd_sign(args: argparse.Namespace) -> int:
-    """Sign a message or JSON payload."""
+def _signing_identity(args: argparse.Namespace) -> Optional[Tuple[str, str]]:
+    """The (private key JWK, DID) to sign with: --key/--did, else
+    VOUCH_PRIVATE_KEY/VOUCH_DID, else an identity from the local keystore.
+    None when there is none (the error is already printed)."""
     # Get credentials
     private_key = args.key or os.environ.get("VOUCH_PRIVATE_KEY")
     did = args.did or os.environ.get("VOUCH_DID")
@@ -276,7 +280,7 @@ def cmd_sign(args: argparse.Namespace) -> int:
                 "Error: No identity found. Run 'vouch init' or set VOUCH_PRIVATE_KEY",
                 file=sys.stderr,
             )
-            return 1
+            return None
 
         # Select identity
         selected_did = did
@@ -292,7 +296,7 @@ def cmd_sign(args: argparse.Namespace) -> int:
                     selected_did = identities[choice]["did"]
                 except (ValueError, IndexError):
                     print("Invalid selection", file=sys.stderr)
-                    return 1
+                    return None
 
         # Load identity
         try:
@@ -323,15 +327,25 @@ def cmd_sign(args: argparse.Namespace) -> int:
 
         except Exception as e:
             print(f"Error loading identity: {e}", file=sys.stderr)
-            return 1
+            return None
 
     if not private_key:
         print("Error: Missing private key. Set VOUCH_PRIVATE_KEY or use --key", file=sys.stderr)
-        return 1
+        return None
 
     if not did:
         print("Error: Missing DID. Set VOUCH_DID or use --did", file=sys.stderr)
+        return None
+
+    return private_key, did
+
+
+def cmd_sign(args: argparse.Namespace) -> int:
+    """Sign a message or JSON payload."""
+    identity = _signing_identity(args)
+    if identity is None:
         return 1
+    private_key, did = identity
 
     try:
         # Build the intent to sign. With --json the message is an intent
@@ -362,8 +376,16 @@ def cmd_sign(args: argparse.Namespace) -> int:
             if valid_seconds < 1:
                 raise ValueError("--valid-for must be at least one second, for example 10m")
 
+        parent = None
+        if getattr(args, "parent", None):
+            parent = _read_parent_file(args.parent)
+            if parent is None:
+                return 1
+
         signer = Signer(private_key=private_key, did=did)
-        credential = signer.sign(intent=intent, valid_seconds=valid_seconds)
+        credential = signer.sign(
+            intent=intent, valid_seconds=valid_seconds, parent_credential=parent
+        )
         out = json.dumps(credential, separators=(",", ":"))
 
         if args.header:
@@ -384,6 +406,88 @@ def cmd_sign(args: argparse.Namespace) -> int:
 # A credential read from a file is a small JSON document; a larger file is
 # not one.
 _MAX_CREDENTIAL_FILE_BYTES = 1024 * 1024 + 64 * 1024
+
+
+def _read_parent_file(path: str) -> Optional[Union[Dict[str, Any], List[Any]]]:
+    """A grant file (one grant, a JSON object) or a grant chain file (a JSON
+    list of grants, root first). None on error (the error is printed)."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            text = f.read(_MAX_CREDENTIAL_FILE_BYTES + 1)
+        if len(text) > _MAX_CREDENTIAL_FILE_BYTES:
+            raise ValueError("the file is too large to be a grant or a grant chain")
+        parent = json.loads(text)
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as e:
+        print(f"Error reading {path}: {e}", file=sys.stderr)
+        return None
+    if not isinstance(parent, (dict, list)):
+        print(
+            f"Error: {path} is not a grant (a JSON object) or a grant chain (a JSON list)",
+            file=sys.stderr,
+        )
+        return None
+    return parent
+
+
+def cmd_delegate(args: argparse.Namespace) -> int:
+    """Issue a delegation grant to another agent's DID.
+
+    Without --parent it writes the grant (a JSON object). With --parent (a
+    grant file, or a grant chain file) it signs a sub-grant under it and
+    writes the grant chain to hand the delegatee (a JSON list, root first).
+    """
+    from vouch.grant_chain import grant_chain
+
+    identity = _signing_identity(args)
+    if identity is None:
+        return 1
+    private_key, did = identity
+
+    actions = [a.strip() for a in args.action.split(",") if a.strip()]
+    if not actions:
+        print("Error: --action names no action", file=sys.stderr)
+        return 1
+    intent: Dict[str, Any] = {
+        "action": actions[0] if len(actions) == 1 else actions,
+        "resource": args.resource,
+        "delegatee": args.to,
+    }
+    if args.target:
+        intent["target"] = args.target
+
+    parent = None
+    if args.parent:
+        parent = _read_parent_file(args.parent)
+        if parent is None:
+            return 1
+
+    try:
+        valid_seconds = None
+        if args.valid_for:
+            from vouch.sidecar import parse_duration
+
+            valid_seconds = parse_duration(args.valid_for)
+            if valid_seconds < 1:
+                raise ValueError("--valid-for must be at least one second, for example 1h")
+        signer = Signer(private_key=private_key, did=did)
+        grant = signer.sign(
+            intent=intent,
+            valid_seconds=valid_seconds or 3600,
+            parent_credential=parent,
+        )
+        out = grant if parent is None else grant_chain(parent, grant)
+    except (TypeError, ValueError) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+
+    if args.out:
+        if not _write_json_file(out, args.out):
+            return 1
+        kind = "Grant" if parent is None else "Grant chain"
+        print(f"{kind} for {args.to} written to: {args.out}")
+    else:
+        print(json.dumps(out, separators=(",", ":")))
+    return 0
 
 
 def _read_credential_argument(token: str) -> str:
@@ -481,6 +585,11 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     print(
                         "   Name the starting point with --trust yourcompany.com, or save it "
                         "once with: vouch trust yourcompany.com"
+                    )
+                if reason == REASON_PARENT_MISMATCH:
+                    print(
+                        "   A grant in the chain was not made under the grant before it: "
+                        "the chain was cut short or put together from other chains."
                     )
             return 1
 
@@ -1963,6 +2072,39 @@ def main(argv: "list[str] | None" = None) -> int:
     p_sign.add_argument(
         "--header", action="store_true", help="Output with Vouch-Token header prefix"
     )
+    p_sign.add_argument(
+        "--parent",
+        metavar="FILE",
+        help="Sign under a grant: a grant file, or a grant chain file (a JSON list, root first)",
+    )
+
+    # delegate command
+    p_delegate = subparsers.add_parser(
+        "delegate", help="Grant another agent's DID part of what you may do"
+    )
+    p_delegate.add_argument("--to", required=True, metavar="DID", help="The delegatee's DID")
+    p_delegate.add_argument(
+        "--action", required=True, help="The action, or a comma-separated list of actions"
+    )
+    p_delegate.add_argument("--resource", required=True, help="The resource the grant covers")
+    p_delegate.add_argument("--target", help="The target (optional for a grant)")
+    p_delegate.add_argument(
+        "--parent",
+        metavar="FILE",
+        help=(
+            "Pass on part of a grant you hold: your grant file, or your grant chain file. "
+            "The output is then the grant chain to hand the delegatee"
+        ),
+    )
+    p_delegate.add_argument(
+        "--valid-for",
+        dest="valid_for",
+        metavar="DURATION",
+        help="How long the grant stays valid, for example 30m or 8h (default: 1h)",
+    )
+    p_delegate.add_argument("--out", metavar="FILE", help="Write to FILE instead of printing")
+    p_delegate.add_argument("--key", help="Private key (JWK JSON)")
+    p_delegate.add_argument("--did", help="Your DID")
 
     # verify command
     p_verify = subparsers.add_parser("verify", help="Verify a Vouch Credential")
@@ -2423,6 +2565,8 @@ def main(argv: "list[str] | None" = None) -> int:
         return cmd_init(args)
     elif args.command == "sign":
         return cmd_sign(args)
+    elif args.command == "delegate":
+        return cmd_delegate(args)
     elif args.command == "verify":
         return cmd_verify(args)
     elif args.command in ("trust", "untrust"):

@@ -475,19 +475,25 @@ def test_trailing_slash_parent_round_trips():
 
 def test_long_signed_chain_has_no_depth_limit():
     _now = datetime.now(timezone.utc)
+    from vouch import grant_chain
+
     signers = [_signer(f"hop-{i}")[0] for i in range(8)]
-    cred = signers[0].sign(
-        intent={"action": "read", "target": "c", "resource": CAL, "delegatee": signers[1].did},
-        valid_from=_now,
-        valid_seconds=86400,
-    )
+    grants = [
+        signers[0].sign(
+            intent={"action": "read", "target": "c", "resource": CAL, "delegatee": signers[1].did},
+            valid_from=_now,
+            valid_seconds=86400,
+        )
+    ]
     resource = CAL
     for i in range(1, 8):
         resource += f"/h{i}"
         intent = {"action": "read", "target": "c", "resource": resource}
         if i < 7:
             intent["delegatee"] = signers[i + 1].did
-        cred = signers[i].sign(intent=intent, parent_credential=cred, valid_from=_now)
+        cred = signers[i].sign(intent=intent, parent_credential=grants, valid_from=_now)
+        if i < 7:
+            grants = grant_chain(grants, cred)
     assert len(cred["credentialSubject"]["delegationChain"]) == 7
     assert (
         verify_delegation_chain(

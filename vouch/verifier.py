@@ -19,8 +19,9 @@ The order of the checks, the same on every path:
   1. the credential's shape: contexts, types, issuer, vouchVersion, intent
      and its resource (a non-empty string), the validity window, and every proof's type,
      cryptosuite, purpose and verificationMethod;
-  2. for a delegation chain, the encoded-size guard (1 MiB) and the trusted
-     starting points (trusted roots), before any signature is checked;
+  2. for a delegation chain, the encoded-size guard (1 MiB), the trusted
+     starting points (trusted roots), and that every grant is bound to the
+     grant before it, before any signature is checked;
   3. the issuer's keys, then the proof (or both proofs of a proof set);
   4. the delegation chain's grants;
   5. the credential's status (credentialStatus), on by default;
@@ -42,6 +43,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from jwcrypto import jwk
 
 from . import data_integrity, did_web, multikey, timefmt
+
+# REASON_PARENT_MISMATCH ("delegation_parent_mismatch") is re-exported here
+# with the other refusal reasons.
+from .grant_chain import REASON_PARENT_MISMATCH, chain_binding_problem  # noqa: F401
 
 
 logger = logging.getLogger(__name__)
@@ -1190,8 +1195,10 @@ def _chain_prefilter(cred: Dict[str, Any], chain: List[Any], root_dids: List[str
     """What the link fields alone say about a chain, before any key or DID
     document is fetched (D30): every link names an issuer and a subject, each
     link's issuer is the previous link's subject, the last link's subject is
-    the credential's issuer, and the first link's issuer is a trusted root.
-    The full checks, against the signed grants, still run afterwards."""
+    the credential's issuer, the first link's issuer is a trusted root, and,
+    when every link carries its grant as an object, every grant is bound to
+    the grant before it (`vouch.grant_chain.chain_binding_problem`). The full
+    checks, against the signed grants, still run afterwards."""
     for link in chain:
         if (
             not isinstance(link, dict)
@@ -1206,6 +1213,10 @@ def _chain_prefilter(cred: Dict[str, Any], chain: List[Any], root_dids: List[str
         return "delegation_subject_issuer_mismatch"
     if chain[0]["issuer"] not in root_dids:
         return "untrusted_principal"
+    # A link without its grant is left to the per-link checks, which report
+    # it as delegation_link_unsigned.
+    if all(isinstance(link.get("parentCredential"), dict) for link in chain):
+        return chain_binding_problem(chain)
     return None
 
 
@@ -1613,6 +1624,15 @@ def verify_delegation_chain(
         the previous link's subject, the last subject is
         the credential's issuer                         -> delegation_subject_issuer_mismatch
         and the first issuer is a trusted root          -> untrusted_principal
+      - when every link carries its grant as an object,
+        each grant is bound to the grant before it
+        (`vouch.grant_chain.chain_binding_problem`): the
+        first grant is a root grant, and every later
+        grant carries the digest of the grant before it
+        (`parentGrantDigest`) or embeds a chain equal to
+        the links before it                             -> delegation_parent_mismatch
+        (a binding field of the wrong type, both
+        bindings on one grant, or no JCS form           -> malformed_delegation)
 
     Each link embeds the signed grant it was derived from (`parentCredential`).
     For every link, in order (first failure wins):

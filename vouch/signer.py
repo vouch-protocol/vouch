@@ -22,6 +22,9 @@ from jwcrypto.common import json_encode
 
 from . import data_integrity, data_integrity_hybrid, multikey, vc
 
+#: A parent for signing: one grant, or a grant chain (a list of grants, root first).
+ParentCredential = Union[Dict[str, Any], List[Dict[str, Any]]]
+
 
 class Signer:
     """
@@ -195,7 +198,7 @@ class Signer:
         valid_seconds: Optional[int] = None,
         reputation_score: Optional[int] = None,
         delegation_chain: Optional[List[Dict[str, Any]]] = None,
-        parent_credential: Optional[Dict[str, Any]] = None,
+        parent_credential: Optional[ParentCredential] = None,
         valid_from: Optional[datetime] = None,
         credential_id: Optional[str] = None,
         credential_status: Optional[Dict[str, Any]] = None,
@@ -227,9 +230,13 @@ class Signer:
           valid_seconds: Optional validity window override.
           reputation_score: Optional self-reported score in [0, 100].
           delegation_chain: Pre-built delegation chain to attach (advanced).
-          parent_credential: A previously-issued Vouch Credential dict; if
-            provided, this Signer extends its delegation chain by appending
-            a new link from the parent's subject to this Signer's DID.
+          parent_credential: The grant this credential is signed under, naming
+            this Signer as its delegatee: a root grant (a dict), or a grant
+            chain (a list of grants, root first, as :func:`vouch.grant_chain`
+            returns). A credential gets one delegation link per grant. A new
+            grant (its intent names a delegatee) is a sub-grant instead: it
+            carries no links, only `parentGrantDigest`, the digest of the
+            last grant; hand its delegatee ``vouch.grant_chain(parent, grant)``.
           valid_from: Optional override for the credential's `validFrom`.
           credential_id: Optional credential ID. Defaults to a fresh UUID URN.
           credential_status: Optional W3C `credentialStatus` entry (typically
@@ -242,21 +249,20 @@ class Signer:
           with a `proof` object (eddsa-jcs-2022).
 
         Raises:
-          ValueError: If the merged intent is missing required fields, the chain
-            exceeds max depth, or no signing key/backend is available.
+          ValueError: If the merged intent is missing required fields, the
+            parent is refused (see :meth:`_extend_delegation_chain_from_parent`),
+            or no signing key/backend is available.
         """
         signer = self._credential_signer()
 
         intent = _merge_intent(intent, action=action, target=target, resource=resource)
 
         chain = delegation_chain or []
+        parent_digest: Optional[str] = None
         valid_seconds = valid_seconds or self.default_expiry
         if parent_credential is not None:
-            chain = self._extend_delegation_chain_from_parent(parent_credential, intent)
-            # A child can never outlive, or start before, the grant it acts
-            # under (the time dimension of the non-expansion rule).
-            valid_from, valid_seconds = _clamp_to_parent_window(
-                parent_credential, valid_from, valid_seconds
+            chain, parent_digest, valid_from, valid_seconds = self._delegation_from_parent(
+                parent_credential, intent, valid_from, valid_seconds
             )
 
         credential = vc.build_vouch_credential(
@@ -268,6 +274,7 @@ class Signer:
             credential_id=credential_id,
             valid_from=valid_from,
             credential_status=credential_status,
+            parent_grant_digest=parent_digest,
         )
 
         proof = data_integrity.build_proof(
@@ -300,7 +307,7 @@ class Signer:
         valid_seconds: Optional[int] = None,
         reputation_score: Optional[int] = None,
         delegation_chain: Optional[List[Dict[str, Any]]] = None,
-        parent_credential: Optional[Dict[str, Any]] = None,
+        parent_credential: Optional[ParentCredential] = None,
         valid_from: Optional[datetime] = None,
         credential_id: Optional[str] = None,
         credential_status: Optional[Dict[str, Any]] = None,
@@ -323,7 +330,8 @@ class Signer:
         SHOULD transmit credentials in the HTTP request body (§5.6).
 
         `credential_status` is a W3C `credentialStatus` entry, as for
-        :meth:`sign`; both proofs cover it.
+        :meth:`sign`; both proofs cover it. `parent_credential` is a grant or a
+        grant chain, exactly as for :meth:`sign`.
 
         Lazily generates the agent's ML-DSA-44 keypair on first call.
         Requires the `pqcrypto` package to be installed.
@@ -345,13 +353,11 @@ class Signer:
         intent = _merge_intent(intent, action=action, target=target, resource=resource)
 
         chain = delegation_chain or []
+        parent_digest: Optional[str] = None
         valid_seconds = valid_seconds or self.default_expiry
         if parent_credential is not None:
-            chain = self._extend_delegation_chain_from_parent(parent_credential, intent)
-            # A child can never outlive, or start before, the grant it acts
-            # under (the time dimension of the non-expansion rule).
-            valid_from, valid_seconds = _clamp_to_parent_window(
-                parent_credential, valid_from, valid_seconds
+            chain, parent_digest, valid_from, valid_seconds = self._delegation_from_parent(
+                parent_credential, intent, valid_from, valid_seconds
             )
 
         credential = vc.build_vouch_credential(
@@ -363,6 +369,7 @@ class Signer:
             credential_id=credential_id,
             valid_from=valid_from,
             credential_status=credential_status,
+            parent_grant_digest=parent_digest,
         )
 
         self._ensure_mldsa44_keypair()
@@ -503,37 +510,71 @@ class Signer:
         cred = self.sign(intent, **kwargs)
         return json.dumps(cred, separators=(",", ":"))
 
+    def _delegation_from_parent(
+        self,
+        parent_credential: ParentCredential,
+        intent: Dict[str, Any],
+        valid_from: Optional[datetime],
+        valid_seconds: int,
+    ) -> Tuple[List[Dict[str, Any]], Optional[str], datetime, int]:
+        """What signing under `parent_credential` adds to a new credential:
+        (delegation links, parent grant digest, valid_from, valid_seconds).
+
+        A new grant (its intent names a delegatee) is a bare sub-grant: no
+        links, and the digest of its direct parent grant. Anything else gets
+        one link per grant of the chain and no digest. Either way the window
+        is clamped to the direct parent grant.
+        """
+        from .grant_chain import grant_digest, is_grant_intent
+
+        links = self._extend_delegation_chain_from_parent(parent_credential, intent)
+        direct_parent = links[-1]["parentCredential"]
+        # A child can never outlive, or start before, the grant it acts
+        # under (the time dimension of the non-expansion rule).
+        valid_from, valid_seconds = _clamp_to_parent_window(
+            direct_parent, valid_from, valid_seconds
+        )
+        if is_grant_intent(intent):
+            return [], grant_digest(direct_parent), valid_from, valid_seconds
+        return links, None, valid_from, valid_seconds
+
     def _extend_delegation_chain_from_parent(
         self,
-        parent_credential: Dict[str, Any],
+        parent_credential: ParentCredential,
         current_intent: Dict[str, Any],
     ) -> List[Dict[str, Any]]:
         """
-        Build a delegation link from `parent_credential` to this signer.
+        Check `parent_credential` and build the delegation links for
+        `current_intent` signed under it by this signer.
 
         Implements Specification §9.2 link structure and enforces the v1.7
-        non-expansion rule (§9.3-9.5): the new link must not broaden the parent
+        non-expansion rule (§9.3-9.5): the new step must not broaden the chain
         on any dimension. The fixed depth limit is removed; verifiers bound
         chain cost with their own budgets.
 
-        The parent must be a signed grant that names this signer as its
-        `delegatee`. The link embeds the full parent (`parentCredential`) so a
+        The parent is a signed grant that names this signer as its
+        `delegatee` (a root grant, or an older grant that embeds its chain),
+        or a grant chain: a list of grants, root first, whose last grant names
+        this signer. Each link embeds its grant (`parentCredential`) so a
         verifier can check the grant's signature, the linkage, and narrowing
         from the credential alone (`verifier.verify_delegation_chain`).
 
         Raises:
           ValueError: the parent is unsigned, names no delegatee or a different
-            one, or the child would broaden it on any dimension.
+            one, is a grant that names a parent grant without its ancestors, is
+            a chain whose grants do not follow on from each other or are not
+            bound to each other, or the child would broaden it on any
+            dimension.
         """
-        from .attenuation import capability_view, effective_capability, non_expansion
+        from .attenuation import capability_view, non_expansion
+        from .grant_chain import chain_capability, check_grant_chain, parent_grants
 
+        grants = parent_grants(parent_credential)
+        parent_credential = grants[-1]
         parent_subject = parent_credential.get("credentialSubject")
         parent_intent = parent_subject.get("intent") if isinstance(parent_subject, dict) else None
         if not isinstance(parent_intent, dict):
             raise ValueError("Delegation refused: the parent grant carries no intent object")
-        parent_chain = parent_subject.get("delegationChain") or []
-        if not isinstance(parent_chain, list):
-            raise ValueError("Delegation refused: the parent grant's delegationChain is not a list")
 
         # Resource first, so the long-standing error message is unchanged.
         parent_resource = parent_intent.get("resource", "")
@@ -568,29 +609,20 @@ class Signer:
                 f"not this signer {self.did!r}"
             )
 
+        # The chain from its link fields: every grant signed, each delegatee
+        # the next grant's issuer, every grant bound to the one before it.
+        links = check_grant_chain(grants, current_intent)
+
         child_view = capability_view(
             {"credentialSubject": {"intent": current_intent}}, include_time=False
         )
-        dimension = non_expansion(
-            effective_capability(parent_credential, include_time=False), child_view
-        )
+        dimension = non_expansion(chain_capability(grants, include_time=False), child_view)
         if dimension is not None:
             raise ValueError(
                 "Delegation violates the non-expansion rule: the child is broader "
                 f"than the parent grant on {dimension!r}"
             )
-
-        new_link = {
-            "issuer": parent_credential.get("issuer", ""),
-            "subject": self.did,
-            "intent": current_intent,
-            "validFrom": parent_credential.get("validFrom"),
-            "validUntil": parent_credential.get("validUntil"),
-            "parentProofValue": _parent_proof_binding_value(parent_credential)[:64],
-            "parentCredential": parent_credential,
-        }
-
-        return list(parent_chain) + [new_link]
+        return links
 
     # ------------------------------------------------------------------
     # Key/identity helpers
@@ -774,7 +806,7 @@ def sign(
     resource: Optional[str] = None,
     valid_seconds: Optional[int] = None,
     reputation_score: Optional[int] = None,
-    parent_credential: Optional[Dict[str, Any]] = None,
+    parent_credential: Optional[ParentCredential] = None,
 ) -> Dict[str, Any]:
     """Sign an intent as a Vouch Credential in one line, no Signer to construct.
 
@@ -792,7 +824,8 @@ def sign(
       action / target / resource: named intent fields.
       valid_seconds: optional validity window override.
       reputation_score: optional self-reported score in [0, 100].
-      parent_credential: optional parent grant to chain this credential under.
+      parent_credential: optional grant, or grant chain (a list of grants,
+        root first), to chain this credential under.
 
     Returns:
       A signed Vouch Credential dict, identical to what

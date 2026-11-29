@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from vouch import Signer, generate_identity, multikey
+from vouch import Signer, generate_identity, grant_chain, multikey
 from vouch.verifier import Verifier, verify_delegation_chain
 
 CAL = "https://calendar.example.com/team"
@@ -81,7 +81,7 @@ def chain(parties):
     )
     leaf = b.sign(
         intent={"action": "read", "target": "calendar", "resource": CAL + "/events"},
-        parent_credential=a_grant,
+        parent_credential=grant_chain(root_grant, a_grant),
     )
     return {"root_grant": root_grant, "a_grant": a_grant, "leaf": leaf}
 
@@ -166,12 +166,24 @@ def test_tampered_root_grant_is_rejected(parties, chain):
         intent={"action": "read", "target": "calendar", "resource": CAL},
         delegation_chain=links,
     )
+    # a's grant names the root grant by digest, so the edited root grant is
+    # refused from the link fields, before any signature is checked.
     assert (
         verify_delegation_chain(forged, trusted_roots=[parties["root"].did])
-        == "delegation_signature_invalid"
+        == "delegation_parent_mismatch"
     )
     assert (
         Verifier.verify(forged, public_key=_key(b), trusted_roots=[parties["root"].did])[0] is False
+    )
+    # With a's grant left out of the picture (a one-link chain), the edited
+    # root grant fails its own signature.
+    alone = parties["a"].sign(
+        intent={"action": "read", "target": "calendar", "resource": CAL},
+        delegation_chain=links[:1],
+    )
+    assert (
+        verify_delegation_chain(alone, trusted_roots=[parties["root"].did])
+        == "delegation_signature_invalid"
     )
 
 
