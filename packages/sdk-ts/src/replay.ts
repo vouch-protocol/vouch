@@ -65,25 +65,30 @@ export function replayExpiryMs(validUntil: string, clockSkewSeconds: number): nu
 }
 
 export interface MemoryReplayStoreOptions {
-  /** Most keys kept at once (default 100 000). */
+  /** Most live keys kept at once (default 1 000 000). */
   maxEntries?: number;
   /** Clock in milliseconds (default Date.now), for tests. */
   now?: () => number;
 }
 
+/** Default size of the in-memory store: one million live entries. */
+export const DEFAULT_REPLAY_STORE_ENTRIES = 1_000_000;
+
 /**
  * A replay store in this process's memory. When it is full it first drops the
- * entries that have expired, and if it is still full it refuses (throws)
- * rather than forget a live entry, since forgetting one would let that
- * credential be presented again.
+ * entries that have expired (in expiry order, so this is cheap), and if it is
+ * still full it refuses (throws) rather than forget a live entry, since
+ * forgetting one would let that credential be presented again.
  */
 export class MemoryReplayStore implements ReplayStore {
   private readonly seen = new Map<string, number>();
+  // A min-heap of [expiresAt, key], so expired entries are found in order.
+  private readonly heap: Array<[number, string]> = [];
   private readonly maxEntries: number;
   private readonly clock: () => number;
 
   constructor(opts: MemoryReplayStoreOptions = {}) {
-    this.maxEntries = opts.maxEntries ?? 100_000;
+    this.maxEntries = opts.maxEntries ?? DEFAULT_REPLAY_STORE_ENTRIES;
     if (!Number.isInteger(this.maxEntries) || this.maxEntries < 1) {
       throw new ReplayStoreError('maxEntries must be a positive integer');
     }
@@ -99,17 +104,59 @@ export class MemoryReplayStore implements ReplayStore {
     const until = this.seen.get(key);
     if (until !== undefined && until > now) return false;
     if (until === undefined && this.seen.size >= this.maxEntries) {
-      for (const [k, t] of this.seen) if (t <= now) this.seen.delete(k);
+      this.purge(now);
       if (this.seen.size >= this.maxEntries) {
         throw new ReplayStoreError('the replay store is full of live entries');
       }
     }
     this.seen.set(key, expiresAtMs);
+    this.push([expiresAtMs, key]);
     return true;
   }
 
   /** Number of keys held (expired ones included until they are purged). */
   get size(): number {
     return this.seen.size;
+  }
+
+  private purge(now: number): void {
+    while (this.heap.length && this.heap[0][0] <= now) {
+      const [at, key] = this.pop();
+      // A key marked again later has a newer expiry; only drop the current one.
+      if (this.seen.get(key) === at) this.seen.delete(key);
+    }
+  }
+
+  private push(item: [number, string]): void {
+    const h = this.heap;
+    h.push(item);
+    let i = h.length - 1;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (h[parent][0] <= h[i][0]) break;
+      [h[parent], h[i]] = [h[i], h[parent]];
+      i = parent;
+    }
+  }
+
+  private pop(): [number, string] {
+    const h = this.heap;
+    const top = h[0];
+    const last = h.pop()!;
+    if (h.length) {
+      h[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1;
+        const r = l + 1;
+        let m = i;
+        if (l < h.length && h[l][0] < h[m][0]) m = l;
+        if (r < h.length && h[r][0] < h[m][0]) m = r;
+        if (m === i) break;
+        [h[m], h[i]] = [h[i], h[m]];
+        i = m;
+      }
+    }
+    return top;
   }
 }

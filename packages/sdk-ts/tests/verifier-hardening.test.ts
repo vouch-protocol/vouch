@@ -25,7 +25,7 @@ import { buildProof, hashData } from '../src/data-integrity';
 import { buildDualProof, buildHybridProof, generateMLDSA44KeyPair } from '../src/data-integrity-hybrid';
 import { didWebToUrl } from '../src/did-resolve';
 import { b58encode, encodeEd25519Public, encodeMLDSA44Public } from '../src/multikey';
-import { MemoryReplayStore, ReplayStoreError } from '../src/replay';
+import { DEFAULT_REPLAY_STORE_ENTRIES, MemoryReplayStore, ReplayStoreError } from '../src/replay';
 import { buildStatusListCredential, buildStatusListEntry, StatusList } from '../src/status-list';
 import { ProtocolTimeError } from '../src/timefmt';
 import {
@@ -440,6 +440,24 @@ describe('replay store', () => {
     const broken = { checkAndMark: () => { throw new Error('down'); } };
     const r = await Verifier.verify(signedDidKey(k), undefined, 30, { ...offline, replayStore: broken });
     expect(r.error).toBe('the replay store could not answer');
+  });
+
+  it('the default store holds a million live entries', () => {
+    expect(DEFAULT_REPLAY_STORE_ENTRIES).toBe(1_000_000);
+  });
+
+  it('purges in expiry order and keeps a key marked again', () => {
+    let now = 0;
+    const store = new MemoryReplayStore({ maxEntries: 3, now: () => now });
+    const key = (n: number) => crypto.createHash('sha256').update(String(n)).digest('hex');
+    expect(store.checkAndMark(key(1), 30)).toBe(true);
+    expect(store.checkAndMark(key(2), 10)).toBe(true);
+    expect(store.checkAndMark(key(3), 20)).toBe(true);
+    now = 15; // only key(2) has expired
+    expect(store.checkAndMark(key(4), 100)).toBe(true);
+    expect(store.checkAndMark(key(1), 100)).toBe(false);
+    expect(store.checkAndMark(key(3), 100)).toBe(false);
+    expect(() => store.checkAndMark(key(5), 100)).toThrow(ReplayStoreError);
   });
 
   it('a full store purges expired entries, then refuses rather than forget a live one', () => {
