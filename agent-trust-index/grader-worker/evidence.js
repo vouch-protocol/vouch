@@ -15,8 +15,20 @@
 
 export const MLDSA44_PUBLIC_KEY_LENGTH = 1312;
 const ED25519_PUBLIC_KEY_LENGTH = 32;
-const MLDSA44_PUB_PREFIX = [0x87, 0x24];
-const ED25519_PUB_PREFIX = [0xed, 0x01];
+// Multicodec codes as unsigned varints: mldsa-44-pub 0x1210, ed25519-pub 0xed.
+function multicodecVarint(code) {
+  const out = [];
+  let n = code;
+  do {
+    let b = n & 0x7f;
+    n >>>= 7;
+    if (n) b |= 0x80;
+    out.push(b);
+  } while (n);
+  return out;
+}
+const MLDSA44_PUB_PREFIX = multicodecVarint(0x1210);
+const ED25519_PUB_PREFIX = multicodecVarint(0xed);
 const STATUS_LIST_SERVICE_TYPES = ["BitstringStatusList"];
 export const CARD_PATHS = ["/.well-known/agent.json", "/.well-known/agent-card.json"];
 const CARD_STATES = ["no", "declared", "verified"];
