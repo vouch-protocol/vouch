@@ -24,10 +24,11 @@ final class VouchCoreTests: XCTestCase {
 
     func testSignAndVerify() throws {
         let kp = try Vouch.generateEd25519()
+        // The proof's verificationMethod must be a key of the issuer's DID.
         let signed = try Vouch.sign(
             sampleCredential,
             seed: kp.seed,
-            verificationMethod: kp.didKey + "#key-1",
+            verificationMethod: "did:web:agent.example.com#key-1",
             created: "2026-04-26T10:00:00Z"
         )
         XCTAssertTrue(try Vouch.verifyProof(signed, publicKey: kp.publicKey))
@@ -35,6 +36,8 @@ final class VouchCoreTests: XCTestCase {
             signed, publicKey: kp.publicKey, now: "2026-04-26T10:02:00Z"
         )
         XCTAssertTrue(result.valid)
+        XCTAssertTrue(result.chainValid)
+        XCTAssertNil(result.chainReason)
         // Expired window.
         let expired = try Vouch.verify(
             signed, publicKey: kp.publicKey, now: "2026-04-26T11:00:00Z"
@@ -51,11 +54,77 @@ final class VouchCoreTests: XCTestCase {
             ed25519Seed: ed.seed,
             mldsaSecret: ml.secretKey,
             mldsaPublic: ml.publicKey,
-            ed25519Vm: ed.didKey + "#key-1",
-            mldsaVm: ed.didKey + "#key-2",
+            ed25519Vm: "did:web:agent.example.com#key-1",
+            mldsaVm: "did:web:agent.example.com#key-2",
             created: "2026-04-26T10:00:00Z"
         )
         XCTAssertTrue(try Vouch.verifyDual(signed, ed25519PublicKey: ed.publicKey, mldsaPublicKey: ml.publicKey))
+        // The top-level verifier: a supplied ML-DSA-44 key means post-quantum
+        // is required, so the proof set passes and a single classical proof
+        // does not.
+        let now = "2026-04-26T10:02:00Z"
+        XCTAssertTrue(try Vouch.verifyWithKeys(signed, ed25519PublicKey: ed.publicKey, mldsa44PublicKey: ml.publicKey, now: now).valid)
+        XCTAssertFalse(try Vouch.verifyWithKeys(signed, ed25519PublicKey: ed.publicKey, now: now).proofValid)
+        let single = try Vouch.sign(
+            sampleCredential, seed: ed.seed, verificationMethod: "did:web:agent.example.com#key-1",
+            created: "2026-04-26T10:00:00Z")
+        XCTAssertTrue(try Vouch.verifyWithKeys(single, ed25519PublicKey: ed.publicKey, now: now).valid)
+        XCTAssertFalse(try Vouch.verifyWithKeys(single, ed25519PublicKey: ed.publicKey, mldsa44PublicKey: ml.publicKey, now: now).proofValid)
+        XCTAssertFalse(try Vouch.verifyWithKeys(single, ed25519PublicKey: ed.publicKey, now: now, requirePostQuantum: true).proofValid)
+        XCTAssertThrowsError(try Vouch.verifyWithKeys(single, ed25519PublicKey: ed.publicKey, mldsa44PublicKey: ed.publicKey, now: now))
+    }
+
+    func testTrustedRootsAndChainReason() throws {
+        let kp = try Vouch.generateEd25519()
+        let chained = """
+            {"@context":["https://www.w3.org/ns/credentials/v2"],\
+            "type":["VerifiableCredential","VouchCredential"],\
+            "issuer":"did:web:agent.example.com",\
+            "validFrom":"2026-04-26T10:00:00Z","validUntil":"2026-04-26T10:05:00Z",\
+            "credentialSubject":{"id":"did:web:agent.example.com","vouchVersion":"1.0",\
+            "intent":{"action":"read","target":"t","resource":"https://api/x"},\
+            "delegationChain":[{"issuer":"did:web:root","subject":"did:web:agent.example.com"}]}}
+            """
+        let signed = try Vouch.sign(
+            chained, seed: kp.seed, verificationMethod: "did:web:agent.example.com#key-1",
+            created: "2026-04-26T10:00:00Z")
+        let now = "2026-04-26T10:02:00Z"
+        let none = try Vouch.verify(signed, publicKey: kp.publicKey, now: now)
+        XCTAssertTrue(none.proofValid)
+        XCTAssertFalse(none.chainValid)
+        XCTAssertTrue(none.chainReason?.contains("pass trusted roots") ?? false)
+        let other = try Vouch.verify(signed, publicKey: kp.publicKey, now: now, trustedRoots: ["did:web:other"])
+        XCTAssertEqual(other.chainReason, "untrusted_principal")
+        let empty = try Vouch.verify(signed, publicKey: kp.publicKey, now: now, trustedRoots: [])
+        XCTAssertEqual(empty.chainReason, "untrusted_principal")
+        // A bare domain means its did:web.
+        let root = try Vouch.verify(signed, publicKey: kp.publicKey, now: now, trustedRoots: ["root"])
+        XCTAssertEqual(root.chainReason, "delegation_link_unsigned")
+        // A credential without a chain needs no roots.
+        let plain = try Vouch.sign(
+            sampleCredential, seed: kp.seed, verificationMethod: "did:web:agent.example.com#key-1",
+            created: "2026-04-26T10:00:00Z")
+        let ok = try Vouch.verify(plain, publicKey: kp.publicKey, now: now, trustedRoots: [])
+        XCTAssertTrue(ok.valid && ok.chainValid)
+        XCTAssertNil(ok.chainReason)
+        XCTAssertThrowsError(try Vouch.verify(plain, publicKey: kp.publicKey, now: now, clockSkewSeconds: 121))
+    }
+
+    func testCheckCredentialStatusAndReplayKey() throws {
+        let none = try jsonObject(try Vouch.checkCredentialStatus(
+            sampleCredential, statusListsJson: "{}", now: "2026-01-15T00:00:00Z", clockSkewSeconds: 0))
+        XCTAssertEqual(none["reason"] as? String, "no_status")
+        let withEntry = """
+            {"issuer":"did:web:agent.example.com","credentialStatus":{"type":"BitstringStatusListEntry",\
+            "statusPurpose":"revocation","statusListIndex":"5",\
+            "statusListCredential":"https://issuer.example/status/1"}}
+            """
+        let missing = try jsonObject(try Vouch.checkCredentialStatus(
+            withEntry, statusListsJson: "{}", now: "2026-01-15T00:00:00Z", clockSkewSeconds: 0))
+        XCTAssertEqual(missing["reason"] as? String, "status_unavailable")
+        let key = try Vouch.replayKey(issuer: "did:web:a.example", proofValue: "z3abc")
+        XCTAssertEqual(key.count, 64)
+        XCTAssertNotEqual(key, try Vouch.replayKey(issuer: "did:web:a.example", proofValue: "z3abd"))
     }
 
     // MARK: FROST threshold signing

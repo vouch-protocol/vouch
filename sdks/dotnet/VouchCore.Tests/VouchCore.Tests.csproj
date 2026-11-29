@@ -27,6 +27,14 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>vector.json</Link>
     </None>
+    <None Include="../../../test-vectors/hybrid-eddsa-mldsa44/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>hybrid-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/bitstring-status-list/strict-profile.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>status-strict-vector.json</Link>
+    </None>
     <None Include="../../../test-vectors/robotics/vector.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>robotics-vector.json</Link>

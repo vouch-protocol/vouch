@@ -216,4 +216,93 @@ public class VouchTests
         using var recovered = JsonDocument.Parse(Vouch.RecoveryRecoverIdentity(JsonSerializer.Serialize(shares.Skip(1)), ""));
         Assert.Equal(didKey, recovered.RootElement.GetProperty("did").GetString());
     }
+
+    private const string Chained =
+        "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"]," +
+        "\"type\":[\"VerifiableCredential\",\"VouchCredential\"]," +
+        "\"issuer\":\"did:web:a\",\"validFrom\":\"2026-04-26T10:00:00Z\"," +
+        "\"validUntil\":\"2026-04-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:a\"," +
+        "\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/y\"}," +
+        "\"delegationChain\":[{\"issuer\":\"did:web:root\",\"subject\":\"did:web:a\"}]}}";
+
+    private static (string seed, string pub) NewKey()
+    {
+        using var kp = JsonDocument.Parse(Vouch.GenerateEd25519());
+        return (kp.RootElement.GetProperty("seed_b64").GetString()!, kp.RootElement.GetProperty("public_b64").GetString()!);
+    }
+
+    private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
+
+    [Fact]
+    public void VerifyWithRootsNamesTheChainsStartingPoint()
+    {
+        var (seed, pub) = NewKey();
+        const string now = "2026-04-26T10:02:00Z";
+        var plain = Vouch.Sign(Cred, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
+        var ok = Parse(Vouch.VerifyWithRoots(plain, pub, now, "[]"));
+        Assert.True(ok.GetProperty("valid").GetBoolean());
+        Assert.True(ok.GetProperty("chainValid").GetBoolean());
+
+        var chained = Vouch.Sign(Chained, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
+        var noRoots = Parse(Vouch.Verify(chained, pub, now));
+        Assert.False(noRoots.GetProperty("chainValid").GetBoolean());
+        Assert.Contains("pass trusted roots", noRoots.GetProperty("chainReason").GetString());
+        Assert.Equal("untrusted_principal",
+            Parse(Vouch.VerifyWithRoots(chained, pub, now, "[\"did:web:other\"]")).GetProperty("chainReason").GetString());
+        Assert.Equal("untrusted_principal",
+            Parse(Vouch.VerifyWithRoots(chained, pub, now, "[]")).GetProperty("chainReason").GetString());
+        // A bare domain means its did:web.
+        Assert.Equal("delegation_link_unsigned",
+            Parse(Vouch.VerifyWithRoots(chained, pub, now, "[\"root\"]")).GetProperty("chainReason").GetString());
+        Assert.Throws<VouchException>(() => Vouch.VerifyWithRoots(plain, pub, now, "{}"));
+        Assert.Throws<VouchException>(() => Vouch.Verify(plain, pub, now, 121));
+    }
+
+    [Fact]
+    public void VerifyWithKeysCoversEveryProofShape()
+    {
+        var vec = Parse(File.ReadAllText("hybrid-vector.json"));
+        var ed = vec.GetProperty("ed25519").GetProperty("public_key_b64").GetString()!;
+        var ml = vec.GetProperty("mldsa44").GetProperty("public_key_b64").GetString()!;
+        var composite = vec.GetProperty("signed_credential").GetRawText();
+        const string now = "2026-04-26T10:02:00Z";
+        Assert.True(Parse(Vouch.VerifyWithKeys(composite, ed, ml, now)).GetProperty("valid").GetBoolean());
+        Assert.False(Parse(Vouch.VerifyWithKeys(composite, ed, null, now)).GetProperty("proofValid").GetBoolean());
+
+        var (seed, pub) = NewKey();
+        var signed = Vouch.Sign(Cred, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
+        Assert.True(Parse(Vouch.VerifyWithKeys(signed, pub, null, now)).GetProperty("valid").GetBoolean());
+        Assert.False(Parse(Vouch.VerifyWithKeys(signed, pub, null, now, "[]", true)).GetProperty("proofValid").GetBoolean());
+        // A supplied ML-DSA-44 key means post-quantum is required; it must be 1312 bytes.
+        Assert.False(Parse(Vouch.VerifyWithKeys(signed, pub, ml, now)).GetProperty("proofValid").GetBoolean());
+        Assert.Throws<VouchException>(() => Vouch.VerifyWithKeys(signed, pub, pub, now));
+    }
+
+    [Fact]
+    public void CheckCredentialStatusRunsTheFullCheck()
+    {
+        var vec = Parse(File.ReadAllText("status-strict-vector.json"));
+        foreach (var c in vec.GetProperty("credential_cases").EnumerateArray())
+        {
+            var r = Parse(Vouch.CheckCredentialStatus(
+                c.GetProperty("credential").GetRawText(),
+                c.GetProperty("statusLists").GetRawText(),
+                null, null,
+                vec.GetProperty("now").GetString()!,
+                vec.GetProperty("clockSkewSeconds").GetInt64()));
+            Assert.Equal(c.GetProperty("expected").GetString(), r.GetProperty("reason").GetString());
+        }
+        Assert.Equal("no_status",
+            Parse(Vouch.CheckCredentialStatus(Cred, "{}", null, null, "2026-01-15T00:00:00Z", 0)).GetProperty("reason").GetString());
+    }
+
+    [Fact]
+    public void ReplayKeyIsHex()
+    {
+        var k = Vouch.ReplayKey("did:web:a.example", "z3abc");
+        Assert.Equal(64, k.Length);
+        Assert.Matches("^[0-9a-f]{64}$", k);
+        Assert.NotEqual(k, Vouch.ReplayKey("did:web:a.example", "z3abd"));
+        Assert.Throws<VouchException>(() => Vouch.ReplayKey("", "z3abc"));
+    }
 }

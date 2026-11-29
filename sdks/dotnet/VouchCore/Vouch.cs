@@ -30,6 +30,7 @@ public static class Vouch
     [DllImport(Lib)] private static extern IntPtr vouch_verify_dual([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string edPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string mldsaPubB64, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_composite([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string edPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string mldsaPubB64, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_status([MarshalAs(UnmanagedType.LPUTF8Str)] string csJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string slJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_replay_key([MarshalAs(UnmanagedType.LPUTF8Str)] string issuer, [MarshalAs(UnmanagedType.LPUTF8Str)] string proofValue, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_with_keys([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string edPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? mldsaPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, long skew, [MarshalAs(UnmanagedType.LPUTF8Str)] string rootsJson, int requirePq, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_with_roots([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string pubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, long skew, [MarshalAs(UnmanagedType.LPUTF8Str)] string rootsJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_check_credential_status([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string listsJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerMldsaPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, long skew, out IntPtr err);
@@ -89,11 +90,15 @@ public static class Vouch
     public static bool VerifyProof(string credentialJson, string publicB64)
         => AsBool(Take(vouch_verify_proof(credentialJson, publicB64, out var err), err));
 
-    /// <summary>Verify proof, validity window and delegation chain, as JSON {proofValid, timeValid, chainValid, valid, chainReason}. A credential carrying a delegation chain needs VerifyWithRoots.</summary>
+    /// <summary>Verify proof, validity window and delegation chain, as JSON {proofValid, timeValid, chainValid, valid, chainReason}. A credential carrying a delegation chain needs VerifyWithRoots. credentialStatus is not checked here (call CheckCredentialStatus), and replay protection is the caller's (see ReplayKey).</summary>
     public static string Verify(string credentialJson, string publicB64, string nowIso, long clockSkewSeconds = 30)
         => Take(vouch_verify(credentialJson, publicB64, nowIso, clockSkewSeconds, out var err), err);
 
-    /// <summary>Verify every proof shape: one eddsa-jcs-2022 proof, a proof set (Ed25519 and ML-DSA-44) or the earlier composite proof (pass the ML-DSA-44 key for the last two). requirePostQuantum refuses a single classical proof.</summary>
+    /// <summary>The replay key for a credential (hex of SHA-256(issuer || 0x00 || SHA-256(proofValue))). The core keeps no state: keep a replay store keyed by this.</summary>
+    public static string ReplayKey(string issuer, string proofValue)
+        => Take(vouch_replay_key(issuer, proofValue, out var err), err);
+
+    /// <summary>Verify every proof shape: one eddsa-jcs-2022 proof, a proof set (Ed25519 and ML-DSA-44) or the earlier composite proof (pass the ML-DSA-44 key for the last two; a supplied key means post-quantum is required). requirePostQuantum also requires it of every grant. Status and replay are the caller's.</summary>
     public static string VerifyWithKeys(string credentialJson, string ed25519PublicB64, string? mldsaPublicB64, string nowIso, string rootsJson = "[]", bool requirePostQuantum = false, long clockSkewSeconds = 30)
         => Take(vouch_verify_with_keys(credentialJson, ed25519PublicB64, mldsaPublicB64, nowIso, clockSkewSeconds, rootsJson, requirePostQuantum ? 1 : 0, out var err), err);
 

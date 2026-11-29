@@ -33,6 +33,27 @@ fn jerr<E: std::fmt::Display>(e: E) -> JsError {
     JsError::new(&e.to_string())
 }
 
+/// A clock skew from JavaScript: a number that is a whole count of seconds
+/// from 0 to 120. Anything else (a string, a boolean, NaN, 30.5, 2^32 + 30)
+/// is refused rather than coerced.
+fn skew_arg(v: &JsValue) -> Result<i64, JsError> {
+    let n = v
+        .as_f64()
+        .ok_or_else(|| JsError::new("clockSkewSeconds must be a number"))?;
+    if !n.is_finite() || n.fract() != 0.0 || !(0.0..=120.0).contains(&n) {
+        return Err(JsError::new(
+            "clockSkewSeconds must be a whole number of seconds from 0 to 120",
+        ));
+    }
+    Ok(n as i64)
+}
+
+/// A flag from JavaScript: a real boolean, never a truthy or falsy value.
+fn bool_arg(v: &JsValue, name: &str) -> Result<bool, JsError> {
+    v.as_bool()
+        .ok_or_else(|| JsError::new(&format!("{name} must be true or false")))
+}
+
 // --------------------------------------------------------------------------
 // JCS
 // --------------------------------------------------------------------------
@@ -144,8 +165,8 @@ fn verify_verdict(
     credential_json: &str,
     public_b64: &str,
     now_iso: &str,
-    clock_skew_seconds: i32,
-    roots: &[String],
+    clock_skew_seconds: i64,
+    roots: Option<&[String]>,
 ) -> Result<String, JsError> {
     verify_keys_verdict(
         credential_json,
@@ -163,12 +184,12 @@ fn verify_keys_verdict(
     public_b64: &str,
     mldsa44_public_b64: Option<String>,
     now_iso: &str,
-    clock_skew_seconds: i32,
-    roots: &[String],
+    clock_skew_seconds: i64,
+    roots: Option<&[String]>,
     require_pq: bool,
 ) -> Result<String, JsError> {
     let opts = delegation::ChainOptions {
-        trusted_roots: Some(roots),
+        trusted_roots: roots,
         require_pq,
         ..Default::default()
     };
@@ -181,7 +202,7 @@ fn verify_keys_verdict(
         &b64d(public_b64)?,
         ml.as_deref(),
         now_iso,
-        clock_skew_seconds as i64,
+        clock_skew_seconds,
         &opts,
     )
     .map_err(jerr)?;
@@ -199,31 +220,36 @@ fn verify_keys_verdict(
 /// {proofValid, timeValid, chainValid, valid, chainReason} as a JSON string. A
 /// credential that carries a delegation chain is refused here because no
 /// trusted starting point is named: use verifyWithRoots for those.
+/// `clockSkewSeconds` is a whole number from 0 to 120. credentialStatus is not
+/// checked here (call checkCredentialStatus), and the core keeps no replay
+/// store: the caller keeps one.
 #[wasm_bindgen(js_name = verify)]
 pub fn verify(
     credential_json: &str,
     public_b64: &str,
     now_iso: &str,
-    clock_skew_seconds: i32,
+    clock_skew_seconds: JsValue,
 ) -> Result<String, JsError> {
     verify_verdict(
         credential_json,
         public_b64,
         now_iso,
-        clock_skew_seconds,
-        &[],
+        skew_arg(&clock_skew_seconds)?,
+        None,
     )
 }
 
 /// verify with the trusted starting points a delegation chain must begin
 /// from: `trusted_roots_json` is a JSON array of root DID strings, for example
-/// '["did:web:yourcompany.com"]'. A credential without a chain needs none.
+/// '["did:web:yourcompany.com"]' (a bare domain means its did:web); an empty
+/// list trusts nobody. A credential without a chain needs none. Status and
+/// replay are the caller's, as for verify.
 #[wasm_bindgen(js_name = verifyWithRoots)]
 pub fn verify_with_roots(
     credential_json: &str,
     public_b64: &str,
     now_iso: &str,
-    clock_skew_seconds: i32,
+    clock_skew_seconds: JsValue,
     trusted_roots_json: &str,
 ) -> Result<String, JsError> {
     let roots: Vec<String> = serde_json::from_str(trusted_roots_json)
@@ -232,24 +258,26 @@ pub fn verify_with_roots(
         credential_json,
         public_b64,
         now_iso,
-        clock_skew_seconds,
-        &roots,
+        skew_arg(&clock_skew_seconds)?,
+        Some(&roots),
     )
 }
 
 /// The top-level verifier for every proof shape: one eddsa-jcs-2022 proof, a
 /// proof set (Ed25519 and ML-DSA-44) or the earlier composite proof. Pass the
-/// ML-DSA-44 key for the last two (null otherwise); `requirePostQuantum`
-/// refuses a single classical proof. Returns the same verdict as verify.
+/// ML-DSA-44 key for the last two (null otherwise); a supplied ML-DSA-44 key
+/// (1312 bytes) means post-quantum is required for this credential, and
+/// `requirePostQuantum` (a real boolean) also requires it of every grant.
+/// Returns the same verdict as verify; status and replay are the caller's.
 #[wasm_bindgen(js_name = verifyWithKeys)]
 pub fn verify_with_keys(
     credential_json: &str,
     ed25519_public_b64: &str,
     mldsa44_public_b64: Option<String>,
     now_iso: &str,
-    clock_skew_seconds: i32,
+    clock_skew_seconds: JsValue,
     trusted_roots_json: &str,
-    require_post_quantum: bool,
+    require_post_quantum: JsValue,
 ) -> Result<String, JsError> {
     let roots: Vec<String> = serde_json::from_str(trusted_roots_json)
         .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
@@ -258,10 +286,18 @@ pub fn verify_with_keys(
         ed25519_public_b64,
         mldsa44_public_b64,
         now_iso,
-        clock_skew_seconds,
-        &roots,
-        require_post_quantum,
+        skew_arg(&clock_skew_seconds)?,
+        Some(&roots),
+        bool_arg(&require_post_quantum, "requirePostQuantum")?,
     )
+}
+
+/// The replay key for a credential: lowercase hex of SHA-256(issuer || 0x00 ||
+/// SHA-256(proofValue)). The core keeps no state; the caller's replay store
+/// marks this key once a credential verifies.
+#[wasm_bindgen(js_name = replayKey)]
+pub fn replay_key(issuer: &str, proof_value: &str) -> Result<String, JsError> {
+    credentials::replay_key(issuer, proof_value).map_err(jerr)
 }
 
 /// Build a delegation link. Pass null/undefined for the optional validFrom,
@@ -292,13 +328,13 @@ pub fn build_delegation_link(
 pub fn verify_chain_time_bound(
     chain_json: &str,
     now_iso: &str,
-    clock_skew_seconds: i32,
+    clock_skew_seconds: JsValue,
 ) -> Result<bool, JsError> {
     let chain = parse(chain_json)?;
     let arr = chain
         .as_array()
         .ok_or_else(|| JsError::new("chain must be a JSON array"))?;
-    delegation::verify_chain_time_bound(arr, now_iso, clock_skew_seconds as i64).map_err(jerr)
+    delegation::verify_chain_time_bound(arr, now_iso, skew_arg(&clock_skew_seconds)?).map_err(jerr)
 }
 
 /// v1.7 capability-attenuation chain validation. Infallible JSON boundary:
@@ -492,8 +528,9 @@ pub fn check_credential_status(
     issuer_public_b64: Option<String>,
     issuer_mldsa44_public_b64: Option<String>,
     now_iso: &str,
-    clock_skew_seconds: i32,
+    clock_skew_seconds: JsValue,
 ) -> Result<String, JsError> {
+    let skew = skew_arg(&clock_skew_seconds)?;
     let lists = parse(status_lists_json)?;
     let lists = lists
         .as_object()
@@ -512,7 +549,7 @@ pub fn check_credential_status(
         ed.as_deref(),
         ml.as_deref(),
         now_iso,
-        clock_skew_seconds as i64,
+        skew,
     )
     .map_err(jerr)?;
     Ok(json!({"ok": r.ok, "reason": r.reason, "detail": r.detail}).to_string())
@@ -587,13 +624,13 @@ pub fn verify_authority_state(
     credential_json: &str,
     public_b64: &str,
     now_iso: &str,
-    clock_skew_seconds: i32,
+    clock_skew_seconds: JsValue,
 ) -> Result<String, JsError> {
     let r = authority_state::verify(
         &parse(credential_json)?,
         &b64d(public_b64)?,
         now_iso,
-        clock_skew_seconds as i64,
+        skew_arg(&clock_skew_seconds)?,
     )
     .map_err(jerr)?;
     Ok(
@@ -1424,10 +1461,11 @@ pub fn reasoning_sign_reasoned_action(
     justification_json: &str,
     valid_from: &str,
     credential_id: &str,
-    include_reasoning: bool,
+    include_reasoning: JsValue,
     sealed_at: Option<String>,
     escrow_receipt_json: Option<String>,
 ) -> Result<String, JsError> {
+    let include_reasoning = bool_arg(&include_reasoning, "includeReasoning")?;
     let escrow_receipt = match escrow_receipt_json {
         Some(s) => Some(parse(&s)?),
         None => None,
@@ -1458,8 +1496,9 @@ pub fn reasoning_check_reasoned_action(
     credential_json: &str,
     public_b64: &str,
     escrow_public_b64: Option<String>,
-    require_escrow: bool,
+    require_escrow: JsValue,
 ) -> Result<Option<String>, JsError> {
+    let require_escrow = bool_arg(&require_escrow, "requireEscrow")?;
     let escrow_key = match escrow_public_b64 {
         Some(s) => Some(b64d(&s)?),
         None => None,
@@ -1480,10 +1519,12 @@ pub fn reasoning_check_reasoned_action_at(
     credential_json: &str,
     public_b64: &str,
     escrow_public_b64: Option<String>,
-    require_escrow: bool,
+    require_escrow: JsValue,
     now_iso: &str,
-    clock_skew_seconds: i32,
+    clock_skew_seconds: JsValue,
 ) -> Result<Option<String>, JsError> {
+    let require_escrow = bool_arg(&require_escrow, "requireEscrow")?;
+    let skew = skew_arg(&clock_skew_seconds)?;
     let escrow_key = match escrow_public_b64 {
         Some(s) => Some(b64d(&s)?),
         None => None,
@@ -1494,7 +1535,7 @@ pub fn reasoning_check_reasoned_action_at(
         escrow_key.as_deref(),
         require_escrow,
         now_iso,
-        clock_skew_seconds as i64,
+        skew,
     )
     .map_err(jerr)
 }
@@ -1547,9 +1588,10 @@ pub fn reasoning_recheck_intent_freshness(
     tier: i32,
     last_pulse: &str,
     now_iso: &str,
-    clock_skew_seconds: i32,
+    clock_skew_seconds: JsValue,
     escrow_public_b64: Option<String>,
 ) -> Result<Option<String>, JsError> {
+    let skew = skew_arg(&clock_skew_seconds)?;
     let escrow_key = match escrow_public_b64 {
         Some(s) => Some(b64d(&s)?),
         None => None,
@@ -1560,7 +1602,7 @@ pub fn reasoning_recheck_intent_freshness(
         last_pulse,
         reasoning::default_requirement(tier as i64),
         now_iso,
-        clock_skew_seconds as i64,
+        skew,
         escrow_key.as_deref(),
     )
     .map_err(jerr)
@@ -1578,8 +1620,9 @@ pub fn reasoning_reseal_intent(
     commitment_level: Option<i32>,
     now: &str,
     credential_id: &str,
-    include_reasoning: bool,
+    include_reasoning: JsValue,
 ) -> Result<String, JsError> {
+    let include_reasoning = bool_arg(&include_reasoning, "includeReasoning")?;
     let anchors = match parse(anchors_json)? {
         Value::Array(a) => a,
         _ => return Err(JsError::new("anchors must be a JSON array")),

@@ -40,7 +40,9 @@ namespace vouch_core {
 
     // Credential verification with validity window. A credential that carries
     // a delegation chain needs the trusted starting points: use
-    // verify_with_roots (verify refuses such a credential).
+    // verify_with_roots (verify refuses such a credential). credentialStatus is
+    // not checked here (call check_credential_status), and the core keeps no
+    // replay store: the caller keeps one, keyed by replay_key.
     [Throws=CoreError]
     VerifyResult verify(string credential_json, bytes public_key, string now_iso, i64 clock_skew_seconds);
     [Throws=CoreError]
@@ -49,6 +51,8 @@ namespace vouch_core {
     // ML-DSA-44), or the earlier composite proof (both need the ML-DSA-44 key).
     [Throws=CoreError]
     VerifyResult verify_with_keys(string credential_json, bytes ed25519_public_key, bytes? mldsa44_public_key, string now_iso, i64 clock_skew_seconds, sequence<string> trusted_roots, boolean require_post_quantum);
+    [Throws=CoreError]
+    string replay_key(string issuer, string proof_value);
 
     // Delegation: build a link and validate a chain's time-bound rule.
     [Throws=CoreError]
@@ -342,6 +346,8 @@ dictionary DecodedKey {
 dictionary VerifyResult {
     boolean proof_valid;
     boolean time_valid;
+    boolean chain_valid;
+    string? chain_reason;
     boolean valid;
 };
 

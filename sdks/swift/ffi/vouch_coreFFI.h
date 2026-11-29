@@ -348,6 +348,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_recovery_split_identity_keys(RustBuf
 RustBuffer uniffi_vouch_core_uniffi_fn_func_recovery_split_secret(RustBuffer secret_b64, uint16_t threshold, uint16_t shares, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_REPLAY_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_REPLAY_KEY
+RustBuffer uniffi_vouch_core_uniffi_fn_func_replay_key(RustBuffer issuer, RustBuffer proof_value, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ROBOTICS_ATTACH_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ROBOTICS_ATTACH_STATUS
 RustBuffer uniffi_vouch_core_uniffi_fn_func_robotics_attach_status(RustBuffer credential_json, RustBuffer signer_seed, RustBuffer params_json, RustCallStatus *_Nonnull out_status
@@ -1281,6 +1286,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_recovery_split_identity_keys(voi
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_RECOVERY_SPLIT_SECRET
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_RECOVERY_SPLIT_SECRET
 uint16_t uniffi_vouch_core_uniffi_checksum_func_recovery_split_secret(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_REPLAY_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_REPLAY_KEY
+uint16_t uniffi_vouch_core_uniffi_checksum_func_replay_key(void
     
 );
 #endif

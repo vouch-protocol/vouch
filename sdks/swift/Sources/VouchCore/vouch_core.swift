@@ -745,13 +745,17 @@ public func FfiConverterTypeMlDsaKeyPair_lower(_ value: MlDsaKeyPair) -> RustBuf
 public struct VerifyResult {
     public var proofValid: Bool
     public var timeValid: Bool
+    public var chainValid: Bool
+    public var chainReason: String?
     public var valid: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(proofValid: Bool, timeValid: Bool, valid: Bool) {
+    public init(proofValid: Bool, timeValid: Bool, chainValid: Bool, chainReason: String?, valid: Bool) {
         self.proofValid = proofValid
         self.timeValid = timeValid
+        self.chainValid = chainValid
+        self.chainReason = chainReason
         self.valid = valid
     }
 }
@@ -766,6 +770,12 @@ extension VerifyResult: Equatable, Hashable {
         if lhs.timeValid != rhs.timeValid {
             return false
         }
+        if lhs.chainValid != rhs.chainValid {
+            return false
+        }
+        if lhs.chainReason != rhs.chainReason {
+            return false
+        }
         if lhs.valid != rhs.valid {
             return false
         }
@@ -775,6 +785,8 @@ extension VerifyResult: Equatable, Hashable {
     public func hash(into hasher: inout Hasher) {
         hasher.combine(proofValid)
         hasher.combine(timeValid)
+        hasher.combine(chainValid)
+        hasher.combine(chainReason)
         hasher.combine(valid)
     }
 }
@@ -789,6 +801,8 @@ public struct FfiConverterTypeVerifyResult: FfiConverterRustBuffer {
             try VerifyResult(
                 proofValid: FfiConverterBool.read(from: &buf), 
                 timeValid: FfiConverterBool.read(from: &buf), 
+                chainValid: FfiConverterBool.read(from: &buf), 
+                chainReason: FfiConverterOptionString.read(from: &buf), 
                 valid: FfiConverterBool.read(from: &buf)
         )
     }
@@ -796,6 +810,8 @@ public struct FfiConverterTypeVerifyResult: FfiConverterRustBuffer {
     public static func write(_ value: VerifyResult, into buf: inout [UInt8]) {
         FfiConverterBool.write(value.proofValid, into: &buf)
         FfiConverterBool.write(value.timeValid, into: &buf)
+        FfiConverterBool.write(value.chainValid, into: &buf)
+        FfiConverterOptionString.write(value.chainReason, into: &buf)
         FfiConverterBool.write(value.valid, into: &buf)
     }
 }
@@ -1121,6 +1137,14 @@ public func recoverySplitSecret(secretB64: String, threshold: UInt16, shares: UI
         FfiConverterString.lower(secretB64),
         FfiConverterUInt16.lower(threshold),
         FfiConverterUInt16.lower(shares),$0
+    )
+})
+}
+public func replayKey(issuer: String, proofValue: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_replay_key(
+        FfiConverterString.lower(issuer),
+        FfiConverterString.lower(proofValue),$0
     )
 })
 }
@@ -2090,6 +2114,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_recovery_split_secret() != 28685) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_replay_key() != 60544) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_robotics_attach_status() != 59495) {

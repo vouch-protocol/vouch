@@ -160,5 +160,23 @@ for (const c of strict.credential_cases) {
 }
 ok(`checkCredentialStatus matches all ${strict.credential_cases.length} shared cases`, statusFailures === 0);
 
+// The JS boundary: the clock skew is a whole number 0..120 and flags are real
+// booleans; nothing is coerced.
+const refuses = (f) => { try { f(); return false; } catch (_) { return true; } };
+const plainCred = JSON.stringify(eddsa.signed_credential);
+for (const s of [121, -1, 2 ** 32 + 30, 30.5, NaN, '30', null, undefined, true]) {
+  ok(`verify refuses skew ${String(s)}`, refuses(() => core.verify(plainCred, pub, '2026-04-26T10:02:00Z', s)));
+}
+ok('verify takes skew 30', JSON.parse(core.verify(plainCred, pub, '2026-04-26T10:02:00Z', 30)).valid === true);
+for (const pq of ['false', 0, 1, null]) {
+  ok(`verifyWithKeys refuses requirePostQuantum ${JSON.stringify(pq)}`,
+    refuses(() => core.verifyWithKeys(plainCred, pub, null, '2026-04-26T10:02:00Z', 30, '[]', pq)));
+}
+ok('replayKey is 64 hex characters', /^[0-9a-f]{64}$/.test(core.replayKey('did:web:a.example', 'z3abc')));
+// Trusted roots read like the reference: a bare domain means its did:web, and
+// an IP literal names nobody (refused as a root).
+ok('verifyWithRoots refuses an IP literal root',
+  refuses(() => core.verifyWithRoots(plainCred, pub, '2026-04-26T10:02:00Z', 30, '["127.0.0.1"]')));
+
 console.log(`\nTOTAL: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

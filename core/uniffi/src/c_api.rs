@@ -186,7 +186,7 @@ fn verify_json(
     pk: &[u8],
     now: &str,
     clock_skew_seconds: i64,
-    roots: &[String],
+    roots: Option<&[String]>,
 ) -> Result<String, String> {
     verify_keys_json(cred, pk, None, now, clock_skew_seconds, roots, false)
 }
@@ -197,12 +197,12 @@ fn verify_keys_json(
     mldsa: Option<&[u8]>,
     now: &str,
     clock_skew_seconds: i64,
-    roots: &[String],
+    roots: Option<&[String]>,
     require_pq: bool,
 ) -> Result<String, String> {
     let cred: serde_json::Value = serde_json::from_str(cred).map_err(|e| format!("json: {e}"))?;
     let opts = vouch_core::delegation::ChainOptions {
-        trusted_roots: Some(roots),
+        trusted_roots: roots,
         require_pq,
         ..Default::default()
     };
@@ -222,7 +222,9 @@ fn verify_keys_json(
 /// Verify a credential's proof, validity window and delegation chain. Returns
 /// JSON {proofValid, timeValid, chainValid, valid, chainReason}. A credential
 /// that carries a delegation chain is refused here because no trusted starting
-/// point is named: use vouch_verify_with_roots for those.
+/// point is named: use vouch_verify_with_roots for those. credentialStatus is
+/// not checked here (call vouch_check_credential_status), and the core keeps no
+/// replay store: the caller keeps one, keyed by vouch_replay_key.
 #[no_mangle]
 pub extern "C" fn vouch_verify(
     credential_json: *const c_char,
@@ -235,14 +237,16 @@ pub extern "C" fn vouch_verify(
         let cred = cstr_in(credential_json)?;
         let pk = unb64(&cstr_in(public_b64)?)?;
         let now = cstr_in(now_iso)?;
-        verify_json(&cred, &pk, &now, clock_skew_seconds, &[])
+        verify_json(&cred, &pk, &now, clock_skew_seconds, None)
     })
 }
 
 /// vouch_verify with the trusted starting points a delegation chain must begin
 /// from: trusted_roots_json is a JSON array of root DID strings, for example
-/// ["did:web:yourcompany.com"]. A credential without a chain needs none (pass
-/// "[]"). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}.
+/// ["did:web:yourcompany.com"] (a bare domain means its did:web); an empty list
+/// trusts nobody. A credential without a chain needs none. Returns JSON
+/// {proofValid, timeValid, chainValid, valid, chainReason}. Status and replay
+/// are the caller's, as for vouch_verify.
 #[no_mangle]
 pub extern "C" fn vouch_verify_with_roots(
     credential_json: *const c_char,
@@ -258,16 +262,18 @@ pub extern "C" fn vouch_verify_with_roots(
         let now = cstr_in(now_iso)?;
         let roots: Vec<String> = serde_json::from_str(&cstr_in(trusted_roots_json)?)
             .map_err(|_| "trusted_roots_json must be a JSON array of strings".to_string())?;
-        verify_json(&cred, &pk, &now, clock_skew_seconds, &roots)
+        verify_json(&cred, &pk, &now, clock_skew_seconds, Some(&roots))
     })
 }
 
 /// The top-level verifier for every proof shape: one eddsa-jcs-2022 proof, a
 /// proof set (Ed25519 and ML-DSA-44) or the earlier composite proof. Pass the
-/// ML-DSA-44 key (base64) for the last two, or NULL; require_post_quantum
-/// non-zero refuses a single classical proof. trusted_roots_json is a JSON
-/// array of root DIDs ("[]" for none). Returns JSON {proofValid, timeValid,
-/// chainValid, valid, chainReason}.
+/// ML-DSA-44 key (base64, 1312 bytes) for the last two, or NULL; a supplied
+/// ML-DSA-44 key means post-quantum is required for this credential, and
+/// require_post_quantum non-zero also requires it of every grant.
+/// trusted_roots_json is a JSON array of root DIDs ("[]" trusts nobody).
+/// Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. Status
+/// and replay are the caller's, as for vouch_verify.
 #[no_mangle]
 pub extern "C" fn vouch_verify_with_keys(
     credential_json: *const c_char,
@@ -295,9 +301,25 @@ pub extern "C" fn vouch_verify_with_keys(
             ml.as_deref(),
             &now,
             clock_skew_seconds,
-            &roots,
+            Some(&roots),
             require_post_quantum != 0,
         )
+    })
+}
+
+/// The replay key for a credential: lowercase hex of SHA-256(issuer || 0x00 ||
+/// SHA-256(proofValue)). The core keeps no state; the caller's replay store
+/// marks this key once a credential verifies.
+#[no_mangle]
+pub extern "C" fn vouch_replay_key(
+    issuer: *const c_char,
+    proof_value: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let issuer = cstr_in(issuer)?;
+        let pv = cstr_in(proof_value)?;
+        core::replay_key(issuer, pv).map_err(|e| e.to_string())
     })
 }
 

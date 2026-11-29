@@ -60,27 +60,39 @@ public enum Vouch {
     /// Verify the proof, the validity window and the delegation chain.
     /// `clockSkewSeconds` tolerates drift (0 to 120). A credential that carries
     /// a delegation chain needs `trustedRoots`: the root DIDs the chain must
-    /// start from, for example `["did:web:yourcompany.com"]`.
+    /// start from, for example `["did:web:yourcompany.com"]`; with none given
+    /// such a credential is refused. credentialStatus is not checked here (call
+    /// `checkCredentialStatus`), and replay protection is the caller's (see
+    /// `replayKey`).
     public static func verify(
         _ credentialJson: String,
         publicKey: Data,
         now: String,
         clockSkewSeconds: Int64 = 30,
-        trustedRoots: [String] = []
+        trustedRoots: [String]? = nil
     ) throws -> VerifyResult {
-        try VouchCore.verifyWithRoots(
+        if let roots = trustedRoots {
+            return try VouchCore.verifyWithRoots(
+                credentialJson: credentialJson,
+                publicKey: publicKey,
+                nowIso: now,
+                clockSkewSeconds: clockSkewSeconds,
+                trustedRoots: roots
+            )
+        }
+        return try VouchCore.verify(
             credentialJson: credentialJson,
             publicKey: publicKey,
             nowIso: now,
-            clockSkewSeconds: clockSkewSeconds,
-            trustedRoots: trustedRoots
+            clockSkewSeconds: clockSkewSeconds
         )
     }
 
     /// Verify every proof shape: one eddsa-jcs-2022 proof, a proof set
     /// (Ed25519 and ML-DSA-44) or the earlier composite proof (pass the
-    /// ML-DSA-44 key for the last two). `requirePostQuantum` refuses a single
-    /// classical proof.
+    /// ML-DSA-44 key for the last two; a supplied key means post-quantum is
+    /// required). `requirePostQuantum` also requires it of every grant. Status
+    /// and replay are the caller's.
     public static func verifyWithKeys(
         _ credentialJson: String,
         ed25519PublicKey: Data,
@@ -99,6 +111,13 @@ public enum Vouch {
             trustedRoots: trustedRoots,
             requirePostQuantum: requirePostQuantum
         )
+    }
+
+    /// The replay key for a credential (hex of SHA-256(issuer || 0x00 ||
+    /// SHA-256(proofValue))). The core keeps no state: keep a replay store
+    /// keyed by this.
+    public static func replayKey(issuer: String, proofValue: String) throws -> String {
+        try VouchCore.replayKey(issuer: issuer, proofValue: proofValue)
     }
 
     // MARK: Post-quantum
