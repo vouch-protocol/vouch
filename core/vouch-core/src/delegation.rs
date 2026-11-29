@@ -14,6 +14,7 @@ use serde_json::{json, Map, Value};
 use crate::attenuation;
 use crate::data_integrity;
 use crate::error::{CoreError, Result};
+use crate::grant_chain;
 use crate::hybrid;
 use crate::multikey;
 use crate::time::{check_clock_skew, parse_protocol_time_ns, window_state_ns, WindowState};
@@ -195,7 +196,7 @@ fn resolve_chain_key(did: &str, root_keys: &BTreeMap<String, Vec<u8>>) -> Option
 
 /// The proof value a link binds to its parent: the eddsa-jcs-2022 member of a
 /// proof set, else the first proof value, else a single proof's value.
-fn parent_proof_binding_value(grant: &Value) -> String {
+pub(crate) fn parent_proof_binding_value(grant: &Value) -> String {
     match grant.get("proof") {
         Some(Value::Array(items)) => {
             for p in items {
@@ -449,7 +450,14 @@ pub fn verify_delegation_chain(
 /// (each link's issuer is the previous link's subject, and the first issuer
 /// is a trusted root), all before any key is resolved or signature checked.
 /// The pre-filter also checks that the last link's subject is the credential's
-/// issuer. Then each link's signed grant: issuer, the proof's own fields and
+/// issuer and, when every link carries its grant as an object, that every
+/// grant is bound to the grant before it
+/// ([`grant_chain::chain_binding_problem`]: the first grant is a root grant,
+/// and every later grant carries the digest of the grant before it in
+/// `parentGrantDigest`, or embeds a chain equal to the links before it;
+/// otherwise "delegation_parent_mismatch", or "malformed_delegation" for a
+/// binding field of the wrong type or both bindings on one grant). Then each
+/// link's signed grant: issuer, the proof's own fields and
 /// shape (before any key is looked up), the key, the signatures (post-quantum
 /// required with no ML-DSA-44 key known is "delegation_signature_invalid"),
 /// parent binding, delegatee and window; and non-expansion across every
@@ -515,6 +523,18 @@ pub fn verify_delegation_chain_with(
         .unwrap_or("");
     if !roots.iter().any(|d| root_matches(d, root)) {
         return Some("untrusted_principal".into());
+    }
+    // Every grant is bound to the grant before it (flat chains name it by
+    // digest, older nested ones embed the links above them). A link without
+    // its grant is left to the per-link checks, which report it as
+    // delegation_link_unsigned.
+    if chain
+        .iter()
+        .all(|link| matches!(link.get("parentCredential"), Some(Value::Object(_))))
+    {
+        if let Some(reason) = grant_chain::chain_binding_problem(chain) {
+            return Some(reason.into());
+        }
     }
 
     let empty = BTreeMap::new();
@@ -1105,5 +1125,94 @@ mod tests {
             verify_delegation_chain_with(&big, NOW, 30, &ChainOptions::default()),
             Some(REASON_BUDGET_EXCEEDED.into())
         );
+    }
+
+    #[test]
+    fn grant_binding_is_checked_before_any_key() {
+        // did:web grant issuers with no keys known: anything that reached a key
+        // lookup would be delegation_signature_invalid or key_unresolved.
+        let grant = |iss: &str, sub: &str, extra: Value| {
+            let mut g = json!({"issuer": iss, "proof": {"type": "DataIntegrityProof"},
+                "credentialSubject": {"intent": {"delegatee": sub}}});
+            for (k, v) in extra.as_object().unwrap() {
+                g["credentialSubject"][k] = v.clone();
+            }
+            g
+        };
+        let link = |g: &Value| {
+            json!({"issuer": g["issuer"], "subject": g["credentialSubject"]["intent"]["delegatee"],
+                   "parentCredential": g})
+        };
+        let cred = |chain: Vec<Value>| json!({"issuer": "did:web:c", "credentialSubject": {"delegationChain": chain}});
+        let roots = vec!["did:web:root".to_string()];
+        let check = |chain: Vec<Value>| {
+            verify_delegation_chain_with(&cred(chain), NOW, 30, &opts_with(&roots))
+        };
+        let g1 = grant("did:web:root", "did:web:a", json!({}));
+        let digest = grant_chain::grant_digest(&g1).unwrap();
+        let bound = grant(
+            "did:web:a",
+            "did:web:c",
+            json!({ "parentGrantDigest": digest }),
+        );
+        let unbound = grant("did:web:a", "did:web:c", json!({}));
+        // Bound: the per-link checks run and refuse the bare proof.
+        assert_eq!(
+            check(vec![link(&g1), link(&bound)]),
+            Some("delegation_signature_invalid".into())
+        );
+        assert_eq!(
+            check(vec![link(&g1), link(&unbound)]),
+            Some("delegation_parent_mismatch".into())
+        );
+        // A root grant that names a parent (the chain above it cut off).
+        let cut = grant(
+            "did:web:root",
+            "did:web:c",
+            json!({ "parentGrantDigest": "uEiAAAA" }),
+        );
+        assert_eq!(
+            check(vec![link(&cut)]),
+            Some("delegation_parent_mismatch".into())
+        );
+        // A digest of the wrong type, or both bindings: malformed.
+        for extra in [
+            json!({ "parentGrantDigest": null }),
+            json!({ "delegationChain": null }),
+            json!({ "parentGrantDigest": digest, "delegationChain": [link(&g1)] }),
+        ] {
+            let g2 = grant("did:web:a", "did:web:c", extra.clone());
+            assert_eq!(
+                check(vec![link(&g1), link(&g2)]),
+                Some("malformed_delegation".into()),
+                "{extra}"
+            );
+        }
+        // The pre-filter's earlier checks still come first.
+        assert_eq!(
+            verify_delegation_chain_with(
+                &cred(vec![link(&g1), link(&unbound)]),
+                NOW,
+                30,
+                &opts_with(&["did:web:other".to_string()])
+            ),
+            Some("untrusted_principal".into())
+        );
+        // A link without its grant skips the binding rule (which would call the
+        // unbound second grant a mismatch) and is refused as unsigned.
+        for missing in [None, Some(json!("grant")), Some(Value::Null)] {
+            let mut first = link(&g1);
+            match &missing {
+                None => {
+                    first.as_object_mut().unwrap().remove("parentCredential");
+                }
+                Some(v) => first["parentCredential"] = v.clone(),
+            }
+            assert_eq!(
+                check(vec![first, link(&unbound)]),
+                Some("delegation_link_unsigned".into()),
+                "{missing:?}"
+            );
+        }
     }
 }

@@ -14,6 +14,7 @@ pub mod data_integrity;
 pub mod delegation;
 pub mod did_web;
 pub mod error;
+pub mod grant_chain;
 pub mod hybrid;
 pub mod jcs;
 pub mod keys;
