@@ -129,7 +129,7 @@ def _credential_issuer(credential: Union[Dict[str, Any], str], passport: Any) ->
     return None
 
 
-def verify_agent_call(
+def _check_agent_call(
     credential: Union[Dict[str, Any], str],
     *,
     public_key: Optional[Union[str, Any]] = None,
@@ -146,11 +146,10 @@ def verify_agent_call(
     live_cosign_ok: Optional[bool] = None,
     check_status: bool = True,
     trusted_roots: Optional[Any] = None,
-    replay_store: Optional[Any] = None,
     allow_did_resolution: bool = True,
 ) -> TrustVerdict:
     """
-    Check an incoming agent call end to end (synchronous).
+    Run every check of `verify_agent_call` without marking the credential used.
 
     Args:
       credential: the caller's Vouch credential (dict or JSON string). Its
@@ -220,7 +219,9 @@ def verify_agent_call(
                 now=at_time,
                 check_status=check_status,
                 trusted_roots=trusted_roots,
-                replay_store=replay_store,
+                # Checked here without using the credential up: it is marked
+                # used at the end, only when every check below has passed.
+                replay_store=False,
                 allow_did_resolution=allow_did_resolution,
             )
         except MissingMLDSA44KeyError:
@@ -326,6 +327,121 @@ def verify_agent_call(
     )
 
 
+REASON_CREDENTIAL_ALREADY_USED = "credential_already_used"
+REASON_REPLAY_STORE_UNAVAILABLE = "replay_store_unavailable"
+
+
+def _parsed(credential: Union[Dict[str, Any], str]) -> Optional[Dict[str, Any]]:
+    if isinstance(credential, dict):
+        return credential
+    if isinstance(credential, str):
+        import json
+
+        from .keys import _json_too_deep
+        from .nesting import MAX_NESTING
+
+        if _json_too_deep(credential, MAX_NESTING):
+            return None
+        try:
+            value = json.loads(credential)
+        except (ValueError, RecursionError):
+            return None
+        return value if isinstance(value, dict) else None
+    return None
+
+
+def _finish(
+    verdict: TrustVerdict,
+    credential: Union[Dict[str, Any], str],
+    replay_store: Optional[Any],
+    clock_skew_seconds: Union[int, float],
+    at_time: Optional[datetime],
+) -> TrustVerdict:
+    """Mark the credential used, only for a call every check accepted.
+
+    A call refused for any reason (a revocation registry that was briefly
+    down, a stale session voucher) leaves the credential unused, so the same
+    call can be tried again once the cause is gone.
+    """
+    if not verdict.ok or replay_store is False:
+        return verdict
+    from .nonce import NonceStoreError
+    from .verifier import default_replay_store, replay_identity, replay_window_too_long
+
+    cred = _parsed(credential)
+    if cred is None:
+        verdict.ok = False
+        verdict.reasons.append("credential_invalid")
+        return verdict
+    if replay_window_too_long(cred):
+        return verdict  # long-lived: meant to be shown again, as the verifier treats it
+    store = default_replay_store() if replay_store in (None, True) else replay_store
+    mark = getattr(store, "check_and_mark_sync", None)
+    try:
+        if not callable(mark):
+            raise NonceStoreError("the replay store has no synchronous check-and-mark")
+        key, expires_at = replay_identity(cred, clock_skew_seconds, at_time)
+        first_use = mark(key, expires_at)
+    except (NonceStoreError, TypeError, ValueError):
+        verdict.ok = False
+        verdict.reasons.append(REASON_REPLAY_STORE_UNAVAILABLE)
+        return verdict
+    if first_use is not True:
+        verdict.ok = False
+        verdict.reasons.append(REASON_CREDENTIAL_ALREADY_USED)
+    return verdict
+
+
+def verify_agent_call(
+    credential: Union[Dict[str, Any], str],
+    *,
+    public_key: Optional[Union[str, Any]] = None,
+    revoked: bool = False,
+    session_voucher: Optional[Dict[str, Any]] = None,
+    voucher_public_key: Optional[Union[str, Any]] = None,
+    trust_threshold: Optional[float] = None,
+    at_time: Optional[datetime] = None,
+    clock_skew_seconds: int = 30,
+    consequence: str = CONSEQUENCE_ROUTINE,
+    last_seen_authority_epoch: Optional[int] = None,
+    voucher_authority_epoch: Optional[int] = None,
+    current_authority_status: Optional[str] = None,
+    live_cosign_ok: Optional[bool] = None,
+    check_status: bool = True,
+    trusted_roots: Optional[Any] = None,
+    replay_store: Optional[Any] = None,
+    allow_did_resolution: bool = True,
+) -> TrustVerdict:
+    """
+    Check an incoming agent call end to end (synchronous).
+
+    Every check runs first; the credential is marked used (in `replay_store`)
+    only when they all pass, so a refused call can be retried with the same
+    credential. A second accepted use is refused with
+    "credential_already_used". See `_check_agent_call` for the checks and
+    every argument.
+    """
+    verdict = _check_agent_call(
+        credential,
+        public_key=public_key,
+        revoked=revoked,
+        session_voucher=session_voucher,
+        voucher_public_key=voucher_public_key,
+        trust_threshold=trust_threshold,
+        at_time=at_time,
+        clock_skew_seconds=clock_skew_seconds,
+        consequence=consequence,
+        last_seen_authority_epoch=last_seen_authority_epoch,
+        voucher_authority_epoch=voucher_authority_epoch,
+        current_authority_status=current_authority_status,
+        live_cosign_ok=live_cosign_ok,
+        check_status=check_status,
+        trusted_roots=trusted_roots,
+        allow_did_resolution=allow_did_resolution,
+    )
+    return _finish(verdict, credential, replay_store, clock_skew_seconds, at_time)
+
+
 async def verify_agent_call_async(
     credential: Union[Dict[str, Any], str],
     *,
@@ -377,7 +493,7 @@ async def verify_agent_call_async(
             except Exception:  # noqa: BLE001 - a registry that cannot answer refuses
                 unavailable = True
 
-    verdict = verify_agent_call(
+    verdict = _check_agent_call(
         credential,
         public_key=public_key,
         revoked=revoked,
@@ -393,13 +509,12 @@ async def verify_agent_call_async(
         live_cosign_ok=live_cosign_ok,
         check_status=check_status,
         trusted_roots=trusted_roots,
-        replay_store=replay_store,
         allow_did_resolution=allow_did_resolution,
     )
     if unavailable:
         verdict.ok = False
         verdict.reasons.append(REASON_REVOCATION_UNAVAILABLE)
-    return verdict
+    return _finish(verdict, credential, replay_store, clock_skew_seconds, at_time)
 
 
 def _claimed_issuer(credential: Union[Dict[str, Any], str]) -> Optional[str]:
@@ -422,6 +537,8 @@ def _claimed_issuer(credential: Union[Dict[str, Any], str]) -> Optional[str]:
 __all__ = [
     "DEFAULT_TRUST_THRESHOLDS",
     "REASON_REVOCATION_UNAVAILABLE",
+    "REASON_CREDENTIAL_ALREADY_USED",
+    "REASON_REPLAY_STORE_UNAVAILABLE",
     "TrustVerdict",
     "default_trust_threshold",
     "verify_agent_call",
