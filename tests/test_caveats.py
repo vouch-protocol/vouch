@@ -108,20 +108,20 @@ class TestChainAndAccumulation:
 
     def test_all_caveats_satisfied_allows(self):
         chain, keys, root = self._chain()
-        assert (
-            verify_capability(chain, keys.get, {"shipped": True, "amount": 120}, root_issuer=root)
-            is None
-        )
+        ctx = {"action": "refund", "resource": "usd:<=200", "shipped": True, "amount": 120}
+        assert verify_capability(chain, keys.get, ctx, root_issuer=root) is None
 
     def test_ancestor_caveat_binds_descendant(self):
         chain, keys, root = self._chain()
         # 'shipped-only' came from the STORE (root); it still blocks the agent.
-        r = verify_capability(chain, keys.get, {"shipped": False, "amount": 120}, root_issuer=root)
+        ctx = {"action": "refund", "resource": "usd:<=200", "shipped": False, "amount": 120}
+        r = verify_capability(chain, keys.get, ctx, root_issuer=root)
         assert r == "caveat_denied:shipped-only"
 
     def test_own_caveat_blocks(self):
         chain, keys, root = self._chain()
-        r = verify_capability(chain, keys.get, {"shipped": True, "amount": 5000}, root_issuer=root)
+        ctx = {"action": "refund", "resource": "usd:<=200", "shipped": True, "amount": 5000}
+        r = verify_capability(chain, keys.get, ctx, root_issuer=root)
         assert r == "caveat_denied:under-200"
 
     def test_non_removal_via_root_check(self):
@@ -159,14 +159,34 @@ class TestChainAndAccumulation:
 
     def test_budget_exceeded(self):
         chain, keys, root = self._chain()
-        r = verify_capability(
-            chain, keys.get, {"shipped": True, "amount": 120}, root_issuer=root, max_caveats=1
-        )
+        ctx = {"action": "refund", "resource": "usd:<=200", "shipped": True, "amount": 120}
+        r = verify_capability(chain, keys.get, ctx, root_issuer=root, max_caveats=1)
         assert r == REASON_BUDGET_EXCEEDED
 
     def test_empty_chain_rejected(self):
         with pytest.raises(CaveatError):
             verify_capability([], {}.get, {})
+
+    def test_a_trusted_start_is_required(self):
+        from vouch.caveats import REASON_UNTRUSTED_START
+
+        chain, keys, root = self._chain()
+        ctx = {"action": "refund", "resource": "usd:<=200", "shipped": True, "amount": 120}
+        assert verify_capability(chain, keys.get, ctx) == REASON_UNTRUSTED_START
+        assert verify_capability([chain[1]], keys.get, ctx) == REASON_UNTRUSTED_START
+        assert verify_capability(chain, keys.get, ctx, trusted_roots=[root]) is None
+        assert verify_capability(chain, keys.get, ctx, trusted_roots=[]) == REASON_UNTRUSTED_START
+        assert verify_capability([chain[1]], keys.get, ctx, trusted_roots=[root]) == REASON_UNROOTED
+
+    def test_context_must_name_what_the_chain_constrains(self):
+        chain, keys, root = self._chain()
+        for missing, ctx in (
+            ("action", {"resource": "usd:<=200", "shipped": True, "amount": 1}),
+            ("resource", {"action": "refund", "shipped": True, "amount": 1}),
+        ):
+            assert verify_capability(chain, keys.get, ctx, root_issuer=root) == (
+                f"context_missing:{missing}"
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -257,7 +277,12 @@ class TestLinkSecurity:
         # The builder clamps the child to its parent's window ...
         assert child["validUntil"] <= root["validUntil"]
         assert (
-            verify_capability([root, child], keys.get, {"amount": 10}, root_issuer=store.get_did())
+            verify_capability(
+                [root, child],
+                keys.get,
+                {"action": "refund", "amount": 10},
+                root_issuer=store.get_did(),
+            )
             is None
         )
 
@@ -270,7 +295,7 @@ class TestLinkSecurity:
             mgr, to=agent.get_did(), attenuation={"action": "refund"}, parent=root
         )
         chain = [root, child]
-        ctx = {"amount": 10}
+        ctx = {"action": "refund", "amount": 10}
         assert verify_capability(chain, keys.get, ctx, root_issuer=store.get_did()) is None
         assert (
             verify_capability(

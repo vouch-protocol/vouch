@@ -644,9 +644,10 @@ def test_descendant_caveats_are_never_dropped(parties):
     )
     cavs = chain_caveats([root, reuse])
     assert len(cavs) == 3
-    assert _verify([root, reuse], keys, {"amount": 50, "ok": True}, ceo) == "caveat_denied:cap"
-    assert _verify([root, reuse], keys, {"amount": 5, "ok": False}, ceo) == "caveat_denied"
-    assert _verify([root, reuse], keys, {"amount": 5, "ok": True}, ceo) is None
+    scope = {"action": "refund", "resource": "/orders"}
+    assert _verify([root, reuse], keys, dict(scope, amount=50, ok=True), ceo) == "caveat_denied:cap"
+    assert _verify([root, reuse], keys, dict(scope, amount=5, ok=False), ceo) == "caveat_denied"
+    assert _verify([root, reuse], keys, dict(scope, amount=5, ok=True), ceo) is None
     same = build_capability(
         mgr,
         to=agent.get_did(),
@@ -670,19 +671,25 @@ def test_id_less_caveats_on_one_link_are_all_evaluated(parties):
         ],
         valid_from=T,
     )
-    assert _verify([root], keys, {"shipped": True, "amount": 10**6}, ceo) == "caveat_denied"
-    assert _verify([root], keys, {"shipped": True, "amount": 10}, ceo) is None
+    ctx = {"action": "refund", "shipped": True}
+    assert _verify([root], keys, dict(ctx, amount=10**6), ceo) == "caveat_denied"
+    assert _verify([root], keys, dict(ctx, amount=10), ceo) is None
 
 
 @pytest.mark.parametrize(
     "ctx,reason",
     [
-        ({"amount": 5, "action": "wire"}, "outside_capability:action"),
-        ({"amount": 5, "action": 7}, "outside_capability:action"),
-        ({"amount": 5, "resource": "/admin"}, "outside_capability:resource"),
-        ({"amount": 5, "resource": "/orders/../admin"}, "outside_capability:resource"),
+        ({"amount": 5, "action": "wire", "resource": "/orders"}, "outside_capability:action"),
+        ({"amount": 5, "action": 7, "resource": "/orders"}, "outside_capability:action"),
+        ({"amount": 5, "action": "refund", "resource": "/admin"}, "outside_capability:resource"),
+        (
+            {"amount": 5, "action": "refund", "resource": "/orders/../admin"},
+            "outside_capability:resource",
+        ),
         ({"amount": 5, "action": "refund", "resource": "/orders/42"}, None),
-        ({"amount": 5}, None),
+        ({"amount": 5, "resource": "/orders"}, "context_missing:action"),
+        ({"amount": 5, "action": "refund"}, "context_missing:resource"),
+        ({"amount": 5}, "context_missing:action"),
     ],
 )
 def test_context_action_and_resource_are_checked(parties, ctx, reason):
@@ -693,9 +700,9 @@ def test_context_action_and_resource_are_checked(parties, ctx, reason):
 def test_inherited_scope_binds_the_context(parties):
     ceo, mgr, agent, keys, root = parties
     leaf = build_capability(mgr, to=agent.get_did(), attenuation={}, parent=root, valid_from=T)
-    assert _verify([root, leaf], keys, {"amount": 5, "action": "wire"}, ceo) == (
-        "outside_capability:action"
-    )
+    ctx = {"amount": 5, "action": "wire", "resource": "/orders"}
+    assert _verify([root, leaf], keys, ctx, ceo) == "outside_capability:action"
+    assert _verify([root, leaf], keys, {"amount": 5}, ceo) == "context_missing:action"
 
 
 @pytest.mark.parametrize(
@@ -747,3 +754,99 @@ def test_digest_still_pins_the_parent(parties):
         mgr, to=agent.get_did(), attenuation={"action": "refund"}, parent=root, valid_from=T
     )
     assert child["credentialSubject"]["parent"]["digest"] == _digest(root)
+
+
+# ---------------------------------------------------------------------------
+# Round 2: trusted starts, resolvers, link proofs, the JSON boundary
+# ---------------------------------------------------------------------------
+
+
+def test_caveat_roots_are_checked_before_any_key_is_resolved(parties):
+    ceo, mgr, agent, keys, root = parties
+    asked = []
+
+    def resolver(did):
+        asked.append(did)
+        return keys.get(did)
+
+    ctx = {"action": "refund", "resource": "/orders", "amount": 5}
+    assert verify_capability([root], resolver, ctx, now=NOW) == (
+        "the chain's starting point is not trusted: pass trusted roots"
+    )
+    assert verify_capability([root], resolver, ctx, now=NOW, root_issuer=mgr.get_did()) == (
+        "unrooted_capability"
+    )
+    stranger = build_capability(
+        agent, to=agent.get_did(), attenuation={"action": "refund"}, parent=root, valid_from=T
+    )
+    assert (
+        verify_capability([root, stranger], resolver, ctx, root_issuer=ceo.get_did(), now=NOW)
+        == "not_delegatee"
+    )
+    assert asked == []
+    with pytest.raises(CaveatError):
+        verify_capability([root], resolver, ctx, now=NOW, trusted_roots="did:web:x")
+    with pytest.raises(CaveatError):
+        verify_capability([root], resolver, ctx, now=NOW, trusted_roots=["not a root"])
+
+
+def test_caveat_key_resolver_failures_refuse(parties):
+    ceo, mgr, agent, keys, root = parties
+    ctx = {"action": "refund", "resource": "/orders", "amount": 5}
+
+    def raises(did):
+        raise KeyError(did)
+
+    other_mk = _signer("someone-else")[1]
+    assert verify_capability([root], raises, ctx, root_issuer=ceo.get_did(), now=NOW) == (
+        REASON_INVALID_LINK_PROOF
+    )
+    # did:key: the resolver must answer with the DID's own key, or not at all.
+    assert verify_capability(
+        [root], lambda d: other_mk, ctx, root_issuer=ceo.get_did(), now=NOW
+    ) == (REASON_INVALID_LINK_PROOF)
+    assert (
+        verify_capability([root], lambda d: None, ctx, root_issuer=ceo.get_did(), now=NOW) is None
+    )
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda link: link["proof"].__setitem__("created", 5),
+        lambda link: link["proof"].__setitem__("created", "2026-11-10 00:00:00Z"),
+        lambda link: link["proof"].__setitem__("expires", None),
+        lambda link: link["proof"].__setitem__("expires", "2026-11-09T00:00:00Z"),
+        lambda link: link["proof"].__setitem__("expires", "soon"),
+        lambda link: link["proof"].__setitem__("cryptosuite", "eddsa-rdfc-2022"),
+        lambda link: link["proof"].__setitem__("type", "Ed25519Signature2020"),
+        lambda link: link.__setitem__("proof", [link["proof"]]),
+    ],
+)
+def test_caveat_link_proofs_follow_the_proof_rules(parties, mutate):
+    ceo, mgr, agent, keys, root = parties
+    link = copy.deepcopy(root)
+    link.pop("proof")
+    link["proof"] = data_integrity.build_proof(
+        link, ceo._raw_priv, ceo.verification_method_id(), created=T
+    )
+    mutate(link)
+    ctx = {"action": "refund", "resource": "/orders", "amount": 5}
+    assert _verify([link], keys, ctx, ceo) == REASON_INVALID_LINK_PROOF
+
+
+def test_caveat_null_caveats_are_malformed(parties):
+    ceo, mgr, agent, keys, root = parties
+    child = _child(mgr, agent, root, caveats=None)
+    ctx = {"action": "refund", "resource": "/orders", "amount": 5}
+    assert _verify([root, child], keys, ctx, ceo) == REASON_MALFORMED_LINK
+
+
+def test_json_boundary_refuses_raw_surrogates_and_bad_bytes():
+    link = json.dumps(_link("r", "a"))[:-1]
+    text = '{"chain": [' + link + ', "note": "\ud800"}], "nowIso": "' + NOW_ISO + '"}'
+    assert json.loads(validate_chain_json(text))["code"] == "malformed_delegation"
+    raw = ('{"chain": [' + link + '], "nowIso": "' + NOW_ISO + '"}').encode() + b"\xff"
+    assert json.loads(validate_chain_json(raw))["code"] == "malformed_delegation"
+    with pytest.raises(ValueError):
+        encoded_size(["\ud800"])

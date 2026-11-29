@@ -716,6 +716,40 @@ def hardening_cases() -> List[Dict[str, Any]]:
             MALFORMED,
         )
     )
+
+    # A lone surrogate and a number too large to be finite refuse the request.
+    def with_extra(extra: str) -> str:
+        return '{"chain": [' + link_json[:-1] + ", " + extra + f'}}], "nowIso": "{NOW}"}}'
+
+    def two_with_policy(policy_json: str) -> str:
+        parent = json.dumps(_l(R, A, dict(BASE)))[:-1] + ', "policy": ' + policy_json + "}"
+        child = json.dumps(_l(A, B, dict(BASE)))[:-1] + ', "policy": ' + policy_json + "}"
+        return '{"chain": [' + parent + ", " + child + f'], "nowIso": "{NOW}"}}'
+
+    for name, text, expect in (
+        ("request_lone_high_surrogate_malformed", with_extra('"note": "a\\ud800b"'), MALFORMED),
+        ("request_lone_low_surrogate_malformed", with_extra('"note": "\\udc00"'), MALFORMED),
+        (
+            "request_reversed_surrogates_malformed",
+            with_extra('"note": "\\ude00\\ud83d"'),
+            MALFORMED,
+        ),
+        ("request_lone_surrogate_in_a_key_malformed", with_extra('"\\ud800": 1'), MALFORMED),
+        ("request_surrogate_pair_valid", with_extra('"note": "\\ud83d\\ude00"'), VALID),
+        (
+            "request_number_not_finite_malformed",
+            with_extra('"rate": {"limit": 1e400, "window": "PT1H"}'),
+            MALFORMED,
+        ),
+        (
+            "request_negative_number_not_finite_malformed",
+            two_with_policy('{"maxSpend": -1e400}'),
+            MALFORMED,
+        ),
+        ("request_unused_number_not_finite_malformed", with_extra('"note": 1E400'), MALFORMED),
+        ("request_large_finite_number_valid", two_with_policy('{"maxSpend": 1e308}'), VALID),
+    ):
+        add(_raw(name, text, expect))
     add(
         _raw(
             "request_nested_too_deep_malformed",
@@ -804,8 +838,9 @@ DESCRIPTION = (
     "must be well formed (null included); trustedRoots is a list of strings and an empty list "
     "trusts nobody; times follow test-vectors/time and compare to the nanosecond; policies "
     "compare in the JSON data model (true is not 1, 9 equals 9.0); there is no fixed depth "
-    "limit, a caller's maxDepth still applies, a chain whose compact JSON encoding is larger "
-    "than 1 MiB is refused with limit 'size', and JSON nested deeper than 128 levels is "
+    "limit, a caller's maxDepth still applies, a chain whose JCS form (RFC 8785, UTF-8) is "
+    "larger than 1 MiB is refused with limit 'size', and JSON nested deeper than 128 levels, "
+    "a lone surrogate anywhere in the request, or a number that is not finite (1e400) is "
     "malformed; a TTL budget refuses a link whose effective window is open."
 )
 

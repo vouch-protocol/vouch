@@ -39,6 +39,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
@@ -70,6 +71,8 @@ from .timefmt import (
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
 
+logger = logging.getLogger(__name__)
+
 CAPABILITY_TYPE = "CapabilityDelegation"
 
 # Structured reasons (stable strings, mirrored by the SDKs).
@@ -85,6 +88,12 @@ REASON_NOT_YET_VALID = "capability_not_yet_valid"
 REASON_MALFORMED_LINK = "capability_malformed"
 REASON_REVOKED = "capability_revoked"
 REASON_MALFORMED_CAVEAT = "caveat_malformed"
+# The refusal when the caller names no trusted starting point (no root_issuer
+# and no trusted_roots), the same rule as for delegation chains.
+REASON_UNTRUSTED_START = "the chain's starting point is not trusted: pass trusted roots"
+# Prefix for a context that leaves out an action, target or resource the chain
+# constrains (the full reason is "context_missing:<dimension>").
+REASON_CONTEXT_MISSING = "context_missing"
 # Prefix for a context whose action, target or resource the chain does not grant
 # (the full reason is "outside_capability:<dimension>").
 REASON_OUTSIDE_CAPABILITY = "outside_capability"
@@ -175,18 +184,34 @@ def _type_list(credential: Dict[str, Any]) -> list:
     return list(t) if isinstance(t, list) else []
 
 
-def _proof_bound_to_issuer(link: Dict[str, Any]) -> bool:
-    """The link's proof is made for assertionMethod by a key of its issuer."""
+def _proof_acceptable(link: Dict[str, Any], moment: datetime, skew: Union[int, float]) -> bool:
+    """The link's proof is one eddsa-jcs-2022 Data Integrity proof, made for
+    assertionMethod by a key of its issuer, whose ``created`` (when present) is
+    a protocol time and whose ``expires`` (when present, null included) has not
+    passed."""
     proof = link.get("proof")
     issuer = link.get("issuer")
     if not isinstance(proof, dict) or not isinstance(issuer, str):
         return False
     vm = proof.get("verificationMethod")
-    return (
-        proof.get("proofPurpose") == "assertionMethod"
-        and isinstance(vm, str)
-        and vm.split("#", 1)[0] == issuer
-    )
+    if (
+        proof.get("type") != data_integrity.PROOF_TYPE
+        or proof.get("cryptosuite") != data_integrity.CRYPTOSUITE_ID
+        or proof.get("proofPurpose") != "assertionMethod"
+        or not isinstance(vm, str)
+        or vm.split("#", 1)[0] != issuer
+        or not isinstance(proof.get("proofValue"), str)
+    ):
+        return False
+    if "created" in proof and _parse_time(proof["created"]) is None:
+        return False
+    if "expires" in proof:
+        try:
+            if window_state(moment, None, proof["expires"], skew) != "ok":
+                return False
+        except ProtocolTimeError:
+            return False
+    return True
 
 
 # The params each standard caveat needs: name -> "str" | "num" | "list".
@@ -232,8 +257,7 @@ def _link_caveats(link: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
     """A link's caveats, or None when they are malformed."""
     subject = link.get("credentialSubject")
     cavs = subject.get("caveats", []) if isinstance(subject, dict) else []
-    if cavs is None:
-        cavs = []
+    # A present "caveats": null is malformed, never "no caveats".
     if not isinstance(cavs, list) or not all(_caveat_well_formed(c) for c in cavs):
         return None
     return cavs
@@ -241,14 +265,18 @@ def _link_caveats(link: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
 
 def _context_scope_reason(effective: Dict[str, Any], context: Dict[str, Any]) -> Optional[str]:
     """Refuse a context whose action, target or resource the chain does not
-    grant. A dimension the context leaves out is not checked."""
+    grant. When the chain constrains a dimension, the context must say what it
+    is (``context_missing:<dimension>`` otherwise)."""
     intent = effective.get("intent", {})
+    for dim in ("action", "target", "resource"):
+        if dim in intent and dim not in context:
+            return f"{REASON_CONTEXT_MISSING}:{dim}"
     for dim in ("action", "target"):
-        if dim in context and dim in intent:
+        if dim in intent:
             value = context[dim]
             if not isinstance(value, str) or value not in _string_set(intent[dim]):
                 return f"{REASON_OUTSIDE_CAPABILITY}:{dim}"
-    if "resource" in context and "resource" in intent:
+    if "resource" in intent:
         value = context["resource"]
         if not isinstance(value, str) or not resource_within(value, intent["resource"]):
             return f"{REASON_OUTSIDE_CAPABILITY}:resource"
@@ -445,6 +473,58 @@ def chain_caveats(chain: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
+def _trusted_starts(root_issuer: Any, trusted_roots: Any) -> List[str]:
+    """Every trusted starting point the caller named, as DIDs."""
+    from .trusted_roots import TrustedRootError, normalize_root
+
+    names: List[Any] = []
+    if root_issuer is not None:
+        names.append(root_issuer)
+    if trusted_roots is not None:
+        if isinstance(trusted_roots, (str, bytes)) or not isinstance(trusted_roots, Iterable):
+            raise CaveatError("trusted_roots must be a list of DIDs or domain names")
+        names.extend(trusted_roots)
+    out = []
+    for name in names:
+        try:
+            out.append(normalize_root(name))
+        except TrustedRootError as e:
+            raise CaveatError(str(e)) from e
+    return out
+
+
+def _link_key(key_resolver: Callable[[str], Any], issuer: str) -> Any:
+    """The Ed25519 key to check a link with, or None (a refusal).
+
+    A resolver that raises is a refusal. For a did:key issuer the key is the
+    one the DID encodes: a resolver answer must equal it, and a did:key that
+    does not decode refuses.
+    """
+    from vouch.verifier import _coerce_ed25519_public_key, _resolve_did_key
+
+    try:
+        key = key_resolver(issuer)
+    except Exception as e:  # noqa: BLE001 - a resolver failure is a refusal
+        logger.debug("capability key resolver failed for %s: %s", issuer[:80], type(e).__name__)
+        return None
+    resolved = _coerce_ed25519_public_key(key) if key is not None else None
+    if issuer.startswith("did:key:"):
+        own = _resolve_did_key(issuer)
+        if own is None:
+            return None
+        if resolved is None:
+            return own if key is None else None
+        if _raw(resolved) != _raw(own):
+            return None
+    return resolved
+
+
+def _raw(key: Any) -> bytes:
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    return key.public_bytes(Encoding.Raw, PublicFormat.Raw)
+
+
 def verify_capability(
     chain: List[Dict[str, Any]],
     key_resolver: Callable[[str], Any],
@@ -455,31 +535,41 @@ def verify_capability(
     now: Optional[datetime] = None,
     revoked: Optional[Union[Iterable[str], Callable[[str], bool]]] = None,
     clock_skew_seconds: int = 30,
+    trusted_roots: Optional[Iterable[str]] = None,
 ) -> Optional[str]:
     """
     Verify a capability chain and evaluate its accumulated caveats.
 
-    Returns None if the action is allowed, else a structured reason. Checks, in
-    order: each link's shape, signature (made for assertionMethod by a key of
-    its issuer), validity window, and revocation status; its parent-digest
-    linkage; that it was issued by the delegatee its parent names; that its
-    attenuation is not broader than what its ancestors granted (a dimension a
-    link leaves out is inherited, and a dimension written as null is refused);
-    that the chain roots at ``root_issuer`` when given (so a descendant cannot
-    shed an ancestor caveat by presenting a shortened chain); that the
-    context's ``action``, ``target`` and ``resource``, when the context carries
-    them, are inside the chain's effective attenuation; an optional
-    caveat-count budget; and finally every accumulated caveat against
-    ``context``. Malformed links and caveats are refused with a reason, never
-    with an exception.
+    Returns None if the action is allowed, else a structured reason. First,
+    from the link fields alone and before any key is resolved: a trusted
+    starting point is named (``root_issuer`` or ``trusted_roots``), the first
+    link's issuer is one of them, and each link's issuer is the delegatee its
+    parent names. Then, per link: its shape, signature (one eddsa-jcs-2022
+    proof made for assertionMethod by a key of its issuer, with a valid
+    ``created`` and an ``expires`` that has not passed), validity window, and
+    revocation status; its parent-digest linkage; that its attenuation is not
+    broader than what its ancestors granted (a dimension a link leaves out is
+    inherited, and a dimension written as null is refused). Then that the
+    context names every action, target and resource the chain constrains and
+    stays inside them; an optional caveat-count budget; and finally every
+    accumulated caveat against ``context``. Malformed links and caveats, and a
+    key resolver that fails, are refused with a reason, never with an
+    exception.
 
     Args:
         chain: The delegation links ordered root-first to leaf-last.
         key_resolver: Maps an issuer DID to its verifying key (JWK/Multikey/key).
+            For a did:key issuer the answer must be the key the DID encodes
+            (None means "use the DID's own key").
         context: The proposed action's facts the caveats are evaluated against.
-            Put the action, target and resource being performed in it to have
-            them checked against the chain.
-        root_issuer: If set, the first link's issuer must equal this DID.
+            It must carry the ``action``, ``target`` and ``resource`` being
+            performed for each of them the chain constrains.
+        root_issuer: A trusted starting point: the first link's issuer must
+            equal this DID. A descendant therefore cannot shed an ancestor's
+            caveat by presenting a shortened chain.
+        trusted_roots: Trusted starting points (DIDs, or bare domains for
+            did:web), when there is more than one. With neither this nor
+            ``root_issuer`` every chain is refused.
         max_caveats: Optional ceiling on the accumulated caveat count.
         now: Evaluation time for the validity windows (default: now, UTC). A
             datetime without a timezone is refused.
@@ -491,10 +581,9 @@ def verify_capability(
 
     Raises:
         CaveatError: The chain is empty or not a list, the context is not an
-            object, ``now`` has no timezone, or the skew is out of range.
+            object, ``now`` has no timezone, the skew is out of range, or a
+            trusted root is not a DID or domain name.
     """
-    from vouch.verifier import _coerce_ed25519_public_key
-
     if not isinstance(chain, list) or not chain:
         raise CaveatError("chain must have at least one link")
     if not isinstance(context, dict):
@@ -504,6 +593,7 @@ def verify_capability(
         check_clock_skew(clock_skew_seconds)
     except ProtocolTimeError as e:
         raise CaveatError(str(e)) from e
+    roots = _trusted_starts(root_issuer, trusted_roots)
     is_revoked = _revocation_oracle(revoked)
 
     try:
@@ -512,13 +602,26 @@ def verify_capability(
     except ValueError:
         return REASON_MALFORMED_LINK
 
+    # From the link fields alone, before any key is resolved.
+    if not roots:
+        return REASON_UNTRUSTED_START
+    for i, link in enumerate(chain):
+        if not isinstance(link, dict) or not isinstance(link.get("issuer"), str):
+            return REASON_INVALID_LINK_PROOF
+        subject = link.get("credentialSubject")
+        if not isinstance(subject, dict) or not isinstance(subject.get("to"), str):
+            return REASON_MALFORMED_LINK
+        if i > 0 and link["issuer"] != chain[i - 1]["credentialSubject"]["to"]:
+            return REASON_NOT_DELEGATEE
+    if chain[0]["issuer"] not in roots:
+        return REASON_UNROOTED
+
     effective: Dict[str, Any] = {}
     for i, link in enumerate(chain):
-        if not isinstance(link, dict) or CAPABILITY_TYPE not in _type_list(link):
+        if CAPABILITY_TYPE not in _type_list(link):
             return REASON_INVALID_LINK_PROOF
-        key = key_resolver(link.get("issuer"))
-        resolved = _coerce_ed25519_public_key(key) if key is not None else None
-        if resolved is None or not _proof_bound_to_issuer(link):
+        resolved = _link_key(key_resolver, link["issuer"])
+        if resolved is None or not _proof_acceptable(link, moment, clock_skew_seconds):
             return REASON_INVALID_LINK_PROOF
         try:
             if not data_integrity.verify_proof(link, resolved):
@@ -569,9 +672,6 @@ def verify_capability(
             return f"scope_exceeds_parent:{dimension}"
         effective = inherit(effective, view)
 
-    if root_issuer is not None and chain[0].get("issuer") != root_issuer:
-        return REASON_UNROOTED
-
     reason = _context_scope_reason(effective, context)
     if reason is not None:
         return reason
@@ -596,6 +696,8 @@ __all__ = [
     "REASON_REVOKED",
     "REASON_MALFORMED_CAVEAT",
     "REASON_OUTSIDE_CAPABILITY",
+    "REASON_CONTEXT_MISSING",
+    "REASON_UNTRUSTED_START",
     "CaveatError",
     "CAPABILITY_TYPE",
     "caveat",

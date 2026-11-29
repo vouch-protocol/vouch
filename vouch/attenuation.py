@@ -28,9 +28,9 @@ The rules, in plain terms (the same in every language):
 * Every number in a budget or a rate is an integer of the right range.
 * Times follow the one strict grammar in :mod:`vouch.timefmt`, compared to the
   nanosecond.
-* There is no fixed depth limit; a caller may set ``maxDepth``. An encoded
-  chain larger than 1 MiB is refused, and so is JSON nested deeper than 128
-  levels.
+* There is no fixed depth limit; a caller may set ``maxDepth``. A chain whose
+  JCS form is larger than 1 MiB is refused, and so is JSON nested deeper than
+  128 levels, a lone surrogate, or a number that is not finite.
 """
 
 from __future__ import annotations
@@ -118,21 +118,22 @@ def json_nesting_exceeds(value: Any, limit: int = MAX_JSON_NESTING) -> bool:
 
 
 def encoded_size(value: Any) -> int:
-    """UTF-8 length of ``value`` as compact JSON.
+    """UTF-8 length of the JCS (RFC 8785) form of ``value``, the size every
+    language measures a delegation chain by.
 
     Raises:
-        ValueError: ``value`` is not plain JSON (NaN, infinity, or a type JSON
-            cannot carry) or nests deeper than :data:`MAX_JSON_NESTING`.
+        ValueError: ``value`` is not plain JSON (NaN, infinity, a lone
+            surrogate, or a type JSON cannot carry) or nests deeper than
+            :data:`MAX_JSON_NESTING`.
     """
+    from .jcs import canonicalize
+
     if json_nesting_exceeds(value):
         raise ValueError("delegation chain nests too deeply")
     try:
-        text = json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+        return len(canonicalize(value))
     except (TypeError, ValueError) as e:
-        raise ValueError(f"delegation chain is not plain JSON: {e}") from e
-    # surrogatepass: a lone surrogate counts as the three bytes other
-    # languages give it, instead of failing the measurement.
-    return len(text.encode("utf-8", "surrogatepass"))
+        raise ValueError(f"delegation chain is not plain JSON: {str(e)[:120]}") from e
 
 
 def chain_budget_exceeded(
@@ -716,6 +717,30 @@ def _reject_constant(token: str) -> Any:
     raise ValueError(f"{token} is not a JSON number")
 
 
+def _parse_float(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("a number in the request is too large to be finite")
+    return value
+
+
+def _has_lone_surrogate(value: Any) -> bool:
+    """True when any string (key or value) holds a surrogate code point. A
+    well-formed pair is decoded to one character, so only a lone one is left."""
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            if any(0xD800 <= ord(ch) <= 0xDFFF for ch in item):
+                return True
+        elif isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return False
+
+
 def _parse_int(text: str) -> int:
     if len(text.lstrip("-")) > _MAX_INT_DIGITS:
         raise ValueError("integer has too many digits")
@@ -728,14 +753,25 @@ def validate_chain_json(request_json: str) -> str:
     Request: ``{"chain": [...], "trustedRoots"?: [str], "revokedIndices"?: [int],
     "budget"?: {"maxDepth"?: int, "maxCumulativeTtlSeconds"?: int},
     "nowIso": str, "clockSkewSeconds"?: int}``. An option that is present must
-    be well formed (``null`` included); NaN and Infinity are refused.
+    be well formed (``null`` included). NaN, Infinity, a number too large to
+    be finite (``1e400``), a lone surrogate (``"\\ud800"``) and JSON nested
+    deeper than 128 levels are refused.
     """
     if not isinstance(request_json, (str, bytes, bytearray)):
         return json.dumps(_malformed("request must be JSON text"))
     try:
-        req = json.loads(request_json, parse_constant=_reject_constant, parse_int=_parse_int)
+        req = json.loads(
+            request_json,
+            parse_constant=_reject_constant,
+            parse_int=_parse_int,
+            parse_float=_parse_float,
+        )
     except (ValueError, RecursionError) as e:
         return json.dumps(_malformed(f"request json: {str(e)[:200]}"))
+    if json_nesting_exceeds(req):
+        return json.dumps(_malformed("request nests too deeply"))
+    if _has_lone_surrogate(req):
+        return json.dumps(_malformed("request holds a lone surrogate"))
     if not isinstance(req, dict):
         return json.dumps(_malformed("request must be a JSON object"))
     if not isinstance(req.get("chain"), list):
