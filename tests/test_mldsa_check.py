@@ -8,7 +8,9 @@ import pytest
 
 from vouch.mldsa_check import PUBLIC_KEY_BYTES, SECRET_KEY_BYTES, mldsa44_keys_match
 
-ml_dsa_44 = pytest.importorskip("pqcrypto.sign.ml_dsa_44")
+pytest.importorskip("pqcrypto")
+
+from vouch.data_integrity_hybrid import generate_mldsa44_keypair  # noqa: E402
 
 VECTOR = os.path.join(
     os.path.dirname(__file__), "..", "test-vectors", "hybrid-eddsa-mldsa44", "vector.json"
@@ -17,7 +19,7 @@ VECTOR = os.path.join(
 
 @pytest.fixture(scope="module")
 def pair():
-    return ml_dsa_44.generate_keypair()
+    return generate_mldsa44_keypair()
 
 
 def _flip(data: bytes, at: int, mask: int = 1) -> bytes:
@@ -28,7 +30,7 @@ def _flip(data: bytes, at: int, mask: int = 1) -> bytes:
 
 def test_fresh_keys_match():
     for _ in range(10):
-        pk, sk = ml_dsa_44.generate_keypair()
+        pk, sk = generate_mldsa44_keypair()
         assert mldsa44_keys_match(pk, sk)
 
 
@@ -41,7 +43,7 @@ def test_vector_key_matches():
 
 
 def test_another_keys_private_half_is_refused(pair):
-    other_pk, other_sk = ml_dsa_44.generate_keypair()
+    other_pk, other_sk = generate_mldsa44_keypair()
     assert not mldsa44_keys_match(pair[0], other_sk)
     assert not mldsa44_keys_match(other_pk, pair[1])
 
