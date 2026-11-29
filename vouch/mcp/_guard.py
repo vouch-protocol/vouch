@@ -439,14 +439,21 @@ def _verify_refusal(reason: Optional[str], tool_name: str) -> Refusal:
 
 
 def _tool_error(refusal: Refusal) -> Exception:
-    """An MCP ToolError carrying the refusal as JSON."""
+    """An MCP ToolError carrying the refusal as JSON.
+
+    A ToolError is an anticipated failure, so the SDK hands its text to the
+    caller. Any other exception counts as a crash, and mcp 2.x would then tell
+    the caller only "Error executing tool <name>", losing the reason.
+    """
     payload = json.dumps(refusal.to_dict(), separators=(",", ":"))
     try:
-        from mcp.server.fastmcp.exceptions import ToolError
-
-        return ToolError(payload)
-    except ImportError:  # pragma: no cover - SDK always present in practice
-        return PermissionError(payload)
+        from mcp.server.mcpserver.exceptions import ToolError  # mcp >= 2.0
+    except ImportError:
+        try:
+            from mcp.server.fastmcp.exceptions import ToolError  # type: ignore[no-redef]  # mcp 1.x
+        except ImportError:  # pragma: no cover - SDK always present in practice
+            return PermissionError(payload)
+    return ToolError(payload)
 
 
 def _bind(fn: Callable[..., Any], args: Sequence[Any], kwargs: Dict[str, Any]) -> Dict[str, Any]:
