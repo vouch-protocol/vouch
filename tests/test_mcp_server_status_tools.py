@@ -43,7 +43,7 @@ class _Host:
     def __init__(self, body=None, error=None):
         self.body, self.error, self.fetched = body, error, []
 
-    def __call__(self, url):
+    def __call__(self, url, validate=None):
         self.fetched.append(url)
         if self.error is not None:
             raise self.error

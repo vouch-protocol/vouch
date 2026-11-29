@@ -93,7 +93,13 @@ class StatusListFetcher:
     _cache: Dict[str, _CacheEntry] = field(default_factory=dict, init=False, repr=False)
     _lock: Any = field(default_factory=threading.Lock, init=False, repr=False)
 
-    def get(self, url: str, *, force_refresh: bool = False) -> Dict[str, Any]:
+    def get(
+        self,
+        url: str,
+        *,
+        force_refresh: bool = False,
+        validate: Optional[Callable[[Dict[str, Any]], bool]] = None,
+    ) -> Dict[str, Any]:
         """
         Fetch the BitstringStatusListCredential at `url`.
 
@@ -102,6 +108,10 @@ class StatusListFetcher:
           force_refresh: If True, bypass the cache and fetch unconditionally.
             Verifiers SHOULD set this on verification failure to handle
             the case where the cached list is stale.
+          validate: Optional check run on a freshly fetched list before it is
+            cached. When it returns False (or raises), the list is returned
+            but not cached, so only lists that passed the caller's checks
+            (signature, issuer, window) are ever served from the cache.
 
         Returns:
           The parsed credential as a dict (the caller's own copy).
@@ -127,6 +137,12 @@ class StatusListFetcher:
         # The lock is not held during the fetch.
         credential = _parse_body(self._fetch(url))
         ttl = self._ttl_for(credential)
+        if ttl > 0 and validate is not None:
+            try:
+                if not validate(copy.deepcopy(credential)):
+                    ttl = 0
+            except Exception:  # noqa: BLE001 - a list that fails the check is not cached
+                ttl = 0
         if ttl > 0:
             with self._lock:
                 if url not in self._cache and len(self._cache) >= self.max_cache_entries:
@@ -155,8 +171,8 @@ class StatusListFetcher:
 
     def _ttl_for(self, credential: Dict[str, Any]) -> float:
         ttl = float(self.cache_ttl_seconds)
-        valid_until = credential.get("validUntil")
-        if valid_until is not None:
+        if "validUntil" in credential:
+            valid_until = credential["validUntil"]
             try:
                 until = timefmt.parse_protocol_time(valid_until)
             except timefmt.ProtocolTimeError:

@@ -1,6 +1,6 @@
 {
- "description": "Strict BitstringStatusList profile shared by every Vouch Protocol implementation. profile_cases: apply the strict profile to (credentialStatus, statusListCredential) and read the bit; expected is {\"bit\": bool} or {\"error\": true}. credential_cases: the full status check for a credential at 'now' with clock skew 0: fetch each entry's list from statusLists (a URL that is missing there fails to fetch), require list.issuer == credential.issuer (string or {id}), the list's validity window, and every proof with proofPurpose assertionMethod, a verificationMethod of the issuer DID, and a valid eddsa-jcs-2022 signature by the issuer's key (the issuer is a did:key, so the key comes from the DID); then the strict profile and the bit. Expected reason: status_ok, no_status, revoked, suspended or status_unavailable.",
- "version": "1.0",
+ "description": "Strict BitstringStatusList profile shared by every Vouch Protocol implementation. profile_cases: apply the strict profile to (credentialStatus, statusListCredential) and read the bit; expected is {\"bit\": bool} or {\"error\": true}. A statusSize on the entry or the list other than the integer 1 is an error. credential_cases: the full status check for a credential at 'now' with clock skew 0: fetch each entry's list from statusLists (a URL that is missing there fails to fetch), require list.issuer == credential.issuer (string or {id}), the list's validity window, with no null bounds, and every proof with proofPurpose assertionMethod, a created (when present) no later than now and an expires (when present) not passed, both strict protocol times and never null, a verificationMethod of the issuer DID, and a valid eddsa-jcs-2022 signature by the issuer's key (the issuer is a did:key, so the key comes from the DID); then the strict profile and the bit. Expected reason: status_ok, no_status, revoked, suspended or status_unavailable.",
+ "version": "1.1",
  "now": "2026-01-15T00:00:00Z",
  "clockSkewSeconds": 0,
  "max_decoded_bytes": 16777216,
@@ -3325,6 +3325,270 @@
    "expected": {
     "error": true
    }
+  },
+  {
+   "name": "status_size_1_on_entry",
+   "credentialStatus": {
+    "id": "https://issuer.example/status/1#7",
+    "type": "BitstringStatusListEntry",
+    "statusPurpose": "revocation",
+    "statusListIndex": "7",
+    "statusListCredential": "https://issuer.example/status/1",
+    "statusSize": 1
+   },
+   "statusListCredential": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2"
+    ],
+    "id": "https://issuer.example/status/1",
+    "type": [
+     "VerifiableCredential",
+     "BitstringStatusListCredential"
+    ],
+    "issuer": "did:web:issuer.example",
+    "validFrom": "2026-01-01T00:00:00Z",
+    "validUntil": "2026-01-31T00:00:00Z",
+    "credentialSubject": {
+     "id": "https://issuer.example/status/1#list",
+     "type": "BitstringStatusList",
+     "statusPurpose": "revocation",
+     "encodedList": "uH4sIAAAAAAAC_-3BMQEAAAQAMD61RdPMp4Jn23ScCgAAAAAAAAAAAAAAAAAAAOBBLrEdJX8AQAAA"
+    }
+   },
+   "expected": {
+    "bit": true
+   }
+  },
+  {
+   "name": "status_size_1_on_list",
+   "credentialStatus": {
+    "id": "https://issuer.example/status/1#7",
+    "type": "BitstringStatusListEntry",
+    "statusPurpose": "revocation",
+    "statusListIndex": "7",
+    "statusListCredential": "https://issuer.example/status/1"
+   },
+   "statusListCredential": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2"
+    ],
+    "id": "https://issuer.example/status/1",
+    "type": [
+     "VerifiableCredential",
+     "BitstringStatusListCredential"
+    ],
+    "issuer": "did:web:issuer.example",
+    "validFrom": "2026-01-01T00:00:00Z",
+    "validUntil": "2026-01-31T00:00:00Z",
+    "credentialSubject": {
+     "id": "https://issuer.example/status/1#list",
+     "type": "BitstringStatusList",
+     "statusPurpose": "revocation",
+     "encodedList": "uH4sIAAAAAAAC_-3BMQEAAAQAMD61RdPMp4Jn23ScCgAAAAAAAAAAAAAAAAAAAOBBLrEdJX8AQAAA",
+     "statusSize": 1
+    }
+   },
+   "expected": {
+    "bit": true
+   }
+  },
+  {
+   "name": "status_size_2_on_entry",
+   "credentialStatus": {
+    "id": "https://issuer.example/status/1#7",
+    "type": "BitstringStatusListEntry",
+    "statusPurpose": "revocation",
+    "statusListIndex": "7",
+    "statusListCredential": "https://issuer.example/status/1",
+    "statusSize": 2
+   },
+   "statusListCredential": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2"
+    ],
+    "id": "https://issuer.example/status/1",
+    "type": [
+     "VerifiableCredential",
+     "BitstringStatusListCredential"
+    ],
+    "issuer": "did:web:issuer.example",
+    "validFrom": "2026-01-01T00:00:00Z",
+    "validUntil": "2026-01-31T00:00:00Z",
+    "credentialSubject": {
+     "id": "https://issuer.example/status/1#list",
+     "type": "BitstringStatusList",
+     "statusPurpose": "revocation",
+     "encodedList": "uH4sIAAAAAAAC_-3BMQEAAAQAMD61RdPMp4Jn23ScCgAAAAAAAAAAAAAAAAAAAOBBLrEdJX8AQAAA"
+    }
+   },
+   "expected": {
+    "error": true
+   }
+  },
+  {
+   "name": "status_size_2_on_list",
+   "credentialStatus": {
+    "id": "https://issuer.example/status/1#7",
+    "type": "BitstringStatusListEntry",
+    "statusPurpose": "revocation",
+    "statusListIndex": "7",
+    "statusListCredential": "https://issuer.example/status/1"
+   },
+   "statusListCredential": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2"
+    ],
+    "id": "https://issuer.example/status/1",
+    "type": [
+     "VerifiableCredential",
+     "BitstringStatusListCredential"
+    ],
+    "issuer": "did:web:issuer.example",
+    "validFrom": "2026-01-01T00:00:00Z",
+    "validUntil": "2026-01-31T00:00:00Z",
+    "credentialSubject": {
+     "id": "https://issuer.example/status/1#list",
+     "type": "BitstringStatusList",
+     "statusPurpose": "revocation",
+     "encodedList": "uH4sIAAAAAAAC_-3BMQEAAAQAMD61RdPMp4Jn23ScCgAAAAAAAAAAAAAAAAAAAOBBLrEdJX8AQAAA",
+     "statusSize": 2
+    }
+   },
+   "expected": {
+    "error": true
+   }
+  },
+  {
+   "name": "status_size_string_1",
+   "credentialStatus": {
+    "id": "https://issuer.example/status/1#7",
+    "type": "BitstringStatusListEntry",
+    "statusPurpose": "revocation",
+    "statusListIndex": "7",
+    "statusListCredential": "https://issuer.example/status/1",
+    "statusSize": "1"
+   },
+   "statusListCredential": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2"
+    ],
+    "id": "https://issuer.example/status/1",
+    "type": [
+     "VerifiableCredential",
+     "BitstringStatusListCredential"
+    ],
+    "issuer": "did:web:issuer.example",
+    "validFrom": "2026-01-01T00:00:00Z",
+    "validUntil": "2026-01-31T00:00:00Z",
+    "credentialSubject": {
+     "id": "https://issuer.example/status/1#list",
+     "type": "BitstringStatusList",
+     "statusPurpose": "revocation",
+     "encodedList": "uH4sIAAAAAAAC_-3BMQEAAAQAMD61RdPMp4Jn23ScCgAAAAAAAAAAAAAAAAAAAOBBLrEdJX8AQAAA"
+    }
+   },
+   "expected": {
+    "error": true
+   }
+  },
+  {
+   "name": "status_size_null",
+   "credentialStatus": {
+    "id": "https://issuer.example/status/1#7",
+    "type": "BitstringStatusListEntry",
+    "statusPurpose": "revocation",
+    "statusListIndex": "7",
+    "statusListCredential": "https://issuer.example/status/1",
+    "statusSize": null
+   },
+   "statusListCredential": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2"
+    ],
+    "id": "https://issuer.example/status/1",
+    "type": [
+     "VerifiableCredential",
+     "BitstringStatusListCredential"
+    ],
+    "issuer": "did:web:issuer.example",
+    "validFrom": "2026-01-01T00:00:00Z",
+    "validUntil": "2026-01-31T00:00:00Z",
+    "credentialSubject": {
+     "id": "https://issuer.example/status/1#list",
+     "type": "BitstringStatusList",
+     "statusPurpose": "revocation",
+     "encodedList": "uH4sIAAAAAAAC_-3BMQEAAAQAMD61RdPMp4Jn23ScCgAAAAAAAAAAAAAAAAAAAOBBLrEdJX8AQAAA"
+    }
+   },
+   "expected": {
+    "error": true
+   }
+  },
+  {
+   "name": "status_size_true",
+   "credentialStatus": {
+    "id": "https://issuer.example/status/1#7",
+    "type": "BitstringStatusListEntry",
+    "statusPurpose": "revocation",
+    "statusListIndex": "7",
+    "statusListCredential": "https://issuer.example/status/1",
+    "statusSize": true
+   },
+   "statusListCredential": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2"
+    ],
+    "id": "https://issuer.example/status/1",
+    "type": [
+     "VerifiableCredential",
+     "BitstringStatusListCredential"
+    ],
+    "issuer": "did:web:issuer.example",
+    "validFrom": "2026-01-01T00:00:00Z",
+    "validUntil": "2026-01-31T00:00:00Z",
+    "credentialSubject": {
+     "id": "https://issuer.example/status/1#list",
+     "type": "BitstringStatusList",
+     "statusPurpose": "revocation",
+     "encodedList": "uH4sIAAAAAAAC_-3BMQEAAAQAMD61RdPMp4Jn23ScCgAAAAAAAAAAAAAAAAAAAOBBLrEdJX8AQAAA"
+    }
+   },
+   "expected": {
+    "error": true
+   }
+  },
+  {
+   "name": "status_size_1_point_5",
+   "credentialStatus": {
+    "id": "https://issuer.example/status/1#7",
+    "type": "BitstringStatusListEntry",
+    "statusPurpose": "revocation",
+    "statusListIndex": "7",
+    "statusListCredential": "https://issuer.example/status/1",
+    "statusSize": 1.5
+   },
+   "statusListCredential": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2"
+    ],
+    "id": "https://issuer.example/status/1",
+    "type": [
+     "VerifiableCredential",
+     "BitstringStatusListCredential"
+    ],
+    "issuer": "did:web:issuer.example",
+    "validFrom": "2026-01-01T00:00:00Z",
+    "validUntil": "2026-01-31T00:00:00Z",
+    "credentialSubject": {
+     "id": "https://issuer.example/status/1#list",
+     "type": "BitstringStatusList",
+     "statusPurpose": "revocation",
+     "encodedList": "uH4sIAAAAAAAC_-3BMQEAAAQAMD61RdPMp4Jn23ScCgAAAAAAAAAAAAAAAAAAAOBBLrEdJX8AQAAA"
+    }
+   },
+   "expected": {
+    "error": true
+   }
   }
  ],
  "credential_cases": [
@@ -4339,6 +4603,351 @@
     }
    },
    "expected": "status_unavailable"
+  },
+  {
+   "name": "list_null_valid_until",
+   "credential": {
+    "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "credentialStatus": {
+     "id": "https://issuer.example/status/1#5",
+     "type": "BitstringStatusListEntry",
+     "statusPurpose": "revocation",
+     "statusListIndex": "5",
+     "statusListCredential": "https://issuer.example/status/1"
+    }
+   },
+   "statusLists": {
+    "https://issuer.example/status/1": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "id": "https://issuer.example/status/1",
+     "type": [
+      "VerifiableCredential",
+      "BitstringStatusListCredential"
+     ],
+     "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": null,
+     "credentialSubject": {
+      "id": "https://issuer.example/status/1#list",
+      "type": "BitstringStatusList",
+      "statusPurpose": "revocation",
+      "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+     },
+     "proof": {
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zP9x7k3qjhV9Q8AF4mbjs6x2BGrnr84GEmh8bFqEeo9AuTwXXFm3mstph4Yov8e34AU8YafhJSwdB3DaNuSW8w2t"
+     }
+    }
+   },
+   "expected": "status_unavailable"
+  },
+  {
+   "name": "list_null_valid_from",
+   "credential": {
+    "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "credentialStatus": {
+     "id": "https://issuer.example/status/1#5",
+     "type": "BitstringStatusListEntry",
+     "statusPurpose": "revocation",
+     "statusListIndex": "5",
+     "statusListCredential": "https://issuer.example/status/1"
+    }
+   },
+   "statusLists": {
+    "https://issuer.example/status/1": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "id": "https://issuer.example/status/1",
+     "type": [
+      "VerifiableCredential",
+      "BitstringStatusListCredential"
+     ],
+     "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+     "validFrom": null,
+     "validUntil": "2026-01-31T00:00:00Z",
+     "credentialSubject": {
+      "id": "https://issuer.example/status/1#list",
+      "type": "BitstringStatusList",
+      "statusPurpose": "revocation",
+      "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+     },
+     "proof": {
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zLFcsGQTT8uGdwnmq6StLnT8hbttC39mUq3n7thXtAujf1rVVqdZoZAhBxVUR2ueWUTFBYK6TA4365vC5U3nfQ5h"
+     }
+    }
+   },
+   "expected": "status_unavailable"
+  },
+  {
+   "name": "list_proof_expired",
+   "credential": {
+    "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "credentialStatus": {
+     "id": "https://issuer.example/status/1#5",
+     "type": "BitstringStatusListEntry",
+     "statusPurpose": "revocation",
+     "statusListIndex": "5",
+     "statusListCredential": "https://issuer.example/status/1"
+    }
+   },
+   "statusLists": {
+    "https://issuer.example/status/1": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "id": "https://issuer.example/status/1",
+     "type": [
+      "VerifiableCredential",
+      "BitstringStatusListCredential"
+     ],
+     "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-31T00:00:00Z",
+     "credentialSubject": {
+      "id": "https://issuer.example/status/1#list",
+      "type": "BitstringStatusList",
+      "statusPurpose": "revocation",
+      "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+     },
+     "proof": {
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+      "proofPurpose": "assertionMethod",
+      "expires": "2026-01-10T00:00:00Z",
+      "proofValue": "z3EF4v3CXs3vY2re2WFPoiAQUHxXdQoGVgqNotMqiHZDqFn1QiG32nyjdWU3efgCvoYXRWL8MTffuxa6a914f3cj7"
+     }
+    }
+   },
+   "expected": "status_unavailable"
+  },
+  {
+   "name": "list_proof_expires_later",
+   "credential": {
+    "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "credentialStatus": {
+     "id": "https://issuer.example/status/1#5",
+     "type": "BitstringStatusListEntry",
+     "statusPurpose": "revocation",
+     "statusListIndex": "5",
+     "statusListCredential": "https://issuer.example/status/1"
+    }
+   },
+   "statusLists": {
+    "https://issuer.example/status/1": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "id": "https://issuer.example/status/1",
+     "type": [
+      "VerifiableCredential",
+      "BitstringStatusListCredential"
+     ],
+     "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-31T00:00:00Z",
+     "credentialSubject": {
+      "id": "https://issuer.example/status/1#list",
+      "type": "BitstringStatusList",
+      "statusPurpose": "revocation",
+      "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+     },
+     "proof": {
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+      "proofPurpose": "assertionMethod",
+      "expires": "2026-02-01T00:00:00Z",
+      "proofValue": "zFsXCMvGmRwPCSZmPV6M7Dj3ty6NP5yjNi4pLLxrQjeKrbrdwVamxUVxyAQg5ATQr1UNtzcLrMJKoev6saUeSgF9"
+     }
+    }
+   },
+   "expected": "status_ok"
+  },
+  {
+   "name": "list_proof_created_in_the_future",
+   "credential": {
+    "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "credentialStatus": {
+     "id": "https://issuer.example/status/1#5",
+     "type": "BitstringStatusListEntry",
+     "statusPurpose": "revocation",
+     "statusListIndex": "5",
+     "statusListCredential": "https://issuer.example/status/1"
+    }
+   },
+   "statusLists": {
+    "https://issuer.example/status/1": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "id": "https://issuer.example/status/1",
+     "type": [
+      "VerifiableCredential",
+      "BitstringStatusListCredential"
+     ],
+     "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-31T00:00:00Z",
+     "credentialSubject": {
+      "id": "https://issuer.example/status/1#list",
+      "type": "BitstringStatusList",
+      "statusPurpose": "revocation",
+      "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+     },
+     "proof": {
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-16T00:00:00Z",
+      "verificationMethod": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z23fnbSYaBZ9RmWiZMNq17eoEjRubADS87REnPBkxhbKnsMRyz4G2vpg9LahwMXJc3JZyr1ZaYmChZ6be5kqhnFpc"
+     }
+    }
+   },
+   "expected": "status_unavailable"
+  },
+  {
+   "name": "list_proof_created_malformed",
+   "credential": {
+    "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "credentialStatus": {
+     "id": "https://issuer.example/status/1#5",
+     "type": "BitstringStatusListEntry",
+     "statusPurpose": "revocation",
+     "statusListIndex": "5",
+     "statusListCredential": "https://issuer.example/status/1"
+    }
+   },
+   "statusLists": {
+    "https://issuer.example/status/1": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "id": "https://issuer.example/status/1",
+     "type": [
+      "VerifiableCredential",
+      "BitstringStatusListCredential"
+     ],
+     "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-31T00:00:00Z",
+     "credentialSubject": {
+      "id": "https://issuer.example/status/1#list",
+      "type": "BitstringStatusList",
+      "statusPurpose": "revocation",
+      "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+     },
+     "proof": {
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01 00:00:00Z",
+      "verificationMethod": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z4DXPx4TYrtWctfzZiQz9fDKo1KvhX2ScZouVNTs9zSR9Cne1Rtvdsmh2tz15vtk8E4ecDGMdynixMHpUdnwj7sGH"
+     }
+    }
+   },
+   "expected": "status_unavailable"
+  },
+  {
+   "name": "list_proof_created_null",
+   "credential": {
+    "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "credentialStatus": {
+     "id": "https://issuer.example/status/1#5",
+     "type": "BitstringStatusListEntry",
+     "statusPurpose": "revocation",
+     "statusListIndex": "5",
+     "statusListCredential": "https://issuer.example/status/1"
+    }
+   },
+   "statusLists": {
+    "https://issuer.example/status/1": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "id": "https://issuer.example/status/1",
+     "type": [
+      "VerifiableCredential",
+      "BitstringStatusListCredential"
+     ],
+     "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-31T00:00:00Z",
+     "credentialSubject": {
+      "id": "https://issuer.example/status/1#list",
+      "type": "BitstringStatusList",
+      "statusPurpose": "revocation",
+      "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+     },
+     "proof": {
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": null,
+      "verificationMethod": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z4BJpqi189qHvLJ8GjHg3LWcQYafPvdUxiSBcKMoRkBLA4wmDvfQ8qVqZYb1hJ5SWP4FrXB5DHz65SYthfLASSeTH"
+     }
+    }
+   },
+   "expected": "status_unavailable"
+  },
+  {
+   "name": "list_proof_without_created",
+   "credential": {
+    "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "credentialStatus": {
+     "id": "https://issuer.example/status/1#5",
+     "type": "BitstringStatusListEntry",
+     "statusPurpose": "revocation",
+     "statusListIndex": "5",
+     "statusListCredential": "https://issuer.example/status/1"
+    }
+   },
+   "statusLists": {
+    "https://issuer.example/status/1": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "id": "https://issuer.example/status/1",
+     "type": [
+      "VerifiableCredential",
+      "BitstringStatusListCredential"
+     ],
+     "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-31T00:00:00Z",
+     "credentialSubject": {
+      "id": "https://issuer.example/status/1#list",
+      "type": "BitstringStatusList",
+      "statusPurpose": "revocation",
+      "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+     },
+     "proof": {
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "verificationMethod": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zkpMxqWy7xaiw5paYZZXdGjpGHqCNQUDcxVVGNtEEqEEgMWbWYQDp1qw5rfTbsVQSiXDMg5bhX4vbyEq7czuZyem"
+     }
+    }
+   },
+   "expected": "status_ok"
   }
  ]
 }

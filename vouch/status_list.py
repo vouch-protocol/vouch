@@ -491,6 +491,12 @@ def _locate_bit(credential_status: Any, status_list_credential: Any) -> Tuple[by
             "statusPurpose of the credential entry and of the status list do not match"
         )
 
+    for owner, holder in (("credentialStatus", credential_status), ("status list", subject)):
+        if "statusSize" in holder:
+            size = holder["statusSize"]
+            if isinstance(size, bool) or not isinstance(size, int) or size != 1:
+                raise StatusListError(f"{owner} statusSize must be 1 (one bit per credential)")
+
     raw_index = credential_status.get("statusListIndex")
     if not isinstance(raw_index, str) or _INDEX_RE.fullmatch(raw_index) is None:
         raise StatusListError(
@@ -727,9 +733,16 @@ def _resolve(key_resolver: KeyResolver, issuer: str, vm: str) -> Any:
         raise _Unavailable("no key to check the status list signature with") from exc
 
 
-def _check_list_proof(lst: Dict[str, Any], issuer: str, key_resolver: KeyResolver) -> None:
+def _check_list_proof(
+    lst: Dict[str, Any],
+    issuer: str,
+    key_resolver: KeyResolver,
+    now: Optional[datetime] = None,
+    clock_skew_seconds: Union[int, float] = 0,
+) -> None:
     from . import data_integrity
 
+    moment = timefmt.resolve_now(now)
     raw = lst.get("proof")
     proofs: List[Any] = [raw] if isinstance(raw, dict) else raw if isinstance(raw, list) else []
     if not proofs or len(proofs) > 2:
@@ -742,6 +755,23 @@ def _check_list_proof(lst: Dict[str, Any], issuer: str, key_resolver: KeyResolve
         vm = proof.get("verificationMethod")
         if not isinstance(vm, str) or vm.split("#", 1)[0] != issuer:
             raise _Unavailable("status list proof is not made by the credential issuer")
+        # created must be a real time no later than now (plus skew), and
+        # expires, when given, must not have passed. Null is malformed.
+        for name in ("created", "expires"):
+            if name in proof and not timefmt.is_protocol_time(proof[name]):
+                raise _Unavailable(f"status list proof {name} is malformed")
+        try:
+            state = timefmt.window_state(
+                moment, proof.get("created"), proof.get("expires"), clock_skew_seconds
+            )
+        except timefmt.ProtocolTimeError as exc:
+            raise _Unavailable("status list proof times are malformed") from exc
+        if state == "not_yet_valid":
+            raise _Unavailable("status list proof is created in the future")
+        if state == "expired":
+            raise _Unavailable("status list proof has expired")
+        if state == "inverted":
+            raise _Unavailable("status list proof expires before it is created")
 
     if len(proofs) == 1:
         key = _coerce_ed25519(_resolve(key_resolver, issuer, proofs[0]["verificationMethod"]))
@@ -785,10 +815,17 @@ def _check_list(
     now: datetime,
     clock_skew_seconds: Union[int, float],
 ) -> None:
+    from .nesting import too_deep
+
     if not isinstance(lst, dict):
         raise _Unavailable("status list is not a JSON object")
+    if too_deep(lst):
+        raise _Unavailable("status list is nested too deeply")
     if _issuer_id(lst.get("issuer")) != issuer:
         raise _Unavailable("status list issuer is not the credential issuer")
+    for bound in ("validFrom", "validUntil"):
+        if bound in lst and lst[bound] is None:
+            raise _Unavailable("status list validity window is malformed")
     try:
         state = timefmt.window_state(
             now, lst.get("validFrom"), lst.get("validUntil"), clock_skew_seconds
@@ -797,13 +834,15 @@ def _check_list(
         raise _Unavailable("status list validity window is malformed") from exc
     if state != "ok":
         raise _Unavailable(f"status list is {state.replace('_', ' ')}")
-    _check_list_proof(lst, issuer, key_resolver)
+    _check_list_proof(lst, issuer, key_resolver, now, clock_skew_seconds)
 
 
-def _default_fetch(url: str) -> Dict[str, Any]:
+def _default_fetch(
+    url: str, validate: Optional[Callable[[Dict[str, Any]], bool]] = None
+) -> Dict[str, Any]:
     from .status_list_fetcher import default_fetcher
 
-    return default_fetcher().get(url)
+    return default_fetcher().get(url, validate=validate)
 
 
 def check_credential_status(
@@ -871,8 +910,23 @@ def check_credential_status(
     if issuer is None:
         return StatusCheckResult(False, STATUS_UNAVAILABLE, "credential has no issuer")
 
-    get = fetch or _default_fetch
     resolver = key_resolver or default_key_resolver
+    if fetch is not None:
+        get = fetch
+    else:
+
+        def _passes(lst: Dict[str, Any]) -> bool:
+            try:
+                _check_list(lst, issuer, resolver, moment, clock_skew_seconds)
+            except _Unavailable:
+                return False
+            return True
+
+        def get(url: str) -> Dict[str, Any]:
+            # The shared cache only keeps lists whose issuer, window and
+            # signature checked out.
+            return _default_fetch(url, validate=_passes)
+
     lists: Dict[str, Any] = {}
     for entry in entries:
         if not isinstance(entry, dict) or entry.get("type") != BITSTRING_STATUS_LIST_ENTRY_TYPE:

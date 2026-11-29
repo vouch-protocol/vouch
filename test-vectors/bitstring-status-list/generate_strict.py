@@ -90,6 +90,7 @@ BASE_SL = build_status_list_credential(
 BASE_CS = build_status_list_entry(status_list_credential=URL, status_list_index=7)
 
 _DEL = object()
+_NULL = object()
 profile = []
 
 
@@ -370,6 +371,16 @@ add("cs_is_list", ERR, cs=[BASE_CS])
 add("sl_is_list", ERR, sl=[BASE_SL])
 add("cs_is_string", ERR, cs="x")
 
+# ---- statusSize: one bit per credential only ----
+add("status_size_1_on_entry", BIT_T, cs=cs_with(statusSize=1))
+add("status_size_1_on_list", BIT_T, sl=sl_with(subject={"statusSize": 1}))
+add("status_size_2_on_entry", ERR, cs=cs_with(statusSize=2))
+add("status_size_2_on_list", ERR, sl=sl_with(subject={"statusSize": 2}))
+add("status_size_string_1", ERR, cs=cs_with(statusSize="1"))
+add("status_size_null", ERR, cs=cs_with(statusSize=None))
+add("status_size_true", ERR, cs=cs_with(statusSize=True))
+add("status_size_1_point_5", ERR, cs=cs_with(statusSize=1.5))
+
 
 # --------------------------------------------------------------------------
 # Full check with a signed list
@@ -400,6 +411,7 @@ def signed_list(
     valid_from="2026-01-01T00:00:00Z",
     valid_until="2026-01-31T00:00:00Z",
     list_url=URL,
+    proof_fields=None,
 ):
     lst = StatusList(status_list_id=list_url, status_purpose=purpose)
     for b in bits:
@@ -409,13 +421,23 @@ def signed_list(
     doc["validUntil"] = valid_until
     if valid_until is None:
         del doc["validUntil"]
+    elif valid_until is _NULL:
+        doc["validUntil"] = None
+    if valid_from is _NULL:
+        doc["validFrom"] = None
     if mutate:
         mutate(doc)
     proof = data_integrity.build_proof(doc, key, sign_vm, created=CREATED)
-    if purpose_field is not None:
-        # Re-sign with the given proofPurpose so only the purpose is wrong.
+    if purpose_field is not None or proof_fields is not None:
+        # Re-sign with the changed proof options, so only they are wrong.
         unsigned = {k: v for k, v in proof.items() if k != "proofValue"}
-        unsigned["proofPurpose"] = purpose_field
+        if purpose_field is not None:
+            unsigned["proofPurpose"] = purpose_field
+        for name, value in (proof_fields or {}).items():
+            if value is _DEL:
+                unsigned.pop(name, None)
+            else:
+                unsigned[name] = value
         sig = key.sign(data_integrity.hash_data(doc, unsigned))
         from vouch.multikey import _b58encode
 
@@ -551,6 +573,44 @@ add_cred("credential_status_empty_array", UNAV, credential([]), {})
 add_cred("credential_status_null", UNAV, credential(None), {})
 add_cred("credential_status_string", UNAV, credential("x"), {})
 add_cred("too_many_entries", UNAV, credential([entry(i) for i in range(9)]), {URL: GOOD})
+add_cred("list_null_valid_until", UNAV, credential(entry(5)), {URL: signed_list(valid_until=_NULL)})
+add_cred("list_null_valid_from", UNAV, credential(entry(5)), {URL: signed_list(valid_from=_NULL)})
+add_cred(
+    "list_proof_expired",
+    UNAV,
+    credential(entry(5)),
+    {URL: signed_list(proof_fields={"expires": "2026-01-10T00:00:00Z"})},
+)
+add_cred(
+    "list_proof_expires_later",
+    OK,
+    credential(entry(5)),
+    {URL: signed_list(proof_fields={"expires": "2026-02-01T00:00:00Z"})},
+)
+add_cred(
+    "list_proof_created_in_the_future",
+    UNAV,
+    credential(entry(5)),
+    {URL: signed_list(proof_fields={"created": "2026-01-16T00:00:00Z"})},
+)
+add_cred(
+    "list_proof_created_malformed",
+    UNAV,
+    credential(entry(5)),
+    {URL: signed_list(proof_fields={"created": "2026-01-01 00:00:00Z"})},
+)
+add_cred(
+    "list_proof_created_null",
+    UNAV,
+    credential(entry(5)),
+    {URL: signed_list(proof_fields={"created": None})},
+)
+add_cred(
+    "list_proof_without_created",
+    OK,
+    credential(entry(5)),
+    {URL: signed_list(proof_fields={"created": _DEL})},
+)
 
 
 def _check_profile():
@@ -596,16 +656,19 @@ def main() -> None:
         "description": (
             "Strict BitstringStatusList profile shared by every Vouch Protocol implementation. "
             "profile_cases: apply the strict profile to (credentialStatus, statusListCredential) "
-            'and read the bit; expected is {"bit": bool} or {"error": true}. '
+            'and read the bit; expected is {"bit": bool} or {"error": true}. A statusSize '
+            "on the entry or the list other than the integer 1 is an error. "
             "credential_cases: the full status check for a credential at 'now' with clock skew 0: "
             "fetch each entry's list from statusLists (a URL that is missing there fails to fetch), "
             "require list.issuer == credential.issuer (string or {id}), the list's validity window, "
-            "and every proof with proofPurpose assertionMethod, a verificationMethod of the issuer "
+            "with no null bounds, and every proof with proofPurpose assertionMethod, a "
+            "created (when present) no later than now and an expires (when present) not "
+            "passed, both strict protocol times and never null, a verificationMethod of the issuer "
             "DID, and a valid eddsa-jcs-2022 signature by the issuer's key (the issuer is a did:key, "
             "so the key comes from the DID); then the strict profile and the bit. Expected reason: "
             "status_ok, no_status, revoked, suspended or status_unavailable."
         ),
-        "version": "1.0",
+        "version": "1.1",
         "now": NOW,
         "clockSkewSeconds": 0,
         "max_decoded_bytes": 16 * 1024 * 1024,

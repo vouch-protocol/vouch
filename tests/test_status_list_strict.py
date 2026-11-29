@@ -170,7 +170,9 @@ def _signed_list(issuer, vm, bits=(7,), key=KEY, **extra):
     )
     doc.update(extra)
     signed = dict(doc)
-    signed["proof"] = data_integrity.build_proof(doc, key, vm)
+    signed["proof"] = data_integrity.build_proof(
+        doc, key, vm, created=datetime(2026, 1, 1, tzinfo=timezone.utc)
+    )
     return signed
 
 
@@ -310,6 +312,7 @@ def test_proof_set_with_both_keys_verifies():
         ed25519_verification_method=DID_WEB + "#ed",
         mldsa44_secret_key=ml_priv,
         mldsa44_verification_method=DID_WEB + "#ml",
+        created=NOW,
     )
     keys = {DID_WEB + "#ed": PUB, DID_WEB + "#ml": ml_pub}
     result = check_credential_status(
@@ -571,3 +574,69 @@ def test_save_failure_leaves_old_state_and_no_temp_file(tmp_path, monkeypatch):
 def test_module_exports_the_new_helpers():
     for name in ("check_credential_status", "decode_bitstring", "StatusCheckResult"):
         assert name in sl_mod.__all__
+
+
+# ---------------------------------------------------------------------------
+# Round 2: only verified lists are cached; proof times; null bounds
+# ---------------------------------------------------------------------------
+
+
+def test_fetcher_caches_only_what_passes_validation():
+    calls = []
+    fetcher = _fetcher(lambda u: calls.append(u) or _list_body())
+    fetcher.get(URL, validate=lambda lst: False)
+    fetcher.get(URL, validate=lambda lst: False)
+    assert len(calls) == 2
+    fetcher.get(URL, validate=lambda lst: 1 / 0)  # a failing check is "do not cache"
+    assert len(calls) == 3 and URL not in fetcher._cache
+    fetcher.get(URL, validate=lambda lst: True)
+    fetcher.get(URL, validate=lambda lst: True)
+    assert len(calls) == 4
+
+
+def test_default_path_caches_only_a_verified_list(monkeypatch):
+    from vouch import status_list_fetcher as slf
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    lst = StatusList(status_list_id=URL)
+    lst.revoke(7)
+    doc = build_status_list_credential(issuer_did=DID_KEY, status_list=lst, valid_from=now)
+    good = dict(doc)
+    good["proof"] = data_integrity.build_proof(doc, KEY, DID_KEY + "#" + DID_KEY[8:], created=now)
+    tampered = copy.deepcopy(good)
+    tampered["credentialSubject"]["encodedList"] = StatusList(status_list_id=URL).encode()
+    served = {"body": tampered, "calls": 0}
+
+    def transport(url, timeout, max_bytes):
+        served["calls"] += 1
+        return json.dumps(served["body"]).encode()
+
+    fetcher = StatusListFetcher(transport=transport)
+    monkeypatch.setattr(slf, "_default_instance", fetcher)
+    assert check_credential_status(_cred(DID_KEY, 7), now=now).reason == STATUS_UNAVAILABLE
+    assert URL not in fetcher._cache
+    served["body"] = good
+    assert check_credential_status(_cred(DID_KEY, 7), now=now).reason == STATUS_REVOKED
+    assert check_credential_status(_cred(DID_KEY, 7), now=now).reason == STATUS_REVOKED
+    assert served["calls"] == 2  # the verified list came from the cache the second time
+
+
+def test_status_list_with_null_bounds_refuses():
+    for field in ("validFrom", "validUntil"):
+        lst = _signed_list(DID_KEY, DID_KEY + "#" + DID_KEY[8:], **{field: None})
+        result = check_credential_status(_cred(DID_KEY, 5), lambda u, lst=lst: lst, None, NOW)
+        assert result.reason == STATUS_UNAVAILABLE
+
+
+def test_status_size_other_than_one_refuses():
+    entry = build_status_list_entry(status_list_credential=URL, status_list_index=7)
+    lst = build_status_list_credential(issuer_did=DID_KEY, status_list=StatusList(URL))
+    assert (
+        verify_status(credential_status=dict(entry, statusSize=1), status_list_credential=lst)
+        is False
+    )
+    for size in (2, 0, "1", None, True, 1.5):
+        with pytest.raises(StatusListError):
+            verify_status(
+                credential_status=dict(entry, statusSize=size), status_list_credential=lst
+            )
