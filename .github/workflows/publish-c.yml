@@ -22,10 +22,13 @@ jobs:
           - os: ubuntu-latest
             artifact: libvouch_core_uniffi-linux-x86_64.so
             built: libvouch_core_uniffi.so
-          - os: macos-14
+          # Both macOS slices build on the current Apple Silicon runner; the
+          # Intel one is cross-compiled with an explicit Rust target.
+          - os: macos-latest
             artifact: libvouch_core_uniffi-macos-arm64.dylib
             built: libvouch_core_uniffi.dylib
-          - os: macos-13
+          - os: macos-latest
+            target: x86_64-apple-darwin
             artifact: libvouch_core_uniffi-macos-x86_64.dylib
             built: libvouch_core_uniffi.dylib
           - os: windows-latest
@@ -35,14 +38,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
       - name: Build release cdylib
         working-directory: core/uniffi
-        run: cargo build --release
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.target }}" ]; then
+            cargo build --release --target "${{ matrix.target }}"
+          else
+            cargo build --release
+          fi
       - name: Stage artifact
         shell: bash
         run: |
           mkdir -p out
-          cp "core/uniffi/target/release/${{ matrix.built }}" "out/${{ matrix.artifact }}"
+          dir="core/uniffi/target/release"
+          if [ -n "${{ matrix.target }}" ]; then
+            dir="core/uniffi/target/${{ matrix.target }}/release"
+          fi
+          cp "$dir/${{ matrix.built }}" "out/${{ matrix.artifact }}"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
