@@ -272,6 +272,44 @@ fn proof_fields_ok(proof: &Value, issuer: &str) -> Result<bool> {
     Ok(true)
 }
 
+/// The replay key for a credential, the same in every language:
+/// lowercase hex of `SHA-256(issuer UTF-8 || 0x00 || SHA-256(proofValue
+/// UTF-8))`, where `proof_value` is the `proofValue` of the proof the verifier
+/// checked (for a proof set, the Ed25519 proof). A DID never contains a NUL, so
+/// the two parts cannot run together. The core is stateless: the caller keeps
+/// the replay store and marks this key after a credential verifies.
+pub fn replay_key(issuer: &str, proof_value: &str) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    if issuer.is_empty() || proof_value.is_empty() {
+        return Err(CoreError::Json(
+            "issuer and proofValue must be non-empty strings".into(),
+        ));
+    }
+    let inner = Sha256::digest(proof_value.as_bytes());
+    let mut h = Sha256::new();
+    h.update(issuer.as_bytes());
+    h.update([0u8]);
+    h.update(inner);
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// One proof member under the top-level rules ([`proof_fields_ok`]) plus its
+/// `expires`, which must be a time string (null is not "absent") that has not
+/// passed at `now` (with the skew). Used for grants and status lists.
+pub(crate) fn proof_member_ok(proof: &Value, issuer: &str, now: i128, skew: i128) -> bool {
+    if !matches!(proof_fields_ok(proof, issuer), Ok(true)) {
+        return false;
+    }
+    match proof.get("expires") {
+        None => true,
+        Some(Value::String(e)) => match parse_protocol_time_ns(e) {
+            Ok(t) => window_state_ns(now, None, Some(t), skew) == WindowState::Ok,
+            Err(_) => false,
+        },
+        Some(_) => false,
+    }
+}
+
 /// True when the key the caller supplied is the issuer's own key as far as
 /// the core can tell offline: for a `did:key` issuer it must be exactly the key
 /// the DID encodes. For other DID methods the caller resolved the key and the
@@ -294,7 +332,12 @@ fn key_matches_issuer(issuer: &str, raw_public_key: &[u8]) -> bool {
 /// [`verify_with_roots`] for those. A credential without a chain needs no
 /// roots. Refused with an `Err`: a skew outside 0..120 seconds, a malformed
 /// time, a missing or unsupported `vouchVersion`, or an `intent.resource` that
-/// is not a URI.
+/// is missing or not a non-empty string.
+///
+/// `credentialStatus` is not checked here: call
+/// [`crate::status_list::check_credential_status`] for that. The core keeps no
+/// state, so replay protection is the caller's: keep a replay store keyed by
+/// [`replay_key`].
 pub fn verify(
     credential: &Value,
     raw_public_key: &[u8],
@@ -362,8 +405,7 @@ pub fn verify_explained(
 /// The top-level verifier for every proof shape a Vouch Credential carries:
 ///
 /// * one `eddsa-jcs-2022` proof, verified with `ed25519_key` (refused when
-///   `opts.require_pq` is set: a single classical proof does not meet the
-///   post-quantum profile);
+///   post-quantum is required: a single classical proof does not meet it);
 /// * a proof set of exactly one `eddsa-jcs-2022` and one ML-DSA-44 proof,
 ///   both verified ([`crate::hybrid::verify_dual`]; needs `mldsa44_key`);
 /// * the earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof
@@ -376,6 +418,13 @@ pub fn verify_explained(
 /// issuer's DID). For a `did:key` issuer the Ed25519 key must be the one the DID
 /// encodes. Then the window ([`verify_temporal`]) and the delegation chain
 /// (which needs trusted roots, see [`verify_with_roots`]).
+///
+/// Supplying `mldsa44_key` means post-quantum is required for this
+/// credential: it must be 1312 bytes (else an `Err`), and a single classical
+/// proof is refused. The key applies to this credential only; grants follow
+/// `opts` (their own ML-DSA-44 keys, and `opts.require_pq`). Every trusted root
+/// must be a DID or a domain name (else an `Err`). `credentialStatus` and replay
+/// are the caller's to check, as for [`verify`].
 pub fn verify_with_keys(
     credential: &Value,
     ed25519_key: &[u8],
@@ -385,6 +434,19 @@ pub fn verify_with_keys(
     opts: &crate::delegation::ChainOptions,
 ) -> Result<(VerifyResult, Option<String>)> {
     check_clock_skew(clock_skew_seconds)?;
+    if let Some(ml) = mldsa44_key {
+        if ml.len() != crate::pq::MLDSA44_PUBLIC_LEN {
+            return Err(CoreError::InvalidKeyLength {
+                expected: crate::pq::MLDSA44_PUBLIC_LEN,
+                got: ml.len(),
+            });
+        }
+    }
+    if let Some(roots) = opts.trusted_roots {
+        for r in roots {
+            crate::did_web::normalize_root(r)?;
+        }
+    }
     if !credential.is_object() {
         return Err(CoreError::Json("credential must be an object".into()));
     }
@@ -444,7 +506,8 @@ fn proof_shape_verifies(
     match proof {
         Value::Object(_) => match suite(proof).as_str() {
             crate::hybrid::EDDSA_CRYPTOSUITE_ID => {
-                if opts.require_pq {
+                // A supplied ML-DSA-44 key means post-quantum is required.
+                if opts.require_pq || mldsa44_key.is_some() {
                     return Ok(false);
                 }
                 data_integrity::verify_proof(credential, ed25519_key)
@@ -805,10 +868,21 @@ mod tests {
         // A proof set without the ML-DSA key, or through the Ed25519-only form.
         assert!(!run(&dual, None, &none).proof_valid);
         assert!(!verify(&dual, &pk(), NOW, 30).unwrap().proof_valid);
-        // A single classical proof does not meet the post-quantum profile.
+        // A single classical proof does not meet the post-quantum profile, and
+        // supplying an ML-DSA-44 key means post-quantum is required.
         let single = signed_with("assertionMethod", "did:web:agent.example.com#key-1");
-        assert!(run(&single, Some(&mlk), &none).is_valid());
-        assert!(!run(&single, Some(&mlk), &pq).proof_valid);
+        assert!(run(&single, None, &none).is_valid());
+        assert!(!run(&single, None, &pq).proof_valid);
+        assert!(!run(&single, Some(&mlk), &none).proof_valid);
+        // The ML-DSA-44 key must be 1312 bytes.
+        assert!(verify_with_keys(&dual, &pk(), Some(&mlk[..1311]), NOW, 30, &none).is_err());
+        // Every trusted root must be a DID or a domain name.
+        let bad_roots = vec!["127.0.0.1".to_string()];
+        let with_bad = ChainOptions {
+            trusted_roots: Some(&bad_roots),
+            ..Default::default()
+        };
+        assert!(verify_with_keys(&single, &pk(), None, NOW, 30, &with_bad).is_err());
         // The ML-DSA member alone, or the set with an extra member.
         let mut lone = dual.clone();
         lone["proof"] = dual["proof"][1].clone();
@@ -825,5 +899,24 @@ mod tests {
         odd["cryptosuite"] = json!("some-unregistered-suite-2030");
         unknown["proof"].as_array_mut().unwrap().push(odd);
         assert!(!run(&unknown, Some(&mlk), &none).proof_valid);
+    }
+
+    #[test]
+    fn replay_key_is_issuer_nul_and_proof_digest() {
+        use sha2::{Digest, Sha256};
+        let k = replay_key("did:web:a.example", "z3abc").unwrap();
+        let mut h = Sha256::new();
+        h.update(b"did:web:a.example\x00");
+        h.update(Sha256::digest(b"z3abc"));
+        let want: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(k, want);
+        assert_eq!(k.len(), 64);
+        assert!(replay_key("", "z3abc").is_err());
+        assert!(replay_key("did:web:a.example", "").is_err());
+        // The NUL keeps the two parts apart.
+        assert_ne!(
+            replay_key("did:web:a", "bc").unwrap(),
+            replay_key("did:web:ab", "c").unwrap()
+        );
     }
 }

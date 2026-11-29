@@ -12,6 +12,7 @@ pub mod authority_state;
 pub mod credentials;
 pub mod data_integrity;
 pub mod delegation;
+pub mod did_web;
 pub mod error;
 pub mod hybrid;
 pub mod jcs;

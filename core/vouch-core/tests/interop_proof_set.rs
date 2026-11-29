@@ -18,9 +18,10 @@ fn load(rel: &str) -> Value {
     serde_json::from_str(&text).expect("parse vector")
 }
 
-/// The full verifier with post-quantum required, over the proof-set profile
-/// vector (`test-vectors/proof-set`): a proof set is exactly one
-/// eddsa-jcs-2022 and one ML-DSA-44 member, each bound to the issuer.
+/// The full verifier over the proof-set profile vector
+/// (`test-vectors/proof-set`). Supplying the ML-DSA-44 key is what makes
+/// post-quantum required, so no other option is set. A proof set is exactly
+/// one eddsa-jcs-2022 and one ML-DSA-44 member, each bound to the issuer.
 #[test]
 fn full_verifier_matches_proof_set_profile() {
     let v = load("proof-set/vector.json");
@@ -31,10 +32,7 @@ fn full_verifier_matches_proof_set_profile() {
         .unwrap()
         .raw_key;
     let now = v["now"].as_str().unwrap();
-    let opts = ChainOptions {
-        require_pq: true,
-        ..Default::default()
-    };
+    let opts = ChainOptions::default();
     for case in v["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let got = verify_with_keys(&case["credential"], &ed, Some(&ml), now, 30, &opts)

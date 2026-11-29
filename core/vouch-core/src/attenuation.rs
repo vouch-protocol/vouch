@@ -43,7 +43,7 @@ pub const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 /// The deepest JSON nesting a delegation chain or policy may use.
 pub const MAX_JSON_NESTING: usize = 128;
 
-/// The largest encoded chain (compact JSON, UTF-8) a verifier will look at.
+/// The largest encoded chain (JCS, UTF-8) a verifier will look at.
 pub const MAX_CHAIN_BYTES: usize = 1024 * 1024;
 
 const NS_PER_SECOND: i128 = 1_000_000_000;
@@ -169,15 +169,14 @@ pub fn json_nesting_exceeds(value: &Value, limit: usize) -> bool {
     false
 }
 
-/// The UTF-8 length of `value` as compact JSON.
+/// The UTF-8 length of `value` in its JCS (RFC 8785) form, the size every
+/// language measures a chain by.
 pub fn encoded_size(value: &Value) -> usize {
-    serde_json::to_vec(value)
-        .map(|v| v.len())
-        .unwrap_or(usize::MAX)
+    crate::jcs::canonicalize(value).len()
 }
 
 /// The cost limit a chain breaks, or None: `"depth"` when the caller set
-/// `max_depth` and the chain has more links, `"size"` when its compact JSON is
+/// `max_depth` and the chain has more links, `"size"` when its JCS form is
 /// larger than [`MAX_CHAIN_BYTES`]. There is no default depth limit. An `Err`
 /// means the chain nests deeper than [`MAX_JSON_NESTING`] (malformed).
 pub fn chain_budget_exceeded(

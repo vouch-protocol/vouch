@@ -249,8 +249,9 @@ fn parse_index(s: &str) -> Option<usize> {
 /// list's signature, its issuer or its validity window. A verifier MUST call
 /// [`check_credential_status`], which does all of that, rather than this.
 ///
-/// The strict profile: `statusListIndex` is a string matching
-/// `^(0|[1-9][0-9]*)$` inside the bitstring; `statusPurpose` is one of
+/// The strict profile: `statusSize`, when present on the entry or the list, is
+/// the integer 1; `statusListIndex` is
+/// a string matching `^(0|[1-9][0-9]*)$` inside the bitstring; `statusPurpose` is one of
 /// "revocation", "suspension" or "message" on both sides and the two match;
 /// the list's `type` is an array containing "BitstringStatusListCredential";
 /// its `id` equals the entry's `statusListCredential`; and `encodedList`
@@ -313,6 +314,16 @@ pub fn verify_status(credential_status: &Value, status_list_credential: &Value) 
     }
     if declared != subject.get("statusPurpose").and_then(|v| v.as_str()) {
         return Err(CoreError::Json("statusPurpose mismatch".into()));
+    }
+    // statusSize defaults to 1 on the entry and on the list; any other value
+    // (2, 1.5, "1", true, null) is not a one-bit list.
+    for holder in [cs, subject] {
+        if let Some(size) = holder.get("statusSize") {
+            let one = matches!(size, Value::Number(n) if n.as_u64() == Some(1));
+            if !one {
+                return Err(err("statusSize must be 1 (one bit per credential)"));
+            }
+        }
     }
     let index = match cs.get("statusListIndex") {
         Some(Value::String(s)) => parse_index(s).ok_or_else(|| {
@@ -386,6 +397,8 @@ fn list_proof_ok(
     issuer: &str,
     ed25519_key: &[u8],
     mldsa44_key: Option<&[u8]>,
+    now: i128,
+    skew: i128,
 ) -> std::result::Result<(), &'static str> {
     let proofs: Vec<&Value> = match list.get("proof") {
         Some(p @ Value::Object(_)) => vec![p],
@@ -401,6 +414,24 @@ fn list_proof_ok(
         }
         if !crate::credentials::proof_bound_to_issuer(p, issuer) {
             return Err("status list proof is not made by the credential issuer");
+        }
+        // The proof's own rules: type, cryptosuite, a valid created, and an
+        // expires (when present) that has not passed.
+        if !crate::credentials::proof_member_ok(p, issuer, now, skew) {
+            return Err("status list proof is malformed or expired");
+        }
+        // A list's proof made later than now (plus skew) is not yet valid, and
+        // one that expires before it is created is never valid.
+        let time = |key: &str| {
+            p.get(key)
+                .and_then(|v| v.as_str())
+                .and_then(|t| parse_protocol_time_ns(t).ok())
+        };
+        match window_state_ns(now, time("created"), time("expires"), skew) {
+            WindowState::Ok => {}
+            WindowState::NotYetValid => return Err("status list proof is created in the future"),
+            WindowState::Expired => return Err("status list proof has expired"),
+            WindowState::Inverted => return Err("status list proof expires before it is created"),
         }
     }
     if proofs.len() == 1 {
@@ -462,7 +493,7 @@ fn list_ok(
         WindowState::NotYetValid => return Err("status list is not yet valid"),
         WindowState::Inverted => return Err("status list window is inverted"),
     }
-    list_proof_ok(list, issuer, ed25519_key, mldsa44_key)
+    list_proof_ok(list, issuer, ed25519_key, mldsa44_key, now, skew)
 }
 
 /// Check every status entry a credential carries, failing closed. A verifier
@@ -478,9 +509,11 @@ fn list_ok(
 /// For each entry (one object, or an array of at most
 /// [`MAX_STATUS_ENTRIES`]): the entry must be a `BitstringStatusListEntry`;
 /// the list's `issuer` must equal the credential's issuer; `now` must fall
-/// inside the list's validity window; every proof on the list must use
-/// proofPurpose "assertionMethod" with a verificationMethod of the issuer's
-/// DID and verify with the issuer's key; then the strict profile of
+/// inside the list's validity window (a null bound refuses); every proof on
+/// the list must use proofPurpose "assertionMethod" with a verificationMethod
+/// of the issuer's DID, carry a `created` no later than now and an `expires`
+/// that has not passed (both valid times, never null), and verify with the
+/// issuer's key; then the strict profile of
 /// [`verify_status`] is applied and the bit read. A set revocation bit gives
 /// [`STATUS_REVOKED`], a set suspension bit [`STATUS_SUSPENDED`]; a message bit
 /// does not refuse. Any failure gives [`STATUS_UNAVAILABLE`].
@@ -622,5 +655,99 @@ mod tests {
         assert_eq!(decoded, bits);
         assert!(get_status(&decoded, 100).unwrap());
         assert!(!get_status(&decoded, 99).unwrap());
+    }
+
+    fn list_with(subject_purpose: &str) -> serde_json::Value {
+        let bits = vec![0u8; DEFAULT_BITSTRING_LENGTH / 8];
+        serde_json::json!({
+            "id": "https://issuer.example/status/1",
+            "type": ["VerifiableCredential", "BitstringStatusListCredential"],
+            "credentialSubject": {"type": "BitstringStatusList", "statusPurpose": subject_purpose,
+                                  "encodedList": encode_bitstring(&bits).unwrap()}
+        })
+    }
+
+    #[test]
+    fn status_size_other_than_one_refuses() {
+        let list = list_with("revocation");
+        let mut entry = serde_json::json!({"type": "BitstringStatusListEntry", "statusPurpose": "revocation",
+            "statusListIndex": "5", "statusListCredential": "https://issuer.example/status/1"});
+        assert!(!verify_status(&entry, &list).unwrap());
+        entry["statusSize"] = serde_json::json!(1);
+        assert!(!verify_status(&entry, &list).unwrap());
+        for bad in [
+            serde_json::json!(2),
+            serde_json::json!(0),
+            serde_json::json!("1"),
+            serde_json::json!(true),
+            serde_json::json!(1.0),
+            serde_json::json!(1.5),
+            serde_json::Value::Null,
+        ] {
+            entry["statusSize"] = bad.clone();
+            assert!(verify_status(&entry, &list).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn status_list_proof_created_and_expires_are_checked() {
+        use crate::data_integrity::{sign, BuildProofOptions};
+        let seed = [3u8; 32];
+        let did = crate::keys::Ed25519KeyPair::from_seed(&seed).did_key();
+        let vm = format!("{did}#{}", did.trim_start_matches("did:key:"));
+        let mut list = list_with("revocation");
+        list["@context"] = serde_json::json!(["https://www.w3.org/ns/credentials/v2"]);
+        list["issuer"] = serde_json::json!(did);
+        let cred = serde_json::json!({"issuer": did, "credentialStatus": {
+            "type": "BitstringStatusListEntry", "statusPurpose": "revocation",
+            "statusListIndex": "5", "statusListCredential": "https://issuer.example/status/1"}});
+        let run = |proof_tweak: &dyn Fn(&mut serde_json::Value)| {
+            let mut opts = BuildProofOptions::new(vm.clone(), "2026-01-01T00:00:00Z");
+            opts.proof_purpose = "assertionMethod".into();
+            let mut unsigned = list.clone();
+            proof_tweak(&mut unsigned);
+            let signed = sign(&unsigned, &seed, &opts).unwrap();
+            let mut lists = serde_json::Map::new();
+            lists.insert("https://issuer.example/status/1".into(), signed);
+            check_credential_status(&cred, &lists, None, None, "2026-01-15T00:00:00Z", 0)
+                .unwrap()
+                .reason
+        };
+        assert_eq!(run(&|_| {}), STATUS_OK);
+        // A null bound is never "absent".
+        assert_eq!(
+            run(&|l| l["validUntil"] = serde_json::Value::Null),
+            STATUS_UNAVAILABLE
+        );
+        // A proof that has expired, or whose created is not a time (both signed).
+        let expired = |expires: serde_json::Value| {
+            let mut opts = BuildProofOptions::new(vm.clone(), "2026-01-01T00:00:00Z");
+            opts.proof_purpose = "assertionMethod".into();
+            let mut proof = crate::data_integrity::build_proof(&list, &seed, &opts).unwrap();
+            proof["expires"] = expires;
+            let mut signed = list.clone();
+            signed["proof"] = proof;
+            let mut lists = serde_json::Map::new();
+            lists.insert("https://issuer.example/status/1".into(), signed);
+            check_credential_status(&cred, &lists, None, None, "2026-01-15T00:00:00Z", 0)
+                .unwrap()
+                .reason
+        };
+        assert_eq!(
+            expired(serde_json::json!("2026-01-10T00:00:00Z")),
+            STATUS_UNAVAILABLE
+        );
+        assert_eq!(expired(serde_json::Value::Null), STATUS_UNAVAILABLE);
+        let mut opts = BuildProofOptions::new(vm.clone(), "yesterday");
+        opts.proof_purpose = "assertionMethod".into();
+        let signed = sign(&list, &seed, &opts).unwrap();
+        let mut lists = serde_json::Map::new();
+        lists.insert("https://issuer.example/status/1".into(), signed);
+        assert_eq!(
+            check_credential_status(&cred, &lists, None, None, "2026-01-15T00:00:00Z", 0)
+                .unwrap()
+                .reason,
+            STATUS_UNAVAILABLE
+        );
     }
 }
