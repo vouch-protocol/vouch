@@ -28,12 +28,16 @@ the per-check result and, on a pass, the badge and verify links.
 
 The reference answers challenges with the published `vouch-protocol` package.
 - To test a specific version or your fork, set `package` to it (any pip target).
-- To test a non-Python port, replace the four `respond_*` functions in
-  `client.py` with your SDK's calls; the session and submit plumbing is the same.
+- To test a non-Python port, replace the `respond_*` functions in `client.py`
+  with your SDK's calls; the session and submit plumbing is the same.
 
 ## Checks
 
-Today the worker re-checks the L1 set: canonicalization and sign/verify are
-verified cryptographically with the core; validity-window and nonce-replay are
-behavioural, with the worker holding the expected answer. L2 and L3 reuse the
-same challenge shape.
+The worker re-checks L1 and L2, and every answer is tied to its session:
+credentials must be over the challenge's own intent, signed by the key and DID
+you registered and valid now; validity-window gives several credentials to
+classify; nonce-replay presents credentials in a random sequence and expects
+`{ "accepted": [...] }`, true the first time each one is seen and false on every
+repeat; the status list must be signed by you for the challenge's id and
+indices; the delegated child must embed the signed grant and narrow it. See
+`conformance-worker/README.md` for each check.
