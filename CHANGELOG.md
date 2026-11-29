@@ -10,11 +10,98 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Released
 
 - On npm, `@vouch-protocol-official/sdk` 4.0.0 and `@vouch-protocol-official/core-wasm` 3.0.1
-  carry these changes for TypeScript and the browser. The TypeScript upgrade notes are
-  under "Upgrading" below.
+  carry the keystore, recovery, sidecar and canonical-form changes below for TypeScript
+  and the browser. The stricter verification described first under Changed comes to the
+  TypeScript SDK in its next major version, 5.0.0, and to core-wasm in its next release.
+  The upgrade notes are under "Upgrading" below.
 
 ### Changed
 
+- Verification is stricter by default, the same way in Python, TypeScript, Go and
+  the Rust core (with its WASM, C, .NET, JVM and Swift bindings):
+  - A verifier never reports a credential valid without checking its proof.
+    Called without a key, it finds the issuer's key itself (a did:key directly, a
+    did:web through its DID document), and otherwise refuses: "no key to check the
+    signature with". `Verifier.check_structure_only` (TypeScript
+    `Verifier.checkStructureOnly`) checks only shape and dates, and never says who
+    made a credential. Python's answer carries `.reason`.
+  - Every proof, each member of a proof set included, must be made for
+    `assertionMethod` by a verification method of the issuer's DID. For a did:web
+    issuer, the DID document's `id` and the method's `controller` must be that DID
+    and the method must be listed under `assertionMethod`. The key used is the one
+    the proof names.
+  - Python and TypeScript check `credentialStatus` by default. The status list
+    must be signed by the credential's issuer, be current and follow the strict
+    BitstringStatusList profile, or the credential is refused with
+    `status_unavailable`; a set bit refuses it with `revoked` or `suspended`.
+    `check_status=False` (`checkStatus: false`) turns the check off. Delegation
+    grants that carry `credentialStatus` are checked the same way.
+  - A credential that carries a delegation chain needs the chain's trusted
+    starting points: `vouch trust yourcompany.com` once, then `vouch verify
+    credential.json`; or `vouch.verify(credential, trusted_roots=["yourcompany.com"])`,
+    TypeScript `{ trustedRoots: ["yourcompany.com"] }`, Go
+    `signer.VerifyWith(cred, signer.WithTrustedRoots("yourcompany.com"))`, and
+    `VOUCH_TRUSTED_ROOTS` for services. A bare domain means its did:web. With none,
+    the credential is refused: "the chain's starting point is not trusted: run
+    `vouch trust yourcompany.com`".
+  - There is no fixed depth limit on delegation chains. An encoded chain larger
+    than 1 MiB is refused before any signature is checked
+    (`verifier_budget_exceeded`).
+  - Narrowing is checked on every dimension the same way: a dimension written as
+    `null` or with the wrong type is refused, a malformed parent bound refuses the
+    step, a child resource with a `.` or `..` segment, a backslash, `%2F`, `%5C` or
+    a control character is refused, and a rate can never allow a burst the parent
+    forbids (`cl <= pl` and `cl * ceil(pw / cw) <= pl`). The verified passport's
+    chain links come from the signed grants.
+  - `vouchVersion` must be present and supported, `intent.resource` must be a
+    non-empty string, and both validity bounds must be present, in order.
+  - Every protocol time follows one strict grammar (`vouch.timefmt`), a `now`
+    without a time zone is refused, and the clock skew must be 0 to 120 seconds.
+  - Ed25519 is checked strictly: a public key or signature `R` that is not
+    canonical or has small order is refused. Base58 input longer than 8,192
+    characters, private-key codecs as public keys and wrong key lengths are
+    refused, and a `proofValue` must decode to exactly 64 bytes (Ed25519, `z`) or
+    2,420 bytes (ML-DSA-44, `u`, canonical base64url without padding).
+  - When the caller supplies an ML-DSA-44 key or requires the post-quantum
+    profile, or the issuer's DID document publishes an ML-DSA-44 key, a credential
+    or grant with only a classical proof is refused. The earlier composite
+    `hybrid-eddsa-mldsa44-jcs-2026` proof still verifies with the ML-DSA-44 key.
+- Replay tracking is optional and atomic. Give a verifier a replay store
+  (`replay_store=`, TypeScript `replayStore`, Go `WithReplayStore`) and it
+  accepts each credential once, remembered by its issuer and the SHA-256 of its
+  proof value until `validUntil` plus the skew. The `vouch.nonce` stores record a
+  credential in one `check_and_mark` step (Redis `SET NX EX`), refuse when the
+  store cannot answer, and refuse new entries rather than forget live ones when
+  full. Without a store there is no replay tracking.
+- DID revocation fails closed: `RevocationRegistry.is_revoked` raises
+  `RevocationUnavailable` when its store or a published list cannot answer, a
+  failure is never cached, and `verify_agent_call_async` and the validator
+  service refuse with `revocation_unavailable`.
+- At the high and critical tiers, the intent recheck needs a seal witnessed by an
+  escrow receipt that names the agent. The seal time is the receipt's
+  `depositedAt`, which must come after the last heartbeat and no later than the
+  action, and the action's time must be the verifier's own, give or take the
+  skew. `verify_intent_freshness` takes `now=` and `clock_skew_seconds=`.
+  Liveness-conformance trust counts only receipts that verify with
+  `prober_public_key` and name the `holder`, and both are required.
+- ML-DSA-44 keys use the registered multicodec `mldsa-44-pub` (`0x1210`) and
+  `mldsa-44-priv` (`0x1317`) in every language, so an ML-DSA-44 Multikey starts
+  with `z4sd`. Saved identity files written with the earlier code keep loading
+  and are written with the new one. The published DID documents and the shared
+  vectors carry the new code.
+- The MCP guard and the `check_revocation` tool check that the issuer is trusted
+  before fetching anything, and verify the status list the issuer signed;
+  refusals use fixed words. `check_intent_freshness` verifies the reasoned
+  action's signature before it judges the seal.
+- The Hasura webhook resolves the issuer's key or refuses, takes roles only from
+  verified data, refuses when its stores fail, and marks replays in one step. The
+  safetensors, MLflow and A2A verify helpers need a key or resolve the issuer's.
+  Git commit verification trusts git's own answer and binds the `Vouch-DID`
+  trailer to the signing key's fingerprint.
+- Conformance: the L1 replay check presents one credential twice to a verifier
+  with a replay store. The hosted worker ties every answer to its session and
+  takes the replay answer as `{ "accepted": [true, true, false, ...] }`.
+  `python -m vouch.conformance` runs from an installed package.
 - Recovery shares carry the whole identity. `split_identity` (and
   `splitIdentity`, `signer.SplitBackup`, `recovery_split_identity` and
   `recovery_split_identity_keys` in the Rust core and its C, C++, .NET, Java and
@@ -79,6 +166,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `vouch trust <domain or DID>`, `vouch untrust` and `vouch verify --trust`: name
+  the trusted starting points for delegation chains. The list lives in
+  `~/.vouch/trusted_roots` (one per line, readable only by you), and
+  `VOUCH_TRUSTED_ROOTS` overrides it for services.
+- `vouch.timefmt` (the one protocol-time parser), `Verifier.check_structure_only`,
+  and `vouch.status_list.check_credential_status`, the full status check.
+- Rust core and bindings: `verify_with_roots`, `verify_with_keys` and
+  `check_credential_status` (C `vouch_verify_with_roots`, `vouch_verify_with_keys`,
+  `vouch_check_credential_status`; WASM `verifyWithRoots`, `verifyWithKeys`,
+  `checkCredentialStatus`). Go: `signer.VerifyWith` with options
+  (`WithTrustedRoots`, `WithPublicKey`, `WithKeyResolver`, `WithReplayStore`,
+  `WithStatusFetcher`, ...) and `signer.CheckCredentialStatus`.
+- Shared vectors that every language runs: `test-vectors/time`,
+  `test-vectors/ed25519-strict`, `test-vectors/proof-set` (the two-proof
+  post-quantum form), `test-vectors/data-integrity-eddsa-jcs-2022`, the
+  BitstringStatusList strict profile, and more delegation cases (including the
+  1 MiB size guard).
 - Cloud keys: `AWSKMSProvider` and `GCPKMSProvider` sign with Ed25519 keys held
   by AWS KMS or Google Cloud KMS, and `RotatingKeyProvider(backend=...)` picks
   one by name. The Python and Go sidecars take `--kms aws:<key>` or
@@ -115,6 +219,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrading
 
+- Python verification:
+  - `vouch.verify` and `Verifier.verify` without a key resolve the issuer or
+    refuse. For a did:web issuer checked offline, pass `public_key=`.
+  - A credential with `credentialStatus` is refused when its status list cannot
+    be fetched or checked. Publish a list signed by the credential's issuer, or
+    pass `check_status=False`.
+  - A credential that carries a delegation chain needs trusted roots: run
+    `vouch trust yourcompany.com` once, pass `trusted_roots=`, or set
+    `VOUCH_TRUSTED_ROOTS`.
+  - `now` must carry a time zone, `clock_skew_seconds` must be 0 to 120, and
+    protocol times must follow the strict grammar.
+  - A custom replay store implements `check_and_mark` (and
+    `check_and_mark_sync` for the synchronous verifier).
+  - Treat `RevocationUnavailable` from `RevocationRegistry.is_revoked` as a
+    refusal.
+  - `verify_intent_freshness` needs an escrow receipt at tiers 3 and 4: pass
+    `escrow_public_key=`. The liveness-conformance functions need
+    `prober_public_key=` and `holder=`.
+  - A DID document that publishes an ML-DSA-44 key with the earlier code should
+    publish it again with `0x1210` (a Multikey starting `z4sd`).
+- TypeScript, in the next major version (5.0.0): the same verification changes
+  (the no-key refusal, status on by default, trusted roots for chains, strict
+  times). The full status check is exported as `verifyCredentialStatus`, with
+  `STATUS_RESULT_*` for its answers.
+- Go: `signer.VerifyWith(cred, signer.WithTrustedRoots("yourcompany.com"))` is
+  the one-call verifier. `VerifyIntentFreshness` now takes the escrow's public
+  key, the verifier's time and the clock skew. Status checking runs with
+  `WithStatusFetcher` or `CheckCredentialStatus`, and did:web keys come from
+  `WithPublicKey` or `WithKeyResolver`.
+- Rust core, C ABI, WASM and UniFFI: `verify` refuses a credential that carries
+  a delegation chain, because it names no trusted roots; use `verify_with_roots`.
+  `verify_with_keys` takes the ML-DSA-44 key for a proof set or the earlier
+  composite proof. A verifier built on the core calls `check_credential_status`
+  for a credential that carries `credentialStatus`.
+- Conformance clients answer the worker's `nonce_replay` challenge as
+  `{ "accepted": [...] }`.
 - The sidecar image is `ghcr.io/vouch-protocol/sidecar:0.2.0`.
 - `AzureKeyVaultProvider` and `RotatingKeyProvider(backend="azure-kv")` raise
   `KMSError`, because Azure Key Vault has no Ed25519 keys.
