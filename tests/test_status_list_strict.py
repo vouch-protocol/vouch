@@ -635,6 +635,10 @@ def test_status_size_other_than_one_refuses():
         verify_status(credential_status=dict(entry, statusSize=1), status_list_credential=lst)
         is False
     )
+    assert (
+        verify_status(credential_status=dict(entry, statusSize=1.0), status_list_credential=lst)
+        is False
+    )
     for size in (2, 0, "1", None, True, 1.5):
         with pytest.raises(StatusListError):
             verify_status(

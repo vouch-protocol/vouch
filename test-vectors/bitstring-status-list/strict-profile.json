@@ -1,5 +1,5 @@
 {
- "description": "Strict BitstringStatusList profile shared by every Vouch Protocol implementation. profile_cases: apply the strict profile to (credentialStatus, statusListCredential) and read the bit; expected is {\"bit\": bool} or {\"error\": true}. A statusSize on the entry or the list other than the integer 1 is an error. credential_cases: the full status check for a credential at 'now' with clock skew 0: fetch each entry's list from statusLists (a URL that is missing there fails to fetch), require list.issuer == credential.issuer (string or {id}), the list's validity window, with no null bounds, and every proof with proofPurpose assertionMethod, a created (when present) no later than now and an expires (when present) not passed, both strict protocol times and never null, a verificationMethod of the issuer DID, and a valid eddsa-jcs-2022 signature by the issuer's key (the issuer is a did:key, so the key comes from the DID); then the strict profile and the bit. Expected reason: status_ok, no_status, revoked, suspended or status_unavailable.",
+ "description": "Strict BitstringStatusList profile shared by every Vouch Protocol implementation. profile_cases: apply the strict profile to (credentialStatus, statusListCredential) and read the bit; expected is {\"bit\": bool} or {\"error\": true}. A statusSize on the entry or the list other than a JSON number equal to 1 (1 or 1.0) is an error. credential_cases: the full status check for a credential at 'now' with clock skew 0: fetch each entry's list from statusLists (a URL that is missing there fails to fetch), require list.issuer == credential.issuer (string or {id}), the list's validity window, with no null bounds, and every proof with proofPurpose assertionMethod, a created (when present) no later than now and an expires (when present) not passed, both strict protocol times and never null, a verificationMethod of the issuer DID, and a valid eddsa-jcs-2022 signature by the issuer's key (the issuer is a did:key, so the key comes from the DID); then the strict profile and the bit. Expected reason: status_ok, no_status, revoked, suspended or status_unavailable.",
  "version": "1.1",
  "now": "2026-01-15T00:00:00Z",
  "clockSkewSeconds": 0,
@@ -3588,6 +3588,39 @@
    },
    "expected": {
     "error": true
+   }
+  },
+  {
+   "name": "status_size_1_point_0",
+   "credentialStatus": {
+    "id": "https://issuer.example/status/1#7",
+    "type": "BitstringStatusListEntry",
+    "statusPurpose": "revocation",
+    "statusListIndex": "7",
+    "statusListCredential": "https://issuer.example/status/1",
+    "statusSize": 1.0
+   },
+   "statusListCredential": {
+    "@context": [
+     "https://www.w3.org/ns/credentials/v2"
+    ],
+    "id": "https://issuer.example/status/1",
+    "type": [
+     "VerifiableCredential",
+     "BitstringStatusListCredential"
+    ],
+    "issuer": "did:web:issuer.example",
+    "validFrom": "2026-01-01T00:00:00Z",
+    "validUntil": "2026-01-31T00:00:00Z",
+    "credentialSubject": {
+     "id": "https://issuer.example/status/1#list",
+     "type": "BitstringStatusList",
+     "statusPurpose": "revocation",
+     "encodedList": "uH4sIAAAAAAAC_-3BMQEAAAQAMD61RdPMp4Jn23ScCgAAAAAAAAAAAAAAAAAAAOBBLrEdJX8AQAAA"
+    }
+   },
+   "expected": {
+    "bit": true
    }
   }
  ],

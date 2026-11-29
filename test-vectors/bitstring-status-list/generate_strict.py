@@ -380,6 +380,7 @@ add("status_size_string_1", ERR, cs=cs_with(statusSize="1"))
 add("status_size_null", ERR, cs=cs_with(statusSize=None))
 add("status_size_true", ERR, cs=cs_with(statusSize=True))
 add("status_size_1_point_5", ERR, cs=cs_with(statusSize=1.5))
+add("status_size_1_point_0", BIT_T, cs=cs_with(statusSize=1.0))
 
 
 # --------------------------------------------------------------------------
@@ -657,7 +658,7 @@ def main() -> None:
             "Strict BitstringStatusList profile shared by every Vouch Protocol implementation. "
             "profile_cases: apply the strict profile to (credentialStatus, statusListCredential) "
             'and read the bit; expected is {"bit": bool} or {"error": true}. A statusSize '
-            "on the entry or the list other than the integer 1 is an error. "
+            "on the entry or the list other than a JSON number equal to 1 (1 or 1.0) is an error. "
             "credential_cases: the full status check for a credential at 'now' with clock skew 0: "
             "fetch each entry's list from statusLists (a URL that is missing there fails to fetch), "
             "require list.issuer == credential.issuer (string or {id}), the list's validity window, "

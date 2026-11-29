@@ -494,7 +494,9 @@ def _locate_bit(credential_status: Any, status_list_credential: Any) -> Tuple[by
     for owner, holder in (("credentialStatus", credential_status), ("status list", subject)):
         if "statusSize" in holder:
             size = holder["statusSize"]
-            if isinstance(size, bool) or not isinstance(size, int) or size != 1:
+            # Any JSON number equal to 1 (1 or 1.0): other languages cannot
+            # tell them apart.
+            if isinstance(size, bool) or not isinstance(size, (int, float)) or size != 1:
                 raise StatusListError(f"{owner} statusSize must be 1 (one bit per credential)")
 
     raw_index = credential_status.get("statusListIndex")
