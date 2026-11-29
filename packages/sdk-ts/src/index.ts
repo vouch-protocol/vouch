@@ -43,6 +43,25 @@ export {
 } from './verifier';
 export type { VerifyOptions, PublicKeyInput, StructureOnlyOptions } from './verifier';
 
+// Flat delegation chains: a sub-grant names its parent grant by digest, and a
+// delegatee is handed the grant chain (a list of grants, root first).
+export {
+  grantDigest,
+  grantChain,
+  GrantDigestError,
+  REASON_PARENT_MISMATCH,
+  REASON_MALFORMED,
+  PARENT_GRANT_DIGEST,
+  NAMES_PARENT_GRANT,
+  chainBindingProblem,
+  presentedChainProblem,
+  chainLinks,
+  checkGrantChain,
+  chainCapability,
+  parentGrants,
+  isGrantIntent,
+} from './grant-chain';
+
 // Replay protection: give a verifier a store and it accepts each credential once.
 export { MemoryReplayStore, ReplayStoreError, replayKey, replayExpiryMs } from './replay';
 export type { ReplayStore, MemoryReplayStoreOptions } from './replay';

@@ -140,12 +140,16 @@ export interface SignOptions {
   /** Optional credential id, defaults to a fresh UUID URN. */
   credentialId?: string;
   /**
-   * If provided, this signer is acting as a sub-agent. The issuer extends
-   * the parent's delegation chain with a new link from the parent's
-   * subject to this signer's DID, enforcing depth and resource-narrowing
-   * rules (Specification §9.3, §9.4).
+   * The grant this credential is signed under, naming this signer as its
+   * delegatee: a root grant (an object), or a grant chain (a list of grants,
+   * root first, as `grantChain` returns). A credential gets one delegation
+   * link per grant. A new grant (its intent names a delegatee) is a sub-grant
+   * instead: it carries no links, only `parentGrantDigest`, the digest of the
+   * last grant; hand its delegatee `grantChain(parent, grant)`. The
+   * non-expansion and resource-narrowing rules apply (Specification §9.3,
+   * §9.4).
    */
-  parentCredential?: VouchCredential;
+  parentCredential?: VouchCredential | VouchCredential[];
   /** Pre-built delegation chain to attach (advanced). */
   delegationChain?: DelegationLink[];
 }

@@ -17,6 +17,7 @@ import { capabilityView, inherit, nonExpansion } from './attenuation';
 import type { ReplayStore } from './replay';
 import { tryParseProtocolTimeNs } from './timefmt';
 
+import { presentedChainProblem } from './grant-chain';
 import { Signer } from './signer';
 import type { CredentialPassport, CredentialVerificationResult } from './types';
 import type { VouchCredential } from './vc';
@@ -43,7 +44,9 @@ export interface EnrollDeviceOptions {
 
 /**
  * Issue a delegation grant from the root identity to a device's DID. Hand the
- * grant to the device; it signs actions with `parentCredential` set to it.
+ * grant to the device; it signs actions with `parentCredential` set to it. A
+ * device that passes on part of its scope signs a sub-grant with
+ * `parentCredential` set to the grant and hands on `grantChain(grant, sub)`.
  */
 export async function enrollDevice(
   root: RootLike,
@@ -88,6 +91,13 @@ export interface VerifyDelegatedChainOptions {
 /**
  * Verify a delegation chain from a trusted root down to a leaf action. The
  * `credentials` array is ordered root-first: [rootGrant, ...grants, leafAction].
+ *
+ * Before any credential is verified, every sub-grant must be bound to the
+ * credential before it: credential 0 carries no `parentGrantDigest`, and a
+ * later credential that carries one carries the digest of the credential
+ * before it (`presentedChainProblem`). The refusal is
+ * `"credential {i}: delegation_parent_mismatch"`, or
+ * `"credential {i}: malformed_delegation"` for a digest that is not a string.
  */
 export async function verifyDelegatedChain(
   credentials: Array<VouchCredential | Record<string, unknown>>,
@@ -95,6 +105,13 @@ export async function verifyDelegatedChain(
 ): Promise<FleetResult> {
   if (!credentials || credentials.length === 0) {
     return { ok: false, reason: 'empty chain' };
+  }
+  // Sub-grants name the credential above them by digest: checked from the
+  // credentials alone, before any key is looked up.
+  const unbound = presentedChainProblem(credentials);
+  if (unbound !== null) {
+    const [index, code] = unbound;
+    return { ok: false, reason: `credential ${index}: ${code}` };
   }
   const trustedRoots = opts.trustedRoots ?? {};
   const isRevoked = revocationOracle(opts.revoked);

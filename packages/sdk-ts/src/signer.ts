@@ -10,9 +10,17 @@
 import * as crypto from 'crypto';
 import * as jose from 'jose';
 
-import { capabilityView, effectiveCapability, nonExpansion } from './attenuation';
+import { capabilityView, nonExpansion } from './attenuation';
+import {
+  chainCapability,
+  checkGrantChain,
+  grantDigest,
+  isGrantIntent,
+  parentGrants,
+} from './grant-chain';
+import { pyTruthy } from './pycompat';
 import { tryParseProtocolTimeNs } from './timefmt';
-import { CRYPTOSUITE_ID, buildProof } from './data-integrity';
+import { buildProof } from './data-integrity';
 import {
   buildDualProof,
   generateMLDSA44KeyPair,
@@ -38,15 +46,6 @@ import {
 // v1.7 removes the fixed delegation depth limit (was 5).
 
 /**
- * The proofValue that binds a delegation link to its parent credential. A
- * classical parent carries a single proof object, so its own proofValue is
- * used. A post-quantum parent carries a proof SET (an array), which has no
- * top-level proofValue: the binding is taken from the array's classical
- * `eddsa-jcs-2022` member, whose proofValue is the stable, deterministic one,
- * falling back to the first proof in the set when no classical member is
- * present. Returns undefined when no proofValue can be resolved.
- */
-/**
  * Fit a child credential's window inside its parent grant's window. Throws if
  * the grant has no usable window or has expired.
  */
@@ -71,23 +70,6 @@ function clampToParentWindow(
     throw new Error('Delegation refused: the parent grant has expired');
   }
   return [new Date(start), Math.min(validSeconds, remaining)];
-}
-
-function parentProofBindingValue(
-  parentCredential: VouchCredential
-): string | undefined {
-  const proof = (
-    parentCredential as {
-      proof?:
-        | { cryptosuite?: string; proofValue?: string }
-        | Array<{ cryptosuite?: string; proofValue?: string }>;
-    }
-  ).proof;
-  if (Array.isArray(proof)) {
-    const classical = proof.find((p) => p?.cryptosuite === CRYPTOSUITE_ID);
-    return (classical ?? proof[0])?.proofValue;
-  }
-  return proof?.proofValue;
 }
 
 /**
@@ -348,12 +330,16 @@ export class Signer {
   async sign(opts: SignOptions): Promise<VouchCredential> {
     const intent = mergeIntent(opts);
     let chain: DelegationLink[] | undefined = opts.delegationChain;
+    let parentDigest: string | undefined;
     let validSeconds = opts.validSeconds ?? this.defaultExpiry;
     let validFrom = opts.validFrom;
-    if (opts.parentCredential) {
-      chain = this.extendDelegationChainFromParent(opts.parentCredential, intent);
-      // A child never outlives, or starts before, the grant it acts under.
-      [validFrom, validSeconds] = clampToParentWindow(opts.parentCredential, validFrom, validSeconds);
+    if (opts.parentCredential !== undefined && opts.parentCredential !== null) {
+      [chain, parentDigest, validFrom, validSeconds] = this.delegationFromParent(
+        opts.parentCredential,
+        intent,
+        validFrom,
+        validSeconds
+      );
     }
 
     const credential = buildVouchCredential({
@@ -364,6 +350,7 @@ export class Signer {
       delegationChain: chain,
       credentialId: opts.credentialId,
       validFrom,
+      parentGrantDigest: parentDigest,
     });
 
     const proof = buildProof(
@@ -419,12 +406,16 @@ export class Signer {
     }
     const intent = mergeIntent(opts);
     let chain: DelegationLink[] | undefined = opts.delegationChain;
+    let parentDigest: string | undefined;
     let validSeconds = opts.validSeconds ?? this.defaultExpiry;
     let validFrom = opts.validFrom;
-    if (opts.parentCredential) {
-      chain = this.extendDelegationChainFromParent(opts.parentCredential, intent);
-      // A child never outlives, or starts before, the grant it acts under.
-      [validFrom, validSeconds] = clampToParentWindow(opts.parentCredential, validFrom, validSeconds);
+    if (opts.parentCredential !== undefined && opts.parentCredential !== null) {
+      [chain, parentDigest, validFrom, validSeconds] = this.delegationFromParent(
+        opts.parentCredential,
+        intent,
+        validFrom,
+        validSeconds
+      );
     }
 
     const credential = buildVouchCredential({
@@ -435,6 +426,7 @@ export class Signer {
       delegationChain: chain,
       credentialId: opts.credentialId,
       validFrom,
+      parentGrantDigest: parentDigest,
     });
 
     this.ensureMldsa44KeyPair();
@@ -478,29 +470,71 @@ export class Signer {
   }
 
   /**
-   * Build a delegation link from `parentCredential` to this signer.
+   * What signing under `parentCredential` adds to a new credential:
+   * [delegation links, parent grant digest, validFrom, validSeconds].
+   *
+   * A new grant (its intent names a delegatee) is a bare sub-grant: no links,
+   * and the digest of its direct parent grant. Anything else gets one link per
+   * grant of the chain and no digest. Either way the window is clamped to the
+   * direct parent grant.
+   */
+  private delegationFromParent(
+    parentCredential: unknown,
+    intent: Intent,
+    validFrom: Date | undefined,
+    validSeconds: number
+  ): [DelegationLink[] | undefined, string | undefined, Date, number] {
+    const links = this.extendDelegationChainFromParent(parentCredential, intent);
+    const directParent = links[links.length - 1].parentCredential as unknown as VouchCredential;
+    // A child never outlives, or starts before, the grant it acts under (the
+    // time dimension of the non-expansion rule).
+    const [from, seconds] = clampToParentWindow(directParent, validFrom, validSeconds);
+    if (isGrantIntent(intent)) return [undefined, grantDigest(directParent), from, seconds];
+    return [links, undefined, from, seconds];
+  }
+
+  /**
+   * Check `parentCredential` and build the delegation links for
+   * `currentIntent` signed under it by this signer.
    *
    * Implements Specification §9.2 link structure and the non-expansion rule
-   * (§9.3): the parent must be a signed grant naming this signer as its
-   * `delegatee`, and the child may not broaden it on any dimension. The link
-   * embeds the signed grant (`parentCredential`) so a verifier can check it.
+   * (§9.3): the new step may not broaden the chain on any dimension.
+   *
+   * The parent is a signed grant that names this signer as its `delegatee` (a
+   * root grant, or an older grant that embeds its chain), or a grant chain: a
+   * list of grants, root first, whose last grant names this signer. Each link
+   * embeds its grant (`parentCredential`) so a verifier can check the grant's
+   * signature, the linkage, and narrowing from the credential alone.
+   *
+   * @throws Error the parent is unsigned, names no delegatee or a different
+   *   one, is a grant that names a parent grant without its ancestors, is a
+   *   chain whose grants do not follow on from each other or are not bound to
+   *   each other, or the child would broaden it on any dimension.
+   * @throws TypeError the parent is neither a grant nor a grant chain.
    */
   private extendDelegationChainFromParent(
-    parentCredential: VouchCredential,
+    parentCredential: unknown,
     currentIntent: Intent
   ): DelegationLink[] {
-    const parentSubject = parentCredential.credentialSubject;
-    const parentIntent = parentSubject.intent;
-    const parentChain: DelegationLink[] = parentSubject.delegationChain ?? [];
+    const grants = parentGrants(parentCredential);
+    const parentObj = grants[grants.length - 1];
+    const parentSubject = parentObj.credentialSubject;
+    const parentIntent =
+      parentSubject && typeof parentSubject === 'object' && !Array.isArray(parentSubject)
+        ? (parentSubject as Record<string, unknown>).intent
+        : undefined;
+    if (!parentIntent || typeof parentIntent !== 'object' || Array.isArray(parentIntent)) {
+      throw new Error('Delegation refused: the parent grant carries no intent object');
+    }
+    const parentFields = parentIntent as Record<string, unknown>;
 
-    // v1.7 removes the fixed depth limit; the non-expansion rule is enforced at
-    // verification by the shared attenuation validator, and cost is a
-    // verifier-side budget. The resource-narrowing guard below stays as a fast
-    // build-time check.
-
-    const parentResource = parentIntent.resource ?? '';
+    // v1.7 removes the fixed depth limit; cost is a verifier-side budget.
+    // Resource first, so the long-standing error message is unchanged.
+    const parentResource = parentFields.resource ?? '';
     const childResource = currentIntent.resource ?? '';
     if (
+      typeof parentResource === 'string' &&
+      typeof childResource === 'string' &&
       parentResource &&
       childResource &&
       !isSubResource(childResource, parentResource)
@@ -512,13 +546,12 @@ export class Signer {
       );
     }
 
-    const parentObj = parentCredential as unknown as Record<string, unknown>;
     const proof = parentObj.proof;
-    if (!parentObj.issuer || !proof || typeof proof !== 'object') {
+    if (!pyTruthy(parentObj.issuer) || proof === null || typeof proof !== 'object') {
       throw new Error('Delegation refused: the parent grant is not a signed credential');
     }
-    const delegatee = (parentIntent as Record<string, unknown>).delegatee;
-    if (!delegatee) {
+    const delegatee = parentFields.delegatee;
+    if (!pyTruthy(delegatee)) {
       throw new Error(
         "Delegation refused: the parent grant names no delegatee; issue it with the delegatee's DID"
       );
@@ -529,8 +562,13 @@ export class Signer {
           `not this signer ${JSON.stringify(this.did)}`
       );
     }
+
+    // The chain from its link fields: every grant signed, each delegatee the
+    // next grant's issuer, every grant bound to the one before it.
+    const links = checkGrantChain(grants, currentIntent);
+
     const dimension = nonExpansion(
-      effectiveCapability(parentObj, false),
+      chainCapability(grants, false),
       capabilityView({ credentialSubject: { intent: currentIntent } }, false)
     );
     if (dimension !== null) {
@@ -539,19 +577,7 @@ export class Signer {
           `grant on ${JSON.stringify(dimension)}`
       );
     }
-
-    const parentProofValue = parentProofBindingValue(parentCredential);
-    const newLink: DelegationLink = {
-      issuer: parentCredential.issuer,
-      subject: this.did,
-      intent: currentIntent,
-      validFrom: parentCredential.validFrom,
-      validUntil: parentCredential.validUntil,
-      parentProofValue: parentProofValue?.slice(0, 64),
-      parentCredential: parentObj,
-    };
-
-    return [...parentChain, newLink];
+    return links as unknown as DelegationLink[];
   }
 }
 

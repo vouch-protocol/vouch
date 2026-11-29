@@ -31,6 +31,7 @@
 import * as crypto from 'crypto';
 
 import { capabilityView, chainBudgetExceeded, firstBroaderStep } from './attenuation';
+import { chainBindingProblem } from './grant-chain';
 import {
   CRYPTOSUITE_ID,
   ed25519PublicKeyFromRaw,
@@ -740,8 +741,9 @@ export class Verifier {
    * always means the credential's proof was checked:
    *
    *   1. Parse the credential and check its shape.
-   *   2. For a delegation chain: refuse one larger than 1 MiB, and require
-   *      trusted starting points, before any signature is checked.
+   *   2. For a delegation chain: refuse one larger than 1 MiB, require
+   *      trusted starting points, and require every grant to be bound to the
+   *      grant before it, before any signature is checked.
    *   3. Find the issuer's key: `publicKey` when given; otherwise the issuer's
    *      did:key, or the key its did:web document lists under assertionMethod
    *      for the verificationMethod the proof names. No key means "not valid".
@@ -839,9 +841,11 @@ interface VerifyContext {
 /**
  * The chain checks that need no key: every link names an issuer and a subject,
  * each link's issuer is the previous link's subject, the last link's subject
- * is the credential's issuer, and the first link's issuer is a trusted root.
- * Run before any key is resolved or any document fetched, so a chain from an
- * untrusted start never makes the verifier fetch anything.
+ * is the credential's issuer, the first link's issuer is a trusted root, and,
+ * when every link carries its grant as an object, every grant is bound to the
+ * grant before it (`chainBindingProblem`). Run before any key is resolved or
+ * any document fetched, so a chain from an untrusted start, or one put
+ * together from other chains, never makes the verifier fetch anything.
  */
 function chainPrefilter(chain: unknown[], leafIssuer: string | null, rootDids: string[]): string | null {
   const links: Obj[] = [];
@@ -855,6 +859,9 @@ function chainPrefilter(chain: unknown[], leafIssuer: string | null, rootDids: s
   }
   if (links[links.length - 1].subject !== leafIssuer) return 'delegation_subject_issuer_mismatch';
   if (!rootDids.includes(links[0].issuer as string)) return 'untrusted_principal';
+  // A link without its grant is left to the per-link checks, which report it
+  // as delegation_link_unsigned.
+  if (links.every((link) => asObj(link.parentCredential) !== null)) return chainBindingProblem(links);
   return null;
 }
 
@@ -1141,6 +1148,16 @@ export function parentProofBinding(grant: Obj): string {
  *   -> verifier_budget_exceeded
  * - trusted starting points are known: `trustedRoots`, else
  *   VOUCH_TRUSTED_ROOTS or the list saved with `vouch trust` -> untrusted_principal
+ * - every link names an issuer and a subject, each link's issuer is the
+ *   previous link's subject, the last subject is the credential's issuer
+ *   -> delegation_subject_issuer_mismatch, and the first issuer is a trusted
+ *   root -> untrusted_principal
+ * - when every link carries its grant as an object, each grant is bound to
+ *   the grant before it (`chainBindingProblem`): the first grant is a root
+ *   grant, and every later grant carries the digest of the grant before it
+ *   (`parentGrantDigest`) or embeds a chain equal to the links before it
+ *   -> delegation_parent_mismatch (a binding field of the wrong type, both
+ *   bindings on one grant, or no JCS form -> malformed_delegation)
  *
  * Then for every link, in order (first failure wins): delegation_link_unsigned,
  * delegation_link_issuer_mismatch, delegation_issuer_key_unresolved,

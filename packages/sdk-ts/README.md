@@ -72,7 +72,7 @@ const r3 = await verify(credential, issuerPublicKey, { trustedRoots: ['yourcompa
 What the verifier checks, in order:
 
 1. The credential's shape: the VC 2.0 context first, the `VerifiableCredential` and `VouchCredential` types, an issuer DID, a supported `vouchVersion`, a non-empty `intent.resource`, and the validity window. Every proof must be made for `assertionMethod` by a verification method of the issuer, and a proof's `created` and `expires`, when present, are checked too.
-2. For a delegation chain: a chain larger than 1 MiB is refused, the trusted starting points must be known, and the links must run unbroken from a trusted root to the issuer, all before any key is looked up or any document fetched. There is no fixed depth limit; pass `maxDepth` to set one.
+2. For a delegation chain: a chain larger than 1 MiB is refused, the trusted starting points must be known, the links must run unbroken from a trusted root to the issuer, and every grant must be bound to the grant before it (`delegation_parent_mismatch` otherwise), all before any key is looked up or any document fetched. There is no fixed depth limit; pass `maxDepth` to set one.
 3. The issuer's key, then the signature. When no key can be found the answer is "no key to check the signature with". For a did:key issuer, any key you pass (directly, in trusted roots or from a resolver) must be the key the DID encodes, and a key you pinned that cannot be used is refused rather than replaced. A post-quantum proof set needs both proofs; when you pass `mldsa44PublicKey` or `requirePostQuantum`, or the issuer's DID document publishes an ML-DSA-44 key, a classical proof alone is refused.
 4. The delegation chain: every grant's signature, linkage and window, and that no step is broader than the one before it.
 5. `credentialStatus`, when present, on the credential and on every grant. The status list is fetched over https with a deadline and a size limit, its signature and issuer are checked, and any failure refuses the credential (`revoked`, `suspended` or `status_unavailable`). Pass `checkStatus: false` to turn this off.
@@ -225,6 +225,7 @@ When the identity has no saved post-quantum key, `--hybrid` does not start and `
 - `canonicalize`, `canonicalizeToString`, RFC 8785 JCS canonicalization
 - `encodeEd25519Public`, `encodeMLDSA44Public`, `decodeMultikey`, `multikeyAlgorithm`, Multikey verification methods
 - `verify`, `verifyDelegationChain`, `MemoryReplayStore`, `normalizeRoot`, `defaultTrustedRoots`, verification with delegation chains, trusted roots and replay protection
+- `grantDigest`, `grantChain`, `GrantDigestError`, flat delegation chains: a sub-grant names the grant it was made under by digest (`parentGrantDigest`), and its delegatee is handed the grant chain (a list of grants, root first) to pass as `parentCredential`
 - `verifyStatus`, `verifyCredentialStatus`, `decodeBitstring`, BitstringStatusList checks
 - `parseProtocolTimeNs`, `windowState`, `checkClockSkew`, the one protocol time grammar
 - `buildProof`, `verifyProof`, `eddsa-jcs-2022` Data Integrity primitives
