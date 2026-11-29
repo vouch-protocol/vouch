@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Released
+
+- On npm, `@vouch-protocol-official/sdk` 4.0.0 and `@vouch-protocol-official/core-wasm` 3.0.1
+  carry these changes for TypeScript and the browser. The TypeScript upgrade notes are
+  under "Upgrading" below.
+
 ### Changed
 
 - Recovery shares carry the whole identity. `split_identity` (and
