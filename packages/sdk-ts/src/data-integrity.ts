@@ -216,6 +216,35 @@ export function verifyProof(
 }
 
 /**
+ * Verify an Ed25519 signature the strict way (the Rust core's verify_strict):
+ * the key and the signature's R must be canonical points that are not of small
+ * order, S must be below the group order, and the signature must verify.
+ */
+export function verifyEd25519Strict(
+  publicKey: crypto.KeyObject | Uint8Array,
+  message: Uint8Array,
+  signature: Uint8Array
+): boolean {
+  let key: crypto.KeyObject;
+  if (publicKey instanceof Uint8Array) {
+    try {
+      key = ed25519PublicKeyFromRaw(publicKey);
+    } catch {
+      return false;
+    }
+  } else {
+    if (!isStrictEd25519PublicKeyObject(publicKey)) return false;
+    key = publicKey;
+  }
+  if (!isStrictEd25519Signature(signature)) return false;
+  try {
+    return crypto.verify(null, message, key, Buffer.from(signature));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Decode an eddsa-jcs-2022 proofValue: multibase base58btc ('z') that decodes
  * to exactly 64 bytes. Anything else throws.
  */

@@ -59,7 +59,7 @@ import { replayExpiryMs, replayKey, type ReplayStore } from './replay';
 import type { JsonFetcher } from './safe-fetch';
 import { MAX_JSON_DEPTH } from './safe-fetch';
 import { checkCredentialStatus, type StatusKeyResolver } from './status-list';
-import { checkClockSkew, ProtocolTimeError, resolveNowNs, windowState } from './timefmt';
+import { checkClockSkew, isProtocolTime, ProtocolTimeError, resolveNowNs, windowState } from './timefmt';
 import { defaultTrustedRoots, normalizeRoot } from './trusted-roots';
 import type { CredentialPassport, CredentialVerificationResult, JWKKey, VerifierConfig } from './types';
 import type { DelegationLink, Intent, VouchCredential } from './vc';
@@ -344,18 +344,19 @@ function proofProblem(proof: unknown, issuer: string, nowNs: bigint, skew: numbe
     return "a proof's verificationMethod does not belong to the issuer";
   }
   if (typeof p.proofValue !== 'string' || !p.proofValue) return 'a proof has no proofValue';
-  for (const name of ['created', 'expires'] as const) {
-    if (!Object.prototype.hasOwnProperty.call(p, name)) continue;
+  // created must be a protocol time; expires, when present, must not have
+  // passed (the credential's own window decides everything else).
+  if (Object.prototype.hasOwnProperty.call(p, 'created') && !isProtocolTime(p.created)) {
+    return "a proof's created is not a valid time";
+  }
+  if (Object.prototype.hasOwnProperty.call(p, 'expires')) {
     let state: string;
     try {
-      state =
-        name === 'created'
-          ? windowState(nowNs, p.created, null, skew)
-          : windowState(nowNs, null, p.expires, skew);
+      state = windowState(nowNs, null, p.expires, skew);
     } catch {
-      return `a proof's ${name} is not a valid time`;
+      return "a proof's expires is not a valid time";
     }
-    if (state !== 'ok') return name === 'created' ? 'a proof was created in the future' : 'a proof expired';
+    if (state !== 'ok') return 'a proof expired';
   }
   return null;
 }
@@ -414,7 +415,9 @@ function structureProblem(
   const resource = intent.resource;
   // A non-empty string naming the resource; relative names such as
   // "reports/q3.txt" are fine.
-  if (typeof resource !== 'string' || resource.length === 0) return 'intent.resource is missing or empty';
+  if (typeof resource !== 'string' || resource.length === 0) {
+    return 'intent.resource is missing or is not a non-empty string';
+  }
   if (expectedResource !== undefined && resource !== expectedResource) {
     return 'intent.resource is not the expected resource';
   }

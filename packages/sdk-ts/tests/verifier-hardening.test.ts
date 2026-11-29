@@ -264,7 +264,7 @@ describe('proof binding and credential shape', () => {
     expect((await Verifier.verify(signedDidKey(k, {}, {}, { resource: 'reports/q3.txt' }), undefined, 30, offline)).isValid).toBe(true);
     for (const res of ['', 7, { a: 1 }, true]) {
       const r = await Verifier.verify(signedDidKey(k, {}, {}, { resource: res }), undefined, 30, offline);
-      expect(r.error).toBe('intent.resource is missing or empty');
+      expect(r.error).toBe('intent.resource is missing or is not a non-empty string');
     }
     const r = await Verifier.verify(signedDidKey(k), undefined, 30, { ...offline, expectedResource: 'https://other/' });
     expect(r.error).toBe('intent.resource is not the expected resource');
@@ -277,12 +277,15 @@ describe('proof binding and credential shape', () => {
     expect((await Verifier.verify(noType, undefined, 30, offline)).isValid).toBe(false);
   });
 
-  it('refuses an expired proof and one created in the future', async () => {
+  it('refuses an expired proof and a malformed created', async () => {
     const vm = `${k.didKey}#key-1`;
     const expired = signWithProofFields(unsigned(k.didKey), k, vm, { expires: '2026-06-01T00:00:30Z' });
     expect((await Verifier.verify(expired, undefined, 30, offline)).error).toBe('a proof expired');
+    // created must be a valid time but is not compared to the clock.
     const future = signWithProofFields(unsigned(k.didKey), k, vm, { created: '2026-06-01T00:04:00Z' });
-    expect((await Verifier.verify(future, undefined, 30, offline)).error).toBe('a proof was created in the future');
+    expect((await Verifier.verify(future, undefined, 30, offline)).isValid).toBe(true);
+    const badCreated = signWithProofFields(unsigned(k.didKey), k, vm, { created: '2026-06-01 00:04:00' });
+    expect((await Verifier.verify(badCreated, undefined, 30, offline)).error).toBe("a proof's created is not a valid time");
     const bad = signWithProofFields(unsigned(k.didKey), k, vm, { expires: 'tomorrow' });
     expect((await Verifier.verify(bad, undefined, 30, offline)).error).toBe("a proof's expires is not a valid time");
   });
