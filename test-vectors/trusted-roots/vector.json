@@ -1,0 +1,346 @@
+{
+  "description": "Trusted-root spellings and the DID each one names (null: refused). A chain whose first issuer is issuers[j] starts at a trusted root when the caller trusts roots[i] exactly for the pairs [i, j] in `trusted`: the issuer equals the normalized root, character for character (no case folding, %3A and %3a differ). An empty list of roots trusts nobody.",
+  "spec": "Specification 9.3 (step 4), contract D25 and D35",
+  "version": "1.0",
+  "roots": [
+    {
+      "input": "example.com",
+      "normalized": "did:web:example.com"
+    },
+    {
+      "input": "Example.com",
+      "normalized": "did:web:Example.com"
+    },
+    {
+      "input": "EXAMPLE.COM",
+      "normalized": "did:web:EXAMPLE.COM"
+    },
+    {
+      "input": "example.com.",
+      "normalized": null
+    },
+    {
+      "input": "example.com:8443",
+      "normalized": "did:web:example.com%3A8443"
+    },
+    {
+      "input": "example.com%3A8443",
+      "normalized": "did:web:example.com%3A8443"
+    },
+    {
+      "input": "example.com:8443:users",
+      "normalized": null
+    },
+    {
+      "input": "example.com:users",
+      "normalized": null
+    },
+    {
+      "input": "sub.example.com",
+      "normalized": "did:web:sub.example.com"
+    },
+    {
+      "input": "xn--bcher-kva.example",
+      "normalized": "did:web:xn--bcher-kva.example"
+    },
+    {
+      "input": "b\u00fccher.example",
+      "normalized": null
+    },
+    {
+      "input": "localhost",
+      "normalized": "did:web:localhost"
+    },
+    {
+      "input": "127.0.0.1",
+      "normalized": null
+    },
+    {
+      "input": "[::1]",
+      "normalized": null
+    },
+    {
+      "input": "example.com/users",
+      "normalized": null
+    },
+    {
+      "input": "https://example.com",
+      "normalized": null
+    },
+    {
+      "input": "*.example.com",
+      "normalized": null
+    },
+    {
+      "input": "example_com",
+      "normalized": null
+    },
+    {
+      "input": "-example.com",
+      "normalized": null
+    },
+    {
+      "input": "example-.com",
+      "normalized": null
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+      "normalized": null
+    },
+    {
+      "input": "example.com:0",
+      "normalized": null
+    },
+    {
+      "input": "example.com:65536",
+      "normalized": null
+    },
+    {
+      "input": "example.com:443",
+      "normalized": "did:web:example.com%3A443"
+    },
+    {
+      "input": "example.com:65535",
+      "normalized": "did:web:example.com%3A65535"
+    },
+    {
+      "input": "example.com:1",
+      "normalized": "did:web:example.com%3A1"
+    },
+    {
+      "input": "example.com:08443",
+      "normalized": null
+    },
+    {
+      "input": "example.com:8443:..",
+      "normalized": null
+    },
+    {
+      "input": "example.com:",
+      "normalized": null
+    },
+    {
+      "input": ":8443",
+      "normalized": null
+    },
+    {
+      "input": "did:web:example.com",
+      "normalized": "did:web:example.com"
+    },
+    {
+      "input": "did:web:Example.com",
+      "normalized": "did:web:Example.com"
+    },
+    {
+      "input": "did:web:example.com%3A8443",
+      "normalized": "did:web:example.com%3A8443"
+    },
+    {
+      "input": "did:web:example.com%3a8443",
+      "normalized": "did:web:example.com%3a8443"
+    },
+    {
+      "input": "did:web:example.com:users",
+      "normalized": "did:web:example.com:users"
+    },
+    {
+      "input": "did:web:example.com:users:alice",
+      "normalized": "did:web:example.com:users:alice"
+    },
+    {
+      "input": "did:web:example.com::users",
+      "normalized": null
+    },
+    {
+      "input": "did:web:example.com:..",
+      "normalized": null
+    },
+    {
+      "input": "did:web:example.com:%2e%2e",
+      "normalized": null
+    },
+    {
+      "input": "did:web:example.com:us%20ers",
+      "normalized": null
+    },
+    {
+      "input": "did:web:",
+      "normalized": null
+    },
+    {
+      "input": "did:web:example.com%3A08443",
+      "normalized": null
+    },
+    {
+      "input": "did:web:example.com%3A0",
+      "normalized": null
+    },
+    {
+      "input": "did:web:127.0.0.1",
+      "normalized": null
+    },
+    {
+      "input": "did:web:\u4f8b\u3048.jp",
+      "normalized": null
+    },
+    {
+      "input": "did:web:xn--r8jz45g.jp",
+      "normalized": "did:web:xn--r8jz45g.jp"
+    },
+    {
+      "input": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "normalized": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S"
+    },
+    {
+      "input": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "normalized": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S"
+    },
+    {
+      "input": "did:example:123",
+      "normalized": "did:example:123"
+    },
+    {
+      "input": "did::x",
+      "normalized": null
+    },
+    {
+      "input": "did:web",
+      "normalized": null
+    },
+    {
+      "input": " example.com",
+      "normalized": null
+    },
+    {
+      "input": "example.com ",
+      "normalized": null
+    },
+    {
+      "input": "",
+      "normalized": null
+    },
+    {
+      "input": "did:web:example.com\n",
+      "normalized": null
+    },
+    {
+      "input": "example.com\u200b",
+      "normalized": null
+    },
+    {
+      "input": "example.com\t",
+      "normalized": null
+    }
+  ],
+  "issuers": [
+    "did:web:example.com",
+    "did:web:Example.com",
+    "did:web:EXAMPLE.COM",
+    "did:web:example.com.",
+    "did:web:example.com%3A8443",
+    "did:web:example.com%3a8443",
+    "did:web:example.com:8443",
+    "did:web:example.com%3A8443:users",
+    "did:web:example.com:users",
+    "did:web:example.com%3A443",
+    "did:web:sub.example.com",
+    "did:web:xn--bcher-kva.example",
+    "did:web:b\u00fccher.example",
+    "did:web:localhost",
+    "did:web:127.0.0.1",
+    "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+    "did:example:123",
+    "did:web:example.com:users:alice",
+    "did:web:example.com%3A08443",
+    "did:web:xn--r8jz45g.jp",
+    "did:web:\u4f8b\u3048.jp",
+    "did:web:example.com%3A65535",
+    "did:web:example.com%3A1"
+  ],
+  "trusted": [
+    [
+      0,
+      0
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      2,
+      2
+    ],
+    [
+      4,
+      4
+    ],
+    [
+      5,
+      4
+    ],
+    [
+      8,
+      10
+    ],
+    [
+      9,
+      11
+    ],
+    [
+      11,
+      13
+    ],
+    [
+      23,
+      9
+    ],
+    [
+      24,
+      21
+    ],
+    [
+      25,
+      22
+    ],
+    [
+      30,
+      0
+    ],
+    [
+      31,
+      1
+    ],
+    [
+      32,
+      4
+    ],
+    [
+      33,
+      5
+    ],
+    [
+      34,
+      8
+    ],
+    [
+      35,
+      17
+    ],
+    [
+      45,
+      19
+    ],
+    [
+      46,
+      15
+    ],
+    [
+      47,
+      15
+    ],
+    [
+      48,
+      16
+    ]
+  ]
+}
