@@ -259,6 +259,10 @@ export function loadAllowlist(file: string, did: string): Set<string> {
   }
   if (!isJsonObject(doc)) throw new SidecarError(`${file} is not an allow-list`);
   const issuer = member(doc, 'issuer');
+  // Any issuer that is not text (null included) names no DID; "" is none.
+  if (Object.prototype.hasOwnProperty.call(doc, 'issuer') && typeof issuer !== 'string') {
+    throw new SidecarError(`${file} cannot be used: its issuer is not a DID`);
+  }
   if (pyTruthy(issuer) && issuer !== did) {
     throw new SidecarError(`${file} is for ${String(issuer)}, but this sidecar signs as ${did}`);
   }
@@ -671,7 +675,11 @@ export class Sidecar {
     if (!this.authorized(headers)) {
       throw new Refusal(401, 'a valid bearer token is required', true);
     }
-    const mediaType = (headers['content-type'] ?? '').split(';', 1)[0].trim().toLowerCase();
+    // Only spaces and tabs are taken off, never other kinds of white space.
+    const mediaType = (headers['content-type'] ?? '')
+      .split(';', 1)[0]
+      .replace(/^[ \t]+|[ \t]+$/g, '')
+      .toLowerCase();
     if (mediaType !== 'application/json') {
       throw new Refusal(415, 'Content-Type must be application/json');
     }
@@ -915,6 +923,12 @@ export class Sidecar {
       this.writeLog('WARN', 'refused', { status, reason, path: clip(target) });
       refuseEarly(req, res, reason, status);
     };
+    // HTTP/1.0 and HTTP/1.1 only, as Node refuses the other versions it
+    // cannot read.
+    if (req.httpVersionMajor !== 1 || (req.httpVersionMinor !== 0 && req.httpVersionMinor !== 1)) {
+      refuse(NOT_HTTP_TEXT);
+      return;
+    }
     const problem = transportProblem(req.rawHeaders, target);
     if (problem) {
       refuse(problem.reason, problem.status);
@@ -923,6 +937,10 @@ export class Sidecar {
     const chunks: Buffer[] = [];
     let received = 0;
     let refused = false;
+    // Until the body ends, the server's clientError handler knows a body is
+    // being read on this connection, so a body cut short is answered as one.
+    const socket = req.socket;
+    bodiesBeingRead.set(socket, target);
     req.on('data', (chunk: Buffer) => {
       if (refused) return;
       received += chunk.length;
@@ -936,11 +954,13 @@ export class Sidecar {
       chunks.push(chunk);
     });
     req.on('end', () => {
+      bodiesBeingRead.delete(socket);
       if (refused) return;
       send(res, this.handle(req.method ?? 'GET', target, req.headers, Buffer.concat(chunks)));
     });
     req.on('error', () => {
-      if (!res.headersSent) res.destroy();
+      // A body cut short was answered by the clientError handler already.
+      if (!res.headersSent && !socket.writableEnded) res.destroy();
     });
   }
 }
@@ -975,6 +995,12 @@ function refuseEarly(req: IncomingMessage, res: ServerResponse, reason: string, 
   req.pause();
 }
 
+
+/** The request target of each connection whose request body is being read. */
+const bodiesBeingRead = new WeakMap<object, string>();
+
+const SHORT_BODY_TEXT = 'invalid request: the body is shorter than its Content-Length header';
+const NOT_HTTP_TEXT = 'invalid request: the request is not HTTP';
 
 // Headers a request may send once only.
 const SINGLE_HEADERS: Array<[string, string]> = [
@@ -1030,26 +1056,45 @@ function transportProblem(rawHeaders: string[], target: string): { status: numbe
 export function createSidecarServer(sidecar: Sidecar | SidecarConfig): Server {
   const instance = sidecar instanceof Sidecar ? sidecar : new Sidecar(sidecar);
   // The sidecar answers a request with no Host header itself, with its own text.
-  const server = createServer({ requireHostHeader: false }, instance.listener);
+  // Timeouts are checked every second, so a request that stops arriving is
+  // answered close to its limit.
+  const server = createServer({ requireHostHeader: false, connectionsCheckingInterval: 1_000 }, instance.listener);
   server.headersTimeout = 5_000;
   server.requestTimeout = 15_000;
-  // Node's parser refuses some requests before any handler sees them (a
-  // repeated Content-Length, Transfer-Encoding with Content-Length). Answer
-  // those with the same texts the handler gives.
+  // Node's parser refuses some requests before any handler sees them. A
+  // request whose whole head arrived (a repeated Content-Length, say) is
+  // answered with the texts the handler gives; a body that ends before its
+  // Content-Length says it does is never signed; anything else Node cannot
+  // read is not HTTP to this sidecar.
   server.on('clientError', (err: NodeJS.ErrnoException & { rawPacket?: Buffer }, socket) => {
-    if (!socket.writable) {
+    const bodyTarget = bodiesBeingRead.get(socket);
+    bodiesBeingRead.delete(socket);
+    const timedOut = err.code === 'ERR_HTTP_REQUEST_TIMEOUT';
+    if (!socket.writable || (timedOut && bodyTarget === undefined)) {
+      // A head that never ended gets no answer, as in the Python and Go sidecars.
       socket.destroy();
       return;
     }
-    const head = (err.rawPacket?.toString('latin1') ?? '').split('\r\n\r\n')[0].split('\r\n');
-    const rawHeaders: string[] = [];
-    for (const line of head.slice(1)) {
-      const colon = line.indexOf(':');
-      if (colon > 0) rawHeaders.push(line.slice(0, colon), line.slice(colon + 1).replace(/^[ \t]+|[ \t]+$/g, ''));
+    let target = '';
+    let problem: { status: number; reason: string } | null = null;
+    if (bodyTarget !== undefined && (timedOut || err.code === 'HPE_INVALID_EOF_STATE')) {
+      target = bodyTarget;
+      problem = { status: 400, reason: SHORT_BODY_TEXT };
+    } else {
+      const packet = err.rawPacket?.toString('latin1') ?? '';
+      const end = packet.indexOf('\r\n\r\n');
+      if (end >= 0 && err.code?.startsWith('HPE_')) {
+        const head = packet.slice(0, end).split('\r\n');
+        const rawHeaders: string[] = [];
+        for (const line of head.slice(1)) {
+          const colon = line.indexOf(':');
+          if (colon > 0) rawHeaders.push(line.slice(0, colon), line.slice(colon + 1).replace(/^[ \t]+|[ \t]+$/g, ''));
+        }
+        target = head[0]?.split(' ')[1] ?? '';
+        problem = transportProblem(rawHeaders, target);
+      }
     }
-    const target = head[0]?.split(' ')[1] ?? '';
-    const problem = err.code?.startsWith('HPE_') ? transportProblem(rawHeaders, target) : null;
-    const reason = problem?.reason ?? 'invalid request: the request is not HTTP';
+    const reason = problem?.reason ?? NOT_HTTP_TEXT;
     const status = problem?.status ?? 400;
     instance.logRefusal(status, reason, target);
     const body = reason + '\n';

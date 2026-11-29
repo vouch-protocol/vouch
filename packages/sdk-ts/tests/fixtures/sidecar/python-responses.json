@@ -2920,7 +2920,7 @@
      "status": 200,
      "contentType": "application/json",
      "wwwAuthenticate": false,
-     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"proof\": [{\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2jmEd3FQMbgDCpMyfWFWVunEgSqHVJpfSm5KvANUqSe6cKoh3XW1Sk9F6Enp5hGt4kkA5B9hd6EBs3KhuBJVQrMd\"}, {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"mldsa44-jcs-2024\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"uFaTtS8IqM4AXG6u7IgIkjE1Sf3Kw4xk3_rpTgQftTj5ndQxFrlEB7ZmAkTTIpdq_LiS_i7snTqxxVlLW0ON_ST26Q2fd9SxwpSLe0rOp583DguY5zeNe0T-jc1VjgDECtXOqQWxBdd4SIDTf_KxI-HHbl8Nus4vhtq9XWmhnRvhn3CYmC8uZt_shB5iqySM-MKE0CYnEwZAfiyWwqQWoJCem6MsQMHp_Gfse6WuaTKpIp7lKZQ5QJQIgjuU0A2YE2qONN8QteZyYOHxUzN2Cs_VFNCkpauyJRh4sQ1I_MM0PI50AApP-7SZwVH_Nqr2QsMV5jn7RvNXK9cNfidaqUZkd60VU_nVkdTY2Z_0tlnMp-Q9EeVjkKVvEGeDRShHPYY760x4qPEjlFrXU0ZPZ135nr1SBLgCgmWrb8wQRlTaMm4W1hyRdAG8oYxzl9ytqpmOMX8KiqF9nFu4j2pEBb31xmp2pJFkxentfGrzU3V2iUiCGDNFkynPinrhhgycRpuxISbgKzti_J5ev7axJaWV3-0k9tW-KE9ZVRw260OCFx6xwWlEk3UZFsKw_3GC2C0k8W5y2URIEsi9VNsgR1CUR05RubgjM__1_Pe611C5St3Kg4R3av_vRZffaKI_ID6vPxPcitrP5ZMk2KwpoP7XxusL7pnirpCSgpN1e5xpe36iM0KClV9dNwOqsyrKE3UUHoEVauhuVWFg7DqXaEUWH4eJv8H36PVFj5eaYytH4O_5XUVsEToVfGodq0qiC-_lDSPGu4H4SqTF1lW8642cz4Ke_PI6bL5ePlzPGpSSftC4FjzhjrLsL6FLc3lRFDx0AYZyOOmXpsibdQ2RAMJuy4yUORnzy6GvE3yq55mt1HWLcX8U5cx2olmrxRNn3mOXbMjFeA6diCn2n4ITCM5g9qO9bM8S27g_C7kYMH_7YjdO-QOATCx_INdSOp46QINSNZzfqplpDItGCR1KwTdsONGj3UDLL5gWUymLBfWSnrvWk2AF2BosEt_AewYWYelyrOnWDYlaO2mLOUPvj-zrXPOLDIYVZ4u3gbHbjG8xBTuCOhkBX_xMFkXiTgRzjIA5N7e72fmcyzifIOXh4aqafixCs2o8SPnGuxVqkCseggr8HdQbiCAAIfYF73q9ulX2vmtzwmB3zJbiegMLE5KGIWcpTqRdODCArLAy1X0pn-awM6yWYxVD3SGcbdY6Rsu7PYJD4kDAKEXwZVat9E1zrKi3M8GXAYmwd9WdaUgncPiz41lWLZRq6mrtKXiAiE9_nW-k-SjaN-hV2Ryko6mGf7dfxu3cjKoFha-qpThfQ_bIPJgM6fwnMWm0rgyrkVeYJQZNYzBOAo-DWEGUX8OVZcT9toU7KwugOG63d43qllQkbXOADCqsG2-pe5n2Ngxx0qC57P2Yett-hupTsUNcqRL-E-XFuItUjH_ElR0KkXAiPD-uNVLpv8SdFzyzd3TM743xjqJWT_Ax1ypbzlzqt_ju9QKQzq9u17-nPbhz3kjna2waz-tloHfKvE4Xt5rv8yGwXwYzutV0TgtwfgPPLjW0g_s3a5T-KHB6U8O-20oIkAtbshKjoCIN1SgIisN92JN8FOQc9q1r2xOj5aFEQqaG_2CvrqrzkP-Rl7Tsx6Ow_8-pervzc3V79nENo3mWEkgzn_fPu2VEKi0uYSyknIVhDW0662sp8wS5zgeO41TYDg3GCReQkFnaIEtubg0jtfWRITTi5N-MQekG1DRZ7mze2HXqChqtKhS7BIDoH-dxmhc_LfSYV7sPwrZ5yk8XueI7y8rvfTvDIlV4BYKAeUQCGVZTwoktwmvRcj7k3aAu8IW6K1OIA5eC_o_nbsbYwvwHFTCfGuoIfN09VSrP6Ooi4SV0aVeUo1ddtM1bwYrgnVtoy7xQqYHhe_PdzxafhlrpSaEOhzSrEG6AhGGxX3EvaWiyTqTqs_w8mWAdvzeWQFS-DyVEJwQfe8NlVhAKKlNM9CaDzK6A8E9Bm2mvpE-t_eFZWU7U2bmLkEZxHCuurxLR6gXFDy84FIgYULz9UhuKKRIDKAe3dVd9nfjtfIf1Tla4UEu9Zq5Ny8AuZhsyTzTFIk-zzkJ_sJRZOqSm3x254SQyq-CRNSHOepJSYKNnJJEtRRnuXi6Th0eMCZ7LTQsqPEFH9KIgJTbVEG3SWmnJgYJRajJJpf24yZLLOFPPqovYNNmUDBYRspoEydsTdDXegZsPQbvUCwKBVxXd4ubp-zrV_99sQRJBJEMvMPkBUff8bL08nZgAKwjZW5STbd0dayc5qalOPwVSoms-flwnyYQFpRVAozCOgyH8l_59A2le23dkmMAo7vMKCAim76pjOZWZIOZ2Fo8Hlq2bagkfXmRN4jTuNCBQ_qdM6mW6-5fN2LCrznlTBcU6M7xMkYfxhc46LU3jbWwzvFlrf-7_lqL5Kss0Pav3HepeIUYV4HkmzqHU3E-iLxdB8-781FxianaTX2vnEEdxXNw0PHNe2FFmImPZlkdueUAgv3t38HRf_fyVUCz4DO6HFvt0iq4gVD7r5IMb-ij5800qHH8Q1fQHs79rYqsTAiYnk_4JqfH1YeDwgDz1irVHZjOcgOmQBNlbmsY1BYCNpLRgfJV94Z89gti2W7kZzDmDET4skvtz6DO8bYy-TULDMArVEOkXYUKh_UuUUs4_LI5uGj1hwFE7UEPLUHGEz2h0cVimMTfTaNVXNXK1Wkxg7cPJtcQIW_LcAbIDTauo3yYJxuYYFc9Qd-LxtzA23pfGnPNDUj6OI8czTQsqTj91S48i8AZKVCWO45qUHOxORJD6ZsdlWQ_V7LmJWQjSmzwDbpTiFFHxqiGke11i3HZwoycubc26WYuSCQcvJsbS1I3Ga5wGkNWzNyd7QoOK8htks-1PH44J5uYIvpvypYfWxoxlBFInpXNQVUUO-kJPtTYIFlbLeImvtbFSV7PbGM_E-7yMo69wElB2OA7i-JHyTEG14HKNpYVN1IXsWWyFDaomHvx6iBq_Tl94_q1gFCI2WCpG-s16wzV7dkUpF5wYYo2h4jjDOrlDFw7XutXgOXyims5SkZ8hyZWPOid_c2aIlQ0V0loGXNL3O2G8ytMcdHyRFSlBjZGhud3l_jJGUnaCrt8PG093eNzg-V1pun6i3xcrT5Ojt8wYSJTY_XGuCmrzL1eLn6_kBAg4TIi0vMDxDVYO4ub6_ycrU2wAAABkpOU0\"}]}\n"
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"proof\": [{\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2jmEd3FQMbgDCpMyfWFWVunEgSqHVJpfSm5KvANUqSe6cKoh3XW1Sk9F6Enp5hGt4kkA5B9hd6EBs3KhuBJVQrMd\"}, {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"mldsa44-jcs-2024\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"u5WHVuSKuhCYumR-rlJpBMpUCNxF5vPArR127x7dLMAbxqExYY3jSD9XMGS99qyBUpxC4KW_BcwJyZfMhHhWzfKwTxDIgjyvQc_8lozp4i-Yw3hbqu3a1dQY-i4l866xvWWIc1E8-112OJvXkytKq9S8ctNOGFH71Z07OTqZMQGa526nNoQnHU-v-60CQN2a9HmZEfcacBOAHOD3gww3Ipwj7vfd7jjnVVUP1xQGfLveUMXgLJ3CYzdmb40aM3TVHq6yXDaGcUuGGjfBdD0sSkLA_T9KGwOU-vh9UCctHvfRCwSlCYSFHiHEKES0y0-rAk3UJFWjyE2ElvsSFvyD4NbjH7rrwNDdZULzyPxsRDHCz2W7dN1WsrOvVdQAimKi3-FVZV9RIKGh4qerQvBLUHWmIVfCSh4ds4rmDT6yICpj5UvbNYGQL1pG3-f25pruihjQ6nO9IvDMgF7KHSyv3338hKuBYDb5NYhfTsoWShNBWp80BFmyOeBbv6cl06rOmIDVgKJ0elqRpqKg24uec1Z1V1C_KrW3yjpdgp8UyTaa3vmmA7_macjrg7vggk_uByGks7ImzbKb5l8uC6R_boa0uw4zNF37bNLC10Jmi8am_bkKryOiDS22edopC381-45SUIIfH_Vrvo2Zl7Yw-ZFgrOW8PeCK_4W8A5rzBMhkx0vN0XlefLeHXczYoh6pIagvTuUsJN5FkCdQRxRDXulVIrp-FId601NSbersNGBXSXjPPibtICaTCDqO2bBxRvTeKI-OMvM-aNOiCLLYzKjRUPGkag4_qVXNF6s_mAbv49V-8yITeW4gaslb4pyCQ01P-d-ESugNtiM3GIdcRbvE81FZ9Cu7KuivabTEL1fzi7Y0H8on615GmXLjrkInOot5YSbOOMay9_ROYo-JREMDupyWHbJk201RZPjnB0tTJBVu-GqVpVHmKGvoqqjkMw8RTJohmzI8zsLYkszv9cUT_N3Ds-CIBHhQMipcEq6z6E09wsHB-WwPS18flrZydCjgNz6NoM76NAdDHO-PC1efPXTxdr2C_25rv84n8syeSzYnH1qIZRk2z3T1B9wsxlhe8hhJJTOk1aZdnbqHY7sQZd-qcvYXS3YEy6JX07fFoS5JSPHjdRFpmzkJfX-HCEoUvG5HtAQUKAdVw_IZ_vK_chKjLdd7aqzk9Jx2S7GCqzOgq51Yd-Yt6ROINUKGi1u136Orkha-wV6Q5q5TIXuCQ1MtrdemhqaWpToQJ9wDQUuTPTSYi8dHM7VvR6eaYpnd0WaI1KNBwf5AwTwJoc8oDYwzCnw_2-rDedDOn-7kIbFZHnT4IBD5LN5q2crudrfyyvig3GWIIauQT3yamiAifNJ7Bxf97iMkP2MsxyALjuhgJFEHPm_IfcesaDtAoCGd49C4xPmtxjmO6LkK7IBDbaeCHVzj-_tD8tUtGSR47KjkhA3azFh1EjB4QfTSgj2bexUVcppaMTLNOMVLh8R2ZlhUslZFP5lcHo_ttDxBay5lL_YjGQIXoEsEqAxc8TuA4mWcuvyCCz5v2AJ23nemgaiq32tqb7aieoVwWKGACtK3fR5jsQPmfg2FXaiYJuM3YSl5awF9ljdX6-g4cQOuY0pelVVlP1Ze6iZk5i6z1Mx1jcBoanWInGJ8NtWSfrXrOmuCaTzV_KDvIZxMiTIomfMpUml4kwHHp99v60mxGMb77sYpmnWutwk3ASDDpfEy40iJuQl2bd8VkkLUQ3e3DIwM6nJFRxrbCZTtyT6CjTW3_NjBbla9qDyCOjIrCn4DbIYm_sRABwxLLhc8SFxv4RgY3qrzYG3eG1LLvsSszE0RagLcCWzt2agMgSkxNmd_KrctQUCnrQUo0aAqTyl3bf0wk3eSE7LwY19GfL6LfvRagIOZ685ARGcOwCKAe6Rj6o78WxEvrqOPIp2HEk_slSZnTgVaGP6lvdSAVjmj3eGcrnXfo61Pv2-RFe67emEGilkUAJcugjdBgUbXOggkEg6Qn__HWwLV04213ZCE42Bdt8nAVSIh1ddEgjBa4dqYT8Qb-IG5cEEeT5f5Zh_6mIMrUe_yzuzZgH_zKY6UmTYvLQeBCPBiG1qZW3Kolv7333QLHSY0vTY0orhYSftTEgXufF4qddNqVKOtAWrxarnfx7FVMyky8xTcIOZdXa3VMGSefdQ58A3SN8pfkNpgsDJWPKwsLTAaRFvphkIqynKmXSpLHJPCuxN5YXbzGKqjTnECtgpWbQjKbqpaTIvU0pdlb0x2O9QRqAh1y5PFULS-Vz8VzKzW4kXdJHmhe4O3yj4m5JLy9bfzauMuaW62S14JTs68PBvF2fDcEBggK8wTdMHq3Cxhh-zgI-LOKbOhxiD8SHUT_jDDyVkTAd86T61rmLBqbP6F4BnaBpkExQzQpM5nxAXKGfoKH1HUt1RwfiRPFw2a5LFf-cKcNsffCQuVmJxxUa2stZ2WFqdOp6gj5GVdScpwXRzj4jKW0pkSwfUQ7IM8jQ6rmN40ZGmcNMoLmcnxRJ-TtYH2YdCSzwORwz1srGDCFJlQ4awPkZDxTcuP7keJXdhoTTnHVZyzSwRRDfl_MhPp68qOpvWvcy5QOIiPTWlvOfYpT0bNDmELbD7grY0hSSnH3VgrDb-a9YXH9idBf5dzQIyRIoOhpceBJQUErwPfEJffAE8jrGRiSc8D9FkQmNY3dwMBh3AyhcRkbRbOYny1y8Xn3_DO2cuf2-LMKrw-zk7Byj2kMqOlcqg3eCavTFbY9PwOqZV_Myy-AoD0jj-cbHw41__T-eKxpb9ol9Dl16uKifWd_aI9kgxqsX9q9304BGdNONpqvn-nDQDw-r3GFOTIVFZEBn_BO4gz3KJbtPNH4qVxA8gdhiwO6vcFDsCmNBGdbjkDgfF63hAeWiKcil4d5TMd5OLE2dlY2LVzVrsaNlnYya9M-Tv3UhvLqstIhYJ7wo-AQJKeu7BmolPicuAOjxRg7JgnEMpZFxPP_uV2cg4Hb8jABIcENsYtaGLpIBbnaPxv8K3d0lcPAkLiGBsRfPQLautBCxqma6BSurncCsn-Nqwedz4ioPMNSbnUYvxunwkmPWziwWqfSzio-0uEv6No3UHOBhru82Nv5DiI8X2Fme5SjqKusvs3j_QEMERI0Ym5yc5S2wdLe5vECDB4lMzdZaXeHjZCgoaa5yNHT2OLx-AAAAAAAAAAAAAAAAAAAAAoaKkE\"}]}\n"
     }
    ],
    "log": [
@@ -2949,7 +2949,7 @@
      "status": 200,
      "contentType": "application/json",
      "wwwAuthenticate": false,
-     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"proof\": [{\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2jmEd3FQMbgDCpMyfWFWVunEgSqHVJpfSm5KvANUqSe6cKoh3XW1Sk9F6Enp5hGt4kkA5B9hd6EBs3KhuBJVQrMd\"}, {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"mldsa44-jcs-2024\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"u0Iq0Du6Up6821OKlsn-E_W8YdqWDcFvG1cZRvPzHxki7gucGU5eYtX9hgx8CYw5g7rbzL6IsTPpN01mPZ824_EGTmsWSNVdPIH6exmOoMB2YqyrqWU9JnlFI7dTYaXvEK-M-Gosu0sYAyOyXtfOrExh_BlFcHE5NNCdSADrWkjm1qAX9VOldKHEO9tb0sI_MG1wPTWeI1KNeDtgyvNWrFQuSbQ8fFOtVbiFxuGeIDGLay9ryAm9rHvdfAepKyJKncTYO8uqWMWeK4L1Fl7CnAV9yklKI6rOLgwPmQYk7e7Iz5yjSBsxuQRAwDwlt73IDRbX7Oui4uogEM9Oko6P9w8MUxpcpgr3g__hgr3AiC0iBQZHPcs3smWfTlSv5omZm56b6XjhPnMcrWekSmG6BT-WANHtL1w23gW09J6FgN5qO3_HHJZTiYVxpUPrqR-FNkGWmxP7ozYVVucmD02SJ5udGwOiK2DCRkMo_Tg4d4zhPu8ZLBddwXceUZ-74l8goa3Au2qvnsqZyPkJhh_6FleI1y1XHqYcAVXTjowci4zoOji4FznMtM7Fl-B4BOJiekrq3UKBCcDh01CDb1dYYXCv49x06xYwDoezsJocB6CHaIUkrTOk_goayBAeMe2cdb_xFNztnWk-ZDR5i5gfqOC04zDdVag2mRfnJ00C2CP2FpSZDPnvb2j3SDxxNHkp3I5dbsJ20k4TTsLk5SKzG-KUA6avh8BjHFp6evScdsUcTUbfDHlpavlszYlP1A8JHRs6pnhrhvXx83z8kkUdkzEtcYhxZujqMLrFFkSTcp9SESpi835gWlb5Gj0I6wBMSw9ol8Wk3nJEDaTlJ4IBzf-mYZEKTx-ORmkVhw35yyoJEVNYyWkOrIpyLd3OflP_CfQ9KYvjFM-r0WiWXmIRk01eTnViLLkLWGecHjig0u_6UaXS2e2F51rO2H7TE_NBB4SLPc45MqOQiWciglMQ4EuLxmwe52pipUtFxNN5XNI-RLME5aX1Z4IIRkYHdxgr5fdkwfkpPE--CEOEIORMiP_-hnjkB6mwt7CEckeLwoz3J-O9BBGfB-vO3kWELp3036moD1YJLI-HLQnf_y-2Kp0--1UiZDDtRAipN0hKCcWO2I1O6-PEvldpvB8ZndVaK3PC4IRadY4cNpSoGyaj4M4KLRi8BKqJqn7fME9zJPRJeM-AMdYx36WwWI-HR8B_i6IRQglcez7o13GAruW0VLh4-KWB4U5FCeMS5ZEQNtZi-LDLZVIet6kSrPqFSpkzXagr6Dlu-trHv7XmjGuWkvRdJ_g3AE-OvZepjqLJzBBEuTZhxZuiUmOVLA8d7LrWP4P7rFWsQglNUcpWnWExerAtg2zqAo2Zktlg5dqwNODY7Br85Q-S8cQZkvamKSrLB5bGbAPKOT7yBrtDKVx41HEecVHb4v7Tu5Xwem-4Ghp9MQtDaA0NSpjQhqXYgRdTuWnmCZvLebkYjt8y2yPqgGzSCcRrQYLxe9QsViChDUwiFz1OpfUJm8e09OEbhKZOeWoqbQOX4EkX9r334GYnJ0x1unRgWbPJFHbEJZA3RLR6ENpQQD9WkuCwcuzgZB83fD2IECwU0Jnoz7vGiDN2whdcCCxtao2Ge0V7eS4j3bySPPW6Xk9SQUAhzj26ycyAnsU-hR9Rlkw4PCfb78AGgtbHHYqH32lF9DJV1MpJsaR-TPui7gNxEjbYBrcBPpEoiA23Omcu8kGYbEXSrX-i9z9STMZSdO4p6LNgzavbJYXngpaRlzp6XUK-FfOMopFlgSS-gfKqOApy0n-oN7TrwDrxi0lxF3uKdpfMz7nw1WG3Zb3wIvWshLW5M9tmC66ZyteJffeTn5UVagzK47KI0HcRYwQX_MyRvFf05I8yWiR77CwcnD4C9LWQb22x1UXmKHS8bVPWR0pr-SYnIhsmWTyH9vsM0Uw_cnsa-IreVJYHRmpmXgEaGfbm3QLIEvrHYEAmGHKyLi6nMvEccoRf3Z6ZebC7Fq-Nd0w2WhZG6h7g8osRV2wALID8twPx7mtmJxQlj29ZQowY-ZV_kv6IbA5zA1F9Nm1hu_bjxR-7dV9FoBJqMafIdJaDD5EW-XelrTDEKnJBvFOACGTPpAPSHBXKL4JpXsEbt0RoISDl5hsQLUImE0xIq7y2rvFy3RmkR3lByv3ydGryAzxVJ9viXuzq4FT2A8r2D6S4yvaGuOzwt2hD2BFSORHIDTmXoJOxh-D64iGjfFtNMeMo8KDsjeCpXkdFgQ9xrIvlB_4xXH7vTUBrivdLRjz9MNstH2KynmxFnKmtsLxvWddtTBFAh_9ty_NciLDIhuYPKAQ8SimlD4AWjIFHyiwaQ-6pYCZusJ3JPIUWQt8RDkidwcrkc9nssjhGujl0MtEop7rXJ82c3nUecitZ18kuicCnXAdm5ENvyj-yRu1tKKDbGDgRQec0EN8zv9_EBJqHF6f5g1Zc4tDTqNKeetehIsmQqj2ssplNpuGhY7t_fBMsiU_SWWimfJ7kAb4mFWVgrZoB3rOJ8TwXNbsOdTVE8iKRdHsbAYhtQRc3ZHw5afvH6RGFOGj1c8XdL-WhwZClCWHlx8WOvErF8E9YNztoui8IT-JEV8R8-Qb72J7OcIV5Lgx8RuFvggPkavjAVsA7DWRMfdtVo_IpVU4_IOYLYydJTEQMzwzvfcFg4xPuiey27ePjQzt4F-uvIS4zBy5REMblTNnQp2fZsAcHNJyPuYmnRWttlG4jhMHJ9_92pSCIbd10Pq3Zb1stFiOOFxfnlTjiS5NFcX4aNTMPvGu79VQcnBLkjSYuXclO5CCJmQELlHJ5JALKUX5mRwI2BgzGzCVamY7ldDn_HZ2aCCm4knvbGzxG3cbe-lsPUsjn5-IWcoOc86ZIZNgkZpsJK9Qd0EUAu4FodwVNcjF1EJF_PBod1XPfnx1lkGJCiGo2q4mw2dbnc98K9cK9XKGd4JmSdO9jnbCZ_hZk_h0Pw1vBZdGOG25sM0f6BC-C6Yjwe7FGIS0xRzsp5mPDNMKdqnBDc7fceZJjh1jKdURNU4zzsE5NcI9yOrLktMsbXKt6XFfdy8UJ-2RN3tbhKDv3-hM-eC1xR3RMFDhU1S1NfYWZye6jH5Ob2_gwjRkl3hYiYpqq0_hkuL0RFWltkZ3qFnKyvtLnR5O30IENZn6qyufv-AAAAAAAAAAAAAAAAAAAAAAAAAAAAABEdMTo\"}]}\n"
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"proof\": [{\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2jmEd3FQMbgDCpMyfWFWVunEgSqHVJpfSm5KvANUqSe6cKoh3XW1Sk9F6Enp5hGt4kkA5B9hd6EBs3KhuBJVQrMd\"}, {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"mldsa44-jcs-2024\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"ulNWbd4t_-12JwJ0vqe7p9AepmOpS9jya6VN4_KBIlrTNjj17qbctunX9Dzoja-7566cSP09MQmHjh2z8q5zFEvgTlNhqZwIohzBRioOc9wjDblliakAebRFyXv5IKbVnAsKYGkui7TLNP-P5DzSnCyRYUGp8KN3-nFPAmMkYqAiww3MmRUDZxtR4evGlUJNM0sLfAQcZcjrvSFFr7MgW8d6Nd2Ss-2XNtVvzDa28HLLPyND6Q0AKmJOK0gT5GmLr0v4-DeAIzvgIEddb10H_EgCaJjVCuWm5JdK7uM4-fanXw7-wqPZCFxO9kxLBMVGnrPClpGEBW_PRsMGxqq7l5F4WcN8ajKexoDqsgpXRtd4sni4WNaHAJ5nX5xdUS4xVWZ51AC33LD1_B8np7lA6UIvlbLFZuMEOttt2lji1hiUDFDjPiV8-izZ4YxPQTjwfaQm3HsQlF8k0J-vjRYfib779HrL-Ybv3D9Vfscp6M5Dj-5ZcabCtGkmNQ48GUwqpf3-FFRG3y3BB4zjALZ4eM6RA5xVOSp3f4RD0eQRDjdlyhH7vTJR9vH7MA2BX1veekygmxuDoaXLMiKdlCecGsUfkvxIMJ-qOQ3lXh2QvLLcElZpbv-c8R91sBy8GAQCfaQC0L6P6I2F7QOOTEwLMXg8wjZM3pxt5PofqEPvf77-8Cm5MgkSXri4QsoWNjIwQHwUpRy5OIWwQv2W8J21CvJaNMp9ebyJBBv-4PZ_MbhZREDUuWWeB5Pa5wmviotPVqA-c5URR8hV2XxQKv6yahqVDl_ulmG20cF-yBsAWYNLD5H7SGWqvbCGv1-U3xskQ6B9HekR2HAwJSIsd-B8_zanyJtfx-fH9e4bcD0HkHgeh7xINk-rfFi3KlMW702haMg65hOpeijX-RJIn2s0Lk8olljGJLnyKwI2ccGJvMgswXxH-KMtqBSAESy01lEVeM0NQoXZcOtVIt_WStA8taGO6LGDtW4_61XQx2icv9LXppKOqlxDXjgXhVn--tveitfFwWv8WU08Hn-6qe3GRrzuR2vztZghQMQ1ra9y6U3rGkrC9KK0IWD_Pyx1c2LvsJPfCZDytRzATwFTbi5ArYjanYzBlLfg9mw5Lj4Ns6TnMKAfvUVJ4PeeVdyb8Rp0h56azck0Qbl19T6wJYfNHBFdFPgbHWVoHNpxBReLL9gEb64-ZikLtwmMHFXCRRG49OFZnbKNFKYKktf5r_vNUtE9dj5SxQNPvChGOyNtB7yF4vhTqSSbYIeLTuOvpWs5QmP7UcHpjH_S9KI3oEHUI5LDKcBeR3Ck5KjCpzcAb2k4AoTMInYWuhpjaK0q0kUbj6biqBUn3dLxnxPZH-WUy9nT94cwKc6_pOgZs7_Xnw3LE5zt-oVgEpg885lDNH4iag2sl0TR_UEGwCJpU7gqD8MY6QMCHtU4qYXQX6JBjuX5Bw1yOCv9TxnSfItjyaKblXInv_dhTKhFurSb4B2oyp_2VEaH4i4dU2djdXlDjAA9umHi8-bmipieyUnNCVtMarF-vZ05pSAOduF1hS_uVr7XyWJXYhUess_q-T6iOZ-eHpBLky3ug33Ox5o-IGZE8MrBZAlGrmBsPNWi54CaTQSSsf4iWw2MiyeOIgoz5L9zFTcJJbSW3WAM80Qh4j65LRG2vs303uaGvZ0_eVMBSr5InYTvBB2fYUn32ZAGhytloEwUVlG78Gpm8yV0LHdj1FiMu2quno5pzdt9ZL6vXXg51mQnnzohGdUojGVlK9c2Vg9m43mUqyS7D9bKS4wJSM1hqzdu8LzPOqy1SpUQvYg1en0Xu7CIGiAp6b3rAe6_z5MJOiLFnBqAxUe3fAxfaBx0vbXjeM-l6D56oY_vzuC5kgPTjBqIyaDIM5xtNXqvQIP5FMsZffL81u1P17WyeOQ-EgYy1K37FnkR3YKE4bcA6Wxwx5OehSvgbmPyttyeN00x6Iu1Vl1WVYMVxqQopHdCFYpOtekSB3rIsyHGNFBRo8mSMbnVwp7L47-eobNT1BvUYB3JsCkd7H8-s4Vykim_NFdrYtjmPf_VKkhhZSltWldx4Q_WjmsUeS7UAATrvx47HT9XID7WeKm0B-pDygxhjC7LorPNMsdL-aeri5n7DL3bQdli2tY44c-VDZPGRf5Cg5Sc_sgd_LzZwWUgSHLEZXQ7Y6IXvO1Ll7wp3mJZeOkXjLpfXUPCLrvSC75arvxlS2VBypa11Ox-Lv5EIVzXkUnYsKfWvd-gO2f4CcD1etUiRtXa_DLHLynrktriCX2lp7R99M_GZsCAjg_gl5KAQOxhNFygHXMAOH5Z1INuyB0iT7ToNgndZ39rCUOb--LVSBLv0B3VFhX5pNaZikiuD2a-EnPF7R7gNsWakQYU8WOgAVqWrrH8xtsNdRMYRjaYUwfTxIZmdZ_jv4HRLh2cGodP9o0IkIuAc8kGLqCYxQrwatmqg7LfhTgJLpzFcMVGkeIMTQL0Fa0LEBFdW-c1kjFqJROUIOEsmjTxVdFExgK_qBF1YBPYa4zFnXqz0MOwUy0URdWxNZh5jDlbdZbvzDAYM79IqSiGzPq5S2AmENEaiCTq8aRBGyzYxprh2S2emYIFekf9uymrCpUrDzj5rbpkPuGf5LRjizIKzf90BAifuJlSaPqYf6wDwPhKzVnThq_7Ap9nhQnB5KsnWmmWv5kapdFX6TLUPg4FEorW9LZMi_tlrvWekfjkJkxjPqUrgON_G6fvODCrEuG3PMhuzTAXkYzrmOtA-iKZHluZSv8pKG5p_kfhPcwrkCA0PcO-jfy-Dc5w-4m9m9y7Ai2NGIn3wsTMnNvjGsn8QTrBW_OucUmbYZds_R6C6uFTM0bFklX_ArFoZAjdjcO8SF6iYEpv4gwbLoTCTkCBu_OiUoR5JjKKPRLyljaQM-QcuUg_UuhtbIWhvSZSDkl2_-b2IVtZN3x1vC-bibqzA_dgP4QdEKFjc4QOm5Hol0hToxgdJpWZCugy2Gjb7EwJStzk89Gj9oy-uxdWpPKM6AEGIMLDY4R5FMMwFsX3wfM4JGpGfbCutzXf9j0YV8mJeC6wOEjIDo_M1GEkFvwcfa2LiYWvnE7u5ILwkfEjRnvgSGB0nMzY4V1ldb4SjytHV3fH1I1h8iI2esbXN1-7x8vwxWmFvdHl7j5GSlKfCxNro8PcCBBIsXniHmL_P5uzx-AAAAAAAAAAAAAAAAAAAABMhM0E\"}]}\n"
     }
    ],
    "log": [
@@ -3007,7 +3007,7 @@
      "status": 200,
      "contentType": "application/json",
      "wwwAuthenticate": false,
-     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"credentialStatus\": {\"id\": \"https://status.example/1#5\"}, \"proof\": [{\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4VT8f5Y8yreX22ZLhR97cpuLC8dPS79A9VA3Z8ygsCNYNPxetYNvggCYVwLGBNjWbyK9sLZw3xefpkUFyaW3Sor9\"}, {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"mldsa44-jcs-2024\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"u4uobpOZuMI5Mt8O-ZTu_pDcter35LYCCI6QSw9-NldpmQWKGFn2Uv222FfEt24DayRjbRUuB3PiaCINJtrreWj6Ma6qk8nFbIakW455KzkFq2CxUcIr-rPaiAHOEqwtzUzrgzpjNCyioyycUNqPAB0S04tStjWPfvwyFr1iA771_XdVt5e_Rws6vvvIqr1KxWHTYeOcaWsICfU9aQfozUTHCvWKUp721QuVlrLKrZYXzLmJsVraeB_K01A0Dn45NWwmcDnF5emEGyerH7BsscNcb787-NNSr1OHECqNhpho3J1QUq3mU3_pCFuYJeg1cfGFyZvBDFnhbpv4J6y-w-xlubuQEyrh88SeJnMaoe64j9uB5wsFAsZr8c12TpaaaVur7jRtN_BTJvQXcGH_yVdulobyO_O_iyTlxS31ErKnsC-de6lV_vGc0pqBx1ZDZ_4T-65c3Rh3nGQVPmgJad56nl7Dr7W64X9DExGMPArhiAgsiZo7B377e583BbI2_isRLUO1-5VfmGO0wDJ99xBykbI6J0oNjwD8Wm7I-YnFttXbcEe4XotFYiD4xwFGYYqGbjkADpzTGIXJCFHge_ZctsLralIwQ9uHyWscdb3s6sS6-Y_L6Y0h0WnAAQhOHOLIrURKYV9WDjhYadV-IGh-YsqWaE58Hc_yuMdy1HBoi1Ba2r6GK2-rz6-RLnJGkQLlj0K4DMDf488XLy-WKqQpMveP3m34ad6W2tt3DglU9ubjujt3NdSjVJ-MkaR7N9UBTkMApiP3-domeRcfaPiYGowME45kAr-LT1c-cAgUtM8XQkNlzVR_AmV8CSzIhaNQYB8XAMLGmN8KAIeti3GDMYYS2ALspWIbual0UbWmmwuASMYeNQ9iDqNi0vBy3o1Romzu2_AbRinNHWPdvrYXG6XrjIsUQyCEZS-LrTORpJqMSXybe6Squ9z8qKbgHMGm9Ev3X60RjoXaekJgwFiCMur9RWFqDLWWf3BSKc09379NYKH_DgLBwL1zfBYoS2HIYbe2vMsloyeBzRwsgvGRD23BuQYQvgUcNWzP85DSYubz5XE1lrPJimuG0DYqR2KT9KOdIQV_HKGznGbPD5yyMupT-8PVZRmXsWZr_4QbHN5palQBFgXuug9n80PufnGtpjEz5apAGffwfAD9fq0JxbkGV6aam3kNWuA2iDV3lkVvy6eS9Hk8jCJMrhFVr0ltqd9Vsjkgmpts5ywUf9OUCqzFeP1deaN1aZ_5KJqh9mXLhkhdYvajIHDSNuGLmHkYBvzmofa6YYGjohizqJd-20FOHpU601JkUpQpSBdgjmMTtZFKpgsdRVs9GmPpBVBD-jS7cpSG4TCVOLkWzLMwqUcvz047ZaPFuwnx2AYLEXNZ9Lzwm-Wh-Jld6GkhlrGSi1PF8k82gTu5A_SIaZBEppn1dMBbl8A2Yz_m94ICeEPDZZv4p4sA2lmlr_C68eJI5dCGgg4_ByKVk8MrUa6FoByUuxCGnD0rVbw01ctk_3uWbNUBex-ofJhpoKHzEgFPGEFkuVbm4qwdPdhVSj8QiMTDsLCRicc3znwwrVHXF_tqHU49NWPA6E4SCSyMD9s12fPexpW8fyKHIlNoQXlAxnYA0-JKgv4z0ZWN3p_HZyMQly-4PpZPYgQfDz55sDNH24WnFQoNklF43BUyVBUkJB6dCn-3t52tin9YpJkMPj396heK8XoYG0R9mBv4VPB9oBXlVOEqfi8I804__sQpJY3j9UCs6zKnv8gVkCi38r296V3DgTpd4gZMgZdamzf2tjBcFHC_r-dviLjrtyFeGBl0EA2ZA93dbKoY1t94MwPgSqlj62q572dIdkWsOp_x_2-YgMEuwGKT2uAzuflroLJF00AxwTtlqz9rsHs64Tu2s_zbQu_hqFyUp7WJfTwX54AN_nJs8gJ7zPfhatehigAf4_fkMboMyRefDVSBRMzEnTeIjvu36T3b7DwRckZhje0G6Gmxp9oP8YNPwxXpIJmgyRsgGUqyQ1Z-Srvh3YDfvkzhuNreMmswlLCQPCyUkxsEL3JdTNlSWPrlkwj5Sy9xVjiqd483SmV8tTmjwK1_hlKAow5LUEjN5qkx0QqRv4wULYxmxGIsghT3Rbz83d8hJL0SflYhCrHfMUeEqmdB1gVN8VAr6Wgq-paK7_pzkydPbyll1aV1mb5mj4I4MBWZ8MrWfU_D_3LcovRuG8IMb0W1u-FJcyoo8fid9_1_vQE5HRByi9W1D3UrGSpeh-5nWvE4TMeKDDnTwAhhx58WaUW5DJWAh1-mQTEZya59w5KJ9_MQNkpYJjMb14DMAE7Sxi-uYFvMzPx3kf_BraM0nO9Sobaj_4bF4cdAT3K_7ISxcYZNjSRCbVdbnpzp3XwVhkwNSugSN6pZpVJFzO0Gu7fIdvmBpH1G0eBM2bzaBrqVD8571M110J0WIAV1bca0ha4lG11TBZUIKAq16eVQpXtQr9zD38Z54v7jdSS9gf_1de-LpbaEOeGmOqorHhg29qRo4vvO17mtM0dftobVSlQX5IPBaGMqBvZg4oDso6eau833uA6AD26SjNu_RcL-pgzfDI8kHEcagBZG9NuqCGH93ZT1vxRr7bBjOQ5vIOUBFnNM33yxHZMNFlmo02TnJt3ygxBiXO3ig4Ct7i-b-mQt20N0lu7kDojKxxB7fNnsACwYIli4wqJQVisPjZHNjSqTMbfv21vjCm88F-xpcjN99TZE4lc0H3Y-d8zVeFDjkqf9HvCtjDzPih-u5wzax9-5A-EzG2QuUWG5qJL7ou3sTy0QJ7IeLrczCFjIyJQV6ou9BASqRp6pMP6jiBhakEIyLDP00gZWQwlQejlDCKNFo2KCSTFieUulh272vN3jNZhrFWssfFIvcs99Zu6WS5xHSerBkbW68I8EO2G5tHNeHeUcjdyy7jU7MYznYghxEtYTwvb3Sxvs7jWRzYqDFFrPxViwF9ywsys3gxtrtucavKpQpOsA45uUpfLnolRuYJF5SYImVxStvF2EpWAgouj5zelN952TWwO4a3b29KYRnIuilsrD29_Twfr1hRsJmkoVU-7dlE_oaIJLKtBdTDaq7NmmOyp2WXpccIChNUVdqgISWscjh4vL4_P8SHydBRE9pa4uUr7Pu7_T8AgwiIycqN0lZrK-3v-z5QURUXHK33AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABIiMTg\"}]}\n"
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"credentialStatus\": {\"id\": \"https://status.example/1#5\"}, \"proof\": [{\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4VT8f5Y8yreX22ZLhR97cpuLC8dPS79A9VA3Z8ygsCNYNPxetYNvggCYVwLGBNjWbyK9sLZw3xefpkUFyaW3Sor9\"}, {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"mldsa44-jcs-2024\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-2\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"uNk1D4w0m2B5A21YzhCIbD6JqXDx1PsSV8b7beroeeyWkv1C5Tg7Zboq4fjob3GQtBAcOMyBBYUuVAO_o8oXtj-7MBUKAQ376Y6cyRWoH4bd1EfkCpEULmWoLxHrXTjt_WuLFbqcFf0K8CEpdoqivknTN8b7KwsG79hy_wu4WChUlhPmmt18QJzYfOHRA_4weU7PoZ0PKG9BfjQ_WA7ppX7e4JVYMOJ-k_eRuPVkXNbj50bV9zc4qFDNcI56hWITgCfT3DDO3FcU9ABVGf4LcDWUuGyXmqpjE9Qn1VTvrNQvh5cCZebaGGvmdinIGRK2HOtHyEoMJI_UDzoTsDfCwFZZzO90B2_2SUBh5Sr8HIx_v8kwE65goOrSWCeXEy98VCFTZcvLSVeP16KNK5spTnJ201ys9cXuh5pA1InxEiHtTDR6tRAcMPISQBKdtMNtsiLSDrZOaQwavzLCxvcZF40fF43PSL2dHheCECOA3lHk3fhhsKtKOZ0Y81-0rqYgoMwmwQM0hcXe-S92ynUk9UPW3koJLJ1r4PrESJS_FQaLB5ow_r1pOeVdf2Mk6aT_28PWGuFX180v8e3VtAZr3gNVfGUhIttDKed0N4VSIQwMptbEtZs9_VA4AKB3gUZ_TxwKh-Zw4AZ0F-GiP4fEg37WJAnFplJ6hLLnZmV3Cx7TSc7Y2CL8mZqyc0BbcRn3wj8EiQjWzAu7qi3SUsYS7LxR1vk8RAKRoE16g71bdfEmXno9Tgk0tFSZ0N-BGsbT5-9PuTnmahFmeR9mu46qLMTzoO0m2DOXPgToLJcwizfU1doIwoffo7Qj2OO0187RifAUHjLSI8XbGiL_J0VnOXQIDw7XPrAPa-S22DDspu5d22fpbX9XVCpIfyHAdVeeXcq4RvnrzxsVHdkQZVJjDobU2738ZMta9G87g39Yy-FmrGA5v0QoqfA0Q1S7ASBYyf2YBUB5MBMUQ0YRVtPJTYYc44WvKDaBAZeBVNVBt2_2-BW9sI7UfihWmGVSSvWGWptscLWacCdoHO8SKRf9Il-3G3AClcaEcn7iknpIbNmwxzKwB7YqSI2haug2HTqIXCvlKxWOqWxDsaeK6teoMKrD23kb_qkiLqsbQi0DjoNLmFFtd1vr5K_0O51iMoaoxAzyFWfghCBEljUCqCzgaaaV5UOVonNA3bbCGSWxfkDzdIwPPRP6uda4gqAVZ_iD4dJxGPhb9j7EA_p_4c-UOU5V6FHMSt_7VMjMkrxkRPoz8Rt7BrMuNXL5RcmkEP6ONF9gx18CwqBIlOZQGA-0Xafs5LQzooR6TI-X_rCP5uYS-dGP0gLJXiqrCu_zjldRZ737tyXgn08EQoDbmdLMDYljWWSiKF9eEO4eyYJN68jMwPmC7M-oFMCukkYuTUBps017lLMJqUfF1qFJrRNZKn2MVhUCHI7NJNrkc2Lv-JCYCgqiD41ghQADaBUjCE4gJ7ZxXOhnSfd_zSQ76PbdorrjriK1XPQbpIEq5MwkdJn_uBB771lv3S1Ku2__B_U_-96Xh2zl_R6H8yBWkUiHBwbzY06IQtCQ7ph5WwD0matshjdXBCxqH3uRs8E7a1qNp_C0E8PuR_tNElSN_HJcBfAoTN86E080qho73m_HC_UudImhIh8xFxtl1zxVh3dUUcrtodmyieOjFmN3xkk8RAu2t_udGj39qp_72BrxM8z40kkaJJZE_MJYS50euMXSRiociJbGIleASIzVKHHN-z9BOG7mJpqUya-tAcd2owGjoSCCer18wdSuVT0JJR1xrnOuhXkEWAJMbCcLB6-z9Nyp9bu-CeKHWth5JKVQT7UbkkMpSlh-n7zedrByrlLhL60q-b8xMY-dHbJ2pvpa-sW9TIyaaQJSWDiFGLctxtjXMKMkC1mdwRr7dZsuoMi_LqIBB0-YHjo2JGxctzNaoTVIJUgTmnKCvLjnvnw5HlzaQE9JJ1inbTe-zqL512avRj9jqDXz89MwWAGTBtEbtyuBxdagS4-4eNs3n3Pln3IYwX1z3_awtqtfEhlLQuH47uO2dB6DvMAt5HuxAHm7pOLEVhwj-Ebm_UNfr4F29WXAB5I_BRTuUVXFHrBICZBu188RIuifSlPWJP5PahvSB9J9iIPMJJbRogyIkX7I_gKIZU8aXINHM3JcpHpPgltkkVZ6U_rSKEG3X_jFqIAmvic3a4whE9vhwZopRSqwEgk6Hij69K19VHP9RQL54E79a3W1ACRtMFghkE4BXLz7cjCrR9B0YRQs_NPfXL_f9oPtPuoj8Rv0v-GY5XrMdQ4mryIxHX6P5Q4bdlX-jssTKZyGyvkULXeBFVaoxFg5cQJjGJLs0h7UhvGaDn6mvhykp1hl1ZWZ9bZHhopgGAxjz9t7rHrm1WdGw3hzCDm6rwdAKpsI2gun2UNqohKixpL0GwkZ6fINz5SJMk-3iTcR4gly0caeu1UjMeABa1f_B9Whi0LD5ifeemQhRm2Q8oWy4Q8p7qFY5TJoOHiSuprGmd-lRdn5XNgrPVHqYwchqG6Opo-Zxx7Q4dw7_2FxYYbbMuFhQxDr51JDjVqQEGv9DzzqVz-KwqsoPQ5WG-Ma1oTSMzZyxbglBp71N-5N4vF-evfp5z4gN0VhPOC9SRJe5-1ki1tMYNBz5KIbnCrhTCE0YXSN3TU8t28OeRdLOtkNtPk0OrSpu0sZzBSzdIhgATNl3qYHfkTKVmU21XzgpDhgANOwIfyE_ZC1t3IjCGA4USrSApMkJJoUziEasyxYaZPkqVZm3p8R1DuwimdQwFjHffnFj69lTN7l34JtC-WEB4sMvEqUxeItY2j3cYLn4I3Q1G1MLhPt1VCbBVnkOWIJRqvu6DMeuqSr1LHwLaz1JYGaM9IOMXdN6JubkiR0-mHID5UeVh6BoO4g97PRKqx8bNE3AXyvMh6VaP7NzqErjpn1YBdkvlwlxfGaltiS_iUh0CqR8c8_q8mNfX2YOkOXQHtsEeujKdfd5xMOfL9ZrdZXJlpPyi__GgZHMKxxN1aZiTx8rhZp-zMx00wHjoSMw8R1LtiMgL80qbT_YeGWm6WDN4EakB_azlrUx49fnxWtP0Cg9gbxlEwWB9eA64loEE0NERmFiZm9_gJDH0OECBhQtMFlfjrXHzNPo7vYjLU9Wf4ycqKrD7v0XGjhOXGJyiJOVmqiut9Dj8P4AAAAAAAAAAAAAAAAAAAAAAAAAAA8eKjw\"}]}\n"
     }
    ],
    "log": [
@@ -6507,6 +6507,921 @@
    "log": [
     "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 400}",
     "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 400, \"reason\": \"this sidecar signs an intent; the payload form is not served here\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a Content-Type with a no-break space around it",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "\u00a0application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 415,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "Content-Type must be application/json\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 415}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 415, \"reason\": \"Content-Type must be application/json\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a Content-Type with a vertical tab around it",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json\u000b"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 415,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "Content-Type must be application/json\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 415}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 415, \"reason\": \"Content-Type must be application/json\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a Content-Type with a form feed around it",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "\fapplication/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 415,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "Content-Type must be application/json\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 415}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 415, \"reason\": \"Content-Type must be application/json\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a Content-Type with an ideographic space around it",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json\u3000"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 415,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "Content-Type must be application/json\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 415}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 415, \"reason\": \"Content-Type must be application/json\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "a Content-Type with spaces and tabs around it",
+   "config": "default",
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": " \t application/json \t"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"type\": [\"VerifiableCredential\", \"VouchCredential\"], \"issuer\": \"did:web:sidecar.example\", \"validFrom\": \"2026-01-02T03:04:05Z\", \"validUntil\": \"2026-01-02T03:09:05Z\", \"credentialSubject\": {\"id\": \"did:web:sidecar.example\", \"vouchVersion\": \"1.0\", \"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}, \"proof\": {\"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-01-02T03:04:05Z\", \"verificationMethod\": \"did:web:sidecar.example#key-1\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2jmEd3FQMbgDCpMyfWFWVunEgSqHVJpfSm5KvANUqSe6cKoh3XW1Sk9F6Enp5hGt4kkA5B9hd6EBs3KhuBJVQrMd\"}}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"POST\", \"path\": \"/sign\", \"status\": 200}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"INFO\", \"msg\": \"signed\", \"did\": \"did:web:sidecar.example\", \"action\": \"read.file\", \"credential_id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"valid_until\": \"2026-01-02T03:09:05Z\", \"proof\": \"eddsa-jcs-2022\"}"
+   ]
+  },
+  {
+   "name": "OPTIONS /health",
+   "config": "default",
+   "requests": [
+    {
+     "method": "OPTIONS",
+     "target": "/health",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"status\": \"operational\", \"ready\": true, \"mode\": \"standard\", \"did\": \"did:web:sidecar.example\", \"key\": \"keystore\", \"hybrid\": false, \"postQuantumKey\": \"saved\", \"defaultValiditySeconds\": 300, \"maxValiditySeconds\": 3600, \"lastSignedAt\": null}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"OPTIONS\", \"path\": \"/health\", \"status\": 200}"
+   ]
+  },
+  {
+   "name": "OPTIONS /sign",
+   "config": "default",
+   "requests": [
+    {
+     "method": "OPTIONS",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 405,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "method not allowed\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"OPTIONS\", \"path\": \"/sign\", \"status\": 405}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 405, \"reason\": \"method not allowed\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "OPTIONS /sign/hybrid",
+   "config": "default",
+   "requests": [
+    {
+     "method": "OPTIONS",
+     "target": "/sign/hybrid",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 405,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "method not allowed\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"OPTIONS\", \"path\": \"/sign/hybrid\", \"status\": 405}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 405, \"reason\": \"method not allowed\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "OPTIONS /nowhere",
+   "config": "default",
+   "requests": [
+    {
+     "method": "OPTIONS",
+     "target": "/nowhere",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 404,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "not found\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"OPTIONS\", \"path\": \"/nowhere\", \"status\": 404}"
+   ]
+  },
+  {
+   "name": "TRACE /health",
+   "config": "default",
+   "requests": [
+    {
+     "method": "TRACE",
+     "target": "/health",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"status\": \"operational\", \"ready\": true, \"mode\": \"standard\", \"did\": \"did:web:sidecar.example\", \"key\": \"keystore\", \"hybrid\": false, \"postQuantumKey\": \"saved\", \"defaultValiditySeconds\": 300, \"maxValiditySeconds\": 3600, \"lastSignedAt\": null}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"TRACE\", \"path\": \"/health\", \"status\": 200}"
+   ]
+  },
+  {
+   "name": "TRACE /sign",
+   "config": "default",
+   "requests": [
+    {
+     "method": "TRACE",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 405,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "method not allowed\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"TRACE\", \"path\": \"/sign\", \"status\": 405}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 405, \"reason\": \"method not allowed\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "TRACE /sign/hybrid",
+   "config": "default",
+   "requests": [
+    {
+     "method": "TRACE",
+     "target": "/sign/hybrid",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 405,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "method not allowed\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"TRACE\", \"path\": \"/sign/hybrid\", \"status\": 405}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 405, \"reason\": \"method not allowed\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "TRACE /nowhere",
+   "config": "default",
+   "requests": [
+    {
+     "method": "TRACE",
+     "target": "/nowhere",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 404,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "not found\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"TRACE\", \"path\": \"/nowhere\", \"status\": 404}"
+   ]
+  },
+  {
+   "name": "HEAD /health",
+   "config": "default",
+   "requests": [
+    {
+     "method": "HEAD",
+     "target": "/health",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"status\": \"operational\", \"ready\": true, \"mode\": \"standard\", \"did\": \"did:web:sidecar.example\", \"key\": \"keystore\", \"hybrid\": false, \"postQuantumKey\": \"saved\", \"defaultValiditySeconds\": 300, \"maxValiditySeconds\": 3600, \"lastSignedAt\": null}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"HEAD\", \"path\": \"/health\", \"status\": 200}"
+   ]
+  },
+  {
+   "name": "HEAD /sign",
+   "config": "default",
+   "requests": [
+    {
+     "method": "HEAD",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 405,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "method not allowed\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"HEAD\", \"path\": \"/sign\", \"status\": 405}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 405, \"reason\": \"method not allowed\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "HEAD /sign/hybrid",
+   "config": "default",
+   "requests": [
+    {
+     "method": "HEAD",
+     "target": "/sign/hybrid",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 405,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "method not allowed\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"HEAD\", \"path\": \"/sign/hybrid\", \"status\": 405}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 405, \"reason\": \"method not allowed\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "HEAD /nowhere",
+   "config": "default",
+   "requests": [
+    {
+     "method": "HEAD",
+     "target": "/nowhere",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 404,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "not found\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"HEAD\", \"path\": \"/nowhere\", \"status\": 404}"
+   ]
+  },
+  {
+   "name": "PROPFIND /health",
+   "config": "default",
+   "requests": [
+    {
+     "method": "PROPFIND",
+     "target": "/health",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"status\": \"operational\", \"ready\": true, \"mode\": \"standard\", \"did\": \"did:web:sidecar.example\", \"key\": \"keystore\", \"hybrid\": false, \"postQuantumKey\": \"saved\", \"defaultValiditySeconds\": 300, \"maxValiditySeconds\": 3600, \"lastSignedAt\": null}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"PROPFIND\", \"path\": \"/health\", \"status\": 200}"
+   ]
+  },
+  {
+   "name": "PROPFIND /sign",
+   "config": "default",
+   "requests": [
+    {
+     "method": "PROPFIND",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 405,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "method not allowed\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"PROPFIND\", \"path\": \"/sign\", \"status\": 405}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 405, \"reason\": \"method not allowed\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "PROPFIND /sign/hybrid",
+   "config": "default",
+   "requests": [
+    {
+     "method": "PROPFIND",
+     "target": "/sign/hybrid",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 405,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "method not allowed\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"PROPFIND\", \"path\": \"/sign/hybrid\", \"status\": 405}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 405, \"reason\": \"method not allowed\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "PROPFIND /nowhere",
+   "config": "default",
+   "requests": [
+    {
+     "method": "PROPFIND",
+     "target": "/nowhere",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 404,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "not found\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"PROPFIND\", \"path\": \"/nowhere\", \"status\": 404}"
+   ]
+  },
+  {
+   "name": "get /health",
+   "config": "default",
+   "requests": [
+    {
+     "method": "get",
+     "target": "/health",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"status\": \"operational\", \"ready\": true, \"mode\": \"standard\", \"did\": \"did:web:sidecar.example\", \"key\": \"keystore\", \"hybrid\": false, \"postQuantumKey\": \"saved\", \"defaultValiditySeconds\": 300, \"maxValiditySeconds\": 3600, \"lastSignedAt\": null}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"get\", \"path\": \"/health\", \"status\": 200}"
+   ]
+  },
+  {
+   "name": "get /sign",
+   "config": "default",
+   "requests": [
+    {
+     "method": "get",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 405,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "method not allowed\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"get\", \"path\": \"/sign\", \"status\": 405}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 405, \"reason\": \"method not allowed\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "get /sign/hybrid",
+   "config": "default",
+   "requests": [
+    {
+     "method": "get",
+     "target": "/sign/hybrid",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 405,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "method not allowed\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"get\", \"path\": \"/sign/hybrid\", \"status\": 405}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 405, \"reason\": \"method not allowed\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "get /nowhere",
+   "config": "default",
+   "requests": [
+    {
+     "method": "get",
+     "target": "/nowhere",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 404,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "not found\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"get\", \"path\": \"/nowhere\", \"status\": 404}"
+   ]
+  },
+  {
+   "name": "DELETE /health",
+   "config": "default",
+   "requests": [
+    {
+     "method": "DELETE",
+     "target": "/health",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"status\": \"operational\", \"ready\": true, \"mode\": \"standard\", \"did\": \"did:web:sidecar.example\", \"key\": \"keystore\", \"hybrid\": false, \"postQuantumKey\": \"saved\", \"defaultValiditySeconds\": 300, \"maxValiditySeconds\": 3600, \"lastSignedAt\": null}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"DELETE\", \"path\": \"/health\", \"status\": 200}"
+   ]
+  },
+  {
+   "name": "DELETE /sign",
+   "config": "default",
+   "requests": [
+    {
+     "method": "DELETE",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 405,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "method not allowed\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"DELETE\", \"path\": \"/sign\", \"status\": 405}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 405, \"reason\": \"method not allowed\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "DELETE /sign/hybrid",
+   "config": "default",
+   "requests": [
+    {
+     "method": "DELETE",
+     "target": "/sign/hybrid",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 405,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "method not allowed\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"DELETE\", \"path\": \"/sign/hybrid\", \"status\": 405}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 405, \"reason\": \"method not allowed\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "DELETE /nowhere",
+   "config": "default",
+   "requests": [
+    {
+     "method": "DELETE",
+     "target": "/nowhere",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 404,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "not found\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"DELETE\", \"path\": \"/nowhere\", \"status\": 404}"
+   ]
+  },
+  {
+   "name": "PATCH /health",
+   "config": "default",
+   "requests": [
+    {
+     "method": "PATCH",
+     "target": "/health",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "contentType": "application/json",
+     "wwwAuthenticate": false,
+     "body": "{\"status\": \"operational\", \"ready\": true, \"mode\": \"standard\", \"did\": \"did:web:sidecar.example\", \"key\": \"keystore\", \"hybrid\": false, \"postQuantumKey\": \"saved\", \"defaultValiditySeconds\": 300, \"maxValiditySeconds\": 3600, \"lastSignedAt\": null}\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"PATCH\", \"path\": \"/health\", \"status\": 200}"
+   ]
+  },
+  {
+   "name": "PATCH /sign",
+   "config": "default",
+   "requests": [
+    {
+     "method": "PATCH",
+     "target": "/sign",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 405,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "method not allowed\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"PATCH\", \"path\": \"/sign\", \"status\": 405}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 405, \"reason\": \"method not allowed\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "PATCH /sign/hybrid",
+   "config": "default",
+   "requests": [
+    {
+     "method": "PATCH",
+     "target": "/sign/hybrid",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": {
+      "text": "{\"intent\": {\"action\": \"read.file\", \"target\": \"report\", \"resource\": \"https://api.example.com/r/1\"}}"
+     }
+    }
+   ],
+   "responses": [
+    {
+     "status": 405,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "method not allowed\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"PATCH\", \"path\": \"/sign/hybrid\", \"status\": 405}",
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"WARN\", \"msg\": \"refused\", \"status\": 405, \"reason\": \"method not allowed\", \"action\": \"\"}"
+   ]
+  },
+  {
+   "name": "PATCH /nowhere",
+   "config": "default",
+   "requests": [
+    {
+     "method": "PATCH",
+     "target": "/nowhere",
+     "headers": {
+      "Host": "127.0.0.1:8877",
+      "Content-Type": "application/json"
+     },
+     "body": null
+    }
+   ],
+   "responses": [
+    {
+     "status": 404,
+     "contentType": "text/plain; charset=utf-8",
+     "wwwAuthenticate": false,
+     "body": "not found\n"
+    }
+   ],
+   "log": [
+    "{\"time\": \"2026-01-02T03:04:05Z\", \"level\": \"DEBUG\", \"msg\": \"request\", \"method\": \"PATCH\", \"path\": \"/nowhere\", \"status\": 404}"
    ]
   }
  ]

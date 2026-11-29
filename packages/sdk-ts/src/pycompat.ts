@@ -637,19 +637,21 @@ export function pyB64Decode(text: unknown, strict: boolean): Uint8Array {
 }
 
 /**
- * Strict base64url, as a JWK member: the URL-safe alphabet, at most two
- * trailing "=", and written the one canonical way (Python's `_b64url_decode`
- * in the sidecar and `_strict_b64url` in the keystore).
+ * Strict base64url, as a JWK member: the URL-safe alphabet, written the one
+ * canonical way, with no padding or exactly the padding its length needs
+ * ("==" after 4n + 2 characters, "=" after 4n + 3), as Python's
+ * `_b64url_decode` in the sidecar and `_strict_b64url` in the keystore read it.
  *
  * @throws PyBase64Error for anything else, including non-strings.
  */
 export function strictB64url(value: unknown): Uint8Array {
   if (typeof value !== 'string') throw new PyBase64Error('not base64url');
   const text = value.replace(/=+$/, '');
-  if (!text || !/^[A-Za-z0-9_-]+$/.test(text) || value.length - text.length > 2) {
+  if (!text || !/^[A-Za-z0-9_-]+$/.test(text) || text.length % 4 === 1) {
     throw new PyBase64Error('not base64url');
   }
-  if (text.length % 4 === 1) throw new PyBase64Error('not base64url');
+  const padding = value.length - text.length;
+  if (padding !== 0 && padding !== (4 - (text.length % 4)) % 4) throw new PyBase64Error('not base64url');
   const raw = Buffer.from(text, 'base64url');
   if (raw.toString('base64url') !== text) throw new PyBase64Error('not canonical base64url');
   return new Uint8Array(raw);

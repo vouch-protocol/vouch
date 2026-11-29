@@ -90,7 +90,13 @@ export interface KeyStore {
   readonly name: string;
   /** Persist an identity. Resolves to a human-readable location string. */
   save(identity: StoredIdentity): Promise<string>;
-  /** Load a previously saved identity by DID. */
+  /**
+   * Load a previously saved identity by DID. When the store holds none for
+   * `did`, this should throw IdentityNotFoundError, so a caller can tell a
+   * missing identity from one that cannot be read. (`Agent.create` asks a
+   * store of its own kind for its `list()` first, so a store that throws
+   * another error for a missing identity still works there.)
+   */
   load(did: string): Promise<StoredIdentity>;
   /** List the DIDs this store holds. */
   list(): Promise<string[]>;
@@ -300,6 +306,20 @@ export function loadJsonText(text: string, uniqueMembers = false): unknown {
   }
 }
 
+/**
+ * The private JWK text with its "d" written without padding (Python's
+ * `_unpadded_private_jwk`). A "d" with the padding its length needs is read,
+ * and handed on the one canonical way; text without padding is handed on
+ * exactly as saved. Called after `checkEd25519Halves` has read it.
+ */
+function unpaddedPrivateJwk(privateJwk: string): string {
+  const priv = loadJsonText(privateJwk) as Record<string, unknown>;
+  const d = priv.d as string;
+  if (!d.endsWith('=')) return privateJwk;
+  priv.d = d.replace(/=+$/, '');
+  return pyJsonDumps(priv, { sortKeys: true, separators: [',', ':'] });
+}
+
 /** The stated public key must be the one the private key makes. */
 export function checkEd25519Halves(privateJwk: unknown, publicJwk: unknown): void {
   let priv: unknown;
@@ -359,7 +379,10 @@ export function readIdentityFile(
   let resolved: fs.Stats | undefined;
   if (opts.followLinks) {
     try {
-      target = fs.realpathSync(file);
+      // The operating system's realpath follows each link before it applies
+      // "..", as Python and Go do (the JavaScript one tidies ".." first). A
+      // trailing slash is dropped first, as Python's realpath drops it.
+      target = fs.realpathSync.native(withoutTrailingSlashes(file));
     } catch (e) {
       // A loop of links leads to no file; Python's realpath gives the link
       // back, which is not a regular file.
@@ -655,7 +678,7 @@ export class EncryptedFileKeyStore implements KeyStore {
   filename(did: string): string {
     const safe = did.replace(/[^A-Za-z0-9._-]/gu, '-').replace(/^\.+|\.+$/g, '');
     if (!safe) throw new Error(`DID does not yield a safe filename: ${JSON.stringify(did)}`);
-    const file = path.join(this.keyDir, `${safe}.json`);
+    const file = inFolder(this.keyDir, `${safe}.json`);
     if (path.dirname(realpathLoose(file)) !== realpathLoose(this.keyDir)) {
       throw new Error(`unsafe key path for DID ${JSON.stringify(did)}`);
     }
@@ -670,7 +693,7 @@ export class EncryptedFileKeyStore implements KeyStore {
   private earlierFilename(did: string): string | null {
     const safe = did.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^\.+|\.+$/g, '');
     if (!safe) return null;
-    const file = path.join(this.keyDir, `${safe}.json`);
+    const file = inFolder(this.keyDir, `${safe}.json`);
     if (file === this.filename(did)) return null;
     if (path.dirname(realpathLoose(file)) !== realpathLoose(this.keyDir)) return null;
     return file;
@@ -902,7 +925,7 @@ export class EncryptedFileKeyStore implements KeyStore {
     const identity: StoredIdentity = {
       did: data.id,
       publicKeyJwk: publicKey,
-      privateKeyJwk: privateKey as string,
+      privateKeyJwk: unpaddedPrivateJwk(privateKey as string),
       additionalKeys: loaded,
     };
     if (unknown.length > 0) identity.otherKeys = unknown;
@@ -940,7 +963,7 @@ export class EncryptedFileKeyStore implements KeyStore {
     return {
       did: data.did as string,
       publicKeyJwk: publicKey,
-      privateKeyJwk: privateKeyJwk as string,
+      privateKeyJwk: unpaddedPrivateJwk(privateKeyJwk as string),
       additionalKeys: [],
     };
   }
@@ -1065,7 +1088,7 @@ export class EncryptedFileKeyStore implements KeyStore {
     const out: SavedIdentityEntry[] = [];
     for (const name of names.sort()) {
       if (!name.endsWith('.json') || name.startsWith('.')) continue;
-      const file = path.join(this.keyDir, name);
+      const file = inFolder(this.keyDir, name);
       const data = tryReadIdentityFile(file);
       if (data === undefined) continue;
       const legacy = isLegacyLayout(data);
@@ -1089,7 +1112,12 @@ export class EncryptedFileKeyStore implements KeyStore {
 
   /**
    * Remove a stored identity. A damaged file under its name is removed too;
-   * a readable file that names a different identity is left alone.
+   * a readable file that names a different identity is left alone, and so is
+   * a file that cannot be read at all (no permission, say), since what it
+   * holds is not known.
+   *
+   * @throws IdentityError for a folder or another identity's file, or the
+   *   system error that stopped the file from being read.
    */
   async delete(did: string): Promise<void> {
     const file = this.locate(did);
@@ -1102,7 +1130,14 @@ export class EncryptedFileKeyStore implements KeyStore {
     if (info.isDirectory()) {
       throw new IdentityError(`the keystore entry for ${did} is a folder, so it was left as it is`);
     }
-    const data = tryReadIdentityFile(file);
+    let data: Record<string, unknown> | undefined;
+    try {
+      data = readIdentityFile(file).data;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return;
+      // Only a file that was read and found damaged is known to hold nothing usable.
+      if (!(e instanceof IdentityDamagedError)) throw e;
+    }
     if (data !== undefined) {
       const named = isLegacyLayout(data) ? data.did : data.id;
       if (named !== did) {
@@ -1141,30 +1176,112 @@ function isLegacyLayout(data: Record<string, unknown>): boolean {
   return has(data, 'did') || has(data, 'publicKeyJwk');
 }
 
+/** `file` without the slashes at its end ("/" itself is kept). */
+function withoutTrailingSlashes(file: string): string {
+  const trimmed = file.replace(/\/+$/, '');
+  return trimmed === '' && file.startsWith('/') ? '/' : trimmed;
+}
+
 /**
- * The real path of `p`, following symbolic links, the way Python's
- * `os.path.realpath` does: parts that do not exist yet are kept as written.
+ * `name` inside the folder `dir`, joined as Python's `os.path.join` joins
+ * them. Nothing is tidied: "link/../keys" stays as written, so the operating
+ * system follows the link before it applies "..", as it does for Python.
  */
-function realpathLoose(p: string, depth = 0): string {
-  const absolute = path.resolve(p);
-  try {
-    return fs.realpathSync(absolute);
-  } catch {
-    // Missing, or a link to something missing.
+function inFolder(dir: string, name: string): string {
+  if (path.sep !== '/') return path.join(dir, name);
+  if (dir === '' || dir.endsWith('/')) return dir + name;
+  return `${dir}/${name}`;
+}
+
+/** Python's `posixpath.join` for two parts. */
+function joinPosix(a: string, b: string): string {
+  if (b.startsWith('/')) return b;
+  if (a === '' || a.endsWith('/')) return a + b;
+  return `${a}/${b}`;
+}
+
+/** Python's `posixpath.split`. */
+function splitPosix(p: string): [string, string] {
+  const at = p.lastIndexOf('/') + 1;
+  let head = p.slice(0, at);
+  const tail = p.slice(at);
+  if (head && head !== '/'.repeat(head.length)) head = head.replace(/\/+$/, '');
+  return [head, tail];
+}
+
+/**
+ * Python's `posixpath._joinrealpath` (not strict): the parts of `rest` are
+ * added to `start` one at a time, each link is followed where it is met, and
+ * ".." then takes away the last part of what was found. A part that cannot be
+ * looked at is kept as written. A loop of links stops the walk, and the rest
+ * is kept as written; the second value is then false.
+ */
+function joinRealpath(start: string, rest: string, seen: Map<string, string | null>): [string, boolean] {
+  let found = start;
+  let remaining = rest;
+  if (remaining.startsWith('/')) {
+    remaining = remaining.slice(1);
+    found = '/';
   }
-  if (depth < 40) {
-    try {
-      if (fs.lstatSync(absolute).isSymbolicLink()) {
-        const target = path.resolve(path.dirname(absolute), fs.readlinkSync(absolute));
-        return realpathLoose(target, depth + 1);
+  while (remaining) {
+    const slash = remaining.indexOf('/');
+    const name = slash >= 0 ? remaining.slice(0, slash) : remaining;
+    remaining = slash >= 0 ? remaining.slice(slash + 1) : '';
+    if (!name || name === '.') continue;
+    if (name === '..') {
+      if (found) {
+        const [head, tail] = splitPosix(found);
+        found = tail === '..' ? joinPosix(joinPosix(head, '..'), '..') : head;
+      } else {
+        found = '..';
       }
+      continue;
+    }
+    const next = joinPosix(found, name);
+    let isLink = false;
+    try {
+      isLink = fs.lstatSync(next).isSymbolicLink();
     } catch {
-      // Does not exist.
+      isLink = false;
+    }
+    if (!isLink) {
+      found = next;
+      continue;
+    }
+    if (seen.has(next)) {
+      const known = seen.get(next);
+      if (known !== null && known !== undefined) {
+        found = known;
+        continue;
+      }
+      return [joinPosix(next, remaining), false];
+    }
+    seen.set(next, null);
+    const [linked, ok] = joinRealpath(found, fs.readlinkSync(next), seen);
+    if (!ok) return [joinPosix(linked, remaining), false];
+    found = linked;
+    seen.set(next, found);
+  }
+  return [found, true];
+}
+
+/**
+ * The real path of `p`, the way Python's `os.path.realpath` finds it: each
+ * link is followed before the ".." after it applies, and parts that do not
+ * exist yet are kept as written.
+ */
+function realpathLoose(p: string): string {
+  if (path.sep !== '/') {
+    try {
+      return fs.realpathSync.native(p);
+    } catch {
+      const parent = path.dirname(path.resolve(p));
+      if (parent === path.resolve(p)) return parent;
+      return path.join(realpathLoose(parent), path.basename(p));
     }
   }
-  const parent = path.dirname(absolute);
-  if (parent === absolute) return absolute;
-  return path.join(realpathLoose(parent, depth + 1), path.basename(absolute));
+  // Python's abspath: made absolute, then tidied.
+  return path.resolve(joinRealpath('', p, new Map())[0]);
 }
 
 /**
@@ -1186,7 +1303,7 @@ function sweepTemporaryFiles(file: string): void {
       continue;
     }
     try {
-      const leftover = path.join(dir, name);
+      const leftover = inFolder(dir, name);
       if (Date.now() - fs.statSync(leftover).mtimeMs > 60_000) fs.rmSync(leftover);
     } catch {
       continue;

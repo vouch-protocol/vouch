@@ -165,6 +165,120 @@ describe('delete', () => {
     fs.mkdirSync(store().filename('did:web:folder.example'));
     await expect(store().delete('did:web:folder.example')).rejects.toThrow('is a folder');
   });
+
+  it('leaves a file it cannot read at all, and says why', async () => {
+    if (process.platform === 'win32' || process.getuid?.() === 0) return;
+    // did:web:a:b.example and did:web:a-b.example share one file name.
+    const identity = await identityFor('did:web:a-b.example');
+    await store().save(identity);
+    const file = store().filename('did:web:a:b.example');
+    expect(file).toBe(store().filename(identity.did));
+    fs.chmodSync(file, 0o000);
+    try {
+      await expect(store().delete('did:web:a:b.example')).rejects.toMatchObject({ code: 'EACCES' });
+      await expect(store().delete(identity.did)).rejects.toMatchObject({ code: 'EACCES' });
+      expect(fs.existsSync(file)).toBe(true);
+    } finally {
+      fs.chmodSync(file, 0o600);
+    }
+    expect((await store().load(identity.did)).privateKeyJwk).toBe(identity.privateKeyJwk);
+  });
+});
+
+describe("a store of the caller's own", () => {
+  /** A store like the ones 3.0.0 shipped: load throws a plain Error for a missing DID. */
+  function plainStore() {
+    const items = new Map<string, StoredIdentity>();
+    const loads: string[] = [];
+    return {
+      loads,
+      store: {
+        name: 'custom',
+        async save(identity: StoredIdentity) {
+          items.set(identity.did, identity);
+          return 'custom';
+        },
+        async load(did: string) {
+          loads.push(did);
+          const found = items.get(did);
+          if (!found) throw new Error(`Identity ${did} not found`);
+          return found;
+        },
+        async list() {
+          return [...items.keys()];
+        },
+        async delete(did: string) {
+          items.delete(did);
+        },
+      },
+    };
+  }
+
+  it('is asked for its list first, so a missing identity is minted, then kept', async () => {
+    const { store: custom, loads } = plainStore();
+    const first = await Agent.create('custom.example', { store: custom });
+    expect(first.did).toBe('did:web:custom.example');
+    expect(loads).toEqual([]);
+    const second = await Agent.create('custom.example', { store: custom });
+    expect(second.publicKeyJwk).toBe(first.publicKeyJwk);
+    expect(loads).toEqual(['did:web:custom.example']);
+  });
+
+  it('still has to give back the identity it was asked for', async () => {
+    const { store: custom } = plainStore();
+    const other = await identityFor('did:web:other.example');
+    await custom.save(other);
+    // A store that lists the DID but hands back another identity is refused.
+    const lying = { ...custom, list: async () => ['did:web:custom.example'], load: async () => other };
+    await expect(Agent.create('custom.example', { store: lying })).rejects.toThrow(
+      'the keystore file for did:web:custom.example names a different identity'
+    );
+    // A load that fails for a listed DID is not taken as "missing".
+    const failing = { ...custom, list: async () => ['did:web:custom.example'], load: async () => { throw new Error('disk on fire'); } };
+    await expect(Agent.create('custom.example', { store: failing })).rejects.toThrow('disk on fire');
+  });
+});
+
+describe('a key folder named through a link and ".."', () => {
+  it('is found where the operating system finds it, as Python finds it', async () => {
+    if (process.platform === 'win32') return;
+    // dir/sublink leads to dir/real/sub, so dir/sublink/../keys is dir/real/keys.
+    fs.mkdirSync(path.join(dir, 'real', 'sub'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'real', 'keys'));
+    fs.symlinkSync(path.join(dir, 'real', 'sub'), path.join(dir, 'sublink'));
+    const keyDir = `${dir}/sublink/../keys`;
+    const identity = await identityFor('did:web:far.example');
+    await store(undefined, keyDir).save(identity);
+    expect(fs.readdirSync(path.join(dir, 'real', 'keys'))).toEqual(['did-web-far.example.json']);
+    expect(fs.existsSync(path.join(dir, 'keys'))).toBe(false);
+    expect(store(undefined, keyDir).filename(identity.did)).toBe(`${keyDir}/did-web-far.example.json`);
+    expect((await store(undefined, keyDir).list())).toEqual([identity.did]);
+    expect((await store(undefined, keyDir).load(identity.did)).privateKeyJwk).toBe(identity.privateKeyJwk);
+    // A link inside the folder that leads out of it is still refused.
+    fs.symlinkSync(path.join(dir, 'elsewhere.json'), path.join(dir, 'real', 'keys', 'did-web-out.example.json'));
+    expect(() => store(undefined, keyDir).filename('did:web:out.example')).toThrow('unsafe key path');
+  });
+});
+
+describe('strict base64url', () => {
+  it('takes no padding, or exactly the padding the length needs', async () => {
+    const { strictB64url } = await import('../src/pycompat');
+    const cases: Array<[string, number | null]> = [
+      ['AA', 1], ['AA==', 1], ['AA=', null], ['AA===', null],
+      ['AAA', 2], ['AAA=', 2], ['AAA==', null],
+      ['AAAA', 3], ['AAAA=', null], ['AAAA==', null],
+      ['A', null], ['A===', null], ['', null], ['==', null], ['AB', null], ['AA==\n', null],
+    ];
+    for (const [text, length] of cases) {
+      let got: number | null;
+      try {
+        got = strictB64url(text).length;
+      } catch {
+        got = null;
+      }
+      expect([text, got]).toEqual([text, length]);
+    }
+  });
 });
 
 describe('migrate', () => {

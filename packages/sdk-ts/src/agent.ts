@@ -268,6 +268,10 @@ export class Agent {
  * used.
  */
 async function loadSaved(store: KeyStore, did: string): Promise<StoredIdentity | null> {
+  // A store of the caller's own may throw a plain Error for a missing
+  // identity (the stores of 3.0.0 did), so its list is asked first, as 3.0.0
+  // asked it. The file store says IdentityNotFoundError itself.
+  if (!(store instanceof EncryptedFileKeyStore) && !(await store.list()).includes(did)) return null;
   let saved: StoredIdentity;
   try {
     saved = await store.load(did);

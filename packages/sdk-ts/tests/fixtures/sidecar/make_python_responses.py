@@ -1021,6 +1021,39 @@ CASES += [
     ("payload empty next to an intent", "default", [post("/sign", with_intent(payload={}))]),
 ]
 
+# Content-Type: only spaces and tabs are taken off.
+CASES += [
+    (
+        "a Content-Type with %s around it" % name,
+        "default",
+        [post("/sign", with_intent(), {**LOCAL, "Content-Type": text})],
+    )
+    for name, text in (
+        ("a no-break space", " application/json"),
+        ("a vertical tab", "application/json\x0b"),
+        ("a form feed", "\x0capplication/json"),
+        ("an ideographic space", "application/json　"),
+        ("spaces and tabs", " \t application/json \t"),
+    )
+]
+# Every method gets the sidecar's own answer.
+CASES += [
+    (
+        "%s %s" % (method, target),
+        "default",
+        [
+            {
+                "method": method,
+                "target": target,
+                "headers": JSON_LOCAL,
+                "body": with_intent() if target.startswith("/sign") else None,
+            }
+        ],
+    )
+    for method in ("OPTIONS", "TRACE", "HEAD", "PROPFIND", "get", "DELETE", "PATCH")
+    for target in ("/health", "/sign", "/sign/hybrid", "/nowhere")
+]
+
 
 def _request_body(spec):
     if spec is None:

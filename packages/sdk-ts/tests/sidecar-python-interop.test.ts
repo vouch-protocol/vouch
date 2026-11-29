@@ -58,7 +58,7 @@ interface Running {
 }
 
 /** Send raw request bytes and read the whole answer. */
-function rawRequest(base: string, text: string): Promise<string> {
+function rawRequest(base: string, text: string | Buffer, opts: { thenEnd?: boolean } = {}): Promise<string> {
   const port = Number(new URL(base).port);
   return new Promise((resolve) => {
     const socket = net.connect(port, '127.0.0.1');
@@ -71,7 +71,10 @@ function rawRequest(base: string, text: string): Promise<string> {
     socket.on('end', finish);
     socket.on('error', finish);
     socket.setTimeout(5000, finish);
-    socket.write(text);
+    // With thenEnd the client stops sending once the text is out.
+    socket.write(text, () => {
+      if (opts.thenEnd) socket.end();
+    });
   });
 }
 
@@ -277,14 +280,37 @@ describe.skipIf(!ready)('the TypeScript and Python sidecars on one identity', ()
         const bytes = Buffer.byteLength(body);
         return `POST /sign HTTP/1.1\r\n${host}Content-Type: application/json\r\nContent-Length: ${bytes}\r\nConnection: close\r\n\r\n${body}`;
       }),
+      // Every method Node reads reaches the handler, and HEAD gets the headers only.
+      ...['OPTIONS', 'TRACE', 'PROPFIND', 'PURGE', 'M-SEARCH', 'DELETE', 'HEAD'].flatMap((method) =>
+        ['/health', '/sign', '/sign/hybrid', '/nowhere'].map(
+          (target) => `${method} ${target} HTTP/1.1\r\n${host}Content-Length: 0\r\nConnection: close\r\n\r\n`
+        )
+      ),
+      // Content-Type: only spaces and tabs are taken off.
+      `POST /sign HTTP/1.1\r\n${host}Content-Type:  \tapplication/json\t \r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]`,
     ];
+    // A body shorter than its Content-Length, the client then stopping.
+    const body = JSON.stringify({ intent: INTENT });
+    for (const [text, thenEnd] of [
+      [`POST /sign HTTP/1.1\r\n${host}Content-Type: application/json\r\nContent-Length: ${body.length + 9}\r\n\r\n${body}`, true],
+      [`POST /sign HTTP/1.1\r\n${host}Content-Type: application/json\r\nContent-Length: 10\r\n\r\n`, true],
+      // A no-break space around the media type (one byte, 0xA0, as sent).
+      [Buffer.concat([Buffer.from(`POST /sign HTTP/1.1\r\n${host}Content-Type: `), Buffer.from([0xa0]), Buffer.from(`application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`)]), false],
+    ] as const) {
+      const [pyStatus, pyBody] = statusAndBody(await rawRequest(py.base, text, { thenEnd }));
+      const [tsStatus, tsBody] = statusAndBody(await rawRequest(ts.base, text, { thenEnd }));
+      const name = text.toString('latin1').split('\r\n').slice(0, 4).join(' / ');
+      expect([name, tsStatus.slice(0, 3), tsBody]).toEqual([name, pyStatus.slice(0, 3), pyBody]);
+      expect([name, pyStatus]).toEqual([name, expect.stringMatching(/^[1-5][0-9][0-9] /)]);
+    }
     for (const text of requests) {
       const [pyStatus, pyBody] = statusAndBody(await rawRequest(py.base, text));
       const [tsStatus, tsBody] = statusAndBody(await rawRequest(ts.base, text));
       expect([text.split('\r\n')[0], tsStatus.slice(0, 3), tsBody]).toEqual([text.split('\r\n')[0], pyStatus.slice(0, 3), pyBody]);
-      // Every request gets an answer, not a closed connection.
+      // Every request gets an answer, not a closed connection, and only HEAD
+      // answers have no body.
       expect([text, pyStatus]).toEqual([text, expect.stringMatching(/^[1-5][0-9][0-9] /)]);
-      expect([text, pyBody]).toEqual([text, expect.stringMatching(/./)]);
+      expect([text, pyBody]).toEqual([text, text.startsWith('HEAD ') ? '' : expect.stringMatching(/./)]);
     }
     // And log the refusals made before answering the same way (time aside).
     await new Promise((r) => setTimeout(r, 200));
@@ -416,9 +442,35 @@ print(json.dumps(out))
       fs.symlinkSync(path.join(dir, 'missing.json'), path.join(dir, 'dangling.json'));
       fs.symlinkSync(path.join(dir, 'loop.json'), path.join(dir, 'loop.json'));
       fs.symlinkSync(path.join(dir, '..2026_11_28'), path.join(dir, 'folder.json'));
-      const names = [...Object.keys(files), 'secret.json', 'dangling.json', 'loop.json', 'folder.json', '..2026_11_28', 'none.json'];
+      fs.symlinkSync(path.join(dir, 'loop-b.json'), path.join(dir, 'loop-a.json'));
+      fs.symlinkSync(path.join(dir, 'loop-a.json'), path.join(dir, 'loop-b.json'));
+      // ".." after a link: sublink leads to real/sub, so sublink/.. is real,
+      // where a different identity is saved.
+      fs.mkdirSync(path.join(dir, 'real', 'sub'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'real', 'identity.json'),
+        JSON.stringify({ ...versionOne, public_key: identity.public_key, id: 'did:web:far.example' })
+      );
+      fs.symlinkSync(path.join(dir, 'real', 'sub'), path.join(dir, 'sublink'));
+      const names = [
+        ...Object.keys(files),
+        'secret.json',
+        'dangling.json',
+        'loop.json',
+        'loop-a.json',
+        'folder.json',
+        'folder.json/',
+        '..2026_11_28',
+        'none.json',
+        'sublink/../identity.json',
+        'real/sub/../../identity.json',
+        'identity.json/',
+        'identity.json//',
+        'secret.json/',
+      ];
+      // The path is passed as written: joined by hand, so ".." and "/" stay.
       const cases = names.flatMap((name) =>
-        ['', 'did:web:python.example'].map((did) => ({ kind: 'key' as const, path: path.join(dir, name), did }))
+        ['', 'did:web:python.example'].map((did) => ({ kind: 'key' as const, path: `${dir}/${name}`, did }))
       );
       const ours: string[] = [];
       for (const c of cases) {
@@ -429,11 +481,11 @@ print(json.dumps(out))
         }
       }
       const theirs = pythonAnswers(cases);
-      expect(cases.map((c, i) => [path.basename(c.path), c.did, ours[i]])).toEqual(
-        cases.map((c, i) => [path.basename(c.path), c.did, theirs[i]])
-      );
-      // Both kinds of answer are in the set.
+      const named = (c: { path: string }) => c.path.slice(dir.length + 1);
+      expect(cases.map((c, i) => [named(c), c.did, ours[i]])).toEqual(cases.map((c, i) => [named(c), c.did, theirs[i]]));
+      // Both kinds of answer are in the set, and ".." after a link found the far identity.
       expect(ours.filter((a) => a.startsWith('ok:')).length).toBeGreaterThanOrEqual(6);
+      expect(ours[cases.findIndex((c) => named(c) === 'sublink/../identity.json')]).toBe('ok:did:web:far.example');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -463,6 +515,11 @@ print(json.dumps(out))
         'actions-object.json': '{"actions": {"name": "a"}}',
         'empty.json': '{}',
         'repeat.json': '{"actions": [{"name": "a"}], "actions": [{"name": "b"}]}',
+        'issuer-null.json': `{"issuer": null, ${ok}}`,
+        'issuer-empty.json': `{"issuer": "", ${ok}}`,
+        'issuer-false.json': `{"issuer": false, ${ok}}`,
+        'issuer-number.json': `{"issuer": 1.5, ${ok}}`,
+        'issuer-object.json': `{"issuer": {"id": "did:web:python.example"}, ${ok}}`,
         'broken.json': '{',
       };
       for (const [name, content] of Object.entries(lists)) fs.writeFileSync(path.join(dir, name), content);

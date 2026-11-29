@@ -430,6 +430,13 @@ describe('startup settings', () => {
     expect([...loadAllowlist(file, 'did:web:localhost')]).toEqual(['c']);
     write('{"actions": {"name": "a"}}');
     expect(() => loadAllowlist(file, 'did:web:localhost')).toThrow(`${file} names no actions`);
+    // An issuer that is not text (null included) names no DID; an empty one is none.
+    for (const issuer of [5, 1.5, true, false, 0, null, [], {}, ['did:web:localhost'], { id: 'did:web:localhost' }]) {
+      write({ issuer, actions: [{ name: 'a' }] });
+      expect(() => loadAllowlist(file, 'did:web:localhost')).toThrow(`${file} cannot be used: its issuer is not a DID`);
+    }
+    write({ issuer: '', actions: [{ name: 'a' }] });
+    expect([...loadAllowlist(file, 'did:web:localhost')]).toEqual(['a']);
     write({ actions: [{ name: 'read.file' }] });
     const sidecar = await build(['--did', 'did:web:localhost', '--dev', '--allowlist', file]);
     const refused = sidecar.handle('POST', '/sign', { host: 'localhost', 'content-type': 'application/json' },
@@ -1029,6 +1036,170 @@ describe('requests the server refuses before answering them', () => {
   });
 });
 
+/**
+ * Send `text`, then stop sending (`end`) or keep the connection open
+ * (`stall`), and read whatever comes back until the server closes.
+ */
+function sendThen(port: number, text: string, then: 'end' | 'stall', waitMs = 6000): Promise<string> {
+  return new Promise((resolve) => {
+    const socket = net.connect(port, '127.0.0.1');
+    let received = '';
+    const done = () => {
+      socket.destroy();
+      resolve(received);
+    };
+    socket.on('data', (d) => (received += d.toString('latin1')));
+    socket.on('error', done);
+    socket.on('close', done);
+    socket.write(text, () => {
+      if (then === 'end') socket.end();
+    });
+    setTimeout(done, waitMs);
+  });
+}
+
+async function serveWith(
+  sidecar: Sidecar,
+  timeouts: { headers?: number; request?: number } = {}
+): Promise<{ port: number; close: () => Promise<void> }> {
+  const server = createSidecarServer(sidecar);
+  if (timeouts.headers !== undefined) server.headersTimeout = timeouts.headers;
+  if (timeouts.request !== undefined) server.requestTimeout = timeouts.request;
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as net.AddressInfo;
+  return {
+    port,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+const statusAndText = (answer: string): [string, string] => [
+  answer.split('\r\n')[0],
+  answer.includes('\r\n\r\n') ? answer.slice(answer.indexOf('\r\n\r\n') + 4) : '',
+];
+
+describe('requests that end early or that Node cannot read', () => {
+  const NOT_HTTP = 'invalid request: the request is not HTTP\n';
+  const SHORT = 'invalid request: the body is shorter than its Content-Length header\n';
+  const head = (length: number) =>
+    `POST /sign HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: ${length}\r\n\r\n`;
+
+  it('never signs a body shorter than its Content-Length, whether the client stops or goes quiet', async () => {
+    const log: string[] = [];
+    const { port, close } = await serveWith(devSidecar({}, log), { headers: 500, request: 1_000 });
+    try {
+      const body = JSON.stringify({ intent: INTENT });
+      // The client sends part of the body, then stops sending.
+      expect(statusAndText(await sendThen(port, head(body.length + 5) + body, 'end'))).toEqual([
+        'HTTP/1.1 400 Bad Request',
+        SHORT,
+      ]);
+      // In two pieces, then nothing more.
+      expect(statusAndText(await sendThen(port, head(10), 'end'))).toEqual(['HTTP/1.1 400 Bad Request', SHORT]);
+      // The client keeps the connection open and sends nothing more.
+      const started = Date.now();
+      expect(statusAndText(await sendThen(port, head(body.length + 5) + body, 'stall'))).toEqual([
+        'HTTP/1.1 400 Bad Request',
+        SHORT,
+      ]);
+      expect(Date.now() - started).toBeLessThan(5_000);
+    } finally {
+      await close();
+    }
+    const refused = log.map((l) => JSON.parse(l)).filter((l) => l.msg === 'refused');
+    expect(refused.map(({ time: _t, ...rest }) => rest)).toEqual([
+      { level: 'WARN', msg: 'refused', status: 400, reason: SHORT.trim(), path: '/sign' },
+      { level: 'WARN', msg: 'refused', status: 400, reason: SHORT.trim(), path: '/sign' },
+      { level: 'WARN', msg: 'refused', status: 400, reason: SHORT.trim(), path: '/sign' },
+    ]);
+  }, 20_000);
+
+  it('answers a head that never ends with nothing, as the other sidecars do', async () => {
+    const { port, close } = await serveWith(devSidecar(), { headers: 500, request: 1_000 });
+    try {
+      expect(await sendThen(port, 'POST /sign HTTP/1.1\r\nHost: 127.0.0.1\r\n', 'stall')).toBe('');
+    } finally {
+      await close();
+    }
+  }, 20_000);
+
+  it('says "not HTTP", never a header problem, for what Node refuses before the whole head arrives', async () => {
+    const log: string[] = [];
+    const { port, close } = await serveWith(devSidecar({}, log));
+    try {
+      for (const text of [
+        'POST /sign HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Le',
+        'GET /health HTTP/1.1\nHost: 127.0.0.1\n\n',
+        'GET /health\r\n',
+        'GET /health HTTP/2.0\r\nHost: 127.0.0.1\r\n\r\n',
+        'GET /health HTTP/1.2\r\nHost: 127.0.0.1\r\n\r\n',
+        'get /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n',
+        'FOO /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n',
+        'GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nX-A: one\r\n two\r\n\r\n',
+      ]) {
+        expect([text, ...statusAndText(await sendThen(port, text, 'end'))]).toEqual([text, 'HTTP/1.1 400 Bad Request', NOT_HTTP]);
+      }
+      // A whole head Node refuses still gets the handler's own words.
+      expect(
+        statusAndText(await sendThen(port, 'POST /sign HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\nContent-Length: 3\r\n\r\n{}', 'end'))
+      ).toEqual(['HTTP/1.1 400 Bad Request', 'invalid request: the request repeats the Content-Length header\n']);
+    } finally {
+      await close();
+    }
+    expect(log.map((l) => JSON.parse(l).reason)).not.toContain('invalid request: the request has no Host header');
+  }, 30_000);
+
+  it('answers every method: read-only paths for any, 405 on the signing paths, and HEAD with no body', async () => {
+    const { port, close } = await serveWith(devSidecar());
+    try {
+      for (const method of ['OPTIONS', 'TRACE', 'PROPFIND', 'PURGE', 'M-SEARCH', 'DELETE', 'PATCH', 'PUT', 'POST']) {
+        const [status, text] = statusAndText(
+          await sendThen(port, `${method} /health HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`, 'end')
+        );
+        expect([method, status, JSON.parse(text).status]).toEqual([method, 'HTTP/1.1 200 OK', 'operational']);
+        for (const target of ['/sign', '/sign/hybrid']) {
+          expect([
+            method,
+            target,
+            ...statusAndText(
+              await sendThen(port, `${method} ${target} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`, 'end')
+            ),
+          ]).toEqual([method, target, method === 'POST' ? 'HTTP/1.1 415 Unsupported Media Type' : 'HTTP/1.1 405 Method Not Allowed',
+            method === 'POST' ? 'Content-Type must be application/json\n' : 'method not allowed\n']);
+        }
+      }
+      for (const [target, status] of [['/health', 'HTTP/1.1 200 OK'], ['/sign', 'HTTP/1.1 405 Method Not Allowed'], ['/nowhere', 'HTTP/1.1 404 Not Found']]) {
+        const answer = await sendThen(port, `HEAD ${target} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n`, 'end');
+        expect([target, ...statusAndText(answer)]).toEqual([target, status, '']);
+      }
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
+  it('takes only spaces and tabs off a Content-Type', () => {
+    const sidecar = devSidecar();
+    const body = Buffer.from(JSON.stringify({ intent: INTENT }));
+    for (const [contentType, status] of [
+      [' \tapplication/json\t ', 200],
+      ['application/json \t; charset=utf-8', 200],
+      [' application/json', 415],
+      ['application/json ', 415],
+      ['\x0bapplication/json', 415],
+      ['application/json\x0c', 415],
+      ['　application/json', 415],
+      ['application/json\r', 415],
+    ] as const) {
+      const answer = sidecar.handle('POST', '/sign', { host: '127.0.0.1', 'content-type': contentType }, body);
+      expect([contentType, answer.status]).toEqual([contentType, status]);
+    }
+  });
+});
+
 describe('a running sidecar', () => {
   async function start(argv: string[], env: NodeJS.ProcessEnv, log: string[]) {
     let stop!: () => void;
@@ -1162,9 +1333,12 @@ describe('base64url in a key file', () => {
     return text.slice(0, -1) + url[url.indexOf(text[text.length - 1]) + 1];
   };
 
-  it('takes d with or without up to two padding characters, and x only as exact unpadded text', async () => {
+  it('takes d with no padding or the one padding its length needs, and x only as exact unpadded text', async () => {
+    // A 32-byte seed is 43 characters, so its padding is one "=".
+    expect(jwk.d).toHaveLength(43);
     expect(await startWith({ d: jwk.d + '=' })).toBe('started');
-    expect(await startWith({ d: jwk.d + '==', x: jwk.x })).toBe('started');
+    expect(await startWith({ d: jwk.d, x: jwk.x })).toBe('started');
+    expect(await startWith({ d: jwk.d + '==' })).toBe('the private key must be 32 bytes, base64url-encoded');
     for (const x of [jwk.x + '=', jwk.x + '==']) {
       expect([x, await startWith({ x })]).toEqual([x, 'the public key in the key file does not match its private key']);
     }
@@ -1282,12 +1456,39 @@ describe('a --key file, read as an identity file is read', () => {
     fs.symlinkSync(versioned, toFolder);
     const loop = path.join(home, 'loop.json');
     fs.symlinkSync(loop, loop);
-    for (const file of [toFolder, loop, versioned]) {
+    for (const file of [toFolder, loop, versioned, `${toFolder}/`, path.join(home, 'loop-a.json')]) {
+      if (file.endsWith('loop-a.json')) {
+        fs.symlinkSync(path.join(home, 'loop-b.json'), file);
+        fs.symlinkSync(file, path.join(home, 'loop-b.json'));
+      }
       expect([file, await startupError(['--key', file, '--did', 'did:web:x'])]).toEqual([
         file,
         'the key file is damaged: identity file is damaged: it is not a regular file',
       ]);
     }
+  });
+
+  it('follows each link before the ".." after it, as the operating system does', async () => {
+    if (process.platform === 'win32') return;
+    // home/key.json and home/real/key.json are two different keys;
+    // home/sublink leads to home/real/sub.
+    const near = { ...jwk };
+    fs.writeFileSync(path.join(home, 'key.json'), JSON.stringify(near));
+    const otherSeed = crypto.randomBytes(32);
+    const far = { kty: 'OKP', crv: 'Ed25519', d: otherSeed.toString('base64url') };
+    fs.mkdirSync(path.join(home, 'real', 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(home, 'real', 'key.json'), JSON.stringify(far));
+    fs.symlinkSync(path.join(home, 'real', 'sub'), path.join(home, 'sublink'));
+    const seedOf = async (file: string) =>
+      Buffer.from((await resolveIdentity({ keyPath: file, did: 'did:web:x' })).seed).toString('base64url');
+    // sublink/.. is home/real, never home.
+    expect(await seedOf(path.join(home, 'sublink') + '/../key.json')).toBe(far.d);
+    expect(await seedOf(path.join(home, 'real', 'sub') + '/../../key.json')).toBe(near.d);
+    // A slash at the end is dropped, as Python's realpath drops it.
+    expect(await seedOf(path.join(home, 'key.json') + '/')).toBe(near.d);
+    expect(await seedOf(path.join(home, 'key.json') + '//')).toBe(near.d);
+    fs.symlinkSync(path.join(home, 'real', 'key.json'), path.join(home, 'far-link.json'));
+    expect(await seedOf(path.join(home, 'far-link.json') + '/')).toBe(far.d);
   });
 
   it('refuses a FIFO, directly or through a link, without opening it', async () => {
