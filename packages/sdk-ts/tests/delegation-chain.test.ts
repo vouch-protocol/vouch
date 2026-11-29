@@ -80,6 +80,33 @@ describe('delegation-chain vector', () => {
     });
   }
 
+  // test-vectors/delegation-chain/grant-proofs-pq.json: a grant's ML-DSA-44
+  // member is checked whenever its key is known, and required when
+  // post-quantum is required; the earlier composite needs its key.
+  const PQ = JSON.parse(fs.readFileSync(path.join(path.dirname(VECTOR), 'grant-proofs-pq.json'), 'utf-8')) as {
+    cases: Array<{
+      name: string;
+      now: string;
+      trustedRoots: string[];
+      mldsa44Keys: Record<string, string>;
+      requirePostQuantum: boolean;
+      credential: Record<string, unknown>;
+      expected: string | null;
+    }>;
+  };
+  for (const c of PQ.cases) {
+    test(`post-quantum grant: ${c.name}`, async () => {
+      expect(
+        await verifyDelegationChain(c.credential, {
+          now: new Date(c.now),
+          trustedRoots: c.trustedRoots,
+          requirePostQuantum: c.requirePostQuantum,
+          mldsa44KeyResolver: (did: string) => c.mldsa44Keys[did] ?? null,
+        })
+      ).toBe(c.expected);
+    });
+  }
+
   test('a pinned root that is not the chain root is refused', async () => {
     const valid = CASES.find((c) => c.name === 'valid_two_hop')!;
     expect(
