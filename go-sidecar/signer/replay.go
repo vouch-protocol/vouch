@@ -61,6 +61,22 @@ func replayKey(credential map[string]any, issuer string) (string, bool) {
 	return key, key != ""
 }
 
+// TimedReplayStore is a ReplayStore that takes the verification time, so a
+// verification at a fixed time (WithNow) checks and marks at that time.
+// MemoryReplayStore implements it.
+type TimedReplayStore interface {
+	ReplayStore
+	CheckAndMarkAt(key string, expiresAt, now time.Time) (fresh bool, err error)
+}
+
+// checkAndMarkAt uses the store's timed form when it has one.
+func checkAndMarkAt(store ReplayStore, key string, expiresAt, now time.Time) (bool, error) {
+	if timed, ok := store.(TimedReplayStore); ok {
+		return timed.CheckAndMarkAt(key, expiresAt, now)
+	}
+	return store.CheckAndMark(key, expiresAt)
+}
+
 // DefaultMaxReplayWindow is the longest validity window that is single use:
 // a credential valid for longer is not tracked, so a store never remembers a
 // credential for longer than this.
@@ -107,11 +123,22 @@ func NewMemoryReplayStore(capacity int) *MemoryReplayStore {
 	return &MemoryReplayStore{entries: make(map[string]time.Time), capacity: capacity, now: time.Now}
 }
 
-// CheckAndMark implements ReplayStore.
+// CheckAndMark implements ReplayStore at the store's clock.
 func (s *MemoryReplayStore) CheckAndMark(key string, expiresAt time.Time) (bool, error) {
+	if s == nil {
+		return false, errors.New("vouch: nil replay store")
+	}
+	return s.CheckAndMarkAt(key, expiresAt, s.now())
+}
+
+// CheckAndMarkAt implements TimedReplayStore: an entry counts as live while
+// now is not after its expiry.
+func (s *MemoryReplayStore) CheckAndMarkAt(key string, expiresAt, now time.Time) (bool, error) {
+	if s == nil {
+		return false, errors.New("vouch: nil replay store")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := s.now()
 	if exp, seen := s.entries[key]; seen {
 		if !now.After(exp) {
 			return false, nil

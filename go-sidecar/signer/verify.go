@@ -16,6 +16,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -76,6 +77,9 @@ var (
 	// ErrCredentialAlreadyUsed: the credential was accepted before; a second
 	// presentation is refused.
 	ErrCredentialAlreadyUsed = errors.New("this credential was already used")
+
+	// ErrReplayWindow: WithMaxReplayWindow was given zero or a negative window.
+	ErrReplayWindow = errors.New("vouch: the replay window must be positive")
 )
 
 // SupportedVouchVersions lists every credentialSubject.vouchVersion this
@@ -152,16 +156,13 @@ func WithPublicKey(key []byte) VerifyOption {
 	return func(c *verifyConfig) { c.publicKey = key }
 }
 
-// WithMLDSA44PublicKey supplies the issuer's ML-DSA-44 key. It also means the
-// caller requires the post-quantum profile: the credential must carry a proof
-// set, and every delegation grant must carry a valid dual proof.
+// WithMLDSA44PublicKey supplies the credential issuer's ML-DSA-44 key. It
+// means the credential itself must carry a post-quantum proof (a proof set, or
+// the earlier composite proof). It applies to the credential only: a
+// delegation grant's ML-DSA-44 member is checked when that grant issuer's key
+// is known (WithMLDSA44KeyResolver), and required with WithRequirePostQuantum.
 func WithMLDSA44PublicKey(key *mldsa44.PublicKey) VerifyOption {
-	return func(c *verifyConfig) {
-		c.mldsa44 = key
-		if key != nil {
-			c.requirePQ = true
-		}
-	}
+	return func(c *verifyConfig) { c.mldsa44 = key }
 }
 
 // WithNow evaluates the validity windows at this protocol time instead of the
@@ -230,9 +231,10 @@ func WithMLDSA44KeyResolver(resolver MLDSA44KeyResolver) VerifyOption {
 	return func(c *verifyConfig) { c.mldsaResolver = resolver }
 }
 
-// WithRequirePostQuantum requires the post-quantum profile: the credential
-// must carry a proof set (so WithMLDSA44PublicKey is needed too) and every
-// delegation grant must carry a valid dual proof.
+// WithRequirePostQuantum requires the post-quantum profile everywhere: the
+// credential must carry a post-quantum proof (so WithMLDSA44PublicKey is
+// needed too) and so must every delegation grant, with its issuer's ML-DSA-44
+// key known.
 func WithRequirePostQuantum() VerifyOption {
 	return func(c *verifyConfig) { c.requirePQ = true }
 }
@@ -243,11 +245,31 @@ func WithRequirePostQuantum() VerifyOption {
 // until validUntil plus the skew; a second presentation is refused with
 // ErrCredentialAlreadyUsed. VerifyWith uses DefaultReplayStore when no store
 // is given.
+//
+// A nil store (or a typed nil such as a nil *MemoryReplayStore) means the
+// default store; only WithoutReplayStore turns replay protection off.
 func WithReplayStore(store ReplayStore) VerifyOption {
 	return func(c *verifyConfig) {
-		c.replay = store
-		c.noReplay = store == nil
+		if isNilStore(store) {
+			c.replay = nil
+		} else {
+			c.replay = store
+		}
+		c.noReplay = false
 	}
+}
+
+// isNilStore reports whether store is nil or a typed nil pointer.
+func isNilStore(store ReplayStore) bool {
+	if store == nil {
+		return true
+	}
+	v := reflect.ValueOf(store)
+	switch v.Kind() {
+	case reflect.Ptr, reflect.Map, reflect.Func, reflect.Interface, reflect.Slice, reflect.Chan:
+		return v.IsNil()
+	}
+	return false
 }
 
 // WithoutReplayStore turns replay protection off for this call: the same
@@ -262,9 +284,17 @@ func WithoutReplayStore() VerifyOption {
 // WithMaxReplayWindow sets the longest validity window that is single use
 // (default DefaultMaxReplayWindow, 12 hours). A credential with a longer
 // window is neither refused nor tracked: long-lived credentials such as badges
-// are meant to be shown many times.
+// are meant to be shown many times. A window of zero or less is an error.
 func WithMaxReplayWindow(d time.Duration) VerifyOption {
-	return func(c *verifyConfig) { c.maxReplayWindow = d }
+	return func(c *verifyConfig) {
+		if d <= 0 {
+			if c.err == nil {
+				c.err = ErrReplayWindow
+			}
+			return
+		}
+		c.maxReplayWindow = d
+	}
 }
 
 // WithStatusFetcher checks credentialStatus (Specification §11.2) with the
@@ -399,19 +429,27 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		return false, nil, nil
 	}
 
-	// The key that checks the proof (D1): supplied, or read from a did:key.
+	// The key that checks the proof (D1, D31): the supplied key, else the
+	// caller's key sources (trusted root keys, chain keys, the key resolver),
+	// else the did:key itself. For a did:key issuer every key must be the one
+	// the DID encodes, and a did:key that does not decode refuses.
 	publicKey := cfg.publicKey
 	if IsDIDKey(issuer) {
 		resolved, err := Ed25519FromDIDKey(issuer)
 		if err != nil {
 			return false, nil, nil //nolint:nilerr // an unusable did:key is an invalid credential
 		}
-		if publicKey == nil {
-			publicKey = resolved
-		} else if !ed25519.PublicKey(publicKey).Equal(resolved) {
+		if publicKey != nil && !ed25519.PublicKey(publicKey).Equal(resolved) {
 			// The proof names the did:key's own key; a different key cannot
 			// stand in for it.
 			return false, nil, nil
+		}
+	}
+	if publicKey == nil {
+		if k := resolveChainKey(issuer, cfg.rootKeys, cfg.keyResolver); k != nil {
+			publicKey = k
+		} else if IsDIDKey(issuer) {
+			return false, nil, nil // a supplied key was not the did:key's own
 		}
 	}
 	if publicKey == nil {
@@ -460,7 +498,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if !proofOK {
 		return false, nil, nil
 	}
-	if cfg.requirePQ && !carriesPostQuantumProof(credential["proof"]) {
+	if (cfg.requirePQ || cfg.mldsa44 != nil) && !carriesPostQuantumProof(credential["proof"]) {
 		return false, nil, nil
 	}
 
@@ -549,7 +587,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	// Replay (D3): only after every other check passed.
 	if cfg.replay != nil {
 		maxWindow := cfg.maxReplayWindow
-		if maxWindow <= 0 {
+		if maxWindow == 0 {
 			maxWindow = DefaultMaxReplayWindow
 		}
 		// A credential valid for longer than the replay window is meant to
@@ -559,7 +597,9 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 			if !ok {
 				return false, nil, nil
 			}
-			fresh, err := cfg.replay.CheckAndMark(key, validUntil.Add(time.Duration(cfg.skew)*time.Second))
+			// The store checks and marks at the verification time, so a
+			// verification at a fixed time (WithNow) is judged at that time.
+			fresh, err := checkAndMarkAt(cfg.replay, key, validUntil.Add(time.Duration(cfg.skew)*time.Second), now)
 			if err != nil {
 				return false, nil, fmt.Errorf("%w: %v", ErrReplayStore, err)
 			}

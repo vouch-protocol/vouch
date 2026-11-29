@@ -76,6 +76,15 @@ type VerifyDelegatedChainOptions struct {
 	RequireAction   string
 	RequireTarget   string
 	RequireResource string
+
+	// ReplayStore remembers the leaf (the action credential; grants are never
+	// marked) after every chain check passes, so the same action cannot be
+	// presented twice. nil means DefaultReplayStore. Leaves valid for longer
+	// than 12 hours are not tracked.
+	ReplayStore ReplayStore
+
+	// WithoutReplay turns replay protection off for this call.
+	WithoutReplay bool
 }
 
 // VerifyDelegatedChain verifies a delegation chain from a trusted root down to
@@ -112,7 +121,8 @@ func VerifyDelegatedChain(
 		chainKeys[did] = ed25519.PublicKey(k)
 		rootDIDs = append(rootDIDs, did)
 	}
-	now := formatISO8601(time.Now())
+	nowTime := time.Now().UTC()
+	now := nowTime.Format(time.RFC3339Nano)
 
 	passports := make([]*CredentialPassport, 0, len(credentials))
 	for index, cred := range credentials {
@@ -200,6 +210,32 @@ func VerifyDelegatedChain(
 	for _, c := range checks {
 		if c.expected != "" && c.actual != c.expected {
 			return FleetResult{OK: false, Leaf: leaf, Reason: fmt.Sprintf("leaf intent.%s != %q", c.field, c.expected)}
+		}
+	}
+
+	// Replay (D3): only the leaf, only after every chain check passed.
+	if !opts.WithoutReplay {
+		store := opts.ReplayStore
+		if isNilStore(store) {
+			store = DefaultReplayStore()
+		}
+		from, err1 := parseISO8601(leaf.ValidFrom)
+		until, err2 := parseISO8601(leaf.ValidUntil)
+		if err1 != nil || err2 != nil {
+			return FleetResult{OK: false, Leaf: leaf, Reason: "leaf validity window is malformed"}
+		}
+		if until.Sub(from) <= DefaultMaxReplayWindow {
+			key, ok := replayKey(leaf.RawCredential, leaf.Issuer)
+			if !ok {
+				return FleetResult{OK: false, Leaf: leaf, Reason: "leaf has no proof value to track"}
+			}
+			fresh, err := checkAndMarkAt(store, key, until.Add(time.Duration(skew)*time.Second), nowTime)
+			if err != nil {
+				return FleetResult{OK: false, Leaf: leaf, Reason: ErrReplayStore.Error()}
+			}
+			if !fresh {
+				return FleetResult{OK: false, Leaf: leaf, Reason: ErrCredentialAlreadyUsed.Error()}
+			}
 		}
 	}
 

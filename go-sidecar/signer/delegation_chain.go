@@ -17,8 +17,9 @@ import (
 // vouch.verifier.verify_delegation_chain (Python is the reference); the shared
 // vectors in test-vectors/delegation-chain are the contract.
 //
-// rootDIDs names the trusted root DIDs the chain must start from; with none
-// (nil or empty) a present chain is refused with "untrusted_principal".
+// rootDIDs names the trusted roots the chain must start from (a bare domain
+// means its did:web; a root that is neither a DID nor a domain refuses); with
+// none (nil or empty) a present chain is refused with "untrusted_principal".
 // rootKeys supplies keys for non-did:key grant issuers; did:key issuers
 // resolve offline, and a supplied key for a did:key must be the key the DID
 // encodes.
@@ -27,8 +28,8 @@ import (
 // is larger than MaxEncodedChainBytes is refused with
 // "verifier_budget_exceeded" (there is no fixed depth limit), then the
 // trusted roots must be known, then the link fields alone must show a
-// continuous chain (each link's issuer is the previous link's subject) that
-// starts at a trusted root.
+// continuous chain (each link's issuer is the previous link's subject, the last
+// link's subject is the credential's issuer) that starts at a trusted root.
 func VerifyDelegationChain(
 	credential map[string]any,
 	nowISO string,
@@ -43,11 +44,32 @@ func VerifyDelegationChain(
 	if err != nil {
 		return "malformed_delegation"
 	}
+	// Roots are read the way every verifier reads them: a bare domain means
+	// its did:web, and a root that is neither a DID nor a domain refuses.
+	normalizedDIDs := make([]string, 0, len(rootDIDs))
+	for _, r := range rootDIDs {
+		did, err := NormalizeTrustedRoot(r)
+		if err != nil {
+			return reasonUntrustedPrincipal
+		}
+		normalizedDIDs = append(normalizedDIDs, did)
+	}
+	var normalizedKeys map[string]ed25519.PublicKey
+	if rootKeys != nil {
+		normalizedKeys = make(map[string]ed25519.PublicKey, len(rootKeys))
+		for r, k := range rootKeys {
+			did, err := NormalizeTrustedRoot(r)
+			if err != nil {
+				return reasonUntrustedPrincipal
+			}
+			normalizedKeys[did] = k
+		}
+	}
 	reason, _ := verifyDelegationChainCfg(credential, chainConfig{
 		now:      now,
 		skew:     clockSkewSeconds,
-		rootKeys: rootKeys,
-		rootDIDs: rootDIDs,
+		rootKeys: normalizedKeys,
+		rootDIDs: normalizedDIDs,
 	})
 	return reason
 }
@@ -126,6 +148,9 @@ func verifyDelegationChainCfg(credential map[string]any, cfg chainConfig) (strin
 			return reasonSubjectIssuer, nil
 		}
 	}
+	if chain[len(chain)-1]["subject"].(string) != credentialIssuerDID(credential) {
+		return reasonSubjectIssuer, nil
+	}
 	if !containsDID(cfg.rootDIDs, chain[0]["issuer"].(string)) {
 		return reasonUntrustedPrincipal, nil
 	}
@@ -153,14 +178,16 @@ func verifyDelegationChainCfg(credential map[string]any, cfg chainConfig) (strin
 		if bound, ok := link["parentProofValue"]; ok {
 			// A present null is malformed, never "absent" (D29); any other
 			// value must bind to the grant's proof.
-			if bound == nil {
+			s, isString := bound.(string)
+			if !isString {
+				// null or any other non-string value is malformed (D29).
 				return reasonMalformedDelegation, nil
 			}
 			binding := parentProofBindingValue(grant)
 			if len(binding) > 64 {
 				binding = binding[:64]
 			}
-			if s, isString := bound.(string); !isString || s != binding {
+			if s != binding {
 				return "delegation_link_tampered", nil
 			}
 		}
@@ -190,10 +217,6 @@ func verifyDelegationChainCfg(credential map[string]any, cfg chainConfig) (strin
 			return reasonMalformedDelegation, nil
 		}
 		grants = append(grants, grant)
-	}
-
-	if chain[len(chain)-1]["subject"].(string) != credentialIssuerDID(credential) {
-		return reasonSubjectIssuer, nil
 	}
 
 	views := make([]map[string]any, 0, len(grants)+1)

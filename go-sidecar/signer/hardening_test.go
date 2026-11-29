@@ -667,6 +667,9 @@ func TestOversizedChainIsRefusedBeforeSignatures(t *testing.T) {
 	}
 }
 
+// The leaf's ML-DSA-44 key applies to the leaf only (D33, L6). Grants need a
+// post-quantum proof with WithRequirePostQuantum, and their ML-DSA member is
+// checked whenever the grant issuer's key is known.
 func TestPostQuantumRequirementCoversEveryGrant(t *testing.T) {
 	root := hybridSigner(t)
 	leaf := hybridSigner(t)
@@ -686,10 +689,21 @@ func TestPostQuantumRequirementCoversEveryGrant(t *testing.T) {
 		}
 		return nil, errors.New("unknown")
 	})
-	if ok, _, _ := VerifyWith(cred, WithMLDSA44PublicKey(leaf.PublicKeyMLDSA44()), WithTrustedRoots(root.DID()), resolver); ok {
-		t.Fatal("a classical grant passed under the post-quantum requirement")
+	leafKey := WithMLDSA44PublicKey(leaf.PublicKeyMLDSA44())
+	roots := WithTrustedRoots(root.DID())
+	// The leaf's key alone does not make a classical grant post-quantum.
+	if ok, _, err := VerifyWith(cred, leafKey, roots, resolver, WithoutReplayStore()); !ok || err != nil {
+		t.Fatalf("classical grant under a post-quantum leaf: %v %v", ok, err)
 	}
-	// Classical verification of the same chain still works when PQ is not required.
+	// Required everywhere, a classical grant is refused.
+	if ok, _, _ := VerifyWith(cred, leafKey, roots, resolver, WithRequirePostQuantum(), WithoutReplayStore()); ok {
+		t.Fatal("a classical grant passed under WithRequirePostQuantum")
+	}
+	// The leaf's own proof is still post-quantum checked.
+	if ok, _, _ := VerifyWith(classicalGrant, WithMLDSA44PublicKey(root.PublicKeyMLDSA44()), WithoutReplayStore()); ok {
+		t.Fatal("a classical credential passed with an ML-DSA-44 key supplied")
+	}
+
 	pqGrant, _ := root.SignHybrid(SignOptions{Intent: map[string]any{
 		"action": "read", "target": "t", "resource": "https://x/a", "delegatee": leaf.DID(),
 	}, ValidSeconds: 600})
@@ -699,12 +713,27 @@ func TestPostQuantumRequirementCoversEveryGrant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _, err := VerifyWith(pqCred, WithMLDSA44PublicKey(leaf.PublicKeyMLDSA44()), WithTrustedRoots(root.DID()), resolver, WithoutReplayStore()); !ok || err != nil {
+	if ok, _, err := VerifyWith(pqCred, leafKey, roots, resolver, WithRequirePostQuantum(), WithoutReplayStore()); !ok || err != nil {
 		t.Fatalf("post-quantum chain refused: %v", err)
 	}
-	// Without the grant issuer's ML-DSA key, the grant cannot be checked.
-	if ok, _, _ := VerifyWith(pqCred, WithMLDSA44PublicKey(leaf.PublicKeyMLDSA44()), WithTrustedRoots(root.DID()), WithoutReplayStore()); ok {
+	// Required everywhere, a grant whose issuer's ML-DSA key is unknown fails.
+	if ok, _, _ := VerifyWith(pqCred, leafKey, roots, WithRequirePostQuantum(), WithoutReplayStore()); ok {
 		t.Fatal("a grant verified without its issuer's ML-DSA-44 key")
+	}
+	// A known grant ML key is checked: a broken ML member refuses.
+	broken := deepCopy(t, pqGrant)
+	broken["proof"].([]any)[1].(map[string]any)["proofValue"] = "uAAAA"
+	brokenCred, err := leaf.SignHybrid(SignOptions{Intent: map[string]any{
+		"action": "read", "target": "t", "resource": "https://x/a",
+	}, ParentCredential: broken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _, _ := VerifyWith(brokenCred, leafKey, roots, resolver, WithoutReplayStore()); ok {
+		t.Fatal("a broken ML member passed with its key known")
+	}
+	if ok, _, err := VerifyWith(brokenCred, leafKey, roots, WithoutReplayStore()); !ok || err != nil {
+		t.Fatalf("unknown grant ML key, classical check: %v %v", ok, err)
 	}
 }
 
