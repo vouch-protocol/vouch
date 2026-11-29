@@ -206,14 +206,7 @@ func main() {
 	})
 
 	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      15 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
+	srv := newHTTPServer(addr, handler)
 
 	publicKey, _ := s.PublicKeyMultikey()
 	logger.Info("vouch-sidecar listening",
@@ -247,6 +240,21 @@ func main() {
 		srv.Shutdown(shutdown)
 	}
 	tracer.close()
+}
+
+// newHTTPServer is the server the sidecar listens with. "OPTIONS *" reaches
+// the handler too (which refuses a target that is not a path, as the Python
+// and TypeScript sidecars do) instead of Go's built-in answer.
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:                         addr,
+		Handler:                      handler,
+		ReadHeaderTimeout:            5 * time.Second,
+		ReadTimeout:                  15 * time.Second,
+		WriteTimeout:                 15 * time.Second,
+		IdleTimeout:                  60 * time.Second,
+		DisableGeneralOptionsHandler: true,
+	}
 }
 
 // newSigner builds the signer for an identity and says where its post-quantum

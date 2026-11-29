@@ -149,7 +149,8 @@ func loadAllowlist(path, did string) (map[string]bool, error) {
 	if err := json.Unmarshal(raw, &doc); err != nil || doc == nil {
 		return nil, fmt.Errorf("%s is not an allow-list", path)
 	}
-	if issuer, ok := member(doc, "issuer"); ok && !strings.HasPrefix(strings.TrimSpace(string(issuer)), `"`) {
+	// An issuer that is there must be text; null is not a DID either.
+	if issuer, ok := doc["issuer"]; ok && !strings.HasPrefix(strings.TrimSpace(string(issuer)), `"`) {
 		return nil, fmt.Errorf("%s cannot be used: its issuer is not a DID", path)
 	}
 	if issuer, ok := doc["issuer"]; ok && pyTruthy(issuer) {

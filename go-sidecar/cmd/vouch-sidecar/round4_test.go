@@ -153,6 +153,17 @@ func TestKeyFilePrivateKeyNullAndPaths(t *testing.T) {
 	}
 }
 
+func TestOptionsStarIsRefusedAsATargetThatIsNotAPath(t *testing.T) {
+	srv := httptest.NewUnstartedServer(nil)
+	srv.Config = newHTTPServer("", localHandler(t, newTestSigner(t), serverConfig{}))
+	srv.Start()
+	defer srv.Close()
+	status, text, _ := rawExchange(t, strings.TrimPrefix(srv.URL, "http://"), "OPTIONS * HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+	if status != http.StatusBadRequest || text != "the request target must be a path" {
+		t.Fatalf("OPTIONS *: %d %q", status, text)
+	}
+}
+
 func TestHealthModeIsStandard(t *testing.T) {
 	for sensitive, want := range map[bool]string{false: "standard", true: "sensitive"} {
 		for _, hybrid := range []bool{false, true} {

@@ -344,7 +344,6 @@ func TestAllowlistIsReadByExactNames(t *testing.T) {
 		`{"actions":[{"name":"read"},{"name":"~ud800"}]}`:                              "read",
 		`{"actions":[{"name":"~ud800"},{"name":"read"}]}`:                              "read",
 		`{"actions":[{"name":"a"}],"actions":[{"name":"read"}]}`:                       "read",
-		`{"issuer":null,"actions":[{"name":"read"}]}`:                                  "read",
 		`{"issuer":"","actions":[{"name":"read"}]}`:                                    "read",
 		`{"issuer":"` + testDID + `","actions":[{"name":"read"}]}`:                     "read",
 	} {
@@ -370,6 +369,7 @@ func TestAllowlistIsReadByExactNames(t *testing.T) {
 		`{"issuer":true,"actions":[{"name":"read"}]}`:                         "cannot be used: its issuer is not a DID",
 		`{"issuer":0,"actions":[{"name":"read"}]}`:                            "cannot be used: its issuer is not a DID",
 		`{"issuer":["did:web:x"],"actions":[{"name":"read"}]}`:                "cannot be used: its issuer is not a DID",
+		`{"issuer":null,"actions":[{"name":"read"}]}`:                         "cannot be used: its issuer is not a DID",
 		`{"issuer":{},"actions":[{"name":"read"}]}`:                           "cannot be used: its issuer is not a DID",
 		`{"issuer":"did:web:other","actions":[{"name":"read"}]}`:              "but this sidecar signs as",
 	} {
