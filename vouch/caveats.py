@@ -38,12 +38,34 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
 
+from cryptography.exceptions import InvalidSignature
+
 from . import data_integrity
+from .attenuation import (
+    MAX_JSON_NESTING,
+    _is_number,
+    _json_equal,
+    _string_set,
+    chain_budget_exceeded,
+    inherit,
+    json_nesting_exceeds,
+    malformed_dimension,
+    non_expansion,
+    resource_within,
+)
 from .jcs import canonicalize
+from .timefmt import (
+    ProtocolTimeError,
+    check_clock_skew,
+    parse_protocol_time,
+    resolve_now,
+    window_state,
+)
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -62,6 +84,10 @@ REASON_EXPIRED = "capability_expired"
 REASON_NOT_YET_VALID = "capability_not_yet_valid"
 REASON_MALFORMED_LINK = "capability_malformed"
 REASON_REVOKED = "capability_revoked"
+REASON_MALFORMED_CAVEAT = "caveat_malformed"
+# Prefix for a context whose action, target or resource the chain does not grant
+# (the full reason is "outside_capability:<dimension>").
+REASON_OUTSIDE_CAPABILITY = "outside_capability"
 
 # Default lifetime of a capability link when the issuer does not choose one.
 DEFAULT_CAPABILITY_VALID_SECONDS = 3600
@@ -103,17 +129,23 @@ def _attach_proof(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
 
 
 def _parse_time(value: Any) -> Optional[datetime]:
-    if not isinstance(value, str) or not value:
-        return None
+    """A protocol time (the strict grammar in `vouch.timefmt`), else None."""
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
-    except ValueError:
+        return parse_protocol_time(value)
+    except ProtocolTimeError:
         return None
 
 
-def _link_view(link: Dict[str, Any]) -> Dict[str, Any]:
-    """A capability link as the six-dimension shape `non_expansion` compares."""
-    att = (link.get("credentialSubject") or {}).get("attenuation") or {}
+def _link_view(link: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """A capability link as the six-dimension shape `non_expansion` compares,
+    or None when its subject or attenuation is not an object. A key that is
+    present keeps its value (null included), so null is refused, not ignored."""
+    subject = link.get("credentialSubject")
+    if not isinstance(subject, dict):
+        return None
+    att = subject.get("attenuation", {})
+    if not isinstance(att, dict):
+        return None
     view: Dict[str, Any] = {
         "intent": {k: att[k] for k in ("action", "target", "resource") if k in att},
         "validFrom": link.get("validFrom"),
@@ -137,8 +169,90 @@ def _revocation_oracle(
 
 
 def _type_list(credential: Dict[str, Any]) -> list:
-    t = credential.get("type") or []
-    return [t] if isinstance(t, str) else list(t)
+    t = credential.get("type")
+    if isinstance(t, str):
+        return [t]
+    return list(t) if isinstance(t, list) else []
+
+
+def _proof_bound_to_issuer(link: Dict[str, Any]) -> bool:
+    """The link's proof is made for assertionMethod by a key of its issuer."""
+    proof = link.get("proof")
+    issuer = link.get("issuer")
+    if not isinstance(proof, dict) or not isinstance(issuer, str):
+        return False
+    vm = proof.get("verificationMethod")
+    return (
+        proof.get("proofPurpose") == "assertionMethod"
+        and isinstance(vm, str)
+        and vm.split("#", 1)[0] == issuer
+    )
+
+
+# The params each standard caveat needs: name -> "str" | "num" | "list".
+_CAVEAT_PARAMS: Dict[str, Dict[str, str]] = {
+    "value_ceiling": {"field": "str", "max": "num"},
+    "running_total_ceiling": {"field": "str", "total_field": "str", "max": "num"},
+    "time_window": {"field": "str", "start": "num", "end": "num"},
+    "allowlist": {"field": "str", "values": "list"},
+    "flag_true": {"field": "str"},
+    "incident_gate": {"field": "str"},
+    "rate_limit": {"count_field": "str", "max_count": "num"},
+}
+
+
+def _caveat_well_formed(cav: Any) -> bool:
+    """A caveat is an object; its id, when present, a string; its params, when
+    present, an object. A standard type also needs its params, each of the
+    right kind."""
+    if not isinstance(cav, dict):
+        return False
+    if "id" in cav and not isinstance(cav["id"], str):
+        return False
+    params = cav.get("params", {})
+    if not isinstance(params, dict):
+        return False
+    spec = _CAVEAT_PARAMS.get(cav.get("type"))  # type: ignore[arg-type]
+    if spec is None:
+        return True  # unknown or custom types deny later with their own reason
+    for name, kind in spec.items():
+        if name not in params:
+            return False
+        v = params[name]
+        if kind == "str" and not isinstance(v, str):
+            return False
+        if kind == "num" and not _is_number(v):
+            return False
+        if kind == "list" and not isinstance(v, list):
+            return False
+    return True
+
+
+def _link_caveats(link: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+    """A link's caveats, or None when they are malformed."""
+    subject = link.get("credentialSubject")
+    cavs = subject.get("caveats", []) if isinstance(subject, dict) else []
+    if cavs is None:
+        cavs = []
+    if not isinstance(cavs, list) or not all(_caveat_well_formed(c) for c in cavs):
+        return None
+    return cavs
+
+
+def _context_scope_reason(effective: Dict[str, Any], context: Dict[str, Any]) -> Optional[str]:
+    """Refuse a context whose action, target or resource the chain does not
+    grant. A dimension the context leaves out is not checked."""
+    intent = effective.get("intent", {})
+    for dim in ("action", "target"):
+        if dim in context and dim in intent:
+            value = context[dim]
+            if not isinstance(value, str) or value not in _string_set(intent[dim]):
+                return f"{REASON_OUTSIDE_CAPABILITY}:{dim}"
+    if "resource" in context and "resource" in intent:
+        value = context["resource"]
+        if not isinstance(value, str) or not resource_within(value, intent["resource"]):
+            return f"{REASON_OUTSIDE_CAPABILITY}:resource"
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -184,11 +298,11 @@ def rate_limit(cav_id: str, *, count_field: str = "recentCount", max_count: int)
     return caveat(cav_id, "rate_limit", count_field=count_field, max_count=max_count)
 
 
-def _num(ctx: Dict[str, Any], key: str) -> float:
+def _num(ctx: Dict[str, Any], key: str) -> Optional[Union[int, float]]:
+    """The context's number at ``key``, or None when it is missing or not a
+    number (a caveat that needs it then denies)."""
     v = ctx.get(key)
-    if not isinstance(v, (int, float)) or isinstance(v, bool):
-        raise CaveatError(f"context.{key} must be a number")
-    return float(v)
+    return v if _is_number(v) else None
 
 
 def evaluate_caveat(cav: Dict[str, Any], context: Dict[str, Any]) -> Tuple[bool, Optional[str]]:
@@ -198,26 +312,37 @@ def evaluate_caveat(cav: Dict[str, Any], context: Dict[str, Any]) -> Tuple[bool,
     Returns ``(True, None)`` if the caveat is satisfied, else
     ``(False, reason)``. Deterministic: no clock, randomness, or I/O; every input
     comes from ``context``. An unknown standard type, or a custom module with no
-    registered runtime, denies with a structured reason.
+    registered runtime, denies with a structured reason; so does a caveat whose
+    params are malformed (``caveat_malformed``). A number the caveat needs that
+    the context lacks denies the caveat.
     """
+    if not _caveat_well_formed(cav) or not isinstance(context, dict):
+        return (False, REASON_MALFORMED_CAVEAT)
     t = cav.get("type")
-    p = cav.get("params") or {}
+    p = cav.get("params", {})
+    cav_id = cav.get("id")
+    denied = (False, f"caveat_denied:{cav_id}" if isinstance(cav_id, str) else "caveat_denied")
 
     if t == "value_ceiling":
-        ok = _num(context, p["field"]) <= p["max"]
+        v = _num(context, p["field"])
+        ok = v is not None and v <= p["max"]
     elif t == "running_total_ceiling":
-        ok = _num(context, p["total_field"]) + _num(context, p["field"]) <= p["max"]
+        total, amount = _num(context, p["total_field"]), _num(context, p["field"])
+        ok = total is not None and amount is not None and total + amount <= p["max"]
     elif t == "time_window":
         h = _num(context, p["field"])
-        ok = p["start"] <= h < p["end"]
+        ok = h is not None and p["start"] <= h < p["end"]
     elif t == "allowlist":
-        ok = context.get(p["field"]) in p["values"]
+        ok = p["field"] in context and any(
+            _json_equal(context[p["field"]], allowed) for allowed in p["values"]
+        )
     elif t == "flag_true":
         ok = context.get(p["field"]) is True
     elif t == "incident_gate":
         ok = context.get(p["field"]) is True
     elif t == "rate_limit":
-        ok = _num(context, p["count_field"]) < p["max_count"]
+        n = _num(context, p["count_field"])
+        ok = n is not None and n < p["max_count"]
     elif cav.get("moduleHash"):
         # A custom WASM caveat: the escape hatch. Denies here until a conforming
         # deterministic runtime is registered to evaluate the pinned module.
@@ -225,7 +350,7 @@ def evaluate_caveat(cav: Dict[str, Any], context: Dict[str, Any]) -> Tuple[bool,
     else:
         return (False, REASON_UNKNOWN_TYPE)
 
-    return (True, None) if ok else (False, f"caveat_denied:{cav.get('id')}")
+    return (True, None) if ok else denied
 
 
 # ---------------------------------------------------------------------------
@@ -251,12 +376,19 @@ def build_capability(
     The link is valid for `valid_seconds` from `valid_from` (default now). A
     child link is clamped inside its parent's window.
     """
-    if valid_seconds <= 0:
-        raise CaveatError("valid_seconds must be positive")
-    start = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    if isinstance(valid_seconds, bool) or not isinstance(valid_seconds, int) or valid_seconds <= 0:
+        raise CaveatError("valid_seconds must be a positive integer")
+    try:
+        start = resolve_now(valid_from, "valid_from")
+    except ProtocolTimeError as e:
+        raise CaveatError(str(e)) from e
     start = start.replace(microsecond=0)
     until = start + timedelta(seconds=valid_seconds)
 
+    if not isinstance(attenuation, dict):
+        raise CaveatError("attenuation must be an object")
+    if caveats and not all(_caveat_well_formed(c) for c in caveats):
+        raise CaveatError("every caveat needs a type and well-formed params")
     subject: Dict[str, Any] = {"to": to, "attenuation": dict(attenuation)}
     if caveats:
         subject["caveats"] = list(caveats)
@@ -284,14 +416,31 @@ def build_capability(
 
 
 def chain_caveats(chain: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The accumulated (effective) caveat set of a root-to-leaf chain: the union
-    of every link's caveats, de-duplicated by id, ancestors first."""
-    seen, out = set(), []
+    """The accumulated (effective) caveat set of a root-to-leaf chain: every
+    link's caveats, ancestors first. Only an exact repeat of a caveat already
+    listed is left out, so a descendant's caveat that reuses an ancestor's id,
+    or has no id, is still evaluated.
+
+    Raises:
+        CaveatError: A link or its caveats are malformed.
+    """
+    seen = set()
+    out: List[Dict[str, Any]] = []
     for link in chain:
-        for cav in (link.get("credentialSubject") or {}).get("caveats", []) or []:
-            cid = cav.get("id")
-            if cid not in seen:
-                seen.add(cid)
+        if not isinstance(link, dict):
+            raise CaveatError("a capability link is an object")
+        cavs = _link_caveats(link)
+        if cavs is None:
+            raise CaveatError("a capability link's caveats are malformed")
+        for cav in cavs:
+            if json_nesting_exceeds(cav, MAX_JSON_NESTING):
+                raise CaveatError("a caveat nests too deeply")
+            try:
+                key = json.dumps(cav, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            except (TypeError, ValueError) as e:
+                raise CaveatError(f"a caveat is not plain JSON: {e}") from e
+            if key not in seen:
+                seen.add(key)
                 out.append(cav)
     return out
 
@@ -311,83 +460,130 @@ def verify_capability(
     Verify a capability chain and evaluate its accumulated caveats.
 
     Returns None if the action is allowed, else a structured reason. Checks, in
-    order: each link's signature, validity window, and revocation status; its
-    parent-digest linkage; that it was issued by the delegatee its parent names;
-    that its attenuation is not broader than its parent's; that the chain roots
-    at ``root_issuer`` when given (so a descendant cannot shed an ancestor
-    caveat by presenting a shortened chain); an optional caveat-count budget; and
-    finally every accumulated caveat against ``context``.
+    order: each link's shape, signature (made for assertionMethod by a key of
+    its issuer), validity window, and revocation status; its parent-digest
+    linkage; that it was issued by the delegatee its parent names; that its
+    attenuation is not broader than what its ancestors granted (a dimension a
+    link leaves out is inherited, and a dimension written as null is refused);
+    that the chain roots at ``root_issuer`` when given (so a descendant cannot
+    shed an ancestor caveat by presenting a shortened chain); that the
+    context's ``action``, ``target`` and ``resource``, when the context carries
+    them, are inside the chain's effective attenuation; an optional
+    caveat-count budget; and finally every accumulated caveat against
+    ``context``. Malformed links and caveats are refused with a reason, never
+    with an exception.
 
     Args:
         chain: The delegation links ordered root-first to leaf-last.
         key_resolver: Maps an issuer DID to its verifying key (JWK/Multikey/key).
         context: The proposed action's facts the caveats are evaluated against.
+            Put the action, target and resource being performed in it to have
+            them checked against the chain.
         root_issuer: If set, the first link's issuer must equal this DID.
         max_caveats: Optional ceiling on the accumulated caveat count.
-        now: Evaluation time for the validity windows (default: now, UTC).
+        now: Evaluation time for the validity windows (default: now, UTC). A
+            datetime without a timezone is refused.
         revoked: Optional revocation oracle: a collection of revoked link ids /
             DIDs, or a callable ``is_revoked(id) -> bool``. A chain containing a
             revoked link id, issuer, or delegatee is refused.
-        clock_skew_seconds: Allowed clock drift for the validity windows.
+        clock_skew_seconds: Allowed clock drift for the validity windows, 0 to
+            120 seconds.
+
+    Raises:
+        CaveatError: The chain is empty or not a list, the context is not an
+            object, ``now`` has no timezone, or the skew is out of range.
     """
-    from vouch.attenuation import non_expansion
     from vouch.verifier import _coerce_ed25519_public_key
 
-    if not chain:
+    if not isinstance(chain, list) or not chain:
         raise CaveatError("chain must have at least one link")
-
-    moment = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    if not isinstance(context, dict):
+        raise CaveatError("context must be an object")
+    try:
+        moment = resolve_now(now)
+        check_clock_skew(clock_skew_seconds)
+    except ProtocolTimeError as e:
+        raise CaveatError(str(e)) from e
     is_revoked = _revocation_oracle(revoked)
 
+    try:
+        if chain_budget_exceeded(chain) is not None:
+            return REASON_BUDGET_EXCEEDED
+    except ValueError:
+        return REASON_MALFORMED_LINK
+
+    effective: Dict[str, Any] = {}
     for i, link in enumerate(chain):
-        if CAPABILITY_TYPE not in _type_list(link):
+        if not isinstance(link, dict) or CAPABILITY_TYPE not in _type_list(link):
             return REASON_INVALID_LINK_PROOF
         key = key_resolver(link.get("issuer"))
         resolved = _coerce_ed25519_public_key(key) if key is not None else None
-        if resolved is None:
+        if resolved is None or not _proof_bound_to_issuer(link):
             return REASON_INVALID_LINK_PROOF
         try:
             if not data_integrity.verify_proof(link, resolved):
                 return REASON_INVALID_LINK_PROOF
-        except ValueError:
+        except (ValueError, InvalidSignature):
             return REASON_INVALID_LINK_PROOF
 
-        valid_from = _parse_time(link.get("validFrom"))
-        valid_until = _parse_time(link.get("validUntil"))
-        if valid_from is None or valid_until is None:
+        view = _link_view(link)
+        cavs = _link_caveats(link)
+        if view is None or cavs is None:
             return REASON_MALFORMED_LINK
-        if (moment - valid_until).total_seconds() > clock_skew_seconds:
+        if not isinstance(link.get("validFrom"), str) or not isinstance(
+            link.get("validUntil"), str
+        ):
+            return REASON_MALFORMED_LINK
+        try:
+            state = window_state(
+                moment, link.get("validFrom"), link.get("validUntil"), clock_skew_seconds
+            )
+        except ProtocolTimeError:
+            return REASON_MALFORMED_LINK
+        if state == "inverted":
+            return REASON_MALFORMED_LINK
+        if state == "expired":
             return REASON_EXPIRED
-        if (valid_from - moment).total_seconds() > clock_skew_seconds:
+        if state == "not_yet_valid":
             return REASON_NOT_YET_VALID
 
-        subject = link.get("credentialSubject") or {}
+        subject = link["credentialSubject"]
         for ident in (link.get("id"), link.get("issuer"), subject.get("to")):
             if isinstance(ident, str) and is_revoked(ident):
                 return REASON_REVOKED
 
-        if i > 0:
-            parent = chain[i - 1]
-            parent_ref = subject.get("parent") or {}
-            if parent_ref.get("digest") != _digest(parent):
-                return REASON_BROKEN_CHAIN
-            if link.get("issuer") != (parent.get("credentialSubject") or {}).get("to"):
-                return REASON_NOT_DELEGATEE
-            dimension = non_expansion(_link_view(parent), _link_view(link))
+        if i == 0:
+            dimension = malformed_dimension(view)
             if dimension is not None:
                 return f"scope_exceeds_parent:{dimension}"
+            effective = view
+            continue
+        parent = chain[i - 1]
+        parent_ref = subject.get("parent")
+        if not isinstance(parent_ref, dict) or parent_ref.get("digest") != _digest(parent):
+            return REASON_BROKEN_CHAIN
+        if link.get("issuer") != parent["credentialSubject"].get("to"):
+            return REASON_NOT_DELEGATEE
+        dimension = non_expansion(effective, view)
+        if dimension is not None:
+            return f"scope_exceeds_parent:{dimension}"
+        effective = inherit(effective, view)
 
     if root_issuer is not None and chain[0].get("issuer") != root_issuer:
         return REASON_UNROOTED
 
-    effective = chain_caveats(chain)
-    if max_caveats is not None and len(effective) > max_caveats:
+    reason = _context_scope_reason(effective, context)
+    if reason is not None:
+        return reason
+
+    accumulated = chain_caveats(chain)
+    if max_caveats is not None and len(accumulated) > max_caveats:
         return REASON_BUDGET_EXCEEDED
 
-    for cav in effective:
-        allow, reason = evaluate_caveat(cav, context)
+    for cav in accumulated:
+        allow, why = evaluate_caveat(cav, context)
         if not allow:
-            return reason
+            return why
     return None
 
 
@@ -398,6 +594,8 @@ __all__ = [
     "REASON_NOT_DELEGATEE",
     "REASON_NOT_YET_VALID",
     "REASON_REVOKED",
+    "REASON_MALFORMED_CAVEAT",
+    "REASON_OUTSIDE_CAPABILITY",
     "CaveatError",
     "CAPABILITY_TYPE",
     "caveat",
