@@ -102,9 +102,10 @@ def test_sign_returns_a_credential_that_verifies():
     ok, passport = vouch.verify(credential, keys.public_key_jwk)
     assert ok and passport.action == "read.file"
 
-    # The key the sidecar publishes checks the same credential.
+    # The key the sidecar publishes checks the same credential (a second
+    # check of one credential, so replay protection is off).
     published = get(sc, "/pubkey").json()["publicKeyMultibase"]
-    assert vouch.verify(credential, published)[0]
+    assert vouch.verify(credential, published, replay_store=False)[0]
 
     # Any other key, or any change to the credential, fails.
     assert not vouch.verify(credential, generate_identity("agent.example.com").public_key_jwk)[0]
@@ -1145,16 +1146,23 @@ def test_credential_status_is_signed_on_the_post_quantum_path():
     credential = response.json()
     assert credential["credentialStatus"] == status
     pq_key = get(sc, "/pubkey").json()["mldsa44"]["publicKeyMultibase"]
+    # This checks that the proofs cover the entry; the status list itself is
+    # not published here, so the status check is turned off.
     ok, _ = vouch.Verifier.verify(
-        credential, public_key=keys.public_key_jwk, mldsa44_public_key=pq_key
+        credential, public_key=keys.public_key_jwk, mldsa44_public_key=pq_key, check_status=False
     )
     assert ok
     # Both proofs cover it: another status entry breaks them.
     altered = copy.deepcopy(credential)
     altered["credentialStatus"]["statusListIndex"] = "43"
     assert not vouch.Verifier.verify(
-        altered, public_key=keys.public_key_jwk, mldsa44_public_key=pq_key
+        altered, public_key=keys.public_key_jwk, mldsa44_public_key=pq_key, check_status=False
     )[0]
+    # With the status check on (the default), an unreachable list refuses.
+    outcome = vouch.Verifier.verify(
+        credential, public_key=keys.public_key_jwk, mldsa44_public_key=pq_key
+    )
+    assert outcome == (False, None) and outcome.reason == "status_unavailable"
     assert post(sc, {"intent": INTENT, "credentialStatus": []}, path="/sign/hybrid").status == 400
 
 

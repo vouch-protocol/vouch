@@ -33,6 +33,27 @@ fn jerr<E: std::fmt::Display>(e: E) -> JsError {
     JsError::new(&e.to_string())
 }
 
+/// A clock skew from JavaScript: a number that is a whole count of seconds
+/// from 0 to 120. Anything else (a string, a boolean, NaN, 30.5, 2^32 + 30)
+/// is refused rather than coerced.
+fn skew_arg(v: &JsValue) -> Result<i64, JsError> {
+    let n = v
+        .as_f64()
+        .ok_or_else(|| JsError::new("clockSkewSeconds must be a number"))?;
+    if !n.is_finite() || n.fract() != 0.0 || !(0.0..=120.0).contains(&n) {
+        return Err(JsError::new(
+            "clockSkewSeconds must be a whole number of seconds from 0 to 120",
+        ));
+    }
+    Ok(n as i64)
+}
+
+/// A flag from JavaScript: a real boolean, never a truthy or falsy value.
+fn bool_arg(v: &JsValue, name: &str) -> Result<bool, JsError> {
+    v.as_bool()
+        .ok_or_else(|| JsError::new(&format!("{name} must be true or false")))
+}
+
 // --------------------------------------------------------------------------
 // JCS
 // --------------------------------------------------------------------------
@@ -140,24 +161,143 @@ pub fn verify_proof(credential_json: &str, public_b64: &str) -> Result<bool, JsE
 // Credentials + verification (with temporal window)
 // --------------------------------------------------------------------------
 
+fn verify_verdict(
+    credential_json: &str,
+    public_b64: &str,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    roots: Option<&[String]>,
+) -> Result<String, JsError> {
+    verify_keys_verdict(
+        credential_json,
+        public_b64,
+        None,
+        now_iso,
+        clock_skew_seconds,
+        roots,
+        false,
+    )
+}
+
+fn verify_keys_verdict(
+    credential_json: &str,
+    public_b64: &str,
+    mldsa44_public_b64: Option<String>,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    roots: Option<&[String]>,
+    require_pq: bool,
+) -> Result<String, JsError> {
+    let opts = delegation::ChainOptions {
+        trusted_roots: roots,
+        require_pq,
+        ..Default::default()
+    };
+    let ml = match mldsa44_public_b64 {
+        Some(s) => Some(b64d(&s)?),
+        None => None,
+    };
+    let (r, reason) = credentials::verify_with_keys(
+        &parse(credential_json)?,
+        &b64d(public_b64)?,
+        ml.as_deref(),
+        now_iso,
+        clock_skew_seconds,
+        &opts,
+    )
+    .map_err(jerr)?;
+    Ok(json!({
+        "proofValid": r.proof_valid,
+        "timeValid": r.time_valid,
+        "chainValid": r.chain_valid,
+        "valid": r.is_valid(),
+        "chainReason": reason,
+    })
+    .to_string())
+}
+
+/// Verify a credential's proof, validity window and delegation chain. Returns
+/// {proofValid, timeValid, chainValid, valid, chainReason} as a JSON string. A
+/// credential that carries a delegation chain is refused here because no
+/// trusted starting point is named: use verifyWithRoots for those.
+/// `clockSkewSeconds` is a whole number from 0 to 120. credentialStatus is not
+/// checked here (call checkCredentialStatus), and the core keeps no replay
+/// store: the caller keeps one.
 #[wasm_bindgen(js_name = verify)]
 pub fn verify(
     credential_json: &str,
     public_b64: &str,
     now_iso: &str,
-    clock_skew_seconds: i32,
+    clock_skew_seconds: JsValue,
 ) -> Result<String, JsError> {
-    let r = credentials::verify(
-        &parse(credential_json)?,
-        &b64d(public_b64)?,
+    verify_verdict(
+        credential_json,
+        public_b64,
         now_iso,
-        clock_skew_seconds as i64,
+        skew_arg(&clock_skew_seconds)?,
+        None,
     )
-    .map_err(jerr)?;
-    Ok(
-        json!({ "proofValid": r.proof_valid, "timeValid": r.time_valid, "valid": r.is_valid() })
-            .to_string(),
+}
+
+/// verify with the trusted starting points a delegation chain must begin
+/// from: `trusted_roots_json` is a JSON array of root DID strings, for example
+/// '["did:web:yourcompany.com"]' (a bare domain means its did:web); an empty
+/// list trusts nobody. A credential without a chain needs none. Status and
+/// replay are the caller's, as for verify.
+#[wasm_bindgen(js_name = verifyWithRoots)]
+pub fn verify_with_roots(
+    credential_json: &str,
+    public_b64: &str,
+    now_iso: &str,
+    clock_skew_seconds: JsValue,
+    trusted_roots_json: &str,
+) -> Result<String, JsError> {
+    let roots: Vec<String> = serde_json::from_str(trusted_roots_json)
+        .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
+    verify_verdict(
+        credential_json,
+        public_b64,
+        now_iso,
+        skew_arg(&clock_skew_seconds)?,
+        Some(&roots),
     )
+}
+
+/// The top-level verifier for every proof shape: one eddsa-jcs-2022 proof, a
+/// proof set (Ed25519 and ML-DSA-44) or the earlier composite proof. Pass the
+/// ML-DSA-44 key for the last two (null otherwise); a supplied ML-DSA-44 key
+/// (1312 bytes) means post-quantum is required for this credential, and
+/// `requirePostQuantum` (a real boolean) also requires it of every grant.
+/// Returns the same verdict as verify; status and replay are the caller's.
+#[wasm_bindgen(js_name = verifyWithKeys)]
+pub fn verify_with_keys(
+    credential_json: &str,
+    ed25519_public_b64: &str,
+    mldsa44_public_b64: Option<String>,
+    now_iso: &str,
+    clock_skew_seconds: JsValue,
+    trusted_roots_json: &str,
+    require_post_quantum: JsValue,
+) -> Result<String, JsError> {
+    let roots: Vec<String> = serde_json::from_str(trusted_roots_json)
+        .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
+    verify_keys_verdict(
+        credential_json,
+        ed25519_public_b64,
+        mldsa44_public_b64,
+        now_iso,
+        skew_arg(&clock_skew_seconds)?,
+        Some(&roots),
+        bool_arg(&require_post_quantum, "requirePostQuantum")?,
+    )
+}
+
+/// The replay key for a credential: lowercase hex of SHA-256(issuer || 0x00 ||
+/// SHA-256(proofValue)). The core keeps no state; the caller's replay store
+/// marks this key once a credential verifies.
+#[wasm_bindgen(js_name = replayKey)]
+pub fn replay_key(issuer: &str, proof_value: &str) -> Result<String, JsError> {
+    credentials::replay_key(issuer, proof_value).map_err(jerr)
 }
 
 /// Build a delegation link. Pass null/undefined for the optional validFrom,
@@ -188,13 +328,13 @@ pub fn build_delegation_link(
 pub fn verify_chain_time_bound(
     chain_json: &str,
     now_iso: &str,
-    clock_skew_seconds: i32,
+    clock_skew_seconds: JsValue,
 ) -> Result<bool, JsError> {
     let chain = parse(chain_json)?;
     let arr = chain
         .as_array()
         .ok_or_else(|| JsError::new("chain must be a JSON array"))?;
-    delegation::verify_chain_time_bound(arr, now_iso, clock_skew_seconds as i64).map_err(jerr)
+    delegation::verify_chain_time_bound(arr, now_iso, skew_arg(&clock_skew_seconds)?).map_err(jerr)
 }
 
 /// v1.7 capability-attenuation chain validation. Infallible JSON boundary:
@@ -361,6 +501,9 @@ pub fn verify_composite(
 // Revocation (BitstringStatusList)
 // --------------------------------------------------------------------------
 
+/// Apply the strict status list profile and read the bit. This does not check
+/// the list's signature, issuer or window: a verifier must call
+/// checkCredentialStatus instead.
 #[wasm_bindgen(js_name = verifyStatus)]
 pub fn verify_status(
     credential_status_json: &str,
@@ -371,6 +514,45 @@ pub fn verify_status(
         &parse(status_list_credential_json)?,
     )
     .map_err(jerr)
+}
+
+/// The full status check a verifier must run for a credential that carries
+/// credentialStatus. `status_lists_json` maps each statusListCredential URL to
+/// the list fetched from it. Pass null/undefined for the issuer keys to take a
+/// did:key issuer's key from the DID; the ML-DSA-44 key is needed only for a
+/// list with a dual proof. Returns {ok, reason, detail} as a JSON string.
+#[wasm_bindgen(js_name = checkCredentialStatus)]
+pub fn check_credential_status(
+    credential_json: &str,
+    status_lists_json: &str,
+    issuer_public_b64: Option<String>,
+    issuer_mldsa44_public_b64: Option<String>,
+    now_iso: &str,
+    clock_skew_seconds: JsValue,
+) -> Result<String, JsError> {
+    let skew = skew_arg(&clock_skew_seconds)?;
+    let lists = parse(status_lists_json)?;
+    let lists = lists
+        .as_object()
+        .ok_or_else(|| JsError::new("status lists must be a JSON object"))?;
+    let ed = match issuer_public_b64 {
+        Some(s) => Some(b64d(&s)?),
+        None => None,
+    };
+    let ml = match issuer_mldsa44_public_b64 {
+        Some(s) => Some(b64d(&s)?),
+        None => None,
+    };
+    let r = status_list::check_credential_status(
+        &parse(credential_json)?,
+        lists,
+        ed.as_deref(),
+        ml.as_deref(),
+        now_iso,
+        skew,
+    )
+    .map_err(jerr)?;
+    Ok(json!({"ok": r.ok, "reason": r.reason, "detail": r.detail}).to_string())
 }
 
 // --------------------------------------------------------------------------
@@ -442,13 +624,13 @@ pub fn verify_authority_state(
     credential_json: &str,
     public_b64: &str,
     now_iso: &str,
-    clock_skew_seconds: i32,
+    clock_skew_seconds: JsValue,
 ) -> Result<String, JsError> {
     let r = authority_state::verify(
         &parse(credential_json)?,
         &b64d(public_b64)?,
         now_iso,
-        clock_skew_seconds as i64,
+        skew_arg(&clock_skew_seconds)?,
     )
     .map_err(jerr)?;
     Ok(
@@ -1279,10 +1461,11 @@ pub fn reasoning_sign_reasoned_action(
     justification_json: &str,
     valid_from: &str,
     credential_id: &str,
-    include_reasoning: bool,
+    include_reasoning: JsValue,
     sealed_at: Option<String>,
     escrow_receipt_json: Option<String>,
 ) -> Result<String, JsError> {
+    let include_reasoning = bool_arg(&include_reasoning, "includeReasoning")?;
     let escrow_receipt = match escrow_receipt_json {
         Some(s) => Some(parse(&s)?),
         None => None,
@@ -1313,8 +1496,9 @@ pub fn reasoning_check_reasoned_action(
     credential_json: &str,
     public_b64: &str,
     escrow_public_b64: Option<String>,
-    require_escrow: bool,
+    require_escrow: JsValue,
 ) -> Result<Option<String>, JsError> {
+    let require_escrow = bool_arg(&require_escrow, "requireEscrow")?;
     let escrow_key = match escrow_public_b64 {
         Some(s) => Some(b64d(&s)?),
         None => None,
@@ -1325,6 +1509,35 @@ pub fn reasoning_check_reasoned_action(
         escrow_key.as_deref(),
         require_escrow,
     ))
+}
+
+/// Verify a ReasonedActionCredential against the verifier's clock: also
+/// refuses a sealedAt or depositedAt later than `now` plus the skew
+/// ("seal_in_future"). Returns null on success, else the stable reason string.
+#[wasm_bindgen(js_name = reasoningCheckReasonedActionAt)]
+pub fn reasoning_check_reasoned_action_at(
+    credential_json: &str,
+    public_b64: &str,
+    escrow_public_b64: Option<String>,
+    require_escrow: JsValue,
+    now_iso: &str,
+    clock_skew_seconds: JsValue,
+) -> Result<Option<String>, JsError> {
+    let require_escrow = bool_arg(&require_escrow, "requireEscrow")?;
+    let skew = skew_arg(&clock_skew_seconds)?;
+    let escrow_key = match escrow_public_b64 {
+        Some(s) => Some(b64d(&s)?),
+        None => None,
+    };
+    reasoning::check_reasoned_action_at(
+        &parse(credential_json)?,
+        &b64d(public_b64)?,
+        escrow_key.as_deref(),
+        require_escrow,
+        now_iso,
+        skew,
+    )
+    .map_err(jerr)
 }
 
 /// Classify an execution time against the pulse schedule. Returns
@@ -1346,8 +1559,10 @@ pub fn reasoning_pulse_window(
 }
 
 /// Verify intent freshness for a credential at a consequence tier, using the
-/// reference tier policy. Returns null when accepted, else the stable reason
-/// string (e.g. "intent_seal_stale:...").
+/// reference tier policy, without an escrow key or a clock: a tier that needs a
+/// fresh seal is refused (it needs a verified escrow receipt). A verifier
+/// calls reasoningRecheckIntentFreshness, which verifies the escrow receipt
+/// and uses the verifier's clock.
 #[wasm_bindgen(js_name = reasoningVerifyIntentFreshness)]
 pub fn reasoning_verify_intent_freshness(
     credential_json: &str,
@@ -1359,6 +1574,36 @@ pub fn reasoning_verify_intent_freshness(
         tier as i64,
         last_pulse,
         reasoning::default_requirement(tier as i64),
+    )
+    .map_err(jerr)
+}
+
+/// The intent recheck a verifier runs at a consequence tier (reference tier
+/// policy): the seal time comes from the escrow receipt, verified with
+/// `escrow_public_b64`, and is compared with the verifier's own clock `now`.
+/// Returns null when accepted, else the stable reason string.
+#[wasm_bindgen(js_name = reasoningRecheckIntentFreshness)]
+pub fn reasoning_recheck_intent_freshness(
+    credential_json: &str,
+    tier: i32,
+    last_pulse: &str,
+    now_iso: &str,
+    clock_skew_seconds: JsValue,
+    escrow_public_b64: Option<String>,
+) -> Result<Option<String>, JsError> {
+    let skew = skew_arg(&clock_skew_seconds)?;
+    let escrow_key = match escrow_public_b64 {
+        Some(s) => Some(b64d(&s)?),
+        None => None,
+    };
+    reasoning::recheck_intent_freshness(
+        &parse(credential_json)?,
+        tier as i64,
+        last_pulse,
+        reasoning::default_requirement(tier as i64),
+        now_iso,
+        skew,
+        escrow_key.as_deref(),
     )
     .map_err(jerr)
 }
@@ -1375,8 +1620,9 @@ pub fn reasoning_reseal_intent(
     commitment_level: Option<i32>,
     now: &str,
     credential_id: &str,
-    include_reasoning: bool,
+    include_reasoning: JsValue,
 ) -> Result<String, JsError> {
+    let include_reasoning = bool_arg(&include_reasoning, "includeReasoning")?;
     let anchors = match parse(anchors_json)? {
         Value::Array(a) => a,
         _ => return Err(JsError::new("anchors must be a JSON array")),

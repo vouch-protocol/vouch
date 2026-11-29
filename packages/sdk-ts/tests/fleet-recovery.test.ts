@@ -110,6 +110,39 @@ describe('fleet: per-device delegation', () => {
     expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots, requireAction: 'charge' })).ok).toBe(true);
     expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots, requireAction: 'refund' })).ok).toBe(false);
   });
+
+  test('the leaf is accepted once', async () => {
+    const { root, device } = await rootAndDevice();
+    const { grant, action } = await signedChain(root, device);
+    const roots = { [root.did]: root.publicKeyJwk };
+    expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots })).ok).toBe(true);
+    const again = await verifyDelegatedChain([grant, action], { trustedRoots: roots });
+    expect(again.ok).toBe(false);
+    expect(again.reason).toBe('this credential was already used');
+  });
+
+  test('a refused chain does not use up its leaf', async () => {
+    const { root, device } = await rootAndDevice();
+    const someoneElse = await Agent.create(undefined, { persist: false });
+    const scope = { action: 'charge', target: 'api.bank', resource: 'https://api.bank/invoices' };
+    const grant = await enrollDevice(root, { deviceDid: device.did, ...scope });
+    const wrongGrant = await enrollDevice(root, { deviceDid: someoneElse.did, ...scope });
+    const action = await device.sign({ action: 'charge', target: 'api.bank', resource: 'https://api.bank/invoices/42' });
+    const roots = { [root.did]: root.publicKeyJwk };
+    // Refused on the link check, and on a leaf policy check: neither marks the leaf.
+    const wrong = await verifyDelegatedChain([wrongGrant, action], { trustedRoots: roots });
+    expect(wrong.ok).toBe(false);
+    expect(wrong.reason).toContain('delegatee');
+    expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots, requireAction: 'refund' })).ok).toBe(false);
+    expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots })).ok).toBe(true);
+  });
+
+  test('an unusable replayStore value is an error', async () => {
+    const { root, device } = await rootAndDevice();
+    const { grant, action } = await signedChain(root, device);
+    const opts = { trustedRoots: { [root.did]: root.publicKeyJwk }, replayStore: 0 as unknown as false };
+    await expect(verifyDelegatedChain([grant, action], opts)).rejects.toThrow(TypeError);
+  });
 });
 
 describe('fleet: device revocation', () => {
@@ -117,10 +150,12 @@ describe('fleet: device revocation', () => {
     const { root, device } = await rootAndDevice();
     const { grant, action } = await signedChain(root, device);
     const roots = { [root.did]: root.publicKeyJwk };
-    expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots })).ok).toBe(true);
+    // The same action is checked twice here, so the replay store is off.
+    expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots, replayStore: false })).ok).toBe(true);
     const result = await verifyDelegatedChain([grant, action], {
       trustedRoots: roots,
       revoked: new Set([device.did]),
+      replayStore: false,
     });
     expect(result.ok).toBe(false);
     expect(result.reason).toContain('revoked');
@@ -133,10 +168,13 @@ describe('fleet: device revocation', () => {
     const registry = new DeviceRegistry();
     registry.enroll(device.did, grant);
     expect(registry.activeDevices()).toEqual([device.did]);
-    expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots, revoked: registry.isRevoked })).ok).toBe(true);
+    const opts = { trustedRoots: roots, revoked: registry.isRevoked, replayStore: false as const };
+    expect((await verifyDelegatedChain([grant, action], opts)).ok).toBe(true);
     registry.revoke(device.did);
     expect(registry.activeDevices()).toEqual([]);
-    expect((await verifyDelegatedChain([grant, action], { trustedRoots: roots, revoked: registry.isRevoked })).ok).toBe(false);
+    const after = await verifyDelegatedChain([grant, action], opts);
+    expect(after.ok).toBe(false);
+    expect(after.reason).toContain('revoked');
   });
 });
 

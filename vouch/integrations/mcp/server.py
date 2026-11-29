@@ -114,6 +114,73 @@ def _shield():
     return _shield_cache["shield"]
 
 
+def _tool_trusted_roots() -> Optional[list]:
+    """The trusted starting points for a delegation chain: VOUCH_TRUSTED_ROOTS or
+    the saved list (``vouch trust``), else VOUCH_TRUSTED_ISSUERS. None when
+    nothing is configured, in which case a chained credential is refused."""
+    from vouch.trusted_roots import TrustedRootError, default_roots, normalize_root
+
+    roots = default_roots()
+    if roots:
+        return list(roots)
+    issuers = []
+    for raw in os.getenv("VOUCH_TRUSTED_ISSUERS", "").split(","):
+        if raw.strip():
+            try:
+                issuers.append(normalize_root(raw.strip()))
+            except TrustedRootError:
+                continue
+    return issuers or None
+
+
+def _tool_trusted_issuers() -> frozenset:
+    """Issuers the status and freshness tools will fetch anything for:
+    VOUCH_TRUSTED_ISSUERS, the trusted roots, and this server's own DID."""
+    trusted = set(_tool_trusted_roots() or [])
+    own = resolve_signer()
+    if own is not None and getattr(own, "did", None):
+        trusted.add(own.did)
+    return frozenset(trusted)
+
+
+def _claimed_issuer(credential: object) -> Optional[str]:
+    issuer = credential.get("issuer") if isinstance(credential, dict) else None
+    if isinstance(issuer, dict):
+        issuer = issuer.get("id")
+    return issuer if isinstance(issuer, str) and issuer else None
+
+
+def _load_json(text: str):
+    """``json.loads`` that refuses deeply nested text before parsing it.
+
+    Raises:
+        json.JSONDecodeError: the text is not JSON, or nests too deeply for the
+            verify code to walk.
+    """
+    from vouch.keys import _json_too_deep
+    from vouch.nesting import MAX_NESTING
+
+    if _json_too_deep(text, MAX_NESTING):
+        raise json.JSONDecodeError("nested too deeply", text if isinstance(text, str) else "", 0)
+    try:
+        return json.loads(text)
+    except RecursionError:
+        raise json.JSONDecodeError("nested too deeply", "", 0) from None
+
+
+def _parse_now(now_iso: Optional[str]):
+    """The caller's clock in the strict protocol time grammar, or None for now.
+
+    Raises:
+        ValueError: ``now_iso`` is not a protocol time.
+    """
+    if not now_iso:
+        return None
+    from vouch.timefmt import parse_protocol_time
+
+    return parse_protocol_time(now_iso)
+
+
 if _MCP_SDK_V2:
     # mcp>=2.0 takes host/port per transport at run() time, not here.
     mcp = _ServerClass("vouch")
@@ -207,6 +274,12 @@ def verify(credential_json: str, public_key: Optional[str] = None) -> str:
     sign produced), confirm the signature, validity window, and intent
     binding. Any MCP client can call this without installing an SDK.
 
+    Each short-lived credential (valid 12 hours or less) verifies once per
+    server: this server remembers every such credential it accepts until it
+    expires, so presenting the same one again answers "this credential was
+    already used". Verify a credential when you
+    are about to act on it, not as a preview.
+
     Args:
         credential_json: The credential as a JSON string.
         public_key: Optional Multikey public key of the issuer. If omitted,
@@ -227,16 +300,38 @@ def verify(credential_json: str, public_key: Optional[str] = None) -> str:
     from vouch import verify as verify_credential
 
     try:
-        credential = json.loads(credential_json)
+        credential = _load_json(credential_json)
     except json.JSONDecodeError as e:
         return f"REJECTED: not valid JSON ({e})"
+    if not isinstance(credential, dict):
+        return "REJECTED: the credential must be a JSON object"
+
+    # Trust first: verifying may fetch the issuer's DID document (no key given
+    # for a did:web issuer) or a status list. Nothing is fetched for an issuer
+    # this server does not trust.
+    issuer = _claimed_issuer(credential)
+    needs_fetch = "credentialStatus" in credential or (
+        public_key is None and not (issuer or "").startswith("did:key:")
+    )
+    if needs_fetch and (issuer is None or issuer not in _tool_trusted_issuers()):
+        return (
+            "REJECTED: the issuer is not trusted here, so nothing was fetched. Pass "
+            "public_key, or add the issuer to VOUCH_TRUSTED_ISSUERS."
+        )
 
     try:
-        is_valid, passport = verify_credential(credential, public_key=public_key)
+        outcome = verify_credential(
+            credential, public_key=public_key, trusted_roots=_tool_trusted_roots()
+        )
     except Exception as e:
-        return f"REJECTED: verification error ({e})"
+        # The error type only: an error message may carry fetched data.
+        return f"REJECTED: verification error ({type(e).__name__})"
 
+    is_valid, passport = outcome
     if not is_valid or passport is None:
+        reason = getattr(outcome, "reason", None)
+        if reason:
+            return f"REJECTED: {reason}"
         return "REJECTED: signature, validity window, or schema check failed."
 
     intent = getattr(passport, "intent", {}) or {}
@@ -307,37 +402,58 @@ def create_session(
 def check_revocation(credential_json: str) -> str:
     """Check whether a credential has been revoked via its status list.
 
-    Reads the credential's BitstringStatusList entry (credentialStatus),
-    fetches the referenced status list, and reports whether the bit is set.
+    Reads the credential's BitstringStatusList entry (credentialStatus) and,
+    only for an issuer this server trusts (VOUCH_TRUSTED_ISSUERS, the trusted
+    roots, or this server itself), verifies the credential, fetches the status
+    list through the guarded fetcher, checks that the list is signed by the
+    credential's issuer and is inside its validity window, and reads the bit.
+    Anything that cannot be checked is reported as UNAVAILABLE, never ACTIVE.
 
     Args:
         credential_json: The credential as a JSON string.
 
     Returns:
-        'ACTIVE', 'REVOKED', or a note that the credential is not individually
-        revocable (no credentialStatus attached).
+        'ACTIVE', 'REVOKED', 'SUSPENDED', 'UNAVAILABLE', 'UNTRUSTED ISSUER',
+        'INVALID', or a note that the credential is not individually revocable
+        (no credentialStatus attached).
     """
     try:
-        credential = json.loads(credential_json)
-    except json.JSONDecodeError as e:
-        return f"Error: not valid JSON ({e})"
+        credential = _load_json(credential_json)
+    except json.JSONDecodeError:
+        return "Error: not valid JSON"
+    if not isinstance(credential, dict):
+        return "Error: the credential must be a JSON object"
 
-    status = credential.get("credentialStatus")
-    if not status:
+    if "credentialStatus" not in credential:
         return "NOT REVOCABLE: credential has no credentialStatus entry."
 
-    try:
-        from vouch import StatusListFetcher, verify_status
-
-        fetcher = StatusListFetcher(cache_ttl_seconds=300)
-        status_credential = fetcher.get(status["statusListCredential"])
-        revoked = verify_status(
-            credential_status=status,
-            status_list_credential=status_credential,
+    # Trust first: nothing is fetched for an issuer this server does not trust.
+    issuer = _claimed_issuer(credential)
+    if issuer is None or issuer not in _tool_trusted_issuers():
+        return (
+            "UNTRUSTED ISSUER: this server only checks credentials from issuers in "
+            "VOUCH_TRUSTED_ISSUERS or the trusted roots."
         )
-        return "REVOKED" if revoked else "ACTIVE"
-    except Exception as e:
-        return f"Error checking revocation: {e}"
+
+    try:
+        from vouch.verifier import Verifier
+
+        outcome = Verifier(allow_did_resolution=True).check_vouch_credential(
+            credential, trusted_roots=_tool_trusted_roots(), check_status=True
+        )
+    except Exception:  # noqa: BLE001 - fixed answer; never echo what was fetched
+        return "UNAVAILABLE: revocation status could not be checked."
+    is_valid, _passport = outcome
+    if is_valid:
+        return "ACTIVE"
+    reason = getattr(outcome, "reason", None)
+    if reason == "revoked":
+        return "REVOKED"
+    if reason == "suspended":
+        return "SUSPENDED"
+    if reason == "status_unavailable":
+        return "UNAVAILABLE: revocation status could not be checked."
+    return "INVALID: the credential did not verify, so its status was not trusted."
 
 
 @mcp.tool()
@@ -396,32 +512,44 @@ def evaluate_freshness(
             An unknown tier is treated as 'critical' (fail-closed).
         snapshot_json: The last-synced BitstringStatusListCredential as a JSON
             string, or omitted if no snapshot is held (allows only 'routine').
+            It is used only when its issuer is trusted here
+            (VOUCH_TRUSTED_ISSUERS, the trusted roots, or this server) and its
+            signature verifies; otherwise it counts as no snapshot.
         now_iso: The verifier's clock as 'YYYY-MM-DDTHH:MM:SSZ'. Defaults to now.
 
     Returns:
         'ALLOW' or 'DENY' with the reason (snapshot age vs. the tier budget).
     """
-    from datetime import datetime, timezone
-
     from vouch.status_list import evaluate_freshness as _eval
+
+    from vouch.status_list import verify_status_list_signature
 
     snapshot = None
     if snapshot_json:
         try:
-            snapshot = json.loads(snapshot_json)
+            snapshot = _load_json(snapshot_json)
         except json.JSONDecodeError as e:
             return f"Error: snapshot_json is not valid JSON ({e})"
 
-    now = None
-    if now_iso:
-        try:
-            now = datetime.strptime(now_iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-        except ValueError as e:
-            return f"Error: now_iso must be 'YYYY-MM-DDTHH:MM:SSZ' ({e})"
+    try:
+        now = _parse_now(now_iso)
+    except ValueError:
+        return "Error: now_iso must be a time like 'YYYY-MM-DDTHH:MM:SSZ'"
+
+    # A snapshot only counts when a trusted issuer signed it. Anything else is
+    # treated as no snapshot at all (so only 'routine' can still be allowed).
+    note = ""
+    if snapshot is not None:
+        issuer = _claimed_issuer(snapshot)
+        if issuer is None or issuer not in _tool_trusted_issuers():
+            snapshot, note = None, "the snapshot's issuer is not trusted, so it was not used"
+        elif not verify_status_list_signature(snapshot, now=now):
+            snapshot, note = None, "the snapshot is not signed by its issuer, so it was not used"
 
     verdict = _eval(tier=tier, snapshot=snapshot, now=now)
     mark = "ALLOW" if verdict.allow else "DENY"
-    return f"{mark} (tier={verdict.tier}): {verdict.reason}"
+    reason = f"{verdict.reason} ({note})" if note else verdict.reason
+    return f"{mark} (tier={verdict.tier}): {reason}"
 
 
 @mcp.tool()
@@ -429,6 +557,9 @@ def check_intent_freshness(
     credential_json: str,
     last_pulse: str,
     tier: str = "high",
+    escrow_public_key: Optional[str] = None,
+    public_key: Optional[str] = None,
+    now_iso: Optional[str] = None,
 ) -> str:
     """Decide if a reasoned action's intent seal is fresh enough for its tier.
 
@@ -436,20 +567,31 @@ def check_intent_freshness(
     agent is still running; it does not prove the agent's intent is current at the
     moment of a sensitive action. Someone who knows the pulse interval could time a
     sensitive action to land in the gap between two heartbeats, riding on an intent
-    sealed earlier. For a sensitive tier this gate requires a seal made after the
-    last heartbeat boundary and recently enough, and rejects a stale seal.
+    sealed earlier.
+
+    The credential's own signature is checked first (with ``public_key``, or
+    the key of a did:key issuer, or the DID document of a trusted did:web
+    issuer). For a sensitive tier the seal must be one an escrow witnessed: the
+    escrow receipt must verify with ``escrow_public_key`` and name this agent,
+    its deposit time must come after the last heartbeat boundary and recently
+    enough, and the action's time must be the verifier's current time.
 
     Args:
-        credential_json: A ReasonedActionCredential as a JSON string. It carries a
-            'sealedAt' in its justification block (or an escrow receipt whose
-            'depositedAt' is used as the seal time).
+        credential_json: A ReasonedActionCredential as a JSON string, carrying
+            an escrow receipt in its justification block.
         last_pulse: The most recent heartbeat boundary as 'YYYY-MM-DDTHH:MM:SSZ'.
         tier: Consequence tier: 'routine', 'low', 'medium', 'high' (default), or
             'critical'. Routine, low, and medium do not require a fresh seal.
+        escrow_public_key: The escrow's Ed25519 key (Multikey or JWK). Required
+            for 'high' and 'critical'.
+        public_key: The agent's Ed25519 key (Multikey or JWK). Optional for a
+            did:key issuer or a trusted did:web issuer.
+        now_iso: The verifier's clock as 'YYYY-MM-DDTHH:MM:SSZ'. Defaults to now.
 
     Returns:
-        'FRESH' when the seal is current for the tier, or 'STALE' with the stable
-        reason string (for example 'intent_seal_stale:...').
+        'FRESH' when the seal is current for the tier, 'STALE' with the stable
+        reason string (for example 'intent_seal_stale:...'), or 'REJECTED' when
+        the credential does not verify.
     """
     from vouch.intent_recheck import (
         TIER_CRITICAL,
@@ -459,6 +601,7 @@ def check_intent_freshness(
         TIER_ROUTINE,
         verify_intent_freshness,
     )
+    from vouch.reasoning import ReasonedActionError, check_reasoned_action
 
     tiers = {
         "routine": TIER_ROUTINE,
@@ -470,11 +613,47 @@ def check_intent_freshness(
     tier_value = tiers.get(tier.lower(), TIER_HIGH)
 
     try:
-        credential = json.loads(credential_json)
+        credential = _load_json(credential_json)
     except json.JSONDecodeError as e:
         return f"Error: credential_json is not valid JSON ({e})"
+    if not isinstance(credential, dict):
+        return "Error: the credential must be a JSON object"
+    try:
+        now = _parse_now(now_iso)
+    except ValueError:
+        return "Error: now_iso must be a time like 'YYYY-MM-DDTHH:MM:SSZ'"
 
-    reason = verify_intent_freshness(credential, tier_value, last_pulse)
+    agent_key = public_key
+    if agent_key is None:
+        issuer = _claimed_issuer(credential)
+        proof = credential.get("proof")
+        vm = proof.get("verificationMethod") if isinstance(proof, dict) else None
+        if issuer is None or not isinstance(vm, str):
+            return "REJECTED: invalid_proof"
+        # Nothing is fetched for a did:web issuer this server does not trust.
+        if not issuer.startswith("did:key:") and issuer not in _tool_trusted_issuers():
+            return "REJECTED: no key for this issuer (pass public_key)"
+        from vouch.status_list import default_key_resolver
+
+        agent_key = default_key_resolver(issuer, vm)
+        if agent_key is None:
+            return "REJECTED: no key for this issuer (pass public_key)"
+
+    try:
+        reason = check_reasoned_action(
+            credential,
+            agent_key,
+            escrow_public_key=escrow_public_key,
+            require_escrow=tier_value >= TIER_HIGH,
+            now=now,
+        )
+        if reason is not None:
+            return f"REJECTED (tier={tier}): {reason}"
+        reason = verify_intent_freshness(
+            credential, tier_value, last_pulse, escrow_public_key=escrow_public_key, now=now
+        )
+    except (ReasonedActionError, ValueError):
+        return "Error: last_pulse must be a time like 'YYYY-MM-DDTHH:MM:SSZ'"
     if reason is None:
         return f"FRESH (tier={tier}): intent seal is current for this action"
     return f"STALE (tier={tier}): {reason}"
@@ -504,7 +683,7 @@ def verify_disconnected_edge(credential_json: str, public_key: str) -> str:
     from vouch.verifier import _coerce_ed25519_public_key
 
     try:
-        credential = json.loads(credential_json)
+        credential = _load_json(credential_json)
     except json.JSONDecodeError as e:
         return f"REJECTED: not valid JSON ({e})"
 
@@ -639,7 +818,9 @@ def delegate(
         resource: The specific object the grant is scoped to.
         to: Optional DID of the intended sub-agent (audience binding).
         valid_seconds: Optional lifetime of the grant in seconds.
-        reputation_score: Optional minimum reputation the sub-agent must carry.
+        reputation_score: Optional reputation score that this server (the
+            issuer) states about itself on the grant. It is the issuer's own
+            claim; nothing checks it, and it does not limit the sub-agent.
 
     Returns:
         A compact JSON delegation grant to pass to the sub-agent as its parent.
@@ -780,7 +961,7 @@ def check_action_aat(tool: str, args_json: str = "{}") -> str:
         return f"DENY: AAT authority is not available ({reason})."
 
     try:
-        args = json.loads(args_json) if args_json else {}
+        args = _load_json(args_json) if args_json else {}
     except json.JSONDecodeError as e:
         return f"Error: args_json is not valid JSON ({e})"
     if not isinstance(args, dict):
@@ -827,21 +1008,17 @@ def check_trust(
     Returns:
         'ALLOW' or 'DENY' with the current trust, threshold, and elapsed age.
     """
-    from datetime import datetime, timezone
-
     from vouch.trust_entropy import evaluate_trust, verify_session_voucher
 
     try:
-        voucher = json.loads(voucher_json)
+        voucher = _load_json(voucher_json)
     except json.JSONDecodeError as e:
         return f"Error: voucher_json is not valid JSON ({e})"
 
-    at_time = None
-    if now_iso:
-        try:
-            at_time = datetime.strptime(now_iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-        except ValueError as e:
-            return f"Error: now_iso must be 'YYYY-MM-DDTHH:MM:SSZ' ({e})"
+    try:
+        at_time = _parse_now(now_iso)
+    except ValueError:
+        return "Error: now_iso must be a time like 'YYYY-MM-DDTHH:MM:SSZ'"
 
     key = validator_public_key
     if key is None:
@@ -977,7 +1154,7 @@ def verify_authority_state(credential_json: str, public_key: str) -> str:
     from vouch.authority_state import verify_authority_state as _verify_authority_state
 
     try:
-        credential = json.loads(credential_json)
+        credential = _load_json(credential_json)
     except json.JSONDecodeError as e:
         return f"REJECTED: not valid JSON ({e})"
 
@@ -1079,7 +1256,7 @@ async def reputation(did: str, events_json: str) -> str:
         The computed score, total actions, and success rate.
     """
     try:
-        events = json.loads(events_json)
+        events = _load_json(events_json)
     except json.JSONDecodeError as e:
         return f"Error: events_json is not valid JSON ({e})"
     if not isinstance(events, list):
@@ -1131,7 +1308,7 @@ def attribute(manifest_json: str, path: Optional[str] = None) -> str:
     from vouch.attribution import blame, summarize
 
     try:
-        manifest = json.loads(manifest_json)
+        manifest = _load_json(manifest_json)
     except json.JSONDecodeError as e:
         return f"Error: manifest_json is not valid JSON ({e})"
 
@@ -1178,13 +1355,13 @@ def robot_check_action(scope_json: str, action_json: str) -> str:
     from vouch.robotics import PhysicalAction, check_physical_action
 
     try:
-        scope = json.loads(scope_json)
+        scope = _load_json(scope_json)
     except json.JSONDecodeError as e:
         return f"Error: scope_json is not valid JSON ({e})"
     if isinstance(scope, dict) and "physicalScope" in scope.get("credentialSubject", {}):
         scope = scope["credentialSubject"]["physicalScope"]
     try:
-        raw = json.loads(action_json)
+        raw = _load_json(action_json)
     except json.JSONDecodeError as e:
         return f"Error: action_json is not valid JSON ({e})"
     if not isinstance(raw, dict):
@@ -1228,7 +1405,7 @@ def robot_check_conformance(credentials_json: str, profile_id: str) -> str:
     from vouch.robotics import check_conformance
 
     try:
-        credentials = json.loads(credentials_json)
+        credentials = _load_json(credentials_json)
     except json.JSONDecodeError as e:
         return f"Error: credentials_json is not valid JSON ({e})"
     if not isinstance(credentials, list):
@@ -1280,7 +1457,7 @@ def robot_verify_conformance_attestation(attestation_json: str, issuer_public_ke
     from vouch.robotics import verify_conformance_attestation
 
     try:
-        attestation = json.loads(attestation_json)
+        attestation = _load_json(attestation_json)
     except json.JSONDecodeError as e:
         return f"Error: attestation_json is not valid JSON ({e})"
 
@@ -1327,7 +1504,7 @@ def robot_verify_credential(
     from vouch.robotics import verify_robot_credential
 
     try:
-        credential = json.loads(credential_json)
+        credential = _load_json(credential_json)
     except json.JSONDecodeError as e:
         return f"Error: credential_json is not valid JSON ({e})"
 

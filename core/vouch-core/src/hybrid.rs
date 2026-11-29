@@ -113,8 +113,34 @@ pub fn sign_dual(
     Ok(signed)
 }
 
+/// Decode an ML-DSA-44 proofValue strictly: multibase base64url without
+/// padding ('u'), canonical trailing bits, exactly 2420 bytes.
+pub fn decode_mldsa44_proof_value(proof_value: &str) -> Result<Vec<u8>> {
+    let body = proof_value.strip_prefix('u').ok_or_else(|| {
+        CoreError::Json("ML-DSA-44 proofValue must be multibase base64url (u)".into())
+    })?;
+    // URL_SAFE_NO_PAD refuses padding and non-canonical trailing bits.
+    let sig = URL_SAFE_NO_PAD
+        .decode(body)
+        .map_err(|e| CoreError::Json(format!("bad base64url proofValue: {e}")))?;
+    if sig.len() != MLDSA44_SIG_LEN {
+        return Err(CoreError::InvalidSignatureLength {
+            expected: MLDSA44_SIG_LEN,
+            got: sig.len(),
+        });
+    }
+    Ok(sig)
+}
+
 /// Verify a dual proof: both the Ed25519 and the ML-DSA-44 proofs in the array
 /// MUST validate. Returns Ok(true) only if both are present and valid.
+///
+/// Every member of the set must be bound to the credential's issuer
+/// (proofPurpose "assertionMethod" and a verificationMethod of the issuer's
+/// DID), including a member of a cryptosuite this verifier does not know. The
+/// ML-DSA-44 member must have type "DataIntegrityProof" and the cryptosuite
+/// `mldsa44-jcs-2024` (or the pre-alignment `mldsa44-jcs-2026`) exactly, and a
+/// strict proofValue ([`decode_mldsa44_proof_value`]).
 pub fn verify_dual(credential: &Value, ed25519_public: &[u8], mldsa_public: &[u8]) -> Result<bool> {
     let proofs = credential
         .as_object()
@@ -122,6 +148,9 @@ pub fn verify_dual(credential: &Value, ed25519_public: &[u8], mldsa_public: &[u8
         .and_then(|p| p.as_array())
         .ok_or_else(|| CoreError::Json("dual proof requires a proof array".into()))?;
     let base = strip_proof(credential)?;
+    let Some(issuer) = crate::credentials::issuer_did(credential) else {
+        return Ok(false);
+    };
 
     // Every proof present in the set must verify. A proof that fails fails the
     // whole set immediately, so a later proof of the same cryptosuite can never
@@ -130,6 +159,9 @@ pub fn verify_dual(credential: &Value, ed25519_public: &[u8], mldsa_public: &[u8
     let mut ml_seen = false;
 
     for p in proofs {
+        if !crate::credentials::proof_bound_to_issuer(p, issuer) {
+            return Ok(false);
+        }
         let cs = p.get("cryptosuite").and_then(|v| v.as_str());
         match cs {
             Some(EDDSA_CRYPTOSUITE_ID) => {
@@ -144,23 +176,17 @@ pub fn verify_dual(credential: &Value, ed25519_public: &[u8], mldsa_public: &[u8
                 let proof_obj = p
                     .as_object()
                     .ok_or_else(|| CoreError::Json("ml-dsa proof must be an object".into()))?;
+                if proof_obj.get("type").and_then(|v| v.as_str()) != Some(PROOF_TYPE) {
+                    return Ok(false);
+                }
                 let pv = proof_obj
                     .get("proofValue")
                     .and_then(|v| v.as_str())
                     .ok_or_else(|| CoreError::Json("ml-dsa proof missing proofValue".into()))?;
-                // Accept the specified base64url-nopad encoding, and the
-                // pre-alignment base58btc encoding for credentials already issued.
-                let sig = if let Some(body) = pv.strip_prefix('u') {
-                    URL_SAFE_NO_PAD
-                        .decode(body)
-                        .map_err(|e| CoreError::Json(format!("bad base64url proofValue: {e}")))?
-                } else if let Some(body) = pv.strip_prefix('z') {
-                    crate::multikey::decode_base58_bounded(body)?
-                } else {
-                    return Err(CoreError::Json(
-                        "proofValue must be multibase base64url (u) or base58btc (z)".into(),
-                    ));
-                };
+                let sig = decode_mldsa44_proof_value(pv)?;
+                if !data_integrity::proof_context_matches(&base, proof_obj) {
+                    return Ok(false);
+                }
                 let mut unsigned = proof_obj.clone();
                 unsigned.remove("proofValue");
                 let signing_input = data_integrity::hash_data(&base, &unsigned)?;
@@ -261,7 +287,9 @@ pub fn sign_composite(
 }
 
 /// Verify a v1.6.x composite hybrid proof (single proof, concatenated
-/// proofValue). Both embedded signatures MUST validate.
+/// proofValue). Both embedded signatures MUST validate, and the proof must be
+/// bound to the issuer (proofPurpose "assertionMethod", a verificationMethod
+/// of the issuer's DID).
 pub fn verify_composite(
     credential: &Value,
     ed25519_public: &[u8],
@@ -274,6 +302,15 @@ pub fn verify_composite(
         .ok_or_else(|| CoreError::Json("composite proof must be an object".into()))?;
     if proof.get("cryptosuite").and_then(|v| v.as_str()) != Some(HYBRID_COMPOSITE_CRYPTOSUITE_ID) {
         return Err(CoreError::Json("not a composite hybrid proof".into()));
+    }
+    if proof.get("type").and_then(|v| v.as_str()) != Some(PROOF_TYPE) {
+        return Ok(false);
+    }
+    match crate::credentials::issuer_did(credential) {
+        Some(issuer)
+            if crate::credentials::proof_bound_to_issuer(&Value::Object(proof.clone()), issuer) => {
+        }
+        _ => return Ok(false),
     }
     let pv = proof
         .get("proofValue")
@@ -441,5 +478,64 @@ mod tests {
         let mut stripped = signed.clone();
         stripped["proof"] = json!([classical_only]);
         assert!(!verify_dual(&stripped, &ed_pub, &ml.public_key()).unwrap());
+    }
+
+    fn signed(vm_ed: &str, vm_ml: &str) -> (Value, [u8; 32], MlDsa44KeyPair) {
+        let seed = [4u8; 32];
+        let ml = MlDsa44KeyPair::generate().unwrap();
+        let signed = sign_dual(&cred(), &seed, &ml, vm_ed, vm_ml, "2026-04-26T10:00:00Z").unwrap();
+        (signed, ed25519_public_from_seed(&seed).unwrap(), ml)
+    }
+
+    #[test]
+    fn every_member_must_be_bound_to_the_issuer() {
+        let (s, ed, ml) = signed(
+            "did:web:agent.example.com#key-1",
+            "did:web:other.example.com#key-2",
+        );
+        assert!(!verify_dual(&s, &ed, &ml.public_key()).unwrap());
+        // An unknown extra member that names another DID also fails the set.
+        let (s, ed, ml) = signed(
+            "did:web:agent.example.com#key-1",
+            "did:web:agent.example.com#key-2",
+        );
+        let mut extra = s["proof"][0].clone();
+        extra["cryptosuite"] = json!("some-unregistered-suite-2030");
+        extra["verificationMethod"] = json!("did:web:someone-else.example#key-1");
+        let mut set = s.clone();
+        set["proof"].as_array_mut().unwrap().push(extra);
+        assert!(!verify_dual(&set, &ed, &ml.public_key()).unwrap());
+    }
+
+    #[test]
+    fn mldsa_member_type_and_proof_value_are_strict() {
+        let (s, ed, ml) = signed(
+            "did:web:agent.example.com#key-1",
+            "did:web:agent.example.com#key-2",
+        );
+        let pk = ml.public_key();
+        assert!(verify_dual(&s, &ed, &pk).unwrap());
+        let mut t = s.clone();
+        t["proof"][1]["type"] = json!("Ed25519Signature2020");
+        assert!(!verify_dual(&t, &ed, &pk).unwrap());
+        let mut t = s.clone();
+        t["proof"][1]["cryptosuite"] = json!("MLDSA44-JCS-2024");
+        assert!(
+            !verify_dual(&t, &ed, &pk).unwrap(),
+            "case-changed suite is not ML-DSA"
+        );
+        let pv = s["proof"][1]["proofValue"].as_str().unwrap().to_string();
+        let raw = URL_SAFE_NO_PAD.decode(&pv[1..]).unwrap();
+        // base58btc instead of base64url, padding, a short signature.
+        for bad in [
+            format!("z{}", bs58::encode(&raw).into_string()),
+            format!("{pv}=="),
+            format!("u{}", URL_SAFE_NO_PAD.encode(&raw[..2419])),
+        ] {
+            let mut t = s.clone();
+            t["proof"][1]["proofValue"] = json!(bad);
+            assert!(verify_dual(&t, &ed, &pk).is_err());
+        }
+        assert!(decode_mldsa44_proof_value(&pv).is_ok());
     }
 }

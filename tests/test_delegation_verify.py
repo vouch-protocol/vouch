@@ -94,8 +94,10 @@ def chain(parties):
 def test_valid_two_hop_chain_verifies(parties, chain):
     leaf = chain["leaf"]
     assert len(leaf["credentialSubject"]["delegationChain"]) == 2
-    assert verify_delegation_chain(leaf) is None
-    ok, passport = Verifier.verify(leaf, public_key=_key(parties["b"]))
+    assert verify_delegation_chain(leaf, trusted_roots=[parties["root"].did]) is None
+    ok, passport = Verifier.verify(
+        leaf, public_key=_key(parties["b"]), trusted_roots=[parties["root"].did]
+    )
     assert ok is True
     assert [link.issuer for link in passport.delegation_chain] == [
         parties["root"].did,
@@ -144,8 +146,11 @@ def test_forged_parent_is_rejected(parties):
         intent={"action": "wire_funds", "target": "bank", "resource": "x/everything"},
         parent_credential=fake_parent,
     )
-    assert verify_delegation_chain(cred) == "delegation_signature_invalid"
-    ok, _ = Verifier.verify(cred, public_key=_key(mallory))
+    assert (
+        verify_delegation_chain(cred, trusted_roots=[parties["root"].did])
+        == "delegation_signature_invalid"
+    )
+    ok, _ = Verifier.verify(cred, public_key=_key(mallory), trusted_roots=[parties["root"].did])
     assert ok is False
 
 
@@ -161,8 +166,13 @@ def test_tampered_root_grant_is_rejected(parties, chain):
         intent={"action": "read", "target": "calendar", "resource": CAL},
         delegation_chain=links,
     )
-    assert verify_delegation_chain(forged) == "delegation_signature_invalid"
-    assert Verifier.verify(forged, public_key=_key(b))[0] is False
+    assert (
+        verify_delegation_chain(forged, trusted_roots=[parties["root"].did])
+        == "delegation_signature_invalid"
+    )
+    assert (
+        Verifier.verify(forged, public_key=_key(b), trusted_roots=[parties["root"].did])[0] is False
+    )
 
 
 def test_tampered_intermediate_grant_is_rejected(parties, chain):
@@ -173,7 +183,10 @@ def test_tampered_intermediate_grant_is_rejected(parties, chain):
         intent={"action": "update", "target": "calendar", "resource": CAL},
         delegation_chain=links,
     )
-    assert verify_delegation_chain(forged) == "delegation_signature_invalid"
+    assert (
+        verify_delegation_chain(forged, trusted_roots=[parties["root"].did])
+        == "delegation_signature_invalid"
+    )
 
 
 def test_swapped_parent_proof_binding_is_rejected(parties, chain):
@@ -184,7 +197,10 @@ def test_swapped_parent_proof_binding_is_rejected(parties, chain):
         intent={"action": "read", "target": "calendar", "resource": CAL},
         delegation_chain=links,
     )
-    assert verify_delegation_chain(forged) == "delegation_link_tampered"
+    assert (
+        verify_delegation_chain(forged, trusted_roots=[parties["root"].did])
+        == "delegation_link_tampered"
+    )
 
 
 def test_legacy_link_without_parent_credential_is_rejected(parties, chain):
@@ -196,8 +212,13 @@ def test_legacy_link_without_parent_credential_is_rejected(parties, chain):
         intent={"action": "read", "target": "calendar", "resource": CAL},
         delegation_chain=links,
     )
-    assert verify_delegation_chain(forged) == "delegation_link_unsigned"
-    assert Verifier.verify(forged, public_key=_key(b))[0] is False
+    assert (
+        verify_delegation_chain(forged, trusted_roots=[parties["root"].did])
+        == "delegation_link_unsigned"
+    )
+    assert (
+        Verifier.verify(forged, public_key=_key(b), trusted_roots=[parties["root"].did])[0] is False
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -213,7 +234,10 @@ def test_stolen_chain_used_by_another_agent_is_rejected(parties, chain):
         intent={"action": "read", "target": "calendar", "resource": CAL},
         delegation_chain=links,
     )
-    assert verify_delegation_chain(forged) == "delegation_subject_issuer_mismatch"
+    assert (
+        verify_delegation_chain(forged, trusted_roots=[parties["root"].did])
+        == "delegation_subject_issuer_mismatch"
+    )
 
 
 def test_link_subject_must_be_the_grant_delegatee(parties, chain):
@@ -224,7 +248,10 @@ def test_link_subject_must_be_the_grant_delegatee(parties, chain):
         intent={"action": "read", "target": "calendar", "resource": CAL},
         delegation_chain=links,
     )
-    assert verify_delegation_chain(forged) == "delegation_subject_mismatch"
+    assert (
+        verify_delegation_chain(forged, trusted_roots=[parties["root"].did])
+        == "delegation_subject_mismatch"
+    )
 
 
 def test_grant_without_delegatee_is_rejected(parties):
@@ -234,7 +261,10 @@ def test_grant_without_delegatee_is_rejected(parties):
         intent={"action": "read", "target": "calendar", "resource": CAL},
         delegation_chain=[_link(bearer, a.did, {"action": "read"})],
     )
-    assert verify_delegation_chain(forged) == "delegation_no_delegatee"
+    assert (
+        verify_delegation_chain(forged, trusted_roots=[parties["root"].did])
+        == "delegation_no_delegatee"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -272,8 +302,13 @@ def test_leaf_broader_than_grant_is_rejected(parties, leaf_intent, dimension):
     root, a = parties["root"], parties["a"]
     grant = _grant(root, a.did, rate={"limit": 10, "window": "PT1H"})
     forged = a.sign(intent=leaf_intent, delegation_chain=[_link(grant, a.did, leaf_intent)])
-    assert verify_delegation_chain(forged) == f"scope_exceeds_parent:{dimension}"
-    assert Verifier.verify(forged, public_key=_key(a))[0] is False
+    assert (
+        verify_delegation_chain(forged, trusted_roots=[parties["root"].did])
+        == f"scope_exceeds_parent:{dimension}"
+    )
+    assert (
+        Verifier.verify(forged, public_key=_key(a), trusted_roots=[parties["root"].did])[0] is False
+    )
 
 
 def test_intermediate_grant_broader_than_root_is_rejected(parties):
@@ -298,7 +333,10 @@ def test_intermediate_grant_broader_than_root_is_rejected(parties):
             _link(a_grant, b.did, leaf_intent),
         ],
     )
-    assert verify_delegation_chain(leaf) == "scope_exceeds_parent:action"
+    assert (
+        verify_delegation_chain(leaf, trusted_roots=[parties["root"].did])
+        == "scope_exceeds_parent:action"
+    )
 
 
 def test_leaf_outliving_its_grant_is_rejected(parties):
@@ -313,7 +351,10 @@ def test_leaf_outliving_its_grant_is_rejected(parties):
         delegation_chain=[_link(grant, a.did, leaf_intent)],
         valid_seconds=86400,
     )
-    assert verify_delegation_chain(forged) == "scope_exceeds_parent:time"
+    assert (
+        verify_delegation_chain(forged, trusted_roots=[parties["root"].did])
+        == "scope_exceeds_parent:time"
+    )
 
 
 def test_expired_grant_is_rejected(parties):
@@ -326,7 +367,9 @@ def test_expired_grant_is_rejected(parties):
     )
     leaf_intent = {"action": "read", "target": "calendar", "resource": CAL}
     forged = a.sign(intent=leaf_intent, delegation_chain=[_link(grant, a.did, leaf_intent)])
-    assert verify_delegation_chain(forged) == "delegation_expired"
+    assert (
+        verify_delegation_chain(forged, trusted_roots=[parties["root"].did]) == "delegation_expired"
+    )
 
 
 def test_unresolvable_issuer_key_is_rejected(parties):
@@ -339,7 +382,10 @@ def test_unresolvable_issuer_key_is_rejected(parties):
         intent={"action": "read", "target": "calendar", "resource": CAL},
         parent_credential=grant,
     )
-    assert verify_delegation_chain(leaf) == "delegation_issuer_key_unresolved"
+    assert (
+        verify_delegation_chain(leaf, trusted_roots=[principal.did])
+        == "delegation_issuer_key_unresolved"
+    )
     roots = {principal.did: principal.get_public_key_multikey()}
     assert verify_delegation_chain(leaf, trusted_roots=roots) is None
     ok, _ = Verifier.verify(leaf, public_key=_key(a), trusted_roots=roots)
@@ -418,7 +464,7 @@ def test_signer_clamps_child_validity_to_grant(parties):
         valid_seconds=86400,
     )
     assert leaf["validUntil"] <= grant["validUntil"]
-    assert verify_delegation_chain(leaf) is None
+    assert verify_delegation_chain(leaf, trusted_roots=[parties["root"].did]) is None
 
 
 # ---------------------------------------------------------------------------
@@ -467,5 +513,65 @@ def test_autosign_in_scope_call_is_chained_and_verifies(autosign_env, parties):
 
     cred = ok_call()
     assert cred is not None
-    assert verify_delegation_chain(cred) is None
-    assert Verifier.verify(cred, public_key=_key(autosign_env))[0] is True
+    assert verify_delegation_chain(cred, trusted_roots=[parties["root"].did]) is None
+    assert (
+        Verifier.verify(cred, public_key=_key(autosign_env), trusted_roots=[parties["root"].did])[0]
+        is True
+    )
+
+
+# ---------------------------------------------------------------------------
+# A chain needs a trusted starting point
+# ---------------------------------------------------------------------------
+
+
+def test_a_chain_with_no_trusted_roots_anywhere_is_refused(parties, chain, monkeypatch):
+    monkeypatch.delenv("VOUCH_TRUSTED_ROOTS", raising=False)
+    leaf = chain["leaf"]
+    assert verify_delegation_chain(leaf) == "untrusted_principal"
+    outcome = Verifier.verify(leaf, public_key=_key(parties["b"]))
+    assert outcome == (False, None)
+    assert outcome.reason == (
+        "the chain's starting point is not trusted: run `vouch trust yourcompany.com`"
+    )
+    # Named, it verifies; named wrongly, the reason says so.
+    assert Verifier.verify(
+        leaf, public_key=_key(parties["b"]), trusted_roots=[parties["root"].did]
+    )[0]
+    wrong = Verifier.verify(
+        leaf, public_key=_key(parties["b"]), trusted_roots=[parties["mallory"].did]
+    )
+    assert wrong.reason.startswith("the chain's starting point is not trusted")
+
+
+def test_a_chain_takes_its_roots_from_the_environment(parties, chain, monkeypatch):
+    leaf = chain["leaf"]
+    monkeypatch.setenv("VOUCH_TRUSTED_ROOTS", "did:web:other.example, " + parties["root"].did)
+    assert verify_delegation_chain(leaf) is None
+    assert Verifier.verify(leaf, public_key=_key(parties["b"]))[0] is True
+    # Set but naming someone else: refused, even with a saved list elsewhere.
+    monkeypatch.setenv("VOUCH_TRUSTED_ROOTS", "did:web:other.example")
+    assert verify_delegation_chain(leaf) == "untrusted_principal"
+
+
+def test_the_passport_links_come_from_the_signed_grants(parties, chain):
+    """A link's own intent and window are not signed by the delegator, so the
+    passport shows what each grant says instead."""
+    b = parties["b"]
+    # Through JSON, as a verifier receives it (in memory the signer shares the
+    # first link with the second grant's own chain).
+    leaf = json.loads(json.dumps(chain["leaf"]))
+    links = leaf["credentialSubject"]["delegationChain"]
+    links[0]["intent"] = {"action": "*", "target": "*", "resource": "https://calendar.example.com/"}
+    links[0]["validUntil"] = "2099-01-01T00:00:00Z"
+    leaf = b.sign(
+        intent={"action": "read", "target": "calendar", "resource": CAL + "/events"},
+        delegation_chain=links,
+    )
+    ok, passport = Verifier.verify(leaf, public_key=_key(b), trusted_roots=[parties["root"].did])
+    assert ok is True
+    first = passport.delegation_chain[0]
+    grant = chain["root_grant"]
+    assert first.intent == grant["credentialSubject"]["intent"]
+    assert first.valid_until == grant["validUntil"]
+    assert first.subject == parties["a"].did

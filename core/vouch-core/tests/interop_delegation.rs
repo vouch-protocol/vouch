@@ -15,6 +15,43 @@ fn load_vectors() -> Value {
     serde_json::from_str(&text).expect("parse delegation vectors")
 }
 
+/// The request a case sends: `requestJson` as is when the case has it,
+/// otherwise `request` serialised, after setting the value at `inflate.path`
+/// to `inflate.char` repeated `inflate.count` times when the case has
+/// `inflate` (so a large request need not live in the file).
+fn request_text(case: &Value) -> String {
+    if let Some(raw) = case.get("requestJson").and_then(|v| v.as_str()) {
+        return raw.to_string();
+    }
+    let mut request = case["request"].clone();
+    if let Some(inflate) = case.get("inflate") {
+        let path = inflate["path"].as_array().expect("inflate.path");
+        let filler = inflate["char"]
+            .as_str()
+            .expect("inflate.char")
+            .repeat(inflate["count"].as_u64().expect("inflate.count") as usize);
+        let mut slot = &mut request;
+        for (i, step) in path.iter().enumerate() {
+            let last = i + 1 == path.len();
+            slot = match step {
+                Value::String(k) => {
+                    let obj = slot.as_object_mut().expect("inflate path object");
+                    if last {
+                        obj.insert(k.clone(), Value::Null);
+                    }
+                    obj.get_mut(k).expect("inflate path key")
+                }
+                Value::Number(n) => slot
+                    .get_mut(n.as_u64().unwrap() as usize)
+                    .expect("inflate path index"),
+                _ => panic!("inflate path step {step}"),
+            };
+        }
+        *slot = Value::String(filler);
+    }
+    request.to_string()
+}
+
 #[test]
 fn core_matches_delegation_vectors() {
     let vectors = load_vectors();
@@ -23,7 +60,7 @@ fn core_matches_delegation_vectors() {
 
     for case in cases {
         let name = case["name"].as_str().unwrap_or("<unnamed>");
-        let request = case["request"].to_string();
+        let request = request_text(case);
         let expect = &case["expect"];
 
         let verdict: Value =

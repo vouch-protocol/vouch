@@ -568,16 +568,17 @@ class TestFilesystemStatusListStore:
 
 class TestStatusListFetcher:
     """
-    Tests for the HTTP fetcher. Uses httpx.MockTransport so no real network calls.
+    Tests for the HTTP fetcher. A fake transport stands in for vouch.ssrf, so
+    no real network calls are made.
     """
 
-    def _make_fetcher(self, transport, **kwargs):
-        import httpx
-
+    def _make_fetcher(self, handler, **kwargs):
         from vouch.status_list_fetcher import StatusListFetcher
 
-        client = httpx.Client(transport=transport)
-        return StatusListFetcher(client=client, **kwargs)
+        def transport(url, timeout, max_bytes):
+            return handler(url)
+
+        return StatusListFetcher(transport=transport, **kwargs)
 
     def _build_credential_response(self, revoked_indices=(7,)):
         sl = StatusList(status_list_id="https://issuer.example/status/1")
@@ -589,17 +590,16 @@ class TestStatusListFetcher:
         )
 
     def test_fetch_hits_cache_on_repeat(self):
-        import httpx
+        import json
 
         calls = {"count": 0}
         credential = self._build_credential_response()
 
-        def handler(request):
+        def handler(url):
             calls["count"] += 1
-            return httpx.Response(200, json=credential)
+            return json.dumps(credential).encode()
 
-        transport = httpx.MockTransport(handler)
-        fetcher = self._make_fetcher(transport)
+        fetcher = self._make_fetcher(handler)
         url = "https://issuer.example/status/1"
 
         first = fetcher.get(url)
@@ -609,46 +609,37 @@ class TestStatusListFetcher:
         assert calls["count"] == 1  # cached the second time
 
     def test_force_refresh_skips_cache(self):
-        import httpx
+        import json
 
         calls = {"count": 0}
         credential = self._build_credential_response()
 
-        def handler(request):
+        def handler(url):
             calls["count"] += 1
-            return httpx.Response(200, json=credential)
+            return json.dumps(credential).encode()
 
-        transport = httpx.MockTransport(handler)
-        fetcher = self._make_fetcher(transport)
+        fetcher = self._make_fetcher(handler)
         url = "https://issuer.example/status/1"
 
         fetcher.get(url)
         fetcher.get(url, force_refresh=True)
         assert calls["count"] == 2
 
-    def test_conditional_get_uses_etag(self):
-        import httpx
+    def test_zero_ttl_fetches_every_time(self):
+        import json
 
-        calls = []
+        calls = {"count": 0}
         credential = self._build_credential_response()
 
-        def handler(request):
-            calls.append(dict(request.headers))
-            if request.headers.get("if-none-match") == '"v1"':
-                return httpx.Response(304)
-            return httpx.Response(200, json=credential, headers={"etag": '"v1"'})
+        def handler(url):
+            calls["count"] += 1
+            return json.dumps(credential).encode()
 
-        transport = httpx.MockTransport(handler)
-        fetcher = self._make_fetcher(transport, cache_ttl_seconds=0)
+        fetcher = self._make_fetcher(handler, cache_ttl_seconds=0)
         url = "https://issuer.example/status/1"
-
-        first = fetcher.get(url)
-        # cache_ttl=0 forces re-fetch but the entry is preserved for conditional headers.
-        second = fetcher.get(url)
-
-        assert first == credential
-        assert second == credential
-        assert calls[1].get("if-none-match") == '"v1"'
+        fetcher.get(url)
+        fetcher.get(url)
+        assert calls["count"] == 2
 
     def test_rejects_non_https(self):
         from vouch.status_list_fetcher import (
@@ -662,35 +653,27 @@ class TestStatusListFetcher:
         fetcher.close()
 
     def test_http_error_raises(self):
-        import httpx
-
+        from vouch import ssrf
         from vouch.status_list_fetcher import StatusListFetchError
 
-        def handler(request):
-            return httpx.Response(503, text="boom")
+        def handler(url):
+            raise ssrf.FetchError("HTTP 503 from " + url)
 
-        transport = httpx.MockTransport(handler)
-        fetcher = self._make_fetcher(transport)
+        fetcher = self._make_fetcher(handler)
         with pytest.raises(StatusListFetchError):
             fetcher.get("https://issuer.example/status/1")
 
     def test_oversized_body_rejected(self):
-        import httpx
-
         from vouch.status_list_fetcher import StatusListFetchError
 
         big_body = b"{" + b" " * (10 * 1024 * 1024) + b"}"
 
-        def handler(request):
-            return httpx.Response(200, content=big_body)
-
-        transport = httpx.MockTransport(handler)
-        fetcher = self._make_fetcher(transport, max_response_bytes=1024)
+        fetcher = self._make_fetcher(lambda url: big_body, max_response_bytes=1024)
         with pytest.raises(StatusListFetchError):
             fetcher.get("https://issuer.example/status/1")
 
     def test_verify_status_with_fetched_credential(self):
-        import httpx
+        import json
 
         sl = StatusList(status_list_id="https://issuer.example/status/1")
         sl.revoke(42)
@@ -699,11 +682,7 @@ class TestStatusListFetcher:
             status_list=sl,
         )
 
-        def handler(request):
-            return httpx.Response(200, json=credential)
-
-        transport = httpx.MockTransport(handler)
-        fetcher = self._make_fetcher(transport)
+        fetcher = self._make_fetcher(lambda url: json.dumps(credential).encode())
         url = "https://issuer.example/status/1"
 
         revoked_entry = build_status_list_entry(
@@ -724,17 +703,16 @@ class TestStatusListFetcher:
         )
 
     def test_invalidate(self):
-        import httpx
+        import json
 
         calls = {"count": 0}
         credential = self._build_credential_response()
 
-        def handler(request):
+        def handler(url):
             calls["count"] += 1
-            return httpx.Response(200, json=credential)
+            return json.dumps(credential).encode()
 
-        transport = httpx.MockTransport(handler)
-        fetcher = self._make_fetcher(transport)
+        fetcher = self._make_fetcher(handler)
         url = "https://issuer.example/status/1"
 
         fetcher.get(url)

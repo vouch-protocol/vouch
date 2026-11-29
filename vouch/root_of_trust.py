@@ -37,7 +37,7 @@ from . import data_integrity, multikey
 from .keys import KeyPair, generate_identity
 from .signer import Signer
 from .vc import PROTOCOL_VERSION, VC_CONTEXT_V2, VC_TYPE, VOUCH_CONTEXT_V1
-from .verifier import Verifier, CredentialPassport, _parse_iso8601
+from .verifier import Verifier, CredentialPassport, _parse_iso8601, remember_once
 
 __all__ = [
     "ROOT_OF_TRUST_TYPE",
@@ -289,6 +289,7 @@ def verify_identity_chain(
     trusted_roots: Optional[Dict[str, str]] = None,
     clock_skew_seconds: int = 30,
     is_revoked: Optional[Callable[[Dict[str, Any]], bool]] = None,
+    replay_store: Optional[Any] = None,
 ) -> IdentityChainResult:
     """Verify an agent identity against a pinned Vouch root.
 
@@ -317,6 +318,12 @@ def verify_identity_chain(
       clock_skew_seconds: Allowed clock drift for temporal checks.
       is_revoked: Optional callable that returns True if a credential is
         revoked. Called on the recognized-issuer and identity credentials.
+      replay_store: Where the action credential is remembered once every
+        check passes, so it is accepted only once ("this credential was
+        already used" the second time). By default the process-wide
+        in-memory store; pass a shared store for several servers, or False to
+        turn it off. The identity and recognition are standing credentials
+        and are not remembered.
 
     Returns:
       An :class:`IdentityChainResult`.
@@ -390,12 +397,18 @@ def verify_identity_chain(
             trusted_roots=trusted_roots or None,
             allow_did_resolution=allow_did_resolution,
             clock_skew_seconds=clock_skew_seconds,
+            replay_store=False,  # marked below, after the binding checks
         )
         ok, passport = verifier.check_vouch_credential(action_credential)
         if not ok or passport is None:
             return IdentityChainResult(ok=False, reason="action_proof_invalid")
         if passport.iss != agent_did:
             return IdentityChainResult(ok=False, reason="action_not_from_agent")
+        replay_reason = remember_once(
+            passport.raw_credential, replay_store, clock_skew_seconds=clock_skew_seconds
+        )
+        if replay_reason is not None:
+            return IdentityChainResult(ok=False, reason=replay_reason)
         action_passport = passport
 
     return IdentityChainResult(

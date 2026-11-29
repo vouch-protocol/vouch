@@ -67,7 +67,7 @@ from .behavioral_attestation import (
     BehavioralCollector,
     validate_behavioral_digest,
 )
-from . import data_integrity
+from . import data_integrity, timefmt
 from .canary import CanaryChain, CanaryChainError, CanaryVerifier
 from .merkle import (
     MerkleError,
@@ -284,7 +284,7 @@ class HeartbeatSession:
         lost and the chain breaks.
         """
         with self._lock:
-            issued_at = now or datetime.now(timezone.utc)
+            issued_at = timefmt.resolve_now(now)
             cm = self.chain.next_heartbeat()
             action_root = compute_action_merkle_root(self._actions)
             digest = self.collector.digest()
@@ -590,7 +590,7 @@ class HeartbeatValidator:
             if sig_reason is not None:
                 return HeartbeatValidationResult(ok=False, reasons=[sig_reason])
 
-        now = self.clock().astimezone(timezone.utc)
+        now = timefmt.require_aware(self.clock(), "clock()")
         age = (now - req.issued_at).total_seconds()
         if age > self.max_request_age_seconds:
             return HeartbeatValidationResult(ok=False, reasons=["issued_at_too_old"])
@@ -751,15 +751,12 @@ class HeartbeatValidator:
 
 
 def _iso(dt: datetime) -> str:
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return timefmt.format_protocol_time(dt)
 
 
 def _parse_iso(s: str) -> datetime:
-    if not isinstance(s, str):
-        raise TypeError(f"a timestamp is a string, not {type(s).__name__}")
-    if s.endswith("Z"):
-        return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    return datetime.fromisoformat(s).astimezone(timezone.utc)
+    """Parse a protocol time with the one strict grammar (vouch.timefmt)."""
+    return timefmt.parse_protocol_time(s)
 
 
 __all__ = [

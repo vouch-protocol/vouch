@@ -275,3 +275,151 @@ def test_at_time_applies_to_the_credential_window_too(validator):
         at_time=then + timedelta(seconds=5),
     )
     assert v.ok is True, v.reasons
+
+
+# ---------------------------------------------------------------------------
+# A registry that cannot answer refuses the call with a clear reason
+# ---------------------------------------------------------------------------
+
+
+class _DownRegistry:
+    def __init__(self, error=None):
+        from vouch.revocation import RevocationUnavailable
+
+        self.error = error or RevocationUnavailable("revocation store unavailable")
+        self.asked = []
+
+    async def is_revoked(self, did):
+        self.asked.append(did)
+        raise self.error
+
+
+def test_async_refuses_when_the_registry_cannot_answer(agent):
+    from vouch.trust_check import REASON_REVOCATION_UNAVAILABLE
+
+    _, signer, cred = agent
+    for error in (None, ConnectionError("redis down"), KeyError("x")):
+        registry = _DownRegistry(error)
+        v = asyncio.run(
+            verify_agent_call_async(
+                cred, public_key=signer.get_public_key_multikey(), revocation=registry
+            )
+        )
+        assert v.ok is False
+        assert REASON_REVOCATION_UNAVAILABLE in v.reasons
+        assert v.to_dict()["reasons"][-1] == "revocation_unavailable"
+
+
+def test_async_checks_revocation_for_a_json_string_credential(agent):
+    import json
+
+    ident, signer, cred = agent
+    registry = RevocationRegistry(local_store=MemoryRevocationStore(), check_remote=False)
+
+    async def run():
+        await registry.revoke(did=ident.did, reason="leaked")
+        return await verify_agent_call_async(
+            json.dumps(cred), public_key=signer.get_public_key_multikey(), revocation=registry
+        )
+
+    v = asyncio.run(run())
+    assert v.ok is False and v.revoked is True
+
+
+def test_async_refuses_a_credential_without_an_issuer_to_check(agent):
+    _, signer, cred = agent
+    stripped = {k: v for k, v in cred.items() if k != "issuer"}
+    registry = _DownRegistry()
+    v = asyncio.run(
+        verify_agent_call_async(
+            stripped, public_key=signer.get_public_key_multikey(), revocation=registry
+        )
+    )
+    assert v.ok is False and "revocation_unavailable" in v.reasons
+    assert registry.asked == []
+
+
+# ---------------------------------------------------------------------------
+# The credential is used up only by a call every check accepted
+# ---------------------------------------------------------------------------
+
+
+def test_registry_outage_does_not_use_up_the_credential(agent):
+    from vouch.nonce import MemoryNonceTracker
+
+    _, signer, cred = agent
+    store = MemoryNonceTracker()
+
+    class Flaky:
+        calls = 0
+
+        async def is_revoked(self, did):
+            Flaky.calls += 1
+            if Flaky.calls == 1:
+                raise ConnectionError("registry briefly down")
+            return False
+
+    reg = Flaky()
+    key = signer.get_public_key_multikey()
+    first = asyncio.run(
+        verify_agent_call_async(cred, public_key=key, revocation=reg, replay_store=store)
+    )
+    assert first.ok is False and "revocation_unavailable" in first.reasons
+    second = asyncio.run(
+        verify_agent_call_async(cred, public_key=key, revocation=reg, replay_store=store)
+    )
+    assert second.ok is True, second.reasons
+    third = asyncio.run(
+        verify_agent_call_async(cred, public_key=key, revocation=reg, replay_store=store)
+    )
+    assert third.ok is False and "credential_already_used" in third.reasons
+
+
+def test_refused_voucher_does_not_use_up_the_credential(agent):
+    from vouch.nonce import MemoryNonceTracker
+
+    _, signer, cred = agent
+    store = MemoryNonceTracker()
+    key = signer.get_public_key_multikey()
+    refused = verify_agent_call(
+        cred,
+        public_key=key,
+        session_voucher={"bogus": True},
+        voucher_public_key=key,
+        replay_store=store,
+    )
+    assert refused.ok is False
+    accepted = verify_agent_call(cred, public_key=key, replay_store=store)
+    assert accepted.ok is True, accepted.reasons
+    again = verify_agent_call(cred, public_key=key, replay_store=store)
+    assert again.ok is False and again.reasons == ["credential_already_used"]
+
+
+def test_replay_store_off_and_broken_store(agent):
+    _, signer, cred = agent
+    key = signer.get_public_key_multikey()
+    assert verify_agent_call(cred, public_key=key, replay_store=False).ok
+    assert verify_agent_call(cred, public_key=key, replay_store=False).ok
+
+    class Broken:
+        def check_and_mark_sync(self, key, expires_at, now=None):
+            from vouch.nonce import NonceStoreError
+
+            raise NonceStoreError("down")
+
+    v = verify_agent_call(cred, public_key=key, replay_store=Broken())
+    assert v.ok is False and v.reasons == ["replay_store_unavailable"]
+    v = verify_agent_call(cred, public_key=key, replay_store=object())
+    assert v.ok is False and v.reasons == ["replay_store_unavailable"]
+
+
+def test_json_string_credential_is_marked_too(agent):
+    import json
+
+    from vouch.nonce import MemoryNonceTracker
+
+    _, signer, cred = agent
+    store = MemoryNonceTracker()
+    key = signer.get_public_key_multikey()
+    assert verify_agent_call(json.dumps(cred), public_key=key, replay_store=store).ok
+    assert not verify_agent_call(cred, public_key=key, replay_store=store).ok

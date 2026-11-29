@@ -218,6 +218,66 @@ func TestRootOfTrustRejectsTamperedIdentity(t *testing.T) {
 	}
 }
 
+// TestIdentityChainActionAcceptedOnce checks the action credential is marked as
+// used only after the binding checks pass, and only once.
+func TestIdentityChainActionAcceptedOnce(t *testing.T) {
+	root, issuer, agent, other := fixedSigner(t, 0x51), fixedSigner(t, 0x52), fixedSigner(t, 0x53), fixedSigner(t, 0x54)
+	rec, err := BuildRecognizedIssuer(root, RecognizedIssuerOptions{IssuerDID: issuer.DID()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ident, err := BuildAgentIdentity(issuer, AgentIdentityOptions{SubjectDID: agent.DID(), Attributes: map[string]any{"owner": "Acme"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sign := func(s *Signer) map[string]any {
+		action, err := s.Sign(SignOptions{Action: "buy", Target: "store", Resource: "https://store.example/item/1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return action
+	}
+	chain := func(action map[string]any, store ReplayStore, without bool) IdentityChainResult {
+		return VerifyIdentityChain(VerifyIdentityChainOptions{
+			IdentityCredential: ident, RecognizedIssuerCredential: rec, TrustedRoot: root.DID(),
+			ActionCredential: action, ReplayStore: store, WithoutReplay: without,
+		})
+	}
+
+	action := sign(agent)
+	if r := chain(action, nil, false); !r.Ok {
+		t.Fatalf("first use refused: %s", r.Reason)
+	}
+	if r := chain(action, nil, false); r.Ok || r.Reason != ErrCredentialAlreadyUsed.Error() {
+		t.Fatalf("second use: ok=%v reason=%q", r.Ok, r.Reason)
+	}
+
+	// A separate store, and replay turned off.
+	fresh := sign(agent)
+	store := NewMemoryReplayStore(0)
+	if r := chain(fresh, store, false); !r.Ok {
+		t.Fatalf("own store, first use refused: %s", r.Reason)
+	}
+	if r := chain(fresh, store, false); r.Ok {
+		t.Fatal("own store, second use accepted")
+	}
+	if r := chain(fresh, nil, true); !r.Ok {
+		t.Fatalf("WithoutReplay refused: %s", r.Reason)
+	}
+
+	// A refused binding does not use the action up.
+	foreign := sign(other)
+	if r := chain(foreign, store, false); r.Reason != "action_not_from_agent" {
+		t.Fatalf("foreign action: %q", r.Reason)
+	}
+	if r := chain(foreign, store, false); r.Reason != "action_not_from_agent" {
+		t.Fatalf("foreign action, again: %q", r.Reason)
+	}
+	if ok, _, err := VerifyWith(foreign, WithReplayStore(store)); !ok {
+		t.Fatalf("foreign action was marked by a refused binding: %v", err)
+	}
+}
+
 // proofValue extracts credential["proof"]["proofValue"] as a string.
 func proofValue(t *testing.T, credential map[string]any) string {
 	t.Helper()

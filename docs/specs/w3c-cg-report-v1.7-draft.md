@@ -21,7 +21,7 @@ The semantics align conceptually with W3C Authorization Capabilities (ZCAP-LD) [
 
 ### 9.2 Delegation Link Structure
 
-Each link in a delegation chain expresses a capability across up to six dimensions: action, target, resource, time, rate, and policy. The first three are carried in `intent`, time in `validFrom`/`validUntil`, and the optional `rate` and `policy` fields carry the remaining two.
+Each link in a delegation chain expresses a capability across up to six dimensions: action, target, resource, time, rate, and policy. The link carries the signed grant it came from, and the capability is read from that grant: action, target and resource from its `intent`, time from its `validFrom`/`validUntil`, and the optional `rate` and `policy` from its `intent`.
 
 ```json
 {
@@ -34,9 +34,10 @@ Each link in a delegation chain expresses a capability across up to six dimensio
   },
   "validFrom": "2026-04-26T09:00:00Z",
   "validUntil": "2026-04-26T11:00:00Z",
-  "rate": { "limit": 100, "window": "PT1H" },
-  "policy": { "minHeartbeatAgeSeconds": 300 },
-  "proof": { "...DataIntegrityProof..." }
+  "parentCredential": {
+    "...": "the signed grant: a Vouch Credential issued by `issuer`, whose intent names `subject` as `delegatee` and MAY carry `rate` and `policy`"
+  },
+  "parentProofValue": "z..."
 }
 ```
 
@@ -44,30 +45,29 @@ Each link in a delegation chain expresses a capability across up to six dimensio
 |---|---|---|
 | `issuer` | REQUIRED | DID of the delegator |
 | `subject` | REQUIRED | DID of the delegate (recipient of authority) |
-| `intent` | REQUIRED | Authorized scope: `action`, `target`, and required `resource` |
-| `validFrom`, `validUntil` | REQUIRED | Temporal bounds (the time dimension) |
-| `rate` | OPTIONAL | Rate ceiling for the delegated capability (the rate dimension) |
-| `policy` | OPTIONAL | Additional conditions, for example a minimum heartbeat freshness (the policy dimension) |
-| `proof` | REQUIRED | Data Integrity proof signed by the `issuer` |
+| `intent`, `validFrom`, `validUntil` | REQUIRED | The scope as written on the link. Verifiers read the scope from `parentCredential`, never from these unsigned fields. |
+| `parentCredential` | REQUIRED | The signed grant. Its `intent` carries `action`, `target`, `resource`, the `delegatee` (equal to `subject`), and the OPTIONAL `rate` (`limit` per `window`) and `policy`. Its `validFrom`/`validUntil` are the time dimension. |
+| `parentProofValue` | REQUIRED | Binds the link to the grant's `eddsa-jcs-2022` proof value |
 
-A dimension that is absent on a link is treated as inherited unchanged from the parent; it cannot be widened by omission.
+A dimension that is absent on a link is treated as inherited unchanged from the parent; it cannot be widened by omission. A dimension a non-root link writes as `null`, or with the wrong type, refuses the step, so a bound cannot be erased; a malformed parent bound refuses the step too.
 
 ### 9.3 Chain Validation
 
 To verify a delegation chain, the verifier:
 
-1. Validates the outermost Vouch Credential signature.
-2. Walks the chain from the last link to the first.
-3. For each link, verifies that `subject` matches the `issuer` of the next link.
-4. Verifies the root `issuer` is a trusted principal.
-5. Verifies the **non-expansion rule** for each adjacent (parent, child) pair: the child capability MUST NOT be broader than its parent on any of {action, target, resource, time, rate, policy}. A child MAY restate any dimension unchanged or attenuate (narrow) it. Restating every dimension, that is re-delegating the same authority without narrowing, is valid and is often the intended behavior. Per dimension, "not broader" is defined as:
-   - **action**: child actions are a subset of, or equal to, the parent's actions.
-   - **target**: child targets are a subset of, or equal to, the parent's targets.
-   - **resource**: child `intent.resource` is a sub-resource of, or equal to, the parent's.
-   - **time**: child `[validFrom, validUntil]` is within, or equal to, the parent's interval.
-   - **rate**: child `rate.limit` per window is less than or equal to the parent's.
-   - **policy**: child policy is equal to or stricter than the parent's.
-6. A chain is rejected with `scope_exceeds_parent`, naming the offending dimension (for example `resource`), if any child is broader than its parent on any dimension.
+1. Before any signature is checked, refuses a chain whose encoded size (the UTF-8 length of its JCS form) exceeds the verifier's budget (the reference verifiers use 1 MiB), and requires the relying party's trusted starting points (trusted roots). With none, the chain is refused ("the chain's starting point is not trusted").
+2. Validates the outermost Vouch Credential signature.
+3. For each link: verifies that every proof on the grant is made for `assertionMethod` by a verification method of the link's issuer and that it verifies (when the relying party requires the post-quantum profile, or the grant issuer's DID Document lists an ML-DSA-44 key under `assertionMethod`, the grant's proof set verifies in full); that `parentProofValue` binds to the grant; that the grant names a `delegatee` equal to the link's `subject`; and that the grant is within its validity window. A grant that carries `credentialStatus` is checked as Section 11.2 describes.
+4. Verifies that each link's `subject` matches the `issuer` of the next link, and that the last link's `subject` is the credential's issuer.
+5. Verifies that the first grant's issuer is one of the trusted roots.
+6. Verifies the **non-expansion rule** for each adjacent (parent, child) pair: the child capability MUST NOT be broader than its parent on any of {action, target, resource, time, rate, policy}. A child MAY restate any dimension unchanged or attenuate (narrow) it. Restating every dimension, that is re-delegating the same authority without narrowing, is valid and is often the intended behavior. Per dimension, "not broader" is defined as:
+   - **action**: a string or a list of strings; the child's set is a subset of, or equal to, the parent's. `"*"` is an ordinary string, not a wildcard.
+   - **target**: as for action.
+   - **resource**: child `intent.resource` equals the parent's, or extends it at a `/` boundary (trailing slashes ignored). A child resource containing a `.` or `..` path segment (raw or percent-encoded as `%2e`), a backslash, `%2F` or `%5C` in any case, or an ASCII control character is refused, because a server that normalizes the URL could land outside the parent's resource.
+   - **time**: child `[validFrom, validUntil]` is within, or equal to, the parent's interval, compared to the nanosecond. A link with no window is still bounded by every ancestor's window.
+   - **rate**: a rate is `{ "limit": <integer 0 to 2^53-1>, "window": <ISO 8601 duration, a month counted as 30 days> }`. With the parent at `pl` per `pw` seconds and the child at `cl` per `cw` seconds, the child is within the parent only if `cl <= pl` and `cl * ceil(pw / cw) <= pl`, computed in exact integers. The second condition keeps a burst inside the parent's window: under 10 per hour, 240 per day is refused (all 240 could fall in one hour), as is 1 per minute (60 in an hour), while 2 per 12 minutes and 10 per day are allowed.
+   - **policy**: a numeric value whose key starts with `max` may only be lowered, one starting with `min` may only be raised, and any other numeric value is restated unchanged; other values are equal in the JSON data model. `policy.maxSpend` caps the `amount` of every action under the grant.
+7. A chain is rejected with `scope_exceeds_parent`, naming the offending dimension (for example `resource`), if any child is broader than its parent on any dimension.
 
 Whether a particular narrowing is *acceptable* is not a protocol concern. The system where the capability is invoked is the authority on whether a delegated scope is acceptable, in both directions: a scope that is too broad for that system's rules, or a narrowing that is not sufficient for them. A verifier MAY enforce stricter local policy through an OPTIONAL narrowing hook. This protocol requires only that no link broadens its parent.
 
@@ -77,7 +77,7 @@ There is no fixed maximum chain depth. The non-expansion rule (Section 9.3, step
 
 Earlier revisions (through v1.6.2) required a fixed maximum depth (RECOMMENDED 5 hops). That control is removed: at the limit, an agent that still needs to hand a slice of its authority to another agent cannot delegate, so it proxies the other agent's requests or shares its credentials, both of which grant broader authority and destroy the audit trail.
 
-Cost control moves to the verifier. A verifier MAY cap the work it will spend validating a chain, by depth, total verification time, or cumulative validity (TTL) across the chain. This is the verifier's local, configurable choice and is NOT a protocol-level requirement. When a verifier rejects a chain for exceeding its budget, it MUST report `verifier_budget_exceeded` and the specific limit reached, so the delegating agent narrows earlier rather than routing around the limit. See [[PAD-022](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-022-swarm-limits-protocol.md)] for multi-agent delegation graphs beyond simple linear chains.
+Cost control moves to the verifier. A verifier MAY cap the work it will spend validating a chain, by encoded size, depth, or cumulative validity (TTL) across the chain. This is the verifier's local, configurable choice and is NOT a protocol-level requirement; the reference verifiers refuse an encoded chain larger than 1 MiB before checking any signature, and apply a depth or cumulative-validity budget only when the relying party sets one. When a verifier rejects a chain for exceeding its budget, it MUST report `verifier_budget_exceeded` and the specific limit reached, so the delegating agent narrows earlier rather than routing around the limit. See [[PAD-022](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-022-swarm-limits-protocol.md)] for multi-agent delegation graphs beyond simple linear chains.
 
 ### 9.5 Non-expansion (normative)
 
@@ -101,7 +101,7 @@ A conformant L1 verifier that accepts a delegation chain MUST enforce the non-ex
 
 Replace the v1.6.2 delegation bullet, which read "Support delegation chains per Section 9, including the resource-narrowing rule and the depth limit of five links," with:
 
-- Support delegation chains per Section 9, including the non-expansion rule (no link broader than its parent on any of action/target/resource/time/rate/policy; restate or attenuate) and verifier-side cost budgets. There is no fixed depth limit.
+- Support delegation chains per Section 9, including the non-expansion rule (no link broader than its parent on any of action/target/resource/time/rate/policy; restate or attenuate), the burst-safe rate rule, trusted roots for every chain, and verifier-side cost budgets. There is no fixed depth limit.
 
 ---
 

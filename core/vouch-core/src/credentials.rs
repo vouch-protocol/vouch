@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 
 use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
-use crate::time::iso_to_epoch_seconds;
+use crate::time::{check_clock_skew, parse_protocol_time_ns, window_state_ns, WindowState};
 
 pub const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
 pub const VOUCH_CONTEXT_V1: &str = "https://vouch-protocol.com/contexts/v1";
@@ -90,15 +90,26 @@ pub fn sign_vouch_credential(
     data_integrity::sign(&cred, raw_private_seed, proof_opts)
 }
 
+/// Every `vouchVersion` this codebase has ever issued. A credential with a
+/// missing or different version is refused.
+pub const SUPPORTED_VOUCH_VERSIONS: &[&str] = &[PROTOCOL_VERSION];
+
 /// The outcome of verifying a credential: the proof, the temporal window, and
 /// the embedded delegation chain are reported separately so a caller can
 /// distinguish "bad signature" from "expired" from "chain refused".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VerifyResult {
+    /// The signature verifies with the key given, the key is the issuer's (for
+    /// a `did:key` issuer, the key the DID encodes), and the proof is bound to
+    /// the issuer: proofPurpose "assertionMethod" and a verificationMethod of
+    /// the issuer's DID.
     pub proof_valid: bool,
+    /// `now` is inside [validFrom, validUntil] (with the skew), the window is
+    /// not inverted, and no proof has passed its `expires`.
     pub time_valid: bool,
     /// True when the credential has no delegation chain, or its chain verifies
-    /// (`delegation::verify_delegation_chain`).
+    /// from one of the caller's trusted roots
+    /// (`delegation::verify_delegation_chain_with`).
     pub chain_valid: bool,
 }
 
@@ -108,36 +119,443 @@ impl VerifyResult {
     }
 }
 
+/// The issuer DID of a credential: the `issuer` string, or the `id` of an
+/// issuer object.
+pub fn issuer_did(credential: &Value) -> Option<&str> {
+    match credential.get("issuer") {
+        Some(Value::String(s)) if !s.is_empty() => Some(s.as_str()),
+        Some(Value::Object(o)) => o
+            .get("id")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty()),
+        _ => None,
+    }
+}
+
+/// True when one proof is bound to `issuer`: its proofPurpose is
+/// "assertionMethod" and its verificationMethod names a key of the issuer's
+/// DID (the part before '#' equals the issuer DID). Applies to every member of
+/// a proof set.
+pub fn proof_bound_to_issuer(proof: &Value, issuer: &str) -> bool {
+    let Some(p) = proof.as_object() else {
+        return false;
+    };
+    if p.get("proofPurpose").and_then(|v| v.as_str()) != Some("assertionMethod") {
+        return false;
+    }
+    match p.get("verificationMethod").and_then(|v| v.as_str()) {
+        Some(vm) if !vm.is_empty() => vm.split('#').next() == Some(issuer),
+        _ => false,
+    }
+}
+
+/// Refuse a credential whose `credentialSubject.vouchVersion` is missing or
+/// not one of [`SUPPORTED_VOUCH_VERSIONS`].
+pub fn check_vouch_version(credential: &Value) -> Result<()> {
+    let version = credential
+        .get("credentialSubject")
+        .and_then(|s| s.get("vouchVersion"));
+    match version.and_then(|v| v.as_str()) {
+        Some(v) if SUPPORTED_VOUCH_VERSIONS.contains(&v) => Ok(()),
+        Some(v) => Err(CoreError::Json(format!(
+            "unsupported vouchVersion {:?}",
+            v.chars().take(32).collect::<String>()
+        ))),
+        None => Err(CoreError::Json(
+            "credentialSubject.vouchVersion is required".into(),
+        )),
+    }
+}
+
+/// Refuse a credential whose `credentialSubject.intent.resource` is missing,
+/// not a string, or empty. The resource is a non-empty string naming what the
+/// credential is for (Specification 5.4.1); relative names such as
+/// "reports/q3.txt" are valid, so no URI syntax is required.
+pub fn check_intent_resource(credential: &Value) -> Result<()> {
+    let resource = credential
+        .get("credentialSubject")
+        .and_then(|s| s.get("intent"))
+        .and_then(|i| i.get("resource"));
+    match resource.and_then(|r| r.as_str()) {
+        Some(r) if !r.is_empty() => Ok(()),
+        _ => Err(CoreError::Json(
+            "intent.resource is REQUIRED and must be a non-empty string".into(),
+        )),
+    }
+}
+
+/// Refuse a credential whose envelope is not a Vouch Credential: `@context` is
+/// an array starting with the VC 2.0 context, `type` is an array holding
+/// "VerifiableCredential" and "VouchCredential", and `credentialSubject` and
+/// its `intent` are objects.
+pub fn check_envelope(credential: &Value) -> Result<()> {
+    let ctx_ok = credential
+        .get("@context")
+        .and_then(|c| c.as_array())
+        .and_then(|c| c.first())
+        .and_then(|c| c.as_str())
+        == Some(VC_CONTEXT_V2);
+    if !ctx_ok {
+        return Err(CoreError::Json(
+            "the credential's @context must start with the VC 2.0 context".into(),
+        ));
+    }
+    let types_ok = credential
+        .get("type")
+        .and_then(|t| t.as_array())
+        .map(|t| {
+            [VC_TYPE, VOUCH_CREDENTIAL_TYPE]
+                .iter()
+                .all(|want| t.iter().any(|x| x.as_str() == Some(want)))
+        })
+        .unwrap_or(false);
+    if !types_ok {
+        return Err(CoreError::Json(
+            "the credential's type must include VerifiableCredential and VouchCredential".into(),
+        ));
+    }
+    let subject_ok = credential
+        .get("credentialSubject")
+        .map(|s| s.is_object() && s.get("intent").map(|i| i.is_object()).unwrap_or(false))
+        .unwrap_or(false);
+    if !subject_ok {
+        return Err(CoreError::Json(
+            "credentialSubject and its intent must be objects".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// A proof's own fields, checked before any signature: type
+/// "DataIntegrityProof", a known cryptosuite, proofPurpose "assertionMethod",
+/// a verificationMethod of the issuer's DID, a non-empty proofValue, and a
+/// `created` (when present) in the time grammar. `Ok(false)` refuses the proof;
+/// `Err` is a malformed time.
+fn proof_fields_ok(proof: &Value, issuer: &str) -> Result<bool> {
+    let Some(p) = proof.as_object() else {
+        return Ok(false);
+    };
+    if p.get("type").and_then(|v| v.as_str()) != Some(data_integrity::PROOF_TYPE) {
+        return Ok(false);
+    }
+    let known = matches!(
+        p.get("cryptosuite").and_then(|v| v.as_str()),
+        Some(
+            crate::hybrid::EDDSA_CRYPTOSUITE_ID
+                | crate::hybrid::MLDSA44_CRYPTOSUITE_ID
+                | crate::hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID
+                | crate::hybrid::HYBRID_COMPOSITE_CRYPTOSUITE_ID
+        )
+    );
+    if !known || !proof_bound_to_issuer(proof, issuer) {
+        return Ok(false);
+    }
+    let has_value = p
+        .get("proofValue")
+        .and_then(|v| v.as_str())
+        .is_some_and(|v| !v.is_empty());
+    if !has_value {
+        return Ok(false);
+    }
+    if let Some(created) = p.get("created") {
+        match created.as_str() {
+            Some(c) => {
+                parse_protocol_time_ns(c)?;
+            }
+            None => {
+                return Err(CoreError::Json(
+                    "proof.created must be a time string".into(),
+                ))
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// The replay key for a credential, the same in every language:
+/// lowercase hex of `SHA-256(issuer UTF-8 || 0x00 || SHA-256(proofValue
+/// UTF-8))`, where `proof_value` is the `proofValue` of the proof the verifier
+/// checked (for a proof set, the Ed25519 proof). A DID never contains a NUL, so
+/// the two parts cannot run together. The core is stateless: the caller keeps
+/// the replay store and marks this key after a credential verifies.
+pub fn replay_key(issuer: &str, proof_value: &str) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    if issuer.is_empty() || proof_value.is_empty() {
+        return Err(CoreError::Json(
+            "issuer and proofValue must be non-empty strings".into(),
+        ));
+    }
+    let inner = Sha256::digest(proof_value.as_bytes());
+    let mut h = Sha256::new();
+    h.update(issuer.as_bytes());
+    h.update([0u8]);
+    h.update(inner);
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// One proof member under the top-level rules ([`proof_fields_ok`]) plus its
+/// `expires`, which must be a time string (null is not "absent") that has not
+/// passed at `now` (with the skew). Used for grants and status lists.
+pub(crate) fn proof_member_ok(proof: &Value, issuer: &str, now: i128, skew: i128) -> bool {
+    if !matches!(proof_fields_ok(proof, issuer), Ok(true)) {
+        return false;
+    }
+    match proof.get("expires") {
+        None => true,
+        Some(Value::String(e)) => match parse_protocol_time_ns(e) {
+            Ok(t) => window_state_ns(now, None, Some(t), skew) == WindowState::Ok,
+            Err(_) => false,
+        },
+        Some(_) => false,
+    }
+}
+
+/// True when the key the caller supplied is the issuer's own key as far as
+/// the core can tell offline: for a `did:key` issuer it must be exactly the key
+/// the DID encodes. For other DID methods the caller resolved the key and the
+/// proof's verificationMethod binding is checked instead.
+fn key_matches_issuer(issuer: &str, raw_public_key: &[u8]) -> bool {
+    if issuer.starts_with("did:key:") {
+        return match crate::keys::did_key_to_ed25519(issuer) {
+            Ok(k) => k.as_slice() == raw_public_key,
+            Err(_) => false,
+        };
+    }
+    true
+}
+
 /// Verify the Data Integrity proof, the validity window against `now_iso`, and
-/// the embedded delegation chain (Specification 9.3). Chain grant issuers must
-/// be `did:key` here; use `delegation::verify_delegation_chain` directly to
-/// supply keys for other issuers or to pin trusted roots.
+/// the embedded delegation chain (Specification 9.3).
+///
+/// A credential that carries a delegation chain is refused here
+/// (`chain_valid` false) because no trusted starting point is named: use
+/// [`verify_with_roots`] for those. A credential without a chain needs no
+/// roots. Refused with an `Err`: a skew outside 0..120 seconds, a malformed
+/// time, a missing or unsupported `vouchVersion`, or an `intent.resource` that
+/// is missing or not a non-empty string.
+///
+/// `credentialStatus` is not checked here: call
+/// [`crate::status_list::check_credential_status`] for that. The core keeps no
+/// state, so replay protection is the caller's: keep a replay store keyed by
+/// [`replay_key`].
 pub fn verify(
     credential: &Value,
     raw_public_key: &[u8],
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<VerifyResult> {
-    let proof_valid = data_integrity::verify_proof(credential, raw_public_key)?;
+    let opts = crate::delegation::ChainOptions::default();
+    Ok(verify_explained(
+        credential,
+        raw_public_key,
+        now_iso,
+        clock_skew_seconds,
+        &opts,
+    )?
+    .0)
+}
+
+/// [`verify`] with the trusted starting points for a delegation chain: the
+/// chain's first grant must be issued by one of `trusted_roots`. With an empty
+/// list a credential carrying a chain is refused.
+pub fn verify_with_roots(
+    credential: &Value,
+    raw_public_key: &[u8],
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    trusted_roots: &[String],
+) -> Result<VerifyResult> {
+    let opts = crate::delegation::ChainOptions {
+        trusted_roots: Some(trusted_roots),
+        ..Default::default()
+    };
+    Ok(verify_explained(
+        credential,
+        raw_public_key,
+        now_iso,
+        clock_skew_seconds,
+        &opts,
+    )?
+    .0)
+}
+
+/// The full verifier: returns the [`VerifyResult`] and, when the chain is
+/// refused, its reason. `opts` carries the trusted roots, grant keys for
+/// non-`did:key` issuers, the post-quantum requirement and any explicit budget
+/// (see [`crate::delegation::ChainOptions`]). The credential's own proof must
+/// be a single `eddsa-jcs-2022` proof here; [`verify_with_keys`] also takes an
+/// ML-DSA-44 key for a proof set or the earlier composite proof.
+pub fn verify_explained(
+    credential: &Value,
+    raw_public_key: &[u8],
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    opts: &crate::delegation::ChainOptions,
+) -> Result<(VerifyResult, Option<String>)> {
+    verify_with_keys(
+        credential,
+        raw_public_key,
+        None,
+        now_iso,
+        clock_skew_seconds,
+        opts,
+    )
+}
+
+/// The top-level verifier for every proof shape a Vouch Credential carries:
+///
+/// * one `eddsa-jcs-2022` proof, verified with `ed25519_key` (refused when
+///   post-quantum is required: a single classical proof does not meet it);
+/// * a proof set of exactly one `eddsa-jcs-2022` and one ML-DSA-44 proof,
+///   both verified ([`crate::hybrid::verify_dual`]; needs `mldsa44_key`);
+/// * the earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof
+///   ([`crate::hybrid::verify_composite`]; needs `mldsa44_key`).
+///
+/// Before any signature: the envelope ([`check_envelope`]), the version
+/// ([`check_vouch_version`]), the resource ([`check_intent_resource`]), an
+/// issuer that is a DID, and every proof's own fields (type, a known
+/// cryptosuite, proofPurpose "assertionMethod", a verificationMethod of the
+/// issuer's DID). For a `did:key` issuer the Ed25519 key must be the one the DID
+/// encodes. Then the window ([`verify_temporal`]) and the delegation chain
+/// (which needs trusted roots, see [`verify_with_roots`]).
+///
+/// Supplying `mldsa44_key` means post-quantum is required for this
+/// credential: it must be 1312 bytes (else an `Err`), and a single classical
+/// proof is refused. The key applies to this credential only; grants follow
+/// `opts` (their own ML-DSA-44 keys, and `opts.require_pq`). Every trusted root
+/// must be a DID or a domain name (else an `Err`). `credentialStatus` and replay
+/// are the caller's to check, as for [`verify`].
+pub fn verify_with_keys(
+    credential: &Value,
+    ed25519_key: &[u8],
+    mldsa44_key: Option<&[u8]>,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    opts: &crate::delegation::ChainOptions,
+) -> Result<(VerifyResult, Option<String>)> {
+    check_clock_skew(clock_skew_seconds)?;
+    if let Some(ml) = mldsa44_key {
+        if ml.len() != crate::pq::MLDSA44_PUBLIC_LEN {
+            return Err(CoreError::InvalidKeyLength {
+                expected: crate::pq::MLDSA44_PUBLIC_LEN,
+                got: ml.len(),
+            });
+        }
+    }
+    if let Some(roots) = opts.trusted_roots {
+        for r in roots {
+            crate::did_web::normalize_root(r)?;
+        }
+    }
+    if !credential.is_object() {
+        return Err(CoreError::Json("credential must be an object".into()));
+    }
+    check_envelope(credential)?;
+    check_vouch_version(credential)?;
+    check_intent_resource(credential)?;
+
+    let issuer = issuer_did(credential).filter(|i| i.starts_with("did:") && i.len() > 4);
+    let proof_valid = match (issuer, credential.get("proof")) {
+        (Some(issuer), Some(proof)) => {
+            let members: Vec<&Value> = match proof {
+                Value::Array(items) => items.iter().collect(),
+                other => vec![other],
+            };
+            let mut fields_ok = !members.is_empty();
+            for m in &members {
+                fields_ok = fields_ok && proof_fields_ok(m, issuer)?;
+            }
+            fields_ok
+                && key_matches_issuer(issuer, ed25519_key)
+                && proof_shape_verifies(credential, proof, ed25519_key, mldsa44_key, opts)?
+        }
+        // No issuer DID to bind the proof to, or no proof.
+        _ => false,
+    };
     let time_valid = verify_temporal(credential, now_iso, clock_skew_seconds)?;
-    let chain_valid = crate::delegation::verify_delegation_chain(
+    let chain_reason = crate::delegation::verify_delegation_chain_with(
         credential,
         now_iso,
         clock_skew_seconds,
-        &std::collections::BTreeMap::new(),
-        None,
-    )
-    .is_none();
-    Ok(VerifyResult {
-        proof_valid,
-        time_valid,
-        chain_valid,
-    })
+        opts,
+    );
+    Ok((
+        VerifyResult {
+            proof_valid,
+            time_valid,
+            chain_valid: chain_reason.is_none(),
+        },
+        chain_reason,
+    ))
+}
+
+/// Verify the credential's proof by its shape (see [`verify_with_keys`]).
+fn proof_shape_verifies(
+    credential: &Value,
+    proof: &Value,
+    ed25519_key: &[u8],
+    mldsa44_key: Option<&[u8]>,
+    opts: &crate::delegation::ChainOptions,
+) -> Result<bool> {
+    let suite = |p: &Value| {
+        p.get("cryptosuite")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    match proof {
+        Value::Object(_) => match suite(proof).as_str() {
+            crate::hybrid::EDDSA_CRYPTOSUITE_ID => {
+                // A supplied ML-DSA-44 key means post-quantum is required.
+                if opts.require_pq || mldsa44_key.is_some() {
+                    return Ok(false);
+                }
+                data_integrity::verify_proof(credential, ed25519_key)
+            }
+            crate::hybrid::HYBRID_COMPOSITE_CRYPTOSUITE_ID => match mldsa44_key {
+                Some(ml) => crate::hybrid::verify_composite(credential, ed25519_key, ml),
+                None => Ok(false),
+            },
+            // An ML-DSA-44 proof needs its eddsa-jcs-2022 partner in a set.
+            _ => Ok(false),
+        },
+        Value::Array(items) => {
+            let mut suites: Vec<String> = items
+                .iter()
+                .map(|p| {
+                    let s = suite(p);
+                    if s == crate::hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID {
+                        crate::hybrid::MLDSA44_CRYPTOSUITE_ID.to_string()
+                    } else {
+                        s
+                    }
+                })
+                .collect();
+            suites.sort();
+            if suites
+                != [
+                    crate::hybrid::EDDSA_CRYPTOSUITE_ID,
+                    crate::hybrid::MLDSA44_CRYPTOSUITE_ID,
+                ]
+            {
+                return Ok(false); // exactly one Ed25519 and one ML-DSA-44 proof
+            }
+            match mldsa44_key {
+                Some(ml) => crate::hybrid::verify_dual(credential, ed25519_key, ml),
+                None => Ok(false),
+            }
+        }
+        _ => Ok(false),
+    }
 }
 
 /// Check that `now_iso` falls within [validFrom, validUntil] allowing
-/// `clock_skew_seconds` of drift at each edge (matches the Python verifier).
+/// `clock_skew_seconds` of drift at each edge, at full fraction precision
+/// ([`crate::time`]). An inverted window (validFrom after validUntil) is never
+/// valid, and neither is a proof past its own `expires`. Errors on a missing
+/// or malformed time and on a skew outside 0..120 seconds.
 pub fn verify_temporal(credential: &Value, now_iso: &str, clock_skew_seconds: i64) -> Result<bool> {
+    let skew = check_clock_skew(clock_skew_seconds)?;
     let obj = credential
         .as_object()
         .ok_or_else(|| CoreError::Json("credential must be an object".into()))?;
@@ -149,10 +567,36 @@ pub fn verify_temporal(credential: &Value, now_iso: &str, clock_skew_seconds: i6
         .get("validUntil")
         .and_then(|v| v.as_str())
         .ok_or_else(|| CoreError::Json("credential missing validUntil".into()))?;
-    let now = iso_to_epoch_seconds(now_iso)?;
-    let from = iso_to_epoch_seconds(vf)?;
-    let until = iso_to_epoch_seconds(vu)?;
-    Ok(now >= from - clock_skew_seconds && now <= until + clock_skew_seconds)
+    let now = parse_protocol_time_ns(now_iso)?;
+    let from = parse_protocol_time_ns(vf)?;
+    let until = parse_protocol_time_ns(vu)?;
+    if window_state_ns(now, Some(from), Some(until), skew) != WindowState::Ok {
+        return Ok(false);
+    }
+    // A proof may carry its own `expires`: past it, the proof no longer
+    // speaks for the credential.
+    let proofs: Vec<&Value> = match obj.get("proof") {
+        Some(Value::Array(items)) => items.iter().collect(),
+        Some(p) => vec![p],
+        None => Vec::new(),
+    };
+    for p in proofs {
+        match p.get("expires") {
+            None => {}
+            Some(Value::String(e)) => {
+                let expires = parse_protocol_time_ns(e)?;
+                if window_state_ns(now, None, Some(expires), skew) != WindowState::Ok {
+                    return Ok(false);
+                }
+            }
+            Some(_) => {
+                return Err(CoreError::Json(
+                    "proof.expires must be a time string".into(),
+                ))
+            }
+        }
+    }
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -207,5 +651,272 @@ mod tests {
         // Expired.
         let r2 = verify(&signed, &pk, "2026-04-26T11:00:00Z", 30).unwrap();
         assert!(r2.proof_valid && !r2.time_valid);
+    }
+
+    fn signed_with(purpose: &str, vm: &str) -> Value {
+        let seed = [5u8; 32];
+        let mut proof_opts = BuildProofOptions::new(vm, "2026-04-26T10:00:00Z");
+        proof_opts.proof_purpose = purpose.into();
+        sign_vouch_credential(&opts(), &seed, &proof_opts).unwrap()
+    }
+
+    fn pk() -> [u8; 32] {
+        crate::keys::Ed25519KeyPair::from_seed(&[5u8; 32]).public_key()
+    }
+
+    const NOW: &str = "2026-04-26T10:02:00Z";
+
+    #[test]
+    fn proof_must_be_an_assertion_by_the_issuer() {
+        let ok = signed_with("assertionMethod", "did:web:agent.example.com#key-1");
+        assert!(verify(&ok, &pk(), NOW, 30).unwrap().is_valid());
+        let auth = signed_with("authentication", "did:web:agent.example.com#key-1");
+        assert!(!verify(&auth, &pk(), NOW, 30).unwrap().proof_valid);
+        let other = signed_with("assertionMethod", "did:web:other.example.com#key-1");
+        assert!(!verify(&other, &pk(), NOW, 30).unwrap().proof_valid);
+        let prefix = signed_with("assertionMethod", "did:web:agent.example.com.evil#key-1");
+        assert!(!verify(&prefix, &pk(), NOW, 30).unwrap().proof_valid);
+    }
+
+    #[test]
+    fn did_key_issuer_must_be_the_signing_key() {
+        let seed = [6u8; 32];
+        let kp = crate::keys::Ed25519KeyPair::from_seed(&seed);
+        let did = kp.did_key();
+        let mut o = opts();
+        o.issuer_did = did.clone();
+        let vm = format!("{did}#{}", did.trim_start_matches("did:key:"));
+        let signed = sign_vouch_credential(
+            &o,
+            &seed,
+            &BuildProofOptions::new(vm, "2026-04-26T10:00:00Z"),
+        )
+        .unwrap();
+        assert!(verify(&signed, &kp.public_key(), NOW, 30)
+            .unwrap()
+            .is_valid());
+        // The same credential re-signed by another key that claims the DID.
+        let other = [7u8; 32];
+        let vm = format!("{did}#{}", did.trim_start_matches("did:key:"));
+        let impostor = sign_vouch_credential(
+            &o,
+            &other,
+            &BuildProofOptions::new(vm, "2026-04-26T10:00:00Z"),
+        )
+        .unwrap();
+        let other_pk = crate::keys::Ed25519KeyPair::from_seed(&other).public_key();
+        assert!(!verify(&impostor, &other_pk, NOW, 30).unwrap().proof_valid);
+    }
+
+    #[test]
+    fn vouch_version_and_resource_are_required() {
+        let ok = signed_with("assertionMethod", "did:web:agent.example.com#key-1");
+        for (path, value) in [
+            ("vouchVersion", Value::Null),
+            ("vouchVersion", json!("2.0")),
+            ("vouchVersion", json!(1.0)),
+        ] {
+            let mut c = ok.clone();
+            if value.is_null() {
+                c["credentialSubject"].as_object_mut().unwrap().remove(path);
+            } else {
+                c["credentialSubject"][path] = value;
+            }
+            assert!(verify(&c, &pk(), NOW, 30).is_err(), "{path}");
+        }
+        for bad in [json!(""), json!(42), Value::Null, json!(["https://x"])] {
+            let mut c = ok.clone();
+            c["credentialSubject"]["intent"]["resource"] = bad.clone();
+            assert!(verify(&c, &pk(), NOW, 30).is_err(), "{bad}");
+        }
+        // A relative name is a valid resource (it is signed, so re-sign it).
+        let mut o = opts();
+        o.intent["resource"] = json!("reports/q3.txt");
+        let signed = sign_vouch_credential(
+            &o,
+            &[5u8; 32],
+            &BuildProofOptions::new("did:web:agent.example.com#key-1", "2026-04-26T10:00:00Z"),
+        )
+        .unwrap();
+        assert!(verify(&signed, &pk(), NOW, 30).unwrap().is_valid());
+    }
+
+    #[test]
+    fn window_rules() {
+        let ok = signed_with("assertionMethod", "did:web:agent.example.com#key-1");
+        // A skew outside 0..120 seconds is refused, never wrapped.
+        for skew in [-1, 121, i64::MAX, i64::MIN] {
+            assert!(verify(&ok, &pk(), NOW, skew).is_err(), "{skew}");
+            assert!(verify_temporal(&ok, NOW, skew).is_err(), "{skew}");
+        }
+        // A naive or loose `now` is refused.
+        for now in [
+            "2026-04-26T10:02:00",
+            "2026-04-26 10:02:00Z",
+            "2026-04-26t10:02:00z",
+        ] {
+            assert!(verify_temporal(&ok, now, 30).is_err(), "{now}");
+        }
+        // Fractions count: one nanosecond past validUntil is expired at skew 0.
+        assert!(verify_temporal(&ok, "2026-04-26T10:05:00Z", 0).unwrap());
+        assert!(!verify_temporal(&ok, "2026-04-26T10:05:00.000000001Z", 0).unwrap());
+        // An inverted window is never valid.
+        let inverted =
+            json!({"validFrom": "2026-04-26T10:05:00Z", "validUntil": "2026-04-26T10:00:00Z"});
+        assert!(!verify_temporal(&inverted, "2026-04-26T10:02:00Z", 120).unwrap());
+        // A proof past its own `expires` no longer speaks for the credential.
+        let mut c = json!({"validFrom": "2026-04-26T10:00:00Z", "validUntil": "2026-04-26T10:05:00Z",
+                           "proof": {"expires": "2026-04-26T10:01:00Z"}});
+        assert!(!verify_temporal(&c, NOW, 30).unwrap());
+        c["proof"]["expires"] = json!("2026-04-26T10:03:00Z");
+        assert!(verify_temporal(&c, NOW, 30).unwrap());
+        c["proof"]["expires"] = json!(5);
+        assert!(verify_temporal(&c, NOW, 30).is_err());
+    }
+
+    #[test]
+    fn proof_context_must_match_the_document() {
+        let mut c = signed_with("assertionMethod", "did:web:agent.example.com#key-1");
+        c["proof"]["@context"] = json!(["https://example.com/other"]);
+        assert!(!verify(&c, &pk(), NOW, 30).unwrap().proof_valid);
+    }
+
+    #[test]
+    fn issuer_object_is_bound_by_its_id() {
+        let mut o = opts();
+        o.issuer_did = "did:web:agent.example.com".into();
+        let mut cred = build_vouch_credential(&o).unwrap();
+        cred["issuer"] = json!({"id": "did:web:agent.example.com", "name": "Agent"});
+        let signed = data_integrity::sign(
+            &cred,
+            &[5u8; 32],
+            &BuildProofOptions::new("did:web:agent.example.com#key-1", "2026-04-26T10:00:00Z"),
+        )
+        .unwrap();
+        assert!(verify(&signed, &pk(), NOW, 30).unwrap().is_valid());
+        let mut bad = cred.clone();
+        bad["issuer"] = json!(["did:web:agent.example.com"]);
+        let signed = data_integrity::sign(
+            &bad,
+            &[5u8; 32],
+            &BuildProofOptions::new("did:web:agent.example.com#key-1", "2026-04-26T10:00:00Z"),
+        )
+        .unwrap();
+        assert!(!verify(&signed, &pk(), NOW, 30).unwrap().proof_valid);
+    }
+
+    #[test]
+    fn envelope_must_be_a_vouch_credential() {
+        let ok = signed_with("assertionMethod", "did:web:agent.example.com#key-1");
+        for (key, value) in [
+            ("@context", Value::Null),
+            ("@context", json!("https://www.w3.org/ns/credentials/v2")),
+            ("@context", json!(["https://example.com/other"])),
+            ("type", json!(["VerifiableCredential"])),
+            ("type", json!("VouchCredential")),
+        ] {
+            let mut c = ok.clone();
+            if value.is_null() {
+                c.as_object_mut().unwrap().remove(key);
+            } else {
+                c[key] = value.clone();
+            }
+            assert!(verify(&c, &pk(), NOW, 30).is_err(), "{key} = {value}");
+        }
+        // An issuer that is not a DID is never bound.
+        let mut o = opts();
+        o.issuer_did = "agent.example.com".into();
+        let signed = sign_vouch_credential(
+            &o,
+            &[5u8; 32],
+            &BuildProofOptions::new("agent.example.com#key-1", "2026-04-26T10:00:00Z"),
+        )
+        .unwrap();
+        assert!(!verify(&signed, &pk(), NOW, 30).unwrap().proof_valid);
+        // A malformed proof.created is refused.
+        let mut c = ok.clone();
+        c["proof"]["created"] = json!("yesterday");
+        assert!(verify(&c, &pk(), NOW, 30).is_err());
+    }
+
+    #[test]
+    fn every_proof_shape_through_one_verifier() {
+        use crate::delegation::ChainOptions;
+        let seed = [5u8; 32];
+        let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
+        let unsigned = build_vouch_credential(&opts()).unwrap();
+        let dual = crate::hybrid::sign_dual(
+            &unsigned,
+            &seed,
+            &ml,
+            "did:web:agent.example.com#key-1",
+            "did:web:agent.example.com#key-2",
+            "2026-04-26T10:00:00Z",
+        )
+        .unwrap();
+        let none = ChainOptions::default();
+        let pq = ChainOptions {
+            require_pq: true,
+            ..Default::default()
+        };
+        let mlk = ml.public_key();
+        let run = |c: &Value, ml: Option<&[u8]>, o: &ChainOptions| {
+            verify_with_keys(c, &pk(), ml, NOW, 30, o).unwrap().0
+        };
+        assert!(run(&dual, Some(&mlk), &none).is_valid());
+        assert!(run(&dual, Some(&mlk), &pq).is_valid());
+        // A proof set without the ML-DSA key, or through the Ed25519-only form.
+        assert!(!run(&dual, None, &none).proof_valid);
+        assert!(!verify(&dual, &pk(), NOW, 30).unwrap().proof_valid);
+        // A single classical proof does not meet the post-quantum profile, and
+        // supplying an ML-DSA-44 key means post-quantum is required.
+        let single = signed_with("assertionMethod", "did:web:agent.example.com#key-1");
+        assert!(run(&single, None, &none).is_valid());
+        assert!(!run(&single, None, &pq).proof_valid);
+        assert!(!run(&single, Some(&mlk), &none).proof_valid);
+        // The ML-DSA-44 key must be 1312 bytes.
+        assert!(verify_with_keys(&dual, &pk(), Some(&mlk[..1311]), NOW, 30, &none).is_err());
+        // Every trusted root must be a DID or a domain name.
+        let bad_roots = vec!["127.0.0.1".to_string()];
+        let with_bad = ChainOptions {
+            trusted_roots: Some(&bad_roots),
+            ..Default::default()
+        };
+        assert!(verify_with_keys(&single, &pk(), None, NOW, 30, &with_bad).is_err());
+        // The ML-DSA member alone, or the set with an extra member.
+        let mut lone = dual.clone();
+        lone["proof"] = dual["proof"][1].clone();
+        assert!(!run(&lone, Some(&mlk), &none).proof_valid);
+        let mut extra = dual.clone();
+        extra["proof"]
+            .as_array_mut()
+            .unwrap()
+            .push(dual["proof"][0].clone());
+        assert!(!run(&extra, Some(&mlk), &none).proof_valid);
+        // An unknown cryptosuite in the set is refused at the top level.
+        let mut unknown = dual.clone();
+        let mut odd = dual["proof"][0].clone();
+        odd["cryptosuite"] = json!("some-unregistered-suite-2030");
+        unknown["proof"].as_array_mut().unwrap().push(odd);
+        assert!(!run(&unknown, Some(&mlk), &none).proof_valid);
+    }
+
+    #[test]
+    fn replay_key_is_issuer_nul_and_proof_digest() {
+        use sha2::{Digest, Sha256};
+        let k = replay_key("did:web:a.example", "z3abc").unwrap();
+        let mut h = Sha256::new();
+        h.update(b"did:web:a.example\x00");
+        h.update(Sha256::digest(b"z3abc"));
+        let want: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(k, want);
+        assert_eq!(k.len(), 64);
+        assert!(replay_key("", "z3abc").is_err());
+        assert!(replay_key("did:web:a.example", "").is_err());
+        // The NUL keeps the two parts apart.
+        assert_ne!(
+            replay_key("did:web:a", "bc").unwrap(),
+            replay_key("did:web:ab", "c").unwrap()
+        );
     }
 }

@@ -123,9 +123,23 @@ class Agent:
         The public key is derived from the private key when not supplied. The
         caller already holds the raw key here, so ``allow_key_export`` defaults
         to True; pass False to still gate it.
+
+        The key and the DID must belong together: a supplied public key must
+        be the private key's own, and a ``did:key`` must be the one the key
+        makes (a did:web DID's key is published in its DID document, which
+        verifiers check when they resolve it).
+
+        Raises:
+          ValueError: the public key is not the private key's, or the did:key
+            is another key's.
         """
+        derived = _public_jwk_from_private(private_key_jwk)
         if public_key_jwk is None:
-            public_key_jwk = _public_jwk_from_private(private_key_jwk)
+            public_key_jwk = derived
+        elif _jwk_x(public_key_jwk) != _jwk_x(derived):
+            raise ValueError("public_key_jwk is not the public half of private_key_jwk")
+        if did.startswith("did:key:") and did != _did_key_from_pub_jwk(derived):
+            raise ValueError("the did:key does not belong to this private key")
         keypair = KeyPair(
             private_key_jwk=private_key_jwk,
             public_key_jwk=public_key_jwk,
@@ -277,8 +291,13 @@ class Agent:
         *,
         public_key: Optional[Any] = None,
         allow_did_resolution: bool = True,
+        trusted_roots: Optional[Any] = None,
     ) -> Tuple[bool, Optional[CredentialPassport]]:
         """Verify a credential.
+
+        A credential that carries a delegation chain needs its trusted
+        starting points: ``trusted_roots``, else ``VOUCH_TRUSTED_ROOTS`` or the
+        list saved with ``vouch trust``.
 
         If it was issued by this agent (issuer matches :attr:`did`), it is
         verified offline against this agent's own public key. Otherwise the
@@ -287,11 +306,17 @@ class Agent:
         always overrides and forces offline verification.
         """
         if public_key is None and _issuer_of(credential) == self.did:
-            return Verifier.verify(credential, public_key=self.public_key_jwk)
+            return Verifier.verify(
+                credential,
+                public_key=self.public_key_jwk,
+                allow_did_resolution=allow_did_resolution,
+                trusted_roots=trusted_roots,
+            )
         return verify(
             credential,
             public_key=public_key,
             allow_did_resolution=allow_did_resolution,
+            trusted_roots=trusted_roots,
         )
 
     # -- persistence ----------------------------------------------------------
@@ -329,10 +354,10 @@ def _issuer_of(credential: Any) -> Optional[str]:
         if not isinstance(cred, dict):
             return None
         issuer = cred.get("issuer")
-        if isinstance(issuer, list):
-            return issuer[0] if issuer else None
-        return issuer
-    except (ValueError, TypeError):
+        if isinstance(issuer, dict):
+            issuer = issuer.get("id")
+        return issuer if isinstance(issuer, str) else None
+    except (ValueError, TypeError, RecursionError):
         return None
 
 
@@ -345,6 +370,13 @@ def _did_key_from_pub_jwk(jwk_json: str) -> str:
     data = json.loads(jwk_json)
     raw = base64url_decode(data["x"])
     return "did:key:" + multikey.encode_ed25519_public(raw)
+
+
+def _jwk_x(jwk_json: str) -> str:
+    data = json.loads(jwk_json)
+    if not isinstance(data, dict) or not isinstance(data.get("x"), str):
+        raise ValueError("not an Ed25519 public JWK")
+    return data["x"].rstrip("=")
 
 
 def _public_jwk_from_private(private_key_jwk: str) -> str:

@@ -5,17 +5,33 @@
 //! || raw_public_key_bytes)`, with a leading 'z' marking base58btc. Cross-
 //! implementation interop with the other SDKs is REQUIRED.
 //!
-//! Supported algorithms:
-//!   Ed25519     multicodec prefix 0xed01  (32-byte public key)
-//!   ML-DSA-44   multicodec prefix 0x8724  (1312-byte public key, provisional)
+//! Supported algorithms (multicodec table codes; the prefix on the wire is the
+//! code as an unsigned varint):
+//!   Ed25519     ed25519-pub    0xed    (32-byte public key)
+//!   ML-DSA-44   mldsa-44-pub   0x1210  (1312-byte public key)
+//!
+//! Only public-key codes decode as keys. The private-key codes (ed25519-priv
+//! 0x1300, mldsa-44-priv 0x1317) are recognised only so they can be refused.
 
 use crate::error::{CoreError, Result};
 
-/// Multicodec 2-byte prefixes.
-pub const ED25519_PUB_PREFIX: [u8; 2] = [0xed, 0x01];
-pub const ED25519_PRIV_PREFIX: [u8; 2] = [0x80, 0x26];
-pub const MLDSA44_PUB_PREFIX: [u8; 2] = [0x87, 0x24];
-pub const MLDSA44_PRIV_PREFIX: [u8; 2] = [0x88, 0x24];
+/// Multicodec table codes.
+pub const ED25519_PUB_CODEC: u16 = 0xed;
+pub const ED25519_PRIV_CODEC: u16 = 0x1300;
+pub const MLDSA44_PUB_CODEC: u16 = 0x1210;
+pub const MLDSA44_PRIV_CODEC: u16 = 0x1317;
+
+/// The unsigned-varint encoding of a multicodec code in 0x80..0x3fff (two
+/// bytes: the low 7 bits with the continuation bit set, then the rest).
+const fn varint2(code: u16) -> [u8; 2] {
+    [((code & 0x7f) as u8) | 0x80, (code >> 7) as u8]
+}
+
+/// Multicodec 2-byte varint prefixes.
+pub const ED25519_PUB_PREFIX: [u8; 2] = varint2(ED25519_PUB_CODEC);
+pub const ED25519_PRIV_PREFIX: [u8; 2] = varint2(ED25519_PRIV_CODEC);
+pub const MLDSA44_PUB_PREFIX: [u8; 2] = varint2(MLDSA44_PUB_CODEC);
+pub const MLDSA44_PRIV_PREFIX: [u8; 2] = varint2(MLDSA44_PRIV_CODEC);
 
 const ED25519_PUBLIC_LEN: usize = 32;
 const MLDSA44_PUBLIC_LEN: usize = 1312;
@@ -87,9 +103,16 @@ pub fn decode(multikey: &str) -> Result<DecodedKey> {
         return Err(CoreError::InvalidMultikey("too short".into()));
     }
     let prefix = [decoded[0], decoded[1]];
-    let algorithm = match prefix {
-        ED25519_PUB_PREFIX | ED25519_PRIV_PREFIX => "Ed25519",
-        MLDSA44_PUB_PREFIX | MLDSA44_PRIV_PREFIX => "ML-DSA-44",
+    // Only public-key codecs decode as keys: a private-key codec in a DID or a
+    // verification method is refused, never read as if it were a public key.
+    let (algorithm, expected_len) = match prefix {
+        ED25519_PUB_PREFIX => ("Ed25519", ED25519_PUBLIC_LEN),
+        MLDSA44_PUB_PREFIX => ("ML-DSA-44", MLDSA44_PUBLIC_LEN),
+        ED25519_PRIV_PREFIX | MLDSA44_PRIV_PREFIX => {
+            return Err(CoreError::InvalidMultikey(
+                "a private-key codec is not a public key".into(),
+            ))
+        }
         _ => {
             return Err(CoreError::UnknownMulticodec(format!(
                 "{:02x}{:02x}",
@@ -97,9 +120,20 @@ pub fn decode(multikey: &str) -> Result<DecodedKey> {
             )))
         }
     };
+    let raw_key = &decoded[2..];
+    if raw_key.len() != expected_len {
+        return Err(CoreError::InvalidKeyLength {
+            expected: expected_len,
+            got: raw_key.len(),
+        });
+    }
+    if algorithm == "Ed25519" {
+        // Refuse non-canonical and small-order (weak) keys at decode time.
+        crate::keys::strict_verifying_key(raw_key)?;
+    }
     Ok(DecodedKey {
         algorithm: algorithm.to_string(),
-        raw_key: decoded[2..].to_vec(),
+        raw_key: raw_key.to_vec(),
     })
 }
 
@@ -114,12 +148,68 @@ mod tests {
 
     #[test]
     fn ed25519_roundtrip() {
-        let raw = [7u8; 32];
+        let raw = crate::keys::Ed25519KeyPair::from_seed(&[7u8; 32]).public_key();
         let mk = encode_ed25519_public(&raw).unwrap();
-        assert!(mk.starts_with('z'));
+        assert!(mk.starts_with("z6Mk"));
         let decoded = decode(&mk).unwrap();
         assert_eq!(decoded.algorithm, "Ed25519");
         assert_eq!(decoded.raw_key, raw);
+    }
+
+    #[test]
+    fn varint_prefixes_match_the_multicodec_codes() {
+        // Decode each prefix back as an unsigned varint and compare with the
+        // table code, so the constants cannot drift from the codes.
+        for (prefix, code) in [
+            (ED25519_PUB_PREFIX, ED25519_PUB_CODEC),
+            (ED25519_PRIV_PREFIX, ED25519_PRIV_CODEC),
+            (MLDSA44_PUB_PREFIX, MLDSA44_PUB_CODEC),
+            (MLDSA44_PRIV_PREFIX, MLDSA44_PRIV_CODEC),
+        ] {
+            assert!(prefix[0] & 0x80 != 0 && prefix[1] & 0x80 == 0);
+            let back = u16::from(prefix[0] & 0x7f) | (u16::from(prefix[1]) << 7);
+            assert_eq!(back, code);
+        }
+    }
+
+    fn with_prefix(prefix: [u8; 2], raw: &[u8]) -> String {
+        encode_with_prefix(prefix, raw)
+    }
+
+    #[test]
+    fn private_key_codecs_never_decode_as_keys() {
+        let ed = crate::keys::Ed25519KeyPair::from_seed(&[1u8; 32]);
+        assert!(decode(&with_prefix(ED25519_PRIV_PREFIX, &ed.seed())).is_err());
+        assert!(decode(&with_prefix(MLDSA44_PRIV_PREFIX, &[0u8; 2560])).is_err());
+        // The codes that were used before the multicodec table assigned
+        // mldsa-44-pub (0x1207 public, 0x1208 private) are no longer read.
+        assert!(decode(&with_prefix(varint2(0x1207), &[0u8; MLDSA44_PUBLIC_LEN])).is_err());
+        assert!(decode(&with_prefix(varint2(0x1208), &[0u8; 2560])).is_err());
+    }
+
+    #[test]
+    fn exact_key_lengths() {
+        let ed = crate::keys::Ed25519KeyPair::from_seed(&[1u8; 32]).public_key();
+        let mut long = ed.to_vec();
+        long.push(0);
+        assert!(decode(&with_prefix(ED25519_PUB_PREFIX, &long)).is_err());
+        assert!(decode(&with_prefix(ED25519_PUB_PREFIX, &ed[..31])).is_err());
+        assert!(decode(&with_prefix(MLDSA44_PUB_PREFIX, &[0u8; 1311])).is_err());
+        assert!(decode(&with_prefix(MLDSA44_PUB_PREFIX, &[0u8; 1313])).is_err());
+        assert!(decode(&with_prefix(MLDSA44_PUB_PREFIX, &[0u8; MLDSA44_PUBLIC_LEN])).is_ok());
+    }
+
+    #[test]
+    fn weak_ed25519_keys_refused_at_decode() {
+        for hex in crate::keys::tests::SMALL_ORDER_ENCODINGS
+            .iter()
+            .chain(crate::keys::tests::NON_CANONICAL_ENCODINGS.iter())
+        {
+            let raw = crate::keys::tests::unhex32(hex);
+            let mk = with_prefix(ED25519_PUB_PREFIX, &raw);
+            assert!(decode(&mk).is_err(), "{hex} must be refused");
+            assert!(crate::keys::did_key_to_ed25519(&format!("did:key:{mk}")).is_err());
+        }
     }
 
     #[test]

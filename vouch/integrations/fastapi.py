@@ -20,6 +20,7 @@ Configuration mirrors :class:`vouch.gate.CredentialGate` (``public_key=``,
 ``trusted_keys=``, ``allow_did_resolution=``, ``require_action=`` …).
 """
 
+import asyncio
 from typing import Any, Optional
 
 from vouch.gate import CredentialGate, GateResult
@@ -62,7 +63,9 @@ class VouchGate:
             body = await request.body()
             credential = body.decode("utf-8") if body else None
 
-        result: GateResult = self._gate.check(credential)
+        # Verification can fetch a DID document or a status list, so it runs
+        # on a worker thread: one slow issuer never holds up the event loop.
+        result: GateResult = await asyncio.to_thread(self._gate.check, credential)
         if result.ok:
             return result.passport
 

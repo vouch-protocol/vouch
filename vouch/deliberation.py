@@ -37,7 +37,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from . import data_integrity
+from . import data_integrity, timefmt
 from .jcs import canonicalize
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -87,14 +87,15 @@ class DeliberationError(Exception):
 
 
 def _iso(dt: datetime) -> str:
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return timefmt.format_protocol_time(dt)
 
 
 def _parse_iso(s: str) -> datetime:
+    """Parse a protocol time with the one strict grammar (vouch.timefmt)."""
     try:
-        return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    except (TypeError, ValueError) as exc:
-        raise DeliberationError(f"malformed timestamp: {s!r}") from exc
+        return timefmt.parse_protocol_time(s)
+    except timefmt.ProtocolTimeError as exc:
+        raise DeliberationError(f"malformed timestamp: {str(s)[:64]!r}") from exc
 
 
 def _mb64(b: bytes) -> str:
@@ -177,7 +178,7 @@ def commit_intent(
             f"class {reversibility_class!r} is irreversible and requires min_seconds > 0"
         )
 
-    opened = (opens_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    opened = timefmt.resolve_now(opens_at, "opens_at")
     window: Dict[str, Any] = {
         "minSeconds": int(min_seconds),
         "opensAt": _iso(opened),
@@ -318,7 +319,7 @@ def execute(
     if not digest:
         raise DeliberationError("intent credential has no action digest")
 
-    closed = (closed_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    closed = timefmt.resolve_now(closed_at, "closed_at")
     credential: Dict[str, Any] = {
         "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
         "type": ["VerifiableCredential", EXECUTE_TYPE],

@@ -332,18 +332,22 @@ def delegate(
     """Issue a delegation grant in one call (the principal/supervisor side).
 
     The principal (resolved signer) authorizes ``action`` on ``target`` /
-    ``resource``. Hand the returned grant to an agent and pass it as ``parent=``
-    to :func:`protect` / :func:`signed` / :func:`sign_intent`; every action the
-    agent signs is then chained under this grant and can only *narrow* the
-    authority, never widen it (Specification §9.3)::
+    ``resource`` for the agent named by ``to``. Hand the returned grant to that
+    agent and pass it as ``parent=`` to :func:`protect` / :func:`signed` /
+    :func:`sign_intent`; every action the agent signs is then chained under
+    this grant and can only *narrow* the authority, never widen it, on action,
+    target, resource, time, rate and policy (Specification §9.3)::
 
         grant = vouch.delegate(action="charge", target="api.bank",
-                               resource="invoices", signer=principal)
+                               resource="https://api.bank/invoices",
+                               to=agent.get_did(), signer=principal)
         agent_tools = protect([charge_invoice], parent=grant)
 
-    ``to`` (the delegatee's DID) is recorded for your own audit trail; the
-    protocol binds authority through the credential chain and the
-    resource-narrowing rule rather than a subject match.
+    ``to`` is the delegatee's DID, and an agent can only chain under a grant
+    that names it. The grant records it as ``intent.delegatee``; the agent's
+    signer refuses a grant that names no delegatee or someone else, and a
+    verifier refuses a chain whose link does not match it. A grant issued
+    without ``to`` is a plain credential that nobody can delegate under.
 
     Returns the signed grant credential, or ``None`` if no identity resolved.
     """

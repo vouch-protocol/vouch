@@ -30,6 +30,10 @@ public final class Vouch {
         Pointer vouch_verify_dual(String cred, String edPubB64, String mldsaPubB64, PointerByReference err);
         Pointer vouch_verify_composite(String cred, String edPubB64, String mldsaPubB64, PointerByReference err);
         Pointer vouch_verify_status(String csJson, String slJson, PointerByReference err);
+        Pointer vouch_replay_key(String issuer, String proofValue, PointerByReference err);
+        Pointer vouch_verify_with_keys(String cred, String edPubB64, String mldsaPubB64, String nowIso, long skew, String rootsJson, int requirePq, PointerByReference err);
+        Pointer vouch_verify_with_roots(String cred, String pubB64, String nowIso, long skew, String rootsJson, PointerByReference err);
+        Pointer vouch_check_credential_status(String cred, String listsJson, String issuerPubB64, String issuerMldsaPubB64, String nowIso, long skew, PointerByReference err);
         Pointer vouch_build_delegation_link(String issuer, String subject, String intentJson, String validFrom, String validUntil, String parentProofValue, PointerByReference err);
         Pointer vouch_verify_chain_time_bound(String chainJson, String nowIso, long skew, PointerByReference err);
         Pointer vouch_threshold_generate_key(short minSigners, short maxSigners, PointerByReference err);
@@ -105,10 +109,28 @@ public final class Vouch {
         return asBool(take(LIB.vouch_verify_proof(credentialJson, publicB64, err), err));
     }
 
-    /** Verify proof + validity window, as JSON {proofValid, timeValid, valid}. */
+    /** Verify proof, validity window and delegation chain, as JSON {proofValid, timeValid, chainValid, valid, chainReason}. A credential carrying a delegation chain needs verifyWithRoots. credentialStatus is not checked here (call checkCredentialStatus), and replay protection is the caller's (see replayKey). */
     public static String verify(String credentialJson, String publicB64, String nowIso, long clockSkewSeconds) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_verify(credentialJson, publicB64, nowIso, clockSkewSeconds, err), err);
+    }
+
+    /** The replay key for a credential (hex of SHA-256(issuer || 0x00 || SHA-256(proofValue))). The core keeps no state: keep a replay store keyed by this. */
+    public static String replayKey(String issuer, String proofValue) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_replay_key(issuer, proofValue, err), err);
+    }
+
+    /** Verify every proof shape: one eddsa-jcs-2022 proof, a proof set (Ed25519 and ML-DSA-44) or the earlier composite proof (pass the ML-DSA-44 key, or null; a supplied key means post-quantum is required). requirePostQuantum also requires it of every grant. Status and replay are the caller's. */
+    public static String verifyWithKeys(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String nowIso, long clockSkewSeconds, String rootsJson, boolean requirePostQuantum) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_verify_with_keys(credentialJson, ed25519PublicB64, mldsaPublicB64, nowIso, clockSkewSeconds, rootsJson, requirePostQuantum ? 1 : 0, err), err);
+    }
+
+    /** Verify with the trusted starting points (root DIDs) a delegation chain must begin from. rootsJson is a JSON array, for example ["did:web:yourcompany.com"]. */
+    public static String verifyWithRoots(String credentialJson, String publicB64, String nowIso, long clockSkewSeconds, String rootsJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_verify_with_roots(credentialJson, publicB64, nowIso, clockSkewSeconds, rootsJson, err), err);
     }
 
     /** Verify a dual proof (Ed25519 + ML-DSA-44). */
@@ -123,10 +145,16 @@ public final class Vouch {
         return asBool(take(LIB.vouch_verify_composite(credentialJson, ed25519PublicB64, mldsaPublicB64, err), err));
     }
 
-    /** Verify a credential's revocation status against a BitstringStatusList credential. */
+    /** Apply the strict status list profile and read the bit. A verifier must call checkCredentialStatus, which also checks the list's signature, issuer and window. */
     public static boolean verifyStatus(String credentialStatusJson, String statusListCredentialJson) {
         PointerByReference err = new PointerByReference();
         return asBool(take(LIB.vouch_verify_status(credentialStatusJson, statusListCredentialJson, err), err));
+    }
+
+    /** The full status check for a credential that carries credentialStatus. statusListsJson maps each list URL to the fetched list; pass null keys for a did:key issuer. Returns JSON {ok, reason, detail}. */
+    public static String checkCredentialStatus(String credentialJson, String statusListsJson, String issuerPublicB64, String issuerMldsaPublicB64, String nowIso, long clockSkewSeconds) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_check_credential_status(credentialJson, statusListsJson, issuerPublicB64, issuerMldsaPublicB64, nowIso, clockSkewSeconds, err), err);
     }
 
     /**

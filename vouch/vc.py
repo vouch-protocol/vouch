@@ -100,9 +100,9 @@ def build_session_voucher(
 ) -> Dict[str, Any]:
     """
     Construct an unsigned SessionVoucher credential (Specification §11.4).
-    Each validator in `validator_dids` will attach a separate proof (see
-    `sign_session_voucher`). A verifier MUST reject a voucher that carries no
-    proof it can verify.
+    Each validator in `validator_dids` signs it with `sign_session_voucher`,
+    which gives that validator's copy one proof. A verifier MUST reject a
+    voucher that carries no proof it can verify.
 
     When `authority_epoch` is supplied, the voucher records the authority-state
     epoch it was minted under (Authority Freshness, `vouch.authority_state`). A
@@ -142,11 +142,13 @@ def build_session_voucher(
 
 def sign_session_voucher(voucher: Dict[str, Any], signer: Any) -> Dict[str, Any]:
     """
-    Attach a validator's `eddsa-jcs-2022` proof to a SessionVoucher.
+    Sign a SessionVoucher with one validator's `eddsa-jcs-2022` proof.
 
-    The signer's DID must be one of the voucher's issuers. Returns a new dict;
-    the input is not modified. A verifier checks this proof with
-    `trust_entropy.verify_session_voucher`.
+    The signer's DID must be one of the voucher's issuers. Returns a new dict
+    whose `proof` is this one proof: any proof the voucher already carried is
+    replaced, not added to. (For several validators, each signs its own copy
+    of the unsigned voucher.) The input is not modified. A verifier checks
+    the proof with `trust_entropy.verify_session_voucher`.
     """
     from . import data_integrity
 
@@ -165,12 +167,23 @@ def sign_session_voucher(voucher: Dict[str, Any], signer: Any) -> Dict[str, Any]
 def _validate_intent(intent: Dict[str, Any]) -> None:
     if not isinstance(intent, dict):
         raise TypeError("intent must be a dict")
-    for required in ("action", "target", "resource"):
+    # A delegation grant (it names a delegatee) may leave target out: a
+    # dimension a grant does not state is open, and each credential signed
+    # under it narrows it with its own target. Everything else states all
+    # three.
+    delegatee = intent.get("delegatee")
+    is_grant = isinstance(delegatee, str) and bool(delegatee)
+    required_fields = ("action", "resource") if is_grant else ("action", "target", "resource")
+    for required in required_fields:
         if required not in intent or intent[required] in (None, ""):
             raise ValueError(
-                f"intent.{required} is REQUIRED (Specification §5.4.1) — "
+                f"intent.{required} is REQUIRED (Specification §5.4.1): "
                 "Vouch credentials MUST bind to a concrete resource"
             )
+    # Verifiers refuse anything but a non-empty string here, so it is never
+    # issued in another form.
+    if not isinstance(intent["resource"], str):
+        raise ValueError("intent.resource must be a non-empty string naming the resource")
 
 
 def _new_uuid_urn() -> str:

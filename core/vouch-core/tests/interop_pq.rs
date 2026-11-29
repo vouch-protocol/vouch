@@ -86,3 +86,26 @@ fn imports_shared_keypair_and_signs() {
     let sig = kp.sign(b"interop").unwrap();
     assert!(pq::verify(&kp.public_key(), b"interop", &sig).unwrap());
 }
+
+#[test]
+fn top_level_verifier_keeps_the_composite_profile() {
+    // The earlier composite profile keeps verifying in the top-level verifier
+    // when the caller supplies the ML-DSA-44 key, and only then.
+    let v = hybrid_vector();
+    let ed_pub = STANDARD
+        .decode(v["ed25519"]["public_key_b64"].as_str().unwrap())
+        .unwrap();
+    let ml_pub = STANDARD
+        .decode(v["mldsa44"]["public_key_b64"].as_str().unwrap())
+        .unwrap();
+    let cred = &v["signed_credential"];
+    let now = "2026-04-26T10:02:00Z";
+    let opts = vouch_core::delegation::ChainOptions::default();
+    let (with_key, _) =
+        vouch_core::credentials::verify_with_keys(cred, &ed_pub, Some(&ml_pub), now, 30, &opts)
+            .unwrap();
+    assert!(with_key.is_valid());
+    let (without, _) =
+        vouch_core::credentials::verify_with_keys(cred, &ed_pub, None, now, 30, &opts).unwrap();
+    assert!(!without.proof_valid);
+}

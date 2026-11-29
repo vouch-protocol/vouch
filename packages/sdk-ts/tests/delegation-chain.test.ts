@@ -10,8 +10,13 @@ import * as path from 'path';
 import { Agent, Verifier, enrollDevice, verifyDelegatedChain, verifyDelegationChain } from '../src';
 
 const VECTOR = path.join(__dirname, '..', '..', '..', 'test-vectors', 'delegation-chain', 'vector.json');
-const CASES: Array<{ name: string; now: string; credential: Record<string, unknown>; expected: string | null }> =
-  JSON.parse(fs.readFileSync(VECTOR, 'utf-8')).cases;
+const CASES: Array<{
+  name: string;
+  now: string;
+  credential: Record<string, unknown>;
+  trustedRoots?: string[];
+  expected: string | null;
+}> = JSON.parse(fs.readFileSync(VECTOR, 'utf-8')).cases;
 
 describe('delegation-chain vector', () => {
   test('has the full case set', () => {
@@ -20,15 +25,85 @@ describe('delegation-chain vector', () => {
 
   for (const c of CASES) {
     test(`chain verdict: ${c.name}`, async () => {
-      expect(await verifyDelegationChain(c.credential, { now: new Date(c.now) })).toBe(c.expected);
+      expect(
+        await verifyDelegationChain(c.credential, { now: new Date(c.now), trustedRoots: c.trustedRoots })
+      ).toBe(c.expected);
     });
 
     test(`full verify agrees: ${c.name}`, async () => {
       const issuer = c.credential.issuer as string;
+      // The vector runs the same credential through several checks, so the
+      // replay store (on by default) is turned off here.
       const r = await Verifier.verify(c.credential, issuer.slice('did:key:'.length), 30, {
         now: new Date(c.now),
+        trustedRoots: c.trustedRoots,
+        replayStore: false,
       });
       expect(r.isValid).toBe(c.expected === null);
+    });
+
+    test(`auto key resolution agrees: ${c.name}`, async () => {
+      const r = await Verifier.verify(c.credential, undefined, 30, {
+        now: new Date(c.now),
+        trustedRoots: c.trustedRoots,
+        allowDidResolution: false,
+        replayStore: false,
+      });
+      expect(r.isValid).toBe(c.expected === null);
+    });
+  }
+
+  // test-vectors/delegation-chain/size-guard.json: copy a base case, pad a value
+  // at `inflate.path`, and the 1 MiB guard decides before any signature.
+  const GUARD = JSON.parse(
+    fs.readFileSync(path.join(path.dirname(VECTOR), 'size-guard.json'), 'utf-8')
+  ) as {
+    maxChainBytes: number;
+    cases: Array<{
+      name: string;
+      baseCase: string;
+      inflate: { path: Array<string | number>; char: string; count: number };
+      expected: string;
+    }>;
+  };
+  for (const g of GUARD.cases) {
+    test(`size guard: ${g.name}`, async () => {
+      expect(GUARD.maxChainBytes).toBe(1024 * 1024);
+      const base = CASES.find((c) => c.name === g.baseCase)!;
+      const cred = JSON.parse(JSON.stringify(base.credential));
+      let at = cred;
+      for (const k of g.inflate.path.slice(0, -1)) at = at[k];
+      at[g.inflate.path[g.inflate.path.length - 1]] = g.inflate.char.repeat(g.inflate.count);
+      expect(
+        await verifyDelegationChain(cred, { now: new Date(base.now), trustedRoots: base.trustedRoots })
+      ).toBe(g.expected);
+    });
+  }
+
+  // test-vectors/delegation-chain/grant-proofs-pq.json: a grant's ML-DSA-44
+  // member is checked whenever its key is known, and required when
+  // post-quantum is required; the earlier composite needs its key.
+  const PQ = JSON.parse(fs.readFileSync(path.join(path.dirname(VECTOR), 'grant-proofs-pq.json'), 'utf-8')) as {
+    cases: Array<{
+      name: string;
+      now: string;
+      trustedRoots: string[];
+      mldsa44Keys: Record<string, string>;
+      requirePostQuantum: boolean;
+      credential: Record<string, unknown>;
+      expected: string | null;
+    }>;
+  };
+  for (const c of PQ.cases) {
+    test(`post-quantum grant: ${c.name}`, async () => {
+      expect(
+        await verifyDelegationChain(c.credential, {
+          now: new Date(c.now),
+          trustedRoots: c.trustedRoots,
+          requirePostQuantum: c.requirePostQuantum,
+          mldsa44KeyResolver: (did: string) => c.mldsa44Keys[did] ?? null,
+        })
+      ).toBe(c.expected);
     });
   }
 

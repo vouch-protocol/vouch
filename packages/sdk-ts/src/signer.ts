@@ -11,6 +11,7 @@ import * as crypto from 'crypto';
 import * as jose from 'jose';
 
 import { capabilityView, effectiveCapability, nonExpansion } from './attenuation';
+import { tryParseProtocolTimeNs } from './timefmt';
 import { CRYPTOSUITE_ID, buildProof } from './data-integrity';
 import {
   buildDualProof,
@@ -54,11 +55,15 @@ function clampToParentWindow(
   validFrom: Date | undefined,
   validSeconds: number
 ): [Date, number] {
-  const pf = Date.parse(parent.validFrom as unknown as string);
-  const pu = Date.parse(parent.validUntil as unknown as string);
-  if (Number.isNaN(pf) || Number.isNaN(pu)) {
+  const pfNs = tryParseProtocolTimeNs(parent.validFrom);
+  const puNs = tryParseProtocolTimeNs(parent.validUntil);
+  if (pfNs === null || puNs === null) {
     throw new Error('Delegation refused: the parent grant has no validity window');
   }
+  // Whole milliseconds: the start rounds up and the end rounds down, so the
+  // child window stays inside the parent's at full precision.
+  const pf = Number((pfNs + 999_999n) / 1_000_000n);
+  const pu = Number(puNs / 1_000_000n);
   let start = (validFrom ?? new Date()).getTime();
   start = Math.max(start, pf);
   const remaining = Math.floor((pu - start) / 1000);

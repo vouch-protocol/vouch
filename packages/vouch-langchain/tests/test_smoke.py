@@ -28,5 +28,8 @@ def test_tool_issues_verifying_credential():
     assert cred["proof"]["cryptosuite"] == "eddsa-jcs-2022"
 
     pub = Ed25519PublicKey.from_public_bytes(base64url_decode(json.loads(kp.public_key_jwk)["x"]))
-    ok, _ = Verifier.verify_credential(cred, public_key=pub)
+    ok, _ = Verifier.verify(cred, public_key=pub)
     assert ok is True
+    # Edited after signing: refused.
+    cred["credentialSubject"]["intent"]["action"] = "delete"
+    assert Verifier.verify(cred, public_key=pub)[0] is False

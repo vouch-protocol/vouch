@@ -10,7 +10,8 @@ challenges so a result cannot be faked by replaying the public test vectors.
 Levels are graded on byte-testable plus attested requirements:
 
   L1 Credential            canonicalization, eddsa-jcs-2022 sign and verify,
-                           validity window, nonce replay resistance
+                           validity window (expired and not yet valid), replay
+                           resistance through a verifier with a replay store
   L2 Structural-Security   plus BitstringStatusList revocation, delegation
                            narrowing, the Identity Sidecar allow and deny
                            behaviour, a hash-linked audit trail
@@ -23,16 +24,22 @@ Robotics is a SEPARATE profile (Robotics Conformant), not part of L1 to L3.
 Run it against the reference SDK:
 
     python -m vouch.conformance
+
+It works from a plain ``pip install`` as well as from a checkout: the JCS
+vectors are read from ``VOUCH_TEST_VECTORS`` (a test-vectors folder) when set,
+else from the checkout's test-vectors folder, else from the copy shipped in the
+package (kept identical to ``test-vectors/jcs/vectors.json`` by a test).
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
+import os
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
-from typing import Callable, Dict, List, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from vouch import jcs, keys, vc
 from vouch.audit_trail import AuditTrail, verify_entries
@@ -45,11 +52,23 @@ from vouch.status_list import (
     StatusList,
     build_status_list_credential,
     build_status_list_entry,
-    verify_status,
 )
 from vouch.verifier import Verifier
 
 VECTORS_DIR = Path(__file__).resolve().parent.parent / "test-vectors"
+# The JCS vectors shipped inside the package, for runs outside a checkout.
+PACKAGED_JCS_VECTORS = Path(__file__).resolve().parent / "conformance_jcs_vectors.json"
+
+
+def _jcs_vectors_path() -> Path:
+    """Where the JCS vectors are read from (see the module docstring)."""
+    override = os.environ.get("VOUCH_TEST_VECTORS")
+    candidates = [Path(override) / "jcs" / "vectors.json"] if override else []
+    candidates += [VECTORS_DIR / "jcs" / "vectors.json", PACKAGED_JCS_VECTORS]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    raise FileNotFoundError("no JCS vectors found (set VOUCH_TEST_VECTORS)")
 
 
 class Status(str, Enum):
@@ -70,7 +89,7 @@ class CheckResult:
 
 def check_canonicalization() -> CheckResult:
     """RFC 8785 JCS: every shared vector input canonicalizes byte-identically."""
-    path = VECTORS_DIR / "jcs" / "vectors.json"
+    path = _jcs_vectors_path()
     vectors = json.loads(path.read_text(encoding="utf-8"))["vectors"]
     for vec in vectors:
         got = jcs.canonicalize(vec["input"]).decode("utf-8")
@@ -107,12 +126,9 @@ def check_sign_verify() -> CheckResult:
     return CheckResult("sign_verify", Status.PASS, "round-trip and tamper rejection")
 
 
-# A timestamp far enough out that the tracked nonce never expires mid-check.
-_NONCE_FAR_FUTURE = 4102444800  # 2100-01-01T00:00:00Z
-
-
 def check_validity_window() -> CheckResult:
-    """Temporal claims: a fresh credential verifies, an expired one is rejected."""
+    """Temporal claims: a fresh credential verifies; an expired one and one that
+    is not yet valid are rejected."""
     kp = keys.generate_identity("conformance.test")
     signer = Signer(private_key=kp.private_key_jwk, did=kp.did)
     intent = {
@@ -130,11 +146,25 @@ def check_validity_window() -> CheckResult:
     if expired_valid:
         return CheckResult("validity_window", Status.FAIL, "an expired credential was accepted")
 
-    return CheckResult("validity_window", Status.PASS, "fresh accepted, expired rejected")
+    future = signer.sign(
+        intent=intent,
+        valid_seconds=3600,
+        valid_from=datetime.now(timezone.utc) + timedelta(hours=1),
+    )
+    future_valid, _ = Verifier.verify(future, public_key=kp.public_key_jwk)
+    if future_valid:
+        return CheckResult(
+            "validity_window", Status.FAIL, "a credential that is not yet valid was accepted"
+        )
+
+    return CheckResult(
+        "validity_window", Status.PASS, "fresh accepted, expired and not-yet-valid rejected"
+    )
 
 
 def check_nonce_replay() -> CheckResult:
-    """Replay resistance: a credential id seen twice is flagged on the second use."""
+    """Replay resistance: a verifier with a replay store accepts a credential
+    once and refuses the same credential the second time."""
     kp = keys.generate_identity("conformance.test")
     signer = Signer(private_key=kp.private_key_jwk, did=kp.did)
     credential = signer.sign(
@@ -144,60 +174,87 @@ def check_nonce_replay() -> CheckResult:
             "resource": "https://conformance.test/probe",
         }
     )
-    nonce = credential["id"]
-
-    async def present_twice() -> Tuple[bool, bool]:
-        tracker = MemoryNonceTracker()
-        first = await tracker.is_used(nonce)
-        await tracker.mark_used(nonce, expires_at=_NONCE_FAR_FUTURE)
-        second = await tracker.is_used(nonce)
-        return first, second
-
-    # A dedicated loop we open and close ourselves; unlike asyncio.run() this
-    # never calls set_event_loop(None), so it cannot strand async tests that
-    # run later in the same process (a Python 3.9 event-loop pitfall).
-    loop = asyncio.new_event_loop()
-    try:
-        first_seen, second_seen = loop.run_until_complete(present_twice())
-    finally:
-        loop.close()
-    if first_seen:
-        return CheckResult("nonce_replay", Status.FAIL, "a fresh nonce was reported as used")
-    if not second_seen:
-        return CheckResult("nonce_replay", Status.FAIL, "a repeated nonce was not detected")
-    return CheckResult("nonce_replay", Status.PASS, "first use accepted, replay rejected")
+    store = MemoryNonceTracker()
+    first, _ = Verifier.verify(credential, public_key=kp.public_key_jwk, replay_store=store)
+    if not first:
+        return CheckResult("nonce_replay", Status.FAIL, "a first presentation was rejected")
+    second, _ = Verifier.verify(credential, public_key=kp.public_key_jwk, replay_store=store)
+    if second:
+        return CheckResult("nonce_replay", Status.FAIL, "a replayed credential was accepted")
+    other = signer.sign(
+        intent={
+            "action": "conformance_probe",
+            "target": "vector:nonce",
+            "resource": "https://conformance.test/probe",
+        }
+    )
+    third, _ = Verifier.verify(other, public_key=kp.public_key_jwk, replay_store=store)
+    if not third:
+        return CheckResult("nonce_replay", Status.FAIL, "a different credential was rejected")
+    return CheckResult(
+        "nonce_replay", Status.PASS, "first presentation accepted, the same credential refused"
+    )
 
 
 # --- L2 checks (Structural-Security) ----------------------------------------
 
 
 def check_revocation() -> CheckResult:
-    """BitstringStatusList: a set status bit reads as revoked, a clear bit reads as active."""
-    status_list = StatusList(status_list_id="https://conformance.test/status/1")
+    """BitstringStatusList: with a status list the issuer signed, the verifier
+    refuses a revoked credential and accepts an active one; a list that is not
+    signed by the issuer is not trusted."""
+    from vouch import data_integrity
+
+    issuer = _did_key_signer()
+    list_url = "https://conformance.test/status/1"
+    status_list = StatusList(status_list_id=list_url)
     revoked_index = status_list.allocate_index()
     active_index = status_list.allocate_index()
     status_list.revoke(revoked_index)
-    status_list_credential = build_status_list_credential(
-        issuer_did="did:web:conformance.test",
-        status_list=status_list,
+    signed_list = build_status_list_credential(issuer_did=issuer.did, status_list=status_list)
+    signed_list["proof"] = data_integrity.build_proof(
+        signed_list, issuer._raw_priv, issuer.verification_method_id()
     )
-    revoked_entry = build_status_list_entry(
-        status_list_credential="https://conformance.test/status/1",
-        status_list_index=revoked_index,
-    )
-    active_entry = build_status_list_entry(
-        status_list_credential="https://conformance.test/status/1",
-        status_list_index=active_index,
-    )
-    if not verify_status(
-        credential_status=revoked_entry, status_list_credential=status_list_credential
-    ):
-        return CheckResult(
-            "revocation", Status.FAIL, "a revoked credential did not read as revoked"
+    unsigned_list = {k: v for k, v in signed_list.items() if k != "proof"}
+
+    def credential_at(index: int) -> Dict[str, Any]:
+        return issuer.sign(
+            intent={
+                "action": "conformance_probe",
+                "target": "vector:revocation",
+                "resource": "https://conformance.test/probe",
+            },
+            credential_status=build_status_list_entry(
+                status_list_credential=list_url, status_list_index=index
+            ),
         )
-    if verify_status(credential_status=active_entry, status_list_credential=status_list_credential):
-        return CheckResult("revocation", Status.FAIL, "an active credential read as revoked")
-    return CheckResult("revocation", Status.PASS, "set bit reads revoked, clear bit reads active")
+
+    def verify_with(credential: Dict[str, Any], served: Dict[str, Any]) -> Any:
+        def fetch(url: str) -> Dict[str, Any]:
+            if url != list_url:
+                raise LookupError(url)
+            return json.loads(json.dumps(served))
+
+        return Verifier.verify(credential, status_fetch=fetch)
+
+    revoked_outcome = verify_with(credential_at(revoked_index), signed_list)
+    if revoked_outcome[0]:
+        return CheckResult("revocation", Status.FAIL, "the verifier accepted a revoked credential")
+    if getattr(revoked_outcome, "reason", "revoked") != "revoked":
+        return CheckResult(
+            "revocation", Status.FAIL, "a revoked credential was refused for another reason"
+        )
+    if not verify_with(credential_at(active_index), signed_list)[0]:
+        return CheckResult("revocation", Status.FAIL, "the verifier refused an active credential")
+    if verify_with(credential_at(active_index), unsigned_list)[0]:
+        return CheckResult(
+            "revocation", Status.FAIL, "the verifier trusted a status list nobody signed"
+        )
+    return CheckResult(
+        "revocation",
+        Status.PASS,
+        "revoked refused, active accepted, an unsigned list is not trusted",
+    )
 
 
 def _did_key_signer() -> Signer:
@@ -271,7 +328,7 @@ def check_delegation_narrowing() -> CheckResult:
         intent={"action": "delete", "target": "users_table", "resource": db + "/users"},
         delegation_chain=chain,
     )
-    if verify_delegation_chain(widened) != "scope_exceeds_parent:action":
+    if verify_delegation_chain(widened, trusted_roots=[root.did]) != "scope_exceeds_parent:action":
         return CheckResult(
             "delegation_narrowing",
             Status.FAIL,
@@ -288,7 +345,10 @@ def check_delegation_narrowing() -> CheckResult:
             nxt["delegatee"] = hops[i + 1].did
         current = hops[i].sign(intent=nxt, parent_credential=current)
     deep_chain = current.get("credentialSubject", {}).get("delegationChain") or []
-    if len(deep_chain) < 8 or verify_delegation_chain(current) is not None:
+    if (
+        len(deep_chain) < 8
+        or verify_delegation_chain(current, trusted_roots=[hops[0].did]) is not None
+    ):
         return CheckResult(
             "delegation_narrowing", Status.FAIL, "a deep attenuating chain was not accepted"
         )
@@ -549,13 +609,13 @@ LEVELS: Dict[str, List[Tuple[str, Callable[[], CheckResult]]]] = {
 @dataclass
 class ConformanceReport:
     results: Dict[str, List[CheckResult]]
-    achieved: str | None  # highest fully-passing level, or None
+    achieved: Optional[str]  # highest fully-passing level, or None
 
 
 def run_conformance() -> ConformanceReport:
     """Run every level's checks and derive the highest fully-passing level."""
     results: Dict[str, List[CheckResult]] = {}
-    achieved: str | None = None
+    achieved: Optional[str] = None
     blocked = False
 
     for level, checks in LEVELS.items():

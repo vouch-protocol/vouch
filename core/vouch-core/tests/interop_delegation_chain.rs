@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::fs;
 
 use vouch_core::credentials;
-use vouch_core::delegation::verify_delegation_chain;
+use vouch_core::delegation::{verify_delegation_chain, REASON_TRUSTED_ROOTS_REQUIRED};
 use vouch_core::multikey;
 
 fn cases() -> Vec<Value> {
@@ -23,6 +23,84 @@ fn cases() -> Vec<Value> {
     v["cases"].as_array().expect("cases").clone()
 }
 
+/// The trusted roots the case names (`trustedRoots`); older vectors without
+/// the field trust the chain's own starting point.
+fn root_of(case: &Value) -> Vec<String> {
+    if let Some(roots) = case.get("trustedRoots").and_then(|r| r.as_array()) {
+        return roots
+            .iter()
+            .map(|r| r.as_str().expect("trustedRoots are strings").to_string())
+            .collect();
+    }
+    let chain = &case["credential"]["credentialSubject"]["delegationChain"];
+    vec![chain[0]["issuer"].as_str().unwrap().to_string()]
+}
+
+/// Set the value at `path` (object keys and array indexes) to `value`.
+fn set_path(target: &mut Value, path: &[Value], value: Value) {
+    let mut slot = target;
+    for (i, step) in path.iter().enumerate() {
+        let last = i + 1 == path.len();
+        slot = match step {
+            Value::String(k) => {
+                let obj = slot.as_object_mut().expect("path object");
+                if last {
+                    obj.insert(k.clone(), Value::Null);
+                }
+                obj.get_mut(k).expect("path key")
+            }
+            Value::Number(n) => slot
+                .get_mut(n.as_u64().unwrap() as usize)
+                .expect("path index"),
+            _ => panic!("path step {step}"),
+        };
+    }
+    *slot = value;
+}
+
+#[test]
+fn size_guard_cases_match_reference() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../test-vectors/delegation-chain/size-guard.json"
+    );
+    let guard: Value =
+        serde_json::from_str(&fs::read_to_string(path).expect("read size-guard vector"))
+            .expect("parse size-guard vector");
+    assert_eq!(
+        guard["maxChainBytes"].as_u64(),
+        Some(vouch_core::delegation::MAX_CHAIN_BYTES as u64)
+    );
+    let base = cases();
+    for case in guard["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let from = base
+            .iter()
+            .find(|c| c["name"] == case["baseCase"])
+            .expect("base case");
+        let mut cred = from["credential"].clone();
+        let inflate = &case["inflate"];
+        let filler = inflate["char"]
+            .as_str()
+            .unwrap()
+            .repeat(inflate["count"].as_u64().unwrap() as usize);
+        set_path(
+            &mut cred,
+            inflate["path"].as_array().unwrap(),
+            Value::String(filler),
+        );
+        let roots = root_of(from);
+        let got = verify_delegation_chain(
+            &cred,
+            from["now"].as_str().unwrap(),
+            30,
+            &BTreeMap::new(),
+            Some(&roots),
+        );
+        assert_eq!(got.as_deref(), case["expected"].as_str(), "case {name}");
+    }
+}
+
 #[test]
 fn chain_verdicts_match_reference() {
     let cases = cases();
@@ -30,9 +108,24 @@ fn chain_verdicts_match_reference() {
     for case in &cases {
         let name = case["name"].as_str().unwrap();
         let now = case["now"].as_str().unwrap();
-        let got = verify_delegation_chain(&case["credential"], now, 30, &BTreeMap::new(), None);
+        let roots = root_of(case);
+        let got =
+            verify_delegation_chain(&case["credential"], now, 30, &BTreeMap::new(), Some(&roots));
         let expected = case["expected"].as_str().map(String::from);
         assert_eq!(got, expected, "case {name}");
+        // With no trusted starting point named, every chain is refused: a
+        // well-formed chain for want of roots, a malformed one as malformed.
+        let no_roots =
+            verify_delegation_chain(&case["credential"], now, 30, &BTreeMap::new(), None);
+        if expected.as_deref() == Some("malformed_delegation") {
+            assert!(no_roots.is_some(), "case {name} without roots");
+        } else {
+            assert_eq!(
+                no_roots,
+                Some(REASON_TRUSTED_ROOTS_REQUIRED.to_string()),
+                "case {name} without roots"
+            );
+        }
     }
 }
 
@@ -45,8 +138,16 @@ fn full_verify_agrees_with_chain_verdict() {
         let key = multikey::decode(issuer.strip_prefix("did:key:").unwrap())
             .unwrap()
             .raw_key;
-        let r = credentials::verify(cred, &key, case["now"].as_str().unwrap(), 30).unwrap();
-        assert_eq!(r.is_valid(), case["expected"].is_null(), "case {name}");
+        let now = case["now"].as_str().unwrap();
+        // An Err (for example an intent.resource that is not a string) refuses too.
+        let valid = credentials::verify_with_roots(cred, &key, now, 30, &root_of(&case))
+            .map(|r| r.is_valid())
+            .unwrap_or(false);
+        assert_eq!(valid, case["expected"].is_null(), "case {name}");
+        // The entry point without roots refuses a credential that carries a chain.
+        if let Ok(r) = credentials::verify(cred, &key, now, 30) {
+            assert!(r.proof_valid && !r.chain_valid, "case {name} without roots");
+        }
     }
 }
 
@@ -68,4 +169,87 @@ fn untrusted_root_is_refused_when_roots_are_pinned() {
         ),
         Some("untrusted_principal".to_string())
     );
+}
+
+fn load_vector(rel: &str) -> Value {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-vectors")
+        .join(rel);
+    serde_json::from_str(&fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {rel}: {e}")))
+        .expect("parse vector")
+}
+
+#[test]
+fn trusted_root_spellings_match_reference() {
+    use vouch_core::delegation::{root_did, root_matches};
+    let v = load_vector("trusted-roots/vector.json");
+    let roots = v["roots"].as_array().unwrap();
+    let issuers = v["issuers"].as_array().unwrap();
+    for r in roots {
+        let input = r["input"].as_str().unwrap();
+        assert_eq!(
+            root_did(input).as_deref(),
+            r["normalized"].as_str(),
+            "root {input:?}"
+        );
+    }
+    let trusted: std::collections::BTreeSet<(usize, usize)> = v["trusted"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            (
+                p[0].as_u64().unwrap() as usize,
+                p[1].as_u64().unwrap() as usize,
+            )
+        })
+        .collect();
+    for (i, r) in roots.iter().enumerate() {
+        for (j, iss) in issuers.iter().enumerate() {
+            let input = r["input"].as_str().unwrap();
+            let issuer = iss.as_str().unwrap();
+            assert_eq!(
+                root_matches(input, issuer),
+                trusted.contains(&(i, j)),
+                "root {input:?} issuer {issuer:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn post_quantum_grant_cases_match_reference() {
+    use vouch_core::delegation::{verify_delegation_chain_with, ChainOptions};
+    let v = load_vector("delegation-chain/grant-proofs-pq.json");
+    let cases = v["cases"].as_array().unwrap();
+    assert!(cases.len() >= 8);
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let roots: Vec<String> = case["trustedRoots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r.as_str().unwrap().to_string())
+            .collect();
+        let mut keys = BTreeMap::new();
+        for (did, mk) in case["mldsa44Keys"].as_object().unwrap() {
+            keys.insert(
+                did.clone(),
+                multikey::decode(mk.as_str().unwrap()).unwrap().raw_key,
+            );
+        }
+        let opts = ChainOptions {
+            trusted_roots: Some(&roots),
+            mldsa_keys: Some(&keys),
+            require_pq: case["requirePostQuantum"].as_bool().unwrap(),
+            ..Default::default()
+        };
+        let got = verify_delegation_chain_with(
+            &case["credential"],
+            case["now"].as_str().unwrap(),
+            30,
+            &opts,
+        );
+        assert_eq!(got.as_deref(), case["expected"].as_str(), "case {name}");
+    }
 }

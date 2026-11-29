@@ -371,6 +371,8 @@ verifying credentials, your agent gets tools for the whole trust lifecycle:
 | `reputation` | score an agent from its history of signed outcomes |
 | `attribute` | record human/AI authorship from a signed manifest |
 | `evaluate_freshness` / `verify_disconnected_edge` | make offline (DTN) trust decisions |
+| `check_revocation` | check a trusted issuer's credential against the status list it signed |
+| `check_intent_freshness` | verify a reasoned action, then whether its escrow-witnessed seal is fresh for its tier |
 
 For a single task walked through these in order, see
 [`examples/mcp_trust_lifecycle.py`](../examples/mcp_trust_lifecycle.py). The

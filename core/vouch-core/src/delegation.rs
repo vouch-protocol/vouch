@@ -14,8 +14,9 @@ use serde_json::{json, Map, Value};
 use crate::attenuation;
 use crate::data_integrity;
 use crate::error::{CoreError, Result};
+use crate::hybrid;
 use crate::multikey;
-use crate::time::iso_to_epoch_seconds;
+use crate::time::{check_clock_skew, parse_protocol_time_ns, window_state_ns, WindowState};
 
 /// Inputs for one delegation link.
 #[derive(Debug, Clone)]
@@ -46,62 +47,70 @@ pub fn build_delegation_link(input: &DelegationLinkInput) -> Value {
     Value::Object(link)
 }
 
-fn link_window(link: &Value) -> Result<(Option<i64>, Option<i64>)> {
+/// A link's window bound: absent is open, a protocol-time string is parsed,
+/// and anything else (null, a number, an object) is an error.
+fn link_bound(obj: &Map<String, Value>, key: &str) -> Result<Option<i128>> {
+    match obj.get(key) {
+        None => Ok(None),
+        Some(Value::String(s)) => Ok(Some(parse_protocol_time_ns(s)?)),
+        Some(_) => Err(CoreError::Json(format!(
+            "delegation link {key} must be a time string"
+        ))),
+    }
+}
+
+fn link_window(link: &Value) -> Result<(Option<i128>, Option<i128>)> {
     let obj = link
         .as_object()
         .ok_or_else(|| CoreError::Json("delegation link must be an object".into()))?;
-    let vf = match obj.get("validFrom").and_then(|v| v.as_str()) {
-        Some(s) => Some(iso_to_epoch_seconds(s)?),
-        None => None,
-    };
-    let vu = match obj.get("validUntil").and_then(|v| v.as_str()) {
-        Some(s) => Some(iso_to_epoch_seconds(s)?),
-        None => None,
-    };
-    Ok((vf, vu))
+    Ok((
+        link_bound(obj, "validFrom")?,
+        link_bound(obj, "validUntil")?,
+    ))
 }
 
-/// Validate the time-bound rule over a chain ordered root -> leaf: every link's
-/// window is within its parent's, and `now_iso` falls within the last link's
-/// window (allowing clock skew). Returns Ok(true) if the chain is time-valid.
+/// Validate the time-bound rule over a chain ordered root -> leaf. Every
+/// link's window must sit inside the window of EVERY link above it (the
+/// running intersection, so a middle link with no window does not detach the
+/// leaf from the root's window), no window may be inverted, and `now_iso` must
+/// fall inside the intersection of all the windows (allowing the skew).
+/// Returns Ok(true) if the chain is time-valid. Errors on a bound that is not a
+/// time string, a malformed time, or a skew outside 0..120 seconds.
 pub fn verify_chain_time_bound(
     chain: &[Value],
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<bool> {
-    let now = iso_to_epoch_seconds(now_iso)?;
-    let mut parent: Option<(Option<i64>, Option<i64>)> = None;
+    let skew = check_clock_skew(clock_skew_seconds)?;
+    let now = parse_protocol_time_ns(now_iso)?;
+    let mut eff_from: Option<i128> = None;
+    let mut eff_until: Option<i128> = None;
 
     for link in chain {
         let (vf, vu) = link_window(link)?;
-        if let Some((pf, pu)) = parent {
-            if let (Some(f), Some(pf)) = (vf, pf) {
-                if f < pf {
-                    return Ok(false); // child starts before parent
-                }
-            }
-            if let (Some(u), Some(pu)) = (vu, pu) {
-                if u > pu {
-                    return Ok(false); // child ends after parent
-                }
+        if let (Some(f), Some(u)) = (vf, vu) {
+            if f > u {
+                return Ok(false); // inverted window
             }
         }
-        parent = Some((vf, vu));
-    }
-
-    if let Some((vf, vu)) = parent {
-        if let Some(f) = vf {
-            if now < f - clock_skew_seconds {
-                return Ok(false);
+        if let (Some(f), Some(ef)) = (vf, eff_from) {
+            if f < ef {
+                return Ok(false); // starts before an ancestor
             }
+        }
+        if let (Some(u), Some(eu)) = (vu, eff_until) {
+            if u > eu {
+                return Ok(false); // ends after an ancestor
+            }
+        }
+        if let Some(f) = vf {
+            eff_from = Some(eff_from.map_or(f, |cur| cur.max(f)));
         }
         if let Some(u) = vu {
-            if now > u + clock_skew_seconds {
-                return Ok(false);
-            }
+            eff_until = Some(eff_until.map_or(u, |cur| cur.min(u)));
         }
     }
-    Ok(true)
+    Ok(window_state_ns(now, eff_from, eff_until, skew) == WindowState::Ok)
 }
 
 // ---------------------------------------------------------------------------
@@ -156,25 +165,31 @@ pub fn capability_view(credential: &Value, include_time: bool) -> Value {
     Value::Object(view)
 }
 
+/// The issuer DID of a grant or credential: the `issuer` string, or the `id` of
+/// an issuer object. An array or any other shape has no issuer.
 fn issuer_did(credential: &Value) -> Option<String> {
-    match credential.get("issuer") {
-        Some(Value::String(s)) => Some(s.clone()),
-        Some(Value::Array(a)) => a.first().and_then(|v| v.as_str()).map(String::from),
-        Some(Value::Object(o)) => o.get("id").and_then(|v| v.as_str()).map(String::from),
-        _ => None,
-    }
+    crate::credentials::issuer_did(credential).map(String::from)
 }
 
+/// The Ed25519 key of a grant issuer: from the caller's map, else (for a
+/// `did:key`) the key the DID encodes. For a `did:key` issuer a key in the
+/// caller's map must equal the DID's own key, and a `did:key` that does not
+/// decode resolves to nothing.
 fn resolve_chain_key(did: &str, root_keys: &BTreeMap<String, Vec<u8>>) -> Option<Vec<u8>> {
-    if let Some(k) = root_keys.get(did) {
-        return Some(k.clone());
-    }
-    let mk = did.strip_prefix("did:key:")?;
-    let decoded = multikey::decode(mk).ok()?;
-    if decoded.algorithm == "Ed25519" {
-        Some(decoded.raw_key)
-    } else {
-        None
+    let from_did = match did.strip_prefix("did:key:") {
+        Some(mk) => {
+            let decoded = multikey::decode(mk).ok()?;
+            if decoded.algorithm != "Ed25519" {
+                return None;
+            }
+            Some(decoded.raw_key)
+        }
+        None => None,
+    };
+    match (root_keys.get(did), from_did) {
+        (Some(k), Some(d)) => (k == &d).then_some(d),
+        (Some(k), None) => Some(k.clone()),
+        (None, d) => d,
     }
 }
 
@@ -212,55 +227,204 @@ fn parent_proof_binding_value(grant: &Value) -> String {
     }
 }
 
-fn verify_grant_proof(grant: &Value, issuer: &str, key: &[u8]) -> bool {
-    let proofs: Vec<&Value> = match grant.get("proof") {
-        Some(Value::Array(items)) => items.iter().collect(),
-        Some(p) => vec![p],
-        None => return false,
+/// Check a grant's proof with the top-level proof rules.
+///
+/// Every member is an object with type "DataIntegrityProof", a known
+/// cryptosuite, proofPurpose "assertionMethod", a verificationMethod of the
+/// grant issuer's DID, a proofValue, a valid `created` and an `expires` (when
+/// present) that has not passed. The shape is one `eddsa-jcs-2022` proof, the
+/// earlier composite proof (accepted only when the issuer's ML-DSA-44 key is
+/// known), or a set of exactly one `eddsa-jcs-2022` and one ML-DSA-44 member.
+/// The Ed25519 proof always verifies with `key`; the ML-DSA-44 member is
+/// checked whenever `mldsa_key` is known and is required when `require_pq` is
+/// set (a single classical proof then fails).
+fn verify_grant_proof(
+    grant: &Value,
+    issuer: &str,
+    key: &[u8],
+    mldsa_key: Option<&[u8]>,
+    require_pq: bool,
+    now: i128,
+    skew: i128,
+) -> bool {
+    let Some(proof) = grant.get("proof") else {
+        return false;
     };
-    let body: Map<String, Value> = match grant.as_object() {
-        Some(o) => o
+    let members: Vec<&Value> = match proof {
+        Value::Array(items) => items.iter().collect(),
+        other => vec![other],
+    };
+    if members.is_empty()
+        || !members
             .iter()
-            .filter(|(k, _)| k.as_str() != "proof")
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect(),
-        None => return false,
-    };
-    for proof in proofs {
-        let Some(p) = proof.as_object() else { continue };
-        match p.get("cryptosuite") {
-            None => {}
-            Some(Value::String(s)) if s == data_integrity::CRYPTOSUITE_ID => {}
-            _ => continue,
-        }
-        if p.get("proofPurpose").and_then(|v| v.as_str()) != Some("assertionMethod") {
-            continue;
-        }
-        let Some(vm) = p.get("verificationMethod").and_then(|v| v.as_str()) else {
-            continue;
-        };
-        if vm.split('#').next() != Some(issuer) {
-            continue;
-        }
-        let mut candidate = body.clone();
-        candidate.insert("proof".into(), proof.clone());
-        if let Ok(true) = data_integrity::verify_proof(&Value::Object(candidate), key) {
-            return true;
-        }
+            .all(|m| crate::credentials::proof_member_ok(m, issuer, now, skew))
+    {
+        return false;
     }
-    false
+    let suite = |p: &Value| {
+        p.get("cryptosuite")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    match proof {
+        Value::Object(_) => match suite(proof).as_str() {
+            data_integrity::CRYPTOSUITE_ID => {
+                !require_pq && matches!(data_integrity::verify_proof(grant, key), Ok(true))
+            }
+            hybrid::HYBRID_COMPOSITE_CRYPTOSUITE_ID => match mldsa_key {
+                Some(ml) => matches!(hybrid::verify_composite(grant, key, ml), Ok(true)),
+                None => false,
+            },
+            _ => false,
+        },
+        Value::Array(items) => {
+            let mut suites: Vec<String> = items
+                .iter()
+                .map(|p| {
+                    let s = suite(p);
+                    if s == hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID {
+                        hybrid::MLDSA44_CRYPTOSUITE_ID.to_string()
+                    } else {
+                        s
+                    }
+                })
+                .collect();
+            suites.sort();
+            if suites != [hybrid::EDDSA_CRYPTOSUITE_ID, hybrid::MLDSA44_CRYPTOSUITE_ID] {
+                return false;
+            }
+            match mldsa_key {
+                Some(ml) => matches!(hybrid::verify_dual(grant, key, ml), Ok(true)),
+                None if require_pq => false,
+                None => {
+                    // Only the Ed25519 member can be checked: it must verify.
+                    let Some(ed) = items
+                        .iter()
+                        .find(|p| suite(p) == data_integrity::CRYPTOSUITE_ID)
+                    else {
+                        return false;
+                    };
+                    let mut single = grant.clone();
+                    single["proof"] = (*ed).clone();
+                    matches!(data_integrity::verify_proof(&single, key), Ok(true))
+                }
+            }
+        }
+        _ => false,
+    }
+}
+
+/// The checks of [`verify_grant_proof`] that need no key: every member passes
+/// the top-level proof rules, and the shape is one `eddsa-jcs-2022` proof, the
+/// earlier composite proof, or a set of exactly one `eddsa-jcs-2022` and one
+/// ML-DSA-44 member.
+fn grant_proof_well_formed(grant: &Value, issuer: &str, now: i128, skew: i128) -> bool {
+    let Some(proof) = grant.get("proof") else {
+        return false;
+    };
+    let members: Vec<&Value> = match proof {
+        Value::Array(items) => items.iter().collect(),
+        other => vec![other],
+    };
+    if members.is_empty()
+        || !members
+            .iter()
+            .all(|m| crate::credentials::proof_member_ok(m, issuer, now, skew))
+    {
+        return false;
+    }
+    let suite = |p: &Value| {
+        let s = p
+            .get("cryptosuite")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        if s == hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID {
+            hybrid::MLDSA44_CRYPTOSUITE_ID.to_string()
+        } else {
+            s.to_string()
+        }
+    };
+    match proof {
+        Value::Object(_) => matches!(
+            suite(proof).as_str(),
+            data_integrity::CRYPTOSUITE_ID | hybrid::HYBRID_COMPOSITE_CRYPTOSUITE_ID
+        ),
+        Value::Array(items) => {
+            let mut suites: Vec<String> = items.iter().map(suite).collect();
+            suites.sort();
+            suites == [hybrid::EDDSA_CRYPTOSUITE_ID, hybrid::MLDSA44_CRYPTOSUITE_ID]
+        }
+        _ => false,
+    }
 }
 
 fn first_64(s: &str) -> String {
     s.chars().take(64).collect()
 }
 
+/// The reason a chain is refused when the caller named no trusted starting
+/// point (trusted roots) for it.
+pub const REASON_TRUSTED_ROOTS_REQUIRED: &str =
+    "the chain's starting point is not trusted: pass trusted roots";
+
+/// The reason a chain is refused by the verifier's resource guard or an
+/// explicit budget the caller set.
+pub const REASON_BUDGET_EXCEEDED: &str = "verifier_budget_exceeded";
+
+/// An encoded delegation chain (its JCS form) larger than this is refused
+/// before any signature is checked. This is a resource guard only: there is no
+/// fixed depth limit, since a chain is limited by narrowing scope, never by its
+/// number of links.
+pub const MAX_CHAIN_BYTES: usize = attenuation::MAX_CHAIN_BYTES;
+
+/// A trusted root as the caller wrote it, as a DID, read exactly as the Python
+/// reference reads it ([`crate::did_web::normalize_root`]): a bare domain such
+/// as "yourcompany.com" means "did:web:yourcompany.com" ("host:8443" means
+/// "did:web:host%3A8443"); a full DID is used as it is. None when the root is
+/// neither (an IP literal, a URL, a trailing dot, a bad port, ...).
+pub fn root_did(root: &str) -> Option<String> {
+    crate::did_web::normalize_root(root).ok()
+}
+
+/// True when the caller's trusted root names `issuer` exactly (see
+/// [`root_did`]); a root that does not parse names nobody.
+pub fn root_matches(root: &str, issuer: &str) -> bool {
+    root_did(root).as_deref() == Some(issuer)
+}
+
+/// How a verifier checks an embedded delegation chain.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ChainOptions<'a> {
+    /// The trusted starting points: the chain's first grant must be issued by
+    /// one of them. A chain is refused when this is `None`
+    /// ([`REASON_TRUSTED_ROOTS_REQUIRED`]); an empty list trusts nobody
+    /// ("untrusted_principal"). A bare domain stands for its did:web
+    /// ([`root_did`]).
+    pub trusted_roots: Option<&'a [String]>,
+    /// Ed25519 keys for grant issuers that are not `did:key` (a `did:key`
+    /// issuer always resolves offline from the DID itself).
+    pub grant_keys: Option<&'a BTreeMap<String, Vec<u8>>>,
+    /// ML-DSA-44 public keys by grant issuer DID. A grant whose issuer has a
+    /// key here has its ML-DSA-44 member checked (and the earlier composite
+    /// proof accepted).
+    pub mldsa_keys: Option<&'a BTreeMap<String, Vec<u8>>>,
+    /// Require the post-quantum profile on every grant: each must carry a
+    /// valid dual proof (Ed25519 and ML-DSA-44), with its ML-DSA-44 key known.
+    pub require_pq: bool,
+    /// An explicit depth budget chosen by the caller. `None` means no depth
+    /// limit (there is no default one).
+    pub max_depth: Option<usize>,
+}
+
 /// Verify a credential's embedded `delegationChain`. Returns `None` when the
 /// chain is valid (or absent), otherwise the reason code.
 ///
-/// `root_keys` supplies keys for non-`did:key` grant issuers (and marks them as
-/// trusted roots); `root_dids`, when given, is the set of trusted root DIDs the
-/// chain must start from. `did:key` issuers always resolve offline.
+/// `root_keys` supplies Ed25519 keys for non-`did:key` grant issuers (for a
+/// `did:key` issuer it must equal the DID's own key); `root_dids` is the set of
+/// trusted root DIDs the chain must start from. A credential that carries a
+/// chain is refused when `root_dids` is `None`, and an empty list trusts
+/// nobody. See [`verify_delegation_chain_with`] for every option.
 pub fn verify_delegation_chain(
     credential: &Value,
     now_iso: &str,
@@ -268,31 +432,98 @@ pub fn verify_delegation_chain(
     root_keys: &BTreeMap<String, Vec<u8>>,
     root_dids: Option<&[String]>,
 ) -> Option<String> {
+    let opts = ChainOptions {
+        trusted_roots: root_dids,
+        grant_keys: Some(root_keys),
+        ..Default::default()
+    };
+    verify_delegation_chain_with(credential, now_iso, clock_skew_seconds, &opts)
+}
+
+/// Verify a credential's embedded `delegationChain` under `opts`. Returns
+/// `None` when the chain is valid (or absent), otherwise the reason code.
+///
+/// Order: the chain's shape (a `delegationChain` of null, `{}`, `""`, 0 or
+/// false is malformed), the size guard (1 MiB of JCS) and any explicit depth
+/// budget, the trusted roots, then a pre-filter from the link fields alone
+/// (each link's issuer is the previous link's subject, and the first issuer
+/// is a trusted root), all before any key is resolved or signature checked.
+/// The pre-filter also checks that the last link's subject is the credential's
+/// issuer. Then each link's signed grant: issuer, the proof's own fields and
+/// shape (before any key is looked up), the key, the signatures (post-quantum
+/// required with no ML-DSA-44 key known is "delegation_signature_invalid"),
+/// parent binding, delegatee and window; and non-expansion across every
+/// dimension.
+pub fn verify_delegation_chain_with(
+    credential: &Value,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    opts: &ChainOptions,
+) -> Option<String> {
     let malformed = || Some("malformed_delegation".to_string());
     if !credential.is_object() {
         return malformed();
     }
-    let chain = match credential
+    let chain_value = match credential
         .get("credentialSubject")
         .and_then(|s| s.get("delegationChain"))
     {
-        None | Some(Value::Null) => return None,
+        None => return None,
         Some(Value::Array(a)) if a.is_empty() => return None,
-        Some(Value::Array(a)) => a,
+        Some(v @ Value::Array(_)) => v,
+        // null is never "absent" (D29); any other shape is malformed.
         Some(_) => return malformed(),
     };
-    let Ok(now) = iso_to_epoch_seconds(now_iso) else {
+    let chain = chain_value.as_array().expect("checked above");
+    match attenuation::chain_budget_exceeded(chain_value, opts.max_depth) {
+        Ok(None) => {}
+        Ok(Some(_)) => return Some(REASON_BUDGET_EXCEEDED.into()),
+        Err(_) => return malformed(),
+    }
+    let Some(roots) = opts.trusted_roots else {
+        return Some(REASON_TRUSTED_ROOTS_REQUIRED.into());
+    };
+    let Ok(skew) = check_clock_skew(clock_skew_seconds) else {
+        return malformed();
+    };
+    let Ok(now) = parse_protocol_time_ns(now_iso) else {
         return malformed();
     };
 
+    // Pre-filter from the link fields alone, before any key is resolved.
+    for link in chain {
+        let shape_ok = link.get("issuer").is_some_and(|v| v.is_string())
+            && link.get("subject").is_some_and(|v| v.is_string());
+        if !shape_ok {
+            return malformed();
+        }
+    }
+    for i in 1..chain.len() {
+        if chain[i - 1].get("subject") != chain[i].get("issuer") {
+            return Some("delegation_subject_issuer_mismatch".into());
+        }
+    }
+    let last_subject = chain[chain.len() - 1]
+        .get("subject")
+        .and_then(|v| v.as_str());
+    if last_subject.map(String::from) != issuer_did(credential) {
+        return Some("delegation_subject_issuer_mismatch".into());
+    }
+    let root = chain[0]
+        .get("issuer")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    if !roots.iter().any(|d| root_matches(d, root)) {
+        return Some("untrusted_principal".into());
+    }
+
+    let empty = BTreeMap::new();
+    let grant_keys = opts.grant_keys.unwrap_or(&empty);
+
     let mut grants: Vec<&Value> = Vec::with_capacity(chain.len());
     for link in chain {
-        let (Some(link_issuer), Some(link_subject)) = (
-            link.get("issuer").and_then(|v| v.as_str()),
-            link.get("subject").and_then(|v| v.as_str()),
-        ) else {
-            return malformed();
-        };
+        let link_issuer = link["issuer"].as_str().unwrap_or_default();
+        let link_subject = link["subject"].as_str().unwrap_or_default();
         let Some(grant) = link.get("parentCredential").filter(|g| g.is_object()) else {
             return Some("delegation_link_unsigned".into());
         };
@@ -306,14 +537,37 @@ pub fn verify_delegation_chain(
         if grant_issuer.as_deref() != Some(link_issuer) {
             return Some("delegation_link_issuer_mismatch".into());
         }
-        let Some(key) = resolve_chain_key(link_issuer, root_keys) else {
+        // The proof's own fields and shape are checked before any key is
+        // looked up, so a malformed proof reads the same in every language.
+        if !grant_proof_well_formed(grant, link_issuer, now, skew) {
+            return Some("delegation_signature_invalid".into());
+        }
+        let Some(key) = resolve_chain_key(link_issuer, grant_keys) else {
             return Some("delegation_issuer_key_unresolved".into());
         };
-        if !verify_grant_proof(grant, link_issuer, &key) {
+        // With post-quantum required and no ML-DSA-44 key known, the grant's
+        // proof cannot meet it: verify_grant_proof refuses it.
+        let mldsa_key = opts
+            .mldsa_keys
+            .and_then(|m| m.get(link_issuer))
+            .map(|k| k.as_slice());
+        if !verify_grant_proof(
+            grant,
+            link_issuer,
+            &key,
+            mldsa_key,
+            opts.require_pq,
+            now,
+            skew,
+        ) {
             return Some("delegation_signature_invalid".into());
         }
         if let Some(bound) = link.get("parentProofValue") {
-            if bound.as_str() != Some(first_64(&parent_proof_binding_value(grant)).as_str()) {
+            // Present but null or not text is malformed, never "absent" (D29).
+            let Some(bound) = bound.as_str() else {
+                return malformed();
+            };
+            if bound != first_64(&parent_proof_binding_value(grant)) {
                 return Some("delegation_link_tampered".into());
             }
         }
@@ -333,44 +587,29 @@ pub fn verify_delegation_chain(
             grant
                 .get("validFrom")
                 .and_then(|v| v.as_str())
-                .map(iso_to_epoch_seconds),
+                .map(parse_protocol_time_ns),
             grant
                 .get("validUntil")
                 .and_then(|v| v.as_str())
-                .map(iso_to_epoch_seconds),
+                .map(parse_protocol_time_ns),
         );
         let (Some(Ok(from)), Some(Ok(until))) = window else {
             return malformed();
         };
-        if now - until > clock_skew_seconds {
-            return Some("delegation_expired".into());
-        }
-        if from - now > clock_skew_seconds {
-            return Some("delegation_not_yet_valid".into());
+        match window_state_ns(now, Some(from), Some(until), skew) {
+            WindowState::Ok => {}
+            WindowState::Expired => return Some("delegation_expired".into()),
+            WindowState::NotYetValid => return Some("delegation_not_yet_valid".into()),
+            WindowState::Inverted => return malformed(),
         }
         grants.push(grant);
     }
 
-    for i in 1..chain.len() {
-        if chain[i - 1].get("subject") != chain[i].get("issuer") {
-            return Some("delegation_subject_issuer_mismatch".into());
-        }
-    }
     let last_subject = chain[chain.len() - 1]
         .get("subject")
         .and_then(|v| v.as_str());
     if last_subject.map(String::from) != issuer_did(credential) {
         return Some("delegation_subject_issuer_mismatch".into());
-    }
-
-    if let Some(dids) = root_dids {
-        let root = chain[0]
-            .get("issuer")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        if !dids.iter().any(|d| d == root) {
-            return Some("untrusted_principal".into());
-        }
     }
 
     let mut views: Vec<Value> = grants.iter().map(|g| capability_view(g, true)).collect();
@@ -418,5 +657,453 @@ mod tests {
     fn now_outside_leaf_window_fails() {
         let chain = vec![link("2026-04-26T10:00:00Z", "2026-04-26T11:00:00Z")];
         assert!(!verify_chain_time_bound(&chain, "2026-04-26T12:00:00Z", 30).unwrap());
+    }
+
+    #[test]
+    fn a_window_less_middle_link_stays_bounded_by_the_root() {
+        let root = json!({"issuer":"did:web:root","subject":"did:web:a","intent":{},
+                          "validFrom":"2026-04-26T09:00:00Z","validUntil":"2026-04-26T11:00:00Z"});
+        let mid = json!({"issuer":"did:web:a","subject":"did:web:b","intent":{}});
+        let leaf = json!({"issuer":"did:web:b","subject":"did:web:c","intent":{},
+                          "validFrom":"2026-04-26T09:00:00Z","validUntil":"2099-01-01T00:00:00Z"});
+        let chain = vec![root.clone(), mid, leaf];
+        assert!(!verify_chain_time_bound(&chain, "2030-01-01T00:00:00Z", 30).unwrap());
+        assert!(!verify_chain_time_bound(&chain, "2026-04-26T10:00:00Z", 30).unwrap());
+        // A bound that is not a time string is an error, not "no bound".
+        let bad = json!({"issuer":"did:web:a","subject":"did:web:b","intent":{},
+                         "validFrom":"2026-04-26T09:00:00Z","validUntil":0});
+        assert!(verify_chain_time_bound(&[root.clone(), bad], "2026-04-26T10:00:00Z", 30).is_err());
+        // Inverted, and skew out of range.
+        let inv = link("2026-04-26T11:00:00Z", "2026-04-26T10:00:00Z");
+        assert!(!verify_chain_time_bound(&[inv], "2026-04-26T10:30:00Z", 120).unwrap());
+        assert!(verify_chain_time_bound(&[root], "2026-04-26T10:00:00Z", 121).is_err());
+    }
+
+    // --- Signed chains: roots, size guard, and the post-quantum profile ---
+
+    struct Party {
+        seed: [u8; 32],
+        did: String,
+    }
+
+    fn party(n: u8) -> Party {
+        let seed = [n; 32];
+        let did = crate::keys::Ed25519KeyPair::from_seed(&seed).did_key();
+        Party { seed, did }
+    }
+
+    fn vm(p: &Party) -> String {
+        format!("{}#{}", p.did, p.did.trim_start_matches("did:key:"))
+    }
+
+    fn grant_body(from: &Party, to: &Party) -> Value {
+        json!({
+            "@context": ["https://www.w3.org/ns/credentials/v2"],
+            "type": ["VerifiableCredential", "VouchCredential"],
+            "issuer": from.did,
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "credentialSubject": {"id": from.did, "vouchVersion": "1.0", "intent": {
+                "action": "read", "target": "t", "resource": "https://x/a", "delegatee": to.did}}
+        })
+    }
+
+    fn leaf_credential(leaf: &Party, link: Value) -> Value {
+        json!({
+            "@context": ["https://www.w3.org/ns/credentials/v2"],
+            "type": ["VerifiableCredential", "VouchCredential"],
+            "issuer": leaf.did,
+            "validFrom": "2026-04-26T10:00:00Z",
+            "validUntil": "2026-04-26T10:05:00Z",
+            "credentialSubject": {"id": leaf.did, "vouchVersion": "1.0",
+                "intent": {"action": "read", "target": "t", "resource": "https://x/a/b"},
+                "delegationChain": [link]}
+        })
+    }
+
+    const NOW: &str = "2026-04-26T10:01:00Z";
+
+    fn opts_with<'a>(roots: &'a [String]) -> ChainOptions<'a> {
+        ChainOptions {
+            trusted_roots: Some(roots),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn signed_chain_needs_roots_and_respects_the_size_guard() {
+        let (root, leaf) = (party(1), party(2));
+        let grant = data_integrity::sign(
+            &grant_body(&root, &leaf),
+            &root.seed,
+            &data_integrity::BuildProofOptions::new(vm(&root), "2026-04-26T09:00:00Z"),
+        )
+        .unwrap();
+        let link = json!({"issuer": root.did, "subject": leaf.did, "parentCredential": grant});
+        let cred = leaf_credential(&leaf, link.clone());
+        let roots = vec![root.did.clone()];
+        assert_eq!(
+            verify_delegation_chain_with(&cred, NOW, 30, &opts_with(&roots)),
+            None
+        );
+        assert_eq!(
+            verify_delegation_chain_with(&cred, NOW, 30, &ChainOptions::default()),
+            Some(REASON_TRUSTED_ROOTS_REQUIRED.into())
+        );
+        // An empty list trusts nobody.
+        assert_eq!(
+            verify_delegation_chain_with(&cred, NOW, 30, &opts_with(&[])),
+            Some("untrusted_principal".into())
+        );
+        // A bare domain means its did:web; it never matches a did:key root.
+        let bare = vec![root.did.trim_start_matches("did:key:").to_string()];
+        assert_eq!(
+            verify_delegation_chain_with(&cred, NOW, 30, &opts_with(&bare)),
+            Some("untrusted_principal".into())
+        );
+        assert!(root_matches("yourcompany.com", "did:web:yourcompany.com"));
+        assert!(!root_matches(
+            "yourcompany.com",
+            "did:web:yourcompany.com.evil"
+        ));
+        assert!(!root_matches("yourcompany.com", "did:key:yourcompany.com"));
+        assert_eq!(
+            root_did("yourcompany.com").as_deref(),
+            Some("did:web:yourcompany.com")
+        );
+        assert_eq!(
+            root_did("yourcompany.com:8443").as_deref(),
+            Some("did:web:yourcompany.com%3A8443")
+        );
+        assert!(root_did("127.0.0.1").is_none());
+        let other = vec!["did:web:someone-else".to_string()];
+        assert_eq!(
+            verify_delegation_chain_with(&cred, NOW, 30, &opts_with(&other)),
+            Some("untrusted_principal".into())
+        );
+        // No fixed depth limit, but an explicit budget still applies.
+        let budget = ChainOptions {
+            max_depth: Some(0),
+            ..opts_with(&roots)
+        };
+        assert_eq!(
+            verify_delegation_chain_with(&cred, NOW, 30, &budget),
+            Some(REASON_BUDGET_EXCEEDED.into())
+        );
+        // More than 1 MiB encoded is refused before any signature is checked.
+        let mut big = link;
+        big["note"] = json!("a".repeat(MAX_CHAIN_BYTES));
+        let cred = leaf_credential(&leaf, big);
+        assert_eq!(
+            verify_delegation_chain_with(&cred, NOW, 30, &opts_with(&roots)),
+            Some(REASON_BUDGET_EXCEEDED.into())
+        );
+    }
+
+    #[test]
+    fn post_quantum_profile_requires_a_valid_dual_proof_on_every_grant() {
+        let (root, leaf) = (party(3), party(4));
+        let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
+        let body = grant_body(&root, &leaf);
+        let dual = hybrid::sign_dual(
+            &body,
+            &root.seed,
+            &ml,
+            &vm(&root),
+            &format!("{}#mldsa", root.did),
+            "2026-04-26T09:00:00Z",
+        )
+        .unwrap();
+        let single = data_integrity::sign(
+            &body,
+            &root.seed,
+            &data_integrity::BuildProofOptions::new(vm(&root), "2026-04-26T09:00:00Z"),
+        )
+        .unwrap();
+        let roots = vec![root.did.clone()];
+        let mut mldsa_keys = BTreeMap::new();
+        mldsa_keys.insert(root.did.clone(), ml.public_key().to_vec());
+        let pq = ChainOptions {
+            trusted_roots: Some(&roots),
+            mldsa_keys: Some(&mldsa_keys),
+            require_pq: true,
+            ..Default::default()
+        };
+        let chain_of = |grant: &Value| {
+            leaf_credential(
+                &leaf,
+                json!({"issuer": root.did, "subject": leaf.did, "parentCredential": grant}),
+            )
+        };
+        assert_eq!(
+            verify_delegation_chain_with(&chain_of(&dual), NOW, 30, &pq),
+            None
+        );
+        // A classical-only grant does not meet the post-quantum profile.
+        assert_eq!(
+            verify_delegation_chain_with(&chain_of(&single), NOW, 30, &pq),
+            Some("delegation_signature_invalid".into())
+        );
+        // A broken ML-DSA member fails it too.
+        let mut broken = dual.clone();
+        broken["proof"][1]["proofValue"] = dual["proof"][0]["proofValue"].clone();
+        assert_eq!(
+            verify_delegation_chain_with(&chain_of(&broken), NOW, 30, &pq),
+            Some("delegation_signature_invalid".into())
+        );
+        // Post-quantum required and no ML-DSA key known: the proof cannot meet it.
+        let none = ChainOptions {
+            mldsa_keys: None,
+            ..pq
+        };
+        assert_eq!(
+            verify_delegation_chain_with(&chain_of(&dual), NOW, 30, &none),
+            Some("delegation_signature_invalid".into())
+        );
+        // Without the requirement the classical member is what is checked.
+        assert_eq!(
+            verify_delegation_chain_with(&chain_of(&dual), NOW, 30, &opts_with(&roots)),
+            None
+        );
+        // Every member must be the issuer's own: a member naming another DID fails.
+        let mut foreign = dual.clone();
+        foreign["proof"][1]["verificationMethod"] = json!("did:web:someone-else#k");
+        assert_eq!(
+            verify_delegation_chain_with(&chain_of(&foreign), NOW, 30, &opts_with(&roots)),
+            Some("delegation_signature_invalid".into())
+        );
+    }
+
+    /// A one-link chain whose grant carries `proof`, signed over the grant body.
+    fn chain_with_proof(root: &Party, leaf: &Party, proof: Value) -> Value {
+        let mut grant = grant_body(root, leaf);
+        grant["proof"] = proof;
+        leaf_credential(
+            leaf,
+            json!({"issuer": root.did, "subject": leaf.did, "parentCredential": grant}),
+        )
+    }
+
+    fn eddsa_proof(root: &Party, leaf: &Party, opts: data_integrity::BuildProofOptions) -> Value {
+        data_integrity::build_proof(&grant_body(root, leaf), &root.seed, &opts).unwrap()
+    }
+
+    #[test]
+    fn grant_proofs_follow_the_top_level_rules() {
+        let (root, leaf) = (party(5), party(6));
+        let roots = vec![root.did.clone()];
+        let o = opts_with(&roots);
+        let base = || data_integrity::BuildProofOptions::new(vm(&root), "2026-04-26T09:00:00Z");
+        let good = eddsa_proof(&root, &leaf, base());
+        let check = |proof: Value| {
+            verify_delegation_chain_with(&chain_with_proof(&root, &leaf, proof), NOW, 30, &o)
+        };
+        assert_eq!(check(good.clone()), None);
+        let invalid = Some("delegation_signature_invalid".to_string());
+        // An expires that has passed, or is null (both inside the signed proof).
+        for expires in [json!("2026-04-26T09:30:00Z"), Value::Null, json!(5)] {
+            let mut p = good.clone();
+            p["expires"] = expires.clone();
+            let mut unsigned = p.clone();
+            unsigned.as_object_mut().unwrap().remove("proofValue");
+            let input =
+                data_integrity::hash_data(&grant_body(&root, &leaf), unsigned.as_object().unwrap())
+                    .unwrap();
+            let sig = crate::keys::Ed25519KeyPair::from_seed(&root.seed).sign(&input);
+            p["proofValue"] = json!(format!("z{}", bs58::encode(sig).into_string()));
+            assert_eq!(check(p), invalid, "expires {expires}");
+        }
+        // A created that is not a time.
+        let mut opts = base();
+        opts.created = "yesterday".into();
+        assert_eq!(check(eddsa_proof(&root, &leaf, opts)), invalid);
+        // An unknown cryptosuite, a missing proofValue, a member that is not an object.
+        let mut p = good.clone();
+        p["cryptosuite"] = json!("some-unregistered-suite-2030");
+        assert_eq!(check(p), invalid);
+        let mut p = good.clone();
+        p.as_object_mut().unwrap().remove("proofValue");
+        assert_eq!(check(p), invalid);
+        assert_eq!(check(json!([good.clone(), 7])), invalid);
+        // A set is exactly one eddsa-jcs-2022 and one ML-DSA-44 member.
+        assert_eq!(check(json!([good.clone()])), invalid);
+        assert_eq!(check(json!([good.clone(), good.clone()])), invalid);
+    }
+
+    #[test]
+    fn grant_issuer_is_a_did_string_or_id() {
+        let (root, leaf) = (party(7), party(8));
+        let roots = vec![root.did.clone()];
+        let mut body = grant_body(&root, &leaf);
+        body["issuer"] = json!([root.did.clone()]);
+        let grant = data_integrity::sign(
+            &body,
+            &root.seed,
+            &data_integrity::BuildProofOptions::new(vm(&root), "2026-04-26T09:00:00Z"),
+        )
+        .unwrap();
+        let cred = leaf_credential(
+            &leaf,
+            json!({"issuer": root.did, "subject": leaf.did, "parentCredential": grant}),
+        );
+        assert_eq!(
+            verify_delegation_chain_with(&cred, NOW, 30, &opts_with(&roots)),
+            Some("delegation_link_issuer_mismatch".into())
+        );
+    }
+
+    #[test]
+    fn a_known_mldsa_key_checks_the_grant_member() {
+        let (root, leaf) = (party(9), party(10));
+        let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
+        let body = grant_body(&root, &leaf);
+        let dual = hybrid::sign_dual(
+            &body,
+            &root.seed,
+            &ml,
+            &vm(&root),
+            &format!("{}#mldsa", root.did),
+            "2026-04-26T09:00:00Z",
+        )
+        .unwrap();
+        let roots = vec![root.did.clone()];
+        let mut keys = BTreeMap::new();
+        keys.insert(root.did.clone(), ml.public_key().to_vec());
+        let known = ChainOptions {
+            trusted_roots: Some(&roots),
+            mldsa_keys: Some(&keys),
+            ..Default::default()
+        };
+        let link = |g: &Value| {
+            leaf_credential(
+                &leaf,
+                json!({"issuer": root.did, "subject": leaf.did, "parentCredential": g}),
+            )
+        };
+        assert_eq!(
+            verify_delegation_chain_with(&link(&dual), NOW, 30, &known),
+            None
+        );
+        // A broken ML-DSA-44 member fails once its key is known, PQ required or not.
+        let mut broken = dual.clone();
+        broken["proof"][1]["proofValue"] = dual["proof"][0]["proofValue"].clone();
+        assert_eq!(
+            verify_delegation_chain_with(&link(&broken), NOW, 30, &known),
+            Some("delegation_signature_invalid".into())
+        );
+        // The earlier composite proof on a grant: accepted with the ML key only.
+        #[allow(deprecated)]
+        let composite =
+            hybrid::sign_composite(&body, &root.seed, &ml, &vm(&root), "2026-04-26T09:00:00Z")
+                .unwrap();
+        assert_eq!(
+            verify_delegation_chain_with(&link(&composite), NOW, 30, &known),
+            None
+        );
+        assert_eq!(
+            verify_delegation_chain_with(&link(&composite), NOW, 30, &opts_with(&roots)),
+            Some("delegation_signature_invalid".into())
+        );
+    }
+
+    #[test]
+    fn a_did_key_grant_issuer_keeps_its_own_key() {
+        let (root, leaf, other) = (party(11), party(12), party(13));
+        let grant = data_integrity::sign(
+            &grant_body(&root, &leaf),
+            &root.seed,
+            &data_integrity::BuildProofOptions::new(vm(&root), "2026-04-26T09:00:00Z"),
+        )
+        .unwrap();
+        let cred = leaf_credential(
+            &leaf,
+            json!({"issuer": root.did, "subject": leaf.did, "parentCredential": grant}),
+        );
+        let roots = vec![root.did.clone()];
+        let mut keys = BTreeMap::new();
+        keys.insert(
+            root.did.clone(),
+            crate::keys::Ed25519KeyPair::from_seed(&other.seed)
+                .public_key()
+                .to_vec(),
+        );
+        let pinned = ChainOptions {
+            trusted_roots: Some(&roots),
+            grant_keys: Some(&keys),
+            ..Default::default()
+        };
+        assert_eq!(
+            verify_delegation_chain_with(&cred, NOW, 30, &pinned),
+            Some("delegation_issuer_key_unresolved".into())
+        );
+    }
+
+    #[test]
+    fn link_fields_are_checked_before_any_key() {
+        // A chain from an untrusted start, or with a gap, is refused before the
+        // (unresolvable) grant keys are looked at.
+        let link = |iss: &str, sub: &str| {
+            json!({"issuer": iss, "subject": sub,
+                   "parentCredential": {"issuer": iss, "proof": {"type": "DataIntegrityProof"}}})
+        };
+        let cred = |chain: Value| json!({"issuer": "did:web:c", "credentialSubject": {"delegationChain": chain}});
+        let roots = vec!["did:web:root".to_string()];
+        assert_eq!(
+            verify_delegation_chain_with(
+                &cred(json!([link("did:web:other", "did:web:c")])),
+                NOW,
+                30,
+                &opts_with(&roots)
+            ),
+            Some("untrusted_principal".into())
+        );
+        assert_eq!(
+            verify_delegation_chain_with(
+                &cred(json!([
+                    link("did:web:root", "did:web:a"),
+                    link("did:web:b", "did:web:c")
+                ])),
+                NOW,
+                30,
+                &opts_with(&roots)
+            ),
+            Some("delegation_subject_issuer_mismatch".into())
+        );
+        // The last link must name the credential's issuer, before any key.
+        assert_eq!(
+            verify_delegation_chain_with(
+                &cred(json!([link("did:web:root", "did:web:other")])),
+                NOW,
+                30,
+                &opts_with(&roots)
+            ),
+            Some("delegation_subject_issuer_mismatch".into())
+        );
+        // With a trusted, continuous chain, a bare proof is refused by its own
+        // fields before any key is looked up.
+        assert_eq!(
+            verify_delegation_chain_with(
+                &cred(json!([link("did:web:root", "did:web:c")])),
+                NOW,
+                30,
+                &opts_with(&roots)
+            ),
+            Some("delegation_signature_invalid".into())
+        );
+        // null and other non-array chains are malformed, never "absent".
+        for chain in [Value::Null, json!({}), json!(""), json!(0), json!(false)] {
+            assert_eq!(
+                verify_delegation_chain_with(&cred(chain.clone()), NOW, 30, &opts_with(&roots)),
+                Some("malformed_delegation".into()),
+                "{chain}"
+            );
+        }
+        // The size guard runs before the roots check.
+        let big =
+            cred(json!([{"issuer": "x", "subject": "y", "pad": "a".repeat(MAX_CHAIN_BYTES)}]));
+        assert_eq!(
+            verify_delegation_chain_with(&big, NOW, 30, &ChainOptions::default()),
+            Some(REASON_BUDGET_EXCEEDED.into())
+        );
     }
 }

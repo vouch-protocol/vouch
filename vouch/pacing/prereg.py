@@ -18,15 +18,15 @@ pre-registration brought to experimental trials, enforced here by a digest.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence
 
+from .. import timefmt
 from ._common import (
     PacingError,
     base_credential,
     digest_of,
     iso,
-    now_utc,
     parse_iso,
     subject_of,
     verify_credential,
@@ -99,7 +99,7 @@ def register_step(
         raise PacingError("a pre-registered step requires a positive challenge window")
     if not objection_authorities:
         raise PacingError("at least one objection authority must be named")
-    opened = (opens_at or now_utc()).astimezone(timezone.utc)
+    opened = timefmt.resolve_now(opens_at, "opens_at")
     subject: Dict[str, Any] = {
         "id": step_id,
         "operator": signer.get_did(),
@@ -236,7 +236,7 @@ def check_admission(
     if registered != declared or recomputed != registered:
         return REASON_CONFIG_MISMATCH
 
-    moment = (now or now_utc()).astimezone(timezone.utc)
+    moment = timefmt.resolve_now(now)
     closes = window_closes_at(registration)
     if moment < closes:
         return REASON_WINDOW_NOT_ELAPSED

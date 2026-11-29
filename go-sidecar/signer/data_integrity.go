@@ -74,14 +74,29 @@ func unsecuredDocument(credential map[string]any) map[string]any {
 }
 
 // proofConfiguration builds the Data Integrity proof configuration: the
-// unsigned proof (proofValue removed) carrying the document's @context.
-func proofConfiguration(document, unsignedProof map[string]any) map[string]any {
+// unsigned proof (proofValue removed) carrying the document's @context. A
+// proof that carries an @context of its own must carry the document's: any
+// other value would sit beside the proof unsigned, so it is refused.
+func proofConfiguration(document, unsignedProof map[string]any) (map[string]any, error) {
+	if own, present := unsignedProof["@context"]; present {
+		docCtx, docHas := document["@context"]
+		if !docHas || !sameJSON(own, docCtx) {
+			return nil, errors.New("the proof's @context is not the document's @context")
+		}
+	}
 	config := copyMap(unsignedProof)
 	delete(config, "proofValue")
 	if ctx, ok := document["@context"]; ok {
 		config["@context"] = ctx
 	}
-	return config
+	return config, nil
+}
+
+// sameJSON reports whether two values have the same JCS form.
+func sameJSON(a, b any) bool {
+	ca, errA := Canonicalize(a)
+	cb, errB := Canonicalize(b)
+	return errA == nil && errB == nil && string(ca) == string(cb)
 }
 
 // HashData computes the 64-byte W3C Data Integrity signing input for a JCS
@@ -90,7 +105,10 @@ func proofConfiguration(document, unsignedProof map[string]any) map[string]any {
 // the value that gets signed.
 func HashData(credential, unsignedProof map[string]any) ([]byte, error) {
 	document := unsecuredDocument(credential)
-	config := proofConfiguration(document, unsignedProof)
+	config, err := proofConfiguration(document, unsignedProof)
+	if err != nil {
+		return nil, err
+	}
 
 	canonicalConfig, err := Canonicalize(config)
 	if err != nil {
@@ -208,13 +226,12 @@ func VerifyDataIntegrityProof(
 	if c, _ := proofMap["cryptosuite"].(string); c != CryptosuiteEddsaJcs2022 {
 		return false, fmt.Errorf("unexpected cryptosuite: %v", proofMap["cryptosuite"])
 	}
-	pv, _ := proofMap["proofValue"].(string)
-	if pv == "" || pv[0] != 'z' {
-		return false, errors.New("missing or malformed proofValue")
-	}
-	signature, err := b58Decode(pv[1:])
+	signature, err := decodeEd25519ProofValue(proofMap["proofValue"])
 	if err != nil {
-		return false, fmt.Errorf("decode proofValue: %w", err)
+		return false, err
+	}
+	if err := CheckEd25519PublicKey(publicKey); err != nil {
+		return false, fmt.Errorf("public key: %w", err)
 	}
 
 	// Reconstruct the unsigned proof by removing proofValue.
@@ -225,7 +242,7 @@ func VerifyDataIntegrityProof(
 	if err != nil {
 		return false, err
 	}
-	if ed25519.Verify(publicKey, signingInput, signature) {
+	if verifyEd25519Strict(publicKey, signingInput, signature) {
 		return true, nil
 	}
 
@@ -234,7 +251,24 @@ func VerifyDataIntegrityProof(
 	if err != nil {
 		return false, err
 	}
-	return ed25519.Verify(publicKey, legacy, signature), nil
+	return verifyEd25519Strict(publicKey, legacy, signature), nil
+}
+
+// decodeEd25519ProofValue decodes an eddsa-jcs-2022 proofValue: multibase
+// base58btc ("z") that decodes to exactly 64 bytes.
+func decodeEd25519ProofValue(raw any) ([]byte, error) {
+	pv, _ := raw.(string)
+	if pv == "" || pv[0] != 'z' {
+		return nil, errors.New("missing or malformed proofValue")
+	}
+	signature, err := b58Decode(pv[1:])
+	if err != nil {
+		return nil, fmt.Errorf("decode proofValue: %w", err)
+	}
+	if len(signature) != ed25519.SignatureSize {
+		return nil, fmt.Errorf("proofValue must decode to %d bytes, got %d", ed25519.SignatureSize, len(signature))
+	}
+	return signature, nil
 }
 
 // ---------------------------------------------------------------------------

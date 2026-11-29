@@ -22,15 +22,15 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from .. import timefmt
 from ._common import (
     PacingError,
     base_credential,
     digest_of,
     iso,
-    now_utc,
     parse_iso,
     subject_of,
     verify_credential,
@@ -91,7 +91,7 @@ def pace_epoch(
         raise PacingError("epoch must be a non-negative int")
     if not isinstance(pace_lambda, (int, float)) or pace_lambda < 0:
         raise PacingError("pace_lambda must be a non-negative number")
-    effective = (effective_from or now_utc()).astimezone(timezone.utc)
+    effective = timefmt.resolve_now(effective_from, "effective_from")
     record: Dict[str, Any] = {
         "type": "VouchPaceEpoch",
         "epoch": int(epoch),
@@ -192,7 +192,7 @@ def select_epoch(
     A verifier that has already observed epoch N will not accept an older,
     slower epoch, so a prior rate cannot be replayed to restore authority.
     """
-    moment = (at_time or now_utc()).astimezone(timezone.utc)
+    moment = timefmt.resolve_now(at_time, "at_time")
     best: Optional[Dict[str, Any]] = None
     for record in records:
         try:
@@ -234,10 +234,10 @@ def effective_lambda(
         if consequence_class in overrides:
             base = float(overrides[consequence_class])
     if max_age_seconds is not None and stale_lambda is not None:
-        moment = (at_time or now_utc()).astimezone(timezone.utc)
+        moment = timefmt.resolve_now(at_time, "at_time")
         if last_observed is None:
             return max(base, float(stale_lambda))
-        age = (moment - last_observed.astimezone(timezone.utc)).total_seconds()
+        age = (moment - timefmt.require_aware(last_observed, "last_observed")).total_seconds()
         if age > max_age_seconds:
             return max(base, float(stale_lambda))
     return base
@@ -261,8 +261,8 @@ def effective_standing(
         raise PacingError("initial_standing must be non-negative")
     if pace_lambda < 0:
         raise PacingError("pace_lambda must be non-negative")
-    moment = (at_time or now_utc()).astimezone(timezone.utc)
-    elapsed = (moment - anchored_at.astimezone(timezone.utc)).total_seconds()
+    moment = timefmt.resolve_now(at_time, "at_time")
+    elapsed = (moment - timefmt.require_aware(anchored_at, "anchored_at")).total_seconds()
     if elapsed <= 0:
         return float(initial_standing)
     return float(initial_standing) * math.exp(-float(pace_lambda) * elapsed)

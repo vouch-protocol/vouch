@@ -457,9 +457,7 @@ def test_verify_dual_requires_both_proofs():
     )
 
 
-def test_verify_dual_accepts_pre_alignment_mldsa_proof():
-    """The old cryptosuite id, the old base58btc proofValue, and the old signing
-    input are all still accepted so credentials already issued keep verifying."""
+def _pre_alignment_set(encode):
     ml_dsa_44 = pqcrypto
     ed_priv, ed_pub, ml_pub, ml_sec = _dual_keys()
     base = _dual_credential()
@@ -475,16 +473,35 @@ def test_verify_dual_accepts_pre_alignment_mldsa_proof():
         "proofPurpose": "assertionMethod",
     }
     legacy_digest = data_integrity.legacy_proof_digest(base, ml_proof)
-    ml_proof["proofValue"] = "z" + multikey._b58encode(ml_dsa_44.sign(ml_sec, legacy_digest))
+    ml_proof["proofValue"] = encode(ml_dsa_44.sign(ml_sec, legacy_digest))
 
     signed = dict(base)
     signed["proof"] = [ed_proof, ml_proof]
+    return signed, ed_pub, ml_pub
+
+
+def test_verify_dual_accepts_the_pre_alignment_suite_id_and_signing_input():
+    """The old cryptosuite id and the old signing input are still accepted, so
+    credentials already issued keep verifying."""
+    signed, ed_pub, ml_pub = _pre_alignment_set(
+        lambda sig: "u" + data_integrity_hybrid._b64u_encode(sig)
+    )
     assert (
         data_integrity_hybrid.verify_dual(
             signed, ed25519_public_key=ed_pub, mldsa44_public_key=ml_pub
         )
         is True
     )
+
+
+def test_verify_dual_refuses_a_base58_mldsa_proof_value():
+    """An ML-DSA-44 member's proofValue is base64url ('u') only; base58btc
+    appears only inside the earlier composite proof."""
+    signed, ed_pub, ml_pub = _pre_alignment_set(lambda sig: "z" + multikey._b58encode(sig))
+    with pytest.raises(ValueError):
+        data_integrity_hybrid.verify_dual(
+            signed, ed25519_public_key=ed_pub, mldsa44_public_key=ml_pub
+        )
 
 
 def test_composite_proof_value_is_over_the_legacy_digest():

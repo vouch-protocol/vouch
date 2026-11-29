@@ -26,7 +26,7 @@ use crate::credentials::{PROTOCOL_VERSION, VC_CONTEXT_V2, VC_TYPE, VOUCH_CONTEXT
 use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
 use crate::keys::{did_key_to_ed25519, ed25519_to_did_key, Ed25519KeyPair};
-use crate::time::iso_to_epoch_seconds;
+use crate::time::{iso_to_epoch_seconds, parse_protocol_time_ns, seconds_to_ns};
 
 /// Credential type identifiers (the second entry in each `type` array).
 pub const ROOT_OF_TRUST_TYPE: &str = "VouchRootOfTrust";
@@ -458,22 +458,23 @@ fn verify_trust_credential(
         (Some(a), Some(b)) => (a, b),
         _ => return Err("no_validity_window"),
     };
-    let now = match iso_to_epoch_seconds(now_iso) {
+    let now = match parse_protocol_time_ns(now_iso) {
         Ok(n) => n,
         Err(_) => return Err("no_validity_window"),
     };
-    let valid_from = match iso_to_epoch_seconds(vf) {
+    let valid_from = match parse_protocol_time_ns(vf) {
         Ok(t) => t,
         Err(_) => return Err("no_validity_window"),
     };
-    let valid_until = match iso_to_epoch_seconds(vu) {
+    let valid_until = match parse_protocol_time_ns(vu) {
         Ok(t) => t,
         Err(_) => return Err("no_validity_window"),
     };
-    if now - valid_until > clock_skew_seconds {
+    let skew = seconds_to_ns(clock_skew_seconds);
+    if now - valid_until > skew {
         return Err("expired");
     }
-    if valid_from - now > clock_skew_seconds {
+    if valid_from - now > skew {
         return Err("not_yet_valid");
     }
     Ok(())
@@ -492,19 +493,20 @@ fn within_window(credential: &Value, now_iso: &str, clock_skew_seconds: i64) -> 
         (Some(a), Some(b)) => (a, b),
         _ => return false,
     };
-    let now = match iso_to_epoch_seconds(now_iso) {
+    let now = match parse_protocol_time_ns(now_iso) {
         Ok(n) => n,
         Err(_) => return false,
     };
-    let from = match iso_to_epoch_seconds(vf) {
+    let from = match parse_protocol_time_ns(vf) {
         Ok(t) => t,
         Err(_) => return false,
     };
-    let until = match iso_to_epoch_seconds(vu) {
+    let until = match parse_protocol_time_ns(vu) {
         Ok(t) => t,
         Err(_) => return false,
     };
-    now >= from - clock_skew_seconds && now <= until + clock_skew_seconds
+    let skew = seconds_to_ns(clock_skew_seconds);
+    from <= until && now >= from - skew && now <= until + skew
 }
 
 /// Resolve an issuer's Ed25519 public key. Offline for did:key issuers, which is

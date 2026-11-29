@@ -56,14 +56,59 @@ char *vouch_build_proof(const char *credential_json,
 char *vouch_verify_proof(const char *credential_json, const char *public_b64, char **err_out);
 
 /**
- * Verify a credential's proof and validity window. Returns JSON
- * {proofValid, timeValid, valid}.
+ * Verify a credential's proof, validity window and delegation chain. Returns
+ * JSON {proofValid, timeValid, chainValid, valid, chainReason}. A credential
+ * that carries a delegation chain is refused here because no trusted starting
+ * point is named: use vouch_verify_with_roots for those. credentialStatus is
+ * not checked here (call vouch_check_credential_status), and the core keeps no
+ * replay store: the caller keeps one, keyed by vouch_replay_key.
  */
 char *vouch_verify(const char *credential_json,
                    const char *public_b64,
                    const char *now_iso,
                    int64_t clock_skew_seconds,
                    char **err_out);
+
+/**
+ * vouch_verify with the trusted starting points a delegation chain must begin
+ * from: trusted_roots_json is a JSON array of root DID strings, for example
+ * ["did:web:yourcompany.com"] (a bare domain means its did:web); an empty list
+ * trusts nobody. A credential without a chain needs none. Returns JSON
+ * {proofValid, timeValid, chainValid, valid, chainReason}. Status and replay
+ * are the caller's, as for vouch_verify.
+ */
+char *vouch_verify_with_roots(const char *credential_json,
+                              const char *public_b64,
+                              const char *now_iso,
+                              int64_t clock_skew_seconds,
+                              const char *trusted_roots_json,
+                              char **err_out);
+
+/**
+ * The top-level verifier for every proof shape: one eddsa-jcs-2022 proof, a
+ * proof set (Ed25519 and ML-DSA-44) or the earlier composite proof. Pass the
+ * ML-DSA-44 key (base64, 1312 bytes) for the last two, or NULL; a supplied
+ * ML-DSA-44 key means post-quantum is required for this credential, and
+ * require_post_quantum non-zero also requires it of every grant.
+ * trusted_roots_json is a JSON array of root DIDs ("[]" trusts nobody).
+ * Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. Status
+ * and replay are the caller's, as for vouch_verify.
+ */
+char *vouch_verify_with_keys(const char *credential_json,
+                             const char *ed25519_public_b64,
+                             const char *mldsa44_public_b64,
+                             const char *now_iso,
+                             int64_t clock_skew_seconds,
+                             const char *trusted_roots_json,
+                             int32_t require_post_quantum,
+                             char **err_out);
+
+/**
+ * The replay key for a credential: lowercase hex of SHA-256(issuer || 0x00 ||
+ * SHA-256(proofValue)). The core keeps no state; the caller's replay store
+ * marks this key once a credential verifies.
+ */
+char *vouch_replay_key(const char *issuer, const char *proof_value, char **err_out);
 
 /**
  * Verify a dual proof (Ed25519 + ML-DSA-44). Returns "true"/"false".
@@ -82,12 +127,31 @@ char *vouch_verify_composite(const char *credential_json,
                              char **err_out);
 
 /**
- * Verify a credential's revocation status against a BitstringStatusList
- * credential. Returns "true" (set/revoked) or "false".
+ * Apply the strict BitstringStatusList profile and read the credential's bit.
+ * Returns "true" (set/revoked) or "false". This does not check the list's
+ * signature, issuer or validity window: a verifier must call
+ * vouch_check_credential_status instead.
  */
 char *vouch_verify_status(const char *credential_status_json,
                           const char *status_list_credential_json,
                           char **err_out);
+
+/**
+ * The full status check a verifier must run for a credential that carries
+ * credentialStatus. status_lists_json is a JSON object mapping each
+ * statusListCredential URL to the list fetched from it. issuer_public_b64 and
+ * issuer_mldsa44_public_b64 are optional (NULL): with no Ed25519 key a did:key
+ * issuer's key comes from the DID; the ML-DSA-44 key is needed only for a
+ * list with a dual proof. Returns JSON {ok, reason, detail}, where reason is
+ * status_ok, no_status, revoked, suspended or status_unavailable.
+ */
+char *vouch_check_credential_status(const char *credential_json,
+                                    const char *status_lists_json,
+                                    const char *issuer_public_b64,
+                                    const char *issuer_mldsa44_public_b64,
+                                    const char *now_iso,
+                                    int64_t clock_skew_seconds,
+                                    char **err_out);
 
 /**
  * Build a delegation link. The valid_from / valid_until / parent_proof_value

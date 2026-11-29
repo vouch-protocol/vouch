@@ -81,6 +81,8 @@ You'll see 🛠️ tools with:
 - **attribute** - Attribute authorship from a signed attribution manifest
 - **evaluate_freshness** - Bounded-staleness revocation gate for offline/DTN use
 - **verify_disconnected_edge** - Authenticate a disconnected-edge (DTN) credential
+- **check_revocation** - Check a trusted issuer's credential against the status list the issuer signed (anything it cannot check is UNAVAILABLE, never ACTIVE)
+- **check_intent_freshness** - Verify a reasoned action's signature, then whether its escrow-witnessed seal is fresh enough for its tier
 
 ---
 

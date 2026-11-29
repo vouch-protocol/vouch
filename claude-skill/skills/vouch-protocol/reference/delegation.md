@@ -26,7 +26,7 @@ The action credential carries an optional `delegationChain` array:
             {
                 "issuer": "did:web:cfo.example.com",
                 "subject": "did:web:agent.example.com",
-                "intent": { "action": "*", "target": "*", "resource": "orders/*" },
+                "intent": { "action": "submit_claim", "target": "claim:HC-001", "resource": "orders" },
                 "validFrom": "...",
                 "validUntil": "...",
                 "parentCredential": { "...": "the signed grant this link came from" },
@@ -35,7 +35,7 @@ The action credential carries an optional `delegationChain` array:
             {
                 "issuer": "did:web:agent.example.com",
                 "subject": "did:web:sub.example.com",
-                "intent": { "action": "submit_claim", "target": "*", "resource": "orders/HC-001" },
+                "intent": { "action": "submit_claim", "target": "claim:HC-001", "resource": "orders/HC-001" },
                 "validFrom": "...",
                 "validUntil": "...",
                 "parentCredential": { "...": "the signed grant this link came from" },
@@ -50,7 +50,8 @@ The action credential carries an optional `delegationChain` array:
 Each link records: issuer, subject (the next entity in the chain), the
 intent scope being delegated, validity window, the signed grant it came
 from (`parentCredential`), and the proof value of the parent link (binding
-the chain cryptographically).
+the chain cryptographically). A verifier reads each link's scope from its
+signed grant, never from the link's own unsigned fields.
 
 ## Construction (one line)
 
@@ -65,7 +66,7 @@ import vouch
 
 # Principal grants narrow authority in one call.
 grant = vouch.delegate(
-    action="submit_claim", target="*", resource="orders",
+    action="submit_claim", target="claim:HC-001", resource="orders",
     to="did:web:agent.example.com", signer=principal_signer,
 )
 
@@ -78,8 +79,11 @@ agent.tools = vouch.protect([submit_claim], parent=grant)
 ## Construction (lower level)
 
 To build a chain explicitly, sign each credential under its parent. The
-`parent_credential` argument appends a delegation link and enforces resource
-narrowing at build time. The full non-expansion rule (no link may broaden its parent on any of action, target, resource, time, rate, or policy) is checked at verification, and there is no fixed chain-depth limit; verifiers bound cost with their own budgets. `Signer.sign(parent_credential=...)` issues a child only for the delegate the grant names and only within the grant.
+`parent_credential` argument appends a delegation link. `Signer.sign` issues a
+child only for the delegate the grant names (its `delegatee`), and only within
+the grant: no link may broaden its parent on action, target, resource, time,
+rate, or policy. The verifier checks the same rule again. There is no fixed
+chain-depth limit.
 
 ```python
 from vouch import Signer
@@ -87,14 +91,16 @@ from vouch import Signer
 # Principal grants to the agent.
 principal_signer = Signer(private_key=principal_priv_jwk, did="did:web:cfo.example.com")
 delegation_to_agent = principal_signer.sign(
-    intent={"action": "*", "target": "*", "resource": "orders"},
+    intent={"action": "submit_claim", "target": "claim:HC-001", "resource": "orders",
+            "delegatee": "did:web:agent.example.com"},
     valid_seconds=86400,  # 24h
 )
 
 # Agent narrows and re-delegates to a sub-agent.
 agent_signer = Signer(private_key=agent_priv_jwk, did="did:web:agent.example.com")
 delegation_to_sub = agent_signer.sign(
-    intent={"action": "submit_claim", "target": "*", "resource": "orders/HC-001"},
+    intent={"action": "submit_claim", "target": "claim:HC-001", "resource": "orders/HC-001",
+            "delegatee": "did:web:sub.example.com"},
     parent_credential=delegation_to_agent,
     valid_seconds=3600,
 )
@@ -110,25 +116,55 @@ action = sub_signer.sign(
 
 ## Verification
 
+A chain has to start somewhere you trust, so you name that starting point.
+A bare domain means its did:web:
+
 ```python
 import vouch
 
-# One line. Auto-resolves the issuer key and walks the delegationChain,
-# validating each link.
-ok, passport = vouch.verify(action)
-
-# For grantors that are not did:key, pass trusted roots or a resolver.
-ok, passport = vouch.verify(action, trusted_roots=roots)   # {did: public key}
-ok, passport = vouch.verify(action, key_resolver=resolve)  # did -> key
+ok, passport = vouch.verify(action, trusted_roots=["cfo.example.com"])
 ```
 
-The verifier checks at each link:
+Or save it once, and every later check uses it:
+
+```bash
+vouch trust cfo.example.com
+vouch verify credential.json
+```
+
+`vouch.verify(action)` with no `trusted_roots` reads the same saved list
+(`~/.vouch/trusted_roots`). Services set `VOUCH_TRUSTED_ROOTS` instead, comma
+separated, which wins over the file. A credential that carries a chain and
+finds no trusted roots anywhere is refused: "the chain's starting point is not
+trusted: run `vouch trust yourcompany.com`". A credential with no chain needs
+no roots.
+
+The same idea in the other SDKs:
+
+```ts
+const result = await verify(credential, key, { trustedRoots: ['yourcompany.com'] });
+```
+
+```go
+ok, passport, err := signer.VerifyWith(cred, signer.WithTrustedRoots("yourcompany.com"))
+```
+
+Grant issuers' keys come from did:key, from their did:web DID documents, from a
+`trusted_roots` map (`{did: public key}`), or from a `key_resolver`
+(`did -> key`).
+
+Before any signature is checked, a chain larger than 1 MiB is refused, and the
+trusted starting points must be known. Then the verifier checks at each link:
 
 1. Signature: the signed grant (`parentCredential`) carries a valid proof made by the link's issuer
 2. Delegatee: the grant names a delegate, and that delegate is the link's subject
 3. Currency: the grant is inside its validity window
 4. Chain integrity: each link's subject is the next link's issuer, and the last link's subject is the credential's issuer
-5. Non-expansion: no step is broader than the one before it on action, target, resource, time, rate, or policy
+5. Starting point: the first grant was issued by one of the trusted roots
+6. Non-expansion: no step is broader than the one before it on action, target, resource, time, rate, or policy
+
+When the caller requires the post-quantum profile, or a grant issuer's DID
+document publishes an ML-DSA-44 key, every grant must carry a valid proof set.
 
 If any check fails, the whole action credential is rejected with a
 specific reason (`delegation_signature_invalid`,
@@ -137,32 +173,37 @@ specific reason (`delegation_signature_invalid`,
 directly as `vouch.verifier.verify_delegation_chain`. The TypeScript SDK,
 the Go sidecar, and the Rust core apply the same rules.
 
-## Resource narrowing rule
+## Narrowing rules
 
-Each link's resource scope MUST be a subset of the parent's:
+A child keeps its parent's scope or narrows it, one dimension at a time. A
+dimension a link leaves out is inherited from its parent.
 
-- Parent `orders/*` -> child `orders/HC-001` is valid (subset)
-- Parent `orders/HC-001` -> child `orders/HC-002` is invalid (sibling, not subset)
-- Parent `orders/*` -> child `users/*` is invalid (different prefix)
+- **Action and target**: a string or a list of strings. The child's set must
+  sit inside the parent's. `"*"` is an ordinary string here, not a wildcard.
+- **Resource**: the child's resource is the parent's, or extends it at a `/`.
+  Parent `orders` covers `orders/HC-001`. Parent `orders/HC-001` does not cover
+  its sibling `orders/HC-002`. `orders/*` is a literal name, so it does not
+  cover `orders/HC-001` either. A child resource with a `.` or `..` segment
+  (also when written `%2e`), a backslash, `%2F`, `%5C` or a control character
+  is refused, because a server that tidies the URL could land outside the
+  parent's resource.
+- **Time**: the child's window sits inside the parent's.
+- **Rate**: the child can never allow a burst the parent forbids. With the
+  parent at `pl` per `pw` and the child at `cl` per `cw`, the child needs
+  `cl <= pl` and `cl * ceil(pw / cw) <= pl`. Under 10 an hour, 240 a day and
+  1 a minute are refused, while 2 every 12 minutes and 10 a day are allowed.
+- **Policy**: see "Numeric policy limits" below.
 
-The subset check is path-prefix-based with wildcard support. Custom
-matchers can be plugged in via the verifier config for complex schemas.
+A link that writes a dimension as `null`, or with the wrong type, is refused,
+so nobody can erase a bound. A malformed parent bound refuses the step too.
 
-## Trusted principal anchoring
+## Trusted starting points
 
-The verifier needs to know which DIDs are trusted principals. Configure
-the trust root explicitly:
-
-```python
-verifier = Verifier(trusted_principals=[
-    "did:web:cfo.example.com",
-    "did:web:hr.example.com",
-])
-```
-
-If a chain doesn't terminate at a trusted principal, it fails with
-`untrusted_principal`. This prevents an attacker from signing their own
-"principal" delegation.
+The trusted roots are the DIDs a chain may start from: the first grant must be
+issued by one of them. This stops someone from signing their own "principal"
+grant. `verify_delegation_chain` reports a chain that starts elsewhere as
+`untrusted_principal`, and `vouch.verify` refuses it with "the chain's starting
+point is not trusted".
 
 ## Numeric policy limits
 
@@ -174,9 +215,11 @@ inherited from its parent, so a later link is held to it.
 
 ## Chain length and verifier budgets
 
-There is no fixed chain-depth limit. A verifier sets its own cost budget,
-such as a maximum depth or a maximum cumulative TTL, and a chain that goes
-past it fails with `verifier_budget_exceeded`.
+There is no fixed chain-depth limit: a chain is limited by its scope, never by
+the number of links. To keep verification cheap, a chain whose encoded size
+passes 1 MiB is refused before any signature is checked
+(`verifier_budget_exceeded`). A caller can set its own budget too, such as
+`max_depth=`.
 
 ## Common errors
 
@@ -187,10 +230,11 @@ past it fails with `verifier_budget_exceeded`.
   its parent on action, target, resource, time, rate, or policy.
 - **`delegation_subject_mismatch`**: the grant names a different delegate
   than the link's subject. Issue grants with `to=<delegate DID>`.
-- **`verifier_budget_exceeded`**: the chain is longer or longer-lived than
-  the verifier's own budget allows.
-- **`untrusted_principal`**: the chain root isn't in the verifier's trust
-  set.
+- **`verifier_budget_exceeded`**: the chain is larger than 1 MiB, or passes
+  a budget the caller set.
+- **`untrusted_principal`** ("the chain's starting point is not trusted"):
+  the chain does not start at one of the trusted roots, or none were given.
+  Pass `trusted_roots=`, or run `vouch trust yourcompany.com`.
 - **`delegation_signature_invalid`**: a delegation link's signature failed
   verification. Usually a key rotation or DID Doc cache miss.
 
@@ -207,7 +251,7 @@ the sub-agent's action credential.
 ### Cross-organization delegation
 Org A's principal delegates to its agent, the agent calls into Org B's
 agent endpoint. The receiving Org B verifies the chain against its
-trusted principals (which must include Org A's principal DID).
+trusted roots, which must include Org A's principal DID.
 
 ### Time-bounded delegation
 Set `validUntil` on the delegation link to the desired expiry. Even if
@@ -215,5 +259,6 @@ the agent's keys are compromised later, the delegation cannot be used
 after expiry.
 
 ### Single-use delegation
-Set `validUntil` to a short window and put a nonce in the link's intent.
-Combined with the verifier's nonce store, this gives true single-use.
+Set a short `validUntil` on the grant. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store. For several
+servers, pass the shared store as `replay_store=`
+(`vouch.nonce.RedisNonceTracker`).

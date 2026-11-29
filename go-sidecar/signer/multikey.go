@@ -9,28 +9,48 @@
 // The leading 'z' character indicates base58btc encoding. Cross-implementation
 // interop with the Python and TypeScript modules is REQUIRED.
 //
-// Supported algorithms (Specification §13.5):
+// Supported algorithms (Specification §13.5), with their multicodec codes
+// from the multicodec table:
 //
-//	Ed25519    multicodec prefix 0xed01  (32-byte key)
-//	ML-DSA-44   multicodec prefix 0x1207  (1312-byte key, provisional)
+//	Ed25519     ed25519-pub    0xed    (32-byte key)
+//	ML-DSA-44   mldsa-44-pub   0x1210  (1312-byte key)
+//
+// Only public-key codes decode as keys. The private-key codes (ed25519-priv
+// 0x1300, mldsa-44-priv 0x1317) are recognised only so they can be refused.
 
 package signer
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math/big"
 )
 
-// Multicodec prefixes as 2-byte sequences.
+// Multicodec codes.
+const (
+	MulticodecEd25519Pub  = 0xed
+	MulticodecEd25519Priv = 0x1300
+	MulticodecMLDSA44Pub  = 0x1210
+	MulticodecMLDSA44Priv = 0x1317
+)
+
+// Multicodec prefixes: the unsigned-varint encoding of each code.
 var (
-	Ed25519PubPrefix  = []byte{0xed, 0x01}
-	Ed25519PrivPrefix = []byte{0x80, 0x26}
-	MLDSA44PubPrefix  = []byte{0x87, 0x24}
-	MLDSA44PrivPrefix = []byte{0x88, 0x24}
+	Ed25519PubPrefix  = binary.AppendUvarint(nil, MulticodecEd25519Pub)
+	Ed25519PrivPrefix = binary.AppendUvarint(nil, MulticodecEd25519Priv)
+	MLDSA44PubPrefix  = binary.AppendUvarint(nil, MulticodecMLDSA44Pub)
+	MLDSA44PrivPrefix = binary.AppendUvarint(nil, MulticodecMLDSA44Priv)
 )
 
 const b58Alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+// Exact raw key sizes per algorithm.
+const (
+	ed25519PublicKeySize = 32
+	mldsa44PublicKeySize = 1312
+)
 
 // EncodeEd25519Public encodes a 32-byte Ed25519 public key as a Multikey
 // string (z-prefixed base58btc).
@@ -54,7 +74,11 @@ func EncodeMLDSA44Public(rawKey []byte) (string, error) {
 	return "z" + b58Encode(buf), nil
 }
 
-// MultikeyDecode decodes a Multikey string into algorithm name and raw key bytes.
+// MultikeyDecode decodes a public-key Multikey string into the algorithm name
+// and the raw key bytes. Only public-key codecs decode (a private-key codec is
+// refused), the key length must be exact for its algorithm (Ed25519 32 bytes,
+// ML-DSA-44 1312 bytes), and an Ed25519 key must be a canonical point that is
+// not of small order (CheckEd25519PublicKey).
 func MultikeyDecode(multikey string) (algorithm string, rawKey []byte, err error) {
 	if len(multikey) == 0 || multikey[0] != 'z' {
 		return "", nil, errors.New("Multikey must use base58btc encoding (z-prefix)")
@@ -63,21 +87,57 @@ func MultikeyDecode(multikey string) (algorithm string, rawKey []byte, err error
 	if err != nil {
 		return "", nil, err
 	}
+	switch {
+	case bytes.HasPrefix(decoded, Ed25519PubPrefix):
+		body := decoded[len(Ed25519PubPrefix):]
+		if len(body) != ed25519PublicKeySize {
+			return "", nil, fmt.Errorf("Ed25519 Multikey must carry 32 bytes, got %d", len(body))
+		}
+		if err := CheckEd25519PublicKey(body); err != nil {
+			return "", nil, fmt.Errorf("Ed25519 Multikey: %w", err)
+		}
+		return "Ed25519", body, nil
+	case bytes.HasPrefix(decoded, MLDSA44PubPrefix):
+		body := decoded[len(MLDSA44PubPrefix):]
+		if len(body) != mldsa44PublicKeySize {
+			return "", nil, fmt.Errorf("ML-DSA-44 Multikey must carry 1312 bytes, got %d", len(body))
+		}
+		return "ML-DSA-44", body, nil
+	case bytes.HasPrefix(decoded, Ed25519PrivPrefix), bytes.HasPrefix(decoded, MLDSA44PrivPrefix):
+		return "", nil, errors.New("Multikey carries a private-key codec, not a public key")
+	}
 	if len(decoded) < 2 {
 		return "", nil, errors.New("Multikey too short")
 	}
-	prefix := decoded[:2]
-	switch {
-	case prefix[0] == Ed25519PubPrefix[0] && prefix[1] == Ed25519PubPrefix[1]:
-		return "Ed25519", decoded[2:], nil
-	case prefix[0] == Ed25519PrivPrefix[0] && prefix[1] == Ed25519PrivPrefix[1]:
-		return "Ed25519", decoded[2:], nil
-	case prefix[0] == MLDSA44PubPrefix[0] && prefix[1] == MLDSA44PubPrefix[1]:
-		return "ML-DSA-44", decoded[2:], nil
-	case prefix[0] == MLDSA44PrivPrefix[0] && prefix[1] == MLDSA44PrivPrefix[1]:
-		return "ML-DSA-44", decoded[2:], nil
+	return "", nil, fmt.Errorf("unknown multicodec prefix: %02x%02x", decoded[0], decoded[1])
+}
+
+// retiredMLDSA44PubPrefix is the ML-DSA-44 public-key code (0x1207, as a
+// varint) this package wrote before it moved to the registered mldsa-44-pub
+// code. It is never decoded as a key.
+var retiredMLDSA44PubPrefix = binary.AppendUvarint(nil, 0x1207)
+
+// CurrentMLDSA44Multikey returns a saved ML-DSA-44 public key written under
+// the current multicodec. Identity files saved before the move to the
+// registered code hold the key under the retired code; only identity-file
+// readers call this (the row was already checked and opened under the text it
+// was saved with), matching the Python reference's reader. A key written under
+// the retired code is refused everywhere else. Any other input is returned
+// unchanged.
+func CurrentMLDSA44Multikey(publicKey string) string {
+	if len(publicKey) == 0 || publicKey[0] != 'z' {
+		return publicKey
 	}
-	return "", nil, fmt.Errorf("unknown multicodec prefix: %02x%02x", prefix[0], prefix[1])
+	raw, err := b58Decode(publicKey[1:])
+	if err != nil || !bytes.HasPrefix(raw, retiredMLDSA44PubPrefix) ||
+		len(raw) != len(retiredMLDSA44PubPrefix)+mldsa44PublicKeySize {
+		return publicKey
+	}
+	current, err := EncodeMLDSA44Public(raw[len(retiredMLDSA44PubPrefix):])
+	if err != nil {
+		return publicKey
+	}
+	return current
 }
 
 // MultikeyAlgorithm returns the algorithm name encoded in a Multikey
@@ -122,39 +182,47 @@ func b58Encode(data []byte) string {
 	return string(append(prefix, encoded...))
 }
 
+// MaxBase58Len is the longest base58 input decoded, matching the Rust core's
+// MAX_BASE58_LEN. Decoding cost grows with the square of the length, so a
+// longer string is refused before any work is done.
+const MaxBase58Len = 8192
+
+// b58Index maps an ASCII byte to its base58 digit, or -1.
+var b58Index = func() [256]int8 {
+	var t [256]int8
+	for i := range t {
+		t[i] = -1
+	}
+	for i := 0; i < len(b58Alphabet); i++ {
+		t[b58Alphabet[i]] = int8(i)
+	}
+	return t
+}()
+
 func b58Decode(s string) ([]byte, error) {
+	if len(s) > MaxBase58Len {
+		return nil, fmt.Errorf("base58 input too long: %d > %d", len(s), MaxBase58Len)
+	}
 	if len(s) == 0 {
 		return []byte{}, nil
 	}
 	nZero := 0
-	for _, ch := range s {
-		if ch == '1' {
-			nZero++
-		} else {
-			break
-		}
+	for nZero < len(s) && s[nZero] == '1' {
+		nZero++
 	}
 	num := big.NewInt(0)
 	base := big.NewInt(58)
-	for _, ch := range s {
-		idx := indexInAlphabet(ch)
+	digit := new(big.Int)
+	for i := 0; i < len(s); i++ {
+		idx := b58Index[s[i]]
 		if idx < 0 {
-			return nil, fmt.Errorf("invalid base58 character: %q", ch)
+			return nil, fmt.Errorf("invalid base58 character at offset %d", i)
 		}
 		num.Mul(num, base)
-		num.Add(num, big.NewInt(int64(idx)))
+		num.Add(num, digit.SetInt64(int64(idx)))
 	}
 	body := num.Bytes()
 	out := make([]byte, nZero+len(body))
 	copy(out[nZero:], body)
 	return out, nil
-}
-
-func indexInAlphabet(ch rune) int {
-	for i, c := range b58Alphabet {
-		if c == ch {
-			return i
-		}
-	}
-	return -1
 }

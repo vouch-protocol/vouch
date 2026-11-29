@@ -17,9 +17,11 @@ from vouch.intent_recheck import (
     verify_intent_freshness,
 )
 from vouch.reasoning import (
+    LocalEscrow,
     build_justification,
     check_reasoned_action,
     evidence_anchor,
+    justification_digest,
     sign_reasoned_action,
 )
 
@@ -35,6 +37,10 @@ INTENT = {"action": "transfer_funds", "target": "account:9911", "resource": "/v1
 PULSE = datetime(2026, 8, 2, 10, 0, 0, tzinfo=timezone.utc)  # last heartbeat boundary
 INTERVAL = 60
 
+ESCROW_KP, ESCROW_SIGNER = _identity("escrow.example.com")
+ESCROW = LocalEscrow(ESCROW_SIGNER)
+ESCROW_PUB = ESCROW_KP.public_key_jwk
+
 
 def _anchor():
     return evidence_anchor("user asked", ref="msg:1", evidence=USER_MSG, anchor_type="user_message")
@@ -45,13 +51,25 @@ def _justification(level=TIER_HIGH):
 
 
 def _sealed_action(signer, sealed_at, exec_at, level=TIER_HIGH):
+    """A credential whose seal the escrow witnessed at ``sealed_at``."""
+    justification = _justification(level)
+    receipt = ESCROW.deposit(
+        agent_did=signer.get_did(),
+        committed_digest=justification_digest(justification),
+        deposited_at=sealed_at,
+    )
     return sign_reasoned_action(
         signer,
         intent=INTENT,
-        justification=_justification(level),
+        justification=justification,
+        escrow_receipt=receipt,
         valid_from=exec_at,
         sealed_at=sealed_at,
     )
+
+
+def _check(cred, tier, last_pulse, now):
+    return verify_intent_freshness(cred, tier, last_pulse, escrow_public_key=ESCROW_PUB, now=now)
 
 
 class TestPulseWindow:
@@ -70,9 +88,13 @@ class TestIntentFreshnessMatrix:
         cred = _sealed_action(
             signer, PULSE + timedelta(seconds=10), PULSE + timedelta(seconds=20), TIER_HIGH
         )
-        assert verify_intent_freshness(cred, TIER_HIGH, "2026-08-02T10:00:00Z") is None
+        now = PULSE + timedelta(seconds=20)
+        assert _check(cred, TIER_HIGH, "2026-08-02T10:00:00Z", now) is None
         # signature and commitment still verify independently
-        assert check_reasoned_action(cred, kp.public_key_jwk) is None
+        assert (
+            check_reasoned_action(cred, kp.public_key_jwk, escrow_public_key=ESCROW_PUB, now=now)
+            is None
+        )
 
     def test_stale_seal_in_gap_rejects(self):
         # attacker times the action: sealed before the pulse, executed after it
@@ -80,7 +102,7 @@ class TestIntentFreshnessMatrix:
         cred = _sealed_action(
             signer, PULSE - timedelta(seconds=10), PULSE + timedelta(seconds=20), TIER_HIGH
         )
-        reason = verify_intent_freshness(cred, TIER_HIGH, "2026-08-02T10:00:00Z")
+        reason = _check(cred, TIER_HIGH, "2026-08-02T10:00:00Z", PULSE + timedelta(seconds=20))
         assert reason == (
             "intent_seal_stale:sealed_at=2026-08-02T09:59:50Z,last_pulse=2026-08-02T10:00:00Z"
         )
@@ -91,11 +113,19 @@ class TestIntentFreshnessMatrix:
         kp, signer = _identity()
         now = datetime(2026, 8, 2, 10, 5, 0, tzinfo=timezone.utc)
         cred = reseal_intent(
-            signer, intent=INTENT, anchors=[_anchor()], commitment_level=TIER_HIGH, now=now
+            signer,
+            intent=INTENT,
+            anchors=[_anchor()],
+            commitment_level=TIER_HIGH,
+            now=now,
+            escrow=ESCROW,
         )
         # last pulse advanced to 10:05:00
-        assert verify_intent_freshness(cred, TIER_HIGH, "2026-08-02T10:05:00Z") is None
-        assert check_reasoned_action(cred, kp.public_key_jwk) is None
+        assert _check(cred, TIER_HIGH, "2026-08-02T10:05:00Z", now) is None
+        assert (
+            check_reasoned_action(cred, kp.public_key_jwk, escrow_public_key=ESCROW_PUB, now=now)
+            is None
+        )
         assert seal_timestamp(cred) == "2026-08-02T10:05:00Z"
 
     def test_non_sensitive_tier_ignores_stale_seal(self):
@@ -103,7 +133,7 @@ class TestIntentFreshnessMatrix:
         cred = _sealed_action(
             signer, PULSE - timedelta(seconds=10), PULSE + timedelta(seconds=20), TIER_ROUTINE
         )
-        assert verify_intent_freshness(cred, TIER_ROUTINE, "2026-08-02T10:00:00Z") is None
+        assert _check(cred, TIER_ROUTINE, "2026-08-02T10:00:00Z", PULSE) is None
 
     def test_sensitive_tier_without_seal_is_missing(self):
         _, signer = _identity()
@@ -113,7 +143,7 @@ class TestIntentFreshnessMatrix:
             justification=_justification(TIER_HIGH),
             valid_from=PULSE + timedelta(seconds=20),
         )
-        reason = verify_intent_freshness(cred, TIER_HIGH, "2026-08-02T10:00:00Z")
+        reason = _check(cred, TIER_HIGH, "2026-08-02T10:00:00Z", PULSE + timedelta(seconds=20))
         assert reason == f"{REASON_INTENT_SEAL_MISSING}:tier=3"
 
     def test_expired_within_window_rejects(self):
@@ -123,7 +153,7 @@ class TestIntentFreshnessMatrix:
         cred = _sealed_action(
             signer, pulse + timedelta(seconds=5), pulse + timedelta(seconds=90), TIER_CRITICAL
         )
-        reason = verify_intent_freshness(cred, TIER_CRITICAL, "2026-08-02T10:00:00Z")
+        reason = _check(cred, TIER_CRITICAL, "2026-08-02T10:00:00Z", pulse + timedelta(seconds=90))
         assert reason is not None and reason.startswith(REASON_INTENT_SEAL_EXPIRED)
 
 
@@ -139,9 +169,7 @@ class TestAdversarialTiming:
             # the last pulse boundary the attacker's clock has crossed by exec_at
             crossed = PULSE + timedelta(seconds=(offset // INTERVAL) * INTERVAL)
             cred = _sealed_action(signer, sealed, exec_at, TIER_HIGH)
-            reason = verify_intent_freshness(
-                cred, TIER_HIGH, crossed.strftime("%Y-%m-%dT%H:%M:%SZ")
-            )
+            reason = _check(cred, TIER_HIGH, crossed.strftime("%Y-%m-%dT%H:%M:%SZ"), exec_at)
             assert reason is not None and reason.startswith(REASON_INTENT_SEAL_STALE)
 
     def test_policy_default_bands(self):

@@ -10,6 +10,18 @@ export type Core = {
   ed25519FromDidKey: (did: string) => string;
   verifyProof: (credentialJson: string, publicB64: string) => boolean;
   verify: (credentialJson: string, publicB64: string, nowIso: string, skewSeconds: number) => string;
+  /**
+   * verify with the chain's trusted starting points (a JSON array of DIDs).
+   * Newer cores refuse a chained credential in plain verify, since it names
+   * no trusted root; older cores (3.0.x) do not have this call.
+   */
+  verifyWithRoots?: (
+    credentialJson: string,
+    publicB64: string,
+    nowIso: string,
+    skewSeconds: number,
+    trustedRootsJson: string
+  ) => string;
   validateDelegationChain: (requestJson: string) => string;
 };
 
@@ -162,7 +174,14 @@ export function verifyAction(core: Core, credential: Json, trustedRoots: string[
   const pub = didKeyPublic(core, issuerDid(credential) ?? '');
   if (pub) {
     try {
-      const r = JSON.parse(core.verify(JSON.stringify(credential), pub, nowIso, SKEW_SECONDS));
+      const text = JSON.stringify(credential);
+      // A chained credential needs its trusted starting point: pass the roots
+      // when the loaded core can take them, else use plain verify.
+      const r = JSON.parse(
+        typeof core.verifyWithRoots === 'function'
+          ? core.verifyWithRoots(text, pub, nowIso, SKEW_SECONDS, JSON.stringify(trustedRoots))
+          : core.verify(text, pub, nowIso, SKEW_SECONDS)
+      );
       holderValid = r.proofValid === true && r.timeValid === true;
       coreAccepts = r.valid === true;
     } catch {

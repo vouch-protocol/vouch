@@ -2,36 +2,137 @@
 Vouch Protocol Verifier.
 
 Verifies W3C Verifiable Credentials with Data Integrity proofs
-(eddsa-jcs-2022) via ``Verifier.verify(credential, ...)`` and
-``Verifier.check_vouch_credential(credential)`` (see Specification §8). The
-issuer key is supplied directly or resolved from the issuer's did:web document.
+(eddsa-jcs-2022, and the post-quantum proof set) via
+``Verifier.verify(credential, ...)`` and ``Verifier.check_vouch_credential``
+(see Specification §8).
+
+A verdict of "valid" always means a signature was checked. When no key is
+handed over, the verifier finds the issuer's key itself: a ``did:key`` carries
+it in the identifier, and a ``did:web`` issuer's key is read from its DID
+document, where it must be listed for assertions. When the key cannot be
+found, the answer is "not valid" ("no key to check the signature with").
+Checking only the structure and dates of a credential is a separate, plainly
+named call: :meth:`Verifier.check_structure_only`.
+
+The order of the checks, the same on every path:
+
+  1. the credential's shape: contexts, types, issuer, vouchVersion, intent
+     and its resource (a non-empty string), the validity window, and every proof's type,
+     cryptosuite, purpose and verificationMethod;
+  2. for a delegation chain, the encoded-size guard (1 MiB) and the trusted
+     starting points (trusted roots), before any signature is checked;
+  3. the issuer's keys, then the proof (or both proofs of a proof set);
+  4. the delegation chain's grants;
+  5. the credential's status (credentialStatus), on by default;
+  6. replay, when a replay store is given.
 """
 
 import json
-import time
 import logging
+import threading
+import time
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple, Union
-from dataclasses import dataclass, field
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
-from jwcrypto import jwk, jws
-from jwcrypto.common import JWException
+from jwcrypto import jwk
 
-from . import data_integrity, did_web, multikey
+from . import data_integrity, did_web, multikey, timefmt
 
 
 logger = logging.getLogger(__name__)
 
 
+#: Every vouchVersion this codebase has issued.
+SUPPORTED_VOUCH_VERSIONS = ("1.0",)
+#: The Verifiable Credentials 2.0 context, which comes first in @context.
+VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
+#: The types every Vouch Credential carries.
+REQUIRED_TYPES = ("VerifiableCredential", "VouchCredential")
+#: Largest encoded delegation chain (compact JSON, UTF-8) a verifier looks at.
+MAX_CHAIN_BYTES = 1024 * 1024
+
+#: The most time one verification spends fetching DID documents, in seconds.
+DEFAULT_FETCH_BUDGET_SECONDS = 20.0
+#: The most time one DID document fetch may take, in seconds.
+DEFAULT_FETCH_TIMEOUT_SECONDS = 10.0
+#: With replay protection on, credentials valid this long or less (12 hours)
+#: are single use. A longer-lived credential (a badge, an auditor certificate,
+#: a contributor credential) is meant to be shown many times, so it is neither
+#: refused nor remembered, and the store never keeps anything longer than this.
+DEFAULT_MAX_REPLAY_WINDOW_SECONDS = 12 * 60 * 60
+
+#: The refusal when the issuer's key cannot be established.
+REASON_NO_KEY = "no key to check the signature with"
+#: The refusal when a chained credential arrives and no trusted roots are known.
+REASON_UNTRUSTED_START = (
+    "the chain's starting point is not trusted: run `vouch trust yourcompany.com`"
+)
+#: The refusal when the chain starts somewhere the trusted roots do not name.
+REASON_START_NOT_LISTED = (
+    "the chain's starting point is not trusted: it is not one of the trusted roots"
+)
+REASON_BUDGET = "verifier_budget_exceeded"
+
+_EDDSA = data_integrity.CRYPTOSUITE_ID
+_MLDSA = ("mldsa44-jcs-2024", "mldsa44-jcs-2026")
+_COMPOSITE = "hybrid-eddsa-mldsa44-jcs-2026"
+_PROOF_TYPE = data_integrity.PROOF_TYPE
+_ASSERTION = "assertionMethod"
+# Errors a hostile credential can raise while it is being read; each one is a
+# refusal, never an exception for the caller.
+_CONTENT_ERRORS = (
+    ValueError,
+    TypeError,
+    KeyError,
+    AttributeError,
+    IndexError,
+    RecursionError,
+    OverflowError,
+    InvalidSignature,
+)
+
+
 class MissingMLDSA44KeyError(ValueError):
-    """A credential carries a post-quantum proof set (eddsa-jcs-2022 plus
-    mldsa44-jcs-2024) but no ML-DSA-44 public key was available to check the
-    post-quantum half. Pass `mldsa44_public_key=`, or publish the key in the
-    issuer's DID document. A did:key identifier encodes only the Ed25519 key."""
+    """A credential carries a post-quantum proof (a proof set of eddsa-jcs-2022
+    plus mldsa44-jcs-2024, or the earlier composite proof) but no ML-DSA-44
+    public key was available to check the post-quantum half. Pass
+    `mldsa44_public_key=`, or publish the key in the issuer's DID document. A
+    did:key identifier encodes only the Ed25519 key."""
+
+
+class VerifyOutcome(tuple):
+    """The answer of a verification: unpacks as ``(is_valid, passport)``.
+
+    It also carries ``reason``: None when valid, otherwise a short, fixed
+    explanation of the first check that failed (it never holds fetched data).
+    """
+
+    reason: Optional[str]
+
+    def __new__(
+        cls, valid: bool, passport: Optional["CredentialPassport"], reason: Optional[str] = None
+    ) -> "VerifyOutcome":
+        outcome = tuple.__new__(cls, (bool(valid), passport))
+        outcome.reason = reason
+        return outcome
+
+    @property
+    def valid(self) -> bool:
+        return self[0]
+
+    @property
+    def passport(self) -> Optional["CredentialPassport"]:
+        return self[1]
+
+
+def _refuse(reason: str) -> VerifyOutcome:
+    logger.debug("Credential refused: %s", reason)
+    return VerifyOutcome(False, None, reason)
 
 
 @dataclass
@@ -93,7 +194,10 @@ class CredentialDelegationLink:
     """
     A single link in a VC delegation chain (Specification §9.2).
 
-    Distinct shape from the legacy DelegationLink used in JWS-format tokens.
+    In a verified passport every field comes from the signed grant the link
+    embeds: who granted (its issuer), to whom (its delegatee), what it allows
+    (its intent) and for how long (its window). Nothing is taken from the
+    link's own unsigned fields.
     """
 
     issuer: str
@@ -120,8 +224,10 @@ class CredentialPassport:
       valid_until: ISO 8601 timestamp string
       credential_id: The credential's `id` field (e.g. urn:uuid:...)
       intent: Intent payload (action, target, resource)
-      reputation_score: Optional self-reported reputation in [0, 100]
-      delegation_chain: Ordered list of delegation links from root to current
+      reputation_score: Optional self-reported reputation in [0, 100]. The
+        issuer says this about itself; treat it as a claim, not a fact.
+      delegation_chain: Ordered list of delegation links from root to current,
+        each built from the grant it embeds
       raw_credential: Full verified credential dict
     """
 
@@ -171,15 +277,451 @@ class CredentialPassport:
         return datetime.now(timezone.utc) > expires
 
 
+# ---------------------------------------------------------------------------
+# Where keys come from
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class _Keys:
+    """The keys found for one signer: the Ed25519 key for the proof the
+    credential names, the ML-DSA-44 key when it is known, and whether the
+    signer publishes a post-quantum key (so the post-quantum proof is
+    required)."""
+
+    ed25519: Optional[Ed25519PublicKey] = None
+    mldsa44: Optional[bytes] = None
+    publishes_mldsa44: bool = False
+
+
+class _KeySource:
+    """Finds a signer's keys for one verification: the caller's trusted keys,
+    then the caller's resolver, then the DID itself (did:key offline, did:web
+    through its DID document).
+
+    For a did:key, every answer must be the key the DID itself encodes: a
+    trusted key, a resolver's answer or an explicit key that is another key
+    refuses, and so does a did:key that does not decode (D31).
+
+    Fetching DID documents shares one time budget per verification: once it
+    is spent, a DID that still needs fetching has no key.
+    """
+
+    def __init__(
+        self,
+        *,
+        trusted_keys: Optional[Mapping[str, Any]] = None,
+        key_resolver: Optional[Callable[[str], Any]] = None,
+        mldsa44_key_resolver: Optional[Callable[[str], Any]] = None,
+        allow_did_resolution: bool = False,
+        fetch_budget_seconds: float = DEFAULT_FETCH_BUDGET_SECONDS,
+        fetch_timeout: float = DEFAULT_FETCH_TIMEOUT_SECONDS,
+        document_loader: Optional[Callable[[str, float], Any]] = None,
+    ) -> None:
+        self._trusted = dict(trusted_keys or {})
+        self._resolver = key_resolver
+        self._ml_resolver = mldsa44_key_resolver
+        self._allow_resolution = allow_did_resolution
+        self._documents: Dict[str, Optional[did_web.DIDDocument]] = {}
+        self._deadline = time.monotonic() + max(0.0, float(fetch_budget_seconds))
+        self._fetch_timeout = float(fetch_timeout)
+        self._loader = document_loader
+
+    def remaining(self) -> float:
+        """Seconds of fetch time left for this verification."""
+        return self._deadline - time.monotonic()
+
+    def _document(self, did: str) -> Optional[did_web.DIDDocument]:
+        if did not in self._documents:
+            remaining = self.remaining()
+            if remaining <= 0:
+                logger.debug("DID resolution skipped: the fetch time budget is spent")
+                return None
+            timeout = min(self._fetch_timeout, remaining)
+            try:
+                if self._loader is not None:
+                    self._documents[did] = self._loader(did, timeout)
+                else:
+                    self._documents[did] = did_web.resolve_did_web_sync(did, timeout=timeout)
+            except Exception as e:  # noqa: BLE001 - an unresolvable DID has no key
+                logger.debug("DID resolution failed: %s", type(e).__name__)
+                self._documents[did] = None
+        return self._documents[did]
+
+    def keys(self, did: str, ed_vm: Optional[str], ml_vm: Optional[str]) -> _Keys:
+        found = _Keys()
+        if self._ml_resolver is not None:
+            try:
+                ml = self._ml_resolver(did)
+            except Exception as e:  # noqa: BLE001
+                logger.debug("mldsa44_key_resolver failed: %s", type(e).__name__)
+                ml = None
+            if ml is not None:
+                found.mldsa44 = _coerce_mldsa44_public_key(ml)
+        did_key_key = _resolve_did_key(did) if did.startswith("did:key:") else None
+        if did.startswith("did:key:") and did_key_key is None:
+            return found  # a did:key that does not decode has no key
+        # A key the caller named for this DID is the only one used for it,
+        # even when it turns out to be unusable.
+        if did in self._trusted:
+            found.ed25519 = _matching_did_key(
+                _coerce_any_public_key(self._trusted[did]), did_key_key
+            )
+            return found
+        if self._resolver is not None:
+            try:
+                candidate = self._resolver(did)
+            except Exception as e:  # noqa: BLE001 - an unresolvable key is a refusal
+                logger.debug("key_resolver failed: %s", type(e).__name__)
+                candidate = None
+            if candidate is not None:
+                found.ed25519 = _matching_did_key(_coerce_any_public_key(candidate), did_key_key)
+                return found
+        if did_key_key is not None:
+            found.ed25519 = did_key_key
+            return found
+        if did.startswith("did:web:") and self._allow_resolution:
+            doc = self._document(did)
+            if doc is None or doc.id != did:
+                return found
+            found.publishes_mldsa44 = doc.publishes_mldsa44_assertion_key(did)
+            if ed_vm is not None:
+                try:
+                    found.ed25519 = _ed25519_from_raw(doc.assertion_key(did, ed_vm, "Ed25519"))
+                except ValueError as e:
+                    logger.debug("DID document refused the Ed25519 key: %s", e)
+            if ml_vm is not None and found.mldsa44 is None:
+                try:
+                    found.mldsa44 = doc.assertion_key(did, ml_vm, "ML-DSA-44")
+                except ValueError as e:
+                    logger.debug("DID document refused the ML-DSA-44 key: %s", e)
+        return found
+
+
+def _matching_did_key(
+    key: Optional[Ed25519PublicKey], did_key_key: Optional[Ed25519PublicKey]
+) -> Optional[Ed25519PublicKey]:
+    """``key``, unless the DID is a did:key that encodes another key (D31)."""
+    if key is None or did_key_key is None:
+        return key
+    from .ed25519_check import raw_public_key
+
+    return key if raw_public_key(key) == raw_public_key(did_key_key) else None
+
+
+def _ed25519_from_raw(raw: bytes) -> Optional[Ed25519PublicKey]:
+    from .ed25519_check import WeakKeyError, public_key_from_bytes
+
+    try:
+        return public_key_from_bytes(raw)
+    except WeakKeyError:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Reading a credential's shape
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class _Proofs:
+    """A credential's proofs, sorted by kind."""
+
+    kind: str  # "single", "composite" or "set"
+    eddsa: Optional[Dict[str, Any]] = None
+    mldsa: Optional[Dict[str, Any]] = None
+    composite: Optional[Dict[str, Any]] = None
+
+    @property
+    def ed_vm(self) -> Optional[str]:
+        proof = self.eddsa or self.composite
+        return proof.get("verificationMethod") if proof else None
+
+    @property
+    def ml_vm(self) -> Optional[str]:
+        if self.mldsa is not None:
+            return self.mldsa.get("verificationMethod")
+        if self.composite is not None:
+            from .data_integrity_hybrid import hybrid_verification_method_pair
+
+            return hybrid_verification_method_pair(self.composite["verificationMethod"])[1]
+        return None
+
+    @property
+    def replay_proof_value(self) -> str:
+        proof = self.eddsa or self.composite
+        return proof["proofValue"] if proof else ""
+
+
+def _issuer_did(credential: Dict[str, Any]) -> Optional[str]:
+    """The issuer DID: a string, or the ``id`` of an issuer object."""
+    issuer = credential.get("issuer")
+    if isinstance(issuer, dict):
+        issuer = issuer.get("id")
+    if isinstance(issuer, str) and issuer.startswith("did:") and len(issuer) > 4:
+        return issuer
+    return None
+
+
+def _proof_problem(
+    proof: Any, issuer: str, moment: datetime, skew: Union[int, float]
+) -> Optional[str]:
+    if not isinstance(proof, dict):
+        return "a proof is not an object"
+    if proof.get("type") != _PROOF_TYPE:
+        return "a proof is not a DataIntegrityProof"
+    if proof.get("cryptosuite") not in (_EDDSA, _COMPOSITE) + _MLDSA:
+        return "a proof uses an unsupported cryptosuite"
+    if proof.get("proofPurpose") != _ASSERTION:
+        return "a proof's purpose is not assertionMethod"
+    vm = proof.get("verificationMethod")
+    if not isinstance(vm, str) or vm.split("#", 1)[0] != issuer:
+        return "a proof's verificationMethod does not belong to the issuer"
+    if not isinstance(proof.get("proofValue"), str) or not proof["proofValue"]:
+        return "a proof has no proofValue"
+    # created must be a protocol time; expires, when present, must not have
+    # passed (the credential's own window decides everything else).
+    if "created" in proof and not timefmt.is_protocol_time(proof["created"]):
+        return "a proof's created is not a valid time"
+    if "expires" in proof:
+        if not timefmt.is_protocol_time(proof["expires"]):
+            return "a proof's expires is not a valid time"
+        try:
+            state = timefmt.window_state(moment, None, proof["expires"], skew)
+        except timefmt.ProtocolTimeError:
+            return "a proof's expires is not a valid time"
+        if state != "ok":
+            return "a proof expired"
+    return None
+
+
+def _read_proofs(
+    cred: Dict[str, Any], issuer: str, moment: datetime, skew: Union[int, float]
+) -> Union[_Proofs, str]:
+    raw = cred.get("proof")
+    if isinstance(raw, dict):
+        problem = _proof_problem(raw, issuer, moment, skew)
+        if problem:
+            return problem
+        suite = raw["cryptosuite"]
+        if suite == _EDDSA:
+            return _Proofs("single", eddsa=raw)
+        if suite == _COMPOSITE:
+            return _Proofs("composite", composite=raw)
+        return "an ML-DSA-44 proof needs its eddsa-jcs-2022 partner in a proof set"
+    if isinstance(raw, list):
+        for proof in raw:
+            problem = _proof_problem(proof, issuer, moment, skew)
+            if problem:
+                return problem
+        suites = sorted("mldsa" if p["cryptosuite"] in _MLDSA else p["cryptosuite"] for p in raw)
+        if suites != sorted([_EDDSA, "mldsa"]):
+            return "a proof set must be one eddsa-jcs-2022 proof and one mldsa44-jcs-2024 proof"
+        eddsa = next(p for p in raw if p["cryptosuite"] == _EDDSA)
+        mldsa = next(p for p in raw if p["cryptosuite"] in _MLDSA)
+        return _Proofs("set", eddsa=eddsa, mldsa=mldsa)
+    return "the credential has no proof"
+
+
+def _structure_problem(
+    cred: Dict[str, Any],
+    moment: datetime,
+    skew: Union[int, float],
+    expected_resource: Optional[str],
+) -> Optional[str]:
+    """The first rule of a Vouch Credential's shape that ``cred`` breaks."""
+    context = cred.get("@context")
+    if not isinstance(context, list) or not context or context[0] != VC_CONTEXT_V2:
+        return "the credential's @context does not start with the VC 2.0 context"
+    types = cred.get("type")
+    if not isinstance(types, list) or not all(t in types for t in REQUIRED_TYPES):
+        return "the credential's type must include VerifiableCredential and VouchCredential"
+    if _issuer_did(cred) is None:
+        return "the credential's issuer is not a DID"
+    subject = cred.get("credentialSubject")
+    if not isinstance(subject, dict):
+        return "credentialSubject is not an object"
+    if subject.get("vouchVersion") not in SUPPORTED_VOUCH_VERSIONS:
+        return "credentialSubject.vouchVersion is missing or not supported"
+    intent = subject.get("intent")
+    if not isinstance(intent, dict):
+        return "credentialSubject.intent is not an object"
+    resource = intent.get("resource")
+    if not isinstance(resource, str) or not resource:
+        return "intent.resource is missing or is not a non-empty string"
+    if expected_resource is not None and resource != expected_resource:
+        return "intent.resource is not the expected resource"
+    if not isinstance(cred.get("validFrom"), str) or not isinstance(cred.get("validUntil"), str):
+        # Both bounds are required: a missing or null bound is not "open".
+        return "the credential has no validity window"
+    try:
+        state = timefmt.window_state(moment, cred["validFrom"], cred["validUntil"], skew)
+    except timefmt.ProtocolTimeError:
+        return "the credential's validity window is not valid times"
+    if state == "inverted":
+        return "the credential's validity window ends before it starts"
+    if state == "expired":
+        return "the credential expired"
+    if state == "not_yet_valid":
+        return "the credential is not yet valid"
+    # A present delegationChain must be a list: null, {}, "", 0 or false is
+    # malformed, never "no chain" (D29).
+    if "delegationChain" in subject and not isinstance(subject["delegationChain"], list):
+        return "malformed_delegation"
+    return None
+
+
+def _parse_credential(credential: Any) -> Optional[Dict[str, Any]]:
+    if isinstance(credential, (str, bytes, bytearray)):
+        from .keys import _json_too_deep
+        from .ssrf import MAX_JSON_DEPTH
+
+        if _json_too_deep(credential, MAX_JSON_DEPTH):
+            return None
+        try:
+            credential = json.loads(credential)
+        except (ValueError, RecursionError):
+            return None
+    return credential if isinstance(credential, dict) else None
+
+
+def _chain_of(cred: Dict[str, Any]) -> Optional[List[Any]]:
+    """The credential's delegation chain, or None when it has none (missing,
+    or an empty list). The shape check has already refused a present
+    delegationChain that is not a list."""
+    subject = cred.get("credentialSubject")
+    chain = subject.get("delegationChain") if isinstance(subject, dict) else None
+    return chain if isinstance(chain, list) and chain else None
+
+
+def _replay_identity(cred: Dict[str, Any], proofs: _Proofs, skew: Union[int, float]):
+    from . import nonce
+
+    issuer = _issuer_did(cred) or ""
+    return (
+        nonce.replay_key(issuer, proofs.replay_proof_value),
+        nonce.replay_expiry(cred["validUntil"], skew),
+    )
+
+
+def replay_identity(
+    credential: Dict[str, Any],
+    clock_skew_seconds: Union[int, float] = 30,
+    now: Optional[datetime] = None,
+):
+    """``(replay key, keep-until epoch seconds)`` for a credential that has
+    already verified: the key is the issuer plus the SHA-256 of the
+    eddsa-jcs-2022 (or composite) proofValue (vouch.nonce.replay_key), kept
+    until validUntil plus the skew.
+
+    Raises:
+      ValueError: the credential's proofs are not a shape the verifier accepts.
+    """
+    issuer = _issuer_did(credential) or ""
+    proofs = _read_proofs(credential, issuer, timefmt.resolve_now(now), clock_skew_seconds)
+    if isinstance(proofs, str):
+        raise ValueError(proofs)
+    return _replay_identity(credential, proofs, clock_skew_seconds)
+
+
+def remember_once(
+    credential: Dict[str, Any],
+    replay_store: Optional[Any] = None,
+    clock_skew_seconds: Union[int, float] = 30,
+    max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
+) -> Optional[str]:
+    """Mark a credential that has passed every other check as used, for flows
+    that verify it in several steps (a fleet chain, an identity chain).
+
+    ``replay_store`` None means the process-wide default store, False means
+    no replay tracking. A credential valid longer than ``max_replay_window``
+    is not remembered (it is meant to be shown many times).
+
+    Returns:
+      None when it may be accepted, otherwise the refusal ("this credential
+      was already used", or why the store could not answer).
+    """
+    from .nonce import NonceStoreError
+
+    store = _replay_store_for(replay_store, default_replay_store)
+    if store is None or replay_window_too_long(credential, max_replay_window):
+        return None
+    mark = getattr(store, "check_and_mark_sync", None)
+    if not callable(mark):
+        return "the replay store has no synchronous check-and-mark"
+    try:
+        key, expires_at = replay_identity(credential, clock_skew_seconds)
+        first_use = mark(key, expires_at)
+    except (NonceStoreError, TypeError, ValueError):
+        return "the replay store could not answer"
+    return None if first_use is True else REASON_REPLAYED
+
+
+def replay_window_too_long(
+    credential: Dict[str, Any],
+    max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
+) -> bool:
+    """True when a verified credential's validity window is longer than the
+    replay window: it is meant to be shown many times, so it is not tracked.
+
+    Raises:
+      ValueError: ``max_replay_window`` is not a positive number of seconds.
+    """
+    from .nonce import check_replay_window
+
+    return _window_seconds(credential) > check_replay_window(max_replay_window)
+
+
+# ---------------------------------------------------------------------------
+# Replay protection, on by default
+# ---------------------------------------------------------------------------
+
+#: The answer when a credential is presented a second time.
+REASON_REPLAYED = "this credential was already used"
+
+_process_store_lock = threading.Lock()
+_process_store: Optional[Any] = None
+
+
+def default_replay_store() -> Any:
+    """The in-memory replay store the one-call verifiers share in this
+    process (``Verifier.verify`` and ``vouch.verify``). A ``Verifier`` or
+    ``AsyncVerifier`` object keeps its own."""
+    global _process_store
+    with _process_store_lock:
+        if _process_store is None:
+            from .nonce import MemoryNonceTracker
+
+            _process_store = MemoryNonceTracker()
+        return _process_store
+
+
+def _replay_store_for(choice: Any, default: Callable[[], Any]) -> Optional[Any]:
+    """None or the default for "remember credentials" (the default), False
+    for "do not", or a store to use (for example a shared Redis store)."""
+    if choice is False:
+        return None
+    if choice is None or choice is True:
+        return default()
+    return choice
+
+
+# ---------------------------------------------------------------------------
+# The verifier
+# ---------------------------------------------------------------------------
+
+
 class Verifier:
     """
-    Verifies Vouch Credentials using Ed25519 public keys.
+    Verifies Vouch Credentials using Ed25519 (and ML-DSA-44) public keys.
 
-    Validates the Data Integrity proof, the validity window, and the intent,
-    and can resolve the issuer's public key from its did:web document.
+    Validates the Data Integrity proof, the validity window, the intent, any
+    delegation chain, and the credential's status, and finds the issuer's key
+    from trusted roots, ``did:key`` or the issuer's did:web document.
 
     Example:
       >>> valid, passport = Verifier.verify(credential, public_key=issuer_key)
+      >>> valid, passport = Verifier.verify(credential)  # finds the key itself
     """
 
     # Cache for resolved DID public keys
@@ -194,28 +736,74 @@ class Verifier:
         trusted_roots: Optional[Dict[str, str]] = None,
         allow_did_resolution: bool = True,
         clock_skew_seconds: int = 30,
+        *,
+        replay_store: Optional[Any] = None,
+        check_status: bool = True,
+        status_fetch: Optional[Callable[[str], Dict[str, Any]]] = None,
+        require_post_quantum: bool = False,
+        max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
+        fetch_budget_seconds: float = DEFAULT_FETCH_BUDGET_SECONDS,
+        require_trusted_issuer: bool = False,
     ):
         """
         Initialize the Verifier.
 
         Args:
-          trusted_roots: Dict mapping DIDs to their public JWK strings.
-          allow_did_resolution: If True, attempt to fetch unknown DIDs.
-          clock_skew_seconds: Allowed clock drift for timestamp validation.
+          trusted_roots: Dict mapping DIDs (or bare domains, short for their
+            did:web) to their public JWK strings. These keys are used for those
+            issuers, and these DIDs are the trusted starting points of
+            delegation chains.
+          allow_did_resolution: If True, fetch did:web documents for keys.
+          clock_skew_seconds: Allowed clock drift for timestamp validation,
+            0 to 120 seconds.
+          replay_store: Vouch Protocol remembers every short-lived credential
+            (valid 12 hours or less) it accepts until it expires, so the same
+            credential can never be used twice.
+            By default this verifier keeps its own in-memory store. Pass a
+            shared store (for example vouch.nonce.RedisNonceTracker) when
+            several servers verify, or False to turn replay protection off.
+          check_status: Check a credential's credentialStatus (default on).
+          status_fetch: Optional ``url -> status list credential`` fetcher.
+          require_post_quantum: Require the post-quantum proof on every
+            credential and grant.
+          max_replay_window: With replay protection on, credentials valid this
+            long or less (default 12 hours) are single use; a longer-lived
+            credential is accepted without being remembered.
+          fetch_budget_seconds: The most time one verification spends
+            fetching DID documents and status lists.
+          require_trusted_issuer: Accept only issuers in ``trusted_roots``
+            (an offline allowlist); any other issuer is refused, even a
+            did:key whose signature verifies.
+
+        Raises:
+          ValueError: the clock skew is outside 0 to 120 seconds.
         """
+        from .nonce import MemoryNonceTracker
+        from .trusted_roots import normalize_root
+
+        timefmt.check_clock_skew(clock_skew_seconds)
         self._trusted_roots: Dict[str, jwk.JWK] = {}
         self._allow_resolution = allow_did_resolution
         self._clock_skew = clock_skew_seconds
+        self._replay_store = _replay_store_for(replay_store, MemoryNonceTracker)
+        self._check_status = check_status
+        self._status_fetch = status_fetch
+        self._require_post_quantum = require_post_quantum
+        from .nonce import check_replay_window
+
+        self._max_replay_window = check_replay_window(max_replay_window)
+        self._fetch_budget = fetch_budget_seconds
+        self._require_trusted_issuer = require_trusted_issuer
 
         if trusted_roots:
             for did, key_json in trusted_roots.items():
                 try:
-                    self._trusted_roots[did] = jwk.JWK.from_json(key_json)
+                    self._trusted_roots[normalize_root(did)] = jwk.JWK.from_json(key_json)
                 except Exception as e:
-                    logger.warning(f"Invalid key for {did}: {e}")
+                    logger.warning(f"Invalid trusted root key ({type(e).__name__})")
 
     def _get_public_key(self, did: str) -> Optional[jwk.JWK]:
-        """Get public key from trusted roots or resolve from DID."""
+        """Get public key from trusted roots or resolve from DID (legacy)."""
 
         # Check trusted roots first
         if did in self._trusted_roots:
@@ -242,10 +830,8 @@ class Verifier:
 
     def _resolve_did_web(self, did: str) -> Optional[jwk.JWK]:
         """
-        Resolve a did:web identifier to its public key.
-
-        Args:
-          did: A did:web identifier (e.g., did:web:example.com)
+        Resolve a did:web identifier to its first Ed25519 JWK (legacy helper;
+        credential verification uses the key each proof names instead).
 
         Returns:
           JWK public key or None if resolution fails.
@@ -268,13 +854,15 @@ class Verifier:
             return None
 
         except Exception as e:
-            logger.debug(f"DID resolution failed for {did}: {e}")
+            logger.debug(f"DID resolution failed ({type(e).__name__})")
             return None
 
     def add_trusted_root(self, did: str, public_key_jwk: str) -> None:
-        """Add a trusted DID and its public key."""
+        """Add a trusted DID (or bare domain) and its public key."""
+        from .trusted_roots import normalize_root
+
         try:
-            self._trusted_roots[did] = jwk.JWK.from_json(public_key_jwk)
+            self._trusted_roots[normalize_root(did)] = jwk.JWK.from_json(public_key_jwk)
         except Exception as e:
             raise ValueError(f"Invalid JWK: {e}")
 
@@ -287,6 +875,39 @@ class Verifier:
     # ------------------------------------------------------------------
 
     @staticmethod
+    def check_structure_only(
+        credential: Union[Dict[str, Any], str],
+        *,
+        now: Optional[datetime] = None,
+        clock_skew_seconds: int = 30,
+        expected_resource: Optional[str] = None,
+    ) -> VerifyOutcome:
+        """Check a credential's shape and dates WITHOUT checking any signature.
+
+        This never says who made the credential: anyone can write one that
+        passes. Use it to reject junk early or to show a credential, never to
+        trust one. It returns no passport.
+
+        Returns:
+          ``(shape_ok, None)``, with ``reason`` set when it is not.
+        """
+        moment = timefmt.resolve_now(now)
+        timefmt.check_clock_skew(clock_skew_seconds)
+        cred = _parse_credential(credential)
+        if cred is None:
+            return _refuse("the credential is not a JSON object")
+        try:
+            problem = _structure_problem(cred, moment, clock_skew_seconds, expected_resource)
+            if problem is None:
+                proofs = _read_proofs(cred, _issuer_did(cred) or "", moment, clock_skew_seconds)
+                problem = proofs if isinstance(proofs, str) else None
+        except _CONTENT_ERRORS:
+            problem = "the credential is malformed"
+        if problem is not None:
+            return _refuse(problem)
+        return VerifyOutcome(True, None, None)
+
+    @staticmethod
     def verify(
         credential: Union[Dict[str, Any], str],
         public_key: Optional[Union[Ed25519PublicKey, str]] = None,
@@ -296,217 +917,119 @@ class Verifier:
         trusted_roots: Optional[Any] = None,
         now: Optional[datetime] = None,
         mldsa44_public_key: Optional[Union[bytes, str]] = None,
-    ) -> Tuple[bool, Optional[CredentialPassport]]:
+        allow_did_resolution: bool = True,
+        require_post_quantum: bool = False,
+        expected_resource: Optional[str] = None,
+        check_status: bool = True,
+        status_fetch: Optional[Callable[[str], Dict[str, Any]]] = None,
+        replay_store: Optional[Any] = None,
+        max_depth: Optional[int] = None,
+        mldsa44_key_resolver: Optional[Callable[[str], Any]] = None,
+        max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
+        fetch_budget_seconds: float = DEFAULT_FETCH_BUDGET_SECONDS,
+    ) -> VerifyOutcome:
         """
         Verify a Verifiable Credential issued under Vouch Protocol v1.0.
 
-        Performs the full verification flow per Specification §8.1:
-          1. Parse the credential.
-          2. Verify the Data Integrity proof (eddsa-jcs-2022).
-          3. Validate temporal claims (validFrom, validUntil).
-          4. Validate the required `intent.resource` binding.
-          5. Verify the embedded delegation chain, if any
-             (`verify_delegation_chain`, Specification §9.3).
-          6. Build a CredentialPassport.
+        A "valid" answer always means the credential's proof was checked:
+
+          1. Parse the credential and check its shape (contexts, types,
+             issuer, vouchVersion, intent.resource, validity window, and every
+             proof's type, cryptosuite, purpose and verificationMethod).
+          2. For a delegation chain: refuse one larger than 1 MiB, and require
+             trusted starting points, before any signature is checked.
+          3. Find the issuer's key: `public_key` when given; otherwise the
+             issuer's did:key, or the key its did:web document lists under
+             assertionMethod for the verificationMethod the proof names. No
+             key means "not valid".
+          4. Verify the proof. A proof set (eddsa-jcs-2022 plus
+             mldsa44-jcs-2024) needs both to verify; so does the earlier
+             composite `hybrid-eddsa-mldsa44-jcs-2026` proof. When the caller
+             supplies an ML-DSA-44 key or sets `require_post_quantum`, or the
+             issuer's DID document publishes an ML-DSA-44 key, a classical
+             proof alone is refused.
+          5. Verify the delegation chain (Specification §9.3).
+          6. Check credentialStatus, when present (unless `check_status=False`).
+          7. Accept the credential only once: Vouch Protocol remembers every
+             short-lived credential (valid 12 hours or less) it accepts until it
+             expires, so the same credential can
+             never be used twice.
 
         Args:
           credential: A Vouch Credential dict OR a JSON-encoded string.
-          public_key: An `Ed25519PublicKey` instance, or a Multikey string,
-            or None. If None, the credential's own proof is not checked; the
-            delegation chain, if present, is still verified.
-          clock_skew_seconds: Allowed clock drift for timestamp validation.
-          key_resolver: Optional `did -> key` callable used to resolve the keys
-            of the delegation chain's grant issuers. `did:key` issuers always
-            resolve offline.
-          trusted_roots: Optional root anchors for the delegation chain: either
-            a `{did: key}` map (keys are also used for resolution) or a list of
-            DIDs. When given, the chain's root issuer must be one of them.
-          now: Evaluation time for the validity windows (default: now, UTC).
-          mldsa44_public_key: The issuer's ML-DSA-44 public key (raw bytes or
-            a Multikey string), needed to verify a post-quantum proof set
-            (`proof` is an array of an eddsa-jcs-2022 and an mldsa44-jcs-2024
-            proof). Both proofs must verify. Supplying it also requires a
-            proof set: a single classical proof is then refused.
+          public_key: The issuer's key (`Ed25519PublicKey`, Multikey or JWK),
+            for offline verification. If None, the key is found as in step 3.
+          clock_skew_seconds: Allowed clock drift, 0 to 120 seconds.
+          key_resolver: Optional `did -> key` callable, asked for the issuer's
+            key when `public_key` is not given, and for the keys of the
+            delegation chain's grant issuers. Returning None passes the
+            question on to did:key and did:web resolution.
+          trusted_roots: The trusted starting points for a delegation chain:
+            a list of DIDs (a bare domain means its did:web), or a
+            `{did: key}` map (its keys are also used for those issuers). When
+            None, `VOUCH_TRUSTED_ROOTS` or the list saved with `vouch trust`
+            is used. A chained credential with no trusted roots is refused.
+          now: Evaluation time, timezone-aware (default: now, UTC). A naive
+            datetime is refused.
+          mldsa44_public_key: The issuer's ML-DSA-44 public key (1312 raw bytes
+            or a Multikey string). Supplying it requires a post-quantum proof.
+          allow_did_resolution: Fetch did:web documents for keys (default
+            True). With False only `public_key`, `trusted_roots` keys,
+            `key_resolver` and did:key are used.
+          require_post_quantum: Require the post-quantum proof on the
+            credential and on every delegation grant.
+          expected_resource: When given, intent.resource must equal it.
+          check_status: Check credentialStatus (default True). Turning it off
+            means a revoked credential still verifies.
+          status_fetch: Optional `url -> status list credential` fetcher.
+          replay_store: Where accepted credentials are remembered. By default
+            one in-memory store shared by `Verifier.verify` and `vouch.verify`
+            in this process; pass a shared store (Redis) when several servers
+            verify, or False to turn replay protection off.
+          max_depth: Optional most links a delegation chain may have. There is
+            no fixed depth limit.
+          mldsa44_key_resolver: Optional `did -> ML-DSA-44 key` callable for
+            delegation grant issuers.
+          max_replay_window: With replay protection on, credentials valid this
+            long or less (default 12 hours) are single use; a longer-lived
+            credential is accepted without being remembered.
+          fetch_budget_seconds: The most time this verification spends
+            fetching DID documents and status lists.
 
         Returns:
-          Tuple of (is_valid, CredentialPassport or None).
+          A :class:`VerifyOutcome`: unpacks as `(is_valid, CredentialPassport
+          or None)` and carries `.reason` when not valid.
 
         Raises:
-          MissingMLDSA44KeyError: the credential carries a proof set and
-            `public_key` was given but no ML-DSA-44 key was.
+          MissingMLDSA44KeyError: `public_key` was given, the credential
+            carries a post-quantum proof, and no ML-DSA-44 key was given.
+          vouch.timefmt.ProtocolTimeError: `now` is naive or the skew is out
+            of range.
+          TypeError: `trusted_roots` is not a list of DIDs or a map.
         """
-        if not credential:
-            return False, None
-
-        # Parse if given as a JSON string
-        try:
-            if isinstance(credential, str):
-                cred = json.loads(credential)
-            else:
-                cred = credential
-        except json.JSONDecodeError as e:
-            logger.debug(f"Invalid credential JSON: {e}")
-            return False, None
-
-        if not isinstance(cred, dict):
-            return False, None
-
-        # A `proof` array is a post-quantum proof set: an eddsa-jcs-2022 proof
-        # alongside an mldsa44-jcs-2024 proof. Both halves must verify, so the
-        # ML-DSA-44 key is required whenever the proof is checked.
-        is_proof_set = isinstance(cred.get("proof"), list)
-        if public_key is not None and is_proof_set:
-            if mldsa44_public_key is None:
-                raise MissingMLDSA44KeyError(
-                    "this credential carries an ML-DSA-44 post-quantum proof; pass "
-                    "mldsa44_public_key= (raw bytes or Multikey) or publish the key in "
-                    "the issuer's DID document. A did:key identifier encodes only the "
-                    "Ed25519 key."
-                )
-            ml_raw = _coerce_mldsa44_public_key(mldsa44_public_key)
-            resolved = _coerce_ed25519_public_key(public_key)
-            if ml_raw is None or resolved is None:
-                logger.debug("Could not coerce the Ed25519 or ML-DSA-44 public key")
-                return False, None
-            try:
-                from . import data_integrity_hybrid
-
-                if not data_integrity_hybrid.verify_dual(
-                    cred, ed25519_public_key=resolved, mldsa44_public_key=ml_raw
-                ):
-                    logger.debug("Post-quantum proof set verification failed")
-                    return False, None
-            except (ValueError, InvalidSignature) as e:
-                logger.debug(f"Proof set verification raised: {e}")
-                return False, None
-        elif public_key is not None and mldsa44_public_key is not None:
-            # The caller requires post-quantum; a single classical proof (for
-            # example a proof set with its ML-DSA-44 half stripped) is refused.
-            logger.debug("An ML-DSA-44 key was supplied but the credential has no proof set")
-            return False, None
-
-        # Verify the Data Integrity proof if a key was provided
-        if public_key is not None and not is_proof_set:
-            try:
-                resolved = _coerce_ed25519_public_key(public_key)
-                if resolved is None:
-                    logger.debug("Could not coerce public_key to Ed25519PublicKey")
-                    return False, None
-                if not data_integrity.verify_proof(cred, resolved):
-                    logger.debug("Data Integrity proof verification failed")
-                    return False, None
-            except ValueError as e:
-                logger.debug(f"Proof verification raised: {e}")
-                return False, None
-            except InvalidSignature:
-                return False, None
-
-        # Bind the proof to the issuer and enforce its purpose. A signature is
-        # only meaningful if the key that made it is the issuer's key, used for
-        # the right purpose. Without this, a key trusted for issuer A could sign
-        # a credential claiming issuer B (cross-issuer reuse), and a proof made
-        # for an unrelated purpose could be replayed as an assertion.
-        raw_proof = cred.get("proof")
-        proofs = raw_proof if isinstance(raw_proof, list) else [raw_proof]
-        for proof in proofs:
-            if not isinstance(proof, dict):
-                continue
-            if proof.get("proofPurpose") != "assertionMethod":
-                logger.debug("Proof proofPurpose is not assertionMethod")
-                return False, None
-            issuer = cred.get("issuer")
-            issuer_did = issuer[0] if isinstance(issuer, list) and issuer else issuer
-            vm = proof.get("verificationMethod")
-            if isinstance(issuer_did, str) and issuer_did:
-                if not isinstance(vm, str) or not vm:
-                    logger.debug("Proof missing verificationMethod")
-                    return False, None
-                if vm.split("#", 1)[0] != issuer_did:
-                    logger.debug("verificationMethod does not belong to issuer")
-                    return False, None
-
-        # Validate temporal claims
-        now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-        valid_from = _parse_iso8601(cred.get("validFrom"))
-        valid_until = _parse_iso8601(cred.get("validUntil"))
-
-        if valid_until is None or valid_from is None:
-            logger.debug("Credential missing validFrom or validUntil")
-            return False, None
-
-        skew = clock_skew_seconds
-        if (now - valid_until).total_seconds() > skew:
-            logger.debug("Credential expired")
-            return False, None
-        if (valid_from - now).total_seconds() > skew:
-            logger.debug("Credential not yet valid")
-            return False, None
-
-        # Validate required intent.resource binding (§5.4.1, §8.4)
-        subject = cred.get("credentialSubject") or {}
-        if not isinstance(subject, dict):
-            return False, None
-        intent = subject.get("intent") or {}
-        if not isinstance(intent, dict):
-            return False, None
-        resource = intent.get("resource")
-        if not resource:
-            logger.debug("Credential missing required intent.resource")
-            return False, None
-
-        # Verify the delegation chain (Specification §9.3): each grant's
-        # signature, the parent -> child linkage, expiry, and non-expansion.
-        if subject.get("delegationChain"):
-            chain_reason = verify_delegation_chain(
-                cred,
+        moment = timefmt.resolve_now(now)
+        timefmt.check_clock_skew(clock_skew_seconds)
+        return _verify(
+            credential,
+            explicit_key=public_key,
+            explicit_ml_key=mldsa44_public_key,
+            source=_KeySource(
                 key_resolver=key_resolver,
-                trusted_roots=trusted_roots,
-                clock_skew_seconds=skew,
-                now=now,
-            )
-            if chain_reason is not None:
-                logger.debug(f"Delegation chain rejected: {chain_reason}")
-                return False, None
-
-        # Build the CredentialPassport
-        chain = []
-        for raw_link in subject.get("delegationChain", []) or []:
-            try:
-                chain.append(
-                    CredentialDelegationLink(
-                        issuer=raw_link.get("issuer", ""),
-                        subject=raw_link.get("subject", ""),
-                        intent=raw_link.get("intent", {}) or {},
-                        valid_from=raw_link.get("validFrom"),
-                        valid_until=raw_link.get("validUntil"),
-                        parent_proof_value=raw_link.get("parentProofValue"),
-                    )
-                )
-            except Exception as e:  # pragma: no cover
-                logger.debug(f"Invalid delegation link: {e}")
-
-        rep_score = subject.get("reputationScore")
-        if rep_score is not None:
-            try:
-                rep_score = int(rep_score)
-            except (TypeError, ValueError):
-                rep_score = None
-
-        passport = CredentialPassport(
-            sub=subject.get("id", ""),
-            iss=cred.get("issuer", "")
-            if isinstance(cred.get("issuer"), str)
-            else (cred.get("issuer") or [""])[0],
-            valid_from=cred.get("validFrom", ""),
-            valid_until=cred.get("validUntil", ""),
-            credential_id=cred.get("id", ""),
-            intent=intent,
-            raw_credential=cred,
-            reputation_score=rep_score,
-            delegation_chain=chain,
+                mldsa44_key_resolver=mldsa44_key_resolver,
+                allow_did_resolution=allow_did_resolution,
+                fetch_budget_seconds=fetch_budget_seconds,
+            ),
+            trusted_roots=trusted_roots,
+            moment=moment,
+            skew=clock_skew_seconds,
+            require_post_quantum=require_post_quantum,
+            expected_resource=expected_resource,
+            check_status=check_status,
+            status_fetch=status_fetch,
+            replay_store=_replay_store_for(replay_store, default_replay_store),
+            max_depth=max_depth,
+            max_replay_window=max_replay_window,
         )
-
-        return True, passport
 
     def check_vouch_credential(
         self,
@@ -515,131 +1038,456 @@ class Verifier:
         key_resolver: Optional[Callable[[str], Any]] = None,
         trusted_roots: Optional[Any] = None,
         mldsa44_public_key: Optional[Union[bytes, str]] = None,
-    ) -> Tuple[bool, Optional[CredentialPassport]]:
+        now: Optional[datetime] = None,
+        expected_resource: Optional[str] = None,
+        check_status: Optional[bool] = None,
+        replay_store: Optional[Any] = None,
+        require_post_quantum: Optional[bool] = None,
+        max_depth: Optional[int] = None,
+    ) -> VerifyOutcome:
         """
-        Verify a W3C Vouch Credential, resolving the issuer key from trusted
-        roots or via DID resolution (`did:web`). For a post-quantum proof set
-        the ML-DSA-44 key comes from `mldsa44_public_key` or, for did:web, from
-        the issuer's DID document.
+        Verify a W3C Vouch Credential, finding the issuer's key from this
+        verifier's trusted roots, did:key, or (when allowed) the issuer's
+        did:web document, using the verificationMethod each proof names.
+
+        For a post-quantum proof the ML-DSA-44 key comes from
+        `mldsa44_public_key` or the issuer's DID document; a did:key issuer
+        has none, so its post-quantum credential is refused. When the issuer's
+        DID document publishes an ML-DSA-44 key, its credentials must carry
+        the post-quantum proof.
 
         Delegation-chain grant issuers resolve through `key_resolver` when
-        given, otherwise through this verifier's own trusted roots and DID
-        resolution.
+        given, otherwise through this verifier's trusted roots and DID
+        resolution. The chain's trusted starting points are `trusted_roots`,
+        else this verifier's trusted roots, else `VOUCH_TRUSTED_ROOTS` or the
+        saved list.
 
-        Mirrors `check_vouch()` for the modern credential format.
+        Other options default to this verifier's settings; see
+        :meth:`Verifier.verify`.
         """
-        if not credential:
-            return False, None
+        return self._check(
+            credential,
+            key_resolver=key_resolver,
+            trusted_roots=trusted_roots,
+            mldsa44_public_key=mldsa44_public_key,
+            now=now,
+            expected_resource=expected_resource,
+            check_status=check_status,
+            replay_store=replay_store,
+            require_post_quantum=require_post_quantum,
+            max_depth=max_depth,
+        )
 
-        try:
-            cred = json.loads(credential) if isinstance(credential, str) else credential
-            if not isinstance(cred, dict):
-                return False, None
-
-            issuer_did = cred.get("issuer")
-            if isinstance(issuer_did, list):
-                issuer_did = issuer_did[0] if issuer_did else ""
-            if not issuer_did:
-                return False, None
-
-            # Determine which verification method the proof points at
-            proof = cred.get("proof") or {}
-            vm_id = proof.get("verificationMethod") if isinstance(proof, dict) else None
-            ml_vm_id = None
-            if isinstance(proof, list):
-                for p in proof:
-                    if not isinstance(p, dict):
-                        continue
-                    if p.get("cryptosuite") == data_integrity.CRYPTOSUITE_ID:
-                        vm_id = p.get("verificationMethod")
-                    elif str(p.get("cryptosuite", "")).startswith("mldsa44"):
-                        ml_vm_id = p.get("verificationMethod")
-
-            public_key = self._resolve_credential_public_key(issuer_did, vm_id)
-            if public_key is None:
-                logger.warning(f"Could not resolve Multikey/JWK for: {issuer_did}")
-                return False, None
-
-            ml_key = mldsa44_public_key
-            if ml_key is None and isinstance(proof, list):
-                ml_key = self._resolve_mldsa44_public_key(issuer_did, ml_vm_id)
-        except Exception as e:
-            logger.debug(f"check_vouch_credential error: {e}")
-            return False, None
-
-        # Outside the try: a missing ML-DSA-44 key is reported to the caller,
-        # not swallowed as a bare False.
-        try:
-            return Verifier.verify(
-                cred,
-                public_key=public_key,
-                clock_skew_seconds=self._clock_skew,
-                key_resolver=key_resolver or self._resolve_credential_public_key,
-                trusted_roots=trusted_roots,
-                mldsa44_public_key=ml_key,
-            )
-        except MissingMLDSA44KeyError:
-            raise
-        except Exception as e:
-            logger.debug(f"check_vouch_credential error: {e}")
-            return False, None
+    def _check(
+        self,
+        credential: Any,
+        *,
+        public_key: Any = None,
+        key_resolver: Optional[Callable[[str], Any]] = None,
+        trusted_roots: Optional[Any] = None,
+        mldsa44_public_key: Any = None,
+        now: Optional[datetime] = None,
+        expected_resource: Optional[str] = None,
+        check_status: Optional[bool] = None,
+        replay_store: Optional[Any] = None,
+        require_post_quantum: Optional[bool] = None,
+        max_depth: Optional[int] = None,
+        document_loader: Optional[Callable[[str, float], Any]] = None,
+        fetch_timeout: float = DEFAULT_FETCH_TIMEOUT_SECONDS,
+    ) -> VerifyOutcome:
+        """One verification with this verifier's settings (shared by the sync
+        and async verifiers)."""
+        moment = timefmt.resolve_now(now)
+        roots = trusted_roots
+        if roots is None and self._trusted_roots:
+            roots = list(self._trusted_roots)
+        if replay_store is False:
+            store = None
+        elif replay_store is None or replay_store is True:
+            store = self._replay_store
+        else:
+            store = replay_store
+        return _verify(
+            credential,
+            explicit_key=public_key,
+            explicit_ml_key=mldsa44_public_key,
+            source=_KeySource(
+                trusted_keys=self._trusted_roots,
+                key_resolver=key_resolver,
+                allow_did_resolution=self._allow_resolution,
+                fetch_budget_seconds=self._fetch_budget,
+                fetch_timeout=fetch_timeout,
+                document_loader=document_loader,
+            ),
+            trusted_roots=roots,
+            moment=moment,
+            skew=self._clock_skew,
+            require_post_quantum=(
+                self._require_post_quantum if require_post_quantum is None else require_post_quantum
+            ),
+            expected_resource=expected_resource,
+            check_status=self._check_status if check_status is None else check_status,
+            status_fetch=self._status_fetch,
+            replay_store=store,
+            max_depth=max_depth,
+            max_replay_window=self._max_replay_window,
+            allowed_issuers=set(self._trusted_roots) if self._require_trusted_issuer else None,
+        )
 
     def _resolve_mldsa44_public_key(
         self, did: str, verification_method_id: Optional[str] = None
     ) -> Optional[bytes]:
-        """The issuer's ML-DSA-44 key from its DID document (did:web only;
-        did:key encodes only Ed25519)."""
-        if not (self._allow_resolution and did.startswith("did:web:")):
+        """The issuer's ML-DSA-44 key from its DID document, for the method
+        the proof names (did:web only; did:key encodes only Ed25519)."""
+        if not (self._allow_resolution and did.startswith("did:web:") and verification_method_id):
             return None
-        try:
-            doc = did_web.resolve_did_web_sync(did)
-        except Exception as e:  # noqa: BLE001 - unresolvable means "no key"
-            logger.debug(f"DID resolution failed for {did}: {e}")
-            return None
-        return doc.get_mldsa44_public_key(verification_method_id) or doc.get_mldsa44_public_key()
+        return _KeySource(allow_did_resolution=True).keys(did, None, verification_method_id).mldsa44
 
     def _resolve_credential_public_key(
         self,
         did: str,
         verification_method_id: Optional[str] = None,
     ) -> Optional[Ed25519PublicKey]:
-        """Resolve an Ed25519PublicKey for the modern credential path."""
-        # Trusted root override (legacy JWK form is acceptable, we coerce)
+        """Resolve an Ed25519PublicKey for the modern credential path.
+
+        Trusted roots first, then did:key, then (when allowed) the did:web
+        document's assertionMethod key named by `verification_method_id`.
+        Without a method id, a did:web document's key is used only when the
+        document lists exactly one Ed25519 assertionMethod key.
+        """
         if did in self._trusted_roots:
-            jwk_obj = self._trusted_roots[did]
-            try:
-                jwk_dict = json.loads(jwk_obj.export_public())
-                from jwcrypto.common import base64url_decode
-
-                if jwk_dict.get("kty") == "OKP" and jwk_dict.get("crv") == "Ed25519":
-                    return Ed25519PublicKey.from_public_bytes(base64url_decode(jwk_dict["x"]))
-            except Exception:  # pragma: no cover
-                pass
-
-        # did:key is self-certifying: the public key is encoded in the DID
-        # itself, so it resolves offline with no network and is allowed even
-        # when allow_did_resolution is False.
+            return _coerce_any_public_key(self._trusted_roots[did])
         if did.startswith("did:key:"):
             return _resolve_did_key(did)
-
         if not (self._allow_resolution and did.startswith("did:web:")):
             return None
-
-        try:
-            doc = did_web.resolve_did_web_sync(did)
-            return doc.get_ed25519_public_key(verification_method_id)
-        except Exception as e:
-            logger.debug(f"DID resolution failed for {did}: {e}")
+        source = _KeySource(allow_did_resolution=True)
+        if verification_method_id:
+            return source.keys(did, verification_method_id, None).ed25519
+        doc = source._document(did)
+        if doc is None or doc.id != did:
             return None
+        found = []
+        for ref in doc._assertion_ids(did):
+            try:
+                found.append(doc.assertion_key(did, ref, "Ed25519"))
+            except ValueError:
+                continue
+        return _ed25519_from_raw(found[0]) if len(found) == 1 else None
+
+
+def _resolve_roots(trusted_roots: Optional[Any]) -> Tuple[Dict[str, Any], Optional[List[str]]]:
+    """The caller's trusted roots, else the environment or saved list."""
+    keys, dids = _normalize_trusted_roots(trusted_roots)
+    if dids is None:
+        from .trusted_roots import default_roots
+
+        dids = default_roots()
+    return keys, dids
+
+
+def _chain_prefilter(cred: Dict[str, Any], chain: List[Any], root_dids: List[str]) -> Optional[str]:
+    """What the link fields alone say about a chain, before any key or DID
+    document is fetched (D30): every link names an issuer and a subject, each
+    link's issuer is the previous link's subject, the last link's subject is
+    the credential's issuer, and the first link's issuer is a trusted root.
+    The full checks, against the signed grants, still run afterwards."""
+    for link in chain:
+        if (
+            not isinstance(link, dict)
+            or not isinstance(link.get("issuer"), str)
+            or not isinstance(link.get("subject"), str)
+        ):
+            return "malformed_delegation"
+    for i in range(1, len(chain)):
+        if chain[i - 1]["subject"] != chain[i]["issuer"]:
+            return "delegation_subject_issuer_mismatch"
+    if chain[-1]["subject"] != _issuer_did(cred):
+        return "delegation_subject_issuer_mismatch"
+    if chain[0]["issuer"] not in root_dids:
+        return "untrusted_principal"
+    return None
+
+
+def _window_seconds(cred: Dict[str, Any]) -> float:
+    span = timefmt.parse_protocol_time_ns(cred["validUntil"]) - timefmt.parse_protocol_time_ns(
+        cred["validFrom"]
+    )
+    return span / 1_000_000_000
+
+
+def _verify(
+    credential: Any,
+    *,
+    explicit_key: Any,
+    explicit_ml_key: Any,
+    source: _KeySource,
+    trusted_roots: Optional[Any],
+    moment: datetime,
+    skew: Union[int, float],
+    require_post_quantum: bool,
+    expected_resource: Optional[str],
+    check_status: bool,
+    status_fetch: Optional[Callable[[str], Dict[str, Any]]],
+    replay_store: Optional[Any],
+    max_depth: Optional[int],
+    max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
+    allowed_issuers: Optional[Iterable[str]] = None,
+) -> VerifyOutcome:
+    cred = _parse_credential(credential)
+    if cred is None:
+        return _refuse("the credential is not a JSON object")
+
+    # Caller configuration is checked first, so a bad setting is an error
+    # whatever the credential holds.
+    from .nonce import check_replay_window
+
+    check_replay_window(max_replay_window)
+    root_keys, root_dids = _resolve_roots(trusted_roots)
+    for did, key in root_keys.items():
+        source._trusted.setdefault(did, key)
+
+    try:
+        problem = _structure_problem(cred, moment, skew, expected_resource)
+        if problem is not None:
+            return _refuse(problem)
+        issuer = _issuer_did(cred) or ""
+        if allowed_issuers is not None and issuer not in allowed_issuers:
+            return _refuse("the issuer is not one of the trusted keys")
+        proofs = _read_proofs(cred, issuer, moment, skew)
+        if isinstance(proofs, str):
+            return _refuse(proofs)
+
+        chain = _chain_of(cred)
+        if chain is not None:
+            from .attenuation import chain_budget_exceeded
+
+            try:
+                if chain_budget_exceeded(chain, max_depth=max_depth, max_bytes=MAX_CHAIN_BYTES):
+                    return _refuse(REASON_BUDGET)
+            except ValueError:
+                return _refuse("malformed_delegation")
+            if not root_dids:
+                return _refuse(REASON_UNTRUSTED_START)
+            # From the link fields alone, before any key or document is
+            # fetched: the chain is continuous and starts at a trusted root.
+            early = _chain_prefilter(cred, chain, root_dids)
+            if early is not None:
+                return _refuse(REASON_START_NOT_LISTED if early == "untrusted_principal" else early)
+
+        # The issuer's keys.
+        if explicit_key is not None:
+            pinned = _coerce_ed25519_public_key(explicit_key)
+            if pinned is None:
+                return _refuse("the public key given is not a usable Ed25519 key")
+            if issuer.startswith("did:key:"):
+                # For a did:key issuer the key is the one the DID encodes.
+                did_key_key = _resolve_did_key(issuer)
+                if did_key_key is None or _matching_did_key(pinned, did_key_key) is None:
+                    return _refuse("the public key given is not the did:key issuer's key")
+            keys = _Keys(ed25519=pinned)
+        else:
+            keys = source.keys(
+                issuer, proofs.ed_vm, proofs.ml_vm if proofs.kind != "single" else None
+            )
+            if keys.ed25519 is None:
+                return _refuse(REASON_NO_KEY)
+        if explicit_ml_key is not None:
+            keys.mldsa44 = _coerce_mldsa44_public_key(explicit_ml_key)
+            if keys.mldsa44 is None:
+                return _refuse("the ML-DSA-44 public key given is not a 1312-byte key")
+
+        reason = _check_proofs(
+            cred,
+            proofs,
+            keys,
+            post_quantum=(
+                require_post_quantum or explicit_ml_key is not None or keys.publishes_mldsa44
+            ),
+            explicit=explicit_key is not None,
+        )
+        if reason is not None:
+            return _refuse(reason)
+
+        grants: List[Dict[str, Any]] = []
+        if chain is not None:
+            chain_reason, grants = _check_chain(
+                cred,
+                chain,
+                source=source,
+                root_dids=root_dids,
+                moment=moment,
+                skew=skew,
+                require_post_quantum=require_post_quantum,
+            )
+            if chain_reason is not None:
+                if chain_reason == "untrusted_principal":
+                    return _refuse(REASON_START_NOT_LISTED)
+                return _refuse(chain_reason)
+    except MissingMLDSA44KeyError:
+        raise
+    except _CONTENT_ERRORS as e:
+        return _refuse(f"the credential is malformed ({type(e).__name__})")
+
+    if check_status:
+        # The credential's own status, then every grant's, each checked
+        # against a status list signed by that credential's issuer.
+        from . import status_list
+
+        for checked, checked_proofs, checked_keys in [(cred, proofs, keys)] + [
+            (grant, None, None) for grant in grants
+        ]:
+            if "credentialStatus" not in checked:
+                continue
+            if status_fetch is None and not source._allow_resolution:
+                # Offline means no fetch: a status that cannot be read is
+                # not a good status.
+                result = status_list.StatusCheckResult(
+                    False, status_list.STATUS_UNAVAILABLE, "offline: the status list is not fetched"
+                )
+            elif status_fetch is None and source.remaining() <= 0:
+                result = status_list.StatusCheckResult(
+                    False, status_list.STATUS_UNAVAILABLE, "the fetch time budget is spent"
+                )
+            else:
+                result = status_list.check_credential_status(
+                    checked,
+                    fetch=status_fetch,
+                    key_resolver=_status_key_resolver(
+                        _issuer_did(checked) or "", checked_proofs, checked_keys, source
+                    ),
+                    now=moment,
+                    clock_skew_seconds=skew,
+                    # The same budget as the DID documents: each list fetch
+                    # gets only the time left.
+                    deadline=source._deadline,
+                )
+            if not result.ok:
+                # A grant's status has its own reason: "delegation_revoked",
+                # "delegation_suspended", "delegation_status_unavailable".
+                return _refuse(result.reason if checked is cred else f"delegation_{result.reason}")
+
+    if replay_store is not None:
+        from .nonce import NonceStoreError
+
+        # Single use applies to credentials valid for the replay window or
+        # less; a longer-lived one is meant to be shown again and is not
+        # remembered (so the store never keeps anything past that window).
+        if replay_window_too_long(cred, max_replay_window):
+            return VerifyOutcome(True, _passport(cred, grants), None)
+        mark = getattr(replay_store, "check_and_mark_sync", None)
+        if not callable(mark):
+            return _refuse("the replay store has no synchronous check-and-mark")
+        try:
+            key, expires_at = _replay_identity(cred, proofs, skew)
+            first_use = mark(key, expires_at, moment.timestamp())
+        except (NonceStoreError, TypeError, ValueError):
+            return _refuse("the replay store could not answer")
+        if first_use is not True:
+            return _refuse(REASON_REPLAYED)
+
+    return VerifyOutcome(True, _passport(cred, grants), None)
+
+
+def _check_proofs(
+    cred: Dict[str, Any],
+    proofs: _Proofs,
+    keys: _Keys,
+    *,
+    post_quantum: bool,
+    explicit: bool,
+) -> Optional[str]:
+    """None when the credential's proof (or both proofs) verify."""
+    from . import data_integrity_hybrid as hybrid
+
+    if proofs.kind == "single":
+        if post_quantum:
+            return "a post-quantum proof is required"
+        single = {k: v for k, v in cred.items() if k != "proof"}
+        single["proof"] = proofs.eddsa
+        if not data_integrity.verify_proof(single, keys.ed25519):
+            return "the signature does not verify"
+        return None
+
+    if keys.mldsa44 is None:
+        if explicit:
+            raise MissingMLDSA44KeyError(
+                "this credential carries an ML-DSA-44 post-quantum proof; pass "
+                "mldsa44_public_key= (raw bytes or Multikey) or publish the key in "
+                "the issuer's DID document. A did:key identifier encodes only the "
+                "Ed25519 key."
+            )
+        return "no ML-DSA-44 key to check the post-quantum proof with"
+
+    if proofs.kind == "composite":
+        ok = hybrid.verify_hybrid_proof(
+            cred, ed25519_public_key=keys.ed25519, mldsa44_public_key=keys.mldsa44
+        )
+    else:
+        ok = hybrid.verify_dual(
+            cred, ed25519_public_key=keys.ed25519, mldsa44_public_key=keys.mldsa44
+        )
+    return None if ok else "the signature does not verify"
+
+
+def _status_key_resolver(
+    issuer: str, proofs: Optional[_Proofs], keys: Optional[_Keys], source: _KeySource
+) -> Callable[[str, str], Any]:
+    """Keys for the status list's proof: the issuer's keys already found for
+    the same verificationMethod, else the same sources as the credential."""
+
+    def resolve(did: str, vm: str) -> Any:
+        if did != issuer:
+            return None
+        if proofs is not None and keys is not None:
+            if vm == proofs.ed_vm and keys.ed25519 is not None:
+                return keys.ed25519
+            if vm == proofs.ml_vm and keys.mldsa44 is not None:
+                return keys.mldsa44
+        found = source.keys(did, vm, vm)
+        return found.ed25519 if found.ed25519 is not None else found.mldsa44
+
+    return resolve
+
+
+def _passport(cred: Dict[str, Any], grants: List[Dict[str, Any]]) -> CredentialPassport:
+    from .signer import _parent_proof_binding_value
+
+    chain = []
+    for grant in grants:
+        intent = grant["credentialSubject"]["intent"]
+        chain.append(
+            CredentialDelegationLink(
+                issuer=_issuer_did(grant) or "",
+                subject=intent.get("delegatee", ""),
+                intent=dict(intent),
+                valid_from=grant.get("validFrom"),
+                valid_until=grant.get("validUntil"),
+                parent_proof_value=_parent_proof_binding_value(grant)[:64],
+            )
+        )
+    subject = cred["credentialSubject"]
+    rep_score = subject.get("reputationScore")
+    if isinstance(rep_score, bool) or not isinstance(rep_score, int) or not 0 <= rep_score <= 100:
+        rep_score = None
+    subject_id = subject.get("id")
+    credential_id = cred.get("id")
+    return CredentialPassport(
+        sub=subject_id if isinstance(subject_id, str) else "",
+        iss=_issuer_did(cred) or "",
+        valid_from=cred["validFrom"],
+        valid_until=cred["validUntil"],
+        credential_id=credential_id if isinstance(credential_id, str) else "",
+        intent=subject["intent"],
+        raw_credential=cred,
+        reputation_score=rep_score,
+        delegation_chain=chain,
+    )
 
 
 # ---------------------------------------------------------------------------
 # One-line verification (the receiving-side counterpart to vouch.protect)
 # ---------------------------------------------------------------------------
-
-# A cached resolver-enabled Verifier so the convenience helper does not rebuild
-# (and re-warm DID caches) on every call.
-_DEFAULT_VERIFIER: Optional["Verifier"] = None
 
 
 def verify(
@@ -650,31 +1498,56 @@ def verify(
     key_resolver: Optional[Callable[[str], Any]] = None,
     trusted_roots: Optional[Any] = None,
     mldsa44_public_key: Optional[Union[bytes, str]] = None,
-) -> Tuple[bool, Optional[CredentialPassport]]:
+    now: Optional[datetime] = None,
+    expected_resource: Optional[str] = None,
+    check_status: bool = True,
+    replay_store: Optional[Any] = None,
+    require_post_quantum: bool = False,
+    status_fetch: Optional[Callable[[str], Dict[str, Any]]] = None,
+    max_depth: Optional[int] = None,
+    clock_skew_seconds: int = 30,
+    mldsa44_key_resolver: Optional[Callable[[str], Any]] = None,
+    max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
+    fetch_budget_seconds: float = DEFAULT_FETCH_BUDGET_SECONDS,
+) -> VerifyOutcome:
     """Verify a Vouch Credential in one line.
 
     The receiving-side counterpart to ``vouch.protect`` / ``vouch.sign_intent``::
 
         ok, passport = vouch.verify(credential)
+        ok, passport = vouch.verify(credential, trusted_roots=["yourcompany.com"])
 
     Args:
       credential: a Vouch Credential dict or JSON string. If ``None``, verifies
         the credential most recently signed in this execution context
         (``vouch.current_credential()``) - handy right after a protected call.
       public_key: an optional Multikey/JWK/``Ed25519PublicKey`` for OFFLINE
-        verification. If omitted, the issuer's key is resolved automatically
-        from trusted roots or ``did:web``.
+        verification. If omitted, the issuer's key is found from its DID
+        (did:key offline, did:web through its DID document).
       allow_did_resolution: set ``False`` to forbid network DID resolution
-        (offline-only). With a ``public_key`` it still governs how delegation
-        chain grant issuers are resolved.
-      key_resolver / trusted_roots: see :meth:`Verifier.verify`; used for the
-        delegation chain.
+        (offline-only).
+      key_resolver: see :meth:`Verifier.verify`; used for the delegation chain.
+      trusted_roots: the trusted starting points of a delegation chain (a bare
+        domain means its did:web). When omitted, ``VOUCH_TRUSTED_ROOTS`` or
+        the list saved with ``vouch trust`` is used; a chained credential with
+        none is refused.
       mldsa44_public_key: the issuer's ML-DSA-44 key for a post-quantum proof
-        set (raw bytes or Multikey). Without it, a did:web issuer's DID document
-        is consulted; a missing key raises :class:`MissingMLDSA44KeyError`.
+        (raw bytes or Multikey). Without it, a did:web issuer's DID document
+        is consulted.
+      replay_store: Vouch Protocol remembers every short-lived credential
+        (valid 12 hours or less) it accepts until it expires, so the same
+        credential can never be used twice. By default
+        the store is in memory, shared with ``Verifier.verify`` in this process;
+        if you run more than one server, give them one shared store (for
+        example ``vouch.nonce.RedisNonceTracker``). False turns it off.
+      now, expected_resource, check_status, require_post_quantum,
+      status_fetch, max_depth, clock_skew_seconds, mldsa44_key_resolver,
+      max_replay_window, fetch_budget_seconds: see :meth:`Verifier.verify`;
+      every one is passed through.
 
     Returns:
-      ``(is_valid, CredentialPassport | None)``.
+      ``(is_valid, CredentialPassport | None)``, with ``.reason`` when not
+      valid.
     """
     if credential is None:
         # Lazy import avoids a hard dependency cycle at module load time.
@@ -682,29 +1555,26 @@ def verify(
 
         credential = current_credential()
         if credential is None:
-            return False, None
+            return _refuse("there is no credential to verify")
 
-    global _DEFAULT_VERIFIER
-    if _DEFAULT_VERIFIER is None or _DEFAULT_VERIFIER._allow_resolution != allow_did_resolution:
-        _DEFAULT_VERIFIER = Verifier(allow_did_resolution=allow_did_resolution)
-    resolver = key_resolver or _DEFAULT_VERIFIER._resolve_credential_public_key
-
-    # Offline path: a key was handed to us for the credential itself.
-    if public_key is not None:
-        return Verifier.verify(
-            credential,
-            public_key=public_key,
-            key_resolver=resolver,
-            trusted_roots=trusted_roots,
-            mldsa44_public_key=mldsa44_public_key,
-        )
-
-    # Auto-resolving path: reuse a cached resolver-enabled Verifier.
-    return _DEFAULT_VERIFIER.check_vouch_credential(
+    return Verifier.verify(
         credential,
-        key_resolver=resolver,
+        public_key=public_key,
+        clock_skew_seconds=clock_skew_seconds,
+        key_resolver=key_resolver,
         trusted_roots=trusted_roots,
+        now=now,
         mldsa44_public_key=mldsa44_public_key,
+        allow_did_resolution=allow_did_resolution,
+        require_post_quantum=require_post_quantum,
+        expected_resource=expected_resource,
+        check_status=check_status,
+        status_fetch=status_fetch,
+        replay_store=replay_store,
+        max_depth=max_depth,
+        mldsa44_key_resolver=mldsa44_key_resolver,
+        max_replay_window=max_replay_window,
+        fetch_budget_seconds=fetch_budget_seconds,
     )
 
 
@@ -720,10 +1590,29 @@ def verify_delegation_chain(
     trusted_roots: Optional[Any] = None,
     clock_skew_seconds: int = 30,
     now: Optional[datetime] = None,
+    require_post_quantum: bool = False,
+    mldsa44_key_resolver: Optional[Callable[[str], Any]] = None,
+    allow_did_resolution: bool = False,
+    max_depth: Optional[int] = None,
 ) -> Optional[str]:
     """
     Verify a credential's embedded `delegationChain`. Returns None when the
     chain is valid (or absent), otherwise a stable reason code.
+
+    First, before any signature is checked:
+
+      - a present delegationChain is a list (null, {}, "", 0
+        or false is malformed)                          -> malformed_delegation
+      - the chain is encoded no larger than 1 MiB (and no
+        longer than `max_depth` links, when given; there
+        is no fixed depth limit)                        -> verifier_budget_exceeded
+      - trusted starting points are known: `trusted_roots`,
+        else VOUCH_TRUSTED_ROOTS or the list saved with
+        `vouch trust`                                   -> untrusted_principal
+      - from the link fields alone: each link's issuer is
+        the previous link's subject, the last subject is
+        the credential's issuer                         -> delegation_subject_issuer_mismatch
+        and the first issuer is a trusted root          -> untrusted_principal
 
     Each link embeds the signed grant it was derived from (`parentCredential`).
     For every link, in order (first failure wins):
@@ -731,8 +1620,11 @@ def verify_delegation_chain(
       - the link carries a signed grant              -> delegation_link_unsigned
       - the grant's issuer is the link's issuer      -> delegation_link_issuer_mismatch
       - the issuer's key resolves                    -> delegation_issuer_key_unresolved
-      - the grant's eddsa-jcs-2022 proof verifies,
-        made by the issuer for assertionMethod       -> delegation_signature_invalid
+      - every proof on the grant is the issuer's, for
+        assertionMethod, and its eddsa-jcs-2022 proof
+        verifies; with `require_post_quantum` (or
+        when the grant issuer's DID document publishes
+        an ML-DSA-44 key) its post-quantum proof too  -> delegation_signature_invalid
       - `parentProofValue`, if present, binds to it  -> delegation_link_tampered
       - the grant names a delegatee ...              -> delegation_no_delegatee
         ... who is the link's subject                -> delegation_subject_mismatch
@@ -743,34 +1635,80 @@ def verify_delegation_chain(
 
       - each link's subject is the next link's issuer, and the last link's
         subject is the credential's issuer          -> delegation_subject_issuer_mismatch
-      - the root issuer is trusted (only when
-        `trusted_roots` is given)                   -> untrusted_principal
+      - the root issuer is one of the trusted roots -> untrusted_principal
       - no step is broader than its parent on action, target, resource, time,
         rate, or policy (`vouch.attenuation.non_expansion`; the leaf credential
         is the last step)                           -> scope_exceeds_parent:<dimension>
 
     Keys resolve from `trusted_roots` (when it is a `{did: key}` map), then
-    `key_resolver`, then `did:key` (offline). Revocation is not checked here;
-    combine with a status-list or registry check.
+    `key_resolver`, then `did:key` (offline), then (with
+    `allow_did_resolution`) the did:web document's assertionMethod key that
+    the grant's proof names. Revocation is not checked here; the full
+    verifier checks a grant's credentialStatus with the credential's.
     """
-    from .attenuation import capability_view, first_broader_step
-    from .signer import _parent_proof_binding_value
-
-    try:
-        cred = json.loads(credential) if isinstance(credential, str) else credential
-    except json.JSONDecodeError:
-        return "malformed_delegation"
-    if not isinstance(cred, dict):
+    moment = timefmt.resolve_now(now)
+    timefmt.check_clock_skew(clock_skew_seconds)
+    cred = _parse_credential(credential)
+    if cred is None:
         return "malformed_delegation"
     subject = cred.get("credentialSubject")
-    chain = subject.get("delegationChain") if isinstance(subject, dict) else None
-    if not chain:
+    if not isinstance(subject, dict) or "delegationChain" not in subject:
         return None
+    chain = subject["delegationChain"]
+    # A present delegationChain must be a list: null, {}, "", 0 or false is
+    # malformed, never "no chain" (D29). An empty list is no chain.
     if not isinstance(chain, list):
         return "malformed_delegation"
+    if not chain:
+        return None
+    from .attenuation import chain_budget_exceeded
 
-    moment = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    root_keys, root_dids = _normalize_trusted_roots(trusted_roots)
+    try:
+        if chain_budget_exceeded(chain, max_depth=max_depth, max_bytes=MAX_CHAIN_BYTES):
+            return REASON_BUDGET
+    except ValueError:
+        return "malformed_delegation"
+    root_keys, root_dids = _resolve_roots(trusted_roots)
+    if not root_dids:
+        return "untrusted_principal"
+    # The link fields alone, before any key or DID document is fetched (D30).
+    early = _chain_prefilter(cred, chain, root_dids)
+    if early is not None:
+        return early
+    source = _KeySource(
+        trusted_keys=root_keys,
+        key_resolver=key_resolver,
+        mldsa44_key_resolver=mldsa44_key_resolver,
+        allow_did_resolution=allow_did_resolution,
+    )
+    try:
+        reason, _grants = _check_chain(
+            cred,
+            chain,
+            source=source,
+            root_dids=root_dids,
+            moment=moment,
+            skew=clock_skew_seconds,
+            require_post_quantum=require_post_quantum,
+        )
+    except _CONTENT_ERRORS:
+        return "malformed_delegation"
+    return reason
+
+
+def _check_chain(
+    cred: Dict[str, Any],
+    chain: List[Any],
+    *,
+    source: _KeySource,
+    root_dids: List[str],
+    moment: datetime,
+    skew: Union[int, float],
+    require_post_quantum: bool,
+) -> Tuple[Optional[str], List[Dict[str, Any]]]:
+    """(reason or None, the verified grants in order)."""
+    from .attenuation import capability_view, first_broader_step
+    from .signer import _parent_proof_binding_value
 
     grants: List[Dict[str, Any]] = []
     for link in chain:
@@ -779,75 +1717,136 @@ def verify_delegation_chain(
             or not isinstance(link.get("issuer"), str)
             or not isinstance(link.get("subject"), str)
         ):
-            return "malformed_delegation"
+            return "malformed_delegation", []
         grant = link.get("parentCredential")
         if not isinstance(grant, dict) or not isinstance(grant.get("proof"), (dict, list)):
-            return "delegation_link_unsigned"
+            return "delegation_link_unsigned", []
         grant_issuer = _issuer_did(grant)
-        if grant_issuer != link["issuer"]:
-            return "delegation_link_issuer_mismatch"
-        key = _resolve_chain_key(grant_issuer, root_keys, key_resolver)
-        if key is None:
-            return "delegation_issuer_key_unresolved"
-        if not _verify_grant_proof(grant, grant_issuer, key):
-            return "delegation_signature_invalid"
-        bound = link.get("parentProofValue")
-        if bound is not None and bound != _parent_proof_binding_value(grant)[:64]:
-            return "delegation_link_tampered"
+        if grant_issuer is None or grant_issuer != link["issuer"]:
+            return "delegation_link_issuer_mismatch", []
+        verdict = _verify_grant(grant, grant_issuer, source, require_post_quantum, moment, skew)
+        if verdict is not None:
+            return verdict, []
+        if "parentProofValue" in link:
+            bound = link["parentProofValue"]
+            if not isinstance(bound, str):
+                return "malformed_delegation", []  # present but null or not text (D29)
+            if bound != _parent_proof_binding_value(grant)[:64]:
+                return "delegation_link_tampered", []
         grant_subject = grant.get("credentialSubject")
         grant_intent = grant_subject.get("intent") if isinstance(grant_subject, dict) else None
         delegatee = grant_intent.get("delegatee") if isinstance(grant_intent, dict) else None
-        if not delegatee:
-            return "delegation_no_delegatee"
+        if not isinstance(delegatee, str) or not delegatee:
+            return "delegation_no_delegatee", []
         if delegatee != link["subject"]:
-            return "delegation_subject_mismatch"
-        valid_from = _parse_iso8601(grant.get("validFrom"))
-        valid_until = _parse_iso8601(grant.get("validUntil"))
-        if valid_from is None or valid_until is None:
-            return "malformed_delegation"
-        if (moment - valid_until).total_seconds() > clock_skew_seconds:
-            return "delegation_expired"
-        if (valid_from - moment).total_seconds() > clock_skew_seconds:
-            return "delegation_not_yet_valid"
+            return "delegation_subject_mismatch", []
+        if grant.get("validFrom") is None or grant.get("validUntil") is None:
+            return "malformed_delegation", []
+        try:
+            state = timefmt.window_state(
+                moment, grant.get("validFrom"), grant.get("validUntil"), skew
+            )
+        except timefmt.ProtocolTimeError:
+            return "malformed_delegation", []
+        if state == "expired":
+            return "delegation_expired", []
+        if state == "not_yet_valid":
+            return "delegation_not_yet_valid", []
+        if state == "inverted":
+            return "malformed_delegation", []
         grants.append(grant)
 
     for i in range(1, len(chain)):
         if chain[i - 1]["subject"] != chain[i]["issuer"]:
-            return "delegation_subject_issuer_mismatch"
+            return "delegation_subject_issuer_mismatch", []
     if chain[-1]["subject"] != _issuer_did(cred):
-        return "delegation_subject_issuer_mismatch"
+        return "delegation_subject_issuer_mismatch", []
 
-    if root_dids is not None and chain[0]["issuer"] not in root_dids:
-        return "untrusted_principal"
+    if chain[0]["issuer"] not in root_dids:
+        return "untrusted_principal", []
 
     views = [capability_view(g) for g in grants] + [capability_view(cred)]
     dimension = first_broader_step(views)
     if dimension is not None:
-        return f"scope_exceeds_parent:{dimension}"
-    return None
+        return f"scope_exceeds_parent:{dimension}", []
+    return None, grants
 
 
-def _issuer_did(credential: Dict[str, Any]) -> Optional[str]:
-    issuer = credential.get("issuer")
-    if isinstance(issuer, list):
-        issuer = issuer[0] if issuer else None
-    if isinstance(issuer, dict):
-        issuer = issuer.get("id")
-    return issuer if isinstance(issuer, str) else None
+def _verify_grant(
+    grant: Dict[str, Any],
+    issuer: str,
+    source: _KeySource,
+    require_post_quantum: bool,
+    moment: datetime,
+    skew: Union[int, float],
+) -> Optional[str]:
+    """None when the grant's proof (or proofs) verify with the issuer's keys."""
+    raw = grant.get("proof")
+    members = raw if isinstance(raw, list) else [raw]
+    for proof in members:
+        if not isinstance(proof, dict):
+            return "delegation_signature_invalid"
+        if proof.get("proofPurpose") != _ASSERTION:
+            return "delegation_signature_invalid"
+        vm = proof.get("verificationMethod")
+        if not isinstance(vm, str) or vm.split("#", 1)[0] != issuer:
+            return "delegation_signature_invalid"
+    proofs = _read_proofs(grant, issuer, moment, skew)
+    if isinstance(proofs, str):
+        return "delegation_signature_invalid"
+    keys = source.keys(issuer, proofs.ed_vm, proofs.ml_vm if proofs.kind != "single" else None)
+    if keys.ed25519 is None:
+        return "delegation_issuer_key_unresolved"
+    post_quantum = require_post_quantum or keys.publishes_mldsa44
+    try:
+        if proofs.kind == "single":
+            if post_quantum:
+                return "delegation_signature_invalid"
+            ok = _check_proofs(grant, proofs, keys, post_quantum=False, explicit=False) is None
+        elif proofs.kind == "set" and not post_quantum and keys.mldsa44 is None:
+            # A classical verifier checks the classical member of the set.
+            classical = _Proofs("single", eddsa=proofs.eddsa)
+            ok = _check_proofs(grant, classical, keys, post_quantum=False, explicit=False) is None
+        else:
+            # The composite cannot be split, and a set checked for its
+            # post-quantum half needs both members to verify.
+            ok = _check_proofs(grant, proofs, keys, post_quantum=True, explicit=False) is None
+    except (ValueError, InvalidSignature):
+        ok = False
+    return None if ok else "delegation_signature_invalid"
 
 
 def _normalize_trusted_roots(
     trusted_roots: Optional[Any],
 ) -> Tuple[Dict[str, Any], Optional[List[str]]]:
-    """`{did: key}` -> (keys, dids); `[did, ...]` / `did` -> ({}, dids); None -> ({}, None)."""
+    """`{did: key}` -> (keys, dids); `[did, ...]` / `did` -> ({}, dids); None -> ({}, None).
+
+    A bare domain means its did:web identifier.
+
+    Raises:
+      TypeError: trusted_roots is not a map, a string, or a list of strings.
+      ValueError: an entry is not a DID or domain name.
+    """
+    from .trusted_roots import normalize_root
+
     if trusted_roots is None:
         return {}, None
     if isinstance(trusted_roots, Mapping):
-        return dict(trusted_roots), list(trusted_roots.keys())
+        keys: Dict[str, Any] = {}
+        for did, key in trusted_roots.items():
+            if not isinstance(did, str):
+                raise TypeError("trusted_roots keys must be DIDs (strings)")
+            keys[normalize_root(did)] = key
+        return keys, list(keys)
     if isinstance(trusted_roots, str):
-        return {}, [trusted_roots]
+        return {}, [normalize_root(trusted_roots)]
     if isinstance(trusted_roots, Iterable):
-        return {}, [str(d) for d in trusted_roots]
+        dids = []
+        for did in trusted_roots:
+            if not isinstance(did, str):
+                raise TypeError("trusted_roots must be a list of DIDs (strings)")
+            dids.append(normalize_root(did))
+        return {}, dids
     raise TypeError("trusted_roots must be a {did: key} map or a list of DIDs")
 
 
@@ -856,27 +1855,20 @@ def _resolve_chain_key(
     root_keys: Dict[str, Any],
     key_resolver: Optional[Callable[[str], Any]],
 ) -> Optional[Ed25519PublicKey]:
+    """The Ed25519 key for a grant issuer from the caller's sources (roots,
+    resolver, did:key). Kept for callers of the earlier helper."""
     if not did:
         return None
-    if did in root_keys:
-        return _coerce_any_public_key(root_keys[did])
-    if key_resolver is not None:
-        try:
-            candidate = key_resolver(did)
-        except Exception as e:  # noqa: BLE001 - an unresolvable key is a refusal
-            logger.debug(f"key_resolver failed for {did}: {e}")
-            candidate = None
-        if candidate is not None:
-            return _coerce_any_public_key(candidate)
-    if did.startswith("did:key:"):
-        return _resolve_did_key(did)
-    return None
+    return (
+        _KeySource(trusted_keys=root_keys, key_resolver=key_resolver).keys(did, None, None).ed25519
+    )
 
 
 def _coerce_mldsa44_public_key(key: Union[bytes, str]) -> Optional[bytes]:
-    """Raw ML-DSA-44 public key bytes from raw bytes or a Multikey string."""
+    """Raw ML-DSA-44 public key bytes (exactly 1312) from raw bytes or a
+    Multikey string."""
     if isinstance(key, (bytes, bytearray)):
-        return bytes(key)
+        return bytes(key) if len(key) == multikey.PUBLIC_KEY_LENGTHS["ML-DSA-44"] else None
     if isinstance(key, str) and key.startswith("z"):
         try:
             alg, raw = multikey.decode(key)
@@ -897,27 +1889,11 @@ def _coerce_any_public_key(key: Any) -> Optional[Ed25519PublicKey]:
 
 
 def _verify_grant_proof(grant: Dict[str, Any], issuer_did: str, key: Ed25519PublicKey) -> bool:
-    """Verify a grant's eddsa-jcs-2022 proof (the classical member of a proof set)."""
-    raw = grant.get("proof")
-    proofs = raw if isinstance(raw, list) else [raw]
-    for proof in proofs:
-        if not isinstance(proof, dict):
-            continue
-        if proof.get("cryptosuite") not in (None, data_integrity.CRYPTOSUITE_ID):
-            continue
-        if proof.get("proofPurpose") != "assertionMethod":
-            continue
-        vm = proof.get("verificationMethod")
-        if not isinstance(vm, str) or vm.split("#", 1)[0] != issuer_did:
-            continue
-        candidate = {k: v for k, v in grant.items() if k != "proof"}
-        candidate["proof"] = proof
-        try:
-            if data_integrity.verify_proof(candidate, key):
-                return True
-        except (ValueError, InvalidSignature):
-            continue
-    return False
+    """Verify a grant's eddsa-jcs-2022 proof with `key` (every proof on the
+    grant must be the issuer's, for assertionMethod)."""
+    source = _KeySource(trusted_keys={issuer_did: key})
+    moment = datetime.now(timezone.utc)
+    return _verify_grant(grant, issuer_did, source, False, moment, 30) is None
 
 
 # ---------------------------------------------------------------------------
@@ -930,14 +1906,18 @@ def _resolve_did_key(did: str) -> Optional[Ed25519PublicKey]:
 
     ``did:key:z6Mk...`` carries the multicodec-tagged public key in the DID
     string, so there is no network resolution. Returns None for non-Ed25519
-    did:key values or malformed input.
+    did:key values, malformed input, or a key the strict Ed25519 rules refuse.
     """
+    from .ed25519_check import public_key_from_bytes
+
+    if not isinstance(did, str) or not did.startswith("did:key:"):
+        return None  # exactly "did:key:" first: no leading space, no prefix text
     try:
-        mk = did.split("did:key:", 1)[1]
+        mk = did[len("did:key:") :]
         alg, raw = multikey.decode(mk)
         if alg == "Ed25519":
-            return Ed25519PublicKey.from_public_bytes(raw)
-    except (IndexError, ValueError):
+            return public_key_from_bytes(raw)
+    except (IndexError, ValueError, AttributeError):
         return None
     return None
 
@@ -945,8 +1925,19 @@ def _resolve_did_key(did: str) -> Optional[Ed25519PublicKey]:
 def _coerce_ed25519_public_key(
     public_key: Union[Ed25519PublicKey, str, Dict[str, Any]],
 ) -> Optional[Ed25519PublicKey]:
-    """Accept Ed25519PublicKey, Multikey string, or JWK dict/string."""
+    """Accept Ed25519PublicKey, Multikey string, or JWK dict/string.
+
+    Every form is checked with the strict Ed25519 rules
+    (vouch.ed25519_check): a non-canonical, off-curve or small-order key is
+    refused (None).
+    """
+    from .ed25519_check import WeakKeyError, check_public_key, public_key_from_bytes, raw_public_key
+
     if isinstance(public_key, Ed25519PublicKey):
+        try:
+            check_public_key(raw_public_key(public_key))
+        except WeakKeyError:
+            return None
         return public_key
 
     # Multikey string (z-prefixed base58btc)
@@ -954,7 +1945,7 @@ def _coerce_ed25519_public_key(
         try:
             alg, raw = multikey.decode(public_key)
             if alg == "Ed25519":
-                return Ed25519PublicKey.from_public_bytes(raw)
+                return public_key_from_bytes(raw)
         except ValueError:
             return None
         return None
@@ -976,7 +1967,7 @@ def _coerce_ed25519_public_key(
         from jwcrypto.common import base64url_decode
 
         try:
-            return Ed25519PublicKey.from_public_bytes(base64url_decode(jwk_dict["x"]))
+            return public_key_from_bytes(base64url_decode(jwk_dict["x"]))
         except Exception:
             return None
 
@@ -984,17 +1975,11 @@ def _coerce_ed25519_public_key(
 
 
 def _parse_iso8601(value: Optional[str]) -> Optional[datetime]:
-    """Parse VC datetime strings. Returns timezone-aware UTC datetime."""
-    if not value or not isinstance(value, str):
+    """Parse a protocol time (the strict grammar of vouch.timefmt). Returns a
+    timezone-aware UTC datetime, or None when the value does not follow it."""
+    if not isinstance(value, str):
         return None
     try:
-        # Accept "...Z" and "...+00:00" forms
-        if value.endswith("Z"):
-            dt = datetime.fromisoformat(value[:-1] + "+00:00")
-        else:
-            dt = datetime.fromisoformat(value)
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt.astimezone(timezone.utc)
-    except (ValueError, TypeError):
+        return timefmt.parse_protocol_time(value)
+    except timefmt.ProtocolTimeError:
         return None

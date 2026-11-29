@@ -37,10 +37,10 @@ from __future__ import annotations
 import base64
 import hashlib
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from datetime import datetime
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
-from . import data_integrity
+from . import data_integrity, timefmt
 from .jcs import canonicalize
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -63,6 +63,13 @@ REASON_JUSTIFICATION_DIGEST_MISMATCH = "justification_digest_mismatch"
 REASON_EVIDENCE_UNRESOLVED = "evidence_unresolved"
 REASON_EVIDENCE_HASH_MISMATCH = "evidence_hash_mismatch"
 REASON_UNANCHORED_CLAIM = "unanchored_claim"
+REASON_ESCROW_AGENT_MISMATCH = "escrow_agent_mismatch"
+REASON_SEAL_AFTER_DEPOSIT = "seal_after_deposit"
+REASON_SEAL_AFTER_EXECUTION = "seal_after_execution"
+REASON_SEAL_IN_FUTURE = "seal_in_future"
+REASON_MALFORMED_TIME = "malformed_time"
+
+_ASSERTION_METHOD = "assertionMethod"
 
 
 class ReasonedActionError(Exception):
@@ -76,14 +83,43 @@ class ReasonedActionError(Exception):
 
 
 def _iso(dt: datetime) -> str:
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return timefmt.format_protocol_time(dt)
 
 
 def _parse_iso(s: str) -> datetime:
+    """Parse a protocol time with the one strict grammar (vouch.timefmt)."""
     try:
-        return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    except (TypeError, ValueError) as exc:
-        raise ReasonedActionError(f"malformed timestamp: {s!r}") from exc
+        return timefmt.parse_protocol_time(s)
+    except timefmt.ProtocolTimeError as exc:
+        raise ReasonedActionError(f"malformed timestamp: {str(s)[:64]!r}") from exc
+
+
+def _ns(value: Any) -> int:
+    """A protocol time in exact nanoseconds (comparisons use every digit)."""
+    try:
+        return timefmt.parse_protocol_time_ns(value)
+    except timefmt.ProtocolTimeError as exc:
+        raise ReasonedActionError(f"malformed timestamp: {str(value)[:64]!r}") from exc
+
+
+def _issuer_id(value: Any) -> Optional[str]:
+    if isinstance(value, str) and value:
+        return value
+    if isinstance(value, dict) and isinstance(value.get("id"), str) and value["id"]:
+        return value["id"]
+    return None
+
+
+def _proof_bound_to_issuer(credential: Dict[str, Any]) -> bool:
+    """The proof uses proofPurpose assertionMethod and a key of the issuer's DID."""
+    proof = credential.get("proof")
+    issuer = _issuer_id(credential.get("issuer"))
+    if not isinstance(proof, dict) or issuer is None:
+        return False
+    if proof.get("proofPurpose") != _ASSERTION_METHOD:
+        return False
+    vm = proof.get("verificationMethod")
+    return isinstance(vm, str) and vm.split("#", 1)[0] == issuer
 
 
 def _mb64(b: bytes) -> str:
@@ -215,7 +251,7 @@ def build_escrow_receipt(
     party distinct from the agent. In production this is a hosted escrow service or
     a transparency log; :class:`LocalEscrow` is the reference local stand-in.
     """
-    deposited = (deposited_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    deposited = timefmt.resolve_now(deposited_at, "deposited_at")
     receipt: Dict[str, Any] = {
         "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
         "type": ["VerifiableCredential", ESCROW_RECEIPT_TYPE],
@@ -235,23 +271,39 @@ def verify_escrow_receipt(
     receipt: Dict[str, Any],
     escrow_public_key: Any,
 ) -> Tuple[bool, Optional[Dict[str, Any]]]:
-    """Verify an escrow receipt's proof and structure. Returns (ok, subject)."""
+    """Verify an escrow receipt's proof and structure. Returns (ok, subject).
+
+    The proof must use ``proofPurpose: assertionMethod`` with a key of the
+    receipt issuer's DID and verify under ``escrow_public_key``. The subject
+    must name the ``agent`` and carry the ``committedDigest`` and a
+    ``depositedAt`` in the strict protocol time grammar.
+    """
     from vouch.verifier import _coerce_ed25519_public_key
 
-    if ESCROW_RECEIPT_TYPE not in _type_list(receipt):
+    from .nesting import too_deep
+
+    if not isinstance(receipt, dict) or ESCROW_RECEIPT_TYPE not in _type_list(receipt):
+        return False, None
+    if too_deep(receipt):
         return False, None
     resolved = (
         _coerce_ed25519_public_key(escrow_public_key) if escrow_public_key is not None else None
     )
     if resolved is None:
         return False, None
+    if not _proof_bound_to_issuer(receipt):
+        return False, None
     try:
         if not data_integrity.verify_proof(receipt, resolved):
             return False, None
-    except ValueError:
+    except (ValueError, TypeError, RecursionError):
         return False, None
-    subject = receipt.get("credentialSubject") or {}
-    if not subject.get("committedDigest") or not subject.get("depositedAt"):
+    subject = receipt.get("credentialSubject")
+    if not isinstance(subject, dict):
+        return False, None
+    if not subject.get("committedDigest") or not isinstance(subject.get("agent"), str):
+        return False, None
+    if not timefmt.is_protocol_time(subject.get("depositedAt")):
         return False, None
     return True, subject
 
@@ -335,13 +387,13 @@ def sign_reasoned_action(
         raise ReasonedActionError("intent must be a dict with at least action and target")
 
     digest = justification_digest(justification)
-    executed = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    executed = timefmt.resolve_now(valid_from, "valid_from")
 
     jblock: Dict[str, Any] = {
         "commitment": {"algorithm": JUSTIFICATION_ALGORITHM, "digest": digest},
     }
     if sealed_at is not None:
-        jblock["sealedAt"] = _iso(sealed_at.astimezone(timezone.utc))
+        jblock["sealedAt"] = _iso(sealed_at)
     if "commitmentLevel" in justification:
         jblock["commitmentLevel"] = justification["commitmentLevel"]
     if escrow_receipt is not None:
@@ -366,54 +418,105 @@ def check_reasoned_action(
     *,
     escrow_public_key: Any = None,
     require_escrow: bool = False,
+    now: Optional[datetime] = None,
+    clock_skew_seconds: Union[int, float] = 30,
 ) -> Optional[str]:
     """
     Verify a reasoned-action credential; return None on success or a structured
     reason string on failure (one of the ``REASON_*`` constants).
 
-    Checks the agent's proof, the presence of a commitment, and, when an escrow
-    receipt is attached, the receipt's own proof, that its committed digest equals
-    the credential's commitment, and that the deposit time is not after execution
-    (commit-before-execute). Set ``require_escrow`` to reject actions with no
-    escrow receipt.
+    Checks, in order:
+
+    1. The type, and the agent's proof (``proofPurpose: assertionMethod``, a key
+       of the issuer's DID, valid under ``public_key``) -> ``invalid_proof``.
+    2. A commitment digest -> ``missing_commitment``. ``validFrom`` and any
+       ``sealedAt`` follow the strict time grammar -> ``malformed_time``.
+       Times are compared at full (nanosecond) precision.
+    3. ``sealedAt``, when present, is no later than ``validFrom``
+       (``seal_after_execution``) and no later than ``now`` + skew
+       (``seal_in_future``).
+    4. With an escrow receipt: the receipt verifies under
+       ``escrow_public_key`` (``escrow_receipt_invalid``), names this
+       credential's issuer as its agent (``escrow_agent_mismatch``) and its
+       commitment (``escrow_digest_mismatch``); ``sealedAt <= depositedAt``
+       (``seal_after_deposit``), ``depositedAt <= validFrom``
+       (``escrow_after_execution``) and ``depositedAt`` no later than ``now`` +
+       skew (``seal_in_future``).
+
+    Set ``require_escrow`` to reject actions with no escrow receipt
+    (``missing_escrow``). An ``escrowReceipt`` that is present but null is
+    malformed (``escrow_receipt_invalid``), never "no receipt". A credential
+    nested too deeply to canonicalize is ``invalid_proof``.
 
     This does not resolve evidence anchors; that needs the artifacts and is done by
     :func:`verify_justification` with a resolver.
+
+    Raises:
+        vouch.timefmt.ProtocolTimeError: ``now`` is naive or the skew is outside
+            0..120 (a caller error).
     """
     from vouch.verifier import _coerce_ed25519_public_key
 
-    if REASONED_ACTION_TYPE not in _type_list(credential):
+    from .nesting import too_deep
+
+    now_ns = timefmt.datetime_to_ns(timefmt.resolve_now(now))
+    skew_ns = timefmt.check_clock_skew(clock_skew_seconds) * 1_000_000_000
+
+    if not isinstance(credential, dict) or REASONED_ACTION_TYPE not in _type_list(credential):
         return REASON_NOT_REASONED_ACTION
+    if too_deep(credential):
+        return REASON_INVALID_PROOF
 
     resolved = _coerce_ed25519_public_key(public_key) if public_key is not None else None
     if resolved is None:
         return REASON_INVALID_PROOF
+    if not _proof_bound_to_issuer(credential):
+        return REASON_INVALID_PROOF
     try:
         if not data_integrity.verify_proof(credential, resolved):
             return REASON_INVALID_PROOF
-    except ValueError:
+    except (ValueError, TypeError, RecursionError):
         return REASON_INVALID_PROOF
 
-    subject = credential.get("credentialSubject") or {}
-    jblock = subject.get("justification") or {}
-    commitment = jblock.get("commitment") or {}
-    if not commitment.get("digest"):
+    subject = credential.get("credentialSubject")
+    jblock = subject.get("justification") if isinstance(subject, dict) else None
+    if not isinstance(jblock, dict):
+        return REASON_MISSING_COMMITMENT
+    commitment = jblock.get("commitment")
+    if not isinstance(commitment, dict) or not commitment.get("digest"):
         return REASON_MISSING_COMMITMENT
 
-    receipt = jblock.get("escrowReceipt")
-    if receipt is None:
+    try:
+        executed = _ns(credential.get("validFrom"))
+        sealed = _ns(jblock["sealedAt"]) if "sealedAt" in jblock else None
+    except ReasonedActionError:
+        return REASON_MALFORMED_TIME
+    if sealed is not None:
+        if sealed > executed:
+            return REASON_SEAL_AFTER_EXECUTION
+        if sealed > now_ns + skew_ns:
+            return REASON_SEAL_IN_FUTURE
+
+    # A present escrowReceipt that is null is malformed, not absent.
+    if "escrowReceipt" not in jblock:
         return REASON_MISSING_ESCROW if require_escrow else None
+    receipt = jblock["escrowReceipt"]
 
     ok, rsubject = verify_escrow_receipt(receipt, escrow_public_key)
-    if not ok:
+    if not ok or rsubject is None:
         return REASON_ESCROW_INVALID
+    if rsubject.get("agent") != _issuer_id(credential.get("issuer")):
+        return REASON_ESCROW_AGENT_MISMATCH
     if rsubject.get("committedDigest") != commitment.get("digest"):
         return REASON_ESCROW_DIGEST_MISMATCH
 
-    deposited = _parse_iso(rsubject["depositedAt"])
-    executed = _parse_iso(credential.get("validFrom", ""))
+    deposited = _ns(rsubject["depositedAt"])
+    if sealed is not None and sealed > deposited:
+        return REASON_SEAL_AFTER_DEPOSIT
     if deposited > executed:
         return REASON_ESCROW_AFTER_EXECUTION
+    if deposited > now_ns + skew_ns:
+        return REASON_SEAL_IN_FUTURE
     return None
 
 
@@ -423,6 +526,8 @@ def verify_reasoned_action(
     *,
     escrow_public_key: Any = None,
     require_escrow: bool = False,
+    now: Optional[datetime] = None,
+    clock_skew_seconds: Union[int, float] = 30,
 ) -> Tuple[bool, Optional[Dict[str, Any]]]:
     """
     Convenience wrapper over :func:`check_reasoned_action` returning
@@ -433,6 +538,8 @@ def verify_reasoned_action(
         public_key,
         escrow_public_key=escrow_public_key,
         require_escrow=require_escrow,
+        now=now,
+        clock_skew_seconds=clock_skew_seconds,
     )
     if reason is not None:
         return False, None
@@ -488,11 +595,25 @@ def verify_justification(
 
 def _type_list(credential: Dict[str, Any]) -> list:
     t = credential.get("type") or []
-    return [t] if isinstance(t, str) else list(t)
+    if isinstance(t, str):
+        return [t]
+    return list(t) if isinstance(t, list) else []
 
 
 __all__ = [
     "ReasonedActionError",
+    "REASON_INVALID_PROOF",
+    "REASON_NOT_REASONED_ACTION",
+    "REASON_MISSING_COMMITMENT",
+    "REASON_MISSING_ESCROW",
+    "REASON_ESCROW_INVALID",
+    "REASON_ESCROW_DIGEST_MISMATCH",
+    "REASON_ESCROW_AFTER_EXECUTION",
+    "REASON_ESCROW_AGENT_MISMATCH",
+    "REASON_SEAL_AFTER_DEPOSIT",
+    "REASON_SEAL_AFTER_EXECUTION",
+    "REASON_SEAL_IN_FUTURE",
+    "REASON_MALFORMED_TIME",
     "REASONED_ACTION_TYPE",
     "ESCROW_RECEIPT_TYPE",
     "JUSTIFICATION_ALGORITHM",

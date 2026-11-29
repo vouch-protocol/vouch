@@ -49,13 +49,15 @@ case "$COMMIT_SOURCE" in
     merge|squash) exit 0 ;;
 esac
 
-# Get Vouch DID from environment or config
-VOUCH_DID="${VOUCH_DID:-$(git config --get vouch.did 2>/dev/null)}"
+# The trailer names the commit signing key: 'vouch git init' saves its did:key
+# as git config vouch.did, and that wins. VOUCH_DID (often an agent's identity,
+# which can differ from the commit signer) is used only when it is not set.
+CONFIG_DID="$(git config --get vouch.did 2>/dev/null)"
+VOUCH_DID="${CONFIG_DID:-${VOUCH_DID:-}}"
 
 if [ -n "$VOUCH_DID" ]; then
-    # Generate short hash of DID for identification
-    DID_HASH=$(echo -n "$VOUCH_DID" | sha256sum | cut -c1-12)
-    
+    # VOUCH_DID is the did:key of the commit signing key ('vouch git init'
+    # sets it), so a verifier can bind the trailer to the signing key exactly.
     # Append the Vouch identity trailer if not already present. Do not write a
     # Signed-off-by line here: a sign-off must match the commit author for DCO,
     # and the author signs off themselves (git commit -s).
@@ -379,20 +381,46 @@ def cmd_sign(args: argparse.Namespace) -> int:
         return 1
 
 
+# A credential read from a file is a small JSON document; a larger file is
+# not one.
+_MAX_CREDENTIAL_FILE_BYTES = 1024 * 1024 + 64 * 1024
+
+
+def _read_credential_argument(token: str) -> str:
+    """The credential text: the argument itself, or the contents of the file
+    it names (``vouch verify credential.json``)."""
+    if token.lstrip().startswith(("{", "[")) or not os.path.isfile(token):
+        return token
+    with open(token, "r", encoding="utf-8") as f:
+        text = f.read(_MAX_CREDENTIAL_FILE_BYTES + 1)
+    if len(text) > _MAX_CREDENTIAL_FILE_BYTES:
+        raise ValueError(f"{token} is too large to be a credential")
+    return text
+
+
 def cmd_verify(args: argparse.Namespace) -> int:
     """Verify a Vouch Credential."""
     public_key = args.key or os.environ.get("VOUCH_PUBLIC_KEY")
+    # --trust (repeatable); without it the verifier reads VOUCH_TRUSTED_ROOTS,
+    # then the list saved with `vouch trust`.
+    trusted_roots = list(args.trust) if getattr(args, "trust", None) else None
+    # Each run is its own process, so an in-memory replay store would remember
+    # nothing from one run to the next: this inspection check does not use one
+    # (and so it can also show a long-lived credential such as a certificate).
+    no_replay = {"replay_store": False}
 
     try:
         try:
-            credential = json.loads(args.token)
-        except json.JSONDecodeError as e:
+            credential = json.loads(_read_credential_argument(args.token))
+        except (OSError, UnicodeDecodeError, ValueError) as e:
             print(f"Error: credential is not valid JSON: {e}", file=sys.stderr)
             return 1
 
         if public_key:
             key_source = "the key you supplied"
-            valid, passport = Verifier.verify(credential, public_key=public_key)
+            outcome = Verifier.verify(
+                credential, public_key=public_key, trusted_roots=trusted_roots, **no_replay
+            )
         else:
             # No key given: the signature is still checked. Use the key of an
             # identity held in the local keystore, otherwise resolve the
@@ -401,10 +429,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
             local_key = KeyManager().get_public_key(issuer) if isinstance(issuer, str) else None
             if local_key:
                 key_source = "your local keystore"
-                valid, passport = Verifier.verify(credential, public_key=local_key)
+                outcome = Verifier.verify(
+                    credential, public_key=local_key, trusted_roots=trusted_roots, **no_replay
+                )
             else:
                 key_source = "the issuer's DID"
-                valid, passport = resolve_and_verify(credential)
+                outcome = resolve_and_verify(credential, trusted_roots=trusted_roots, **no_replay)
+        valid, passport = outcome
 
         if valid and passport:
             if args.json:
@@ -418,29 +449,87 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     "credential_id": passport.credential_id,
                     "intent": passport.intent,
                 }
+                if passport.delegation_chain:
+                    result["delegation_root"] = passport.delegation_chain[0].issuer
                 print(json.dumps(result, indent=2))
             else:
                 print("✅ VALID")
                 print(f"   Subject: {passport.sub}")
                 print(f"   Issuer:  {passport.iss}")
                 print(f"   Intent:  {json.dumps(passport.intent)}")
+                if passport.delegation_chain:
+                    print(f"   Chain:   starts at {passport.delegation_chain[0].issuer}")
                 print(f"   Signature checked against {key_source}")
             return 0
         else:
+            reason = getattr(outcome, "reason", None)
             if args.json:
                 print(json.dumps({"valid": False}))
             else:
                 print("❌ INVALID")
-                if key_source == "the issuer's DID":
+                if reason:
+                    print(f"   Reason: {reason}")
+                if (
+                    key_source == "the issuer's DID"
+                    and reason == "no key to check the signature with"
+                ):
                     print(
                         "   If the issuer's key is not published at its DID yet, "
                         "pass it with --key."
                     )
+                if reason and reason.startswith("the chain's starting point is not trusted"):
+                    print(
+                        "   Name the starting point with --trust yourcompany.com, or save it "
+                        "once with: vouch trust yourcompany.com"
+                    )
             return 1
 
     except Exception as e:
-        print(f"Error verifying credential: {e}", file=sys.stderr)
+        print(f"Error verifying credential: {type(e).__name__}: {e}", file=sys.stderr)
         return 1
+
+
+def cmd_trust(args: argparse.Namespace) -> int:
+    """Save, list or remove trusted starting points for delegation chains."""
+    from vouch import trusted_roots as roots
+
+    try:
+        if args.command == "untrust":
+            removed = roots.remove_root(args.root)
+            did = roots.normalize_root(args.root)
+            if removed:
+                print(f"No longer trusted: {did}")
+                return 0
+            print(f"{did} was not in your trusted roots.")
+            return 1
+        if args.root:
+            did = roots.add_root(args.root)
+            print(f"Trusted: {did}")
+            print(f"   Saved in {roots.roots_file()}")
+            return 0
+    except roots.TrustedRootError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    except OSError as e:
+        print(f"Error: cannot save the trusted roots: {e}", file=sys.stderr)
+        return 1
+
+    from_env = roots.env_roots()
+    if from_env is not None:
+        print(f"{roots.ENV_VAR} is set, so it is used instead of the saved list:")
+        for did in from_env:
+            print(f"   {did}")
+        if not from_env:
+            print("   (it names no roots)")
+        return 0
+    saved = roots.saved_roots()
+    if not saved:
+        print("No trusted roots saved. Add one with: vouch trust yourcompany.com")
+        return 0
+    print(f"Trusted roots ({roots.roots_file()}):")
+    for did in saved:
+        print(f"   {did}")
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -881,26 +970,11 @@ def _export_vouch_key_to_ssh() -> tuple[str, str]:
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
     private_key_json = os.environ.get("VOUCH_PRIVATE_KEY")
-    did = os.environ.get("VOUCH_DID")
 
     if not private_key_json:
         # Generate new key if none exists
         key = jwk.JWK.generate(kty="OKP", crv="Ed25519")
         private_key_json = key.export_private()
-
-        # Extract raw public key bytes for DID derivation
-        # This is language-agnostic and doesn't depend on JSON serialization format
-        key_dict = json.loads(key.export_private())
-        d_bytes = base64.urlsafe_b64decode(key_dict.get("d") + "==")
-        private_key = Ed25519PrivateKey.from_private_bytes(d_bytes)
-        raw_public_bytes = private_key.public_key().public_bytes(
-            encoding=serialization.Encoding.Raw,
-            format=serialization.PublicFormat.Raw,
-        )
-
-        # DID is derived from raw public key bytes (32 bytes for Ed25519)
-        # This ensures consistent DIDs across all programming languages
-        did = "did:vouch:" + hashlib.sha256(raw_public_bytes).hexdigest()[:12]
     else:
         key = jwk.JWK.from_json(private_key_json)
 
@@ -933,7 +1007,15 @@ def _export_vouch_key_to_ssh() -> tuple[str, str]:
     PRIVATE_KEY_PATH.write_text(ssh_private)
     PRIVATE_KEY_PATH.chmod(0o600)
 
-    return ssh_public, did or "did:vouch:unknown"
+    # The trailer names the signing key itself: its did:key carries the whole
+    # key, so a verifier binds the trailer to the commit's signature exactly.
+    from vouch.verification import did_key_of_ed25519
+
+    raw_public_bytes = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    return ssh_public, did_key_of_ed25519(raw_public_bytes)
 
 
 def _configure_git_signing(ssh_key_path: str, did: str) -> None:
@@ -1153,194 +1235,15 @@ def cmd_git_status(args: argparse.Namespace) -> int:
     return 0
 
 
-def _get_vouch_did_from_commit(commit_hash: str) -> str | None:
-    """Extract Vouch-DID trailer from a commit message."""
-    import re
-
-    result = subprocess.run(
-        ["git", "log", "-1", "--format=%B", commit_hash],
-        capture_output=True,
-        text=True,
-    )
-
-    if result.returncode != 0:
-        return None
-
-    match = re.search(r"Vouch-DID:\s*(\S+)", result.stdout)
-    return match.group(1) if match else None
-
-
-def _get_commit_signature_info(commit_hash: str) -> dict:
-    """Get signature verification info from git."""
-    # Ensure allowed_signers file is configured for SSH verification
-    allowed_signers_path = Path.home() / ".ssh" / "allowed_signers"
-
-    if SSH_KEY_PATH.exists() and not allowed_signers_path.exists():
-        # Create allowed_signers file from Vouch key
-        try:
-            ssh_pubkey = SSH_KEY_PATH.read_text().strip()
-            # Get configured email
-            email_result = subprocess.run(
-                ["git", "config", "--global", "--get", "user.email"],
-                capture_output=True,
-                text=True,
-            )
-            email = email_result.stdout.strip() if email_result.returncode == 0 else "vouch@local"
-
-            # Write allowed_signers file
-            allowed_signers_path.write_text(f"{email} {ssh_pubkey}\n")
-
-            # Configure git to use it
-            subprocess.run(
-                [
-                    "git",
-                    "config",
-                    "--global",
-                    "gpg.ssh.allowedSignersFile",
-                    str(allowed_signers_path),
-                ],
-                capture_output=True,
-            )
-        except Exception as e:
-            logging.debug(f"Could not setup allowed_signers: {e}")
-
-    result = subprocess.run(
-        ["git", "verify-commit", "--raw", commit_hash],
-        capture_output=True,
-        text=True,
-    )
-
-    # Git outputs signature info to stderr
-    output = result.stderr
-
-    info = {
-        "verified": result.returncode == 0,
-        "key_fingerprint": None,
-        "signer": None,
-    }
-
-    # Parse SSH signature info (e.g., "Good signature from...")
-    if "Good signature" in output or "good signature" in output.lower():
-        info["verified"] = True
-
-    # Try to extract key fingerprint
-    for line in output.split("\n"):
-        if "SHA256:" in line:
-            # Extract fingerprint
-            import re
-
-            match = re.search(r"SHA256:(\S+)", line)
-            if match:
-                info["key_fingerprint"] = f"SHA256:{match.group(1)}"
-
-    return info
-
-
-def _derive_did_from_ssh_pubkey(ssh_pubkey_path: str) -> str | None:
-    """Derive Vouch DID from an SSH public key file.
-
-    The DID is derived by:
-    1. Extracting raw Ed25519 public key bytes (32 bytes)
-    2. Hashing with SHA256
-    3. Taking first 12 hex characters
-
-    This method is language-agnostic and doesn't depend on JSON serialization.
-    """
-    try:
-        from cryptography.hazmat.primitives.serialization import (
-            load_ssh_public_key,
-            Encoding,
-            PublicFormat,
-        )
-
-        # Read SSH public key
-        with open(ssh_pubkey_path, "r") as f:
-            ssh_pubkey_data = f.read()
-
-        # Parse the key (first part before comment)
-        key_parts = ssh_pubkey_data.strip().split()
-        if len(key_parts) < 2:
-            return None
-
-        key_type = key_parts[0]
-        key_data = key_parts[1]
-
-        # Load the key
-        full_key = f"{key_type} {key_data}".encode()
-        public_key = load_ssh_public_key(full_key)
-
-        # Get raw public key bytes for Ed25519 (32 bytes)
-        raw_bytes = public_key.public_bytes(encoding=Encoding.Raw, format=PublicFormat.Raw)
-
-        # DID is derived from raw public key bytes
-        # This ensures consistent DIDs across all programming languages
-        did_hash = hashlib.sha256(raw_bytes).hexdigest()[:12]
-        return f"did:vouch:{did_hash}"
-
-    except Exception as e:
-        logging.debug(f"Error deriving DID from SSH key: {e}")
-        return None
-
-
-def _verify_commit_vouch_signature(commit_hash: str, verbose: bool = False) -> dict:
-    """Verify a commit's signature matches its Vouch-DID trailer.
-
-    Returns a dict with:
-        - verified: bool - Whether verification passed
-        - commit_hash: str - The commit hash
-        - trailer_did: str | None - DID from commit trailer
-        - derived_did: str | None - DID derived from signing key
-        - error: str | None - Error message if failed
-    """
-    result = {
-        "verified": False,
-        "commit_hash": commit_hash,
-        "trailer_did": None,
-        "derived_did": None,
-        "git_verified": False,
-        "error": None,
-    }
-
-    # 1. Get Vouch-DID from commit trailer
-    trailer_did = _get_vouch_did_from_commit(commit_hash)
-    result["trailer_did"] = trailer_did
-
-    if not trailer_did:
-        result["error"] = "No Vouch-DID trailer found in commit"
-        return result
-
-    # 2. Check if git verifies the signature
-    sig_info = _get_commit_signature_info(commit_hash)
-    result["git_verified"] = sig_info["verified"]
-
-    if not sig_info["verified"]:
-        result["error"] = "Git signature verification failed"
-        return result
-
-    # 3. Derive DID from the signing key
-    # Check if we're using the local Vouch signing key
-    if SSH_KEY_PATH.exists():
-        derived_did = _derive_did_from_ssh_pubkey(str(SSH_KEY_PATH))
-        result["derived_did"] = derived_did
-
-        # 4. Compare DIDs
-        if derived_did and trailer_did == derived_did:
-            result["verified"] = True
-        elif derived_did:
-            result["error"] = f"DID mismatch: trailer={trailer_did}, key={derived_did}"
-        else:
-            result["error"] = "Could not derive DID from signing key"
-    else:
-        # For third-party verification, we can only check git's verification
-        # and that the trailer exists
-        result["verified"] = True
-        result["error"] = "Note: Full DID verification requires local Vouch key"
-
-    return result
-
-
 def cmd_git_verify(args: argparse.Namespace) -> int:
-    """Verify commit signatures match their Vouch-DID trailers."""
+    """Verify commit signatures match their Vouch-DID trailers.
+
+    Uses vouch.verification: git's exit code decides the signature, and the
+    trailer must be the did:key of the key that signed the commit. An older
+    short ``did:vouch:`` trailer is reported as legacy, never as verified.
+    """
+    from vouch.verification import verify_commit_vouch_signature
+
     verbose = getattr(args, "verbose", False)
 
     if hasattr(args, "commit") and args.commit:
@@ -1350,7 +1253,7 @@ def cmd_git_verify(args: argparse.Namespace) -> int:
         # Get recent commits
         count = getattr(args, "count", 10)
         result = subprocess.run(
-            ["git", "log", f"-{count}", "--format=%H"],
+            ["git", "log", f"-{int(count)}", "--format=%H"],
             capture_output=True,
             text=True,
         )
@@ -1368,39 +1271,46 @@ def cmd_git_verify(args: argparse.Namespace) -> int:
     verified = 0
     failed = 0
     skipped = 0
+    legacy = 0
 
     for commit_hash in commits:
         short_hash = commit_hash[:8]
-
-        # Get commit subject
-        result = subprocess.run(
-            ["git", "log", "-1", "--format=%s", commit_hash],
-            capture_output=True,
-            text=True,
+        verification = verify_commit_vouch_signature(
+            commit_hash, SSH_KEY_PATH if SSH_KEY_PATH.exists() else None
         )
-        subject = result.stdout.strip()[:50] if result.returncode == 0 else "Unknown"
+        subject = ""
+        if verification.error != "Not a commit":
+            result = subprocess.run(
+                ["git", "log", "-1", "--format=%s", commit_hash, "--"],
+                capture_output=True,
+                text=True,
+            )
+            subject = result.stdout.strip()[:50] if result.returncode == 0 else ""
 
-        # Verify
-        verification = _verify_commit_vouch_signature(commit_hash, verbose)
-
-        if verification["verified"]:
+        if verification.verified:
             verified += 1
             print(f"  ✅ {short_hash} - {subject}")
-            if verbose and verification["trailer_did"]:
-                print(f"     Vouch-DID: {verification['trailer_did']}")
-        elif verification["trailer_did"] is None:
+            if verbose:
+                print(f"     Vouch-DID: {verification.trailer_did}")
+        elif verification.trailer_did is None and verification.error != "Not a commit":
             skipped += 1
             if verbose:
                 print(f"  ⏭️  {short_hash} - {subject}")
                 print("     No Vouch-DID trailer (skipped)")
+        elif verification.legacy:
+            legacy += 1
+            print(f"  ⚪ {short_hash} - {subject}")
+            print("     Legacy short Vouch-DID trailer: not bound to the signing key")
         else:
             failed += 1
             print(f"  ❌ {short_hash} - {subject}")
-            if verification["error"]:
-                print(f"     Error: {verification['error']}")
+            if verification.error:
+                print(f"     Error: {verification.error}")
 
     print("\n📊 Results:")
     print(f"   ✅ Verified: {verified}")
+    if legacy > 0:
+        print(f"   ⚪ Legacy trailers (not bound): {legacy}")
     if skipped > 0:
         print(f"   ⏭️  Skipped (no trailer): {skipped}")
     if failed > 0:
@@ -1415,11 +1325,6 @@ def cmd_git_verify(args: argparse.Namespace) -> int:
         print("\n✅ All Vouch-signed commits verified!")
 
     return 0
-
-
-# =============================================================================
-# Media Commands (C2PA Integration)
-# =============================================================================
 
 
 def cmd_media_sign(args: argparse.Namespace) -> int:
@@ -2060,10 +1965,31 @@ def main(argv: "list[str] | None" = None) -> int:
     )
 
     # verify command
-    p_verify = subparsers.add_parser("verify", help="Verify a Vouch-Token")
-    p_verify.add_argument("token", help="The token to verify")
-    p_verify.add_argument("--key", help="Public key (JWK JSON) for signature verification")
+    p_verify = subparsers.add_parser("verify", help="Verify a Vouch Credential")
+    p_verify.add_argument("token", help="The credential: a file such as credential.json, or JSON")
+    p_verify.add_argument(
+        "--key", help="Public key (Multikey or JWK JSON) for signature verification"
+    )
+    p_verify.add_argument(
+        "--trust",
+        action="append",
+        metavar="DID_OR_DOMAIN",
+        help=(
+            "A trusted starting point for a delegation chain (repeatable). Without it, "
+            "VOUCH_TRUSTED_ROOTS or the list saved with 'vouch trust' is used"
+        ),
+    )
     p_verify.add_argument("--json", action="store_true", help="Output as JSON")
+
+    # trust / untrust: the saved trusted roots
+    p_trust = subparsers.add_parser(
+        "trust", help="Trust a starting point for delegation chains, or list the trusted ones"
+    )
+    p_trust.add_argument(
+        "root", nargs="?", help="A DID or a domain (yourcompany.com means did:web:yourcompany.com)"
+    )
+    p_untrust = subparsers.add_parser("untrust", help="Stop trusting a delegation starting point")
+    p_untrust.add_argument("root", help="The DID or domain to remove")
 
     # git subcommand group
     p_git = subparsers.add_parser("git", help="Git workflow commands")
@@ -2499,6 +2425,8 @@ def main(argv: "list[str] | None" = None) -> int:
         return cmd_sign(args)
     elif args.command == "verify":
         return cmd_verify(args)
+    elif args.command in ("trust", "untrust"):
+        return cmd_trust(args)
     elif args.command == "git":
         if args.git_command == "init":
             return cmd_git_init(args)

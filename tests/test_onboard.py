@@ -206,7 +206,9 @@ def test_typescript_and_go_verifiers_call_the_real_sdk(workspace):
     assert run(workspace, lang="go") == 0
     go = (workspace.out / "vouch-verifier.go").read_text()
     assert '"github.com/vouch-protocol/vouch/go-sidecar/signer"' in go
-    assert "signer.Verify(credential, issuerKey, 30)" in go
+    # The replay-protected entry point, with the real Go option names.
+    assert "signer.VerifyWith(" in go
+    assert "signer.WithPublicKey(issuerKey), signer.WithClockSkew(30)" in go
     assert "passport.Issuer != IssuerDID" in go
 
 

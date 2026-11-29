@@ -74,24 +74,49 @@ signed_pq = signer_pq.sign_hybrid(intent={
 from vouch import Verifier
 
 # verify returns a (is_valid, passport) tuple
-is_valid, passport = Verifier.verify(signed, public_key=keys.public_key_jwk)
+outcome = Verifier.verify(signed, public_key=keys.public_key_jwk)
+is_valid, passport = outcome
 
 if is_valid:
     p = passport
-    print(f"Agent {p.subject_did} did {p.intent['action']} on {p.intent['resource']}")
+    print(f"Agent {p.sub} did {p.intent['action']} on {p.intent['resource']}")
 else:
-    print("Rejected")
+    print("Rejected:", outcome.reason)
 ```
 
-Async verifier with concurrent DID resolution and caching. It returns the
-same `(is_valid, passport)` tuple:
+What a "valid" answer means:
+
+- The proof was checked. With no `public_key`, the verifier finds the key from
+  the issuer's did:key or did:web. With no key at all, it refuses: "no key to
+  check the signature with".
+- Every proof is made for `assertionMethod` by a verification method of the
+  issuer's own DID, `vouchVersion` is supported, `intent.resource` is a
+  non-empty string, and the validity window holds (clock skew 0 to 120
+  seconds, 30 by default).
+- `credentialStatus` was checked, unless you pass `check_status=False`.
+- A delegation chain starts at one of the trusted roots (`trusted_roots=`, or
+  the list saved with `vouch trust`).
+- The credential had not been accepted before. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store. Turn it
+  off for one check with `replay_store=False`, or share it across servers with
+  `replay_store=RedisNonceTracker(redis.Redis.from_url("redis://cache:6379"))`.
+  Single use covers credentials valid for 12 hours or less; a longer-lived
+  one, such as a badge, is meant to be shown many times and is not remembered
+  (`max_replay_window=` moves that line).
+
+The answer also carries `.reason`, a short fixed explanation when it is not
+valid. To check only a credential's shape and dates, with no signature check,
+call `Verifier.check_structure_only(credential)`. It never says who made the
+credential, so use it to reject junk early, never to trust one.
+
+The async verifier resolves DIDs concurrently and caches them. It returns the
+same answer:
 
 ```python
 from vouch import AsyncVerifier
 
 async def main():
-    verifier = AsyncVerifier()
-    is_valid, passport = await verifier.verify(signed)
+    verifier = AsyncVerifier()   # remembers what it accepts; nonce_tracker= shares a store
+    is_valid, passport = await verifier.verify(signed, keys.public_key_jwk)
 ```
 
 ## Session Vouchers (Heartbeat Protocol)
@@ -153,28 +178,29 @@ Backends: `MemoryReputationStore`, `RedisReputationStore`, `KafkaReputationStore
 ## DID-level revocation
 
 ```python
-from vouch import RevocationRegistry, RedisRevocationStore, RevocationRecord
+import redis.asyncio as redis
+from vouch import RevocationRegistry, RedisRevocationStore
 
-registry = RevocationRegistry(store=RedisRevocationStore(url="redis://localhost:6379"))
+registry = RevocationRegistry(
+    local_store=RedisRevocationStore(redis.from_url("redis://localhost:6379")),
+)
 
-await registry.revoke(RevocationRecord(
+await registry.revoke(
     did="did:web:compromised-agent.example.com",
-    revoked_at=int(time.time()),
     reason="key_compromised",
-))
+)
 
-# Verifier consults this on every verification
+# verify_agent_call_async(credential, revocation=registry, ...) checks it and
+# refuses with issuer_revoked, or revocation_unavailable when it cannot answer.
 ```
 
 ## BitstringStatusList (credential-level revocation)
 
 ```python
+import vouch
 from vouch import (
     StatusList,
-    build_status_list_credential,
     build_status_list_entry,
-    verify_status,
-    StatusListFetcher,
     FilesystemStatusListStore,
 )
 
@@ -198,20 +224,12 @@ entry = build_status_list_entry(
 # Revoke later
 status_list.revoke(index)
 store.save(status_list)
-status_credential = build_status_list_credential(
-    issuer_did="did:web:issuer.example",
-    status_list=status_list,
-)
-signed_status_credential = signer.sign(status_credential)
-# publish at the stable URL
+published = signer.sign_status_list(status_list)   # valid_seconds=; post_quantum=True only if every credential carries both proofs
+# publish the signed list at the stable URL. With post_quantum=True, a did:key
+# issuer's credentials that carry a single classical proof read status_unavailable.
 
-# Verifier side
-fetcher = StatusListFetcher(cache_ttl_seconds=300)
-status_credential = fetcher.get(signed["credentialStatus"]["statusListCredential"])
-is_revoked = verify_status(
-    credential_status=signed["credentialStatus"],
-    status_list_credential=status_credential,
-)
+# Verifier side: credentialStatus is checked by default
+ok, passport = vouch.verify(signed)   # refused with "revoked" once the bit is set
 ```
 
 ## CLI
@@ -219,12 +237,15 @@ is_revoked = verify_status(
 `pip install vouch-protocol` installs the `vouch` command:
 
 ```
-vouch init [--domain DOMAIN] [--env]    Generate keypair + DID
-vouch credential sign [--hybrid]        Sign a Verifiable Credential
-vouch credential verify                 Verify a Verifiable Credential
+vouch init [--domain DOMAIN]            Generate keypair + DID
+vouch sign MESSAGE                      Sign a message or payload
+vouch verify credential.json            Verify a Vouch Credential (--key, --trust)
+vouch trust yourcompany.com             Trust a starting point for delegation chains
+vouch untrust yourcompany.com           Stop trusting it (vouch trust alone lists them)
 vouch git init                          One-command Git workflow setup
-vouch reputation get [--did DID]        Fetch reputation score
-vouch revocation check [--did DID]      Check revocation status
+vouch sidecar                           Run the signing sidecar
+vouch validator                         Run a heartbeat validator
+vouch onboard                           Guided adoption wizard
 ```
 
 ## Modules quick-map
@@ -232,7 +253,7 @@ vouch revocation check [--did DID]      Check revocation status
 | Module | Purpose |
 |---|---|
 | `vouch.signer` | Credential signing (legacy JWS + modern VC) |
-| `vouch.verifier` | Verification with structured reasons |
+| `vouch.verifier` | Verification with structured reasons (`VerifyOutcome.reason`) |
 | `vouch.async_verifier` | High-throughput async verification |
 | `vouch.vc` | VC envelope builders |
 | `vouch.data_integrity` | eddsa-jcs-2022 proof construction |
@@ -247,7 +268,7 @@ vouch revocation check [--did DID]      Check revocation status
 | `vouch.revocation` | DID-level revocation registry |
 | `vouch.reputation` | Reputation engine and storage |
 | `vouch.cache` | DID Doc cache (Memory, Redis, Tiered) |
-| `vouch.nonce` | Nonce store for replay defense |
+| `vouch.nonce` | Replay store: atomic `check_and_mark` (memory or Redis), fails closed |
 | `vouch.ratelimit` | Token-bucket rate limiting |
 | `vouch.metrics` | Prometheus metrics |
 | `vouch.canary` | Heartbeat canary commit/reveal chain |

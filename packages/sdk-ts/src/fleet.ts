@@ -11,13 +11,16 @@
  * the credential wire format is unchanged.
  */
 
-import { capabilityView, inherit, nonExpansion } from './attenuation';
 import * as crypto from 'crypto';
+
+import { capabilityView, inherit, nonExpansion } from './attenuation';
+import type { ReplayStore } from './replay';
+import { tryParseProtocolTimeNs } from './timefmt';
 
 import { Signer } from './signer';
 import type { CredentialPassport, CredentialVerificationResult } from './types';
 import type { VouchCredential } from './vc';
-import { verify } from './verifier';
+import { chooseReplayStore, rememberOnce, verify } from './verifier';
 
 type RootLike = Signer | { signer: Signer };
 
@@ -74,6 +77,12 @@ export interface VerifyDelegatedChainOptions {
   requireTarget?: string;
   requireResource?: string;
   clockSkewSeconds?: number;
+  /**
+   * Replay store for the leaf action (default: the store `verify()` shares;
+   * `false` turns it off). The grants above the leaf are authorities, not
+   * presentations, so they are never marked as used.
+   */
+  replayStore?: ReplayStore | false;
 }
 
 /**
@@ -90,6 +99,9 @@ export async function verifyDelegatedChain(
   const trustedRoots = opts.trustedRoots ?? {};
   const isRevoked = revocationOracle(opts.revoked);
   const skew = opts.clockSkewSeconds ?? 30;
+  // The leaf is marked as used only after every chain check passes, so a
+  // refused chain does not use up a genuine action.
+  const store = chooseReplayStore(opts.replayStore);
 
   const passports: CredentialPassport[] = [];
   for (let index = 0; index < credentials.length; index++) {
@@ -105,8 +117,12 @@ export async function verifyDelegatedChain(
     const result: CredentialVerificationResult = await verify(cred, key, {
       clockSkewSeconds: skew,
       // Grants embedded in a credential's own chain resolve from the trusted
-      // roots first (did:key issuers resolve offline).
+      // roots first (did:key issuers resolve offline), and a chain must start
+      // at one of them.
       keyResolver: (did: string) => trustedRoots[did],
+      trustedRoots,
+      allowDidResolution: opts.allowDidResolution,
+      replayStore: false,
     });
     if (!result.isValid || !result.passport) {
       return { ok: false, reason: `credential ${index} failed verification` };
@@ -173,6 +189,17 @@ export async function verifyDelegatedChain(
     }
   }
 
+  // Replay: only the leaf, only after every chain check passed.
+  if (store) {
+    const marked = await rememberOnce(
+      store,
+      leaf.rawCredential as unknown as Record<string, unknown>,
+      leaf.issuer,
+      skew
+    );
+    if (marked !== null) return { ok: false, leaf, reason: marked };
+  }
+
   return { ok: true, leaf, rootDid: passports[0].issuer };
 }
 
@@ -217,10 +244,8 @@ function issuerOf(cred: VouchCredential | Record<string, unknown>): string | nul
 
 
 function windowWithin(child: CredentialPassport, parent: CredentialPassport): boolean {
-  const cFrom = Date.parse(child.validFrom);
-  const cUntil = Date.parse(child.validUntil);
-  const pFrom = Date.parse(parent.validFrom);
-  const pUntil = Date.parse(parent.validUntil);
-  if ([cFrom, cUntil, pFrom, pUntil].some((n) => Number.isNaN(n))) return false;
+  const t = [child.validFrom, child.validUntil, parent.validFrom, parent.validUntil].map(tryParseProtocolTimeNs);
+  if (t.some((n) => n === null)) return false;
+  const [cFrom, cUntil, pFrom, pUntil] = t as bigint[];
   return cFrom >= pFrom && cUntil <= pUntil;
 }

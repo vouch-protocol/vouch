@@ -88,9 +88,15 @@ describe('JCS canonicalization (RFC 8785)', () => {
 // ---------------------------------------------------------------------------
 
 describe('Multikey encoding', () => {
+  // A real key, not random bytes: decode refuses an encoding that is not a
+  // valid, full-order curve point.
+  function realEd25519Raw(): Uint8Array {
+    const jwk = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }) as { x: string };
+    return new Uint8Array(Buffer.from(jwk.x, 'base64url'));
+  }
+
   test('roundtrips a 32-byte Ed25519 public key', () => {
-    const raw = new Uint8Array(32);
-    crypto.randomFillSync(raw);
+    const raw = realEd25519Raw();
     const mk = encodeEd25519Public(raw);
     expect(mk.startsWith('z6Mk')).toBe(true);
     const { algorithm, rawKey } = decodeMultikey(mk);
@@ -108,8 +114,7 @@ describe('Multikey encoding', () => {
   });
 
   test('algorithmOf does not expose key bytes', () => {
-    const raw = new Uint8Array(32);
-    crypto.randomFillSync(raw);
+    const raw = realEd25519Raw();
     const mk = encodeEd25519Public(raw);
     expect(multikeyAlgorithm(mk)).toBe('Ed25519');
   });

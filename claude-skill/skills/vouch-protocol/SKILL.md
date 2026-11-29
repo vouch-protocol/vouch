@@ -45,8 +45,10 @@ deterministic path, then show lower-level APIs only if they ask:
 - For decorator frameworks (CrewAI, LangChain, AutoGPT, AutoGen),
   `<framework>.autosign()` signs every tool framework-wide.
 - Verify with `vouch.verify(credential)`, or protect an endpoint with the
-  FastAPI `VouchGate` dependency.
-- Delegate with `vouch.delegate(..., to=agent_did)` plus `protect([...], parent=grant)`. `vouch.verify` checks every grant in the chain: signature, delegatee, currency, and that no step is broader than the one before it.
+  FastAPI `VouchGate` dependency. A credential that carries a delegation chain
+  also needs its trusted starting point: `vouch.verify(credential,
+  trusted_roots=["yourcompany.com"])`, or `vouch trust yourcompany.com` once.
+- Delegate with `vouch.delegate(..., to=agent_did)` plus `protect([...], parent=grant)`. `vouch.verify` checks every grant in the chain: signature, delegatee, currency, that the chain starts at a trusted root, and that no step is broader than the one before it.
 - `Shield.guard([tools])` adds zero-config runtime protection.
 
 The old "minting" tools (`VouchSignerTool`, `sign_request`, `sign_action`,
@@ -115,16 +117,22 @@ TypeScript and Go equivalents in `reference/typescript-sdk.md` and
 from vouch import Verifier
 
 # verify returns a (is_valid, passport) tuple
-is_valid, passport = Verifier.verify(signed, public_key=keys.public_key_jwk)
+outcome = Verifier.verify(signed, public_key=keys.public_key_jwk)
+is_valid, passport = outcome
 if is_valid:
-    print(f"Verified: {passport.subject_did} did {passport.intent}")
+    print(f"Verified: {passport.sub} did {passport.intent}")
 else:
-    print("Rejected")
+    print("Rejected:", outcome.reason)
 ```
 
-Verification checks: schema, signature math, validity window, nonce
-(replay protection), DID-level revocation, optional credentialStatus
-bitstring, and any delegation chain links.
+Verification checks the credential's shape (`vouchVersion`, a non-empty
+`intent.resource`), the signature (a key is always needed: pass it, or let the
+verifier find it from a did:key or did:web issuer), that every proof belongs
+to the issuer and is made for `assertionMethod`, the validity window,
+`credentialStatus` (on by default, `check_status=False` turns it off), and any
+delegation chain, which needs trusted roots. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store. DID-level
+revocation is its own check (`RevocationRegistry` with
+`verify_agent_call_async`).
 
 ### "How do I add post-quantum signatures?"
 
@@ -372,13 +380,16 @@ interval could time a sensitive action to land in that gap on an intent locked i
 earlier. Event-triggered intent recheck (the secondary seal) closes it: when a
 sensitive action is about to run, the agent locks its current intent again at that
 moment and signs it (`vouch.reasoning` / `vouch.intent_recheck`, and the Rust core
-`reasoning.rs`). A verifier requires the seal to be made after the most recent
-heartbeat and recently enough for the action's consequence tier (0 to 4, high and
-critical tiers demand a fresh seal), rejecting a too-early seal with the stable
-reason `intent_seal_stale`; routine actions are unaffected. It reuses
-`eddsa-jcs-2022` signing and composes with the Reasoned Action Proofs and the
-Heartbeat Protocol. Available in the Python SDK, the Go sidecar, and the core (Rust and WASM) with
-shared interop vectors; other SDKs to follow. See `reference/accountable-autonomy.md`.
+`reasoning.rs`). At the high and critical tiers the seal must be witnessed by an
+escrow receipt the verifier checks with the escrow's key, and the seal time is the
+receipt's `depositedAt`. That time must come after the most recent heartbeat and
+recently enough for the tier, and the action's time must be the verifier's own
+time, give or take the skew. A too-early seal is refused with `intent_seal_stale`,
+a missing receipt with `intent_seal_missing:tier=<n>`; routine actions are
+unaffected. It reuses `eddsa-jcs-2022` signing and composes with the Reasoned
+Action Proofs and the Heartbeat Protocol. Available in the Python SDK, the Go
+sidecar, and the core (Rust and WASM) with shared interop vectors. See
+`reference/accountable-autonomy.md`.
 
 ### "How do I integrate Vouch with LangChain / CrewAI / MCP?"
 
@@ -655,8 +666,8 @@ When you see these in a user's code, mention the issue:
   v1.0+ uses Data Integrity proofs. Recommend `sign` over `sign`.
 - **No `resource` in intent**: the protocol requires intent to bind to a
   specific resource. A credential without one is rejected by verifiers.
-- **Delegation chain rejected**: each link must name the next delegate and stay inside its parent on action, target, resource, time, rate, and policy. Issue grants with `vouch.delegate(..., to=did)`. A verifier can also set its own depth budget; there is no fixed protocol cap.
-- **Skipping nonce checks in custom verifiers**: enables replay attacks.
+- **Delegation chain rejected**: each link must name the next delegate and stay inside its parent on action, target, resource, time, rate, and policy, and the chain must start at a trusted root. Issue grants with `vouch.delegate(..., to=did)` and verify with `trusted_roots=`. There is no fixed depth limit.
+- **Several servers with separate replay memory**: each server remembers only what it accepted, so a credential refused on one could pass on another. Give them one shared store: `replay_store=RedisNonceTracker(...)`.
 - **Treating reputation score as binary trust**: the engine ships a
   five-tier classification; use `score.tier` for policy decisions.
 

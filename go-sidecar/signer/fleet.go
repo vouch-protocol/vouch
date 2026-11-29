@@ -64,7 +64,7 @@ type VerifyDelegatedChainOptions struct {
 	TrustedRoots map[string][]byte
 
 	// ClockSkewSeconds tolerates clock drift when checking validity windows
-	// (default 30 if zero).
+	// (default 30 if zero; at most 120).
 	ClockSkewSeconds int64
 
 	// Revoked reports whether an identifier (a device DID or a credential id)
@@ -76,6 +76,15 @@ type VerifyDelegatedChainOptions struct {
 	RequireAction   string
 	RequireTarget   string
 	RequireResource string
+
+	// ReplayStore remembers the leaf (the action credential; grants are never
+	// marked) after every chain check passes, so the same action cannot be
+	// presented twice. nil means DefaultReplayStore. Leaves valid for longer
+	// than 12 hours are not tracked.
+	ReplayStore ReplayStore
+
+	// WithoutReplay turns replay protection off for this call.
+	WithoutReplay bool
 }
 
 // VerifyDelegatedChain verifies a delegation chain from a trusted root down to
@@ -93,8 +102,11 @@ func VerifyDelegatedChain(
 		return FleetResult{OK: false, Reason: "empty chain"}
 	}
 	skew := opts.ClockSkewSeconds
-	if skew <= 0 {
+	if skew == 0 {
 		skew = 30
+	}
+	if CheckClockSkew(skew) != nil {
+		return FleetResult{OK: false, Reason: "clock skew must be between 0 and 120 seconds"}
 	}
 	isRevoked := opts.Revoked
 	if isRevoked == nil {
@@ -104,10 +116,13 @@ func VerifyDelegatedChain(
 	// Grants embedded in a credential's own chain resolve from the trusted
 	// roots first (did:key issuers resolve offline).
 	chainKeys := make(map[string]ed25519.PublicKey, len(opts.TrustedRoots))
+	rootDIDs := make([]string, 0, len(opts.TrustedRoots))
 	for did, k := range opts.TrustedRoots {
 		chainKeys[did] = ed25519.PublicKey(k)
+		rootDIDs = append(rootDIDs, did)
 	}
-	now := formatISO8601(time.Now())
+	nowTime := time.Now().UTC()
+	now := nowTime.Format(time.RFC3339Nano)
 
 	passports := make([]*CredentialPassport, 0, len(credentials))
 	for index, cred := range credentials {
@@ -131,7 +146,7 @@ func VerifyDelegatedChain(
 			key, err = Ed25519FromDIDKey(issuer)
 		}
 		if err == nil {
-			ok, passport, err = verifyCredential(cred, key, now, skew, chainKeys)
+			ok, passport, err = verifyCredential(cred, key, now, skew, chainKeys, rootDIDs)
 		}
 		if err != nil || !ok || passport == nil {
 			return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d failed verification", index)}
@@ -195,6 +210,16 @@ func VerifyDelegatedChain(
 	for _, c := range checks {
 		if c.expected != "" && c.actual != c.expected {
 			return FleetResult{OK: false, Leaf: leaf, Reason: fmt.Sprintf("leaf intent.%s != %q", c.field, c.expected)}
+		}
+	}
+
+	// Replay (D3): only the leaf, only after every chain check passed.
+	if !opts.WithoutReplay {
+		if reason := rememberOnce(leaf, opts.ReplayStore, skew, nowTime); reason != "" {
+			if reason == "validity window is malformed" || reason == "no proof value to track" {
+				reason = "leaf " + reason
+			}
+			return FleetResult{OK: false, Leaf: leaf, Reason: reason}
 		}
 	}
 

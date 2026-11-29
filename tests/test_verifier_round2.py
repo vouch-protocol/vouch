@@ -1,0 +1,683 @@
+"""Round 2 of the verifier hardening: one test (or more) per finding.
+
+Explicit keys and did:key (D31), issuer allowlists, chain checks before any
+fetch and a fetch-time budget (D30), offline status, the saved roots file,
+the async verifier's own pool, cache and timeouts, a2a card digests, post-quantum
+key errors that never escape, null fields (D29), grant proof rules (D32),
+replay protection on by default (D3, D36), reason codes (D37), Hasura with an
+async Redis client, and the Signer's status list method.
+"""
+
+import asyncio
+import copy
+import json
+import os
+import threading
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from jwcrypto import jwk
+
+import vouch
+from vouch import Signer, data_integrity, did_web, multikey
+from vouch.async_verifier import AsyncVerifier
+from vouch.ed25519_check import raw_public_key
+from vouch.gate import CredentialGate
+from vouch.nonce import MemoryNonceTracker
+from vouch.verifier import Verifier, verify_delegation_chain
+
+INTENT = {"action": "read", "target": "files", "resource": "https://files.example/x"}
+
+
+@pytest.fixture(autouse=True)
+def _home(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("VOUCH_TRUSTED_ROOTS", raising=False)
+    return tmp_path
+
+
+def _keypair():
+    sk = Ed25519PrivateKey.generate()
+    return sk, raw_public_key(sk.public_key()), jwk.JWK.from_pyca(sk).export_private()
+
+
+def _did_key_signer():
+    sk, raw, priv = _keypair()
+    return Signer(private_key=priv, did="did:key:" + multikey.encode_ed25519_public(raw))
+
+
+def _resign(signer, body, vm=None):
+    body = {k: v for k, v in body.items() if k != "proof"}
+    body["proof"] = data_integrity.build_proof(body, signer._raw_priv, vm or signer.did + "#key-1")
+    return body
+
+
+@pytest.fixture
+def fetches(monkeypatch):
+    """Record every DID document fetch; serve documents from `docs`."""
+    seen = []
+    docs = {}
+
+    def resolve(did, timeout=10.0, verify_ssl=True):
+        seen.append((did, timeout))
+        if did not in docs:
+            raise did_web.DIDWebFetchError("not served")
+        return did_web.DIDDocument.from_json(copy.deepcopy(docs[did]))
+
+    monkeypatch.setattr(did_web, "resolve_did_web_sync", resolve)
+    return seen, docs
+
+
+def _web_doc(did, raw):
+    vm = did + "#key-1"
+    return {
+        "id": did,
+        "verificationMethod": [
+            {
+                "id": vm,
+                "type": "Multikey",
+                "controller": did,
+                "publicKeyMultibase": multikey.encode_ed25519_public(raw),
+            }
+        ],
+        "assertionMethod": [vm],
+    }
+
+
+# ---------------------------------------------------------------------------
+# D31: a key supplied for a did:key issuer must be the DID's key
+# ---------------------------------------------------------------------------
+
+
+def _forged_as(victim, mallory):
+    """A credential naming the victim's did:key but signed by Mallory."""
+    body = mallory.sign(intent=INTENT)
+    body["issuer"] = victim.did
+    body["credentialSubject"] = dict(body["credentialSubject"], id=victim.did)
+    return _resign(mallory, body, victim.did + "#key-1")
+
+
+def test_an_explicit_key_for_a_did_key_issuer_must_be_the_dids_key():
+    victim, mallory = _did_key_signer(), _did_key_signer()
+    forged = _forged_as(victim, mallory)
+    outcome = Verifier.verify(forged, public_key=mallory.get_public_key_multikey())
+    assert outcome == (False, None)
+    assert outcome.reason == "the public key given is not the did:key issuer's key"
+    assert CredentialGate(public_key=mallory.get_public_key_multikey()).check(forged).ok is False
+    # The real key still works.
+    good = victim.sign(intent=INTENT)
+    assert Verifier.verify(good, public_key=victim.get_public_key_multikey())[0] is True
+
+
+def test_trusted_keys_and_resolvers_cannot_swap_a_did_key():
+    victim, mallory = _did_key_signer(), _did_key_signer()
+    forged = _forged_as(victim, mallory)
+    wrong = {victim.did: mallory.get_public_key_jwk()}
+    assert Verifier(trusted_roots=wrong).check_vouch_credential(forged)[0] is False
+    assert (
+        Verifier.verify(forged, key_resolver=lambda d: mallory.get_public_key_multikey())[0]
+        is False
+    )
+    # And the genuine credential is not accepted under a wrong pinned key either.
+    good = victim.sign(intent=INTENT)
+    assert Verifier(trusted_roots=wrong).check_vouch_credential(good)[0] is False
+
+
+def test_a_did_key_that_does_not_decode_refuses():
+    signer = _did_key_signer()
+    body = signer.sign(intent=INTENT)
+    bad_did = "did:key:z6MkNotAKey"
+    body["issuer"] = bad_did
+    body = _resign(signer, body, bad_did + "#key-1")
+    assert Verifier.verify(body, public_key=signer.get_public_key_multikey())[0] is False
+    assert Verifier.verify(body)[0] is False
+
+
+# ---------------------------------------------------------------------------
+# Issuer allowlists
+# ---------------------------------------------------------------------------
+
+
+def test_a_gate_allowlist_refuses_issuers_not_in_the_map():
+    from vouch.mcp_guard import require_signed
+
+    allowed, stranger = _did_key_signer(), _did_key_signer()
+    gate = CredentialGate(trusted_keys={allowed.did: allowed.get_public_key_jwk()})
+    assert gate.check(allowed.sign(intent=INTENT)).ok is True
+    refused = gate.check(stranger.sign(intent=INTENT))
+    assert refused.ok is False and "not one of the trusted keys" in refused.reason
+
+    @require_signed(trusted_keys={allowed.did: allowed.get_public_key_jwk()})
+    def tool(*, vouch_credential):
+        return "ran"
+
+    assert tool(vouch_credential=allowed.sign(intent=INTENT)) == "ran"
+    with pytest.raises(PermissionError):
+        tool(vouch_credential=stranger.sign(intent=INTENT))
+
+
+def test_the_onboarding_verifier_template_uses_the_allowlisting_gate():
+    from vouch import onboard
+
+    sources = json.dumps(getattr(onboard, "__dict__", {}), default=str)
+    assert "trusted_keys={ISSUER_DID: ISSUER_PUBLIC_KEY}" in sources
+
+
+# ---------------------------------------------------------------------------
+# D30: chain checks from the link fields before any fetch, and a fetch budget
+# ---------------------------------------------------------------------------
+
+
+def _did_web_chain(root_did, agent):
+    sk, raw, priv = _keypair()
+    root = Signer(private_key=priv, did=root_did)
+    grant = root.sign(intent=dict(INTENT, delegatee=agent.did), valid_seconds=3600)
+    return agent.sign(intent=INTENT, parent_credential=grant), raw
+
+
+def test_an_untrusted_or_broken_chain_is_refused_before_any_fetch(fetches):
+    seen, docs = fetches
+    agent = _did_key_signer()
+    leaf, raw = _did_web_chain("did:web:grantor.example", agent)
+    docs["did:web:grantor.example"] = _web_doc("did:web:grantor.example", raw)
+
+    outcome = Verifier.verify(leaf, trusted_roots=["did:web:someone-else.example"])
+    assert outcome[0] is False and not seen
+    assert (
+        verify_delegation_chain(
+            leaf, trusted_roots=["did:web:someone-else.example"], allow_did_resolution=True
+        )
+        == "untrusted_principal"
+    )
+    assert not seen
+
+    broken = json.loads(json.dumps(leaf))
+    broken["credentialSubject"]["delegationChain"][0]["subject"] = "did:key:z6MkOther"
+    broken = _resign(agent, broken)
+    assert Verifier.verify(broken, trusted_roots=["did:web:grantor.example"])[0] is False
+    assert not seen
+
+    # A trusted, continuous chain is then checked in full, fetching once.
+    assert Verifier.verify(leaf, trusted_roots=["did:web:grantor.example"])[0] is True
+    assert [d for d, _ in seen] == ["did:web:grantor.example"]
+
+
+def test_one_verification_spends_a_bounded_time_fetching(fetches):
+    seen, docs = fetches
+    sk, raw, priv = _keypair()
+    cred = Signer(private_key=priv, did="did:web:slow.example").sign(intent=INTENT)
+    docs["did:web:slow.example"] = _web_doc("did:web:slow.example", raw)
+    outcome = Verifier.verify(cred, fetch_budget_seconds=0)
+    assert outcome[0] is False and outcome.reason == "no key to check the signature with"
+    assert not seen
+    assert Verifier.verify(cred, fetch_budget_seconds=5)[0] is True
+    assert seen and seen[-1][1] <= 5
+
+
+# ---------------------------------------------------------------------------
+# Offline means no fetch, status included
+# ---------------------------------------------------------------------------
+
+
+def _status_credential(signer):
+    from vouch.status_list import StatusList, build_status_list_entry
+
+    url = "https://status.example/offline"
+    lst = StatusList(status_list_id=url)
+    entry = build_status_list_entry(status_list_credential=url, status_list_index=3)
+    published = signer.sign_status_list(
+        lst, valid_from=datetime.now(timezone.utc) - timedelta(minutes=1)
+    )
+    return signer.sign(intent=INTENT, credential_status=entry), url, published
+
+
+def test_offline_verification_never_fetches_a_status_list(monkeypatch):
+    from vouch import status_list
+
+    signer = _did_key_signer()
+    cred, url, published = _status_credential(signer)
+    called = []
+    monkeypatch.setattr(status_list, "_default_fetch", lambda u: called.append(u) or published)
+
+    outcome = Verifier.verify(cred, allow_did_resolution=False, replay_store=False)
+    assert outcome[0] is False and outcome.reason == "status_unavailable"
+    assert not called
+    assert Verifier.verify(
+        cred, allow_did_resolution=False, check_status=False, replay_store=False
+    )[0]
+    # A fetcher the caller hands over is the caller's choice and is used.
+    assert Verifier.verify(
+        cred, allow_did_resolution=False, status_fetch=lambda u: published, replay_store=False
+    )[0]
+    gate = CredentialGate(public_key=signer.get_public_key_multikey(), allow_did_resolution=False)
+    assert gate.check(cred).ok is False
+    lenient = CredentialGate(
+        public_key=signer.get_public_key_multikey(), allow_did_resolution=False, check_status=False
+    )
+    assert lenient.check(cred).ok is True
+    assert not called
+
+
+def test_trust_check_and_fleet_expose_status_and_roots():
+    import inspect
+
+    from vouch import fleet, trust_check
+
+    for fn in (trust_check.verify_agent_call, trust_check.verify_agent_call_async):
+        params = inspect.signature(fn).parameters
+        assert {"check_status", "trusted_roots", "replay_store"} <= set(params)
+    assert {"check_status", "trusted_roots", "replay_store"} <= set(
+        inspect.signature(fleet.verify_delegated_chain).parameters
+    )
+    signer = _did_key_signer()
+    cred, _url, _published = _status_credential(signer)
+    verdict = trust_check.verify_agent_call(
+        cred, public_key=signer.get_public_key_multikey(), allow_did_resolution=False
+    )
+    assert verdict.ok is False and "credential_invalid" in verdict.reasons
+    verdict = trust_check.verify_agent_call(
+        cred,
+        public_key=signer.get_public_key_multikey(),
+        allow_did_resolution=False,
+        check_status=False,
+    )
+    assert verdict.identity_ok is True
+
+
+# ---------------------------------------------------------------------------
+# The saved roots file
+# ---------------------------------------------------------------------------
+
+
+def test_a_roots_file_owned_by_someone_else_or_a_link_is_not_used(_home, monkeypatch):
+    from vouch import trusted_roots as roots
+
+    roots.add_root("yourcompany.com")
+    path = _home / ".vouch" / "trusted_roots"
+    assert roots.saved_roots() == ["did:web:yourcompany.com"]
+    if os.name == "posix":
+        real_uid = os.getuid()
+        monkeypatch.setattr(os, "getuid", lambda: real_uid + 1)
+        assert roots.saved_roots() == []
+        monkeypatch.setattr(os, "getuid", lambda: real_uid)
+        target = _home / "elsewhere"
+        target.write_text("did:web:attacker.example\n")
+        os.chmod(target, 0o600)
+        path.unlink()
+        path.symlink_to(target)
+        assert roots.saved_roots() == []
+
+
+def test_vouch_trust_never_drops_earlier_roots_from_an_ignored_file(_home, capsys):
+    from vouch import cli
+    from vouch import trusted_roots as roots
+
+    roots.add_root("yourcompany.com")
+    path = _home / ".vouch" / "trusted_roots"
+    if os.name != "posix":
+        pytest.skip("POSIX permissions")
+    os.chmod(path, 0o666)
+    with pytest.raises(roots.TrustedRootError, match="fix or remove it"):
+        roots.add_root("partner.example")
+    assert path.read_text() == "did:web:yourcompany.com\n"
+    assert cli.main(["trust", "partner.example"]) == 1
+    assert "fix or remove it" in capsys.readouterr().err
+    assert path.read_text() == "did:web:yourcompany.com\n"
+
+
+# ---------------------------------------------------------------------------
+# The async verifier: its own pool, its http_timeout, its cache, its clock
+# ---------------------------------------------------------------------------
+
+
+def test_async_verifier_uses_its_own_pool_timeout_and_cache(fetches):
+    seen, docs = fetches
+    sk, raw, priv = _keypair()
+    did = "did:web:cached.example"
+    docs[did] = _web_doc(did, raw)
+    signer = Signer(private_key=priv, did=did)
+    threads = []
+
+    real = did_web.resolve_did_web_sync
+
+    def spy(d, timeout=10.0, verify_ssl=True):
+        threads.append(threading.current_thread().name)
+        return real(d, timeout=timeout)
+
+    did_web.resolve_did_web_sync = spy
+    try:
+
+        async def run():
+            async with AsyncVerifier(http_timeout=3.5) as v:
+                first = (await v.verify(signer.sign(intent=INTENT)))[0]
+                second = (await v.verify(signer.sign(intent=INTENT)))[0]
+                return first, second, v.stats
+
+        first, second, stats = asyncio.run(run())
+    finally:
+        did_web.resolve_did_web_sync = real
+    assert first is True and second is True
+    assert len(seen) == 1, "the second credential's document came from the cache"
+    assert seen[0][1] <= 3.5
+    assert stats["cache_hits"] >= 1
+    assert all(name.startswith("vouch-async-verifier") for name in threads)
+
+
+def test_async_replay_marks_at_the_verifiers_now():
+    signer = _did_key_signer()
+    then = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    cred = signer.sign(intent=INTENT, valid_from=then, valid_seconds=300)
+
+    async def run():
+        v = AsyncVerifier(allow_did_resolution=False)
+        at = then + timedelta(minutes=1)
+        return (await v.verify(cred, now=at))[0], (await v.verify(cred, now=at)).reason
+
+    first, second = asyncio.run(run())
+    assert first is True
+    assert second == "this credential was already used"
+
+
+# ---------------------------------------------------------------------------
+# a2a cards, and post-quantum key errors that never escape
+# ---------------------------------------------------------------------------
+
+
+def test_an_a2a_card_edited_after_signing_is_refused():
+    from vouch.integrations.a2a import sign_agent_card, verify_agent_card
+
+    signer = _did_key_signer()
+    card = sign_agent_card(
+        signer, {"name": "a", "url": "https://agent-a.example/a2a", "skills": ["read"]}
+    )
+    assert verify_agent_card(card)[0] is True
+    edited = dict(card, skills=["read", "transfer_funds"])
+    assert verify_agent_card(edited)[0] is False
+
+
+def test_a_missing_mldsa_key_is_a_refusal_in_every_helper(tmp_path):
+    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
+    from vouch import fleet, trust_check
+    from vouch.integrations import mlflow as model_signing
+    from vouch.integrations.a2a import sign_agent_card, verify_agent_card
+
+    signer = _did_key_signer()
+    key = signer.get_public_key_multikey()
+    dual = signer.sign_hybrid(INTENT)
+    assert trust_check.verify_agent_call(dual, public_key=key).ok is False
+    assert fleet.verify_delegated_chain([dual], trusted_roots={signer.did: key}).ok is False
+    card = sign_agent_card(signer, {"name": "a", "url": "https://a.example"}, hybrid=True)
+    assert verify_agent_card(card, public_key=key) == (False, None)
+    path = tmp_path / "model.bin"
+    path.write_bytes(b"weights")
+    cred = model_signing.sign_model(signer, str(path), hybrid=True)
+    assert model_signing.verify_model(str(path), cred, public_key=key) == (False, None)
+
+
+# ---------------------------------------------------------------------------
+# D29: a present null is malformed
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("field", ["expires", "created"])
+def test_a_null_proof_time_is_refused(field):
+    signer = _did_key_signer()
+    body = signer.sign(intent=INTENT)
+    body = {k: v for k, v in body.items() if k != "proof"}
+    proof = {
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-11-29T00:00:00Z",
+        "verificationMethod": signer.did + "#key-1",
+        "proofPurpose": "assertionMethod",
+    }
+    proof[field] = None
+    proof["proofValue"] = "z" + multikey._b58encode(
+        signer._raw_priv.sign(data_integrity.hash_data(body, proof))
+    )
+    body["proof"] = proof
+    assert Verifier.verify(body)[0] is False
+
+
+@pytest.mark.parametrize("value", [None, {}, "", 0, False])
+def test_a_present_delegation_chain_that_is_not_a_list_is_malformed(value):
+    signer = _did_key_signer()
+    body = signer.sign(intent=INTENT)
+    body["credentialSubject"]["delegationChain"] = value
+    body = _resign(signer, body)
+    outcome = Verifier.verify(body, trusted_roots=[signer.did])
+    assert outcome[0] is False and outcome.reason == "malformed_delegation"
+    assert verify_delegation_chain(body, trusted_roots=[signer.did]) == "malformed_delegation"
+
+
+def test_a_null_parent_proof_value_is_malformed():
+    root, agent = _did_key_signer(), _did_key_signer()
+    grant = root.sign(intent=dict(INTENT, delegatee=agent.did), valid_seconds=3600)
+    leaf = json.loads(json.dumps(agent.sign(intent=INTENT, parent_credential=grant)))
+    leaf["credentialSubject"]["delegationChain"][0]["parentProofValue"] = None
+    leaf = _resign(agent, leaf)
+    assert verify_delegation_chain(leaf, trusted_roots=[root.did]) == "malformed_delegation"
+
+
+# ---------------------------------------------------------------------------
+# D32 grant proof rules, D37 reason codes
+# ---------------------------------------------------------------------------
+
+
+def _grant_with_proof(root, agent, mutate):
+    grant = root.sign(intent=dict(INTENT, delegatee=agent.did), valid_seconds=3600)
+    mutate(grant)
+    return agent.sign(intent=INTENT, delegation_chain=[_link(grant, agent.did)])
+
+
+def _link(grant, subject):
+    from vouch.signer import _parent_proof_binding_value
+
+    return {
+        "issuer": grant["issuer"] if isinstance(grant["issuer"], str) else "x",
+        "subject": subject,
+        "intent": INTENT,
+        "validFrom": grant.get("validFrom"),
+        "validUntil": grant.get("validUntil"),
+        "parentProofValue": _parent_proof_binding_value(grant)[:64],
+        "parentCredential": grant,
+    }
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda g: g["proof"].update(expires="2000-01-01T00:00:00Z"),
+        lambda g: g["proof"].update(created="yesterday"),
+        lambda g: g["proof"].update(cryptosuite="eddsa-rdfc-2022"),
+        lambda g: g["proof"].pop("proofValue"),
+        lambda g: g.update(proof=[g["proof"]]),
+        lambda g: g.update(proof=[g["proof"], copy.deepcopy(g["proof"])]),
+        lambda g: g.update(proof=[g["proof"], "junk"]),
+    ],
+)
+def test_grant_proofs_follow_the_top_level_rules(mutate):
+    root, agent = _did_key_signer(), _did_key_signer()
+    leaf = _grant_with_proof(root, agent, mutate)
+    assert verify_delegation_chain(leaf, trusted_roots=[root.did]) == "delegation_signature_invalid"
+
+
+def test_a_grant_issuer_that_is_an_array_is_refused():
+    root, agent = _did_key_signer(), _did_key_signer()
+    leaf = _grant_with_proof(root, agent, lambda g: g.update(issuer=[root.did]))
+    assert verify_delegation_chain(leaf, trusted_roots=[root.did]) != None  # noqa: E711
+
+
+def test_a_delegatee_that_is_not_a_string_has_no_delegatee():
+    root, agent = _did_key_signer(), _did_key_signer()
+    grant = root.sign(intent=dict(INTENT, delegatee=[agent.did]), valid_seconds=3600)
+    leaf = agent.sign(intent=INTENT, delegation_chain=[_link(grant, agent.did)])
+    assert verify_delegation_chain(leaf, trusted_roots=[root.did]) == "delegation_no_delegatee"
+
+
+def test_a_composite_grant_is_accepted_when_its_mldsa_key_is_known():
+    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
+    from vouch import data_integrity_hybrid as H
+
+    root, agent = _did_key_signer(), _did_key_signer()
+    ml_pub, ml_sec = H.generate_mldsa44_keypair()
+    grant = root.sign(intent=dict(INTENT, delegatee=agent.did), valid_seconds=3600)
+    body = {k: v for k, v in grant.items() if k != "proof"}
+    body["proof"] = H.build_hybrid_proof(
+        body,
+        ed25519_private_key=root._raw_priv,
+        mldsa44_secret_key=ml_sec,
+        verification_method=root.did + "#key-1",
+    )
+    leaf = agent.sign(intent=INTENT, delegation_chain=[_link(body, agent.did)])
+    with_key = verify_delegation_chain(
+        leaf, trusted_roots=[root.did], mldsa44_key_resolver=lambda d: ml_pub
+    )
+    assert with_key is None
+    assert verify_delegation_chain(leaf, trusted_roots=[root.did]) == "delegation_signature_invalid"
+
+
+# ---------------------------------------------------------------------------
+# Replay protection on by default (D3, D36)
+# ---------------------------------------------------------------------------
+
+
+def test_replay_protection_is_on_by_default_for_every_verifier():
+    signer = _did_key_signer()
+    cred = signer.sign(intent=INTENT)
+    assert vouch.verify(cred)[0] is True
+    assert vouch.verify(cred).reason == "this credential was already used"
+    assert Verifier.verify(cred).reason == "this credential was already used"  # one process store
+    verifier = Verifier()
+    other = signer.sign(intent=INTENT)
+    assert verifier.check_vouch_credential(other)[0] is True
+    assert verifier.check_vouch_credential(other).reason == "this credential was already used"
+    # Each Verifier object keeps its own store.
+    assert Verifier().check_vouch_credential(other)[0] is True
+    # Turned off explicitly, nothing is remembered.
+    third = signer.sign(intent=INTENT)
+    assert Verifier.verify(third, replay_store=False)[0] is True
+    assert Verifier.verify(third, replay_store=False)[0] is True
+
+
+def test_long_lived_credentials_are_shown_many_times():
+    signer = _did_key_signer()
+    badge = signer.sign(intent=INTENT, valid_seconds=24 * 3600)
+    for _ in range(3):
+        assert vouch.verify(badge)[0] is True
+    short = signer.sign(intent=INTENT, valid_seconds=600)
+    assert Verifier.verify(short, max_replay_window=300)[0] is True
+    assert Verifier.verify(short, max_replay_window=300)[0] is True
+    # By default (12 hours) a 10-minute credential is single use.
+    assert Verifier.verify(short)[0] is True
+    assert Verifier.verify(short).reason == "this credential was already used"
+
+
+def test_a_replay_store_without_a_synchronous_check_refuses():
+    class AsyncOnly:
+        async def check_and_mark(self, key, expires_at, now=None):
+            return True
+
+    cred = _did_key_signer().sign(intent=INTENT)
+    outcome = Verifier.verify(cred, replay_store=AsyncOnly())
+    assert outcome[0] is False and "synchronous" in outcome.reason
+
+
+# ---------------------------------------------------------------------------
+# The one-line verify passes the skew and the ML-DSA resolver through
+# ---------------------------------------------------------------------------
+
+
+def test_the_one_line_verify_passes_skew_through():
+    signer = _did_key_signer()
+    cred = signer.sign(
+        intent=INTENT,
+        valid_from=datetime.now(timezone.utc) - timedelta(seconds=400),
+        valid_seconds=300,
+    )
+    assert vouch.verify(cred)[0] is False
+    assert vouch.verify(cred, clock_skew_seconds=120)[0] is True
+
+
+# ---------------------------------------------------------------------------
+# Hasura with an async Redis client
+# ---------------------------------------------------------------------------
+
+
+class _AsyncRedis:
+    def __init__(self):
+        self.keys = set()
+
+    async def set(self, key, value, nx=False, ex=None):
+        if nx and key in self.keys:
+            return None
+        self.keys.add(key)
+        return True
+
+    async def get(self, key):
+        return None
+
+
+def test_hasura_refuses_an_async_store_on_the_sync_path_and_awaits_it_on_the_async_path():
+    from vouch.integrations.hasura.webhook import HasuraAuthWebhook
+
+    signer = _did_key_signer()
+    headers = {"Vouch-Credential": json.dumps(signer.sign(intent=INTENT))}
+    hook = HasuraAuthWebhook(nonce_store=_AsyncRedis(), revocation_store=_AsyncRedis())
+    ok, result = hook.authenticate(headers)
+    assert ok is False and "asynchronous" in result["error"]
+
+    hook = HasuraAuthWebhook(nonce_store=_AsyncRedis(), revocation_store=_AsyncRedis())
+
+    async def run():
+        first = await hook.authenticate_async(headers)
+        second = await hook.authenticate_async(headers)
+        return first, second
+
+    first, second = asyncio.run(run())
+    assert first[0] is True
+    assert second == (False, {"error": "Token replay detected"})
+
+
+def test_hasura_without_a_nonce_store_remembers_credentials_itself():
+    from vouch.integrations.hasura.webhook import HasuraAuthWebhook
+
+    signer = _did_key_signer()
+    headers = {"Vouch-Credential": json.dumps(signer.sign(intent=INTENT))}
+    hook = HasuraAuthWebhook()
+    assert hook.authenticate(headers)[0] is True
+    assert hook.authenticate(headers)[0] is False
+
+
+# ---------------------------------------------------------------------------
+# The Signer signs status lists
+# ---------------------------------------------------------------------------
+
+
+def test_the_signer_signs_a_status_list_that_verifiers_accept():
+    from vouch.status_list import StatusList, build_status_list_entry, check_credential_status
+
+    signer = _did_key_signer()
+    url = "https://status.example/1"
+    lst = StatusList(status_list_id=url)
+    lst.revoke(7)
+    published = signer.sign_status_list(
+        lst, valid_from=datetime.now(timezone.utc) - timedelta(minutes=1)
+    )
+    assert published["issuer"] == signer.did
+    revoked = signer.sign(
+        intent=INTENT,
+        credential_status=build_status_list_entry(status_list_credential=url, status_list_index=7),
+    )
+    assert check_credential_status(revoked, fetch=lambda u: published).reason == "revoked"
+    assert Verifier.verify(revoked, status_fetch=lambda u: published).reason == "revoked"
+
+
+def test_a_did_key_must_start_exactly_with_did_key():
+    from vouch.verifier import _resolve_did_key
+
+    signer = _did_key_signer()
+    assert _resolve_did_key(signer.did) is not None
+    for odd in (" " + signer.did, "x" + signer.did, signer.did.upper(), "did:key:" + " z6Mk"):
+        assert _resolve_did_key(odd) is None

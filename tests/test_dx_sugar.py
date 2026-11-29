@@ -237,11 +237,15 @@ def test_passport_accessors(keypair):
 
 
 def test_passport_is_expired_true(keypair):
-    expired = Signer(
-        private_key=keypair.private_key_jwk, did=keypair.did, default_expiry_seconds=-60
-    ).sign(intent=INTENT)
-    # Structural verification with skew large enough to still parse a passport.
-    ok, p = Verifier.verify(expired, public_key=keypair.public_key_jwk, clock_skew_seconds=3600)
+    from datetime import datetime, timedelta, timezone
+
+    expired = Signer(private_key=keypair.private_key_jwk, did=keypair.did).sign(
+        intent=INTENT,
+        valid_from=datetime.now(timezone.utc) - timedelta(seconds=120),
+        valid_seconds=60,
+    )
+    # It expired 60 seconds ago; the largest allowed skew (120 s) still admits it.
+    ok, p = Verifier.verify(expired, public_key=keypair.public_key_jwk, clock_skew_seconds=120)
     assert ok
     assert p.is_expired is True
 

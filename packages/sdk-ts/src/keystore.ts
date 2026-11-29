@@ -31,7 +31,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { mldsa44KeysMatch } from './mldsa44-check';
-import { decode as decodeMultikey } from './multikey';
+import { b58decode, decode as decodeMultikey, encodeMLDSA44Public, multicodecVarint } from './multikey';
 import {
   allTextWellFormed,
   isJsonInteger,
@@ -616,11 +616,41 @@ function readRows(
     } catch {
       throw damaged(`its ${MLDSA44} key cannot be read`);
     }
-    const stored: StoredKey = { id: keyId, alg, publicKey, privateKey };
+    const stored: StoredKey = { id: keyId, alg, publicKey: currentMlDsa44Multikey(publicKey), privateKey };
     checkStoredKey(stored);
     loaded.push(stored);
   }
   return { loaded, unknown };
+}
+
+// The ML-DSA-44 public-key code this package wrote before it moved to the
+// registered mldsa-44-pub code (0x1210): 0x1207, as a varint.
+const RETIRED_MLDSA44_PUB_PREFIX = multicodecVarint(0x1207);
+
+/**
+ * The saved ML-DSA-44 public key, written under the current multicodec.
+ *
+ * Identity files saved before the move to the registered ML-DSA-44 code hold
+ * the key under the retired code. Only this reader of saved files translates
+ * it (the row was still checked and opened under the text it was saved with);
+ * a key written that way is refused everywhere else, and the next save writes
+ * the current form. Mirrors `vouch.keys._current_mldsa44_multikey`.
+ */
+export function currentMlDsa44Multikey(publicKey: string): string {
+  let raw: Uint8Array;
+  try {
+    raw = publicKey.startsWith('z') ? b58decode(publicKey.slice(1)) : new Uint8Array();
+  } catch {
+    return publicKey;
+  }
+  if (
+    raw.length === 2 + MLDSA44_PUBLIC_KEY_SIZE &&
+    raw[0] === RETIRED_MLDSA44_PUB_PREFIX[0] &&
+    raw[1] === RETIRED_MLDSA44_PUB_PREFIX[1]
+  ) {
+    return encodeMLDSA44Public(raw.slice(2));
+  }
+  return publicKey;
 }
 
 /**

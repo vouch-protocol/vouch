@@ -9,23 +9,53 @@
  * The leading 'z' character indicates base58btc encoding. Cross-implementation
  * interop with the Python module is REQUIRED.
  *
- * Supported algorithms (Specification §13.5):
- *   Ed25519    multicodec prefix 0xed01  (32-byte key)
- *   ML-DSA-44   multicodec prefix 0x1207  (1312-byte key, provisional)
+ * Supported algorithms (Specification §13.5), by multicodec code:
+ *   Ed25519     ed25519-pub    0xed    (32-byte key)
+ *   ML-DSA-44   mldsa-44-pub   0x1210  (1312-byte key)
+ * and the private-key codes ed25519-priv 0x1300 and mldsa-44-priv 0x1317.
+ * Each code is written as an unsigned varint in front of the key bytes.
+ *
+ * {@link decode} reads public keys only. A private-key codec, a key of the
+ * wrong length, or an Ed25519 key that is not canonical or has small order is
+ * refused, and base58 input longer than {@link MAX_BASE58_LEN} characters is
+ * refused before any decoding work (the same limit as the Rust core).
  */
 
-// Multicodec prefixes as 2-byte sequences.
-export const ED25519_PUB_PREFIX = new Uint8Array([0xed, 0x01]);
-export const ED25519_PRIV_PREFIX = new Uint8Array([0x80, 0x26]);
-export const MLDSA44_PUB_PREFIX = new Uint8Array([0x87, 0x24]);
-export const MLDSA44_PRIV_PREFIX = new Uint8Array([0x88, 0x24]);
+import { checkEd25519PublicKey } from './ed25519-strict';
 
-const PREFIX_TABLE: Array<[Uint8Array, string, 'public' | 'private']> = [
-  [ED25519_PUB_PREFIX, 'Ed25519', 'public'],
-  [ED25519_PRIV_PREFIX, 'Ed25519', 'private'],
-  [MLDSA44_PUB_PREFIX, 'ML-DSA-44', 'public'],
-  [MLDSA44_PRIV_PREFIX, 'ML-DSA-44', 'private'],
+/** The unsigned varint (LEB128) form of a multicodec code. */
+export function multicodecVarint(code: number): Uint8Array {
+  const out: number[] = [];
+  let n = code;
+  do {
+    let b = n & 0x7f;
+    n >>>= 7;
+    if (n) b |= 0x80;
+    out.push(b);
+  } while (n);
+  return new Uint8Array(out);
+}
+
+// Multicodec codes (https://github.com/multiformats/multicodec, table.csv).
+export const ED25519_PUB_CODE = 0xed;
+export const ED25519_PRIV_CODE = 0x1300;
+export const MLDSA44_PUB_CODE = 0x1210;
+export const MLDSA44_PRIV_CODE = 0x1317;
+
+// Multicodec prefixes: each code as a varint (two bytes for these codes).
+export const ED25519_PUB_PREFIX = multicodecVarint(ED25519_PUB_CODE);
+export const ED25519_PRIV_PREFIX = multicodecVarint(ED25519_PRIV_CODE);
+export const MLDSA44_PUB_PREFIX = multicodecVarint(MLDSA44_PUB_CODE);
+export const MLDSA44_PRIV_PREFIX = multicodecVarint(MLDSA44_PRIV_CODE);
+
+/** Public-key codecs and the exact raw key length each one carries. */
+const PUBLIC_KEY_CODECS: Array<[Uint8Array, string, number]> = [
+  [ED25519_PUB_PREFIX, 'Ed25519', 32],
+  [MLDSA44_PUB_PREFIX, 'ML-DSA-44', 1312],
 ];
+
+/** The longest base58 string decoded anywhere (the Rust core's MAX_BASE58_LEN). */
+export const MAX_BASE58_LEN = 8192;
 
 const B58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 
@@ -57,21 +87,31 @@ export function encodeMLDSA44Public(rawKey: Uint8Array): string {
  * Decode a Multikey string into algorithm + raw key bytes.
  */
 export function decode(multikey: string): { algorithm: string; rawKey: Uint8Array } {
-  if (!multikey.startsWith('z')) {
+  if (typeof multikey !== 'string' || !multikey.startsWith('z')) {
     throw new Error('Multikey must use base58btc encoding (z-prefix)');
   }
   const decoded = b58decode(multikey.slice(1));
   if (decoded.length < 2) throw new Error('Multikey too short');
   const prefix = decoded.slice(0, 2);
 
-  for (const [pat, alg] of PREFIX_TABLE) {
+  for (const [pat, alg, size] of PUBLIC_KEY_CODECS) {
     if (prefix[0] === pat[0] && prefix[1] === pat[1]) {
-      return { algorithm: alg, rawKey: decoded.slice(2) };
+      const rawKey = decoded.slice(2);
+      if (rawKey.length !== size) {
+        throw new Error(`${alg} public key must be ${size} bytes, got ${rawKey.length}`);
+      }
+      if (alg === 'Ed25519') checkEd25519PublicKey(rawKey);
+      return { algorithm: alg, rawKey };
     }
   }
-  throw new Error(
-    `Unknown multicodec prefix: ${[...prefix].map(b => b.toString(16).padStart(2, '0')).join('')}`
-  );
+  const hex = [...prefix].map(b => b.toString(16).padStart(2, '0')).join('');
+  if (
+    (prefix[0] === ED25519_PRIV_PREFIX[0] && prefix[1] === ED25519_PRIV_PREFIX[1]) ||
+    (prefix[0] === MLDSA44_PRIV_PREFIX[0] && prefix[1] === MLDSA44_PRIV_PREFIX[1])
+  ) {
+    throw new Error(`multicodec ${hex} is a private-key codec, not a public key`);
+  }
+  throw new Error(`Unknown multicodec prefix: ${hex}`);
 }
 
 /**
@@ -110,7 +150,16 @@ export function b58encode(data: Uint8Array): string {
   return '1'.repeat(nZero) + encoded;
 }
 
+/**
+ * Decode base58btc. Input longer than {@link MAX_BASE58_LEN} characters is
+ * refused before any work, since the conversion costs grow with the square of
+ * the length.
+ */
 export function b58decode(s: string): Uint8Array {
+  if (typeof s !== 'string') throw new Error('base58 input must be a string');
+  if (s.length > MAX_BASE58_LEN) {
+    throw new Error(`base58 input too long: ${s.length} > ${MAX_BASE58_LEN}`);
+  }
   if (s.length === 0) return new Uint8Array();
 
   let nZero = 0;

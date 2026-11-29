@@ -34,7 +34,7 @@ use sha2::{Digest, Sha256};
 use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
 use crate::jcs;
-use crate::time::iso_to_epoch_seconds;
+use crate::time::{check_clock_skew, parse_protocol_time_ns, seconds_to_ns};
 
 pub const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
 pub const VOUCH_CONTEXT_V1: &str = "https://vouch-protocol.com/contexts/v1";
@@ -61,6 +61,22 @@ pub const REASON_UNANCHORED_CLAIM: &str = "unanchored_claim";
 pub const REASON_INTENT_SEAL_STALE: &str = "intent_seal_stale";
 pub const REASON_INTENT_SEAL_EXPIRED: &str = "intent_seal_expired";
 pub const REASON_INTENT_SEAL_MISSING: &str = "intent_seal_missing";
+/// The receipt names another agent than the credential's issuer.
+pub const REASON_ESCROW_AGENT_MISMATCH: &str = "escrow_agent_mismatch";
+/// The agent's own `sealedAt` is later than the escrow's `depositedAt`.
+pub const REASON_SEAL_AFTER_DEPOSIT: &str = "seal_after_deposit";
+/// The agent's own `sealedAt` is later than the execution time (`validFrom`).
+pub const REASON_SEAL_AFTER_EXECUTION: &str = "seal_after_execution";
+/// A seal is later than the verifier's clock plus skew.
+pub const REASON_SEAL_IN_FUTURE: &str = "seal_in_future";
+/// `validFrom`, `sealedAt` or `depositedAt` does not follow the time grammar.
+pub const REASON_MALFORMED_TIME: &str = "malformed_time";
+/// Intent recheck: the witnessed seal is later than the verifier's clock plus
+/// skew (carries `:sealed_at=<depositedAt>`).
+pub const REASON_INTENT_SEAL_FUTURE: &str = "intent_seal_future";
+/// Intent recheck: the execution time is not within the verifier's clock +/-
+/// skew (carries `:valid_from=<validFrom>`).
+pub const REASON_INTENT_EXECUTION_NOT_CURRENT: &str = "intent_execution_not_current";
 
 // ---------------------------------------------------------------------------
 // Low-level helpers
@@ -199,7 +215,7 @@ pub fn justification_digest(justification: &Value) -> Result<String> {
             "justification must be a JSON object".into(),
         ));
     }
-    Ok(mb64(&Sha256::digest(&jcs::canonicalize(justification))))
+    Ok(mb64(&Sha256::digest(jcs::canonicalize(justification))))
 }
 
 // ---------------------------------------------------------------------------
@@ -260,9 +276,23 @@ pub fn build_escrow_receipt(
 }
 
 /// Verify an escrow receipt's proof and structure against the escrow's raw
-/// Ed25519 public key. Returns `(ok, subject)`.
+/// Ed25519 public key. The proof must be bound to the receipt's issuer
+/// (proofPurpose "assertionMethod", a verificationMethod of the escrow's DID),
+/// the subject must name the `agent` and carry the `committedDigest`, and
+/// `depositedAt` must be a protocol time. Returns `(ok, subject)`.
 pub fn verify_escrow_receipt(receipt: &Value, escrow_public_key: &[u8]) -> (bool, Option<Value>) {
     if !type_list(receipt).iter().any(|t| t == ESCROW_RECEIPT_TYPE) {
+        return (false, None);
+    }
+    // The receipt's proof must be the escrow's own assertion.
+    let bound = match (
+        crate::credentials::issuer_did(receipt),
+        receipt.get("proof"),
+    ) {
+        (Some(issuer), Some(proof)) => crate::credentials::proof_bound_to_issuer(proof, issuer),
+        _ => false,
+    };
+    if !bound {
         return (false, None);
     }
     match data_integrity::verify_proof(receipt, escrow_public_key) {
@@ -277,11 +307,12 @@ pub fn verify_escrow_receipt(receipt: &Value, escrow_public_key: &[u8]) -> (bool
         .get("committedDigest")
         .and_then(|v| v.as_str())
         .is_some_and(|s| !s.is_empty());
+    let has_agent = subject.get("agent").is_some_and(|v| v.is_string());
     let has_deposited = subject
         .get("depositedAt")
         .and_then(|v| v.as_str())
-        .is_some_and(|s| !s.is_empty());
-    if !has_digest || !has_deposited {
+        .is_some_and(|s| parse_protocol_time_ns(s).is_ok());
+    if !has_digest || !has_agent || !has_deposited {
         return (false, None);
     }
     (true, Some(Value::Object(subject.clone())))
@@ -394,22 +425,37 @@ pub fn sign_reasoned_action(
     Ok(credential)
 }
 
-/// Verify a reasoned-action credential. Returns `None` on success or a structured
-/// reason string on failure. Checks the agent's proof, the commitment, and, when
-/// an escrow receipt is attached, the receipt's proof, digest agreement, and
-/// commit-before-execute. Does not resolve evidence anchors (see
-/// [`verify_justification`]).
-pub fn check_reasoned_action(
+fn time_of(v: Option<&Value>) -> std::result::Result<i128, ()> {
+    match v.and_then(|v| v.as_str()) {
+        Some(s) => parse_protocol_time_ns(s).map_err(|_| ()),
+        None => Err(()),
+    }
+}
+
+/// The checks of [`check_reasoned_action_at`]; `clock` is the verifier's
+/// `(now, skew)` in nanoseconds, or `None` to skip the clock comparisons.
+fn check_reasoned_action_inner(
     credential: &Value,
     public_key: &[u8],
     escrow_public_key: Option<&[u8]>,
     require_escrow: bool,
+    clock: Option<(i128, i128)>,
 ) -> Option<String> {
     if !type_list(credential)
         .iter()
         .any(|t| t == REASONED_ACTION_TYPE)
     {
         return Some(REASON_NOT_REASONED_ACTION.into());
+    }
+    let bound = match (
+        crate::credentials::issuer_did(credential),
+        credential.get("proof"),
+    ) {
+        (Some(issuer), Some(proof)) => crate::credentials::proof_bound_to_issuer(proof, issuer),
+        _ => false,
+    };
+    if !bound {
+        return Some(REASON_INVALID_PROOF.into());
     }
     match data_integrity::verify_proof(credential, public_key) {
         Ok(true) => {}
@@ -418,9 +464,13 @@ pub fn check_reasoned_action(
 
     let jblock = credential
         .get("credentialSubject")
-        .and_then(|s| s.get("justification"));
+        .and_then(|s| s.get("justification"))
+        .filter(|j| j.is_object());
+    let Some(jblock) = jblock else {
+        return Some(REASON_MISSING_COMMITMENT.into());
+    };
     let commitment_digest = jblock
-        .and_then(|j| j.get("commitment"))
+        .get("commitment")
         .and_then(|c| c.get("digest"))
         .and_then(|d| d.as_str());
     let commitment_digest = match commitment_digest {
@@ -428,9 +478,29 @@ pub fn check_reasoned_action(
         _ => return Some(REASON_MISSING_COMMITMENT.into()),
     };
 
-    let receipt = jblock.and_then(|j| j.get("escrowReceipt"));
-    let receipt = match receipt {
-        None | Some(Value::Null) => {
+    let Ok(executed) = time_of(credential.get("validFrom")) else {
+        return Some(REASON_MALFORMED_TIME.into());
+    };
+    let sealed = match jblock.get("sealedAt") {
+        None => None,
+        Some(v) => match time_of(Some(v)) {
+            Ok(t) => Some(t),
+            Err(()) => return Some(REASON_MALFORMED_TIME.into()),
+        },
+    };
+    if let Some(t) = sealed {
+        if t > executed {
+            return Some(REASON_SEAL_AFTER_EXECUTION.into());
+        }
+        if let Some((now, skew)) = clock {
+            if t > now + skew {
+                return Some(REASON_SEAL_IN_FUTURE.into());
+            }
+        }
+    }
+
+    let receipt = match jblock.get("escrowReceipt") {
+        None => {
             return if require_escrow {
                 Some(REASON_MISSING_ESCROW.into())
             } else {
@@ -439,33 +509,94 @@ pub fn check_reasoned_action(
         }
         Some(r) => r,
     };
-
     let escrow_key = match escrow_public_key {
         Some(k) => k,
         None => return Some(REASON_ESCROW_INVALID.into()),
     };
     let (ok, rsubject) = verify_escrow_receipt(receipt, escrow_key);
-    if !ok {
+    let Some(rsubject) = rsubject.filter(|_| ok) else {
         return Some(REASON_ESCROW_INVALID.into());
+    };
+    // The receipt must witness THIS agent's commitment.
+    if rsubject.get("agent").and_then(|v| v.as_str()) != crate::credentials::issuer_did(credential)
+    {
+        return Some(REASON_ESCROW_AGENT_MISMATCH.into());
     }
-    let rsubject = rsubject.unwrap();
     if rsubject.get("committedDigest").and_then(|v| v.as_str()) != Some(commitment_digest) {
         return Some(REASON_ESCROW_DIGEST_MISMATCH.into());
     }
-
-    let deposited = rsubject
-        .get("depositedAt")
-        .and_then(|v| v.as_str())
-        .and_then(|s| iso_to_epoch_seconds(s).ok());
-    let executed = credential
-        .get("validFrom")
-        .and_then(|v| v.as_str())
-        .and_then(|s| iso_to_epoch_seconds(s).ok());
-    match (deposited, executed) {
-        (Some(d), Some(e)) if d > e => Some(REASON_ESCROW_AFTER_EXECUTION.into()),
-        (Some(_), Some(_)) => None,
-        _ => Some(REASON_ESCROW_INVALID.into()),
+    let Ok(deposited) = time_of(rsubject.get("depositedAt")) else {
+        return Some(REASON_ESCROW_INVALID.into());
+    };
+    if let Some(t) = sealed {
+        if t > deposited {
+            return Some(REASON_SEAL_AFTER_DEPOSIT.into());
+        }
     }
+    if deposited > executed {
+        return Some(REASON_ESCROW_AFTER_EXECUTION.into());
+    }
+    if let Some((now, skew)) = clock {
+        if deposited > now + skew {
+            return Some(REASON_SEAL_IN_FUTURE.into());
+        }
+    }
+    None
+}
+
+/// Verify a reasoned-action credential. Returns `None` on success or a
+/// structured reason string on failure. Checks, in order:
+///
+/// 1. The type, and the agent's proof (proofPurpose "assertionMethod", a key
+///    of the issuer's DID, valid under `public_key`): `invalid_proof`.
+/// 2. A commitment digest (`missing_commitment`); `validFrom` and any
+///    `sealedAt` follow the time grammar (`malformed_time`).
+/// 3. `sealedAt`, when present, is no later than `validFrom`
+///    (`seal_after_execution`).
+/// 4. With an escrow receipt: it verifies under `escrow_public_key`
+///    (`escrow_receipt_invalid`), names this credential's issuer as its agent
+///    (`escrow_agent_mismatch`) and its commitment (`escrow_digest_mismatch`);
+///    `sealedAt <= depositedAt` (`seal_after_deposit`) and `depositedAt <=
+///    validFrom` (`escrow_after_execution`).
+///
+/// This form has no clock; [`check_reasoned_action_at`] also refuses a seal
+/// later than the verifier's `now` plus skew (`seal_in_future`).
+pub fn check_reasoned_action(
+    credential: &Value,
+    public_key: &[u8],
+    escrow_public_key: Option<&[u8]>,
+    require_escrow: bool,
+) -> Option<String> {
+    check_reasoned_action_inner(
+        credential,
+        public_key,
+        escrow_public_key,
+        require_escrow,
+        None,
+    )
+}
+
+/// [`check_reasoned_action`] with the verifier's clock: a `sealedAt` or a
+/// `depositedAt` later than `now_iso` plus the skew is refused
+/// (`seal_in_future`). Errors on a malformed `now_iso` or a skew outside
+/// 0..120 seconds (a caller error, not a verdict).
+pub fn check_reasoned_action_at(
+    credential: &Value,
+    public_key: &[u8],
+    escrow_public_key: Option<&[u8]>,
+    require_escrow: bool,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+) -> Result<Option<String>> {
+    let skew = check_clock_skew(clock_skew_seconds)?;
+    let now = parse_protocol_time_ns(now_iso)?;
+    Ok(check_reasoned_action_inner(
+        credential,
+        public_key,
+        escrow_public_key,
+        require_escrow,
+        Some((now, skew)),
+    ))
 }
 
 /// Convenience wrapper over [`check_reasoned_action`] returning
@@ -556,14 +687,15 @@ pub fn pulse_window(
     interval_seconds: i64,
     exec_time: &str,
 ) -> Result<PulseWindow> {
-    let pulse = iso_to_epoch_seconds(last_pulse)?;
-    let exec = iso_to_epoch_seconds(exec_time)?;
+    let pulse = parse_protocol_time_ns(last_pulse)?;
+    let exec = parse_protocol_time_ns(exec_time)?;
     let delta = exec - pulse;
-    let in_window = delta >= 0 && delta < interval_seconds;
+    let interval = seconds_to_ns(interval_seconds);
+    let in_window = delta >= 0 && delta < interval;
     Ok(PulseWindow {
         in_window,
-        in_gap: delta >= interval_seconds,
-        seconds_into_window: delta,
+        in_gap: delta >= interval,
+        seconds_into_window: delta.div_euclid(1_000_000_000) as i64,
     })
 }
 
@@ -611,19 +743,26 @@ pub fn default_requirement(tier: i64) -> FreshnessRequirement {
     }
 }
 
-/// Read the seal timestamp from a reasoned-action credential: the justification's
-/// `sealedAt` if present, else the attached escrow receipt's `depositedAt`.
+/// Read the seal timestamp from a reasoned-action credential: the attached
+/// escrow receipt's `depositedAt` when there is a receipt (a neutral witness),
+/// else the justification's own `sealedAt`.
+///
+/// This reads the receipt without verifying it; [`recheck_intent_freshness`]
+/// verifies the receipt first and is what a verifier should call.
 pub fn seal_timestamp(credential: &Value) -> Option<String> {
     let jblock = credential
         .get("credentialSubject")
         .and_then(|s| s.get("justification"))?;
-    if let Some(sealed) = jblock.get("sealedAt").and_then(|v| v.as_str()) {
-        return Some(sealed.to_string());
-    }
-    jblock
+    let deposited = jblock
         .get("escrowReceipt")
         .and_then(|r| r.get("credentialSubject"))
         .and_then(|s| s.get("depositedAt"))
+        .and_then(|v| v.as_str());
+    if let Some(d) = deposited {
+        return Some(d.to_string());
+    }
+    jblock
+        .get("sealedAt")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
 }
@@ -632,11 +771,14 @@ pub fn seal_timestamp(credential: &Value) -> Option<String> {
 /// the last pulse boundary, and a tier's freshness requirement, return `None` if
 /// the seal is fresh enough, else a stable reason string.
 ///
-/// - `intent_seal_stale:sealed_at=<t>,last_pulse=<t>` — a pulse boundary elapsed
+/// - `intent_seal_stale:sealed_at=<t>,last_pulse=<t>`: a pulse boundary elapsed
 ///   between sealing and execution; the action inherited a prior pulse's
 ///   assurance. This is the timing-the-gap case.
-/// - `intent_seal_expired:sealed_at=<t>,max_age=<n>s` — the seal is within the
+/// - `intent_seal_expired:sealed_at=<t>,max_age=<n>s`: the seal is within the
 ///   current window but older than the tier's max age.
+///
+/// This compares the timestamps it is given; it does not know the verifier's
+/// clock or verify an escrow receipt. [`recheck_intent_freshness`] does both.
 pub fn check_seal_freshness(
     sealed_at: &str,
     exec_time: &str,
@@ -646,15 +788,17 @@ pub fn check_seal_freshness(
     if !requirement.require_fresh_seal {
         return Ok(None);
     }
-    let sealed = iso_to_epoch_seconds(sealed_at)?;
-    let exec = iso_to_epoch_seconds(exec_time)?;
-    let pulse = iso_to_epoch_seconds(last_pulse)?;
+    let sealed = parse_protocol_time_ns(sealed_at)?;
+    let exec = parse_protocol_time_ns(exec_time)?;
+    let pulse = parse_protocol_time_ns(last_pulse)?;
     if sealed < pulse {
         return Ok(Some(format!(
             "{REASON_INTENT_SEAL_STALE}:sealed_at={sealed_at},last_pulse={last_pulse}"
         )));
     }
-    if requirement.max_age_seconds != i64::MAX && exec - sealed > requirement.max_age_seconds {
+    if requirement.max_age_seconds != i64::MAX
+        && exec - sealed > seconds_to_ns(requirement.max_age_seconds)
+    {
         return Ok(Some(format!(
             "{REASON_INTENT_SEAL_EXPIRED}:sealed_at={sealed_at},max_age={}s",
             requirement.max_age_seconds
@@ -663,10 +807,12 @@ pub fn check_seal_freshness(
     Ok(None)
 }
 
-/// Verify intent freshness for a reasoned-action credential at a given tier.
-/// Returns `None` when the tier does not require a fresh seal or the seal is
-/// fresh; else a stable reason string. When the tier requires a fresh seal but
-/// the credential carries no seal timestamp, returns `intent_seal_missing`.
+/// Verify intent freshness for a reasoned-action credential at a given tier,
+/// without an escrow key or a clock. A tier that requires a fresh seal needs a
+/// verified escrow receipt, which this form cannot check, so it refuses
+/// (`intent_seal_missing:tier=<n>` with no receipt, else
+/// `escrow_receipt_invalid`); a tier with no requirement returns `None`. A
+/// verifier calls [`recheck_intent_freshness`].
 pub fn verify_intent_freshness(
     credential: &Value,
     tier: i64,
@@ -676,15 +822,125 @@ pub fn verify_intent_freshness(
     if !requirement.require_fresh_seal {
         return Ok(None);
     }
-    let exec_time = credential
+    parse_protocol_time_ns(last_pulse)?;
+    let receipt = credential
+        .get("credentialSubject")
+        .and_then(|s| s.get("justification"))
+        .and_then(|j| j.get("escrowReceipt"));
+    Ok(Some(match receipt {
+        None => format!("{REASON_INTENT_SEAL_MISSING}:tier={tier}"),
+        Some(_) => REASON_ESCROW_INVALID.to_string(),
+    }))
+}
+
+/// The intent recheck a verifier runs at a consequence tier. A tier that
+/// requires a fresh seal (high and critical in the reference policy) requires
+/// an escrow receipt, because the agent's own `sealedAt` is only its word; the
+/// seal time is the receipt's VERIFIED `depositedAt`. Checks, in order (the
+/// first failure is returned):
+///
+/// 1. No escrow receipt: `intent_seal_missing:tier=<n>`.
+/// 2. The receipt does not verify under `escrow_public_key`:
+///    `escrow_receipt_invalid`; it names another agent than the credential's
+///    issuer: `escrow_agent_mismatch`; it commits to another digest:
+///    `escrow_digest_mismatch`.
+/// 3. `validFrom` or `sealedAt` is malformed: `malformed_time`.
+/// 4. `sealedAt` is later than `depositedAt`: `seal_after_deposit`;
+///    `depositedAt` is later than `validFrom`: `escrow_after_execution`.
+/// 5. `depositedAt` is later than `now` + skew:
+///    `intent_seal_future:sealed_at=<depositedAt>`.
+/// 6. `validFrom` (the execution time) is not within `now` +/- skew:
+///    `intent_execution_not_current:valid_from=<validFrom>`.
+/// 7. [`check_seal_freshness`] with `depositedAt` as the seal time
+///    (`intent_seal_stale` / `intent_seal_expired`).
+///
+/// This checks the escrow receipt's signature, not the agent's own proof: run
+/// [`check_reasoned_action_at`] for that. Returns `None` when accepted (or the
+/// tier imposes no requirement). Errors on a malformed `now`, `last_pulse` or a
+/// skew outside 0..120 seconds.
+#[allow(clippy::too_many_arguments)]
+pub fn recheck_intent_freshness(
+    credential: &Value,
+    tier: i64,
+    last_pulse: &str,
+    requirement: FreshnessRequirement,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    escrow_public_key: Option<&[u8]>,
+) -> Result<Option<String>> {
+    if !requirement.require_fresh_seal {
+        return Ok(None);
+    }
+    let skew = check_clock_skew(clock_skew_seconds)?;
+    let now = parse_protocol_time_ns(now_iso)?;
+    parse_protocol_time_ns(last_pulse)?;
+
+    let jblock = credential
+        .get("credentialSubject")
+        .and_then(|s| s.get("justification"))
+        .filter(|j| j.is_object());
+    let Some(receipt) = jblock.and_then(|j| j.get("escrowReceipt")) else {
+        return Ok(Some(format!("{REASON_INTENT_SEAL_MISSING}:tier={tier}")));
+    };
+    let (ok, rsubject) = match escrow_public_key {
+        Some(k) => verify_escrow_receipt(receipt, k),
+        None => (false, None),
+    };
+    let Some(rsubject) = rsubject.filter(|_| ok) else {
+        return Ok(Some(REASON_ESCROW_INVALID.into()));
+    };
+    if rsubject.get("agent").and_then(|v| v.as_str()) != crate::credentials::issuer_did(credential)
+    {
+        return Ok(Some(REASON_ESCROW_AGENT_MISMATCH.into()));
+    }
+    let digest = jblock
+        .and_then(|j| j.get("commitment"))
+        .and_then(|c| c.get("digest"))
+        .and_then(|d| d.as_str())
+        .filter(|d| !d.is_empty());
+    if digest.is_none() || rsubject.get("committedDigest").and_then(|v| v.as_str()) != digest {
+        return Ok(Some(REASON_ESCROW_DIGEST_MISMATCH.into()));
+    }
+
+    let exec_str = credential
         .get("validFrom")
         .and_then(|v| v.as_str())
-        .ok_or_else(|| CoreError::Json("credential has no validFrom".into()))?;
-    let sealed_at = match seal_timestamp(credential) {
-        Some(s) => s,
-        None => return Ok(Some(format!("{REASON_INTENT_SEAL_MISSING}:tier={tier}"))),
+        .unwrap_or_default();
+    let deposited_str = rsubject
+        .get("depositedAt")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    let (Ok(executed), Ok(deposited)) = (
+        time_of(credential.get("validFrom")),
+        time_of(rsubject.get("depositedAt")),
+    ) else {
+        return Ok(Some(REASON_MALFORMED_TIME.into()));
     };
-    check_seal_freshness(&sealed_at, exec_time, last_pulse, requirement)
+    let sealed = match jblock.and_then(|j| j.get("sealedAt")) {
+        None => None,
+        Some(v) => match time_of(Some(v)) {
+            Ok(t) => Some(t),
+            Err(()) => return Ok(Some(REASON_MALFORMED_TIME.into())),
+        },
+    };
+    if sealed.is_some_and(|t| t > deposited) {
+        return Ok(Some(REASON_SEAL_AFTER_DEPOSIT.into()));
+    }
+    if deposited > executed {
+        return Ok(Some(REASON_ESCROW_AFTER_EXECUTION.into()));
+    }
+    if deposited > now + skew {
+        return Ok(Some(format!(
+            "{REASON_INTENT_SEAL_FUTURE}:sealed_at={deposited_str}"
+        )));
+    }
+    if (executed - now).abs() > skew {
+        return Ok(Some(format!(
+            "{REASON_INTENT_EXECUTION_NOT_CURRENT}:valid_from={exec_str}"
+        )));
+    }
+    check_seal_freshness(&deposited_str, exec_str, last_pulse, requirement)
 }
 
 /// Execution-time reseal helper: seal the intent right now and issue a fresh
@@ -839,27 +1095,33 @@ mod tests {
     }
 
     #[test]
-    fn fresh_seal_in_window_accepts() {
-        // High tier, sealed at 10:00:10, pulse at 10:00:00, exec 10:00:20 (< 300s).
+    fn agent_seal_alone_does_not_meet_a_high_tier() {
+        // High tier, sealed at 10:00:10 by the agent itself, no escrow receipt:
+        // the agent's own word is not a witnessed seal.
         let cred = reasoned_with_seal("2026-08-02T10:00:10Z", "2026-08-02T10:00:20Z", TIER_HIGH);
-        let r = verify_intent_freshness(
+        let r = recheck_intent_freshness(
             &cred,
             TIER_HIGH,
             "2026-08-02T10:00:00Z",
             default_requirement(TIER_HIGH),
+            "2026-08-02T10:00:20Z",
+            30,
+            Some(&pubkey()),
         )
         .unwrap();
-        assert_eq!(r, None);
+        assert_eq!(
+            r,
+            Some(format!("{REASON_INTENT_SEAL_MISSING}:tier={TIER_HIGH}"))
+        );
     }
 
     #[test]
     fn stale_seal_across_boundary_rejects() {
-        // Sealed 09:59:50 (before the 10:00:00 pulse), executed at 10:00:20 in the
-        // gap after the boundary. The attacker timed the interval.
-        let cred = reasoned_with_seal("2026-08-02T09:59:50Z", "2026-08-02T10:00:20Z", TIER_HIGH);
-        let r = verify_intent_freshness(
-            &cred,
-            TIER_HIGH,
+        // Sealed 09:59:50 (before the 10:00:00 pulse), executed at 10:00:20 in
+        // the gap after the boundary: the timestamp rule refuses it.
+        let r = check_seal_freshness(
+            "2026-08-02T09:59:50Z",
+            "2026-08-02T10:00:20Z",
             "2026-08-02T10:00:00Z",
             default_requirement(TIER_HIGH),
         )
@@ -871,10 +1133,20 @@ mod tests {
                     .into()
             )
         );
+        assert_eq!(
+            check_seal_freshness(
+                "2026-08-02T10:00:10Z",
+                "2026-08-02T10:00:20Z",
+                "2026-08-02T10:00:00Z",
+                default_requirement(TIER_HIGH),
+            )
+            .unwrap(),
+            None
+        );
     }
 
     #[test]
-    fn fresh_reseal_in_gap_accepts() {
+    fn reseal_in_gap_is_a_valid_action() {
         // Even executing at 10:05:00, a reseal at 10:05:00 with a pulse boundary
         // advanced to 10:05:00 is fresh.
         let cred = reseal_intent(
@@ -896,6 +1168,9 @@ mod tests {
             true,
         )
         .unwrap();
+        // The reseal itself is a valid action credential; a high tier still
+        // needs an escrow receipt for the seal.
+        assert!(check_reasoned_action(&cred, &pubkey(), None, false).is_none());
         let r = verify_intent_freshness(
             &cred,
             TIER_HIGH,
@@ -903,8 +1178,10 @@ mod tests {
             default_requirement(TIER_HIGH),
         )
         .unwrap();
-        assert_eq!(r, None);
-        assert!(check_reasoned_action(&cred, &pubkey(), None, false).is_none());
+        assert_eq!(
+            r,
+            Some(format!("{REASON_INTENT_SEAL_MISSING}:tier={TIER_HIGH}"))
+        );
     }
 
     #[test]
@@ -987,5 +1264,265 @@ mod tests {
             Some("2026-08-02T10:00:05Z")
         );
         assert!(check_reasoned_action(&cred, &pubkey(), Some(&escrow_pub), true).is_none());
+    }
+
+    // --- Recheck against a verified escrow receipt and the verifier's clock ---
+
+    fn escrow_seed() -> [u8; 32] {
+        [9u8; 32]
+    }
+
+    fn escrow_pub() -> [u8; 32] {
+        Ed25519KeyPair::from_seed(&escrow_seed()).public_key()
+    }
+
+    /// A critical-tier action executed at `exec`, carrying an escrow receipt
+    /// deposited at `deposited` for `agent`, and (optionally) the agent's own
+    /// `sealedAt`.
+    fn escrowed(agent: &str, deposited: &str, exec: &str, sealed: Option<&str>) -> Value {
+        let just = sample_justification();
+        let digest = justification_digest(&just).unwrap();
+        let receipt = build_escrow_receipt(
+            &escrow_seed(),
+            "did:web:escrow.example",
+            "did:web:escrow.example#key-1",
+            agent,
+            &digest,
+            deposited,
+            "urn:uuid:33333333-3333-3333-3333-333333333333",
+        )
+        .unwrap();
+        let opts = SignReasonedActionOptions {
+            include_reasoning: true,
+            escrow_receipt: Some(receipt),
+            sealed_at: sealed.map(String::from),
+        };
+        sign_reasoned_action(
+            &seed(),
+            "did:web:agent.example",
+            "did:web:agent.example#key-1",
+            &sample_intent(),
+            &just,
+            exec,
+            "urn:uuid:44444444-4444-4444-4444-444444444444",
+            &opts,
+        )
+        .unwrap()
+    }
+
+    fn recheck(cred: &Value, now: &str) -> Option<String> {
+        recheck_intent_freshness(
+            cred,
+            TIER_CRITICAL,
+            "2026-04-26T10:00:00Z",
+            default_requirement(TIER_CRITICAL),
+            now,
+            30,
+            Some(&escrow_pub()),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn recheck_accepts_a_fresh_witnessed_seal() {
+        let cred = escrowed(
+            "did:web:agent.example",
+            "2026-04-26T10:02:30Z",
+            "2026-04-26T10:03:00Z",
+            None,
+        );
+        assert_eq!(recheck(&cred, "2026-04-26T10:03:05Z"), None);
+        assert!(check_reasoned_action(&cred, &pubkey(), Some(&escrow_pub()), true).is_none());
+    }
+
+    #[test]
+    fn recheck_uses_the_escrow_time_not_the_agents_claim() {
+        // Deposited before the pulse; the agent claims a fresh sealedAt.
+        let honest = escrowed(
+            "did:web:agent.example",
+            "2026-04-26T09:55:00Z",
+            "2026-04-26T10:03:00Z",
+            None,
+        );
+        assert!(recheck(&honest, "2026-04-26T10:03:00Z")
+            .unwrap()
+            .starts_with(REASON_INTENT_SEAL_STALE));
+        let lying = escrowed(
+            "did:web:agent.example",
+            "2026-04-26T09:55:00Z",
+            "2026-04-26T10:03:00Z",
+            Some("2026-04-26T10:02:30Z"),
+        );
+        assert_eq!(
+            recheck(&lying, "2026-04-26T10:03:00Z"),
+            Some(REASON_SEAL_AFTER_DEPOSIT.into())
+        );
+        assert_eq!(
+            check_reasoned_action(&lying, &pubkey(), Some(&escrow_pub()), true),
+            Some(REASON_SEAL_AFTER_DEPOSIT.into())
+        );
+        // The form without an escrow key cannot verify a receipt, so it refuses.
+        let old = verify_intent_freshness(
+            &lying,
+            TIER_CRITICAL,
+            "2026-04-26T10:00:00Z",
+            default_requirement(TIER_CRITICAL),
+        )
+        .unwrap();
+        assert_eq!(old, Some(REASON_ESCROW_INVALID.into()));
+    }
+
+    #[test]
+    fn recheck_refuses_forward_dated_and_late_seals() {
+        let future = escrowed(
+            "did:web:agent.example",
+            "2099-01-01T00:00:00Z",
+            "2099-01-01T00:00:00Z",
+            Some("2099-01-01T00:00:00Z"),
+        );
+        assert_eq!(
+            recheck(&future, "2026-04-26T10:03:00Z"),
+            Some(format!(
+                "{REASON_INTENT_SEAL_FUTURE}:sealed_at=2099-01-01T00:00:00Z"
+            ))
+        );
+        assert_eq!(
+            check_reasoned_action_at(
+                &future,
+                &pubkey(),
+                Some(&escrow_pub()),
+                true,
+                "2026-04-26T10:03:00Z",
+                30
+            )
+            .unwrap(),
+            Some(REASON_SEAL_IN_FUTURE.into())
+        );
+        // Deposited after execution.
+        let late = escrowed(
+            "did:web:agent.example",
+            "2026-04-26T10:10:00Z",
+            "2026-04-26T10:03:00Z",
+            None,
+        );
+        assert_eq!(
+            recheck(&late, "2026-04-26T10:03:00Z"),
+            Some(REASON_ESCROW_AFTER_EXECUTION.into())
+        );
+        // A seal later than the verifier's clock.
+        let ahead = escrowed(
+            "did:web:agent.example",
+            "2026-04-26T10:03:20Z",
+            "2026-04-26T10:03:20Z",
+            None,
+        );
+        assert_eq!(recheck(&ahead, "2026-04-26T10:03:00Z"), None, "inside skew");
+        assert!(recheck(&ahead, "2026-04-26T10:02:40Z").is_some());
+        // An agent seal made after execution is refused, escrow or not.
+        let after =
+            reasoned_with_seal("2026-04-26T10:10:00Z", "2026-04-26T10:03:00Z", TIER_ROUTINE);
+        assert_eq!(
+            check_reasoned_action(&after, &pubkey(), None, false),
+            Some(REASON_SEAL_AFTER_EXECUTION.into())
+        );
+        // Executed well away from the verifier's clock.
+        let fresh = escrowed(
+            "did:web:agent.example",
+            "2026-04-26T10:02:30Z",
+            "2026-04-26T10:03:00Z",
+            None,
+        );
+        assert_eq!(
+            recheck(&fresh, "2026-04-26T10:09:00Z"),
+            Some(format!(
+                "{REASON_INTENT_EXECUTION_NOT_CURRENT}:valid_from=2026-04-26T10:03:00Z"
+            ))
+        );
+    }
+
+    #[test]
+    fn recheck_binds_the_receipt_to_the_agent_and_key() {
+        let stolen = escrowed(
+            "did:web:someone-else.example",
+            "2026-04-26T10:02:30Z",
+            "2026-04-26T10:03:00Z",
+            None,
+        );
+        assert_eq!(
+            recheck(&stolen, "2026-04-26T10:03:00Z"),
+            Some(REASON_ESCROW_AGENT_MISMATCH.into())
+        );
+        assert_eq!(
+            check_reasoned_action(&stolen, &pubkey(), Some(&escrow_pub()), true),
+            Some(REASON_ESCROW_AGENT_MISMATCH.into())
+        );
+        let good = escrowed(
+            "did:web:agent.example",
+            "2026-04-26T10:02:30Z",
+            "2026-04-26T10:03:00Z",
+            None,
+        );
+        // Wrong escrow key, no escrow key, no receipt at a critical tier.
+        let wrong = recheck_intent_freshness(
+            &good,
+            TIER_CRITICAL,
+            "2026-04-26T10:00:00Z",
+            default_requirement(TIER_CRITICAL),
+            "2026-04-26T10:03:00Z",
+            30,
+            Some(&pubkey()),
+        )
+        .unwrap();
+        assert_eq!(wrong, Some(REASON_ESCROW_INVALID.into()));
+        let none = recheck_intent_freshness(
+            &good,
+            TIER_CRITICAL,
+            "2026-04-26T10:00:00Z",
+            default_requirement(TIER_CRITICAL),
+            "2026-04-26T10:03:00Z",
+            30,
+            None,
+        )
+        .unwrap();
+        assert_eq!(none, Some(REASON_ESCROW_INVALID.into()));
+        let bare = reasoned_with_seal(
+            "2026-04-26T10:02:30Z",
+            "2026-04-26T10:03:00Z",
+            TIER_CRITICAL,
+        );
+        assert_eq!(
+            recheck(&bare, "2026-04-26T10:03:00Z"),
+            Some(format!("{REASON_INTENT_SEAL_MISSING}:tier={TIER_CRITICAL}"))
+        );
+        // A skew outside 0..120 seconds is a caller error.
+        assert!(recheck_intent_freshness(
+            &good,
+            TIER_CRITICAL,
+            "2026-04-26T10:00:00Z",
+            default_requirement(TIER_CRITICAL),
+            "2026-04-26T10:03:00Z",
+            121,
+            Some(&escrow_pub()),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn proof_bound_to_another_did_is_refused() {
+        let cred = sign_reasoned_action(
+            &seed(),
+            "did:web:agent.example",
+            "did:web:other.example#key-1",
+            &sample_intent(),
+            &sample_justification(),
+            "2026-08-02T10:00:00Z",
+            "urn:uuid:11111111-1111-1111-1111-111111111111",
+            &SignReasonedActionOptions::new(),
+        )
+        .unwrap();
+        assert_eq!(
+            check_reasoned_action(&cred, &pubkey(), None, false),
+            Some(REASON_INVALID_PROOF.into())
+        );
     }
 }

@@ -25,10 +25,18 @@ import * as crypto from 'crypto';
 
 import { verifyProof } from './data-integrity';
 import { decode as decodeMultikey } from './multikey';
+import { isProtocolTime, windowState } from './timefmt';
 import type { Signer } from './signer';
 import type { CredentialPassport } from './types';
 import { PROTOCOL_VERSION, VC_CONTEXT_V2, VC_TYPE, VOUCH_CONTEXT_V1 } from './vc';
-import { verify as verifyCredential, Verifier } from './verifier';
+import type { ReplayStore } from './replay';
+import {
+  chooseReplayStore,
+  REASON_WINDOW_MALFORMED,
+  rememberOnce,
+  verify as verifyCredential,
+  Verifier,
+} from './verifier';
 
 // Credential type identifiers (the second entry in each `type` array).
 export const ROOT_OF_TRUST_TYPE = 'VouchRootOfTrust';
@@ -132,6 +140,11 @@ export interface VerifyIdentityChainOptions {
   clockSkewSeconds?: number;
   /** Optional callback returning true if a credential is revoked. */
   isRevoked?: (credential: Record<string, unknown>) => boolean;
+  /**
+   * Where the action credential is remembered so it is accepted once (the
+   * default store `verify()` uses; `false` turns this off).
+   */
+  replayStore?: ReplayStore | false | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -340,16 +353,21 @@ export async function verifyIdentityChain(
   // 4. Optional: bind the agent's own action to this identity.
   let actionPassport: CredentialPassport | undefined;
   if (opts.actionCredential !== undefined && opts.actionCredential !== null) {
-    const passport = await verifyActionCredential(
-      opts.actionCredential,
-      trustedRoots,
-      clockSkew
-    );
+    const store = chooseReplayStore(opts.replayStore);
+    // Checked without marking: the action is marked as used only once every
+    // check of the binding has passed, so a refused binding does not use it up.
+    const { passport } = await verifyActionCredential(opts.actionCredential, trustedRoots, clockSkew);
     if (!passport) {
       return { ok: false, reason: 'action_proof_invalid' };
     }
     if (passport.iss !== agentDid) {
       return { ok: false, reason: 'action_not_from_agent' };
+    }
+    if (store) {
+      const marked = await rememberOnce(store, opts.actionCredential, passport.iss, clockSkew);
+      if (marked !== null) {
+        return { ok: false, reason: marked === REASON_WINDOW_MALFORMED ? 'action_proof_invalid' : marked };
+      }
     }
     actionPassport = passport;
   }
@@ -479,19 +497,18 @@ async function verifyTrustCredential(
     return { ok: false, reason: 'proof_malformed' };
   }
 
-  const now = Date.now();
-  const validFrom = parseIso8601(credential.validFrom);
-  const validUntil = parseIso8601(credential.validUntil);
-  if (validFrom === null || validUntil === null) {
+  let state: string;
+  try {
+    if (!isProtocolTime(credential.validFrom) || !isProtocolTime(credential.validUntil)) {
+      return { ok: false, reason: 'no_validity_window' };
+    }
+    state = windowState(new Date(), credential.validFrom, credential.validUntil, ctx.clockSkew);
+  } catch {
     return { ok: false, reason: 'no_validity_window' };
   }
-  const skewMs = ctx.clockSkew * 1000;
-  if (now - validUntil > skewMs) {
-    return { ok: false, reason: 'expired' };
-  }
-  if (validFrom - now > skewMs) {
-    return { ok: false, reason: 'not_yet_valid' };
-  }
+  if (state === 'expired') return { ok: false, reason: 'expired' };
+  if (state === 'not_yet_valid') return { ok: false, reason: 'not_yet_valid' };
+  if (state === 'inverted') return { ok: false, reason: 'no_validity_window' };
 
   return { ok: true };
 }
@@ -504,20 +521,18 @@ async function verifyActionCredential(
   actionCredential: Record<string, unknown>,
   trustedRoots: Record<string, string> | undefined,
   clockSkew: number
-): Promise<CredentialPassport | null> {
+): Promise<{ passport: CredentialPassport | null; error?: string }> {
   const issuer = issuerOf(actionCredential);
   try {
-    if (issuer && issuer.startsWith('did:key:')) {
-      const res = await verifyCredential(actionCredential, undefined, {
-        clockSkewSeconds: clockSkew,
-      });
-      return res.isValid && res.passport ? res.passport : null;
-    }
-    const verifier = new Verifier({ trustedRoots, clockSkewSeconds: clockSkew });
-    const res = await verifier.checkVouchCredential(actionCredential);
-    return res.isValid && res.passport ? res.passport : null;
+    const res =
+      issuer && issuer.startsWith('did:key:')
+        ? await verifyCredential(actionCredential, undefined, { clockSkewSeconds: clockSkew, replayStore: false })
+        : await new Verifier({ trustedRoots, clockSkewSeconds: clockSkew }).checkVouchCredential(actionCredential, {
+            replayStore: false,
+          });
+    return { passport: res.isValid && res.passport ? res.passport : null, error: res.error };
   } catch {
-    return null;
+    return { passport: null };
   }
 }
 
@@ -576,12 +591,6 @@ function issuerOf(credential: Record<string, unknown>): string | null {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function parseIso8601(value: unknown): number | null {
-  if (typeof value !== 'string' || !value) return null;
-  const t = Date.parse(value);
-  return Number.isNaN(t) ? null : t;
 }
 
 function iso(d: Date): string {

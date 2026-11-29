@@ -29,8 +29,65 @@
 // ---------------------------------------------------------------------------
 
 export { Signer, generateIdentity, sign } from './signer';
-export { Verifier, verify, verifyDelegationChain, parentProofBinding } from './verifier';
-export type { VerifyOptions, PublicKeyInput } from './verifier';
+export {
+  Verifier,
+  verify,
+  verifyDelegationChain,
+  parentProofBinding,
+  SUPPORTED_VOUCH_VERSIONS,
+  MAX_CHAIN_BYTES,
+  REASON_NO_KEY,
+  REASON_UNTRUSTED_START,
+  REASON_START_NOT_LISTED,
+  REASON_BUDGET,
+} from './verifier';
+export type { VerifyOptions, PublicKeyInput, StructureOnlyOptions } from './verifier';
+
+// Replay protection: give a verifier a store and it accepts each credential once.
+export { MemoryReplayStore, ReplayStoreError, replayKey, replayExpiryMs } from './replay';
+export type { ReplayStore, MemoryReplayStoreOptions } from './replay';
+
+// Trusted starting points for delegation chains (`vouch trust yourcompany.com`).
+export {
+  normalizeRoot,
+  defaultTrustedRoots,
+  savedTrustedRoots,
+  envTrustedRoots,
+  trustedRootsFile,
+  TrustedRootError,
+  TRUSTED_ROOTS_ENV_VAR,
+  NO_TRUSTED_ROOTS_MESSAGE,
+} from './trusted-roots';
+
+// One strict grammar for every protocol time.
+export {
+  parseProtocolTimeNs,
+  parseProtocolTime,
+  tryParseProtocolTimeNs,
+  isProtocolTime,
+  compareProtocolTimes,
+  checkClockSkew,
+  windowState,
+  formatProtocolTime,
+  ProtocolTimeError,
+  MAX_CLOCK_SKEW_SECONDS,
+} from './timefmt';
+export type { WindowState } from './timefmt';
+
+// Issuer key resolution and the careful fetcher it uses.
+export {
+  didWebToUrl,
+  parseDidWeb,
+  resolveDidWebDocument,
+  ed25519KeyFromDidKey,
+  ed25519KeyFromDocument,
+  mldsa44KeyFromDocument,
+  publishesMlDsa44Key,
+  DidResolutionError,
+} from './did-resolve';
+export { safeFetchJson, safeFetchBytes, SafeFetchError } from './safe-fetch';
+export type { JsonFetcher, SafeFetchOptions } from './safe-fetch';
+export { isWeakEd25519Point, isStrictEd25519Signature } from './ed25519-strict';
 export { Agent } from './agent';
 export type { AgentCreateOptions, AgentVerifyOptions } from './agent';
 export { Credential } from './credential';
@@ -113,6 +170,8 @@ export {
   encodeMLDSA44Public,
   decode as decodeMultikey,
   algorithmOf as multikeyAlgorithm,
+  multicodecVarint,
+  MAX_BASE58_LEN,
 } from './multikey';
 export {
   buildProof,
@@ -506,6 +565,19 @@ export {
   buildStatusListCredential,
   buildStatusListEntry,
   verifyStatus,
+  decodeBitstring,
+  // The full status check a verifier makes (fetch, list signature, issuer,
+  // window, strict profile, bit). Named so it does not clash with the robotics
+  // helper of the same short name.
+  checkCredentialStatus as verifyCredentialStatus,
+  defaultStatusKeyResolver,
+  MAX_DECODED_BITSTRING_BYTES,
+  MAX_STATUS_ENTRIES,
+  STATUS_OK as STATUS_RESULT_OK,
+  STATUS_NONE as STATUS_RESULT_NONE,
+  STATUS_REVOKED as STATUS_RESULT_REVOKED,
+  STATUS_SUSPENDED as STATUS_RESULT_SUSPENDED,
+  STATUS_UNAVAILABLE as STATUS_RESULT_UNAVAILABLE,
   DEFAULT_BITSTRING_LENGTH,
   STATUS_PURPOSE_REVOCATION,
   STATUS_PURPOSE_SUSPENSION,
@@ -525,6 +597,9 @@ export type {
   BuildStatusListEntryOptions,
   VerifyStatusOptions,
   StatusListStateDict,
+  StatusCheckResult,
+  StatusKeyResolver,
+  CheckCredentialStatusOptions as VerifyCredentialStatusOptions,
 } from './status-list';
 
 // Root of Trust for Machine Identity (Specification §18): Vouch Protocol as the

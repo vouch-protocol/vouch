@@ -8,21 +8,47 @@
 //! authority, so a false "valid" is an authority-escalation bug; a false
 //! "invalid" is only an availability issue. We bias hard toward rejection.
 //!
-//! A dimension absent on a child link is inherited unchanged from its parent;
-//! it can never be widened by omission. A dimension the parent leaves unbounded
-//! may be narrowed by a child. Only when the child *specifies* a dimension that
-//! the parent also bounds do we compare them.
+//! The rules, in plain terms (the same in every language; the shared vectors
+//! in `test-vectors/delegation-attenuation/` are the contract):
+//!
+//! * A dimension a link leaves out is inherited unchanged from its parent; it
+//!   can never be widened by omission. A dimension a link writes down must be
+//!   well formed: `null` or the wrong type is refused on every link, so nobody
+//!   can erase a bound by writing `null`.
+//! * A parent bound that is malformed refuses the step: the child cannot be
+//!   shown to be inside it.
+//! * A resource is refused when it holds a backslash, `%2F` or `%5C` (any
+//!   case), an ASCII control character, or a `.` or `..` path segment (also
+//!   spelled with `%2e`), because a server that normalises the URL would land
+//!   outside the parent's resource.
+//! * A child rate never allows a burst its parent forbids, in exact integers:
+//!   `child.limit <= parent.limit` and `child.limit * ceil(parent.window /
+//!   child.window) <= parent.limit` ([`rate_within`]).
+//! * Every number in a budget or a rate is an integer of the right range.
+//! * Times follow the one strict grammar in [`crate::time`], compared to the
+//!   nanosecond.
+//! * There is no fixed depth limit; a caller may set `maxDepth`. An encoded
+//!   chain larger than 1 MiB is refused before anything else is checked.
 
 use std::collections::BTreeSet;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::error::{CoreError, Result};
-use crate::time::iso_to_epoch_seconds;
+use crate::time::{parse_protocol_time_ns, MAX_CLOCK_SKEW_SECONDS};
 
-/// A small tolerance for rate comparison so exact-equal rates are not rejected
-/// by floating-point noise.
-const RATE_EPSILON: f64 = 1e-9;
+/// The largest integer every language represents exactly (2^53 - 1).
+pub const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
+
+/// The deepest JSON nesting a delegation chain or policy may use.
+pub const MAX_JSON_NESTING: usize = 128;
+
+/// The largest encoded chain (JCS, UTF-8) a verifier will look at.
+pub const MAX_CHAIN_BYTES: usize = 1024 * 1024;
+
+const NS_PER_SECOND: i128 = 1_000_000_000;
+/// The most digits one duration field may carry.
+const MAX_DURATION_DIGITS: usize = 16;
 
 /// The six capability dimensions a delegation link may carry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,7 +110,8 @@ impl DelegationReject {
 }
 
 /// Verifier-local cost budget (Specification 9.4). `None` means unlimited.
-/// These are the verifier's configurable choice, not a protocol requirement.
+/// These are the verifier's configurable choice, not a protocol requirement;
+/// there is no default depth limit.
 #[derive(Debug, Clone, Default)]
 pub struct VerifierBudget {
     pub max_depth: Option<usize>,
@@ -94,26 +121,128 @@ pub struct VerifierBudget {
 type DResult = std::result::Result<(), DelegationReject>;
 
 // --------------------------------------------------------------------------
+// Small value checks
+// --------------------------------------------------------------------------
+
+/// The integer value of `v` when it is a JSON number with an integral value in
+/// `[low, high]` (so 2 and 2.0 are both 2), else None. Booleans, strings, null
+/// and fractions are refused.
+pub fn as_int(v: &Value, low: i64, high: i64) -> Option<i64> {
+    let Value::Number(n) = v else {
+        return None;
+    };
+    let value: i64 = if let Some(i) = n.as_i64() {
+        i
+    } else if n.as_u64().is_some() {
+        return None; // above i64::MAX, so above every range used here
+    } else {
+        let f = n.as_f64()?;
+        if !f.is_finite() || f.fract() != 0.0 || f.abs() > MAX_SAFE_INTEGER as f64 {
+            return None;
+        }
+        f as i64
+    };
+    (low..=high).contains(&value).then_some(value)
+}
+
+/// True when `value` nests arrays or objects deeper than `limit` levels. Walks
+/// with an explicit stack, so hostile input cannot exhaust the call stack. A
+/// scalar has depth 0 and `[]` has depth 1.
+pub fn json_nesting_exceeds(value: &Value, limit: usize) -> bool {
+    let mut stack: Vec<(&Value, usize)> = vec![(value, 0)];
+    while let Some((item, depth)) = stack.pop() {
+        let children: Box<dyn Iterator<Item = &Value>> = match item {
+            Value::Array(a) => Box::new(a.iter()),
+            Value::Object(o) => Box::new(o.values()),
+            _ => continue,
+        };
+        let depth = depth + 1;
+        if depth > limit {
+            return true;
+        }
+        for child in children {
+            if child.is_array() || child.is_object() {
+                stack.push((child, depth));
+            }
+        }
+    }
+    false
+}
+
+/// The UTF-8 length of `value` in its JCS (RFC 8785) form, the size every
+/// language measures a chain by.
+pub fn encoded_size(value: &Value) -> usize {
+    crate::jcs::canonicalize(value).len()
+}
+
+/// The cost limit a chain breaks, or None: `"depth"` when the caller set
+/// `max_depth` and the chain has more links, `"size"` when its JCS form is
+/// larger than [`MAX_CHAIN_BYTES`]. There is no default depth limit. An `Err`
+/// means the chain nests deeper than [`MAX_JSON_NESTING`] (malformed).
+pub fn chain_budget_exceeded(
+    chain: &Value,
+    max_depth: Option<usize>,
+) -> std::result::Result<Option<&'static str>, String> {
+    if let (Some(max), Some(links)) = (max_depth, chain.as_array()) {
+        if links.len() > max {
+            return Ok(Some("depth"));
+        }
+    }
+    if json_nesting_exceeds(chain, MAX_JSON_NESTING) {
+        return Err("delegation chain nests too deeply".into());
+    }
+    if encoded_size(chain) > MAX_CHAIN_BYTES {
+        return Ok(Some("size"));
+    }
+    Ok(None)
+}
+
+fn is_number(v: &Value) -> bool {
+    matches!(v, Value::Number(_))
+}
+
+/// Equality in the JSON data model: numbers by value (9 == 9.0), a boolean is
+/// never a number, and containers compare element by element.
+pub fn json_equal(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => {
+            if let (Some(i), Some(j)) = (x.as_i64(), y.as_i64()) {
+                return i == j;
+            }
+            if let (Some(i), Some(j)) = (x.as_u64(), y.as_u64()) {
+                return i == j;
+            }
+            match (x.as_f64(), y.as_f64()) {
+                (Some(i), Some(j)) => i == j,
+                _ => false,
+            }
+        }
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(i, j)| json_equal(i, j))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(k, v)| y.get(k).map(|w| json_equal(v, w)).unwrap_or(false))
+        }
+        _ => a == b,
+    }
+}
+
+// --------------------------------------------------------------------------
 // Dimension helpers
 // --------------------------------------------------------------------------
 
-fn intent<'a>(link: &'a Value) -> Option<&'a Value> {
-    link.get("intent")
+fn intent(link: &Value) -> Option<&Map<String, Value>> {
+    link.get("intent").and_then(|i| i.as_object())
 }
 
-/// Normalize an action/target field to a set of strings.
-/// `Ok(None)`  => absent (inherit from parent).
-/// `Ok(Some)`  => a string or an array of strings.
-/// `Err`       => present but malformed (default-deny).
-fn string_set(v: Option<&Value>) -> Result<Option<BTreeSet<String>>> {
+/// An action/target field as a set of strings: a string or an array of
+/// strings. Anything else (null included) is an error.
+fn string_set(v: &Value) -> Result<BTreeSet<String>> {
     match v {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) => {
-            let mut set = BTreeSet::new();
-            set.insert(s.clone());
-            Ok(Some(set))
-        }
-        Some(Value::Array(arr)) => {
+        Value::String(s) => Ok(BTreeSet::from([s.clone()])),
+        Value::Array(arr) => {
             let mut set = BTreeSet::new();
             for item in arr {
                 match item.as_str() {
@@ -127,82 +256,126 @@ fn string_set(v: Option<&Value>) -> Result<Option<BTreeSet<String>>> {
                     }
                 }
             }
-            Ok(Some(set))
+            Ok(set)
         }
-        Some(_) => Err(CoreError::Json(
-            "action/target must be a string or array".into(),
+        _ => Err(CoreError::Json(
+            "action/target must be a string or array of strings".into(),
         )),
     }
 }
 
-/// Path-component-wise sub-resource test. `child` is within `parent` when it is
-/// equal to it, or extends it at a path boundary. Trailing slashes are ignored.
-fn is_sub_resource(child: &str, parent: &str) -> bool {
+/// True when a resource could escape its parent once a server normalises it: a
+/// backslash, `%2F` or `%5C` in any case, an ASCII control character, or a `.`
+/// / `..` segment (with `%2e` read as `.`) in the part before the first `?` or
+/// `#`.
+pub fn resource_is_unsafe(resource: &str) -> bool {
+    let lowered = resource.to_ascii_lowercase();
+    if resource.contains('\\') || lowered.contains("%2f") || lowered.contains("%5c") {
+        return true;
+    }
+    if resource.bytes().any(|c| c < 0x20 || c == 0x7f) {
+        return true;
+    }
+    let path = lowered.split(['?', '#']).next().unwrap_or("");
+    path.split('/').any(|segment| {
+        let s = segment.replace("%2e", ".");
+        s == "." || s == ".."
+    })
+}
+
+/// True when `child` equals `parent` or extends it at a `/` boundary (trailing
+/// slashes ignored), and `child` is not an unsafe resource
+/// ([`resource_is_unsafe`]). "https://x/a2" is NOT under "https://x/a".
+pub fn resource_within(child: &str, parent: &str) -> bool {
+    if resource_is_unsafe(child) {
+        return false;
+    }
     let c = child.trim_end_matches('/');
     let p = parent.trim_end_matches('/');
     if c == p {
         return true;
     }
-    // child must extend parent at a "/" boundary, not merely share a prefix
-    // (so "https://x/a2" is NOT under "https://x/a").
     c.len() > p.len() && c.starts_with(p) && c.as_bytes()[p.len()] == b'/'
 }
 
-/// Parse an ISO-8601 duration (the subset used by rate windows: days, hours,
-/// minutes, seconds, e.g. `PT1H`, `PT30M`, `PT1H30M15S`, `P1D`) to seconds.
-fn parse_duration_seconds(s: &str) -> Result<i64> {
-    let bytes = s.as_bytes();
-    if bytes.is_empty() || bytes[0] != b'P' {
-        return Err(CoreError::Json(format!("invalid duration: {s}")));
+/// Seconds in an ISO-8601 duration `P[nM][nD][T[nH][nM][nS]]`: ASCII digits
+/// only, each field at most 16 digits, the total at most 2^53 - 1, and at least
+/// one field. A month in the date part counts as 30 days. "P", "PT" and a
+/// trailing "T" are refused.
+pub fn parse_duration_seconds(s: &str) -> Result<i64> {
+    let bad = || {
+        CoreError::Json(format!(
+            "invalid duration: {:?}",
+            s.chars().take(64).collect::<String>()
+        ))
+    };
+    let b = s.as_bytes();
+    if b.first() != Some(&b'P') || s == "P" || s == "PT" || s.ends_with('T') {
+        return Err(bad());
     }
-    let mut total: i64 = 0;
-    let mut num = String::new();
+    // Units allowed in order: the date part, then the time part after 'T'.
+    const DATE: [(u8, i64); 2] = [(b'M', 2_592_000), (b'D', 86_400)];
+    const TIME: [(u8, i64); 3] = [(b'H', 3_600), (b'M', 60), (b'S', 1)];
+    let mut units: &[(u8, i64)] = &DATE;
     let mut in_time = false;
+    let mut total: i64 = 0;
     let mut saw_field = false;
-    for &b in &bytes[1..] {
-        match b {
-            b'T' => in_time = true,
-            b'0'..=b'9' => num.push(b as char),
-            b'D' | b'H' | b'M' | b'S' => {
-                if num.is_empty() {
-                    return Err(CoreError::Json(format!("invalid duration: {s}")));
-                }
-                let n: i64 = num
-                    .parse()
-                    .map_err(|_| CoreError::Json(format!("invalid duration: {s}")))?;
-                let secs = match b {
-                    b'D' => n * 86_400,
-                    b'H' => n * 3_600,
-                    b'M' if in_time => n * 60, // minute in the time section
-                    b'M' => n * 2_592_000,     // month in the date section (approx 30d)
-                    b'S' => n,
-                    _ => unreachable!(),
-                };
-                total += secs;
-                num.clear();
-                saw_field = true;
+    let mut i = 1usize;
+    while i < b.len() {
+        if b[i] == b'T' {
+            if in_time {
+                return Err(bad());
             }
-            _ => return Err(CoreError::Json(format!("invalid duration: {s}"))),
+            in_time = true;
+            units = &TIME;
+            i += 1;
+            continue;
         }
+        let start = i;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+        let digits = &s[start..i];
+        if digits.is_empty() || i >= b.len() {
+            return Err(bad());
+        }
+        if digits.len() > MAX_DURATION_DIGITS {
+            return Err(CoreError::Json("duration field is too large".into()));
+        }
+        let unit = b[i];
+        let Some(pos) = units.iter().position(|(u, _)| *u == unit) else {
+            return Err(bad());
+        };
+        let n: i64 = digits.parse().map_err(|_| bad())?;
+        total = n
+            .checked_mul(units[pos].1)
+            .and_then(|v| total.checked_add(v))
+            .ok_or_else(|| CoreError::Json("duration is too large".into()))?;
+        units = &units[pos + 1..];
+        saw_field = true;
+        i += 1;
     }
-    if !saw_field || !num.is_empty() {
-        return Err(CoreError::Json(format!("invalid duration: {s}")));
+    if !saw_field {
+        return Err(bad());
+    }
+    if total > MAX_SAFE_INTEGER {
+        return Err(CoreError::Json("duration is too large".into()));
     }
     Ok(total)
 }
 
-/// Rate as events per second: `limit / window_seconds`. Higher is broader.
-fn rate_events_per_sec(rate: &Value) -> Result<f64> {
+/// `(limit, window_seconds)` of a rate object: an integer limit from 0 to
+/// 2^53 - 1 and a positive duration window.
+fn parse_rate(rate: &Value) -> Result<(i64, i64)> {
     let obj = rate
         .as_object()
         .ok_or_else(|| CoreError::Json("rate must be an object".into()))?;
     let limit = obj
         .get("limit")
-        .and_then(|v| v.as_f64())
-        .ok_or_else(|| CoreError::Json("rate.limit must be a number".into()))?;
-    if limit < 0.0 {
-        return Err(CoreError::Json("rate.limit must be non-negative".into()));
-    }
+        .and_then(|v| as_int(v, 0, MAX_SAFE_INTEGER))
+        .ok_or_else(|| {
+            CoreError::Json("rate.limit must be an integer from 0 to 2^53 - 1".into())
+        })?;
     let window = obj
         .get("window")
         .and_then(|v| v.as_str())
@@ -211,59 +384,139 @@ fn rate_events_per_sec(rate: &Value) -> Result<f64> {
     if secs <= 0 {
         return Err(CoreError::Json("rate.window must be positive".into()));
     }
-    Ok(limit / secs as f64)
+    Ok((limit, secs))
+}
+
+/// True when a child rate can never allow more events than its parent.
+///
+/// The parent allows `parent_limit` events in any `parent_window` seconds. A
+/// child window as long as the parent's (or longer) can spend its whole limit
+/// in one burst, so it needs `child_limit <= parent_limit`. A shorter child
+/// window repeats `ceil(parent_window / child_window)` times inside one parent
+/// window, so it also needs `child_limit * ceil(...) <= parent_limit`. Under
+/// 10 per hour: 240 per day is refused (240 at once), 1 per minute is refused
+/// (60 in an hour), 2 per 12 minutes is allowed (10 in an hour). Exact
+/// integers, no rounding, no overflow. Windows must be positive.
+pub fn rate_within(
+    child_limit: i64,
+    child_window: i64,
+    parent_limit: i64,
+    parent_window: i64,
+) -> bool {
+    if child_window <= 0 || parent_window <= 0 {
+        return false;
+    }
+    let (cl, cw, pl, pw) = (
+        i128::from(child_limit),
+        i128::from(child_window),
+        i128::from(parent_limit),
+        i128::from(parent_window),
+    );
+    let repeats = (pw + cw - 1) / cw; // ceil for positive integers
+    cl <= pl && cl * repeats <= pl
 }
 
 /// Child policy must be equal to or stricter than the parent's. Numeric values
 /// narrow by the key's name: a key starting with "max" is a ceiling (the child
 /// may lower it, never raise it), a key starting with "min" is a floor (the
 /// child may raise it, never lower it), and any other numeric key must be
-/// restated unchanged. Non-numeric constraints require exact equality. A parent key the child omits
-/// means the child dropped a constraint, which is broader, and is rejected.
-/// Conservative by construction: anything not provably at-least-as-strict fails.
+/// restated unchanged. Other values must be equal in the JSON data model
+/// (`true` is not `1`). A parent key the child omits means the child dropped a
+/// constraint, which is broader, and is rejected.
 fn policy_not_weaker(parent: &Value, child: &Value) -> bool {
     let (pobj, cobj) = match (parent.as_object(), child.as_object()) {
         (Some(p), Some(c)) => (p, c),
         _ => return false, // a policy that is not an object cannot be reasoned about
     };
     for (k, pv) in pobj {
-        match cobj.get(k) {
-            None => return false, // child dropped a parent constraint => weaker
-            Some(cv) => match (pv.as_f64(), cv.as_f64()) {
-                (Some(pn), Some(cn)) => {
-                    let weaker = if k.starts_with("max") {
-                        cn > pn // a raised ceiling is broader
-                    } else if k.starts_with("min") {
-                        cn < pn // a lowered floor is broader
-                    } else {
-                        cn != pn // unknown direction: must be restated
-                    };
-                    if weaker {
-                        return false;
-                    }
+        let Some(cv) = cobj.get(k) else {
+            return false; // child dropped a parent constraint => weaker
+        };
+        match (is_number(pv), is_number(cv)) {
+            (true, true) => {
+                let (Some(pn), Some(cn)) = (pv.as_f64(), cv.as_f64()) else {
+                    return false;
+                };
+                let weaker = if k.starts_with("max") {
+                    cn > pn // a raised ceiling is broader
+                } else if k.starts_with("min") {
+                    cn < pn // a lowered floor is broader
+                } else {
+                    !json_equal(pv, cv) // unknown direction: must be restated
+                };
+                if weaker {
+                    return false;
                 }
-                (Some(_), None) | (None, Some(_)) => return false, // type mismatch
-                (None, None) => {
-                    if pv != cv {
-                        return false; // non-numeric must match exactly
-                    }
+            }
+            (true, false) | (false, true) => return false, // type mismatch
+            (false, false) => {
+                if !json_equal(pv, cv) {
+                    return false; // non-numeric must match exactly
                 }
-            },
+            }
         }
     }
     true
 }
 
-fn window(link: &Value) -> Result<(Option<i64>, Option<i64>)> {
-    let vf = match link.get("validFrom").and_then(|v| v.as_str()) {
-        Some(s) => Some(iso_to_epoch_seconds(s)?),
-        None => None,
+/// A link's window bound in nanoseconds: absent is None; present but null,
+/// not a string, or not a protocol time is an error.
+fn bound(link: &Value, key: &str) -> Result<Option<i128>> {
+    match link.get(key) {
+        None => Ok(None),
+        Some(Value::String(s)) => Ok(Some(parse_protocol_time_ns(s)?)),
+        Some(_) => Err(CoreError::Json(format!("{key} must be a time string"))),
+    }
+}
+
+fn window(link: &Value) -> Result<(Option<i128>, Option<i128>)> {
+    Ok((bound(link, "validFrom")?, bound(link, "validUntil")?))
+}
+
+/// The first dimension a link writes down in a form that cannot be compared,
+/// or None. A present dimension must be well formed: action and target a
+/// string or an array of strings; resource a string that is not unsafe;
+/// validFrom / validUntil protocol times; rate an object with an integer limit
+/// and a positive duration window; policy an object nested no deeper than 128
+/// levels. `null` is malformed everywhere.
+pub fn malformed_dimension(link: &Value) -> Option<Dimension> {
+    let Some(obj) = link.as_object() else {
+        return Some(Dimension::Action);
     };
-    let vu = match link.get("validUntil").and_then(|v| v.as_str()) {
-        Some(s) => Some(iso_to_epoch_seconds(s)?),
+    let intent = match obj.get("intent") {
         None => None,
+        Some(Value::Object(i)) => Some(i),
+        Some(_) => return Some(Dimension::Action),
     };
-    Ok((vf, vu))
+    if let Some(i) = intent {
+        for (key, dim) in [("action", Dimension::Action), ("target", Dimension::Target)] {
+            if let Some(v) = i.get(key) {
+                if string_set(v).is_err() {
+                    return Some(dim);
+                }
+            }
+        }
+        if let Some(res) = i.get("resource") {
+            match res.as_str() {
+                Some(r) if !resource_is_unsafe(r) => {}
+                _ => return Some(Dimension::Resource),
+            }
+        }
+    }
+    if window(link).is_err() {
+        return Some(Dimension::Time);
+    }
+    if let Some(rate) = obj.get("rate") {
+        if parse_rate(rate).is_err() {
+            return Some(Dimension::Rate);
+        }
+    }
+    if let Some(policy) = obj.get("policy") {
+        if !policy.is_object() || json_nesting_exceeds(policy, MAX_JSON_NESTING) {
+            return Some(Dimension::Policy);
+        }
+    }
+    None
 }
 
 // --------------------------------------------------------------------------
@@ -271,63 +524,42 @@ fn window(link: &Value) -> Result<(Option<i64>, Option<i64>)> {
 // --------------------------------------------------------------------------
 
 /// Verify that `child` does not broaden `parent` on any dimension. Returns the
-/// offending [`Dimension`] on failure. Malformed inputs reject as `Resource` or
-/// the relevant dimension via the error-to-reject mapping in [`validate_chain`].
+/// offending [`Dimension`] on failure. A malformed dimension on either side
+/// ([`malformed_dimension`]) is reported as that dimension: a child cannot
+/// erase a bound with `null`, and nothing can be shown to sit inside a
+/// malformed parent bound.
 pub fn non_expansion(parent: &Value, child: &Value) -> std::result::Result<(), Dimension> {
-    let p_intent = intent(parent);
-    let c_intent = intent(child);
+    if let Some(dim) = malformed_dimension(child) {
+        return Err(dim);
+    }
+    if let Some(dim) = malformed_dimension(parent) {
+        return Err(dim);
+    }
+    let empty = Map::new();
+    let p_intent = intent(parent).unwrap_or(&empty);
+    let c_intent = intent(child).unwrap_or(&empty);
 
-    // action: child actions must be a subset of the parent's.
-    if let Ok(Some(c_actions)) = string_set(c_intent.and_then(|v| v.get("action"))) {
-        if let Ok(Some(p_actions)) = string_set(p_intent.and_then(|v| v.get("action"))) {
-            if !c_actions.is_subset(&p_actions) {
-                return Err(Dimension::Action);
+    // action / target: the child's set must be a subset of the parent's.
+    for (key, dim) in [("action", Dimension::Action), ("target", Dimension::Target)] {
+        if let (Some(c), Some(p)) = (c_intent.get(key), p_intent.get(key)) {
+            match (string_set(c), string_set(p)) {
+                (Ok(cs), Ok(ps)) if cs.is_subset(&ps) => {}
+                _ => return Err(dim),
             }
         }
-    } else if c_intent.map(|v| v.get("action").is_some()).unwrap_or(false) {
-        return Err(Dimension::Action); // present but malformed
     }
 
-    // target: child targets must be a subset of the parent's.
-    if let Ok(Some(c_targets)) = string_set(c_intent.and_then(|v| v.get("target"))) {
-        if let Ok(Some(p_targets)) = string_set(p_intent.and_then(|v| v.get("target"))) {
-            if !c_targets.is_subset(&p_targets) {
-                return Err(Dimension::Target);
-            }
+    // resource: the child's resource must be within the parent's.
+    if let (Some(c), Some(p)) = (c_intent.get("resource"), p_intent.get("resource")) {
+        match (c.as_str(), p.as_str()) {
+            (Some(cr), Some(pr)) if resource_within(cr, pr) => {}
+            _ => return Err(Dimension::Resource),
         }
-    } else if c_intent.map(|v| v.get("target").is_some()).unwrap_or(false) {
-        return Err(Dimension::Target);
     }
 
-    // resource: child resource must be a sub-resource of the parent's.
-    let c_res = c_intent
-        .and_then(|v| v.get("resource"))
-        .and_then(|v| v.as_str());
-    if let Some(cr) = c_res {
-        if let Some(pr) = p_intent
-            .and_then(|v| v.get("resource"))
-            .and_then(|v| v.as_str())
-        {
-            if !is_sub_resource(cr, pr) {
-                return Err(Dimension::Resource);
-            }
-        }
-    } else if c_intent
-        .and_then(|v| v.get("resource"))
-        .map(|v| !v.is_null())
-        .unwrap_or(false)
-    {
-        return Err(Dimension::Resource); // present but not a string
-    }
-
-    // time: child window must be within the parent's.
-    let (cf, cu) = match window(child) {
-        Ok(w) => w,
-        Err(_) => return Err(Dimension::Time),
-    };
-    let (pf, pu) = match window(parent) {
-        Ok(w) => w,
-        Err(_) => return Err(Dimension::Time),
+    // time: the child's window must be within the parent's (to the nanosecond).
+    let (Ok((cf, cu)), Ok((pf, pu))) = (window(child), window(parent)) else {
+        return Err(Dimension::Time);
     };
     if let (Some(f), Some(pf)) = (cf, pf) {
         if f < pf {
@@ -340,41 +572,31 @@ pub fn non_expansion(parent: &Value, child: &Value) -> std::result::Result<(), D
         }
     }
 
-    // rate: child events-per-second must not exceed the parent's.
-    if let Some(cr) = child.get("rate") {
-        if !cr.is_null() {
-            let ce = match rate_events_per_sec(cr) {
-                Ok(e) => e,
-                Err(_) => return Err(Dimension::Rate),
-            };
-            if let Some(pr) = parent.get("rate") {
-                if !pr.is_null() {
-                    let pe = match rate_events_per_sec(pr) {
-                        Ok(e) => e,
-                        Err(_) => return Err(Dimension::Rate),
-                    };
-                    if ce > pe + RATE_EPSILON {
-                        return Err(Dimension::Rate);
-                    }
-                }
-            }
+    // rate: never a burst the parent forbids, in exact integers.
+    if let (Some(cr), Some(pr)) = (child.get("rate"), parent.get("rate")) {
+        let (Ok((c_limit, c_secs)), Ok((p_limit, p_secs))) = (parse_rate(cr), parse_rate(pr))
+        else {
+            return Err(Dimension::Rate);
+        };
+        if !rate_within(c_limit, c_secs, p_limit, p_secs) {
+            return Err(Dimension::Rate);
         }
     }
 
-    // policy: child policy must be equal to or stricter than the parent's.
-    if let Some(cp) = child.get("policy") {
-        if !cp.is_null() {
-            if let Some(pp) = parent.get("policy") {
-                if !pp.is_null() && !policy_not_weaker(pp, cp) {
-                    return Err(Dimension::Policy);
-                }
-            }
+    // policy: the child's policy must be equal to or stricter than the parent's.
+    let p_pol = parent.get("policy").filter(|p| !p.is_null());
+    if let (Some(cp), Some(pp)) = (child.get("policy"), p_pol) {
+        if !policy_not_weaker(pp, cp) {
+            return Err(Dimension::Policy);
         }
     }
 
     // spend: an action's intent.amount stays within the parent's maxSpend.
-    if let Some(cap) = parent.get("policy").and_then(|p| p.get("maxSpend")) {
-        if let Some(amount) = c_intent.and_then(|i| i.get("amount")) {
+    if let Some(cap) = p_pol
+        .and_then(|p| p.as_object())
+        .and_then(|p| p.get("maxSpend"))
+    {
+        if let Some(amount) = c_intent.get("amount") {
             match (amount.as_f64(), cap.as_f64()) {
                 (Some(a), Some(c)) if a <= c => {}
                 _ => return Err(Dimension::Policy),
@@ -418,11 +640,14 @@ pub fn inherit(parent_effective: &Value, child: &Value) -> Value {
 
 /// Walk root to leaf comparing each step against its parent's EFFECTIVE
 /// capability (inherited dimensions included). Returns the first offending
-/// dimension.
+/// dimension; a malformed dimension on the root is reported too.
 pub fn first_broader_step(views: &[Value]) -> std::result::Result<(), Dimension> {
     let Some(first) = views.first() else {
         return Ok(());
     };
+    if let Some(dim) = malformed_dimension(first) {
+        return Err(dim);
+    }
     let mut effective = first.clone();
     for child in &views[1..] {
         non_expansion(&effective, child)?;
@@ -439,56 +664,74 @@ fn link_str<'a>(link: &'a Value, key: &str) -> Option<&'a str> {
     link.get(key).and_then(|v| v.as_str())
 }
 
+fn malformed(detail: impl Into<String>) -> DelegationReject {
+    DelegationReject::Malformed {
+        detail: detail.into(),
+    }
+}
+
 /// Validate a delegation chain ordered root -> leaf under the v1.7 rules.
 ///
-/// * `trusted_roots` empty => the root-trust check is skipped (the caller
-///   anchors trust elsewhere); otherwise the root issuer must be present.
+/// * `trusted_roots`: `None` skips the root-trust check (the caller anchors
+///   trust elsewhere); a list names the trusted roots (a bare domain stands
+///   for its did:web), and an empty list trusts nobody.
 /// * `revoked_link_indices` are links the caller has resolved as revoked
 ///   (credential- or DID-level); any hit rejects the whole chain (cascade).
-/// * `budget` caps the verifier's work; `None` fields are unlimited.
+/// * `budget` caps the verifier's work; `None` fields are unlimited. There is
+///   no default depth limit; an encoded chain over 1 MiB is always refused.
+/// * `clock_skew_seconds` must be 0 to 120.
 ///
 /// Returns `Ok(())` when the chain is valid, or the first [`DelegationReject`].
 pub fn validate_chain(
     chain: &[Value],
-    trusted_roots: &[String],
+    trusted_roots: Option<&[String]>,
     revoked_link_indices: &[usize],
     budget: &VerifierBudget,
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> DResult {
+    if !(0..=MAX_CLOCK_SKEW_SECONDS).contains(&clock_skew_seconds) {
+        return Err(malformed(format!(
+            "clockSkewSeconds must be an integer from 0 to {MAX_CLOCK_SKEW_SECONDS}"
+        )));
+    }
+    let skew = i128::from(clock_skew_seconds) * NS_PER_SECOND;
+    let now = parse_protocol_time_ns(now_iso).map_err(|e| malformed(format!("nowIso: {e}")))?;
     if chain.is_empty() {
-        return Err(DelegationReject::Malformed {
-            detail: "empty delegation chain".into(),
-        });
+        return Err(malformed("empty delegation chain"));
     }
 
-    // Verifier budget: depth.
-    if let Some(max) = budget.max_depth {
-        if chain.len() > max {
+    // Verifier budget, before anything else is looked at.
+    let chain_value = Value::Array(chain.to_vec());
+    match chain_budget_exceeded(&chain_value, budget.max_depth) {
+        Ok(None) => {}
+        Ok(Some(limit)) => {
             return Err(DelegationReject::VerifierBudgetExceeded {
-                limit: "depth".into(),
-            });
+                limit: limit.into(),
+            })
         }
+        Err(detail) => return Err(malformed(detail)),
     }
 
-    // Every link must be an object with issuer and subject.
+    // Every link must be an object with issuer and subject strings, and an
+    // intent object when it has one.
     for (i, link) in chain.iter().enumerate() {
-        if link.as_object().is_none() {
-            return Err(DelegationReject::Malformed {
-                detail: format!("link {i} is not an object"),
-            });
-        }
-        if link_str(link, "issuer").is_none() || link_str(link, "subject").is_none() {
-            return Err(DelegationReject::Malformed {
-                detail: format!("link {i} missing issuer/subject"),
-            });
+        let shape_ok = link.is_object()
+            && link_str(link, "issuer").is_some()
+            && link_str(link, "subject").is_some()
+            && link.get("intent").map(|v| v.is_object()).unwrap_or(true);
+        if !shape_ok {
+            return Err(malformed(format!("link {i} malformed")));
         }
     }
 
     // Root trust.
-    if !trusted_roots.is_empty() {
-        let root_issuer = link_str(&chain[0], "issuer").unwrap();
-        if !trusted_roots.iter().any(|r| r == root_issuer) {
+    if let Some(roots) = trusted_roots {
+        let root_issuer = link_str(&chain[0], "issuer").unwrap_or("");
+        if !roots
+            .iter()
+            .any(|r| crate::delegation::root_matches(r, root_issuer))
+        {
             return Err(DelegationReject::UntrustedPrincipal);
         }
     }
@@ -502,59 +745,57 @@ pub fn validate_chain(
 
     // Linkage and non-expansion for each step against its parent's effective
     // capability (dimensions a link omits are inherited).
+    if let Some(dimension) = malformed_dimension(&chain[0]) {
+        return Err(DelegationReject::ScopeExceedsParent { dimension });
+    }
     let mut effective = chain[0].clone();
+    let mut windows = vec![window(&chain[0]).map_err(|e| malformed(e.to_string()))?];
     for i in 1..chain.len() {
         let parent = &chain[i - 1];
         let child = &chain[i];
         if link_str(parent, "subject") != link_str(child, "issuer") {
             return Err(DelegationReject::SubjectIssuerMismatch { link_index: i });
         }
-        let checked = non_expansion(&effective, child);
+        non_expansion(&effective, child)
+            .map_err(|dimension| DelegationReject::ScopeExceedsParent { dimension })?;
         effective = inherit(&effective, child);
-        checked.map_err(|dimension| DelegationReject::ScopeExceedsParent { dimension })?;
+        windows.push(window(&effective).map_err(|e| malformed(e.to_string()))?);
     }
 
-    // Effective validity window: the intersection of every link's window, i.e.
-    // the latest start and the earliest end. `now` must fall inside it.
-    let mut eff_start: Option<i64> = None;
-    let mut eff_end: Option<i64> = None;
-    let mut cumulative_ttl: i64 = 0;
-    for link in chain {
-        let (vf, vu) = window(link).map_err(|e| DelegationReject::Malformed {
-            detail: e.to_string(),
-        })?;
-        if let Some(f) = vf {
-            eff_start = Some(eff_start.map_or(f, |cur| cur.max(f)));
-        }
-        if let Some(u) = vu {
-            eff_end = Some(eff_end.map_or(u, |cur| cur.min(u)));
-        }
-        if let (Some(f), Some(u)) = (vf, vu) {
-            if u >= f {
-                cumulative_ttl += u - f;
-            }
+    // Effective validity window: the latest start and the earliest end.
+    let eff_start = windows.iter().filter_map(|w| w.0).max();
+    let eff_end = windows.iter().filter_map(|w| w.1).min();
+    if let (Some(f), Some(u)) = (eff_start, eff_end) {
+        if f > u {
+            return Err(DelegationReject::OutsideValidityWindow);
         }
     }
-    let now = iso_to_epoch_seconds(now_iso).map_err(|e| DelegationReject::Malformed {
-        detail: e.to_string(),
-    })?;
     if let Some(f) = eff_start {
-        if now < f - clock_skew_seconds {
+        if now < f - skew {
             return Err(DelegationReject::OutsideValidityWindow);
         }
     }
     if let Some(u) = eff_end {
-        if now > u + clock_skew_seconds {
+        if now > u + skew {
             return Err(DelegationReject::OutsideValidityWindow);
         }
     }
 
-    // Verifier budget: cumulative TTL across the chain.
+    // Cumulative TTL over each link's effective (inherited) window. A link with
+    // an open end has no finite TTL, so a TTL budget refuses it.
     if let Some(max) = budget.max_cumulative_ttl_seconds {
-        if cumulative_ttl > max {
-            return Err(DelegationReject::VerifierBudgetExceeded {
-                limit: "cumulative_ttl".into(),
-            });
+        let exceeded = || DelegationReject::VerifierBudgetExceeded {
+            limit: "cumulative_ttl".into(),
+        };
+        let mut total: i128 = 0;
+        for (vf, vu) in &windows {
+            let (Some(f), Some(u)) = (vf, vu) else {
+                return Err(exceeded());
+            };
+            total += (u - f).max(0);
+        }
+        if total > i128::from(max) * NS_PER_SECOND {
+            return Err(exceeded());
         }
     }
 
@@ -569,9 +810,12 @@ pub fn validate_chain(
 /// verdict. Infallible: malformed input yields a `malformed_delegation` verdict
 /// rather than an error, so every caller gets a uniform verdict shape.
 ///
-/// Request:  `{ "chain": [..links..], "trustedRoots"?: [..], "revokedIndices"?:
-/// [..], "budget"?: {"maxDepth"?: n, "maxCumulativeTtlSeconds"?: n}, "nowIso":
-/// "..", "clockSkewSeconds"?: 30 }`
+/// Request:  `{ "chain": [..links..], "trustedRoots"?: [str], "revokedIndices"?:
+/// [int], "budget"?: {"maxDepth"?: int, "maxCumulativeTtlSeconds"?: int},
+/// "nowIso": "..", "clockSkewSeconds"?: int (0..120, default 30) }`. An option
+/// that is present must be well formed (`null` included): integers are whole
+/// numbers (2 and 2.0 are both 2) in range, `trustedRoots` is a list of
+/// strings. There is no default depth limit.
 ///
 /// Response: `{"valid": true}` or `{"valid": false, "code": "..", ..detail..}`.
 pub fn validate_chain_json(request_json: &str) -> String {
@@ -579,44 +823,102 @@ pub fn validate_chain_json(request_json: &str) -> String {
         Ok(v) => v,
         Err(e) => return verdict_malformed(&format!("request json: {e}")),
     };
+    let Some(req) = req.as_object() else {
+        return verdict_malformed("request must be a JSON object");
+    };
     let chain: Vec<Value> = match req.get("chain").and_then(|v| v.as_array()) {
         Some(c) => c.clone(),
         None => return verdict_malformed("missing chain array"),
     };
-    let trusted_roots: Vec<String> = req
-        .get("trustedRoots")
-        .and_then(|v| v.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| x.as_str().map(String::from))
-                .collect()
-        })
-        .unwrap_or_default();
-    let revoked: Vec<usize> = req
-        .get("revokedIndices")
-        .and_then(|v| v.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| x.as_u64().map(|n| n as usize))
-                .collect()
-        })
-        .unwrap_or_default();
-    let budget = VerifierBudget {
-        max_depth: req
-            .pointer("/budget/maxDepth")
-            .and_then(|v| v.as_u64())
-            .map(|n| n as usize),
-        max_cumulative_ttl_seconds: req
-            .pointer("/budget/maxCumulativeTtlSeconds")
-            .and_then(|v| v.as_i64()),
+    for key in [
+        "trustedRoots",
+        "revokedIndices",
+        "budget",
+        "nowIso",
+        "clockSkewSeconds",
+    ] {
+        if matches!(req.get(key), Some(Value::Null)) {
+            return verdict_malformed(&format!("{key} must not be null"));
+        }
+    }
+    let trusted_roots: Option<Vec<String>> = match req.get("trustedRoots") {
+        None => None,
+        Some(Value::Array(a)) => {
+            let mut roots = Vec::with_capacity(a.len());
+            for r in a {
+                match r.as_str() {
+                    Some(s) => roots.push(s.to_string()),
+                    None => return verdict_malformed("trustedRoots must be a list of strings"),
+                }
+            }
+            Some(roots)
+        }
+        Some(_) => return verdict_malformed("trustedRoots must be a list of strings"),
     };
-    let now = req.get("nowIso").and_then(|v| v.as_str()).unwrap_or("");
-    let skew = req
-        .get("clockSkewSeconds")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(30);
+    let revoked: Vec<usize> = match req.get("revokedIndices") {
+        None => Vec::new(),
+        Some(Value::Array(a)) => {
+            let mut out = Vec::with_capacity(a.len());
+            for v in a {
+                match as_int(v, 0, MAX_SAFE_INTEGER) {
+                    Some(n) => out.push(n as usize),
+                    None => {
+                        return verdict_malformed(
+                            "revokedIndices must be integers from 0 to 2^53 - 1",
+                        )
+                    }
+                }
+            }
+            out
+        }
+        Some(_) => return verdict_malformed("revokedIndices must be a list of integers"),
+    };
+    let mut budget = VerifierBudget::default();
+    match req.get("budget") {
+        None => {}
+        Some(Value::Object(b)) => {
+            for key in ["maxDepth", "maxCumulativeTtlSeconds"] {
+                if let Some(v) = b.get(key) {
+                    let Some(n) = as_int(v, 0, MAX_SAFE_INTEGER) else {
+                        return verdict_malformed(&format!(
+                            "budget.{key} must be an integer from 0 to 2^53 - 1"
+                        ));
+                    };
+                    if key == "maxDepth" {
+                        budget.max_depth = Some(n as usize);
+                    } else {
+                        budget.max_cumulative_ttl_seconds = Some(n);
+                    }
+                }
+            }
+        }
+        Some(_) => return verdict_malformed("budget must be an object"),
+    }
+    let skew = match req.get("clockSkewSeconds") {
+        None => 30,
+        Some(v) => match as_int(v, 0, MAX_CLOCK_SKEW_SECONDS) {
+            Some(n) => n,
+            None => {
+                return verdict_malformed(&format!(
+                    "clockSkewSeconds must be an integer from 0 to {MAX_CLOCK_SKEW_SECONDS}"
+                ))
+            }
+        },
+    };
+    let now = match req.get("nowIso") {
+        None => "",
+        Some(Value::String(s)) => s.as_str(),
+        Some(_) => return verdict_malformed("nowIso must be a time string"),
+    };
 
-    match validate_chain(&chain, &trusted_roots, &revoked, &budget, now, skew) {
+    match validate_chain(
+        &chain,
+        trusted_roots.as_deref(),
+        &revoked,
+        &budget,
+        now,
+        skew,
+    ) {
         Ok(()) => json!({ "valid": true }).to_string(),
         Err(r) => reject_to_json(&r).to_string(),
     }
@@ -674,7 +976,7 @@ mod tests {
             link("did:web:root", "did:web:a", i.clone()),
             link("did:web:a", "did:web:b", i.clone()),
         ];
-        assert!(validate_chain(&chain, &[], &[], &VerifierBudget::default(), now(), 30).is_ok());
+        assert!(validate_chain(&chain, None, &[], &VerifierBudget::default(), now(), 30).is_ok());
     }
 
     #[test]
@@ -691,7 +993,7 @@ mod tests {
                 json!({"resource":"https://x/a/b"}),
             ),
         ];
-        assert!(validate_chain(&chain, &[], &[], &VerifierBudget::default(), now(), 30).is_ok());
+        assert!(validate_chain(&chain, None, &[], &VerifierBudget::default(), now(), 30).is_ok());
     }
 
     #[test]
@@ -705,7 +1007,7 @@ mod tests {
             link("did:web:a", "did:web:b", json!({"resource":"https://x/a"})),
         ];
         let err =
-            validate_chain(&chain, &[], &[], &VerifierBudget::default(), now(), 30).unwrap_err();
+            validate_chain(&chain, None, &[], &VerifierBudget::default(), now(), 30).unwrap_err();
         assert_eq!(err.code(), "scope_exceeds_parent");
         assert_eq!(
             err,
@@ -717,9 +1019,9 @@ mod tests {
 
     #[test]
     fn sibling_prefix_is_not_sub_resource() {
-        assert!(!is_sub_resource("https://x/a2", "https://x/a"));
-        assert!(is_sub_resource("https://x/a/b", "https://x/a"));
-        assert!(is_sub_resource("https://x/a", "https://x/a/"));
+        assert!(!resource_within("https://x/a2", "https://x/a"));
+        assert!(resource_within("https://x/a/b", "https://x/a"));
+        assert!(resource_within("https://x/a", "https://x/a/"));
     }
 
     #[test]
@@ -729,7 +1031,7 @@ mod tests {
             link("did:web:a", "did:web:b", json!({"action":["read","write"]})),
         ];
         let err =
-            validate_chain(&chain, &[], &[], &VerifierBudget::default(), now(), 30).unwrap_err();
+            validate_chain(&chain, None, &[], &VerifierBudget::default(), now(), 30).unwrap_err();
         assert_eq!(
             err,
             DelegationReject::ScopeExceedsParent {
@@ -748,7 +1050,7 @@ mod tests {
             ),
             link("did:web:a", "did:web:b", json!({"action":"read"})),
         ];
-        assert!(validate_chain(&chain, &[], &[], &VerifierBudget::default(), now(), 30).is_ok());
+        assert!(validate_chain(&chain, None, &[], &VerifierBudget::default(), now(), 30).is_ok());
     }
 
     #[test]
@@ -759,7 +1061,7 @@ mod tests {
         b["rate"] = json!({"limit":100,"window":"PT30M"}); // twice the events/sec
         let chain = vec![a, b];
         let err =
-            validate_chain(&chain, &[], &[], &VerifierBudget::default(), now(), 30).unwrap_err();
+            validate_chain(&chain, None, &[], &VerifierBudget::default(), now(), 30).unwrap_err();
         assert_eq!(
             err,
             DelegationReject::ScopeExceedsParent {
@@ -775,7 +1077,7 @@ mod tests {
         let mut b = link("did:web:a", "did:web:b", json!({"action":"read"}));
         b["rate"] = json!({"limit":50,"window":"PT1H"});
         let chain = vec![a, b];
-        assert!(validate_chain(&chain, &[], &[], &VerifierBudget::default(), now(), 30).is_ok());
+        assert!(validate_chain(&chain, None, &[], &VerifierBudget::default(), now(), 30).is_ok());
     }
 
     #[test]
@@ -786,7 +1088,7 @@ mod tests {
         b["policy"] = json!({"minHeartbeatAgeSeconds":100}); // weaker
         let chain = vec![a, b];
         let err =
-            validate_chain(&chain, &[], &[], &VerifierBudget::default(), now(), 30).unwrap_err();
+            validate_chain(&chain, None, &[], &VerifierBudget::default(), now(), 30).unwrap_err();
         assert_eq!(
             err,
             DelegationReject::ScopeExceedsParent {
@@ -802,7 +1104,7 @@ mod tests {
         let mut b = link("did:web:a", "did:web:b", json!({"action":"read"}));
         b["policy"] = json!({"unrelated":true}); // dropped the parent's constraint
         let chain = vec![a, b];
-        assert!(validate_chain(&chain, &[], &[], &VerifierBudget::default(), now(), 30).is_err());
+        assert!(validate_chain(&chain, None, &[], &VerifierBudget::default(), now(), 30).is_err());
     }
 
     #[test]
@@ -815,7 +1117,7 @@ mod tests {
         ];
         let err = validate_chain(
             &chain,
-            &[],
+            None,
             &[],
             &VerifierBudget::default(),
             "2026-04-26T10:30:00Z",
@@ -838,7 +1140,7 @@ mod tests {
             link("did:web:WRONG", "did:web:b", i.clone()),
         ];
         let err =
-            validate_chain(&chain, &[], &[], &VerifierBudget::default(), now(), 30).unwrap_err();
+            validate_chain(&chain, None, &[], &VerifierBudget::default(), now(), 30).unwrap_err();
         assert_eq!(
             err,
             DelegationReject::SubjectIssuerMismatch { link_index: 1 }
@@ -851,7 +1153,7 @@ mod tests {
         let chain = vec![link("did:web:root", "did:web:a", i)];
         let err = validate_chain(
             &chain,
-            &["did:web:other".into()],
+            Some(&["did:web:other".to_string()]),
             &[],
             &VerifierBudget::default(),
             now(),
@@ -871,7 +1173,7 @@ mod tests {
         ];
         // middle link revoked
         let err =
-            validate_chain(&chain, &[], &[1], &VerifierBudget::default(), now(), 30).unwrap_err();
+            validate_chain(&chain, None, &[1], &VerifierBudget::default(), now(), 30).unwrap_err();
         assert_eq!(err, DelegationReject::DelegationRevoked { link_index: 1 });
     }
 
@@ -887,7 +1189,7 @@ mod tests {
             max_depth: Some(2),
             max_cumulative_ttl_seconds: None,
         };
-        let err = validate_chain(&chain, &[], &[], &budget, now(), 30).unwrap_err();
+        let err = validate_chain(&chain, None, &[], &budget, now(), 30).unwrap_err();
         assert_eq!(
             err,
             DelegationReject::VerifierBudgetExceeded {
@@ -911,7 +1213,7 @@ mod tests {
             let subject = format!("did:web:h{n}");
             chain.push(link(&issuer, &subject, i.clone()));
         }
-        assert!(validate_chain(&chain, &[], &[], &VerifierBudget::default(), now(), 30).is_ok());
+        assert!(validate_chain(&chain, None, &[], &VerifierBudget::default(), now(), 30).is_ok());
     }
 
     #[test]
@@ -919,7 +1221,7 @@ mod tests {
         let chain = vec![link("did:web:root", "did:web:a", json!({"action":"read"}))];
         let err = validate_chain(
             &chain,
-            &[],
+            None,
             &[],
             &VerifierBudget::default(),
             "2026-04-26T20:00:00Z",
@@ -943,7 +1245,7 @@ mod tests {
                 json!({"resource":"https://x/a/b"}),
             ), // action omitted => inherit
         ];
-        assert!(validate_chain(&chain, &[], &[], &VerifierBudget::default(), now(), 30).is_ok());
+        assert!(validate_chain(&chain, None, &[], &VerifierBudget::default(), now(), 30).is_ok());
     }
 
     #[test]
@@ -954,5 +1256,84 @@ mod tests {
         assert_eq!(parse_duration_seconds("P1D").unwrap(), 86400);
         assert!(parse_duration_seconds("1H").is_err());
         assert!(parse_duration_seconds("PT").is_err());
+    }
+
+    #[test]
+    fn duration_parser_is_strict_and_never_overflows() {
+        assert_eq!(parse_duration_seconds("P1M").unwrap(), 2_592_000);
+        assert_eq!(parse_duration_seconds("P1DT1S").unwrap(), 86_401);
+        for bad in [
+            "P",
+            "PT",
+            "P1DT",
+            "P1H",
+            "PT1D",
+            "P1D1M",
+            "PT1S1M",
+            "P\u{0661}D",
+            "PT-1S",
+            "PT1.5S",
+            "p1D",
+            "P1DTT1S",
+        ] {
+            assert!(parse_duration_seconds(bad).is_err(), "{bad}");
+        }
+        // Huge fields refuse cleanly (no panic, no wrap).
+        assert!(parse_duration_seconds("P9999999999999999D").is_err());
+        assert!(parse_duration_seconds("P99999999999999999D").is_err());
+        assert!(parse_duration_seconds(&format!("PT{}S", "9".repeat(40))).is_err());
+    }
+
+    #[test]
+    fn unsafe_resources_never_sit_inside_a_parent() {
+        for r in [
+            "https://x/a/../b",
+            "https://x/a/./b",
+            "https://x/a/%2e%2E/b",
+            "https://x/a/.%2e",
+            "https://x/a\\..\\b",
+            "https://x/a/..%2Fb",
+            "https://x/a/%5c",
+            "https://x/a/\u{0007}",
+        ] {
+            assert!(resource_is_unsafe(r), "{r}");
+            assert!(!resource_within(r, "https://x/a"), "{r}");
+        }
+        // Dots after '?' or '#' are data, not path segments.
+        assert!(resource_within("https://x/a/b?next=../c", "https://x/a"));
+    }
+
+    #[test]
+    fn integers_are_whole_numbers_in_range() {
+        assert_eq!(as_int(&json!(2), 0, 10), Some(2));
+        assert_eq!(as_int(&json!(2.0), 0, 10), Some(2));
+        for v in [
+            json!(2.5),
+            json!(-1),
+            json!(11),
+            json!(true),
+            json!("2"),
+            Value::Null,
+        ] {
+            assert_eq!(as_int(&v, 0, 10), None, "{v}");
+        }
+        assert_eq!(as_int(&json!(u64::MAX), 0, MAX_SAFE_INTEGER), None);
+        // A revoked index written as 1.0 still revokes link 1.
+        let verdict: Value = serde_json::from_str(&validate_chain_json(
+            &json!({"chain": [
+                {"issuer":"did:web:r","subject":"did:web:a","intent":{"action":"read"}},
+                {"issuer":"did:web:a","subject":"did:web:b","intent":{"action":"read"}}],
+                "revokedIndices": [1.0], "nowIso": "2026-04-26T10:00:00Z"})
+            .to_string(),
+        ))
+        .unwrap();
+        assert_eq!(verdict["code"], json!("delegation_revoked"));
+        let verdict: Value = serde_json::from_str(&validate_chain_json(
+            &json!({"chain": [{"issuer":"did:web:r","subject":"did:web:a"}],
+                    "budget": {"maxDepth": -1}, "nowIso": "2026-04-26T10:00:00Z"})
+            .to_string(),
+        ))
+        .unwrap();
+        assert_eq!(verdict["code"], json!("malformed_delegation"));
     }
 }

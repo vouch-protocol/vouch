@@ -104,6 +104,41 @@ func TestLockedIdentityFromPythonOpensWithThePassphrase(t *testing.T) {
 	}
 }
 
+// An identity file saved before the move to the registered ML-DSA-44
+// multicodec (0x1210) holds its key under the retired code. The reader opens
+// the row under the text it was saved with, then reads the key in the current
+// form, as the Python reference reader does.
+func TestLockedIdentityWithTheRetiredMLDSA44CodeStillOpens(t *testing.T) {
+	fixtures, _ := loadFixtures(t)
+	want := fixtures["locked-identity.json"]
+	raw, err := os.ReadFile(filepath.Join("testdata", "locked-identity-retired-code.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data map[string]any
+	if err := json.Unmarshal(raw, &data); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := data["keys"].([]any)
+	row, _ := rows[0].(map[string]any)
+	saved, _ := row["public_key"].(string)
+	if _, _, err := signer.MultikeyDecode(saved); err == nil {
+		t.Fatal("the retired-code fixture decodes as a key; it should not")
+	}
+	if signer.CurrentMLDSA44Multikey(saved) != want.MLDSA44Public {
+		t.Fatal("the retired-code key does not translate to the saved key")
+	}
+	dir := keystoreWith(t, "locked-identity-retired-code.json", want.DID, nil)
+	id, err := resolveIdentity(keyOptions{keystoreDir: dir, passphrase: fixturePassphrase})
+	if err != nil || id.mldsa44 == nil || hex.EncodeToString(id.seed) != want.SeedHex {
+		t.Fatalf("the retired-code identity did not open: %v", err)
+	}
+	public, _ := id.mldsa44.Public().(interface{ MarshalBinary() ([]byte, error) }).MarshalBinary()
+	if encoded, _ := signer.EncodeMLDSA44Public(public); encoded != want.MLDSA44Public {
+		t.Fatal("the retired-code identity opened with a different post-quantum key")
+	}
+}
+
 func TestLockedIdentityAsksAtTheTerminal(t *testing.T) {
 	fixtures, _ := loadFixtures(t)
 	want := fixtures["locked-identity.json"]

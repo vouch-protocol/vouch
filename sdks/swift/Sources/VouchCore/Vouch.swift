@@ -57,19 +57,67 @@ public enum Vouch {
         try VouchCore.verifyProof(credentialJson: credentialJson, publicKey: publicKey)
     }
 
-    /// Verify the proof and the validity window. `clockSkewSeconds` tolerates drift.
+    /// Verify the proof, the validity window and the delegation chain.
+    /// `clockSkewSeconds` tolerates drift (0 to 120). A credential that carries
+    /// a delegation chain needs `trustedRoots`: the root DIDs the chain must
+    /// start from, for example `["did:web:yourcompany.com"]`; with none given
+    /// such a credential is refused. credentialStatus is not checked here (call
+    /// `checkCredentialStatus`), and replay protection is the caller's (see
+    /// `replayKey`).
     public static func verify(
         _ credentialJson: String,
         publicKey: Data,
         now: String,
-        clockSkewSeconds: Int64 = 30
+        clockSkewSeconds: Int64 = 30,
+        trustedRoots: [String]? = nil
     ) throws -> VerifyResult {
-        try VouchCore.verify(
+        if let roots = trustedRoots {
+            return try VouchCore.verifyWithRoots(
+                credentialJson: credentialJson,
+                publicKey: publicKey,
+                nowIso: now,
+                clockSkewSeconds: clockSkewSeconds,
+                trustedRoots: roots
+            )
+        }
+        return try VouchCore.verify(
             credentialJson: credentialJson,
             publicKey: publicKey,
             nowIso: now,
             clockSkewSeconds: clockSkewSeconds
         )
+    }
+
+    /// Verify every proof shape: one eddsa-jcs-2022 proof, a proof set
+    /// (Ed25519 and ML-DSA-44) or the earlier composite proof (pass the
+    /// ML-DSA-44 key for the last two; a supplied key means post-quantum is
+    /// required). `requirePostQuantum` also requires it of every grant. Status
+    /// and replay are the caller's.
+    public static func verifyWithKeys(
+        _ credentialJson: String,
+        ed25519PublicKey: Data,
+        mldsa44PublicKey: Data? = nil,
+        now: String,
+        clockSkewSeconds: Int64 = 30,
+        trustedRoots: [String] = [],
+        requirePostQuantum: Bool = false
+    ) throws -> VerifyResult {
+        try VouchCore.verifyWithKeys(
+            credentialJson: credentialJson,
+            ed25519PublicKey: ed25519PublicKey,
+            mldsa44PublicKey: mldsa44PublicKey,
+            nowIso: now,
+            clockSkewSeconds: clockSkewSeconds,
+            trustedRoots: trustedRoots,
+            requirePostQuantum: requirePostQuantum
+        )
+    }
+
+    /// The replay key for a credential (hex of SHA-256(issuer || 0x00 ||
+    /// SHA-256(proofValue))). The core keeps no state: keep a replay store
+    /// keyed by this.
+    public static func replayKey(issuer: String, proofValue: String) throws -> String {
+        try VouchCore.replayKey(issuer: issuer, proofValue: proofValue)
     }
 
     // MARK: Post-quantum
@@ -85,10 +133,34 @@ public enum Vouch {
 
     // MARK: Revocation
 
+    /// Apply the strict status list profile and read the bit. A verifier must
+    /// call `checkCredentialStatus`, which also checks the list's signature,
+    /// issuer and validity window.
     public static func verifyStatus(_ credentialStatusJson: String, statusListCredentialJson: String) throws -> Bool {
         try VouchCore.verifyStatus(
             credentialStatusJson: credentialStatusJson,
             statusListCredentialJson: statusListCredentialJson
+        )
+    }
+
+    /// The full status check for a credential that carries credentialStatus.
+    /// `statusListsJson` maps each list URL to the fetched list; leave the keys
+    /// nil for a did:key issuer. Returns JSON {ok, reason, detail}.
+    public static func checkCredentialStatus(
+        _ credentialJson: String,
+        statusListsJson: String,
+        issuerPublicKey: Data? = nil,
+        issuerMldsa44PublicKey: Data? = nil,
+        now: String,
+        clockSkewSeconds: Int64 = 30
+    ) throws -> String {
+        try VouchCore.checkCredentialStatus(
+            credentialJson: credentialJson,
+            statusListsJson: statusListsJson,
+            issuerPublicKey: issuerPublicKey,
+            issuerMldsa44PublicKey: issuerMldsa44PublicKey,
+            nowIso: now,
+            clockSkewSeconds: clockSkewSeconds
         )
     }
 

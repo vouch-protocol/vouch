@@ -399,6 +399,14 @@ inspection (`scan`, `decode_did`); delegated authority and the rule check
 `sign` consults Shield before it signs. An intent your rules forbid never
 becomes a credential; the caller gets a structured refusal instead.
 
+`check_revocation` looks at a credential's status list only for an issuer the
+server trusts (`VOUCH_TRUSTED_ISSUERS`, the trusted roots, or the server
+itself). It verifies the credential, then the status list its issuer signed,
+and answers `ACTIVE`, `REVOKED`, `SUSPENDED`, `UNAVAILABLE`, `UNTRUSTED ISSUER`
+or `INVALID`; anything it cannot check is `UNAVAILABLE`, never `ACTIVE`.
+`check_intent_freshness` verifies a reasoned action's signature, then whether
+its escrow-witnessed seal is fresh enough for the action's tier.
+
 ## Goose
 
 Block's Goose loads its tools from MCP servers. Vouch ships one (vouch-mcp), so

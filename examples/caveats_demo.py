@@ -58,8 +58,12 @@ def main() -> None:
     print("chain: store -> manager (shipped-only) -> agent (+under-200, +business-hours)")
     print("agent's effective caveats:", [c["id"] for c in chain_caveats(chain)], "\n")
 
+    # The action being checked: the chain constrains action, target and
+    # resource, so the context names all three.
+    scope = {"action": "refund", "target": "store:eu", "resource": "usd:<=200"}
+
     def check(label, ctx):
-        r = verify_capability(chain, keys.get, ctx, root_issuer=store.get_did())
+        r = verify_capability(chain, keys.get, {**scope, **ctx}, root_issuer=store.get_did())
         print(
             f"  {'ALLOW ' if r is None else 'DENY  '} {label}" + ("" if r is None else f"  -> {r}")
         )
@@ -74,7 +78,7 @@ def main() -> None:
     r = verify_capability(
         [link2],
         keys.get,
-        {"amount": 120, "shipped": False, "hour": 11},
+        {**scope, "amount": 120, "shipped": False, "hour": 11},
         root_issuer=store.get_did(),
     )
     print(f"  DENY   shortened chain -> {r}  (cannot shed an ancestor caveat)")

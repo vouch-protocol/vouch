@@ -48,7 +48,7 @@ the two signatures, are both accepted on verification and are never emitted.
         {
             "type": "DataIntegrityProof",
             "cryptosuite": "mldsa44-jcs-2024",
-            "verificationMethod": "did:web:agent.example.com#key-pq",
+            "verificationMethod": "did:web:agent.example.com#key-2",
             "proofPurpose": "assertionMethod",
             "created": "2026-05-13T10:00:00Z",
             "proofValue": "u..."
@@ -85,21 +85,23 @@ Publish both keys side-by-side:
             "publicKeyMultibase": "z6Mkh..."
         },
         {
-            "id": "did:web:agent.example.com#key-pq",
+            "id": "did:web:agent.example.com#key-2",
             "type": "Multikey",
             "controller": "did:web:agent.example.com",
-            "publicKeyMultibase": "z87..."
+            "publicKeyMultibase": "z4sd..."
         }
     ],
     "assertionMethod": [
         "did:web:agent.example.com#key-1",
-        "did:web:agent.example.com#key-pq"
+        "did:web:agent.example.com#key-2"
     ]
 }
 ```
 
 Multikey values are base58btc (`z`) in both cases, and the ML-DSA-44 key
-carries multicodec prefix `0x1207`. The Vouch `multikey` modules handle
+carries the registered multicodec `mldsa-44-pub` (`0x1210`), so its Multikey
+starts with `z4sd`. The SDKs sign the Ed25519 proof as `#key-1` and the
+ML-DSA-44 proof as `#key-2`. The Vouch Protocol `multikey` modules handle
 encoding and decoding. Note that the multibase used for a Multikey and the
 multibase used for a `proofValue` are set by different specifications, so the
 ML-DSA-44 key is `z`-prefixed while the ML-DSA-44 proof value is `u`-prefixed.
@@ -133,8 +135,19 @@ ok, passport = vouch.verify(signed, mldsa44_public_key=mldsa_pub)
 const result = await Verifier.verify(signed, edPublicKey, 30, { mldsa44PublicKey: mldsaPub });
 ```
 
-Without an ML-DSA-44 key, Python verification raises `MissingMLDSA44KeyError`
-with a message that says which key to supply.
+Without an ML-DSA-44 key, and with none in the issuer's DID document, the
+answer is not valid ("no ML-DSA-44 key to check the post-quantum proof with").
+When you pass only the Ed25519 key, Python raises `MissingMLDSA44KeyError`,
+which says which key to supply.
+
+The verifier also refuses a downgrade. When you supply an ML-DSA-44 key, set
+`require_post_quantum=True`, or the issuer's DID document publishes an
+ML-DSA-44 key under `assertionMethod`, a credential with only a classical proof
+is refused ("a post-quantum proof is required"). The ML-DSA-44 key you supply
+is the credential issuer's, so it requires the post-quantum proof on the
+credential itself. A delegation grant needs its post-quantum proof when the
+post-quantum profile is required, or when the grant issuer's own ML-DSA-44 key
+is known (from `mldsa44_key_resolver=` or its DID document).
 
 ## Issuing post-quantum credentials
 

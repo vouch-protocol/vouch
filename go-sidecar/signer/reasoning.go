@@ -17,6 +17,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -41,6 +42,11 @@ const (
 	ReasonEvidenceUnresolved          = "evidence_unresolved"
 	ReasonEvidenceHashMismatch        = "evidence_hash_mismatch"
 	ReasonUnanchoredClaim             = "unanchored_claim"
+	ReasonEscrowAgentMismatch         = "escrow_agent_mismatch"
+	ReasonSealAfterDeposit            = "seal_after_deposit"
+	ReasonSealAfterExecution          = "seal_after_execution"
+	ReasonSealInFuture                = "seal_in_future"
+	ReasonMalformedTime               = "malformed_time"
 )
 
 // mb64 is multibase base64url-no-pad, matching the Python "_mb64" helper.
@@ -154,12 +160,18 @@ func BuildEscrowReceipt(escrowKey ed25519.PrivateKey, escrowDID, escrowVerificat
 }
 
 // VerifyEscrowReceipt verifies an escrow receipt's proof and structure. Returns
-// (ok, subject).
+// (ok, subject). The proof must use proofPurpose assertionMethod with a key of
+// the receipt issuer's DID and verify under escrowPublicKey. The subject must
+// name the agent and carry the committedDigest and a depositedAt in the strict
+// protocol time grammar.
 func VerifyEscrowReceipt(receipt map[string]any, escrowPublicKey ed25519.PublicKey) (bool, map[string]any) {
-	if !typeContains(receipt, EscrowReceiptType) {
+	if receipt == nil || !typeContains(receipt, EscrowReceiptType) {
 		return false, nil
 	}
 	if escrowPublicKey == nil {
+		return false, nil
+	}
+	if !proofBoundToIssuer(receipt) {
 		return false, nil
 	}
 	ok, err := VerifyDataIntegrityProof(receipt, escrowPublicKey)
@@ -170,10 +182,43 @@ func VerifyEscrowReceipt(receipt map[string]any, escrowPublicKey ed25519.PublicK
 	if subject == nil {
 		return false, nil
 	}
-	if str(subject["committedDigest"]) == "" || str(subject["depositedAt"]) == "" {
+	if str(subject["committedDigest"]) == "" {
+		return false, nil
+	}
+	if _, isString := subject["agent"].(string); !isString {
+		return false, nil
+	}
+	if _, err := parseISO8601Any(subject["depositedAt"]); err != nil {
 		return false, nil
 	}
 	return true, subject
+}
+
+// proofBoundToIssuer reports whether the credential's single proof uses
+// proofPurpose assertionMethod and a verification method of the issuer's DID.
+func proofBoundToIssuer(credential map[string]any) bool {
+	proof, ok := credential["proof"].(map[string]any)
+	if !ok {
+		return false
+	}
+	issuer := reasoningIssuer(credential["issuer"])
+	if issuer == "" || proof["proofPurpose"] != "assertionMethod" {
+		return false
+	}
+	vm, _ := proof["verificationMethod"].(string)
+	return vm != "" && strings.SplitN(vm, "#", 2)[0] == issuer
+}
+
+// reasoningIssuer is the issuer DID as the reasoning checks read it: a
+// non-empty string, or the id of an issuer object.
+func reasoningIssuer(v any) string {
+	switch t := v.(type) {
+	case string:
+		return t
+	case map[string]any:
+		return str(t["id"])
+	}
+	return ""
 }
 
 // SignReasonedActionOptions configures SignReasonedAction.
@@ -237,50 +282,115 @@ func SignReasonedAction(key ed25519.PrivateKey, issuerDID, verificationMethod st
 	return credential, nil
 }
 
-// CheckReasonedAction verifies a reasoned-action credential. Returns "" on
-// success or a stable reason string on failure. Pass a nil escrowPublicKey when
-// no escrow is required. Does not resolve evidence anchors.
+// CheckReasonedAction verifies a reasoned-action credential at the current
+// time with a 30-second clock skew. See CheckReasonedActionAt.
 func CheckReasonedAction(credential map[string]any, publicKey, escrowPublicKey ed25519.PublicKey, requireEscrow bool) string {
-	if !typeContains(credential, ReasonedActionType) {
-		return ReasonNotReasonedAction
+	reason, err := CheckReasonedActionAt(credential, publicKey, escrowPublicKey, requireEscrow, "", 30)
+	if err != nil {
+		return ReasonMalformedTime
+	}
+	return reason
+}
+
+// CheckReasonedActionAt verifies a reasoned-action credential and returns ""
+// on success or a stable reason string. nowISO is the verifier's time ("" for
+// the current time) and clockSkewSeconds 0..120; a bad value is a caller error.
+// The checks run in this order:
+//
+//  1. The type, and the agent's proof (assertionMethod, a key of the issuer's
+//     DID, valid under publicKey) -> invalid_proof.
+//  2. A commitment digest -> missing_commitment. validFrom and any sealedAt
+//     follow the strict time grammar -> malformed_time.
+//  3. sealedAt, when present, is no later than validFrom
+//     (seal_after_execution) and no later than now + skew (seal_in_future).
+//  4. With an escrow receipt: the receipt verifies under escrowPublicKey
+//     (escrow_receipt_invalid), names this credential's issuer as its agent
+//     (escrow_agent_mismatch) and its commitment (escrow_digest_mismatch);
+//     sealedAt <= depositedAt (seal_after_deposit), depositedAt <= validFrom
+//     (escrow_after_execution), and depositedAt no later than now + skew
+//     (seal_in_future).
+//
+// requireEscrow rejects an action with no receipt (missing_escrow). Evidence
+// anchors are not resolved here (VerifyJustification does that).
+func CheckReasonedActionAt(
+	credential map[string]any,
+	publicKey, escrowPublicKey ed25519.PublicKey,
+	requireEscrow bool,
+	nowISO string,
+	clockSkewSeconds int64,
+) (string, error) {
+	now, skew, err := reasoningClock(nowISO, clockSkewSeconds)
+	if err != nil {
+		return "", err
+	}
+	if credential == nil || !typeContains(credential, ReasonedActionType) {
+		return ReasonNotReasonedAction, nil
+	}
+	if publicKey == nil || !proofBoundToIssuer(credential) {
+		return ReasonInvalidProof, nil
 	}
 	ok, err := VerifyDataIntegrityProof(credential, publicKey)
 	if err != nil || !ok {
-		return ReasonInvalidProof
+		return ReasonInvalidProof, nil
 	}
 
 	jblock := justificationBlock(credential)
 	commitment, _ := jblock["commitment"].(map[string]any)
 	digest := str(commitment["digest"])
 	if digest == "" {
-		return ReasonMissingCommitment
+		return ReasonMissingCommitment, nil
+	}
+
+	executed, err := parseISO8601Any(credential["validFrom"])
+	if err != nil {
+		return ReasonMalformedTime, nil
+	}
+	sealed, hasSeal, err := optionalSealedAt(jblock)
+	if err != nil {
+		return ReasonMalformedTime, nil
+	}
+	if hasSeal {
+		if sealed.After(executed) {
+			return ReasonSealAfterExecution, nil
+		}
+		if sealed.After(now.Add(skew)) {
+			return ReasonSealInFuture, nil
+		}
 	}
 
 	rawReceipt, hasReceipt := jblock["escrowReceipt"]
-	receipt, _ := rawReceipt.(map[string]any)
-	if !hasReceipt || receipt == nil {
+	if !hasReceipt {
 		if requireEscrow {
-			return ReasonMissingEscrow
+			return ReasonMissingEscrow, nil
 		}
-		return ""
+		return "", nil
 	}
-
+	// A present escrowReceipt, null included, must be a valid receipt (D29).
+	receipt, _ := rawReceipt.(map[string]any)
 	ok, rsubject := VerifyEscrowReceipt(receipt, escrowPublicKey)
 	if !ok {
-		return ReasonEscrowInvalid
+		return ReasonEscrowInvalid, nil
+	}
+	if str(rsubject["agent"]) != reasoningIssuer(credential["issuer"]) || reasoningIssuer(credential["issuer"]) == "" {
+		return ReasonEscrowAgentMismatch, nil
 	}
 	if str(rsubject["committedDigest"]) != digest {
-		return ReasonEscrowDigestMismatch
+		return ReasonEscrowDigestMismatch, nil
 	}
-	deposited, err1 := isoEpoch(str(rsubject["depositedAt"]))
-	executed, err2 := isoEpoch(str(credential["validFrom"]))
-	if err1 != nil || err2 != nil {
-		return ReasonEscrowInvalid
+	deposited, err := parseISO8601Any(rsubject["depositedAt"])
+	if err != nil {
+		return ReasonEscrowInvalid, nil
 	}
-	if deposited > executed {
-		return ReasonEscrowAfterExecution
+	if hasSeal && sealed.After(deposited) {
+		return ReasonSealAfterDeposit, nil
 	}
-	return ""
+	if deposited.After(executed) {
+		return ReasonEscrowAfterExecution, nil
+	}
+	if deposited.After(now.Add(skew)) {
+		return ReasonSealInFuture, nil
+	}
+	return "", nil
 }
 
 // VerifyReasonedAction is a convenience wrapper over CheckReasonedAction
@@ -291,6 +401,32 @@ func VerifyReasonedAction(credential map[string]any, publicKey, escrowPublicKey 
 	}
 	subject, _ := credential["credentialSubject"].(map[string]any)
 	return true, subject
+}
+
+// reasoningClock resolves the verifier's now and skew.
+func reasoningClock(nowISO string, clockSkewSeconds int64) (time.Time, time.Duration, error) {
+	if err := CheckClockSkew(clockSkewSeconds); err != nil {
+		return time.Time{}, 0, err
+	}
+	now := time.Now().UTC()
+	if nowISO != "" {
+		parsed, err := parseISO8601(nowISO)
+		if err != nil {
+			return time.Time{}, 0, fmt.Errorf("now: %w", err)
+		}
+		now = parsed
+	}
+	return now, time.Duration(clockSkewSeconds) * time.Second, nil
+}
+
+// optionalSealedAt reads the justification's sealedAt when the key is present.
+func optionalSealedAt(jblock map[string]any) (time.Time, bool, error) {
+	raw, present := jblock["sealedAt"]
+	if !present {
+		return time.Time{}, false, nil
+	}
+	t, err := parseISO8601Any(raw)
+	return t, true, err
 }
 
 // VerifyJustification checks a revealed justification against a verified
@@ -381,12 +517,20 @@ func str(v any) string {
 	return s
 }
 
+// parseISO parses a protocol time with the strict shared grammar.
 func parseISO(s string) (time.Time, error) {
-	t, err := time.Parse("2006-01-02T15:04:05Z", s)
+	t, err := parseISO8601(s)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("malformed timestamp: %q", s)
+		return time.Time{}, fmt.Errorf("malformed timestamp: %q", truncateText(s))
 	}
 	return t, nil
+}
+
+func truncateText(s string) string {
+	if len(s) > 64 {
+		return s[:64]
+	}
+	return s
 }
 
 func isoEpoch(s string) (int64, error) {

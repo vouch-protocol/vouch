@@ -36,17 +36,24 @@ SDK or the hosted verifier. The issuer public key is published in the DID
 document at `https://vouch-protocol.com/contributors/did.json`. In Python:
 
 ```python
-from vouch import Verifier
+import vouch
 
 # `credential` is the JSON from the pull request comment or the
-# certificate page; `issuer_public_jwk` is the publicKeyJwk from the
-# contributor DID document.
-is_valid, passport = Verifier.verify_credential(credential, public_key=issuer_public_jwk)
-print(is_valid, passport.subject_did)
+# certificate page. The issuer's key comes from the contributor DID
+# document.
+is_valid, passport = vouch.verify(credential)
+print(is_valid, passport.sub if is_valid else None)
 ```
 
+Badges issued after the project root's grants are re-minted carry a chain
+back to the root, and verify with
+`vouch.verify(credential, trusted_roots=["vouch-protocol.com"])`. Until then,
+badges are issued without the chain and verify against the contributor
+issuer's DID, as above.
+
 The certificate page verifies the same credential against the published
-contributor DID document before it is rendered.
+contributor DID document before it is rendered. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice; long-lived ones such as badges are meant to be shown many times. A
+contributor credential is long-lived, so it verifies every time it is shown.
 
 ## How it works end to end
 

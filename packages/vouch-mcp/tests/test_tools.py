@@ -93,15 +93,47 @@ def test_delegate_issues_a_narrowed_grant(server_with_identity):
     assert grant["proof"]["cryptosuite"] == "eddsa-jcs-2022"
 
 
-def test_check_action_allows_and_denies(server_with_identity):
-    server, _ = server_with_identity
-    caps = json.dumps({"filesystem": "read"})
-    assert server.check_action("read_file", caps, json.dumps({"filesystem": "read"})).startswith(
-        "ALLOW"
+def test_check_action_allows_and_denies(server_with_identity, tmp_path):
+    server, kp = server_with_identity
+    rules = tmp_path / "rules.json"
+    rules.write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "rules": [
+                    {
+                        "did": kp.did,
+                        "allow": [
+                            {
+                                "action": "read_file",
+                                "target": "filesystem",
+                                "resource": "reports/**",
+                            }
+                        ],
+                    }
+                ],
+                "deny_default": True,
+            }
+        )
     )
-    assert server.check_action("write_file", caps, json.dumps({"filesystem": "write"})).startswith(
-        "DENY"
-    )
+    server._RULES_PATH = str(rules)
+    server._shield_cache.clear()
+    try:
+        allowed = server.check_action("read_file", "filesystem", "reports/q3.txt", kp.did)
+        assert allowed.startswith("ALLOW")
+        assert server.check_action("write_file", "filesystem", "reports/q3.txt", kp.did).startswith(
+            "DENY"
+        )
+        assert server.check_action("read_file", "filesystem", "secrets/key", kp.did).startswith(
+            "DENY"
+        )
+        stranger = server.check_action(
+            "read_file", "filesystem", "reports/q3.txt", "did:web:stranger.example"
+        )
+        assert stranger == "DENY: unknown did"
+    finally:
+        server._RULES_PATH = None
+        server._shield_cache.clear()
 
 
 def test_check_trust_passes_a_fresh_voucher(server_with_identity):
@@ -174,12 +206,15 @@ def test_check_authority_freshness_denies_a_suspended_authority(server_with_iden
 
 
 def test_disclose_ai_origin_signs_a_verifiable_credential(server_with_identity):
-    server, _ = server_with_identity
+    server, kp = server_with_identity
     out = server.disclose_ai_origin("sha256:abc123", content_ref="doc://report")
     cred = json.loads(out)
     assert cred["proof"]["cryptosuite"] == "eddsa-jcs-2022"
-    # The tool's own verify path should accept what it just signed.
-    assert "VERIFIED" in server.verify(out, public_key=None)
+    # The tool's own verify path accepts what it just signed, given the key.
+    assert "VERIFIED" in server.verify(out, public_key=_multikey_for(kp))
+    # Without a key the issuer's did:web must resolve; this one is not
+    # published anywhere, so the signature cannot be checked and it is refused.
+    assert server.verify(out, public_key=None).startswith("REJECTED")
 
 
 # --- Tier 3: accountability -------------------------------------------------

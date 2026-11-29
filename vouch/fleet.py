@@ -34,7 +34,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set,
 
 from vouch.attenuation import capability_view, inherit, non_expansion
 from vouch.signer import Signer
-from vouch.verifier import CredentialPassport, Verifier, verify
+from vouch.verifier import CredentialPassport, MissingMLDSA44KeyError, Verifier, verify
 
 
 def _root_signer(root: Any) -> Signer:
@@ -108,6 +108,8 @@ def verify_delegated_chain(
     require_action: Optional[str] = None,
     require_target: Optional[str] = None,
     require_resource: Optional[str] = None,
+    check_status: bool = True,
+    replay_store: Optional[Any] = None,
 ) -> FleetResult:
     """Verify a delegation chain from a trusted root down to a leaf action.
 
@@ -134,6 +136,13 @@ def verify_delegated_chain(
         revoke that device's DID and every chain through it stops verifying.
       require_action / require_target / require_resource: optional exact policy
         on the leaf action's intent.
+      check_status: check every credential's credentialStatus (default on).
+        Offline (``allow_did_resolution=False``) a credential that carries one
+        is refused unless this is False.
+      replay_store: where the leaf action is remembered so it is used once,
+        after every other check passes (by default the process-wide in-memory
+        store; False turns it off). The grants are standing authority and are
+        not remembered.
 
     Returns:
       A FleetResult. ``ok`` is True only when every check passes.
@@ -163,12 +172,22 @@ def verify_delegated_chain(
         if index == 0 and key is None:
             return FleetResult(ok=False, reason=f"root issuer {issuer!r} is not in trusted_roots")
 
-        ok, passport = verify(
-            cred,
-            public_key=key,
-            allow_did_resolution=allow_did_resolution,
-            key_resolver=resolve_key,
-        )
+        # The embedded delegation chain starts at the fleet's root, so the
+        # fleet's trusted roots are the chain's trusted starting points. The
+        # grants are standing authority, checked again on every call; only the
+        # leaf action is a presentation, remembered so it is used once.
+        try:
+            ok, passport = verify(
+                cred,
+                public_key=key,
+                allow_did_resolution=allow_did_resolution,
+                key_resolver=resolve_key,
+                trusted_roots=trusted_roots,
+                check_status=check_status,
+                replay_store=False,
+            )
+        except MissingMLDSA44KeyError:
+            return FleetResult(ok=False, reason=f"credential {index} needs an ML-DSA-44 key")
         if not ok or passport is None:
             return FleetResult(ok=False, reason=f"credential {index} failed verification")
 
@@ -233,7 +252,18 @@ def verify_delegated_chain(
         if expected is not None and intent.get(field) != expected:
             return FleetResult(ok=False, leaf=leaf, reason=f"leaf intent.{field} != {expected!r}")
 
+    # Every check passed: remember the leaf action, so it is used once.
+    replay_reason = _mark_leaf(leaf.raw_credential, replay_store)
+    if replay_reason is not None:
+        return FleetResult(ok=False, reason=replay_reason)
     return FleetResult(ok=True, leaf=leaf, root_did=passports[0].issuer)
+
+
+def _mark_leaf(credential: Dict[str, Any], replay_store: Optional[Any]) -> Optional[str]:
+    """Mark the leaf action in the replay store; the refusal, or None."""
+    from vouch.verifier import remember_once
+
+    return remember_once(credential, None if replay_store is True else replay_store)
 
 
 def _issuer_of(cred: Dict[str, Any]) -> Optional[str]:

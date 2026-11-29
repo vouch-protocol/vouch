@@ -50,7 +50,49 @@ pub struct DecodedKey {
 pub struct VerifyResult {
     pub proof_valid: bool,
     pub time_valid: bool,
+    /// True when the credential carries no delegation chain, or its chain
+    /// verifies from a trusted root.
+    pub chain_valid: bool,
+    /// Why the chain was refused, when it was.
+    pub chain_reason: Option<String>,
     pub valid: bool,
+}
+
+fn verify_result(r: credentials::VerifyResult, reason: Option<String>) -> VerifyResult {
+    VerifyResult {
+        proof_valid: r.proof_valid,
+        time_valid: r.time_valid,
+        chain_valid: r.chain_valid,
+        chain_reason: reason,
+        valid: r.is_valid(),
+    }
+}
+
+/// The shared body of the verify entry points; `roots` None means the caller
+/// named no trusted roots at all.
+fn verify_inner(
+    credential_json: &str,
+    ed25519_public_key: &[u8],
+    mldsa44_public_key: Option<&[u8]>,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    roots: Option<&[String]>,
+    require_post_quantum: bool,
+) -> Result<VerifyResult, CoreError> {
+    let opts = delegation::ChainOptions {
+        trusted_roots: roots,
+        require_pq: require_post_quantum,
+        ..Default::default()
+    };
+    let (r, reason) = credentials::verify_with_keys(
+        &parse(credential_json)?,
+        ed25519_public_key,
+        mldsa44_public_key,
+        now_iso,
+        clock_skew_seconds,
+        &opts,
+    )?;
+    Ok(verify_result(r, reason))
 }
 
 pub fn version() -> String {
@@ -131,23 +173,81 @@ pub fn verify_proof(credential_json: String, public_key: Vec<u8>) -> Result<bool
     )?)
 }
 
+/// Verify a credential's proof, validity window and delegation chain. A
+/// credential that carries a delegation chain is refused here because no
+/// trusted starting point is named: use [`verify_with_roots`] for those.
+/// `credentialStatus` is not checked here (call [`check_credential_status`]),
+/// and the core keeps no replay store: the caller keeps one.
 pub fn verify(
     credential_json: String,
     public_key: Vec<u8>,
     now_iso: String,
     clock_skew_seconds: i64,
 ) -> Result<VerifyResult, CoreError> {
-    let r = credentials::verify(
-        &parse(&credential_json)?,
+    verify_inner(
+        &credential_json,
         &public_key,
+        None,
         &now_iso,
         clock_skew_seconds,
-    )?;
-    Ok(VerifyResult {
-        proof_valid: r.proof_valid,
-        time_valid: r.time_valid,
-        valid: r.is_valid(),
-    })
+        None,
+        false,
+    )
+}
+
+/// [`verify`] with the trusted starting points (root DIDs, or bare domains for
+/// their did:web) a delegation chain must begin from; an empty list trusts
+/// nobody. A credential without a chain needs none. Status and replay are the
+/// caller's, as for [`verify`].
+pub fn verify_with_roots(
+    credential_json: String,
+    public_key: Vec<u8>,
+    now_iso: String,
+    clock_skew_seconds: i64,
+    trusted_roots: Vec<String>,
+) -> Result<VerifyResult, CoreError> {
+    verify_inner(
+        &credential_json,
+        &public_key,
+        None,
+        &now_iso,
+        clock_skew_seconds,
+        Some(&trusted_roots),
+        false,
+    )
+}
+
+/// The top-level verifier for every proof shape (see
+/// `vouch_core::credentials::verify_with_keys`): pass the ML-DSA-44 key for a
+/// proof set or the earlier composite proof. A supplied ML-DSA-44 key (1312
+/// bytes) means post-quantum is required for this credential;
+/// `require_post_quantum` also requires it of every grant. Status and replay
+/// are the caller's, as for [`verify`].
+pub fn verify_with_keys(
+    credential_json: String,
+    ed25519_public_key: Vec<u8>,
+    mldsa44_public_key: Option<Vec<u8>>,
+    now_iso: String,
+    clock_skew_seconds: i64,
+    trusted_roots: Vec<String>,
+    require_post_quantum: bool,
+) -> Result<VerifyResult, CoreError> {
+    verify_inner(
+        &credential_json,
+        &ed25519_public_key,
+        mldsa44_public_key.as_deref(),
+        &now_iso,
+        clock_skew_seconds,
+        Some(&trusted_roots),
+        require_post_quantum,
+    )
+}
+
+/// The replay key for a credential: lowercase hex of SHA-256(issuer || 0x00 ||
+/// SHA-256(proofValue)). The core keeps no state; the caller's replay store
+/// marks this key once a credential verifies.
+pub fn replay_key(issuer: String, proof_value: String) -> Result<String, CoreError> {
+    Ok(credentials::replay_key(&issuer, &proof_value)?)
 }
 
 pub fn verify_chain_time_bound(
@@ -336,6 +436,9 @@ pub fn verify_composite(
     )?)
 }
 
+/// Apply the strict status list profile and read the bit. This does not check
+/// the list's signature, issuer or window: a verifier must call
+/// [`check_credential_status`] instead.
 pub fn verify_status(
     credential_status_json: String,
     status_list_credential_json: String,
@@ -344,6 +447,33 @@ pub fn verify_status(
         &parse(&credential_status_json)?,
         &parse(&status_list_credential_json)?,
     )?)
+}
+
+/// The full status check a verifier must run for a credential that carries
+/// `credentialStatus`: `status_lists_json` is a JSON object mapping each
+/// statusListCredential URL to the list fetched from it. Pass no issuer key
+/// for a did:key issuer. Returns JSON {ok, reason, detail}.
+pub fn check_credential_status(
+    credential_json: String,
+    status_lists_json: String,
+    issuer_public_key: Option<Vec<u8>>,
+    issuer_mldsa44_public_key: Option<Vec<u8>>,
+    now_iso: String,
+    clock_skew_seconds: i64,
+) -> Result<String, CoreError> {
+    let lists = parse(&status_lists_json)?;
+    let lists = lists
+        .as_object()
+        .ok_or_else(|| CoreError::Core("status lists must be a JSON object".into()))?;
+    let r = status_list::check_credential_status(
+        &parse(&credential_json)?,
+        lists,
+        issuer_public_key.as_deref(),
+        issuer_mldsa44_public_key.as_deref(),
+        &now_iso,
+        clock_skew_seconds,
+    )?;
+    Ok(serde_json::json!({"ok": r.ok, "reason": r.reason, "detail": r.detail}).to_string())
 }
 
 // ---------------------------------------------------------------------------

@@ -251,6 +251,89 @@ class VouchTest {
         return out;
     }
 
+    private static final String CHAINED =
+            "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],"
+            + "\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
+            + "\"issuer\":\"did:web:a\",\"validFrom\":\"2026-04-26T10:00:00Z\","
+            + "\"validUntil\":\"2026-04-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:a\","
+            + "\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/y\"},"
+            + "\"delegationChain\":[{\"issuer\":\"did:web:root\",\"subject\":\"did:web:a\"}]}}";
+
+    @Test
+    void verifyWithRootsNamesTheChainsStartingPoint() {
+        String kp = Vouch.generateEd25519();
+        String seed = field(kp, "seed_b64");
+        String pub = field(kp, "public_b64");
+        String now = "2026-04-26T10:02:00Z";
+        // No chain: no roots needed.
+        String plain = Vouch.sign(CRED, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
+        String r = Vouch.verifyWithRoots(plain, pub, now, 30, "[]");
+        assertTrue(r.contains("\"valid\":true") && r.contains("\"chainValid\":true"), r);
+        // A chain with no roots named, an untrusted start, then a trusted one
+        // whose link carries no signed grant.
+        String chained = Vouch.sign(CHAINED, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
+        assertTrue(Vouch.verify(chained, pub, now, 30).contains("pass trusted roots"));
+        assertTrue(Vouch.verifyWithRoots(chained, pub, now, 30, "[\"did:web:other\"]")
+                .contains("\"chainReason\":\"untrusted_principal\""));
+        assertTrue(Vouch.verifyWithRoots(chained, pub, now, 30, "[]")
+                .contains("\"chainReason\":\"untrusted_principal\""));
+        // A bare domain means its did:web, so "root" is did:web:root.
+        assertTrue(Vouch.verifyWithRoots(chained, pub, now, 30, "[\"root\"]")
+                .contains("\"chainReason\":\"delegation_link_unsigned\""));
+        assertTrue(Vouch.verifyWithRoots(chained, pub, now, 30, "[\"did:web:root\"]")
+                .contains("\"chainReason\":\"delegation_link_unsigned\""));
+        assertThrows(Vouch.VouchException.class, () -> Vouch.verifyWithRoots(plain, pub, now, 30, "{}"));
+        assertThrows(Vouch.VouchException.class, () -> Vouch.verify(plain, pub, now, 121));
+    }
+
+    @Test
+    void verifyWithKeysCoversEveryProofShape() throws Exception {
+        String vec = Files.readString(Path.of("../../test-vectors/hybrid-eddsa-mldsa44/vector.json"));
+        String ed = field(extractObject(vec, vec.indexOf("\"ed25519\"")), "public_key_b64");
+        String ml = field(extractObject(vec, vec.indexOf("\"mldsa44\"")), "public_key_b64");
+        String composite = extractObject(vec, vec.indexOf("\"signed_credential\""));
+        String now = "2026-04-26T10:02:00Z";
+        assertTrue(Vouch.verifyWithKeys(composite, ed, ml, now, 30, "[]", false).contains("\"valid\":true"));
+        assertTrue(Vouch.verifyWithKeys(composite, ed, null, now, 30, "[]", false).contains("\"proofValid\":false"));
+        // A single classical proof: fine alone, refused once post-quantum is required.
+        String kp = Vouch.generateEd25519();
+        String signed = Vouch.sign(CRED, field(kp, "seed_b64"), "did:web:a#key-1", "2026-04-26T10:00:00Z");
+        String pub = field(kp, "public_b64");
+        assertTrue(Vouch.verifyWithKeys(signed, pub, null, now, 30, "[]", false).contains("\"valid\":true"));
+        assertTrue(Vouch.verifyWithKeys(signed, pub, null, now, 30, "[]", true).contains("\"proofValid\":false"));
+        assertTrue(Vouch.verifyWithKeys(signed, pub, ml, now, 30, "[]", false).contains("\"proofValid\":false"));
+        // An ML-DSA-44 key that is not 1312 bytes is refused.
+        assertThrows(Vouch.VouchException.class,
+                () -> Vouch.verifyWithKeys(signed, pub, pub, now, 30, "[]", false));
+    }
+
+    @Test
+    void checkCredentialStatusRunsTheFullCheck() throws Exception {
+        String vec = Files.readString(Path.of("../../test-vectors/bitstring-status-list/strict-profile.json"));
+        int at = vec.indexOf("\"signed_list_bit_clear\"");
+        String cred = extractObject(vec, vec.indexOf("\"credential\"", at));
+        String lists = extractObject(vec, vec.indexOf("\"statusLists\"", at));
+        String r = Vouch.checkCredentialStatus(cred, lists, null, null, "2026-01-15T00:00:00Z", 0);
+        assertTrue(r.contains("\"reason\":\"status_ok\""), r);
+        at = vec.indexOf("\"signed_list_bit_set_revoked\"");
+        cred = extractObject(vec, vec.indexOf("\"credential\"", at));
+        lists = extractObject(vec, vec.indexOf("\"statusLists\"", at));
+        assertTrue(Vouch.checkCredentialStatus(cred, lists, null, null, "2026-01-15T00:00:00Z", 0)
+                .contains("\"reason\":\"revoked\""));
+        assertTrue(Vouch.checkCredentialStatus(cred, "{}", null, null, "2026-01-15T00:00:00Z", 0)
+                .contains("\"reason\":\"status_unavailable\""));
+        assertTrue(Vouch.checkCredentialStatus(CRED, "{}", null, null, "2026-01-15T00:00:00Z", 0)
+                .contains("\"reason\":\"no_status\""));
+    }
+
+    @Test
+    void replayKeyIsHex() {
+        String k = Vouch.replayKey("did:web:a.example", "z3abc");
+        assertEquals(64, k.length());
+        assertTrue(k.matches("[0-9a-f]{64}"));
+        assertFalse(k.equals(Vouch.replayKey("did:web:a.example", "z3abd")));
+    }
+
     private static String extractObject(String json, int fromKey) {
         int b = json.indexOf('{', fromKey);
         int depth = 0;

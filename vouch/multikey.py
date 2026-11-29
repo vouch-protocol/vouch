@@ -8,9 +8,17 @@ are encoded as a `Multikey` with the format:
 
 The leading `z` character of the multibase output indicates base58btc.
 
-Supported algorithms (Vouch Protocol Specification §13.5):
-  Ed25519    multicodec prefix 0xed01 (32-byte key)
-  ML-DSA-44   multicodec prefix 0x1207 (1312-byte key, provisional)
+Supported algorithms (Vouch Protocol Specification §13.5), with the codes of
+the multicodec table:
+  Ed25519     ed25519-pub   0xed     (32-byte key)
+  ML-DSA-44   mldsa-44-pub  0x1210   (1312-byte key)
+
+Each code is written as an unsigned varint in front of the key bytes.
+
+Decoding is strict, the same way as the Rust core: only public-key codecs
+decode as keys, each key must have exactly its algorithm's length, and a
+base58 value longer than MAX_BASE58_LEN characters is refused before any
+decoding work is done.
 
 This module provides encode/decode helpers and is dependency-free.
 """
@@ -20,11 +28,30 @@ from __future__ import annotations
 from typing import Tuple
 
 
-# Multicodec prefixes (varint-encoded as 2 bytes for these values).
-ED25519_PUB_PREFIX = bytes([0xED, 0x01])
-ED25519_PRIV_PREFIX = bytes([0x80, 0x26])  # ed25519-priv multicodec
-MLDSA44_PUB_PREFIX = bytes([0x87, 0x24])  # provisional 0x1207 varint-encoded
-MLDSA44_PRIV_PREFIX = bytes([0x88, 0x24])  # provisional
+def _varint(code: int) -> bytes:
+    """The unsigned varint (LEB128) form of a multicodec code."""
+    out = bytearray()
+    while True:
+        byte = code & 0x7F
+        code >>= 7
+        if code:
+            out.append(byte | 0x80)
+        else:
+            out.append(byte)
+            return bytes(out)
+
+
+# Multicodec codes, from the multicodec table.
+ED25519_PUB_CODE = 0xED  # ed25519-pub
+ED25519_PRIV_CODE = 0x1300  # ed25519-priv
+MLDSA44_PUB_CODE = 0x1210  # mldsa-44-pub
+MLDSA44_PRIV_CODE = 0x1317  # mldsa-44-priv
+
+# Multicodec prefixes: each code as a varint (two bytes for these codes).
+ED25519_PUB_PREFIX = _varint(ED25519_PUB_CODE)
+ED25519_PRIV_PREFIX = _varint(ED25519_PRIV_CODE)
+MLDSA44_PUB_PREFIX = _varint(MLDSA44_PUB_CODE)
+MLDSA44_PRIV_PREFIX = _varint(MLDSA44_PRIV_CODE)
 
 # Reverse lookup
 _PREFIX_TO_ALG = {
@@ -33,6 +60,14 @@ _PREFIX_TO_ALG = {
     MLDSA44_PUB_PREFIX: ("ML-DSA-44", "public"),
     MLDSA44_PRIV_PREFIX: ("ML-DSA-44", "private"),
 }
+
+# The exact public key length for each algorithm.
+PUBLIC_KEY_LENGTHS = {"Ed25519": 32, "ML-DSA-44": 1312}
+
+# The longest base58 text decoded anywhere (the Rust core's MAX_BASE58_LEN).
+# Decoding base58 costs time that grows with the square of its length, so a
+# longer value is refused before it is decoded.
+MAX_BASE58_LEN = 8192
 
 # base58btc alphabet (Bitcoin's standard alphabet)
 _B58_ALPHABET = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -60,11 +95,16 @@ def encode_mldsa44_public(raw_key: bytes) -> str:
 
 def decode(multikey: str) -> Tuple[str, bytes]:
     """
-    Decode a Multikey string. Returns (algorithm_name, raw_key_bytes).
+    Decode a public-key Multikey string. Returns (algorithm_name, raw_key_bytes).
+
+    Only public-key multicodecs decode: a private-key codec is refused, so a
+    secret can never be read as a verification key. The key must have exactly
+    its algorithm's length (Ed25519 32 bytes, ML-DSA-44 1312 bytes), and an
+    Ed25519 key must pass the strict checks of :mod:`vouch.ed25519_check`.
 
     Raises ValueError if the format is unrecognized or the key is malformed.
     """
-    if not multikey.startswith("z"):
+    if not isinstance(multikey, str) or not multikey.startswith("z"):
         raise ValueError("Multikey must use base58btc encoding (z-prefix)")
     decoded = _b58decode(multikey[1:])
     if len(decoded) < 2:
@@ -72,8 +112,21 @@ def decode(multikey: str) -> Tuple[str, bytes]:
     prefix = decoded[:2]
     if prefix not in _PREFIX_TO_ALG:
         raise ValueError(f"Unknown multicodec prefix: {prefix.hex()}")
-    alg, _kind = _PREFIX_TO_ALG[prefix]
-    return alg, decoded[2:]
+    alg, kind = _PREFIX_TO_ALG[prefix]
+    if kind != "public":
+        raise ValueError(f"multicodec {prefix.hex()} is a private key, not a public key")
+    raw = decoded[2:]
+    if len(raw) != PUBLIC_KEY_LENGTHS[alg]:
+        raise ValueError(
+            f"{alg} public key must be {PUBLIC_KEY_LENGTHS[alg]} bytes, got {len(raw)}"
+        )
+    if alg == "Ed25519":
+        # A non-canonical, off-curve or small-order key is refused here, as
+        # the Rust core refuses it when decoding (vouch.ed25519_check).
+        from .ed25519_check import check_public_key
+
+        check_public_key(raw)
+    return alg, raw
 
 
 def algorithm_of(multikey: str) -> str:
@@ -104,7 +157,23 @@ def _b58encode(data: bytes) -> str:
     return encoded.decode("ascii")
 
 
+def b58decode_exact(s: str, size: int) -> bytes:
+    """Decode base58btc text that must hold exactly ``size`` bytes.
+
+    Raises ValueError for anything else, including text longer than
+    MAX_BASE58_LEN.
+    """
+    decoded = _b58decode(s)
+    if len(decoded) != size:
+        raise ValueError(f"base58 value decodes to {len(decoded)} bytes, expected {size}")
+    return decoded
+
+
 def _b58decode(s: str) -> bytes:
+    if not isinstance(s, str):
+        raise ValueError("base58 value must be text")
+    if len(s) > MAX_BASE58_LEN:
+        raise ValueError(f"base58 value is longer than {MAX_BASE58_LEN} characters")
     if not s:
         return b""
     n_zero = 0

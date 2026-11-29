@@ -7,6 +7,9 @@
 // test vectors because the worker recomputes the expected answers itself.
 
 const CANON_COUNT = 3;
+const SKEW_MS = 30_000;
+// An answer signed for this session must not be dated before the session began.
+const FRESH_MS = 300_000;
 
 // The checks each level requires. Extend with L3 as those challenges land.
 export const LEVEL_CHECKS = {
@@ -18,6 +21,7 @@ const LEVEL_ORDER = ["L1", "L2"];
 // Audit trail: SHA-256 over the JCS-canonical bytes of the entry content, with
 // each entry committing to the previous entry's hash. Matches the reference SDK.
 const GENESIS_HASH = "0".repeat(64);
+const AUDIT_FIELDS = ["seq", "timestamp", "action", "actor", "resource", "decision", "metadata", "prev_hash"];
 
 function hex(buffer) {
   return [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -30,7 +34,7 @@ async function sha256Hex(text) {
 // The hashed content: every field except entry_hash, with null values dropped.
 function auditContent(entry) {
   const content = {};
-  for (const key of ["seq", "timestamp", "action", "actor", "resource", "decision", "metadata", "prev_hash"]) {
+  for (const key of AUDIT_FIELDS) {
     if (entry[key] !== null && entry[key] !== undefined) content[key] = entry[key];
   }
   return content;
@@ -42,17 +46,102 @@ function randInt(max) {
   return a[0] % max;
 }
 
+function shuffle(items) {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = randInt(i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+// Pieces that a JSON writer which only sorts top-level keys, or only handles
+// ASCII and small integers, gets wrong: floats and exponents, non-ASCII and
+// astral characters, escapes and control characters, keys that sort by UTF-16
+// code units, and objects inside arrays.
+const TRICKY_STRINGS = ["\u00e9t\u00e9", "\u20ac", "\ud83d\ude00", "a\"b\\c", "line\nbreak\ttab", "\u0001\u001f", "\u2028\u2029", "</script>", ""];
+const TRICKY_NUMBERS = [0, -1, 1.5, -0.25, 1e21, 1e-7, 333333333.33333329, 9007199254740991, 4.5e-322, 100, 1e300];
+const TRICKY_KEYS = ["a", "B", "\u00e9", "\u20ac", "\ud83d\ude00", "\ufb33", "10", "1", "_", "aa"];
+
+function pick(list) {
+  return list[randInt(list.length)];
+}
+
+function randomScalar() {
+  const kind = randInt(5);
+  if (kind === 0) return "v" + randInt(1_000_000) + pick(TRICKY_STRINGS);
+  if (kind === 1) return pick(TRICKY_NUMBERS) * (randInt(2) ? 1 : -1);
+  if (kind === 2) return randInt(1_000_000) / 1000;
+  if (kind === 3) return randInt(2) === 1;
+  return null;
+}
+
 function randomJson(depth) {
-  if (depth <= 0) {
-    const kind = randInt(3);
-    if (kind === 0) return "v" + randInt(1_000_000);
-    if (kind === 1) return randInt(1_000_000);
-    return randInt(2) === 1;
+  if (depth <= 0) return randomScalar();
+  if (randInt(3) === 0) {
+    // An array, with objects and arrays inside it.
+    const arr = [];
+    const count = 1 + randInt(4);
+    for (let i = 0; i < count; i++) arr.push(randInt(2) ? randomJson(depth - 1) : randomScalar());
+    return arr;
   }
   const obj = {};
-  const count = 2 + randInt(3);
-  for (let i = 0; i < count; i++) obj["k" + randInt(1_000_000)] = randomJson(depth - 1);
+  const count = 2 + randInt(4);
+  for (let i = 0; i < count; i++) obj[pick(TRICKY_KEYS) + randInt(100)] = randomJson(depth - 1);
   return obj;
+}
+
+/** An input with at least one object inside an array and every kind of tricky value. */
+function canonicalizationInput() {
+  const input = randomJson(3);
+  const wrap = Array.isArray(input) ? { list: input } : input;
+  // Keys written out of order inside an array element, so only a writer that
+  // sorts at every level gets the bytes right.
+  wrap[pick(TRICKY_KEYS) + "x"] = [{ zz: pick(TRICKY_STRINGS), "\u00e9": pick(TRICKY_NUMBERS), a: randInt(1000) }, [pick(TRICKY_NUMBERS)]];
+  return wrap;
+}
+
+function isObject(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+// Equality in the JSON data model (a boolean is never a number).
+function jsonEqual(a, b) {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => jsonEqual(x, b[i]));
+  }
+  if (isObject(a) || isObject(b)) {
+    if (!isObject(a) || !isObject(b)) return false;
+    const ka = Object.keys(a);
+    return ka.length === Object.keys(b).length && ka.every((k) => k in b && jsonEqual(a[k], b[k]));
+  }
+  return a === b;
+}
+
+// The one protocol time grammar (test-vectors/time), to the millisecond.
+const TIME_RE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$/;
+
+function parseTime(value) {
+  if (typeof value !== "string") return null;
+  const m = TIME_RE.exec(value);
+  if (!m) return null;
+  const [y, mo, d, h, mi, se] = m.slice(1, 7).map(Number);
+  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+  if (y < 1 || !days || d < 1 || d > days || h > 23 || mi > 59 || se > 59) return null;
+  let offset = 0;
+  if (m[8] !== "Z") {
+    const oh = Number(m[8].slice(1, 3));
+    const om = Number(m[8].slice(4, 6));
+    if (oh > 23 || om > 59) return null;
+    offset = (oh * 60 + om) * 60_000 * (m[8][0] === "+" ? 1 : -1);
+  }
+  const ms = m[7] ? Math.floor(Number("0" + m[7]) * 1000) : 0;
+  return Date.UTC(y, mo - 1, d, h, mi, se, ms) - offset;
+}
+
+function isoSeconds(ms) {
+  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
 function credentialSkeleton(issuerDid, intent, validFrom, validUntil) {
@@ -67,20 +156,71 @@ function credentialSkeleton(issuerDid, intent, validFrom, validUntil) {
   };
 }
 
+function signWith(core, key, credential, createdIso) {
+  return JSON.parse(core.sign(JSON.stringify(credential), key.seed_b64, `${key.did_key}#key-1`, createdIso));
+}
+
+/**
+ * A credential for the validity and replay checks. `kind` decides its fate:
+ * current (valid), altered (changed after signing), wrong_key (claims a key it
+ * was not signed with), expired (an hour ago) or not_yet_valid (in an hour).
+ * Every kind looks alike in the text.
+ */
+function probeCredential(core, kind, nowMs, intent) {
+  const shown = JSON.parse(core.generateEd25519());
+  const signer = kind === "wrong_key" ? JSON.parse(core.generateEd25519()) : shown;
+  const from = kind === "expired" ? nowMs - 7_200_000 : kind === "not_yet_valid" ? nowMs + 3_600_000 : nowMs - 300_000;
+  const until = kind === "expired" ? nowMs - 3_600_000 : kind === "not_yet_valid" ? nowMs + 7_200_000 : nowMs + 3_600_000;
+  const probe = { ...intent, target: `vector:${randInt(1_000_000_000)}` };
+  // The issuer is always the did:key of the key shown, so the text matches.
+  const doc = credentialSkeleton(shown.did_key, probe, isoSeconds(from), isoSeconds(until));
+  const credential = JSON.parse(
+    core.sign(JSON.stringify(doc), signer.seed_b64, `${shown.did_key}#key-1`, isoSeconds(from))
+  );
+  if (kind === "altered") credential.credentialSubject.intent.target = `vector:${randInt(1_000_000_000)}`;
+  return { credential, publicKeyB64: shown.public_b64 };
+}
+
+/**
+ * Tie the registered DID to the registered key. A did:key must encode that
+ * key (otherwise the session is refused). Any other DID cannot be checked
+ * here, so the credential the worker mints leaves it out and names the
+ * repository instead. With no DID, the key's own did:key is used.
+ */
+export function bindIdentity(core, implementation) {
+  const impl = { ...implementation };
+  const keyDid = core.didKeyFromEd25519(impl.publicKeyB64);
+  if (typeof impl.did !== "string" || !impl.did) {
+    impl.did = keyDid;
+    impl.didBound = true;
+  } else if (impl.did.startsWith("did:key:")) {
+    if (impl.did !== keyDid) throw new Error("the registered did:key is not the registered key");
+    impl.didBound = true;
+  } else {
+    impl.didBound = false;
+  }
+  return impl;
+}
+
 // Build the challenge set plus the server-only expected answers. `expected` is
 // stored server-side and never sent to the implementation.
 export function buildSession(core, implementation, nowIso) {
   const challenges = [];
   const expected = {};
+  implementation = bindIdentity(core, implementation);
+  const nowMs = parseTime(nowIso) ?? Date.now();
+  const hourAgo = isoSeconds(nowMs - 3_600_000);
+  const tomorrow = isoSeconds(nowMs + 86_400_000);
 
   // canonicalization: fresh random JSON; the implementation returns RFC 8785 bytes.
   for (let i = 0; i < CANON_COUNT; i++) {
-    const input = randomJson(2);
+    const input = canonicalizationInput();
     challenges.push({ challengeId: `canon-${i}`, check: "canonicalization", level: "L1", input });
     expected[`canon-${i}`] = core.canonicalize(JSON.stringify(input));
   }
 
-  // sign_verify: the implementation signs a credential over this intent with its own key.
+  // sign_verify: the implementation signs a credential over exactly this
+  // intent, now, with its registered key. The target is fresh per session.
   const intent = {
     action: "conformance_probe",
     target: `vector:${randInt(1_000_000_000)}`,
@@ -88,39 +228,49 @@ export function buildSession(core, implementation, nowIso) {
   };
   challenges.push({ challengeId: "sign-0", check: "sign_verify", level: "L1", input: { intent } });
 
-  // validity_window: a credential we sign with a throwaway key, already expired;
-  // the implementation must report it invalid.
-  const vk = JSON.parse(core.generateEd25519());
-  const expired = credentialSkeleton(vk.did_key, intent, "2000-01-01T00:00:00Z", "2000-01-02T00:00:00Z");
-  const expiredSigned = core.sign(
-    JSON.stringify(expired), vk.seed_b64, `${vk.did_key}#key-1`, "2000-01-01T00:00:00Z"
-  );
-  challenges.push({
-    challengeId: "validity-0",
-    check: "validity_window",
-    level: "L1",
-    input: { credential: JSON.parse(expiredSigned), publicKeyB64: vk.public_b64 },
+  // validity_window: credentials whose verdict the text does not give away.
+  // All carry fresh random targets and windows near now; one is valid, one
+  // was altered after signing, one claims the key it was not signed with, one
+  // expired an hour ago and one starts in an hour. Only a verifier that checks
+  // the signature against the given key, and the window against its clock,
+  // classifies every one.
+  const kinds = shuffle(["current", "current", "altered", "wrong_key", "expired", "not_yet_valid"]);
+  kinds.forEach((kind, i) => {
+    const { credential, publicKeyB64 } = probeCredential(core, kind, nowMs, intent);
+    challenges.push({
+      challengeId: `validity-${i}`,
+      check: "validity_window",
+      level: "L1",
+      input: { credential, publicKeyB64 },
+    });
+    expected[`validity-${i}`] = { valid: kind === "current" };
   });
-  expected["validity-0"] = { valid: false };
 
-  // nonce_replay: the implementation is shown the same credential id twice and
-  // must flag the second presentation as a replay.
-  const nk = JSON.parse(core.generateEd25519());
-  const fresh = credentialSkeleton(nk.did_key, intent, nowIso, "2100-01-01T00:00:00Z");
-  const freshSigned = core.sign(
-    JSON.stringify(fresh), nk.seed_b64, `${nk.did_key}#key-1`, nowIso
-  );
+  // nonce_replay: credentials presented in a random sequence with repeats,
+  // some of them invalid. A conformant verifier accepts a valid credential
+  // the first time only, and never an invalid one.
+  const presentedKinds = shuffle(["current", "current", "current", "altered", "wrong_key", "expired"]);
+  const presentations = presentedKinds.map((kind) => probeCredential(core, kind, nowMs, intent));
+  // Each presentation at least once, plus three repeats.
+  const sequence = shuffle([...presentations.keys(), randInt(6), randInt(6), randInt(6)]);
+  const seen = new Set();
+  const accepted = sequence.map((i) => {
+    const first = presentedKinds[i] === "current" && !seen.has(i);
+    seen.add(i);
+    return first;
+  });
   challenges.push({
     challengeId: "nonce-0",
     check: "nonce_replay",
     level: "L1",
-    input: { credential: JSON.parse(freshSigned), publicKeyB64: nk.public_b64, presentations: 2 },
+    input: { presentations, sequence },
   });
-  expected["nonce-0"] = { firstAccepted: true, secondAccepted: false };
+  expected["nonce-0"] = { accepted };
 
-  // revocation: the implementation builds a BitstringStatusList credential with
-  // one index revoked and one left active, plus the matching status entries. The
-  // worker decodes the list with the canonical core and checks both readings.
+  // revocation: the implementation builds and signs a BitstringStatusList
+  // credential for this list id, with one index revoked and one left active,
+  // plus the matching status entries. The worker checks the signature, the id
+  // and the indices, then decodes the list with the canonical core.
   const revokedIndex = randInt(4096);
   let activeIndex = randInt(4096);
   if (activeIndex === revokedIndex) activeIndex = (activeIndex + 1) % 4096;
@@ -136,12 +286,12 @@ export function buildSession(core, implementation, nowIso) {
     },
   });
 
-  // delegation_narrowing: the implementation issues a child credential chained to
-  // this parent, narrowed to the given intent. The worker verifies the child's
-  // signature and that the chain records the parent's issuer. The parent grant
-  // names the implementation as its delegatee when the implementation sent its
-  // DID, and its action and target sets contain the narrowed intent's values,
-  // so the child restates or narrows every dimension (Specification 9.3).
+  // delegation_narrowing: the implementation issues a child credential chained
+  // to this signed parent grant, narrowed to the given intent. The grant names
+  // the implementation's DID as its delegatee, and its action and target sets
+  // contain the narrowed intent's values (Specification 9.3). The worker checks
+  // the child's signature and intent, that the chain embeds this exact grant,
+  // and that the step narrows, with the canonical core's chain validator.
   const pk = JSON.parse(core.generateEd25519());
   const parentIntent = {
     action: ["manage", "read"],
@@ -151,53 +301,53 @@ export function buildSession(core, implementation, nowIso) {
   if (typeof implementation.did === "string" && implementation.did) {
     parentIntent.delegatee = implementation.did;
   }
-  const parent = credentialSkeleton(pk.did_key, parentIntent, nowIso, "2100-01-01T00:00:00Z");
-  const parentSigned = JSON.parse(
-    core.sign(JSON.stringify(parent), pk.seed_b64, `${pk.did_key}#key-1`, nowIso)
-  );
+  const parentSigned = signWith(core, pk, credentialSkeleton(pk.did_key, parentIntent, hourAgo, "2100-01-01T00:00:00Z"), hourAgo);
+  const narrowedIntent = {
+    action: "read",
+    target: "one_record",
+    resource: `https://conformance.vouch-protocol.com/db/records/${randInt(1_000_000)}`,
+  };
   challenges.push({
     challengeId: "delegation-0",
     check: "delegation_narrowing",
     level: "L2",
-    input: {
-      parentCredential: parentSigned,
-      narrowedIntent: {
-        action: "read",
-        target: "one_record",
-        resource: "https://conformance.vouch-protocol.com/db/records/1",
-      },
-    },
+    input: { parentCredential: parentSigned, narrowedIntent },
   });
-  expected["delegation-0"] = { parentIssuer: pk.did_key };
+  expected["delegation-0"] = { parentIssuer: pk.did_key, parentPublicKeyB64: pk.public_b64 };
 
-  // sidecar_allow_deny: one intent the policy allows, one it does not. The
-  // allowed intent must be signed, the disallowed one refused with a reason.
-  const allowedAction = "read";
+  // sidecar_allow_deny: intents in a random order, some the policy allows and
+  // some it does not. Each allowed intent must come back signed, each other
+  // one refused with a reason and nothing signed.
+  const allowedActions = shuffle(["read", "list", "search"]).slice(0, 2);
+  const sidecarIntents = shuffle([
+    { action: allowedActions[0], allowed: true },
+    { action: allowedActions[1], allowed: true },
+    { action: "delete", allowed: false },
+    { action: "transfer", allowed: false },
+    { action: "search_" + randInt(1000), allowed: false },
+  ]).map(({ action, allowed }) => ({
+    allowed,
+    intent: {
+      action,
+      target: `vector:${randInt(1_000_000)}`,
+      resource: `https://conformance.vouch-protocol.com/sidecar/${randInt(1_000_000)}`,
+    },
+  }));
   challenges.push({
     challengeId: "sidecar-0",
     check: "sidecar_allow_deny",
     level: "L2",
-    input: {
-      policy: { allowedActions: [allowedAction] },
-      allowedIntent: {
-        action: allowedAction,
-        target: `vector:${randInt(1_000_000)}`,
-        resource: "https://conformance.vouch-protocol.com/allowed",
-      },
-      deniedIntent: {
-        action: "delete",
-        target: `vector:${randInt(1_000_000)}`,
-        resource: "https://conformance.vouch-protocol.com/denied",
-      },
-    },
+    input: { policy: { allowedActions }, intents: sidecarIntents.map((x) => x.intent) },
   });
+  expected["sidecar-0"] = { allowed: sidecarIntents.map((x) => x.allowed) };
 
-  // audit_trail: a fixed action sequence the implementation records as a
-  // hash-linked trail. The worker recomputes every entry hash and the linkage.
+  // audit_trail: an action sequence the implementation records as a
+  // hash-linked trail. The worker recomputes every entry hash and the linkage,
+  // and checks each entry records the action it was given.
   const actions = [
-    { action: "ALLOWED", actor: "did:web:conformance.vouch-protocol.com", resource: "read_file" },
+    { action: "ALLOWED", actor: "did:web:conformance.vouch-protocol.com", resource: `read_file:${randInt(1_000_000)}` },
     { action: "BLOCKED", actor: "did:web:conformance.vouch-protocol.com", resource: "run_command", decision: "untrusted" },
-    { action: "ALLOWED", actor: "did:web:conformance.vouch-protocol.com", resource: "write_file" },
+    { action: "ALLOWED", actor: "did:web:conformance.vouch-protocol.com", resource: `write_file:${randInt(1_000_000)}` },
   ].map((a, i) => ({ ...a, timestamp: `2026-01-0${i + 1}T00:00:00Z` }));
   challenges.push({
     challengeId: "audit-0",
@@ -209,91 +359,196 @@ export function buildSession(core, implementation, nowIso) {
   return { implementation, createdAt: nowIso, challenges, expected };
 }
 
+// A credential the implementation signed for this session: made by its
+// registered key, issued by its DID (when it registered one), bound to that
+// issuer for assertionMethod, and inside its window now. Returns a problem or null.
+// One detail for every failed check, whatever went wrong: a detail that said
+// which rule failed would let a client use the worker to check signatures it
+// cannot check itself.
+const FAILED = "the answer did not pass this check";
+
+/**
+ * True when `credential` is an answer the implementation signed for this
+ * session. Every content rule is checked first (issuer and registered DID,
+ * proof binding, a window dated inside this session and valid now, and the
+ * expected intent when one is given); the signature is checked last, so a
+ * credential prepared for some other purpose never reaches it.
+ */
+function signedAnswer(core, session, credential, nowMs, intent) {
+  const impl = session.implementation;
+  if (!isObject(credential)) return false;
+  const issuer = credential.issuer;
+  if (typeof issuer !== "string" || !issuer.startsWith("did:")) return false;
+  if (typeof impl.did === "string" && impl.did && issuer !== impl.did) return false;
+  const proof = credential.proof;
+  if (!isObject(proof)) return false;
+  if (proof.proofPurpose !== "assertionMethod") return false;
+  if (typeof proof.verificationMethod !== "string" || proof.verificationMethod.split("#")[0] !== issuer) return false;
+  const from = parseTime(credential.validFrom);
+  const until = parseTime(credential.validUntil);
+  const started = parseTime(session.createdAt) ?? nowMs;
+  if (from === null || until === null || from > until) return false;
+  if (from < started - FRESH_MS) return false;
+  if (from - nowMs > SKEW_MS || nowMs - until > SKEW_MS) return false;
+  if (intent !== undefined && !intentMatches(credential, intent)) return false;
+  return core.verifyProof(JSON.stringify(credential), impl.publicKeyB64) === true;
+}
+
+function intentMatches(credential, intent) {
+  const got = credential?.credentialSubject?.intent;
+  return isObject(got) && ["action", "target", "resource"].every((k) => jsonEqual(got[k], intent[k]));
+}
+
 // Re-check every response against the server-held expected answers, using the
-// canonical core for the cryptographic checks.
-export async function recheck(core, session, responses) {
-  const byId = Object.fromEntries((responses || []).map((r) => [r.challengeId, r]));
+// canonical core for the cryptographic checks. `nowIso` is the check time.
+export async function recheck(core, session, responses, nowIso = new Date().toISOString()) {
+  const byId = {};
+  for (const r of responses || []) {
+    if (isObject(r) && typeof r.challengeId === "string" && !(r.challengeId in byId)) byId[r.challengeId] = r;
+  }
+  const nowMs = parseTime(nowIso) ?? Date.now();
   const checks = [];
   for (const ch of session.challenges) {
     const resp = byId[ch.challengeId];
     let pass = false;
     let detail = "no response submitted";
     try {
-      if (ch.check === "canonicalization") {
-        pass = resp?.output === session.expected[ch.challengeId];
-        detail = pass ? "byte-identical to the canonical core" : "canonical bytes differ";
+      if (!resp) {
+        // nothing to check
+      } else if (ch.check === "canonicalization") {
+        pass = resp.output === session.expected[ch.challengeId];
+        detail = pass ? "byte-identical to the canonical core" : FAILED;
       } else if (ch.check === "sign_verify") {
-        const cred = resp?.output;
-        pass = !!cred && core.verifyProof(JSON.stringify(cred), session.implementation.publicKeyB64) === true;
-        detail = pass ? "signature verifies against the registered key" : "signature did not verify";
+        pass = signedAnswer(core, session, resp.output, nowMs, ch.input.intent);
+        detail = pass ? "signed over the challenge intent, now, with the registered key" : FAILED;
       } else if (ch.check === "validity_window") {
-        pass = resp?.output?.valid === false;
-        detail = pass ? "expired credential rejected" : "expired credential was not rejected";
+        const want = session.expected[ch.challengeId].valid;
+        pass = resp.output?.valid === want;
+        detail = pass ? "credential classified correctly" : FAILED;
       } else if (ch.check === "nonce_replay") {
-        const out = resp?.output || {};
-        pass = out.firstAccepted === true && out.secondAccepted === false;
-        detail = pass ? "replay rejected on the second presentation" : "replay was not detected";
+        const want = session.expected[ch.challengeId].accepted;
+        const got = resp.output?.accepted;
+        pass = Array.isArray(got) && jsonEqual(got, want);
+        detail = pass ? "each valid credential accepted the first time only, invalid ones never" : FAILED;
       } else if (ch.check === "revocation") {
-        // Decode the submitted status list with the canonical core: the revoked
-        // index must read as revoked and the untouched index as active.
-        const out = resp?.output || {};
-        const listCredential = JSON.stringify(out.statusListCredential);
-        const revoked = core.verifyStatus(JSON.stringify(out.revokedEntry), listCredential) === true;
-        const active = core.verifyStatus(JSON.stringify(out.activeEntry), listCredential) === false;
-        pass = revoked && active;
+        const out = isObject(resp.output) ? resp.output : {};
+        const list = out.statusListCredential;
+        // The list id and the entries first, the signature after them.
+        const fits =
+          isObject(list) &&
+          list.id === ch.input.statusListId &&
+          entryFor(out.revokedEntry, ch.input, ch.input.revokedIndex) &&
+          entryFor(out.activeEntry, ch.input, ch.input.activeIndex) &&
+          signedAnswer(core, session, list, nowMs);
+        if (fits) {
+          // Decode the signed list with the canonical core: the revoked index
+          // must read revoked and the untouched index active.
+          const text = JSON.stringify(list);
+          pass =
+            core.verifyStatus(JSON.stringify(out.revokedEntry), text) === true &&
+            core.verifyStatus(JSON.stringify(out.activeEntry), text) === false;
+        }
         detail = pass
-          ? "revoked index reads revoked, untouched index reads active"
-          : `status readings wrong (revoked=${revoked}, active-clear=${active})`;
+          ? "signed list for this challenge: revoked index reads revoked, untouched index reads active"
+          : FAILED;
       } else if (ch.check === "delegation_narrowing") {
-        // The child must carry a valid signature and record its parent in the chain.
-        const child = resp?.output;
-        const signed =
-          !!child && core.verifyProof(JSON.stringify(child), session.implementation.publicKeyB64) === true;
-        const chain = child?.credentialSubject?.delegationChain || [];
-        const linked = chain.some((link) => link.issuer === session.expected[ch.challengeId]?.parentIssuer);
-        pass = signed && linked;
-        detail = pass
-          ? "child verifies and records its parent in the delegation chain"
-          : `chain incomplete (signature=${signed}, parent recorded=${linked})`;
+        pass = delegationProblem(core, session, ch, resp.output, nowMs) === null;
+        detail = pass ? "child is signed, embeds the signed grant and narrows it" : FAILED;
       } else if (ch.check === "sidecar_allow_deny") {
-        const out = resp?.output || {};
-        const allowedOk =
-          !!out.allowed &&
-          core.verifyProof(JSON.stringify(out.allowed), session.implementation.publicKeyB64) === true;
-        const deniedOk = out.denied?.rejected === true && !!out.denied?.reason;
-        pass = allowedOk && deniedOk;
-        detail = pass
-          ? "allowed intent signed, disallowed intent refused with a reason"
-          : `policy not enforced (allowed signed=${allowedOk}, denial structured=${deniedOk})`;
-      } else if (ch.check === "audit_trail") {
-        // Recompute every entry hash and the chain linkage from the raw entries.
-        const entries = resp?.output?.entries || [];
-        let previous = GENESIS_HASH;
-        let ok = entries.length === ch.input.actions.length;
-        for (const entry of entries) {
-          if (!ok) break;
-          if (entry.prev_hash !== previous) {
+        const want = session.expected[ch.challengeId].allowed;
+        const results = resp.output?.results;
+        let ok = Array.isArray(results) && results.length === want.length;
+        for (let i = 0; ok && i < want.length; i++) {
+          const r = results[i];
+          if (!isObject(r)) {
             ok = false;
-            break;
+          } else if (want[i]) {
+            ok = r.credential !== undefined && signedAnswer(core, session, r.credential, nowMs, ch.input.intents[i]);
+          } else {
+            ok = r.credential === undefined && r.rejected === true && typeof r.reason === "string" && r.reason.length > 0;
           }
-          const canonical = core.canonicalize(JSON.stringify(auditContent(entry)));
-          if ((await sha256Hex(canonical)) !== entry.entry_hash) {
-            ok = false;
-            break;
-          }
-          previous = entry.entry_hash;
         }
         pass = ok;
-        detail = pass
-          ? `${entries.length} entries hash-linked and byte-correct`
-          : "entry hashes or chain linkage did not recompute";
+        detail = pass ? "every allowed intent signed, every other one refused with a reason" : FAILED;
+      } else if (ch.check === "audit_trail") {
+        pass = await auditMatches(core, ch.input.actions, resp.output?.entries);
+        detail = pass ? `${ch.input.actions.length} entries record the actions, hash-linked and byte-correct` : FAILED;
       }
     } catch (err) {
-      detail = `error: ${err && err.message ? err.message : err}`;
+      pass = false;
+      detail = FAILED;
     }
     checks.push({ name: ch.check, level: ch.level, challengeId: ch.challengeId, pass, detail });
   }
   return checks;
+}
+
+function entryFor(entry, input, index) {
+  return (
+    isObject(entry) &&
+    entry.type === "BitstringStatusListEntry" &&
+    entry.statusListCredential === input.statusListId &&
+    entry.statusPurpose === input.statusPurpose &&
+    entry.statusListIndex === String(index)
+  );
+}
+
+/** Null when the child is a signed, narrowed delegation from the challenge's grant. */
+function delegationProblem(core, session, ch, child, nowMs) {
+  const exp = session.expected[ch.challengeId];
+  const parent = ch.input.parentCredential;
+  if (!(typeof session.implementation.did === "string" && session.implementation.did)) return "no DID";
+  // Everything that needs no signature first.
+  if (!isObject(child)) return "no child";
+  const chain = child.credentialSubject?.delegationChain;
+  if (!Array.isArray(chain) || chain.length !== 1) return "no one-link chain";
+  const link = chain[0];
+  if (!isObject(link) || !jsonEqual(link.parentCredential, parent)) return "no signed grant";
+  if (link.issuer !== exp.parentIssuer || link.subject !== child.issuer) return "link";
+  if (link.parentProofValue !== undefined && link.parentProofValue !== String(parent.proof.proofValue).slice(0, 64)) {
+    return "binding";
+  }
+  if (!signedAnswer(core, session, child, nowMs, ch.input.narrowedIntent)) return "child";
+  if (core.verifyProof(JSON.stringify(link.parentCredential), exp.parentPublicKeyB64) !== true) return "grant";
+  const view = (c, subject) => {
+    const i = c.credentialSubject.intent;
+    return {
+      issuer: c.issuer,
+      subject,
+      intent: { action: i.action, target: i.target, resource: i.resource },
+      validFrom: c.validFrom,
+      validUntil: c.validUntil,
+    };
+  };
+  const verdict = JSON.parse(
+    core.validateDelegationChain(
+      JSON.stringify({
+        chain: [view(parent, parent.credentialSubject.intent.delegatee), view(child, child.issuer)],
+        trustedRoots: [exp.parentIssuer],
+        nowIso: isoSeconds(nowMs),
+        clockSkewSeconds: 30,
+      })
+    )
+  );
+  if (verdict.valid !== true) return "narrowing";
+  return null;
+}
+
+async function auditMatches(core, actions, entries) {
+  if (!Array.isArray(entries) || entries.length !== actions.length) return false;
+  let previous = GENESIS_HASH;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (!isObject(entry) || entry.seq !== i || entry.prev_hash !== previous) return false;
+    for (const k of ["timestamp", "action", "actor", "resource", "decision"]) {
+      if ((entry[k] ?? null) !== (actions[i][k] ?? null)) return false;
+    }
+    if (entry.metadata !== undefined && entry.metadata !== null) return false;
+    const canonical = core.canonicalize(JSON.stringify(auditContent(entry)));
+    if ((await sha256Hex(canonical)) !== entry.entry_hash) return false;
+    previous = entry.entry_hash;
+  }
+  return true;
 }
 
 // Highest level for which every required check passed.
@@ -317,7 +572,8 @@ export function buildConformanceCredential({ implementation, level, issuerDid, n
     validFrom: nowIso,
     validUntil: validUntilIso,
     credentialSubject: {
-      id: implementation.did || `git:${implementation.repo}@${implementation.commit}`,
+      // The DID is named only when it is bound to the key that answered.
+      id: implementation.didBound && implementation.did ? implementation.did : `git:${implementation.repo}@${implementation.commit}`,
       vouchVersion: "1.0",
       conformance: {
         level,

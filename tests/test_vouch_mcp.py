@@ -52,15 +52,21 @@ def write_rules(tmp_path, did, allow=None):
 
 
 def call(server, tool, **kwargs):
-    """Invoke a tool, returning ('ok', result) or ('refused', payload)."""
+    """Invoke a tool, returning ('ok', result) or ('refused', payload).
+
+    Works with both SDK lines: mcp 1.x returns (content, structured output),
+    mcp 2.x returns a CallToolResult. A refusal is raised as a ToolError in both.
+    """
     try:
         result = asyncio.run(server.call_tool(tool, kwargs))
-        return "ok", result[1]
     except Exception as exc:
         text = str(exc)
         start = text.find('{"error"')
         payload = json.loads(text[start:]) if start >= 0 else {"reason": text}
         return "refused", payload
+    if isinstance(result, tuple):
+        return "ok", result[1]
+    return "ok", getattr(result, "structured_content", None)
 
 
 @pytest.fixture
@@ -121,7 +127,8 @@ def test_an_empty_credential_is_refused_by_the_guard(server, env):
 
 def test_credential_is_a_required_argument_in_the_schema(server):
     tools = asyncio.run(server.list_tools())
-    schema = tools[0].inputSchema
+    # mcp 1.x names the field inputSchema; mcp 2.x names it input_schema.
+    schema = getattr(tools[0], "inputSchema", None) or tools[0].input_schema
     assert "credential" in schema["properties"]
     assert "credential" in schema["required"]
 

@@ -161,3 +161,74 @@ class TestMemoryCacheStats:
 
         # 2 hits, 2 misses = 50% hit ratio
         assert cache.hit_ratio == 0.5
+
+
+class TestTieredCacheTtl:
+    """An L2 hit is copied into L1 for no longer than L2 had left."""
+
+    def _run(self, coro):
+        import asyncio
+
+        return asyncio.run(coro)
+
+    def test_l1_copy_keeps_l2_remaining_ttl(self):
+        from vouch.cache import MemoryCache, TieredCache
+
+        async def scenario():
+            l1, l2 = MemoryCache(default_ttl=300), MemoryCache(default_ttl=300)
+            await l2.set("did:web:x", "old-key", ttl=1)
+            tc = TieredCache(l1, l2)  # type: ignore[arg-type]
+            assert await tc.get("did:web:x") == "old-key"
+            return l1._cache["did:web:x"].ttl
+
+        assert self._run(scenario()) <= 1
+
+    def test_unknown_l2_ttl_is_not_copied(self):
+        from vouch.cache import MemoryCache, RedisCache, TieredCache
+
+        class NoTtlRedis:
+            async def get(self, k):
+                return b"value"
+
+            async def pttl(self, k):
+                return -1
+
+        async def scenario():
+            l1 = MemoryCache(default_ttl=300)
+            tc = TieredCache(l1, RedisCache(NoTtlRedis()))
+            assert await tc.get("k") == "value"
+            return "k" in l1._cache
+
+        assert self._run(scenario()) is False
+
+    def test_redis_remaining_ttl_is_used(self):
+        from vouch.cache import MemoryCache, RedisCache, TieredCache
+
+        class FakeRedis:
+            async def get(self, k):
+                return b"value"
+
+            async def pttl(self, k):
+                return 2500
+
+        async def scenario():
+            l1 = MemoryCache(default_ttl=300)
+            tc = TieredCache(l1, RedisCache(FakeRedis()))
+            await tc.get("k")
+            return l1._cache["k"].ttl
+
+        assert self._run(scenario()) == 2.5
+
+    def test_wall_clock_jump_does_not_extend_or_expire(self, monkeypatch):
+        import time as real_time
+
+        from vouch import cache as cache_mod
+        from vouch.cache import MemoryCache
+
+        async def scenario():
+            c = MemoryCache(default_ttl=60)
+            await c.set("k", "v")
+            monkeypatch.setattr(cache_mod.time, "time", lambda: real_time.monotonic() + 10**6)
+            return await c.get("k")
+
+        assert self._run(scenario()) == "v"

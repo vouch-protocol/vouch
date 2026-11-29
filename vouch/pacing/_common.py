@@ -17,7 +17,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
-from .. import data_integrity
+from .. import data_integrity, timefmt
 from ..jcs import canonicalize
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -37,16 +37,18 @@ def now_utc() -> datetime:
 
 
 def iso(dt: datetime) -> str:
-    """Format a datetime in the second-resolution UTC form Vouch Protocol uses."""
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    """Format an aware datetime in the second-resolution UTC form Vouch Protocol uses."""
+    return timefmt.format_protocol_time(dt)
 
 
 def parse_iso(value: str) -> datetime:
-    """Parse the second-resolution UTC form. Raises PacingError on anything else."""
+    """Parse a protocol time with the one strict grammar (vouch.timefmt).
+
+    Raises PacingError on anything else."""
     try:
-        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    except (TypeError, ValueError) as exc:
-        raise PacingError(f"malformed timestamp: {value!r}") from exc
+        return timefmt.parse_protocol_time(value)
+    except timefmt.ProtocolTimeError as exc:
+        raise PacingError(f"malformed timestamp: {str(value)[:64]!r}") from exc
 
 
 def mb64(raw: bytes) -> str:
@@ -150,7 +152,7 @@ def base_credential(
     credential_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Build and sign a pacing credential with the standard envelope."""
-    issued = (valid_from or now_utc()).astimezone(timezone.utc)
+    issued = timefmt.resolve_now(valid_from, "valid_from")
     credential: Dict[str, Any] = {
         "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1, PACING_CONTEXT_V1],
         "type": ["VerifiableCredential", credential_type],

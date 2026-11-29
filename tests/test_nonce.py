@@ -41,8 +41,10 @@ class TestMemoryNonceTrackerCapacity:
     """Capacity and eviction tests."""
 
     @pytest.mark.asyncio
-    async def test_max_size_eviction(self):
-        """Oldest nonces evicted when at capacity."""
+    async def test_full_store_refuses_instead_of_evicting_live_entries(self):
+        """At capacity, live entries are kept and new ones are refused."""
+        from vouch.nonce import NonceStoreFullError
+
         tracker = MemoryNonceTracker(max_size=3)
         future = int(time.time()) + 300
 
@@ -50,11 +52,22 @@ class TestMemoryNonceTrackerCapacity:
         await tracker.mark_used("jti-2", future)
         await tracker.mark_used("jti-3", future)
 
-        # Adding 4th should evict jti-1
-        await tracker.mark_used("jti-4", future)
+        with pytest.raises(NonceStoreFullError):
+            await tracker.mark_used("jti-4", future)
 
-        assert await tracker.is_used("jti-1") is False  # Evicted
-        assert await tracker.is_used("jti-4") is True
+        assert await tracker.is_used("jti-1") is True  # still remembered
+        assert await tracker.is_used("jti-4") is False
+
+    @pytest.mark.asyncio
+    async def test_full_store_makes_room_from_expired_entries(self):
+        tracker = MemoryNonceTracker(max_size=2)
+        now = time.time()
+        await tracker.mark_used("old", now + 0.05)
+        await tracker.mark_used("live", now + 300)
+        await asyncio.sleep(0.1)
+        await tracker.mark_used("new", now + 300)
+        assert await tracker.is_used("live") is True
+        assert await tracker.is_used("new") is True
 
 
 class TestMemoryNonceTrackerCleanup:

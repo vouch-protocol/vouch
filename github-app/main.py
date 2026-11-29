@@ -37,13 +37,20 @@ logger = logging.getLogger("vouch-gatekeeper")
 # Import shared verification logic from vouch package
 # This ensures consistent verification between CLI and GitHub App
 try:
-    from vouch.verification import extract_vouch_did_from_message
+    from vouch.verification import (
+        extract_vouch_did_from_message,
+        verify_commit_from_github_api,
+    )
 except ImportError:
-    # Fallback if vouch package not installed in GitHub App environment
+    # Without the vouch package a trailer can be read but never bound to the
+    # signing key, so a commit is never verified through its trailer.
     import re
+
+    verify_commit_from_github_api = None
+
     def extract_vouch_did_from_message(message: str):
-        match = re.search(r"Vouch-DID:\s*(\S+)", message)
-        return match.group(1) if match else None
+        found = set(re.findall(r"(?m)^Vouch-DID:[ \t]*(\S+)[ \t]*$", message or ""))
+        return found.pop() if len(found) == 1 else None
 
 
 # =============================================================================
@@ -153,6 +160,8 @@ class VerifiedIdentity:
     is_org_member: bool = False
     is_historical_key: bool = False
     error: Optional[str] = None
+    # An older short did:vouch: trailer: reported, never verified.
+    legacy_trailer: bool = False
 
 
 @dataclass
@@ -661,13 +670,16 @@ class VouchTrailerVerifier:
     GPG key management. Instead, it looks for the Vouch-DID trailer that
     is automatically added by `vouch git init`.
     
-    The trailer format is:
-        Vouch-DID: did:vouch:abc123
-    
-    Verification flow:
+    The trailer is the signing key's full did:key:
+        Vouch-DID: did:key:z6Mk...
+
+    Verification flow (vouch.verification.verify_commit_from_github_api):
     1. Extract Vouch-DID trailer from commit message
-    2. Verify the commit's SSH signature is valid (GitHub already did this)
-    3. Check org membership via policy
+    2. GitHub has verified the commit's SSH signature
+    3. The trailer must be the did:key of the key inside that signature,
+       exactly. An older short ``did:vouch:`` trailer is a hash, not a key,
+       so it is reported as legacy and never verified.
+    4. Check org membership via policy
     """
     
     def __init__(self, github: GitHubClient, registry: VouchRegistryClient):
@@ -697,7 +709,18 @@ class VouchTrailerVerifier:
         # Extract Vouch-DID trailer using shared verification logic
         vouch_did = extract_vouch_did_from_message(message)
 
-        
+        # An older short did:vouch: trailer is a hash, not a key: it cannot be
+        # bound to the signing key, so the commit is treated as if it had no
+        # trailer (the fallback below), with a warning.
+        legacy = isinstance(vouch_did, str) and vouch_did.startswith("did:vouch:")
+        if legacy:
+            logger.warning(
+                "Commit %s carries a legacy short Vouch-DID trailer; it is not bound to "
+                "the signing key and is treated as no trailer",
+                str(commit.get("sha", ""))[:12],
+            )
+            vouch_did = None
+
         # If no Vouch-DID trailer, fall back to checking if it's a verified commit
         if not vouch_did:
             # For backwards compatibility, accept commits that are verified
@@ -711,12 +734,14 @@ class VouchTrailerVerifier:
                         username=author_login,
                         email=author_email,
                         is_org_member=True,
+                        legacy_trailer=legacy,
                     )
             
             return VerifiedIdentity(
                 verified=False,
                 source="none",
                 error="No Vouch-DID trailer in commit message. Run 'vouch git init' to enable.",
+                legacy_trailer=legacy,
             )
         
         # Check if commit signature is valid
@@ -737,7 +762,27 @@ class VouchTrailerVerifier:
                 error=f"Commit signature verification failed: {reason}",
             )
         
-        # Commit is signed, verified, and has Vouch-DID
+        # Signed and verified by GitHub: the trailer must name the key that
+        # made the signature (the shared check, the same as `vouch git verify`).
+        if verify_commit_from_github_api is None:
+            return VerifiedIdentity(
+                verified=False,
+                source="vouch_trailer_unbound",
+                vouch_did=vouch_did,
+                error="The vouch package is needed to bind the Vouch-DID to the signing key",
+            )
+        binding = verify_commit_from_github_api(commit, repo_org)
+        if not binding.verified:
+            return VerifiedIdentity(
+                verified=False,
+                source="vouch_trailer_legacy" if binding.legacy else "vouch_trailer_unbound",
+                vouch_did=vouch_did,
+                username=author_login,
+                email=author_email,
+                error=binding.error,
+                legacy_trailer=binding.legacy,
+            )
+
         # Check org membership
         is_member = False
         if author_login:

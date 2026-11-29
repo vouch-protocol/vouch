@@ -17,12 +17,15 @@ from vouch.cli import (
     _configure_git_signing,
     _install_commit_hook,
     _inject_readme_badge,
-    _derive_did_from_ssh_pubkey,
-    _get_vouch_did_from_commit,
-    _verify_commit_vouch_signature,
     VOUCH_BADGE_MARKDOWN,
     SSH_KEY_PATH,
     PRIVATE_KEY_PATH,
+)
+from vouch.verification import (
+    derive_did_from_ssh_pubkey as _derive_did_from_ssh_pubkey,
+    extract_vouch_did_from_commit as _get_vouch_did_from_commit,
+    is_legacy_trailer,
+    verify_commit_vouch_signature,
 )
 
 
@@ -60,7 +63,8 @@ class TestExportSSHKey:
                     ssh_public, did = _export_vouch_key_to_ssh()
 
         assert ssh_public.startswith("ssh-ed25519")
-        assert did.startswith("did:vouch:")
+        # The trailer value is the signing key's full did:key.
+        assert did.startswith("did:key:z6Mk")
 
 
 class TestConfigureGitSigning:
@@ -216,8 +220,7 @@ class TestVerifyCommit:
         if SSH_KEY_PATH.exists():
             did = _derive_did_from_ssh_pubkey(str(SSH_KEY_PATH))
             assert did is not None
-            assert did.startswith("did:vouch:")
-            assert len(did) == len("did:vouch:") + 12  # 12 hex chars
+            assert did.startswith("did:key:z6Mk")
 
     def test_derive_did_returns_none_for_missing_file(self):
         """Test that DID derivation returns None for missing file."""
@@ -237,8 +240,8 @@ class TestVerifyCommit:
             # Just test that the function doesn't crash
             did = _get_vouch_did_from_commit(commit_hash)
             # did may be None if the commit doesn't have a trailer
-            # Accept multiple valid DID formats: did:vouch:, github:, did:web:, did:github:
-            valid_prefixes = ("did:vouch:", "github:", "did:web:", "did:github:")
+            # Earlier commits carry a short did:vouch: trailer; new ones a did:key.
+            valid_prefixes = ("did:vouch:", "did:key:", "github:", "did:web:", "did:github:")
             assert did is None or did.startswith(valid_prefixes)
 
     def test_verify_commit_vouch_signature(self):
@@ -259,11 +262,13 @@ class TestVerifyCommit:
             commit_hash = line.split()[0]
             did = _get_vouch_did_from_commit(commit_hash)
             if did:
-                # Found a Vouch-signed commit, verify it
-                verification = _verify_commit_vouch_signature(commit_hash)
-                assert "verified" in verification
-                assert "trailer_did" in verification
-                assert verification["trailer_did"] == did
+                # Found a commit with a trailer: the CLI and the library share
+                # one verification, and a short did:vouch: trailer is legacy,
+                # never verified.
+                verification = verify_commit_vouch_signature(commit_hash)
+                assert verification.trailer_did == did
+                if is_legacy_trailer(did):
+                    assert verification.verified is False
                 break
 
     def test_git_verify_command_help(self):

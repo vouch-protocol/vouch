@@ -26,12 +26,9 @@ import urllib.request
 
 from vouch import jcs, keys
 from vouch.audit_trail import AuditTrail
+from vouch.nonce import MemoryNonceTracker
 from vouch.signer import Signer
-from vouch.status_list import (
-    StatusList,
-    build_status_list_credential,
-    build_status_list_entry,
-)
+from vouch.status_list import StatusList, build_status_list_entry
 from vouch.verifier import Verifier
 
 
@@ -81,16 +78,24 @@ def respond_validity_window(challenge: dict, _signer: Signer) -> dict:
 
 
 def respond_nonce_replay(challenge: dict, _signer: Signer) -> dict:
-    # A conformant verifier tracks credential ids and rejects a repeat.
-    seen: set[str] = set()
-    cred_id = challenge["input"]["credential"]["id"]
-    first = cred_id not in seen
-    seen.add(cred_id)
-    second = cred_id not in seen
-    return {"firstAccepted": first, "secondAccepted": second}
+    # A verifier with a replay store: each presentation is verified, and a
+    # valid credential is accepted the first time only.
+    inp = challenge["input"]
+    store = MemoryNonceTracker()
+    accepted = []
+    for index in inp["sequence"]:
+        presented = inp["presentations"][index]
+        valid, _ = Verifier.verify(
+            presented["credential"],
+            public_key=public_jwk_from_b64(presented["publicKeyB64"]),
+            replay_store=store,
+        )
+        accepted.append(bool(valid))
+    return {"accepted": accepted}
 
 
-def respond_revocation(challenge: dict, _signer: Signer) -> dict:
+def respond_revocation(challenge: dict, signer: Signer) -> dict:
+    # The list is issued and signed by the implementation itself.
     inp = challenge["input"]
     status_list = StatusList(status_list_id=inp["statusListId"])
     status_list.set_status(inp["revokedIndex"], True)
@@ -98,9 +103,7 @@ def respond_revocation(challenge: dict, _signer: Signer) -> dict:
         status_list_credential=inp["statusListId"], status_list_index=index
     )
     return {
-        "statusListCredential": build_status_list_credential(
-            issuer_did="did:web:conformance.vouch-protocol.com", status_list=status_list
-        ),
+        "statusListCredential": signer.sign_status_list(status_list),
         "revokedEntry": entry(inp["revokedIndex"]),
         "activeEntry": entry(inp["activeIndex"]),
     }
@@ -112,14 +115,16 @@ def respond_delegation_narrowing(challenge: dict, signer: Signer) -> dict:
 
 
 def respond_sidecar_allow_deny(challenge: dict, signer: Signer) -> dict:
+    # Apply the policy intent by intent: sign what it allows, refuse the rest.
     inp = challenge["input"]
-    allowed_actions = inp.get("policy", {}).get("allowedActions", [])
-    denied_action = inp["deniedIntent"]["action"]
-    if denied_action in allowed_actions:  # a policy that allows it is not a denial case
-        denial = {"rejected": False, "reason": ""}
-    else:
-        denial = {"rejected": True, "reason": f"policy_denied:{denied_action}"}
-    return {"allowed": signer.sign(intent=inp["allowedIntent"]), "denied": denial}
+    allowed_actions = set(inp.get("policy", {}).get("allowedActions", []))
+    results = []
+    for intent in inp["intents"]:
+        if intent["action"] in allowed_actions:
+            results.append({"credential": signer.sign(intent=intent)})
+        else:
+            results.append({"rejected": True, "reason": f"policy_denied:{intent['action']}"})
+    return {"results": results}
 
 
 def respond_audit_trail(challenge: dict, _signer: Signer) -> dict:

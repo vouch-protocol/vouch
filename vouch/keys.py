@@ -248,10 +248,40 @@ def _read_rows(
                     raise ValueError("check value does not match")
         except Exception:
             raise _damaged(f"its {MLDSA44} key cannot be read") from None
-        key = StoredKey(id=key_id, alg=alg, public_key=public_key, private_key=private_key)
+        key = StoredKey(
+            id=key_id,
+            alg=alg,
+            public_key=_current_mldsa44_multikey(public_key),
+            private_key=private_key,
+        )
         _check_stored_key(key)
         loaded.append(key)
     return loaded, unknown
+
+
+# The ML-DSA-44 public-key code this package wrote before it moved to the
+# registered mldsa-44-pub code (0x1210), as a varint.
+_RETIRED_MLDSA44_PUB_PREFIX = bytes([0x87, 0x24])
+
+
+def _current_mldsa44_multikey(public_key: str) -> str:
+    """The saved ML-DSA-44 public key, written under the current multicodec.
+
+    Identity files saved before the move to the registered ML-DSA-44 code
+    hold the key under the retired code. Only this reader of saved files
+    translates it (the row was still checked and opened under the text it was
+    saved with); a key written that way is refused everywhere else, and the
+    next save writes the current form.
+    """
+    from . import multikey
+
+    try:
+        raw = multikey._b58decode(public_key[1:]) if public_key.startswith("z") else b""
+    except ValueError:
+        return public_key
+    if raw[:2] == _RETIRED_MLDSA44_PUB_PREFIX and len(raw) == 2 + MLDSA44_PUBLIC_KEY_SIZE:
+        return multikey.encode_mldsa44_public(raw[2:])
+    return public_key
 
 
 # Limits every reader of identity files shares (Python, Go, TypeScript).

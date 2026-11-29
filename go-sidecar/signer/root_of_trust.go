@@ -275,6 +275,13 @@ type VerifyIdentityChainOptions struct {
 	// ClockSkewSeconds is the allowed clock drift for temporal checks.
 	// Defaults to 30.
 	ClockSkewSeconds int64
+	// ReplayStore remembers the action credential once every binding check
+	// passes, so the same action cannot be presented twice ("this credential
+	// was already used"). nil means DefaultReplayStore. Actions valid for
+	// longer than 12 hours are not tracked.
+	ReplayStore ReplayStore
+	// WithoutReplay turns replay protection off for this call.
+	WithoutReplay bool
 }
 
 // VerifyIdentityChain verifies an agent identity against a pinned Vouch
@@ -369,6 +376,12 @@ func VerifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 		}
 		if passport.Issuer != agentDID {
 			return IdentityChainResult{Ok: false, Reason: "action_not_from_agent"}
+		}
+		// Marked only now, after the binding checks (Verify keeps no store).
+		if !opts.WithoutReplay {
+			if reason := rememberOnce(passport, opts.ReplayStore, clockSkew, time.Now().UTC()); reason != "" {
+				return IdentityChainResult{Ok: false, Reason: reason}
+			}
 		}
 		actionPassport = passport
 	}

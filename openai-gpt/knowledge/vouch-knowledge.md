@@ -247,8 +247,9 @@ const signed = await signer.sign({
     },
 });
 
-// verify returns { isValid, passport, error }.
-const result = await Verifier.verify(signed);
+// verify returns { isValid, passport, error }. Pass the issuer's key, or leave
+// it out to find it from a did:key or did:web issuer.
+const result = await Verifier.verify(signed, keys.publicKeyJwk);
 console.assert(result.isValid);
 ```
 
@@ -379,16 +380,16 @@ Data Integrity proof sibling. Human-readable; no opaque envelopes.
 | Field | Source | Notes |
 |---|---|---|
 | `@context` | VC 2.0 | First URI MUST be the VC 2.0 context. Vouch context follows. |
-| `id` | Vouch | UUID URN, fresh per credential. Used for nonce tracking. |
+| `id` | Vouch | UUID URN, fresh per credential. |
 | `type` | VC 2.0 + Vouch | `VerifiableCredential` first, then `VouchCredential` or `SessionVoucher`. |
 | `issuer` | Vouch | The agent's DID (or list of validator DIDs for SessionVoucher). |
 | `validFrom` / `validUntil` | VC 2.0 | ISO 8601 UTC. Default validity 300 seconds. |
 | `credentialSubject.id` | VC 2.0 | The agent's DID (same as `issuer` for self-attested intent). |
-| `credentialSubject.vouchVersion` | Vouch | Protocol version, "1.0" today. |
-| `credentialSubject.intent` | Vouch | REQUIRED. `action`, `target`, `resource` all required. |
+| `credentialSubject.vouchVersion` | Vouch | Protocol version, "1.0" today. A verifier refuses a credential without it, or with a version it does not support. |
+| `credentialSubject.intent` | Vouch | REQUIRED. `action`, `target`, `resource` all required. `resource` is a non-empty string. |
 | `credentialSubject.reputationScore` | Vouch | Optional, [0, 100]. |
 | `credentialSubject.delegationChain` | Vouch | Optional, ordered list of prior delegation links. |
-| `credentialStatus` | VC + BitstringStatusList | Optional, for per-credential revocation. |
+| `credentialStatus` | VC + BitstringStatusList | Optional, for per-credential revocation. Verifiers check it by default. |
 | `proof` | Data Integrity | Sibling object with signature. |
 
 ### The `intent` field
@@ -406,10 +407,14 @@ resource:
 
 - `action`: what the agent is doing (verb, lowercase, snake_case by convention)
 - `target`: what the agent is acting on (identifier within the resource)
-- `resource`: the URL of the system being acted against
+- `resource`: a non-empty string naming what is acted on: a URL, or a
+  relative name such as `reports/q3.txt`
 
-If any are missing or empty, the credential is invalid. The verifier
-rejects with `intent_missing_field`.
+The signer refuses an intent that is missing any of the three
+("intent.target is REQUIRED ..."). The verifier refuses a credential whose
+`resource` is missing or empty ("intent.resource is missing or is not a
+non-empty string"), and with `expected_resource=` it also checks that the
+resource is the one you expect.
 
 You can add additional intent fields beyond these three (e.g.,
 `reasoning`, `idempotency_key`); they pass through verification.
@@ -429,8 +434,12 @@ You can add additional intent fields beyond these three (e.g.,
 
 - `type`: always `DataIntegrityProof`
 - `cryptosuite`: `eddsa-jcs-2022` (default) or `mldsa44-jcs-2024` (post-quantum)
-- `verificationMethod`: the DID Document `verificationMethod` ID (DID + `#fragment`)
-- `proofPurpose`: `assertionMethod` for action credentials
+- `verificationMethod`: the DID Document `verificationMethod` ID (DID + `#fragment`).
+  The DID before `#` must be the issuer's DID. For a did:web issuer, the DID
+  document's `id` must be that DID, the method's `controller` must be that DID,
+  and the method must be listed under `assertionMethod`. The verifier uses the
+  key this method names, never another key in the document.
+- `proofPurpose`: `assertionMethod`. A verifier refuses any other purpose.
 - `created`: when the signature was made
 - `proofValue`: multibase-encoded signature
   - For `eddsa-jcs-2022`: `z` prefix + base58btc of the Ed25519 signature (64 bytes)
@@ -444,13 +453,21 @@ and both must verify for the credential to be accepted. See
 
 ### Signing algorithm (eddsa-jcs-2022)
 
-1. Build the unsigned credential (no `proofValue` yet).
-2. Add proof options (type, cryptosuite, verificationMethod, proofPurpose, created).
-3. JCS-canonicalize the resulting object (RFC 8785).
-4. SHA-256 the canonical bytes.
-5. Ed25519-sign the digest.
-6. base58btc-encode the signature, prepend `z`.
-7. Store under `proof.proofValue`.
+This is the `eddsa-jcs-2022` algorithm:
+
+1. Take the credential without its `proof`.
+2. Build the proof configuration: the proof options (type, cryptosuite,
+   verificationMethod, proofPurpose, created) plus the credential's `@context`.
+3. JCS-canonicalize both (RFC 8785).
+4. SHA-256 each one and join the two hashes, the proof configuration's first:
+   64 bytes in all.
+5. Ed25519-sign those 64 bytes.
+6. base58btc-encode the signature, prepend `z`, and store it under
+   `proof.proofValue`.
+
+Verifiers also accept the earlier signing input (one SHA-256 over the
+credential with the unsigned proof attached), so credentials issued before this
+alignment keep verifying.
 
 Under the post-quantum profile, the same document is signed a second time with
 ML-DSA-44 under its own proof configuration, and that proof joins the
@@ -524,7 +541,8 @@ Companion to the credential. Resolves via `did:web` or `did:key`.
 ```
 
 For the post-quantum profile, add a second `verificationMethod` with the
-ML-DSA-44 Multikey (multicodec prefix `0x1207`):
+ML-DSA-44 Multikey (multicodec `mldsa-44-pub`, `0x1210`), and list it under
+`assertionMethod` too:
 
 ```json
 {
@@ -535,9 +553,9 @@ ML-DSA-44 Multikey (multicodec prefix `0x1207`):
             "publicKeyMultibase": "z6Mkh..."  // Ed25519
         },
         {
-            "id": "did:web:agent.example.com#key-pq",
+            "id": "did:web:agent.example.com#key-2",
             "type": "Multikey",
-            "publicKeyMultibase": "z87..."  // ML-DSA-44
+            "publicKeyMultibase": "z4sd..."  // ML-DSA-44
         }
     ]
 }
@@ -553,10 +571,14 @@ For `did:web`, serve this at `https://agent.example.com/.well-known/did.json`.
 Cross-language test vectors at `test-vectors/` in the repo:
 
 - `test-vectors/jcs/` - JCS canonicalization edge cases
-- `test-vectors/hybrid-eddsa-mldsa44/` - Full post-quantum credential
-- `test-vectors/bitstring-status-list/` - BitstringStatusList encoding
+- `test-vectors/data-integrity-eddsa-jcs-2022/` - the `eddsa-jcs-2022` signing input and proofs
+- `test-vectors/proof-set/` - the post-quantum proof set: two separate proofs,
+  `eddsa-jcs-2022` and `mldsa44-jcs-2024`, over one credential
+- `test-vectors/hybrid-eddsa-mldsa44/` - the earlier composite
+  `hybrid-eddsa-mldsa44-jcs-2026` proof, which still verifies
+- `test-vectors/bitstring-status-list/` - BitstringStatusList encoding and the strict profile
 
-Each has a `generate.py` script that reproduces the vector deterministically.
+Python, TypeScript, Go and the Rust core run these vectors.
 
 ### Common questions
 
@@ -608,7 +630,7 @@ The action credential carries an optional `delegationChain` array:
             {
                 "issuer": "did:web:cfo.example.com",
                 "subject": "did:web:agent.example.com",
-                "intent": { "action": "*", "target": "*", "resource": "orders/*" },
+                "intent": { "action": "submit_claim", "target": "claim:HC-001", "resource": "orders" },
                 "validFrom": "...",
                 "validUntil": "...",
                 "parentCredential": { "...": "the signed grant this link came from" },
@@ -617,7 +639,7 @@ The action credential carries an optional `delegationChain` array:
             {
                 "issuer": "did:web:agent.example.com",
                 "subject": "did:web:sub.example.com",
-                "intent": { "action": "submit_claim", "target": "*", "resource": "orders/HC-001" },
+                "intent": { "action": "submit_claim", "target": "claim:HC-001", "resource": "orders/HC-001" },
                 "validFrom": "...",
                 "validUntil": "...",
                 "parentCredential": { "...": "the signed grant this link came from" },
@@ -632,7 +654,8 @@ The action credential carries an optional `delegationChain` array:
 Each link records: issuer, subject (the next entity in the chain), the
 intent scope being delegated, validity window, the signed grant it came
 from (`parentCredential`), and the proof value of the parent link (binding
-the chain cryptographically).
+the chain cryptographically). A verifier reads each link's scope from its
+signed grant, never from the link's own unsigned fields.
 
 ### Construction (one line)
 
@@ -647,7 +670,7 @@ import vouch
 
 ## Principal grants narrow authority in one call.
 grant = vouch.delegate(
-    action="submit_claim", target="*", resource="orders",
+    action="submit_claim", target="claim:HC-001", resource="orders",
     to="did:web:agent.example.com", signer=principal_signer,
 )
 
@@ -660,8 +683,11 @@ agent.tools = vouch.protect([submit_claim], parent=grant)
 ### Construction (lower level)
 
 To build a chain explicitly, sign each credential under its parent. The
-`parent_credential` argument appends a delegation link and enforces resource
-narrowing at build time. The full non-expansion rule (no link may broaden its parent on any of action, target, resource, time, rate, or policy) is checked at verification, and there is no fixed chain-depth limit; verifiers bound cost with their own budgets. `Signer.sign(parent_credential=...)` issues a child only for the delegate the grant names and only within the grant.
+`parent_credential` argument appends a delegation link. `Signer.sign` issues a
+child only for the delegate the grant names (its `delegatee`), and only within
+the grant: no link may broaden its parent on action, target, resource, time,
+rate, or policy. The verifier checks the same rule again. There is no fixed
+chain-depth limit.
 
 ```python
 from vouch import Signer
@@ -669,14 +695,16 @@ from vouch import Signer
 ## Principal grants to the agent.
 principal_signer = Signer(private_key=principal_priv_jwk, did="did:web:cfo.example.com")
 delegation_to_agent = principal_signer.sign(
-    intent={"action": "*", "target": "*", "resource": "orders"},
+    intent={"action": "submit_claim", "target": "claim:HC-001", "resource": "orders",
+            "delegatee": "did:web:agent.example.com"},
     valid_seconds=86400,  # 24h
 )
 
 ## Agent narrows and re-delegates to a sub-agent.
 agent_signer = Signer(private_key=agent_priv_jwk, did="did:web:agent.example.com")
 delegation_to_sub = agent_signer.sign(
-    intent={"action": "submit_claim", "target": "*", "resource": "orders/HC-001"},
+    intent={"action": "submit_claim", "target": "claim:HC-001", "resource": "orders/HC-001",
+            "delegatee": "did:web:sub.example.com"},
     parent_credential=delegation_to_agent,
     valid_seconds=3600,
 )
@@ -692,25 +720,55 @@ action = sub_signer.sign(
 
 ### Verification
 
+A chain has to start somewhere you trust, so you name that starting point.
+A bare domain means its did:web:
+
 ```python
 import vouch
 
-## One line. Auto-resolves the issuer key and walks the delegationChain,
-## validating each link.
-ok, passport = vouch.verify(action)
-
-## For grantors that are not did:key, pass trusted roots or a resolver.
-ok, passport = vouch.verify(action, trusted_roots=roots)   # {did: public key}
-ok, passport = vouch.verify(action, key_resolver=resolve)  # did -> key
+ok, passport = vouch.verify(action, trusted_roots=["cfo.example.com"])
 ```
 
-The verifier checks at each link:
+Or save it once, and every later check uses it:
+
+```bash
+vouch trust cfo.example.com
+vouch verify credential.json
+```
+
+`vouch.verify(action)` with no `trusted_roots` reads the same saved list
+(`~/.vouch/trusted_roots`). Services set `VOUCH_TRUSTED_ROOTS` instead, comma
+separated, which wins over the file. A credential that carries a chain and
+finds no trusted roots anywhere is refused: "the chain's starting point is not
+trusted: run `vouch trust yourcompany.com`". A credential with no chain needs
+no roots.
+
+The same idea in the other SDKs:
+
+```ts
+const result = await verify(credential, key, { trustedRoots: ['yourcompany.com'] });
+```
+
+```go
+ok, passport, err := signer.VerifyWith(cred, signer.WithTrustedRoots("yourcompany.com"))
+```
+
+Grant issuers' keys come from did:key, from their did:web DID documents, from a
+`trusted_roots` map (`{did: public key}`), or from a `key_resolver`
+(`did -> key`).
+
+Before any signature is checked, a chain larger than 1 MiB is refused, and the
+trusted starting points must be known. Then the verifier checks at each link:
 
 1. Signature: the signed grant (`parentCredential`) carries a valid proof made by the link's issuer
 2. Delegatee: the grant names a delegate, and that delegate is the link's subject
 3. Currency: the grant is inside its validity window
 4. Chain integrity: each link's subject is the next link's issuer, and the last link's subject is the credential's issuer
-5. Non-expansion: no step is broader than the one before it on action, target, resource, time, rate, or policy
+5. Starting point: the first grant was issued by one of the trusted roots
+6. Non-expansion: no step is broader than the one before it on action, target, resource, time, rate, or policy
+
+When the caller requires the post-quantum profile, or a grant issuer's DID
+document publishes an ML-DSA-44 key, every grant must carry a valid proof set.
 
 If any check fails, the whole action credential is rejected with a
 specific reason (`delegation_signature_invalid`,
@@ -719,32 +777,37 @@ specific reason (`delegation_signature_invalid`,
 directly as `vouch.verifier.verify_delegation_chain`. The TypeScript SDK,
 the Go sidecar, and the Rust core apply the same rules.
 
-### Resource narrowing rule
+### Narrowing rules
 
-Each link's resource scope MUST be a subset of the parent's:
+A child keeps its parent's scope or narrows it, one dimension at a time. A
+dimension a link leaves out is inherited from its parent.
 
-- Parent `orders/*` -> child `orders/HC-001` is valid (subset)
-- Parent `orders/HC-001` -> child `orders/HC-002` is invalid (sibling, not subset)
-- Parent `orders/*` -> child `users/*` is invalid (different prefix)
+- **Action and target**: a string or a list of strings. The child's set must
+  sit inside the parent's. `"*"` is an ordinary string here, not a wildcard.
+- **Resource**: the child's resource is the parent's, or extends it at a `/`.
+  Parent `orders` covers `orders/HC-001`. Parent `orders/HC-001` does not cover
+  its sibling `orders/HC-002`. `orders/*` is a literal name, so it does not
+  cover `orders/HC-001` either. A child resource with a `.` or `..` segment
+  (also when written `%2e`), a backslash, `%2F`, `%5C` or a control character
+  is refused, because a server that tidies the URL could land outside the
+  parent's resource.
+- **Time**: the child's window sits inside the parent's.
+- **Rate**: the child can never allow a burst the parent forbids. With the
+  parent at `pl` per `pw` and the child at `cl` per `cw`, the child needs
+  `cl <= pl` and `cl * ceil(pw / cw) <= pl`. Under 10 an hour, 240 a day and
+  1 a minute are refused, while 2 every 12 minutes and 10 a day are allowed.
+- **Policy**: see "Numeric policy limits" below.
 
-The subset check is path-prefix-based with wildcard support. Custom
-matchers can be plugged in via the verifier config for complex schemas.
+A link that writes a dimension as `null`, or with the wrong type, is refused,
+so nobody can erase a bound. A malformed parent bound refuses the step too.
 
-### Trusted principal anchoring
+### Trusted starting points
 
-The verifier needs to know which DIDs are trusted principals. Configure
-the trust root explicitly:
-
-```python
-verifier = Verifier(trusted_principals=[
-    "did:web:cfo.example.com",
-    "did:web:hr.example.com",
-])
-```
-
-If a chain doesn't terminate at a trusted principal, it fails with
-`untrusted_principal`. This prevents an attacker from signing their own
-"principal" delegation.
+The trusted roots are the DIDs a chain may start from: the first grant must be
+issued by one of them. This stops someone from signing their own "principal"
+grant. `verify_delegation_chain` reports a chain that starts elsewhere as
+`untrusted_principal`, and `vouch.verify` refuses it with "the chain's starting
+point is not trusted".
 
 ### Numeric policy limits
 
@@ -756,9 +819,11 @@ inherited from its parent, so a later link is held to it.
 
 ### Chain length and verifier budgets
 
-There is no fixed chain-depth limit. A verifier sets its own cost budget,
-such as a maximum depth or a maximum cumulative TTL, and a chain that goes
-past it fails with `verifier_budget_exceeded`.
+There is no fixed chain-depth limit: a chain is limited by its scope, never by
+the number of links. To keep verification cheap, a chain whose encoded size
+passes 1 MiB is refused before any signature is checked
+(`verifier_budget_exceeded`). A caller can set its own budget too, such as
+`max_depth=`.
 
 ### Common errors
 
@@ -769,10 +834,11 @@ past it fails with `verifier_budget_exceeded`.
   its parent on action, target, resource, time, rate, or policy.
 - **`delegation_subject_mismatch`**: the grant names a different delegate
   than the link's subject. Issue grants with `to=<delegate DID>`.
-- **`verifier_budget_exceeded`**: the chain is longer or longer-lived than
-  the verifier's own budget allows.
-- **`untrusted_principal`**: the chain root isn't in the verifier's trust
-  set.
+- **`verifier_budget_exceeded`**: the chain is larger than 1 MiB, or passes
+  a budget the caller set.
+- **`untrusted_principal`** ("the chain's starting point is not trusted"):
+  the chain does not start at one of the trusted roots, or none were given.
+  Pass `trusted_roots=`, or run `vouch trust yourcompany.com`.
 - **`delegation_signature_invalid`**: a delegation link's signature failed
   verification. Usually a key rotation or DID Doc cache miss.
 
@@ -789,7 +855,7 @@ the sub-agent's action credential.
 #### Cross-organization delegation
 Org A's principal delegates to its agent, the agent calls into Org B's
 agent endpoint. The receiving Org B verifies the chain against its
-trusted principals (which must include Org A's principal DID).
+trusted roots, which must include Org A's principal DID.
 
 #### Time-bounded delegation
 Set `validUntil` on the delegation link to the desired expiry. Even if
@@ -797,8 +863,9 @@ the agent's keys are compromised later, the delegation cannot be used
 after expiry.
 
 #### Single-use delegation
-Set `validUntil` to a short window and put a nonce in the link's intent.
-Combined with the verifier's nonce store, this gives true single-use.
+Set a short `validUntil` on the grant. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store. For several
+servers, pass the shared store as `replay_store=`
+(`vouch.nonce.RedisNonceTracker`).
 
 ---
 
@@ -1099,23 +1166,33 @@ When a private key is compromised or an agent is decommissioned, revoke
 the whole DID. Every credential issued under that DID becomes invalid.
 
 ```python
-from vouch import RevocationRegistry, RedisRevocationStore, RevocationRecord
-import time
+import redis.asyncio as redis
+from vouch import RevocationRegistry, RedisRevocationStore
 
-registry = RevocationRegistry(store=RedisRevocationStore(url="redis://prod:6379"))
+registry = RevocationRegistry(
+    local_store=RedisRevocationStore(redis.from_url("redis://prod:6379")),
+)
 
-await registry.revoke(RevocationRecord(
+await registry.revoke(
     did="did:web:compromised-agent.example.com",
-    revoked_at=int(time.time()),
     reason="key_compromised",
     revoked_by="did:web:security-team.example.com",
-))
+)
+
+if await registry.is_revoked(agent_did):
+    ...  # refuse the call
 ```
 
-Verifiers consult the registry on every verification. If the issuing
-DID is revoked, the credential fails with reason `issuer_revoked`. Cache
-TTL is configurable (default 60 seconds) to balance freshness against
-verifier throughput.
+`is_revoked` checks the registry's own store and, for a did:web DID, the list
+its domain publishes at `/.well-known/did-revocations.json` (fetched through
+the safe fetcher and cached for 300 seconds, `remote_cache_ttl=`). It fails
+closed: when the store or the published list cannot answer, it raises
+`vouch.revocation.RevocationUnavailable`, and the caller refuses. A failure is
+never cached.
+
+`vouch.trust_check.verify_agent_call_async(credential, revocation=registry,
+...)` runs this check for you and refuses with `issuer_revoked`, or with
+`revocation_unavailable` when the registry cannot answer.
 
 Backends: `MemoryRevocationStore`, `RedisRevocationStore`, plus an
 abstract `RevocationStoreInterface` for custom backends.
@@ -1139,8 +1216,8 @@ Maintain a single `StatusList` per status purpose (revocation, or optionally sus
 
 ```python
 from vouch import (
-    Signer, StatusList, FilesystemStatusListStore,
-    build_status_list_credential, build_status_list_entry,
+    generate_identity, Signer, StatusList, FilesystemStatusListStore,
+    build_status_list_entry,
 )
 
 ## Load or create the status list
@@ -1150,7 +1227,8 @@ try:
 except FileNotFoundError:
     status_list = StatusList(status_list_id="https://issuer.example/status/1")
 
-signer = Signer.from_did("did:web:issuer.example")
+issuer_keys = generate_identity("issuer.example")
+signer = Signer(private_key=issuer_keys.private_key_jwk, did=issuer_keys.did)
 ```
 
 ##### Issue a credential with a status entry
@@ -1174,41 +1252,46 @@ signed_credential = signer.sign(
 status_list.revoke(index)
 store.save(status_list)
 
-## Re-sign and republish the status list credential
-status_credential = build_status_list_credential(
-    issuer_did="did:web:issuer.example",
-    status_list=status_list,
-)
-signed_status_credential = signer.sign(status_credential)
+## Sign the list as the issuer. Verifiers refuse an unsigned list, or one
+## signed by anyone but the credential's issuer.
+published = signer.sign_status_list(status_list)
 
-## Publish at the URL referenced by the original credential
+## Publish it at the URL the credentials name
 ## (typically PUT to your CDN / S3 / GitHub Pages)
 ```
 
+`sign_status_list` also takes `valid_seconds` (30 days by default),
+`valid_from`, `credential_id` (the list's URL by default) and
+`post_quantum=True` for a proof set. For a did:key issuer, a credential with a single classical proof then reads `status_unavailable`, so use `post_quantum=True` only when the issuer signs its credentials with both proofs. `vouch.verify` and
+`check_credential_status` accept the result.
+
 #### Verifier side
 
+Verifiers check `credentialStatus` by default. Nothing extra to call:
+
 ```python
-from vouch import StatusListFetcher, verify_status
+import vouch
 
-fetcher = StatusListFetcher(cache_ttl_seconds=300)
-
-status_credential = fetcher.get(
-    signed_credential["credentialStatus"]["statusListCredential"]
-)
-
-is_revoked = verify_status(
-    credential_status=signed_credential["credentialStatus"],
-    status_list_credential=status_credential,
-)
+ok, passport = vouch.verify(signed_credential)
 ```
 
-The fetcher uses an in-memory TTL cache and issues conditional GETs
-(`If-None-Match`, `If-Modified-Since`) so re-validation is cheap when
-the list hasn't changed.
+For each status entry the verifier fetches the status list (https only, no
+redirects, a size cap and a deadline), checks the list's proof with an
+`assertionMethod` key of the credential's issuer, checks that the list's
+issuer is the credential's issuer and that the list is current, applies the
+strict BitstringStatusList profile, and then reads the bit. A set bit refuses
+the credential with `revoked` or `suspended`. Anything that cannot be fetched
+or checked refuses it with `status_unavailable`. Delegation grants that carry
+`credentialStatus` are checked the same way.
 
-On verification failure, call `fetcher.get(url, force_refresh=True)` to
-bypass the cache and fetch the latest list. This is the protocol-aligned
-way to handle stale-cache scenarios.
+`check_status=False` turns this off, which means a revoked credential still
+verifies. `status_fetch=` lets you supply your own `url -> list` fetcher.
+
+Fetched lists are cached by `StatusListFetcher` for 300 seconds
+(`cache_ttl_seconds`), and never past the list's own `validUntil`. To fetch a
+fresh copy, call `fetcher.get(url, force_refresh=True)`. A custom verifier
+built on the lower-level pieces calls `vouch.status_list.check_credential_status`,
+which runs the whole check; `verify_status` alone only reads the bit.
 
 ### Persistence (issuer)
 
@@ -1284,14 +1367,16 @@ switches, BitstringStatusList for surgical per-credential operations.
 ### Cache TTL tuning
 
 The fetcher's default TTL is 300 seconds (5 minutes). This means a
-revocation event takes up to 5 minutes to propagate to a verifier that
-already has the list cached.
+revocation event takes up to 5 minutes to reach a verifier that already has
+the list cached.
 
-For tighter SLAs, shorten the TTL or have verifiers consult the
-issuer's webhook for invalidation events:
+For a tighter bound, shorten the TTL and hand the fetcher to the verifier:
 
 ```python
+from vouch import StatusListFetcher
+
 fetcher = StatusListFetcher(cache_ttl_seconds=60)
+ok, passport = vouch.verify(signed_credential, status_fetch=fetcher.get)
 ```
 
 For multi-instance verifier fleets, wrap the fetcher with a shared
@@ -1300,17 +1385,17 @@ all of them immediately.
 
 ### Common errors
 
-- **`credential_revoked: bit set at index N`**: working as intended.
-  The issuer flipped the bit; verifier sees it. If unexpected, check
-  the issuer's status list state and force-refresh the fetcher.
-- **`status_list_unfetchable`**: HTTP fetch of the BitstringStatusListCredential
-  failed (network, 404, etc.). The verifier should either fail-closed
-  (reject the credential) or fall back per policy.
-- **`status_list_signature_invalid`**: the published BitstringStatusListCredential
-  itself has a bad signature. The verifier MUST verify the list's own
-  Data Integrity proof BEFORE looking up the bit.
-- **`status_purpose_mismatch`**: credential's `credentialStatus.statusPurpose`
-  doesn't match the list's `credentialSubject.statusPurpose`. Wiring bug.
+- **`revoked`** (or **`suspended`**): working as intended. The issuer set
+  the bit, and the verifier saw it. If unexpected, check the issuer's status
+  list state and force-refresh the fetcher.
+- **`status_unavailable`**: the status could not be established, so the
+  credential is refused. The list could not be fetched, is unsigned or signed
+  by someone other than the credential's issuer, is outside its validity
+  window, breaks the strict profile (for example a `statusPurpose` that does
+  not match the list's, or a `statusListIndex` that is not a plain number in
+  a string), or the entry is of a type the verifier cannot check.
+- **`revocation_unavailable`**: a DID revocation registry could not answer
+  (`verify_agent_call_async`, the validator service). The call is refused.
 - **Issuer re-allocates the same index after restart**: the issuer
   didn't persist `nextIndex`. Restore from `to_state_dict` / `from_state_dict`
   pattern or use `FilesystemStatusListStore`.
@@ -1806,7 +1891,7 @@ the two signatures, are both accepted on verification and are never emitted.
         {
             "type": "DataIntegrityProof",
             "cryptosuite": "mldsa44-jcs-2024",
-            "verificationMethod": "did:web:agent.example.com#key-pq",
+            "verificationMethod": "did:web:agent.example.com#key-2",
             "proofPurpose": "assertionMethod",
             "created": "2026-05-13T10:00:00Z",
             "proofValue": "u..."
@@ -1843,21 +1928,23 @@ Publish both keys side-by-side:
             "publicKeyMultibase": "z6Mkh..."
         },
         {
-            "id": "did:web:agent.example.com#key-pq",
+            "id": "did:web:agent.example.com#key-2",
             "type": "Multikey",
             "controller": "did:web:agent.example.com",
-            "publicKeyMultibase": "z87..."
+            "publicKeyMultibase": "z4sd..."
         }
     ],
     "assertionMethod": [
         "did:web:agent.example.com#key-1",
-        "did:web:agent.example.com#key-pq"
+        "did:web:agent.example.com#key-2"
     ]
 }
 ```
 
 Multikey values are base58btc (`z`) in both cases, and the ML-DSA-44 key
-carries multicodec prefix `0x1207`. The Vouch `multikey` modules handle
+carries the registered multicodec `mldsa-44-pub` (`0x1210`), so its Multikey
+starts with `z4sd`. The SDKs sign the Ed25519 proof as `#key-1` and the
+ML-DSA-44 proof as `#key-2`. The Vouch Protocol `multikey` modules handle
 encoding and decoding. Note that the multibase used for a Multikey and the
 multibase used for a `proofValue` are set by different specifications, so the
 ML-DSA-44 key is `z`-prefixed while the ML-DSA-44 proof value is `u`-prefixed.
@@ -1891,8 +1978,19 @@ ok, passport = vouch.verify(signed, mldsa44_public_key=mldsa_pub)
 const result = await Verifier.verify(signed, edPublicKey, 30, { mldsa44PublicKey: mldsaPub });
 ```
 
-Without an ML-DSA-44 key, Python verification raises `MissingMLDSA44KeyError`
-with a message that says which key to supply.
+Without an ML-DSA-44 key, and with none in the issuer's DID document, the
+answer is not valid ("no ML-DSA-44 key to check the post-quantum proof with").
+When you pass only the Ed25519 key, Python raises `MissingMLDSA44KeyError`,
+which says which key to supply.
+
+The verifier also refuses a downgrade. When you supply an ML-DSA-44 key, set
+`require_post_quantum=True`, or the issuer's DID document publishes an
+ML-DSA-44 key under `assertionMethod`, a credential with only a classical proof
+is refused ("a post-quantum proof is required"). The ML-DSA-44 key you supply
+is the credential issuer's, so it requires the post-quantum proof on the
+credential itself. A delegation grant needs its post-quantum proof when the
+post-quantum profile is required, or when the grant issuer's own ML-DSA-44 key
+is known (from `mldsa44_key_resolver=` or its DID document).
 
 ### Issuing post-quantum credentials
 
@@ -2804,6 +2902,14 @@ inspection (`scan`, `decode_did`); delegated authority and the rule check
 `sign` consults Shield before it signs. An intent your rules forbid never
 becomes a credential; the caller gets a structured refusal instead.
 
+`check_revocation` looks at a credential's status list only for an issuer the
+server trusts (`VOUCH_TRUSTED_ISSUERS`, the trusted roots, or the server
+itself). It verifies the credential, then the status list its issuer signed,
+and answers `ACTIVE`, `REVOKED`, `SUSPENDED`, `UNAVAILABLE`, `UNTRUSTED ISSUER`
+or `INVALID`; anything it cannot check is `UNAVAILABLE`, never `ACTIVE`.
+`check_intent_freshness` verifies a reasoned action's signature, then whether
+its escrow-witnessed seal is fresh enough for the action's tier.
+
 ### Goose
 
 Block's Goose loads its tools from MCP servers. Vouch ships one (vouch-mcp), so
@@ -3010,7 +3116,7 @@ The TypeScript SDK exposes the same surface with camelCase names
 
 ## Conformance Reference
 
-Vouch conformance proves that an implementation, an SDK, a fork, or a
+Vouch Protocol conformance proves that an implementation, an SDK, a fork, or a
 port, produces byte-correct protocol output and supports the required
 feature sets. It is implementation-level, and distinct from robotics
 regulatory conformance (`check_conformance`, the ISO and EU profiles),
@@ -3022,12 +3128,14 @@ level and all lower levels passes.
 ### The three levels
 
 **L1 Credential.** RFC 8785 JCS canonicalization, `eddsa-jcs-2022` sign
-and verify, the validity window (an expired credential is rejected), and
-nonce replay resistance.
+and verify, the validity window (an expired or not-yet-valid credential is
+rejected), and replay resistance: one credential presented twice to a
+verifier is accepted once.
 
 **L2 Structural-Security.** Everything in L1, plus BitstringStatusList
-revocation, delegation narrowing on every dimension, the
-Identity Sidecar allow and deny behaviour, and a hash-linked audit trail.
+revocation (an unsigned status list is not trusted), delegation narrowing on
+every dimension with no fixed depth limit, the Identity Sidecar allow and deny
+behaviour, and a hash-linked audit trail.
 
 **L3 State Verifiable + Post-Quantum.** Everything in L2, plus the
 post-quantum proof set (an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024`
@@ -3039,9 +3147,11 @@ Robotics is a separate profile, Robotics Conformant, not part of L1 to L3.
 ### Test your implementation (self-test)
 
 The reference runner checks an implementation against the levels and
-reports the highest it fully satisfies:
+reports the highest it fully satisfies. It ships in the package, so it runs
+anywhere after an install:
 
 ```
+pip install vouch-protocol
 python -m vouch.conformance
 ```
 
@@ -3060,8 +3170,14 @@ challenges, re-checks every response server-side with the canonical
 core, derives the level, and mints a signed `VouchConformanceCredential`
 unique to your implementation. Because the verifier recomputes every
 expected answer, a pass cannot be faked by replaying the public test
-vectors. The badge links to the credential, so anyone can re-verify
-Vouch's signature and re-run the challenges.
+vectors. Every answer is tied to its session and no constant answer passes:
+the credentials an implementation signs must cover exactly the challenge's
+intent and be signed by its registered key, and the replay check presents six
+credentials, three valid and three invalid (altered, signed by the wrong key,
+expired), in a random sequence of nine with repeats, answered as
+`{ "accepted": [...] }`: true only the first time a valid one is seen. The badge
+links to the credential, so anyone can re-verify the Vouch Protocol signature
+and re-run the challenges. A conformance credential proves that the named implementation answered every challenge correctly in that session. The repository and commit it names are as the client reported them; the service does not check them independently.
 
 Until that is live, the `/conformance` page carries a self-declaration
 and shows what a verified pass will earn.
@@ -3664,17 +3780,29 @@ link1 = build_capability(ceo, to=mgr.get_did(), attenuation={"action": "refund"}
                          caveats=[flag_true("shipped-only", field="shipped")])
 link2 = build_capability(mgr, to=agent.get_did(), attenuation={"action": "refund", "resource": "usd:<=200"},
                          caveats=[value_ceiling("under-200", field="amount", limit=200)], parent=link1)
-reason = verify_capability([link1, link2], keys.get, {"shipped": True, "amount": 120}, root_issuer=ceo.get_did())
+context = {"action": "refund", "resource": "usd:<=200", "shipped": True, "amount": 120}
+reason = verify_capability([link1, link2], keys.get, context, root_issuer=ceo.get_did())
+## None (allowed); with "action": "charge" -> "outside_capability:action"
 ```
 
 Each link carries a validity window (`valid_seconds`, one hour by default), and a
 child link is kept inside its parent's window. `verify_capability` checks that each link
-was issued by the delegatee its parent names, that its attenuation stays within its
-parent's, and that it is current. It accepts a `revoked=` oracle (a set of ids or a
+was issued by the delegatee its parent names, that its attenuation stays within what its
+ancestors granted (a dimension a link leaves out is inherited, and one written as `null`
+is refused), and that it is current. It accepts a `revoked=` oracle (a set of ids or a
 callable) for link ids and DIDs.
 
-Structured reasons: `caveat_denied:<id>`, `unrooted_capability`, `broken_chain`,
-`verifier_budget_exceeded`.
+It also checks the action itself. The context must name every `action`, `target`
+and `resource` the chain constrains (`context_missing:<dimension>` otherwise), and
+each one must sit inside the chain's effective attenuation. The chain needs a
+trusted starting point, `root_issuer=` or `trusted_roots=`, and its first link
+must be issued by it. A descendant's caveat is kept even when it reuses an ancestor's id or
+has no id, so every accumulated caveat is evaluated. A malformed link or caveat is
+refused with a reason, never an exception.
+
+Structured reasons: `caveat_denied:<id>`, `outside_capability:<dimension>`,
+`context_missing:<dimension>`, `caveat_malformed`, `capability_malformed`, `unrooted_capability`, `broken_chain`,
+`verifier_budget_exceeded` (only when the caller sets `max_caveats`).
 
 ### Inference Provenance (`vouch.provenance`)
 
@@ -3737,20 +3865,50 @@ riding on an intent that was locked in earlier. Event-triggered intent recheck
 agent locks its current intent again at that moment and signs it, rather than
 leaning on the last heartbeat's assurance.
 
-A verifier checks that the seal was made after the most recent heartbeat and
-recently enough for the action's consequence tier (0 to 4, where the high and
-critical tiers require a fresh seal); a seal made too early is rejected with a
-stable reason string, `intent_seal_stale`. Routine, low-consequence actions are
-unaffected. The recheck reuses `eddsa-jcs-2022` signing and composes with the
-Reasoned Action Proofs and the Heartbeat Protocol, adding no new cryptography. It
-is the adversarial mirror of authority freshness: authority freshness asks
-whether the grant is still current, the secondary seal asks whether the intent
-is still current.
+The agent's own `sealedAt` is only its word, so at the high and critical tiers
+(3 and 4 on the 0 to 4 scale) the seal must be witnessed: an escrow receipt,
+signed by an escrow the verifier trusts, that names the agent and the committed
+digest. The seal time is the receipt's verified `depositedAt`. A verifier
+checks, in order:
 
-Availability: it ships in the Python SDK, the Go sidecar, and the core (Rust and WASM), with
-shared cross-language interop vectors. The native bindings
-(Swift, Kotlin/JVM, .NET, C), and the idiomatic TypeScript wrapper are on the
-roadmap for this feature.
+1. There is an escrow receipt (`intent_seal_missing:tier=<n>` if not), it
+   verifies with the escrow's key (`escrow_receipt_invalid`), and it names the
+   credential's issuer (`escrow_agent_mismatch`).
+2. `sealedAt` is no later than `depositedAt`, and `depositedAt` is no later
+   than the action's `validFrom`.
+3. `depositedAt` is not later than the verifier's own time plus the skew
+   (`intent_seal_future`), and `validFrom` is within the verifier's time plus
+   or minus the skew (`intent_execution_not_current`).
+4. `depositedAt` comes after the most recent heartbeat and is recent enough for
+   the tier, or the seal is refused with `intent_seal_stale` (or
+   `intent_seal_expired`).
+
+```python
+from vouch.intent_recheck import reseal_intent, verify_intent_freshness, TIER_HIGH
+from vouch.reasoning import LocalEscrow
+
+escrow = LocalEscrow(escrow_signer)   # the witness the verifier trusts
+cred = reseal_intent(agent_signer, intent=intent, anchors=[anchor],
+                     commitment_level=TIER_HIGH, escrow=escrow)
+
+reason = verify_intent_freshness(cred, TIER_HIGH, last_pulse,
+                                 escrow_public_key=escrow_public_key)
+## None when fresh, else a stable reason such as "intent_seal_missing:tier=3"
+```
+
+`now=` and `clock_skew_seconds=` (0 to 120) set the verifier's clock. This
+checks the escrow receipt; `vouch.reasoning.check_reasoned_action` checks the
+agent's own proof. Routine, low-consequence actions are unaffected. The
+recheck reuses `eddsa-jcs-2022` signing and composes with the Reasoned Action
+Proofs and the Heartbeat Protocol, adding no new cryptography. It is the
+adversarial mirror of authority freshness: authority freshness asks whether the
+grant is still current, the secondary seal asks whether the intent is still
+current.
+
+It ships in the Python SDK, the Go sidecar (`VerifyIntentFreshness`, which
+takes the escrow key, the verifier's time and the skew), and the core (Rust and
+WASM), with shared cross-language interop vectors. The MCP server's
+`check_intent_freshness` tool runs the same check.
 
 ---
 
@@ -4048,17 +4206,24 @@ SDK or the hosted verifier. The issuer public key is published in the DID
 document at `https://vouch-protocol.com/contributors/did.json`. In Python:
 
 ```python
-from vouch import Verifier
+import vouch
 
 ## `credential` is the JSON from the pull request comment or the
-## certificate page; `issuer_public_jwk` is the publicKeyJwk from the
-## contributor DID document.
-is_valid, passport = Verifier.verify_credential(credential, public_key=issuer_public_jwk)
-print(is_valid, passport.subject_did)
+## certificate page. The issuer's key comes from the contributor DID
+## document.
+is_valid, passport = vouch.verify(credential)
+print(is_valid, passport.sub if is_valid else None)
 ```
 
+Badges issued after the project root's grants are re-minted carry a chain
+back to the root, and verify with
+`vouch.verify(credential, trusted_roots=["vouch-protocol.com"])`. Until then,
+badges are issued without the chain and verify against the contributor
+issuer's DID, as above.
+
 The certificate page verifies the same credential against the published
-contributor DID document before it is rendered.
+contributor DID document before it is rendered. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice; long-lived ones such as badges are meant to be shown many times. A
+contributor credential is long-lived, so it verifies every time it is shown.
 
 ### How it works end to end
 
@@ -4104,7 +4269,7 @@ build.
 
 ### Signing
 
-#### "intent.action is REQUIRED"
+#### "intent.target is REQUIRED" (or `action`, or `resource`)
 
 The credential's `intent` is missing one of `action`, `target`, or
 `resource`. All three are required. Empty strings count as missing.
@@ -4141,37 +4306,38 @@ not a misconfigured roundtrip helper.
 
 ### Verification
 
-#### "DID resolution failed"
+#### "no key to check the signature with"
 
-Verifier couldn't fetch the issuer's DID Document. Common causes:
+A verifier never reports a credential valid without checking its proof. It
+uses the key you pass (`public_key=` in Python, the second argument in
+TypeScript), or finds it: a did:key carries its key, and a did:web key comes
+from the issuer's DID document. When neither works, the credential is refused
+with this reason. For a did:web issuer, common causes:
 
 - did:web URL doesn't resolve: check `https://{domain}/.well-known/did.json`
   returns a valid JSON document
 - TLS certificate problems: did:web requires valid HTTPS
 - DNS not yet propagated: test with `curl` directly first
-- Local-only did:web: use `did:web:localhost%3A8080` form for local
-  testing (URL-encoded port)
+- Local-only did:web: the verifier fetches DID documents from public https
+  addresses only, so `did:web:localhost` never resolves. For local testing,
+  use a did:key identity, or pass the key with `public_key=`
 
 ```bash
 ## Sanity check
 curl https://agent.example.com/.well-known/did.json
 ```
 
-#### "verificationMethod not found"
+#### "a proof's verificationMethod does not belong to the issuer"
 
-The credential's `proof.verificationMethod` ID doesn't exist in the
-DID Document's `verificationMethod` array. Two common causes:
+Every proof must name a verification method of the issuer's own DID, with
+`proofPurpose: assertionMethod` (otherwise: "a proof's purpose is not
+assertionMethod"). For a did:web issuer the method must also be in the DID
+document, with the document's `id` and the method's `controller` equal to the
+DID, and listed under `assertionMethod`. If the key was rotated and the
+credential was signed with the old one, the verifier refuses it. A verifier
+caches resolved keys for 5 minutes; `Verifier().clear_cache()` drops them.
 
-- Key was rotated; the credential was signed with the old key.
-  Verifier should reject (defense in depth).
-- DID Document caching: verifier has a stale cached version. Clear
-  cache or wait for TTL.
-
-```python
-verifier = Verifier(cache_ttl_seconds=60)  # tighter than default
-```
-
-#### "signature_invalid"
+#### "the signature does not verify"
 
 The signature math failed. Common causes:
 
@@ -4184,47 +4350,79 @@ The signature math failed. Common causes:
 - Proof set read as a single proof: under the post-quantum profile `proof` is
   an array. Iterate it and match on `proof.cryptosuite`
 
-#### "credential_expired"
+#### "the credential expired" (or "the credential is not yet valid")
 
-`validUntil` is in the past. If this is unexpected:
+The verifier's time, give or take the clock skew (30 seconds by default, at
+most 120), is outside `validFrom` to `validUntil`. If this is unexpected:
 
 - Clock skew between issuer and verifier (check system NTP)
 - Credential reused beyond its validity window (refresh)
 - For long-running agents, use SessionVoucher with shorter intent
   credentials
 
-#### "nonce_replay"
+#### "this credential was already used"
 
-The credential's `id` was already seen by this verifier. Either:
+Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store. The verifier remembers a credential by its issuer and a
+SHA-256 of its proof value until `validUntil` plus the skew. Either:
 
-- Genuine replay attack (someone is replaying old credentials)
-- Legitimate retry with same credential (caller should generate fresh)
-- Nonce store cleared and credentials being re-presented (set TTL >=
-  longest credential validity)
+- Someone presented the same credential again
+- A legitimate retry reused the credential (the caller should sign a fresh one)
+- Your own code verified the same credential twice with two verifiers: reuse
+  one verifier, or pass `replay_store=False` to the inner check
+- Several servers each kept their own store: give them one shared store
+  (`replay_store=RedisNonceTracker(...)`)
 
-#### "issuer_revoked"
+"the replay store could not answer" means the store failed, so the
+credential was refused.
 
-The signing DID is in the revocation registry. Either:
+#### A long-lived credential verifies every time it is shown
 
-- Genuine: the issuer was revoked. Credential rejected correctly.
-- Cache miss: the issuer was un-revoked but cache is stale. Wait or
-  invalidate cache.
+Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice; long-lived ones such as badges are meant to be shown many times. Single use covers credentials valid for 12 hours
+or less, which is every action credential (the sidecar caps validity at an
+hour, and the default is 5 minutes). A credential valid for longer, such as a
+contributor badge or a certificate, is accepted without being remembered.
+`max_replay_window=` (seconds) moves that line.
 
-#### "credential_revoked"
+#### "revoked", "suspended" or "status_unavailable"
 
-The credential's `credentialStatus` bit is set in the BitstringStatusList.
-The verifier MUST set `force_refresh=True` on the fetcher and retry to
-confirm; if still set, credential is genuinely revoked.
+The credential's `credentialStatus` was checked (verifiers do this by
+default). `revoked` or `suspended` means the issuer set the bit. To confirm,
+fetch the list again with `fetcher.get(url, force_refresh=True)`.
+`status_unavailable` means the list could not be fetched or checked: see the
+Revocation reference.
 
-#### "delegation_chain_invalid"
+#### "issuer_revoked" or "revocation_unavailable"
 
-A link in the chain failed verification. Sub-reasons:
+From `verify_agent_call_async` with a revocation registry. `issuer_revoked`
+means the signing DID is in the registry. `revocation_unavailable` means the
+registry could not answer, so the call was refused.
+
+#### "credentialSubject.vouchVersion is missing or not supported"
+
+The credential has no `vouchVersion`, or one this verifier does not know.
+Every credential the SDKs issue carries `"1.0"`.
+
+#### "intent.resource is missing or is not a non-empty string"
+
+`intent.resource` must be a non-empty string: a URL, or a relative name such
+as `reports/q3.txt`.
+
+#### "the chain's starting point is not trusted: run `vouch trust yourcompany.com`"
+
+The credential carries a delegation chain, and no trusted roots were given.
+Pass `trusted_roots=["yourcompany.com"]`, run `vouch trust yourcompany.com`
+once, or set `VOUCH_TRUSTED_ROOTS` for a service. "it is not one of the
+trusted roots" means the chain starts somewhere else.
+
+#### A delegation reason
+
+A link in the chain failed verification. The reasons:
 
 - `delegation_link_tampered`: a link's `parentProofValue` doesn't match
   the signed grant it carries. The chain was reassembled incorrectly.
-- `verifier_budget_exceeded`: the chain crossed this verifier's own cost
-  budget (depth, cumulative validity, or the number of caveats). There is no
-  fixed protocol cap.
+- `verifier_budget_exceeded`: the chain is larger than 1 MiB, or crossed a
+  budget the caller set (depth, cumulative validity, or the number of
+  caveats). There is no fixed depth limit.
 - `untrusted_principal`: the chain root isn't in the verifier's trust set.
 - `delegation_signature_invalid`: the signed grant a link carries
   (`parentCredential`) failed signature verification.
@@ -4269,7 +4467,7 @@ across both.
 #### Sidecar refuses to start
 
 - Port already in use: `netstat -an | grep 8877`
-- DID not resolvable: see "DID resolution failed" above
+- DID not resolvable: see "no key to check the signature with" above
 - Key file unreadable: check permissions and ownership
 - Identity file reported as damaged: restore the file from a backup. The
   Python, Go and TypeScript readers all refuse the same files, and the message
@@ -4324,9 +4522,13 @@ curl http://localhost:8877/did
 
 #### Slow verification (> 100 ms per credential)
 
-- DID resolution cache not warming up: configure `cache_ttl_seconds`
-- Nonce store is on remote Redis with high RTT: move to local cache + async sync
-- Status list fetcher fetching on every verification: ensure TTL is set
+- did:web resolution on every call: the verifier caches resolved keys for
+  5 minutes, so reuse one process, or pass the key (`public_key=`) or a
+  `key_resolver`
+- A shared Redis replay store adds one round trip per credential: run Redis
+  close to the verifier
+- Status lists fetched on every verification: reuse one `StatusListFetcher`
+  (it caches for 300 seconds) and pass it as `status_fetch=fetcher.get`
 
 #### Slow signing
 
@@ -4337,40 +4539,41 @@ curl http://localhost:8877/did
 
 #### Memory growth in long-running verifier
 
-- Nonce store unbounded: ensure TTL cleanup is enabled
-- DID Document cache unbounded: set `cache_max_entries`
-- Status list cache unbounded: set `cache_max_entries` on `StatusListFetcher`
+- The verifier's built-in replay store is in memory and holds at most
+  1,000,000 live credentials. When it is full it first drops expired entries,
+  then refuses new credentials rather than forget a live one, so for heavy
+  traffic use the shared Redis store
+- The verifier's key cache holds at most 1,024 DIDs
+- The status list cache holds at most `max_cache_entries` lists (1,024 by
+  default) on `StatusListFetcher`
 
 ### Debugging tools
 
-#### Print a credential's canonical bytes (for signature debugging)
+#### Print the signing input (for signature debugging)
+
+The `eddsa-jcs-2022` signing input is 64 bytes: the SHA-256 of the canonical
+proof configuration, then the SHA-256 of the canonical credential without its
+proof.
 
 ```python
-from vouch.jcs import canonicalize
-import json
+from vouch.data_integrity import hash_data
 
-## Without proofValue
-to_canonicalize = {k: v for k, v in signed.items() if k != "proof"}
-to_canonicalize["proof"] = {k: v for k, v in signed["proof"].items() if k != "proofValue"}
-
-canonical = canonicalize(to_canonicalize)
-print(canonical.hex())
+unsigned_proof = {k: v for k, v in signed["proof"].items() if k != "proofValue"}
+print(hash_data(signed, unsigned_proof).hex())
 ```
 
 #### Diff two implementations' output
 
 ```bash
-python -m vouch.jcs canonicalize < credential.json > python.bin
-node -e "console.log(require('@vouch-protocol-official/sdk').canonicalize(...))" < credential.json > ts.bin
-diff python.bin ts.bin
+python -c "import json,sys; from vouch.jcs import canonicalize; sys.stdout.buffer.write(canonicalize(json.load(sys.stdin)))" < credential.json > python.bin
+node -e "const {canonicalize}=require('@vouch-protocol-official/sdk'); process.stdout.write(Buffer.from(canonicalize(JSON.parse(require('fs').readFileSync(0,'utf8')))))" < credential.json > ts.bin
+cmp python.bin ts.bin
 ```
 
-#### Verify a specific test vector
+#### Run the shared test vectors
 
 ```bash
-cd test-vectors/hybrid-eddsa-mldsa44
-PYTHONPATH=../.. python generate.py  # regenerate
-python ../../tests/test_hybrid_interop.py
+pytest tests/test_proof_set_vector.py tests/test_hybrid_interop.py
 ```
 
 ### When to file an issue

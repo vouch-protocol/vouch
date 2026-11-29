@@ -13,6 +13,10 @@ call must arrive with a Vouch Credential that verifies, comes from a trusted
 issuer, authorises *this exact call*, and passes your Shield rules. Any failure
 is refused through the protocol's error path and the body is never entered.
 
+Each short-lived credential is accepted once. A call that is refused for the
+wrong issuer, the wrong arguments or your rules leaves the credential usable for
+the call it was made for.
+
 This is the receiving side. A signer can decline to mint a credential, but it
 cannot stop a client calling some other server. The check has to live where the
 work happens.

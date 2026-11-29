@@ -24,7 +24,7 @@ build.
 
 ## Signing
 
-### "intent.action is REQUIRED"
+### "intent.target is REQUIRED" (or `action`, or `resource`)
 
 The credential's `intent` is missing one of `action`, `target`, or
 `resource`. All three are required. Empty strings count as missing.
@@ -61,37 +61,38 @@ not a misconfigured roundtrip helper.
 
 ## Verification
 
-### "DID resolution failed"
+### "no key to check the signature with"
 
-Verifier couldn't fetch the issuer's DID Document. Common causes:
+A verifier never reports a credential valid without checking its proof. It
+uses the key you pass (`public_key=` in Python, the second argument in
+TypeScript), or finds it: a did:key carries its key, and a did:web key comes
+from the issuer's DID document. When neither works, the credential is refused
+with this reason. For a did:web issuer, common causes:
 
 - did:web URL doesn't resolve: check `https://{domain}/.well-known/did.json`
   returns a valid JSON document
 - TLS certificate problems: did:web requires valid HTTPS
 - DNS not yet propagated: test with `curl` directly first
-- Local-only did:web: use `did:web:localhost%3A8080` form for local
-  testing (URL-encoded port)
+- Local-only did:web: the verifier fetches DID documents from public https
+  addresses only, so `did:web:localhost` never resolves. For local testing,
+  use a did:key identity, or pass the key with `public_key=`
 
 ```bash
 # Sanity check
 curl https://agent.example.com/.well-known/did.json
 ```
 
-### "verificationMethod not found"
+### "a proof's verificationMethod does not belong to the issuer"
 
-The credential's `proof.verificationMethod` ID doesn't exist in the
-DID Document's `verificationMethod` array. Two common causes:
+Every proof must name a verification method of the issuer's own DID, with
+`proofPurpose: assertionMethod` (otherwise: "a proof's purpose is not
+assertionMethod"). For a did:web issuer the method must also be in the DID
+document, with the document's `id` and the method's `controller` equal to the
+DID, and listed under `assertionMethod`. If the key was rotated and the
+credential was signed with the old one, the verifier refuses it. A verifier
+caches resolved keys for 5 minutes; `Verifier().clear_cache()` drops them.
 
-- Key was rotated; the credential was signed with the old key.
-  Verifier should reject (defense in depth).
-- DID Document caching: verifier has a stale cached version. Clear
-  cache or wait for TTL.
-
-```python
-verifier = Verifier(cache_ttl_seconds=60)  # tighter than default
-```
-
-### "signature_invalid"
+### "the signature does not verify"
 
 The signature math failed. Common causes:
 
@@ -104,47 +105,79 @@ The signature math failed. Common causes:
 - Proof set read as a single proof: under the post-quantum profile `proof` is
   an array. Iterate it and match on `proof.cryptosuite`
 
-### "credential_expired"
+### "the credential expired" (or "the credential is not yet valid")
 
-`validUntil` is in the past. If this is unexpected:
+The verifier's time, give or take the clock skew (30 seconds by default, at
+most 120), is outside `validFrom` to `validUntil`. If this is unexpected:
 
 - Clock skew between issuer and verifier (check system NTP)
 - Credential reused beyond its validity window (refresh)
 - For long-running agents, use SessionVoucher with shorter intent
   credentials
 
-### "nonce_replay"
+### "this credential was already used"
 
-The credential's `id` was already seen by this verifier. Either:
+Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store. The verifier remembers a credential by its issuer and a
+SHA-256 of its proof value until `validUntil` plus the skew. Either:
 
-- Genuine replay attack (someone is replaying old credentials)
-- Legitimate retry with same credential (caller should generate fresh)
-- Nonce store cleared and credentials being re-presented (set TTL >=
-  longest credential validity)
+- Someone presented the same credential again
+- A legitimate retry reused the credential (the caller should sign a fresh one)
+- Your own code verified the same credential twice with two verifiers: reuse
+  one verifier, or pass `replay_store=False` to the inner check
+- Several servers each kept their own store: give them one shared store
+  (`replay_store=RedisNonceTracker(...)`)
 
-### "issuer_revoked"
+"the replay store could not answer" means the store failed, so the
+credential was refused.
 
-The signing DID is in the revocation registry. Either:
+### A long-lived credential verifies every time it is shown
 
-- Genuine: the issuer was revoked. Credential rejected correctly.
-- Cache miss: the issuer was un-revoked but cache is stale. Wait or
-  invalidate cache.
+Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice; long-lived ones such as badges are meant to be shown many times. Single use covers credentials valid for 12 hours
+or less, which is every action credential (the sidecar caps validity at an
+hour, and the default is 5 minutes). A credential valid for longer, such as a
+contributor badge or a certificate, is accepted without being remembered.
+`max_replay_window=` (seconds) moves that line.
 
-### "credential_revoked"
+### "revoked", "suspended" or "status_unavailable"
 
-The credential's `credentialStatus` bit is set in the BitstringStatusList.
-The verifier MUST set `force_refresh=True` on the fetcher and retry to
-confirm; if still set, credential is genuinely revoked.
+The credential's `credentialStatus` was checked (verifiers do this by
+default). `revoked` or `suspended` means the issuer set the bit. To confirm,
+fetch the list again with `fetcher.get(url, force_refresh=True)`.
+`status_unavailable` means the list could not be fetched or checked: see the
+Revocation reference.
 
-### "delegation_chain_invalid"
+### "issuer_revoked" or "revocation_unavailable"
 
-A link in the chain failed verification. Sub-reasons:
+From `verify_agent_call_async` with a revocation registry. `issuer_revoked`
+means the signing DID is in the registry. `revocation_unavailable` means the
+registry could not answer, so the call was refused.
+
+### "credentialSubject.vouchVersion is missing or not supported"
+
+The credential has no `vouchVersion`, or one this verifier does not know.
+Every credential the SDKs issue carries `"1.0"`.
+
+### "intent.resource is missing or is not a non-empty string"
+
+`intent.resource` must be a non-empty string: a URL, or a relative name such
+as `reports/q3.txt`.
+
+### "the chain's starting point is not trusted: run `vouch trust yourcompany.com`"
+
+The credential carries a delegation chain, and no trusted roots were given.
+Pass `trusted_roots=["yourcompany.com"]`, run `vouch trust yourcompany.com`
+once, or set `VOUCH_TRUSTED_ROOTS` for a service. "it is not one of the
+trusted roots" means the chain starts somewhere else.
+
+### A delegation reason
+
+A link in the chain failed verification. The reasons:
 
 - `delegation_link_tampered`: a link's `parentProofValue` doesn't match
   the signed grant it carries. The chain was reassembled incorrectly.
-- `verifier_budget_exceeded`: the chain crossed this verifier's own cost
-  budget (depth, cumulative validity, or the number of caveats). There is no
-  fixed protocol cap.
+- `verifier_budget_exceeded`: the chain is larger than 1 MiB, or crossed a
+  budget the caller set (depth, cumulative validity, or the number of
+  caveats). There is no fixed depth limit.
 - `untrusted_principal`: the chain root isn't in the verifier's trust set.
 - `delegation_signature_invalid`: the signed grant a link carries
   (`parentCredential`) failed signature verification.
@@ -189,7 +222,7 @@ across both.
 ### Sidecar refuses to start
 
 - Port already in use: `netstat -an | grep 8877`
-- DID not resolvable: see "DID resolution failed" above
+- DID not resolvable: see "no key to check the signature with" above
 - Key file unreadable: check permissions and ownership
 - Identity file reported as damaged: restore the file from a backup. The
   Python, Go and TypeScript readers all refuse the same files, and the message
@@ -244,9 +277,13 @@ curl http://localhost:8877/did
 
 ### Slow verification (> 100 ms per credential)
 
-- DID resolution cache not warming up: configure `cache_ttl_seconds`
-- Nonce store is on remote Redis with high RTT: move to local cache + async sync
-- Status list fetcher fetching on every verification: ensure TTL is set
+- did:web resolution on every call: the verifier caches resolved keys for
+  5 minutes, so reuse one process, or pass the key (`public_key=`) or a
+  `key_resolver`
+- A shared Redis replay store adds one round trip per credential: run Redis
+  close to the verifier
+- Status lists fetched on every verification: reuse one `StatusListFetcher`
+  (it caches for 300 seconds) and pass it as `status_fetch=fetcher.get`
 
 ### Slow signing
 
@@ -257,40 +294,41 @@ curl http://localhost:8877/did
 
 ### Memory growth in long-running verifier
 
-- Nonce store unbounded: ensure TTL cleanup is enabled
-- DID Document cache unbounded: set `cache_max_entries`
-- Status list cache unbounded: set `cache_max_entries` on `StatusListFetcher`
+- The verifier's built-in replay store is in memory and holds at most
+  1,000,000 live credentials. When it is full it first drops expired entries,
+  then refuses new credentials rather than forget a live one, so for heavy
+  traffic use the shared Redis store
+- The verifier's key cache holds at most 1,024 DIDs
+- The status list cache holds at most `max_cache_entries` lists (1,024 by
+  default) on `StatusListFetcher`
 
 ## Debugging tools
 
-### Print a credential's canonical bytes (for signature debugging)
+### Print the signing input (for signature debugging)
+
+The `eddsa-jcs-2022` signing input is 64 bytes: the SHA-256 of the canonical
+proof configuration, then the SHA-256 of the canonical credential without its
+proof.
 
 ```python
-from vouch.jcs import canonicalize
-import json
+from vouch.data_integrity import hash_data
 
-# Without proofValue
-to_canonicalize = {k: v for k, v in signed.items() if k != "proof"}
-to_canonicalize["proof"] = {k: v for k, v in signed["proof"].items() if k != "proofValue"}
-
-canonical = canonicalize(to_canonicalize)
-print(canonical.hex())
+unsigned_proof = {k: v for k, v in signed["proof"].items() if k != "proofValue"}
+print(hash_data(signed, unsigned_proof).hex())
 ```
 
 ### Diff two implementations' output
 
 ```bash
-python -m vouch.jcs canonicalize < credential.json > python.bin
-node -e "console.log(require('@vouch-protocol-official/sdk').canonicalize(...))" < credential.json > ts.bin
-diff python.bin ts.bin
+python -c "import json,sys; from vouch.jcs import canonicalize; sys.stdout.buffer.write(canonicalize(json.load(sys.stdin)))" < credential.json > python.bin
+node -e "const {canonicalize}=require('@vouch-protocol-official/sdk'); process.stdout.write(Buffer.from(canonicalize(JSON.parse(require('fs').readFileSync(0,'utf8')))))" < credential.json > ts.bin
+cmp python.bin ts.bin
 ```
 
-### Verify a specific test vector
+### Run the shared test vectors
 
 ```bash
-cd test-vectors/hybrid-eddsa-mldsa44
-PYTHONPATH=../.. python generate.py  # regenerate
-python ../../tests/test_hybrid_interop.py
+pytest tests/test_proof_set_vector.py tests/test_hybrid_interop.py
 ```
 
 ## When to file an issue

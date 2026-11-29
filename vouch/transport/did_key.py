@@ -26,16 +26,24 @@ DID_KEY_PREFIX = "did:key:"
 
 def is_did_key(did: str) -> bool:
     """True if ``did`` is a ``did:key`` identifier."""
-    return did.startswith(DID_KEY_PREFIX)
+    return isinstance(did, str) and did.startswith(DID_KEY_PREFIX)
 
 
 def did_key_from_ed25519_public(raw_public_key: bytes) -> str:
     """
     Build a ``did:key`` from a 32-byte raw Ed25519 public key.
 
-    >>> did_key_from_ed25519_public(os.urandom(32)).startswith("did:key:z6Mk")
+    >>> did_key_from_ed25519_public(public_key_bytes).startswith("did:key:z6Mk")
     True
+
+    Raises:
+      ValueError: if the key is not 32 bytes, or is a key the strict Ed25519
+        rules refuse (see :mod:`vouch.ed25519_check`), since no signature made
+        under such a DID could be checked.
     """
+    from ..ed25519_check import check_public_key
+
+    check_public_key(raw_public_key)
     return DID_KEY_PREFIX + multikey.encode_ed25519_public(raw_public_key)
 
 
@@ -50,10 +58,12 @@ def did_key_from_public_jwk(public_jwk: str) -> str:
     from jwcrypto.common import base64url_decode
 
     jwk_dict = json.loads(public_jwk)
+    if not isinstance(jwk_dict, dict):
+        raise ValueError("did:key generation requires an Ed25519 OKP public JWK")
     if jwk_dict.get("kty") != "OKP" or jwk_dict.get("crv") != "Ed25519":
         raise ValueError("did:key generation requires an Ed25519 OKP public JWK")
     x = jwk_dict.get("x")
-    if not x:
+    if not isinstance(x, str) or not x:
         raise ValueError("public JWK is missing the 'x' coordinate")
     return did_key_from_ed25519_public(base64url_decode(x))
 
@@ -66,11 +76,14 @@ def ed25519_public_from_did_key(did: str) -> bytes:
     party it established a Noise channel with actually owns the DID it claims -
     the key is right there in the identifier.
 
+    The key is decoded strictly (:func:`vouch.multikey.decode`): a private-key
+    codec, a wrong length, an over-long value or a weak Ed25519 key is refused.
+
     Raises:
       ValueError: if ``did`` is not an Ed25519 ``did:key``.
     """
     if not is_did_key(did):
-        raise ValueError(f"not a did:key identifier: {did}")
+        raise ValueError("not a did:key identifier")
     alg, raw = multikey.decode(did[len(DID_KEY_PREFIX) :])
     if alg != "Ed25519":
         raise ValueError(f"unsupported did:key algorithm: {alg}")

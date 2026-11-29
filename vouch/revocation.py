@@ -5,17 +5,26 @@ Provides key revocation tracking to prevent use of compromised keys.
 Supports memory, Redis, and HTTP (remote registry) backends.
 """
 
-import time
-import logging
-import json
 import asyncio
+import concurrent.futures
+import json
+import logging
 import threading
+import time
 from abc import ABC, abstractmethod
-from typing import Optional, List, Dict
-from dataclasses import dataclass, field, asdict
-from datetime import datetime
+from dataclasses import asdict, dataclass
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
+
+
+class RevocationUnavailable(Exception):
+    """Revocation status could not be established (a store or fetch failed, or
+    the published list is malformed). Callers must treat the DID as refused."""
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 @dataclass
@@ -43,37 +52,71 @@ class RevocationRecord:
 
     @classmethod
     def from_dict(cls, data: dict) -> "RevocationRecord":
-        """Create from dictionary."""
-        return cls(**data)
+        """Create from dictionary.
+
+        Fields this class does not know are ignored, so a publisher that adds a
+        field does not break readers. The known fields must have their types.
+
+        Raises:
+            ValueError: ``data`` is not an object or a field has the wrong type.
+        """
+        if not isinstance(data, dict):
+            raise ValueError("a revocation record is a JSON object")
+        did = data.get("did")
+        reason = data.get("reason")
+        revoked_at = data.get("revoked_at")
+        revoked_by = data.get("revoked_by")
+        effective_from = data.get("effective_from")
+        if not isinstance(did, str) or not did:
+            raise ValueError("revocation record: did must be a non-empty string")
+        if not _is_int(revoked_at):
+            raise ValueError("revocation record: revoked_at must be an integer")
+        if not isinstance(reason, str):
+            raise ValueError("revocation record: reason must be a string")
+        if revoked_by is not None and not isinstance(revoked_by, str):
+            raise ValueError("revocation record: revoked_by must be a string")
+        if effective_from is not None and not _is_int(effective_from):
+            raise ValueError("revocation record: effective_from must be an integer")
+        return cls(
+            did=did,
+            revoked_at=revoked_at,
+            reason=reason,
+            revoked_by=revoked_by,
+            effective_from=effective_from,
+        )
+
+    def in_effect(self, now: Optional[float] = None) -> bool:
+        """True once ``effective_from`` (if any) has passed."""
+        moment = time.time() if now is None else now
+        return self.effective_from is None or moment >= self.effective_from
 
 
 class RevocationStoreInterface(ABC):
-    """Abstract interface for revocation storage backends."""
+    """Abstract interface for revocation storage backends.
+
+    ``is_revoked`` raises :class:`RevocationUnavailable` when it cannot answer;
+    it never answers "not revoked" because a store failed.
+    """
 
     @abstractmethod
     async def add_revocation(self, record: RevocationRecord) -> None:
         """Add a revocation record."""
-        pass
 
     @abstractmethod
     async def is_revoked(self, did: str) -> bool:
         """Check if a DID is revoked."""
-        pass
 
     @abstractmethod
     async def get_revocation(self, did: str) -> Optional[RevocationRecord]:
         """Get revocation record for a DID."""
-        pass
 
     @abstractmethod
     async def list_revocations(self) -> List[RevocationRecord]:
         """List all revocations."""
-        pass
 
     @abstractmethod
     async def remove_revocation(self, did: str) -> bool:
         """Remove a revocation (reinstate key)."""
-        pass
 
 
 class MemoryRevocationStore(RevocationStoreInterface):
@@ -107,16 +150,8 @@ class MemoryRevocationStore(RevocationStoreInterface):
     async def is_revoked(self, did: str) -> bool:
         """Check if DID is revoked."""
         with self._lock:
-            if did not in self._revocations:
-                return False
-
-            record = self._revocations[did]
-
-            # Check effective_from if set
-            if record.effective_from and time.time() < record.effective_from:
-                return False
-
-            return True
+            record = self._revocations.get(did)
+            return record is not None and record.in_effect()
 
     async def get_revocation(self, did: str) -> Optional[RevocationRecord]:
         """Get revocation record."""
@@ -125,6 +160,11 @@ class MemoryRevocationStore(RevocationStoreInterface):
 
     async def list_revocations(self) -> List[RevocationRecord]:
         """List all revocations."""
+        with self._lock:
+            return list(self._revocations.values())
+
+    def list_revocations_sync(self) -> List[RevocationRecord]:
+        """List all revocations without an event loop."""
         with self._lock:
             return list(self._revocations.values())
 
@@ -141,6 +181,10 @@ class MemoryRevocationStore(RevocationStoreInterface):
 class RedisRevocationStore(RevocationStoreInterface):
     """
     Redis-backed revocation store for distributed deployments.
+
+    Every read raises :class:`RevocationUnavailable` when Redis cannot answer
+    or holds a record that does not parse: a revoked DID never reads as
+    active because Redis was down.
 
     Example:
         >>> import redis.asyncio as redis
@@ -164,62 +208,108 @@ class RedisRevocationStore(RevocationStoreInterface):
             await self._redis.sadd(self._list_key, record.did)
             logger.info(f"Revoked DID: {record.did}")
         except Exception as e:
-            logger.error(f"Redis revocation error: {e}")
+            logger.error(f"Redis revocation error: {type(e).__name__}")
             raise
 
-    async def is_revoked(self, did: str) -> bool:
-        """Check if DID is revoked."""
-        try:
-            exists = await self._redis.exists(self._key(did))
-            if not exists:
-                return False
-
-            # Check effective_from
-            record = await self.get_revocation(did)
-            if record and record.effective_from:
-                if time.time() < record.effective_from:
-                    return False
-
-            return True
-        except Exception as e:
-            logger.warning(f"Redis check error: {e}")
-            return False
-
-    async def get_revocation(self, did: str) -> Optional[RevocationRecord]:
-        """Get revocation record from Redis."""
+    async def _read(self, did: str) -> Optional[RevocationRecord]:
         try:
             data = await self._redis.get(self._key(did))
-            if data:
-                return RevocationRecord.from_dict(json.loads(data))
+        except Exception as e:  # noqa: BLE001 - any store failure fails closed
+            raise RevocationUnavailable("revocation store unavailable") from e
+        if data is None:
             return None
-        except Exception as e:
-            logger.warning(f"Redis get error: {e}")
-            return None
+        try:
+            if isinstance(data, (bytes, bytearray)):
+                data = bytes(data).decode("utf-8")
+            return RevocationRecord.from_dict(json.loads(data))
+        except (ValueError, UnicodeDecodeError, RecursionError) as e:
+            raise RevocationUnavailable("revocation store holds a malformed record") from e
+
+    async def is_revoked(self, did: str) -> bool:
+        """Check if DID is revoked.
+
+        Raises:
+            RevocationUnavailable: Redis failed or the record is malformed.
+        """
+        record = await self._read(did)
+        return record is not None and record.in_effect()
+
+    async def get_revocation(self, did: str) -> Optional[RevocationRecord]:
+        """Get revocation record from Redis.
+
+        Raises:
+            RevocationUnavailable: Redis failed or the record is malformed.
+        """
+        return await self._read(did)
 
     async def list_revocations(self) -> List[RevocationRecord]:
-        """List all revocations."""
+        """List all revocations.
+
+        Raises:
+            RevocationUnavailable: Redis failed or a record is malformed.
+        """
         try:
             dids = await self._redis.smembers(self._list_key)
-            records = []
-            for did in dids:
-                did_str = did.decode() if isinstance(did, bytes) else did
-                record = await self.get_revocation(did_str)
-                if record:
-                    records.append(record)
-            return records
-        except Exception as e:
-            logger.warning(f"Redis list error: {e}")
-            return []
+        except Exception as e:  # noqa: BLE001 - any store failure fails closed
+            raise RevocationUnavailable("revocation store unavailable") from e
+        records = []
+        for did in dids:
+            did_str = did.decode() if isinstance(did, bytes) else did
+            record = await self._read(did_str)
+            if record:
+                records.append(record)
+        return records
 
     async def remove_revocation(self, did: str) -> bool:
-        """Remove revocation from Redis."""
+        """Remove revocation from Redis.
+
+        Raises:
+            RevocationUnavailable: Redis failed (the DID may still be revoked).
+        """
         try:
             deleted = await self._redis.delete(self._key(did))
             await self._redis.srem(self._list_key, did)
-            return deleted > 0
-        except Exception as e:
-            logger.warning(f"Redis remove error: {e}")
-            return False
+        except Exception as e:  # noqa: BLE001 - a failed reinstatement is not a success
+            raise RevocationUnavailable("revocation store unavailable") from e
+        return deleted > 0
+
+
+# (url, timeout_seconds, max_bytes) -> the body of a 200 answer, or None for 404.
+RegistryTransport = Callable[[str, float, int], Optional[bytes]]
+
+_MAX_REGISTRY_BYTES = 1024 * 1024
+_MAX_CACHED_DOMAINS = 1024
+
+
+def _ssrf_registry_transport(url: str, timeout: float, max_bytes: int) -> Optional[bytes]:
+    """GET through vouch.ssrf with no redirects; None when the host answers 404."""
+    from . import ssrf
+
+    try:
+        return ssrf.fetch_bytes(
+            url,
+            timeout=timeout / 3.0,  # fetch_bytes bounds the whole fetch by 3 x timeout
+            max_bytes=max_bytes,
+            max_redirects=0,
+            accept="application/json",
+        )
+    except ssrf.FetchError as e:
+        # A 404 is the domain saying it publishes no revocations.
+        if str(e).startswith("HTTP 404 from "):
+            return None
+        raise
+
+
+def _parse_registry(body: bytes) -> List[RevocationRecord]:
+    """The records in a did-revocations.json body. Malformed is an error."""
+    from .keys import _json_too_deep
+
+    if _json_too_deep(body, 64):
+        raise ValueError("revocation list is nested too deeply")
+    data = json.loads(body.decode("utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("revocations"), list):
+        raise ValueError("revocation list must be an object with a revocations array")
+    return [RevocationRecord.from_dict(item) for item in data["revocations"]]
 
 
 class HTTPRevocationStore(RevocationStoreInterface):
@@ -227,97 +317,171 @@ class HTTPRevocationStore(RevocationStoreInterface):
     HTTP-based revocation store that fetches from remote .well-known endpoints.
 
     Fetches revocation list from:
-    https://{domain}/.well-known/did-revocations.json
+    https://{host}[:{port}]/.well-known/did-revocations.json
+
+    The host and port come from the did:web identifier through
+    :func:`vouch.did_web.parse_did_web` (``%3A`` before a port is decoded, IP
+    literals and other odd hosts are refused), and the fetch goes through
+    :mod:`vouch.ssrf` (https only, public addresses only, no redirects, a byte
+    cap and one deadline). A 404 means the domain publishes no revocations.
+    Any other failure, and any malformed list, raises
+    :class:`RevocationUnavailable`, and failures are never cached. A list is
+    cached per domain for ``cache_ttl`` seconds; no lock is held while it is
+    fetched, and checks for the same domain that arrive during a fetch wait for
+    that one fetch instead of starting their own.
 
     Example:
         >>> store = HTTPRevocationStore(cache_ttl=300)
         >>> await store.is_revoked("did:web:example.com:agent1")
     """
 
-    def __init__(self, cache_ttl: int = 300, http_timeout: float = 10.0):
-        self._cache: Dict[str, tuple] = {}  # domain -> (records, fetched_at)
+    def __init__(
+        self,
+        cache_ttl: int = 300,
+        http_timeout: float = 10.0,
+        *,
+        transport: Optional[RegistryTransport] = None,
+        max_bytes: int = _MAX_REGISTRY_BYTES,
+    ):
+        """
+        Args:
+            cache_ttl: Seconds a fetched list is reused.
+            http_timeout: The most seconds one whole fetch may take.
+            transport: ``(url, timeout, max_bytes) -> body or None (404)``;
+                defaults to vouch.ssrf. Tests replace it.
+            max_bytes: The largest list accepted.
+        """
+        self._cache: Dict[str, Tuple[List[RevocationRecord], float]] = {}
         self._cache_ttl = cache_ttl
         self._timeout = http_timeout
-        # Made on first use, inside the running event loop: an asyncio lock
-        # made here fails outside a loop on Python 3.9.
-        self._lock: Optional[asyncio.Lock] = None
+        self._transport = transport or _ssrf_registry_transport
+        self._max_bytes = max_bytes
+        # Guards the cache and in-flight dicts only; never held while fetching.
+        self._lock = threading.Lock()
+        # One fetch per domain at a time: later callers wait for it.
+        self._inflight: Dict[str, "concurrent.futures.Future[List[RevocationRecord]]"] = {}
 
-    async def _fetch_revocations(self, domain: str) -> List[RevocationRecord]:
-        """Fetch revocation list from domain."""
-        import httpx
+    @staticmethod
+    def _authority(did: str) -> Optional[str]:
+        """``host[:port]`` for a did:web DID, None for any other method.
 
-        url = f"https://{domain}/.well-known/did-revocations.json"
+        Raises:
+            RevocationUnavailable: a did:web identifier that is not well formed.
+        """
+        if not isinstance(did, str) or not did.startswith("did:web:"):
+            return None
+        from . import did_web
 
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
-                response = await client.get(url)
-
-                if response.status_code == 404:
-                    return []  # No revocations published
-
-                response.raise_for_status()
-                data = response.json()
-
-                records = []
-                for item in data.get("revocations", []):
-                    records.append(RevocationRecord.from_dict(item))
-
-                return records
-        except Exception as e:
-            logger.debug(f"Failed to fetch revocations from {domain}: {e}")
-            return []
+            host, port, _segments = did_web.parse_did_web(did)
+        except ValueError as e:
+            raise RevocationUnavailable("not a well-formed did:web identifier") from e
+        return host if port is None else f"{host}:{port}"
 
     def _extract_domain(self, did: str) -> Optional[str]:
-        """Extract domain from did:web identifier."""
-        if not did.startswith("did:web:"):
+        """The ``host[:port]`` a did:web DID names (kept for compatibility)."""
+        try:
+            return self._authority(did)
+        except RevocationUnavailable:
             return None
-        parts = did.split(":")
-        if len(parts) >= 3:
-            return parts[2].split("/")[0]
-        return None
+
+    async def _fetch_revocations(self, authority: str) -> List[RevocationRecord]:
+        """Fetch and parse the revocation list of one domain.
+
+        Raises:
+            RevocationUnavailable: the fetch failed or the list is malformed.
+        """
+        url = f"https://{authority}/.well-known/did-revocations.json"
+        loop = asyncio.get_running_loop()
+        try:
+            body = await loop.run_in_executor(
+                None, self._transport, url, self._timeout, self._max_bytes
+            )
+        except Exception as e:  # noqa: BLE001 - any fetch failure fails closed
+            logger.debug("revocation list fetch failed for %s: %s", authority, type(e).__name__)
+            raise RevocationUnavailable("revocation list could not be fetched") from e
+        if body is None:
+            return []
+        if not isinstance(body, (bytes, bytearray)) or len(body) > self._max_bytes:
+            raise RevocationUnavailable("revocation list could not be fetched")
+        try:
+            return _parse_registry(bytes(body))
+        except (ValueError, UnicodeDecodeError, RecursionError) as e:
+            raise RevocationUnavailable("revocation list is malformed") from e
+
+    async def _records(self, authority: str) -> List[RevocationRecord]:
+        now = time.monotonic()
+        with self._lock:
+            cached = self._cache.get(authority)
+            if cached is not None and now - cached[1] < self._cache_ttl:
+                return cached[0]
+            shared = self._inflight.get(authority)
+            if shared is None:
+                shared = concurrent.futures.Future()
+                self._inflight[authority] = shared
+                owner = True
+            else:
+                owner = False
+        if not owner:
+            # Another check is fetching this domain's list: wait for its answer
+            # (a thread-safe future, so this works from any event loop).
+            return await asyncio.wrap_future(shared)
+        try:
+            records = await self._fetch_revocations(authority)  # raises: nothing cached
+        except BaseException as exc:
+            with self._lock:
+                self._inflight.pop(authority, None)
+            if isinstance(exc, RevocationUnavailable):
+                shared.set_exception(exc)
+            else:
+                shared.set_exception(RevocationUnavailable("revocation list could not be fetched"))
+            raise
+        with self._lock:
+            if authority not in self._cache and len(self._cache) >= _MAX_CACHED_DOMAINS:
+                oldest = min(self._cache, key=lambda k: self._cache[k][1])
+                del self._cache[oldest]
+            self._cache[authority] = (records, time.monotonic())
+            self._inflight.pop(authority, None)
+        shared.set_result(records)
+        return records
 
     async def is_revoked(self, did: str) -> bool:
-        """Check if DID is revoked by querying its domain."""
-        domain = self._extract_domain(did)
-        if not domain:
+        """Check if a did:web DID is revoked by querying its domain.
+
+        Returns False for a DID that is not did:web (no domain to ask).
+
+        Raises:
+            RevocationUnavailable: the list could not be fetched or is malformed.
+        """
+        authority = self._authority(did)
+        if authority is None:
             return False
-
-        if self._lock is None:
-            self._lock = asyncio.Lock()
-        async with self._lock:
-            # Check cache
-            if domain in self._cache:
-                records, fetched_at = self._cache[domain]
-                if time.time() - fetched_at < self._cache_ttl:
-                    return any(r.did == did for r in records)
-
-            # Fetch fresh
-            records = await self._fetch_revocations(domain)
-            self._cache[domain] = (records, time.time())
-
-            return any(r.did == did for r in records)
+        records = await self._records(authority)
+        return any(r.did == did and r.in_effect() for r in records)
 
     async def add_revocation(self, record: RevocationRecord) -> None:
         """HTTP store is read-only."""
         raise NotImplementedError("HTTP revocation store is read-only")
 
     async def get_revocation(self, did: str) -> Optional[RevocationRecord]:
-        """Get revocation record if exists."""
-        domain = self._extract_domain(did)
-        if not domain:
+        """Get the cached revocation record if one exists."""
+        authority = self._extract_domain(did)
+        if not authority:
             return None
-
-        if domain in self._cache:
-            records, _ = self._cache[domain]
-            for r in records:
+        with self._lock:
+            cached = self._cache.get(authority)
+        if cached is not None:
+            for r in cached[0]:
                 if r.did == did:
                     return r
         return None
 
     async def list_revocations(self) -> List[RevocationRecord]:
         """List cached revocations."""
-        all_records = []
-        for records, _ in self._cache.values():
+        with self._lock:
+            entries = list(self._cache.values())
+        all_records: List[RevocationRecord] = []
+        for records, _ in entries:
             all_records.extend(records)
         return all_records
 
@@ -404,6 +568,10 @@ class RevocationRegistry:
 
         Returns:
             True if revoked, False otherwise.
+
+        Raises:
+            RevocationUnavailable: a store or the remote list could not answer.
+                Treat the DID as refused.
         """
         # Check local first
         if await self._local.is_revoked(did):
@@ -443,15 +611,40 @@ class RevocationRegistry:
         """List all local revocations."""
         return await self._local.list_revocations()
 
+    async def export_for_wellknown_async(self) -> dict:
+        """Export revocations for .well-known/did-revocations.json (async form)."""
+        records = await self._local.list_revocations()
+        return {"revocations": [r.to_dict() for r in records], "updated_at": int(time.time())}
+
     def export_for_wellknown(self) -> dict:
         """
         Export revocations for .well-known/did-revocations.json
 
+        Works with or without a running event loop: inside one (an async
+        server), the export runs on a short-lived worker thread.
+
         Returns:
             Dictionary suitable for JSON serialization.
         """
-        import asyncio
+        sync_list = getattr(self._local, "list_revocations_sync", None)
+        if sync_list is not None:
+            records = sync_list()
+            return {"revocations": [r.to_dict() for r in records], "updated_at": int(time.time())}
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(self.export_for_wellknown_async())
+        box: Dict[str, Any] = {}
 
-        records = asyncio.get_event_loop().run_until_complete(self._local.list_revocations())
+        def run() -> None:
+            try:
+                box["value"] = asyncio.run(self.export_for_wellknown_async())
+            except BaseException as e:  # re-raised in the caller's thread
+                box["error"] = e
 
-        return {"revocations": [r.to_dict() for r in records], "updated_at": int(time.time())}
+        worker = threading.Thread(target=run, name="vouch-revocation-export")
+        worker.start()
+        worker.join()
+        if "error" in box:
+            raise box["error"]
+        return box["value"]

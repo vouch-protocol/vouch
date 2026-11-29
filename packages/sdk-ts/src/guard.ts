@@ -30,7 +30,7 @@ import * as crypto from 'crypto';
 
 import type { CredentialVerificationResult } from './types';
 import type { VouchCredential } from './vc';
-import { Verifier, verify } from './verifier';
+import { Verifier, verify, type VerifyOptions } from './verifier';
 
 export const DEFAULT_CREDENTIAL_ARG = 'vouchCredential';
 
@@ -51,6 +51,11 @@ export interface RequireSignedOptions {
   passCredential?: boolean;
   /** "throw" (default) raises on reject; "null" returns null. */
   onReject?: 'throw' | 'null';
+  /**
+   * Anything else the verifier takes: `trustedRoots` for chained credentials,
+   * `replayStore`, `checkStatus`, `mldsa44PublicKey`, and so on.
+   */
+  verifyOptions?: VerifyOptions;
 }
 
 type ArgsObject = Record<string, unknown>;
@@ -152,17 +157,18 @@ async function checkCredential(
   }
 
   let result: CredentialVerificationResult;
+  const extra = options.verifyOptions ?? {};
   if (options.publicKey !== undefined) {
-    result = await verify(credential, options.publicKey);
+    result = await verify(credential, options.publicKey, extra);
   } else if (options.trustedKeys) {
     const issuer = issuerOf(credential);
     const key = issuer ? options.trustedKeys[issuer] : undefined;
     if (!key) {
       return { isValid: false, passport: null, error: 'issuer not in trustedKeys' };
     }
-    result = await Verifier.verify(credential, key);
+    result = await Verifier.verify(credential, key, 30, extra);
   } else {
-    result = await verify(credential);
+    result = await verify(credential, undefined, extra);
   }
 
   if (!result.isValid || !result.passport) return result;

@@ -48,6 +48,10 @@ def _ip_is_public(ip_str: str) -> bool:
         return False
     # IPv4-mapped / 6to4 / Teredo can smuggle private targets through IPv6.
     if isinstance(addr, ipaddress.IPv6Address):
+        # Site-local fec0::/10 (deprecated by RFC 3879) is still an internal
+        # range on some networks; Python does not count it as private.
+        if addr.is_site_local:
+            return False
         if addr.ipv4_mapped is not None:
             return _ip_is_public(str(addr.ipv4_mapped))
         if addr.sixtofour is not None:

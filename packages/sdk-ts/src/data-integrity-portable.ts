@@ -29,6 +29,7 @@ import * as ed25519 from '@noble/ed25519';
 import { sha256 } from '@noble/hashes/sha256';
 import { sha512 } from '@noble/hashes/sha512';
 
+import { isStrictEd25519Signature, isWeakEd25519Point } from './ed25519-strict';
 import { canonicalize } from './jcs';
 import { b58decode, b58encode } from './multikey';
 import type { DataIntegrityProof } from './data-integrity';
@@ -173,7 +174,7 @@ export function verifyProofPortable(
   ensureEd();
 
   const proof = (credential as { proof?: DataIntegrityProof }).proof;
-  if (!proof || typeof proof !== 'object') {
+  if (!proof || typeof proof !== 'object' || Array.isArray(proof)) {
     throw new Error('Credential has no proof object');
   }
   if (proof.type !== PROOF_TYPE) {
@@ -182,24 +183,46 @@ export function verifyProofPortable(
   if (proof.cryptosuite !== CRYPTOSUITE_ID) {
     throw new Error(`Unexpected cryptosuite: ${proof.cryptosuite}`);
   }
-  if (!proof.proofValue || !proof.proofValue.startsWith('z')) {
+  if (typeof proof.proofValue !== 'string' || !proof.proofValue.startsWith('z')) {
     throw new Error('Missing or malformed proofValue');
   }
 
   const signature = b58decode(proof.proofValue.slice(1));
+  if (signature.length !== 64) {
+    throw new Error(`Ed25519 proofValue must decode to 64 bytes, got ${signature.length}`);
+  }
+  if (Object.prototype.hasOwnProperty.call(proof, '@context')) {
+    const own = canonicalize((proof as unknown as Record<string, unknown>)['@context']);
+    const doc = credential['@context'];
+    if (doc === undefined || !sameBytes(own, canonicalize(doc))) {
+      throw new Error("the proof's @context differs from the document's");
+    }
+  }
+  // Strict checks, as the Node verifyProof and the Rust core make them: the
+  // key and R must be canonical and not of small order, and S < L.
+  if (isWeakEd25519Point(rawPublicKey) || !isStrictEd25519Signature(signature)) {
+    return false;
+  }
 
   const proofWithoutValue: Partial<DataIntegrityProof> = { ...proof };
   delete proofWithoutValue.proofValue;
   const unsignedProof = proofWithoutValue as unknown as Record<string, unknown>;
 
+  const strict = { zip215: false };
   const signingInput = hashDataPortable(credential, unsignedProof);
-  if (ed25519.verify(signature, signingInput, rawPublicKey)) {
+  if (ed25519.verify(signature, signingInput, rawPublicKey, strict)) {
     return true;
   }
   // Fall back to the pre-alignment signing input so credentials issued before
   // the Data Integrity alignment still verify.
   const legacy = legacyProofDigestPortable(credential, unsignedProof);
-  return ed25519.verify(signature, legacy, rawPublicKey);
+  return ed25519.verify(signature, legacy, rawPublicKey, strict);
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 function formatIso8601(d: Date): string {

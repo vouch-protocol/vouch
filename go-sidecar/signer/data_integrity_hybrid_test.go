@@ -251,7 +251,7 @@ func TestVerifyDualRejectsMissingMLDSAProof(t *testing.T) {
 
 // The pre-alignment base58btc ("z") ML-DSA-44 proofValue encoding stays
 // verifiable alongside the specified base64url-nopad ("u") form.
-func TestVerifyDualAcceptsLegacyMLDSAEncoding(t *testing.T) {
+func TestVerifyDualRefusesBase58MLDSAEncoding(t *testing.T) {
 	s := newTestSigner(t, "")
 	cred, _ := s.SignHybrid(SignOptions{Intent: validIntent()})
 	_, ml := hybridProofs(t, cred)
@@ -263,12 +263,9 @@ func TestVerifyDualAcceptsLegacyMLDSAEncoding(t *testing.T) {
 	}
 	ml["proofValue"] = "z" + b58Encode(sig)
 
-	ok, err := VerifyDualProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA44())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !ok {
-		t.Fatal("expected the base58btc ML-DSA-44 proofValue to still verify")
+	// base58btc is read only inside the earlier composite profile (D34).
+	if ok, _ := VerifyDualProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA44()); ok {
+		t.Fatal("a base58btc ML-DSA-44 proofValue in a proof set verified")
 	}
 }
 

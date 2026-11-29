@@ -9,23 +9,33 @@ When a private key is compromised or an agent is decommissioned, revoke
 the whole DID. Every credential issued under that DID becomes invalid.
 
 ```python
-from vouch import RevocationRegistry, RedisRevocationStore, RevocationRecord
-import time
+import redis.asyncio as redis
+from vouch import RevocationRegistry, RedisRevocationStore
 
-registry = RevocationRegistry(store=RedisRevocationStore(url="redis://prod:6379"))
+registry = RevocationRegistry(
+    local_store=RedisRevocationStore(redis.from_url("redis://prod:6379")),
+)
 
-await registry.revoke(RevocationRecord(
+await registry.revoke(
     did="did:web:compromised-agent.example.com",
-    revoked_at=int(time.time()),
     reason="key_compromised",
     revoked_by="did:web:security-team.example.com",
-))
+)
+
+if await registry.is_revoked(agent_did):
+    ...  # refuse the call
 ```
 
-Verifiers consult the registry on every verification. If the issuing
-DID is revoked, the credential fails with reason `issuer_revoked`. Cache
-TTL is configurable (default 60 seconds) to balance freshness against
-verifier throughput.
+`is_revoked` checks the registry's own store and, for a did:web DID, the list
+its domain publishes at `/.well-known/did-revocations.json` (fetched through
+the safe fetcher and cached for 300 seconds, `remote_cache_ttl=`). It fails
+closed: when the store or the published list cannot answer, it raises
+`vouch.revocation.RevocationUnavailable`, and the caller refuses. A failure is
+never cached.
+
+`vouch.trust_check.verify_agent_call_async(credential, revocation=registry,
+...)` runs this check for you and refuses with `issuer_revoked`, or with
+`revocation_unavailable` when the registry cannot answer.
 
 Backends: `MemoryRevocationStore`, `RedisRevocationStore`, plus an
 abstract `RevocationStoreInterface` for custom backends.
@@ -49,8 +59,8 @@ Maintain a single `StatusList` per status purpose (revocation, or optionally sus
 
 ```python
 from vouch import (
-    Signer, StatusList, FilesystemStatusListStore,
-    build_status_list_credential, build_status_list_entry,
+    generate_identity, Signer, StatusList, FilesystemStatusListStore,
+    build_status_list_entry,
 )
 
 # Load or create the status list
@@ -60,7 +70,8 @@ try:
 except FileNotFoundError:
     status_list = StatusList(status_list_id="https://issuer.example/status/1")
 
-signer = Signer.from_did("did:web:issuer.example")
+issuer_keys = generate_identity("issuer.example")
+signer = Signer(private_key=issuer_keys.private_key_jwk, did=issuer_keys.did)
 ```
 
 #### Issue a credential with a status entry
@@ -84,41 +95,46 @@ signed_credential = signer.sign(
 status_list.revoke(index)
 store.save(status_list)
 
-# Re-sign and republish the status list credential
-status_credential = build_status_list_credential(
-    issuer_did="did:web:issuer.example",
-    status_list=status_list,
-)
-signed_status_credential = signer.sign(status_credential)
+# Sign the list as the issuer. Verifiers refuse an unsigned list, or one
+# signed by anyone but the credential's issuer.
+published = signer.sign_status_list(status_list)
 
-# Publish at the URL referenced by the original credential
+# Publish it at the URL the credentials name
 # (typically PUT to your CDN / S3 / GitHub Pages)
 ```
 
+`sign_status_list` also takes `valid_seconds` (30 days by default),
+`valid_from`, `credential_id` (the list's URL by default) and
+`post_quantum=True` for a proof set. For a did:key issuer, a credential with a single classical proof then reads `status_unavailable`, so use `post_quantum=True` only when the issuer signs its credentials with both proofs. `vouch.verify` and
+`check_credential_status` accept the result.
+
 ### Verifier side
 
+Verifiers check `credentialStatus` by default. Nothing extra to call:
+
 ```python
-from vouch import StatusListFetcher, verify_status
+import vouch
 
-fetcher = StatusListFetcher(cache_ttl_seconds=300)
-
-status_credential = fetcher.get(
-    signed_credential["credentialStatus"]["statusListCredential"]
-)
-
-is_revoked = verify_status(
-    credential_status=signed_credential["credentialStatus"],
-    status_list_credential=status_credential,
-)
+ok, passport = vouch.verify(signed_credential)
 ```
 
-The fetcher uses an in-memory TTL cache and issues conditional GETs
-(`If-None-Match`, `If-Modified-Since`) so re-validation is cheap when
-the list hasn't changed.
+For each status entry the verifier fetches the status list (https only, no
+redirects, a size cap and a deadline), checks the list's proof with an
+`assertionMethod` key of the credential's issuer, checks that the list's
+issuer is the credential's issuer and that the list is current, applies the
+strict BitstringStatusList profile, and then reads the bit. A set bit refuses
+the credential with `revoked` or `suspended`. Anything that cannot be fetched
+or checked refuses it with `status_unavailable`. Delegation grants that carry
+`credentialStatus` are checked the same way.
 
-On verification failure, call `fetcher.get(url, force_refresh=True)` to
-bypass the cache and fetch the latest list. This is the protocol-aligned
-way to handle stale-cache scenarios.
+`check_status=False` turns this off, which means a revoked credential still
+verifies. `status_fetch=` lets you supply your own `url -> list` fetcher.
+
+Fetched lists are cached by `StatusListFetcher` for 300 seconds
+(`cache_ttl_seconds`), and never past the list's own `validUntil`. To fetch a
+fresh copy, call `fetcher.get(url, force_refresh=True)`. A custom verifier
+built on the lower-level pieces calls `vouch.status_list.check_credential_status`,
+which runs the whole check; `verify_status` alone only reads the bit.
 
 ## Persistence (issuer)
 
@@ -194,14 +210,16 @@ switches, BitstringStatusList for surgical per-credential operations.
 ## Cache TTL tuning
 
 The fetcher's default TTL is 300 seconds (5 minutes). This means a
-revocation event takes up to 5 minutes to propagate to a verifier that
-already has the list cached.
+revocation event takes up to 5 minutes to reach a verifier that already has
+the list cached.
 
-For tighter SLAs, shorten the TTL or have verifiers consult the
-issuer's webhook for invalidation events:
+For a tighter bound, shorten the TTL and hand the fetcher to the verifier:
 
 ```python
+from vouch import StatusListFetcher
+
 fetcher = StatusListFetcher(cache_ttl_seconds=60)
+ok, passport = vouch.verify(signed_credential, status_fetch=fetcher.get)
 ```
 
 For multi-instance verifier fleets, wrap the fetcher with a shared
@@ -210,17 +228,17 @@ all of them immediately.
 
 ## Common errors
 
-- **`credential_revoked: bit set at index N`**: working as intended.
-  The issuer flipped the bit; verifier sees it. If unexpected, check
-  the issuer's status list state and force-refresh the fetcher.
-- **`status_list_unfetchable`**: HTTP fetch of the BitstringStatusListCredential
-  failed (network, 404, etc.). The verifier should either fail-closed
-  (reject the credential) or fall back per policy.
-- **`status_list_signature_invalid`**: the published BitstringStatusListCredential
-  itself has a bad signature. The verifier MUST verify the list's own
-  Data Integrity proof BEFORE looking up the bit.
-- **`status_purpose_mismatch`**: credential's `credentialStatus.statusPurpose`
-  doesn't match the list's `credentialSubject.statusPurpose`. Wiring bug.
+- **`revoked`** (or **`suspended`**): working as intended. The issuer set
+  the bit, and the verifier saw it. If unexpected, check the issuer's status
+  list state and force-refresh the fetcher.
+- **`status_unavailable`**: the status could not be established, so the
+  credential is refused. The list could not be fetched, is unsigned or signed
+  by someone other than the credential's issuer, is outside its validity
+  window, breaks the strict profile (for example a `statusPurpose` that does
+  not match the list's, or a `statusListIndex` that is not a plain number in
+  a string), or the entry is of a type the verifier cannot check.
+- **`revocation_unavailable`**: a DID revocation registry could not answer
+  (`verify_agent_call_async`, the validator service). The call is refused.
 - **Issuer re-allocates the same index after restart**: the issuer
   didn't persist `nextIndex`. Restore from `to_state_dict` / `from_state_dict`
   pattern or use `FilesystemStatusListStore`.

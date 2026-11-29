@@ -3,20 +3,30 @@
 One place decides whether a tool call may run. Everything else in this package
 is plumbing that routes calls through here.
 
-The five steps, in order, all before the tool body:
+The steps, in order, all before the tool body:
 
 1. Locate the credential.
-2. Verify it (proof, issuer binding, purpose, validity window, revocation).
-3. Confirm the issuer is trusted.
-4. Confirm the credential's intent is *this* call, not a similar one.
+2. Confirm the issuer it names is trusted. This comes before anything is
+   fetched, so a stranger's credential cannot make the server fetch a DID
+   document or a status list.
+3. Confirm the intent it claims is *this* call, not a similar one, and that
+   Shield's rules allow it, before it is verified, so a presentation to the
+   wrong call or a call the rules refuse does not use it up.
+4. Verify it (proof, issuer binding, purpose, validity window, the
+   delegation chain from a trusted starting point, unless revocation checking
+   is off its credentialStatus through a status list the issuer signed, and
+   that this server has not accepted the same credential before), then
+   compare the verified intent again.
 5. Ask Shield.
 
-Any failure returns a structured refusal. No exception reaches the tool body,
-and no partial success lets it run.
+Any failure returns a structured refusal with a fixed reason. Refusals never
+carry fetched data or fetch errors. No exception reaches the tool body, and no
+partial success lets it run.
 """
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import inspect
 import json
@@ -82,12 +92,22 @@ def compute_resource(
 
 @dataclass
 class GuardConfig:
-    """Configuration for a protected server. Read from the environment."""
+    """Configuration for a protected server. Read from the environment.
+
+    ``trusted_roots`` are the starting points a delegation chain must begin
+    at. When it is None, the trusted issuers are the trusted starting points.
+    """
 
     rules_path: str
     trusted_issuers: frozenset
     target: str
     check_revocation: bool = True
+    trusted_roots: Optional[frozenset] = None
+
+    def chain_roots(self) -> List[str]:
+        """The trusted starting points for a delegation chain."""
+        roots = self.trusted_roots if self.trusted_roots is not None else self.trusted_issuers
+        return sorted(roots)
 
     @classmethod
     def from_env(cls, *, server_name: str, env: Optional[Dict[str, str]] = None) -> "GuardConfig":
@@ -115,23 +135,52 @@ class GuardConfig:
         target = source.get("VOUCH_TARGET") or server_name
         check_revocation = source.get("VOUCH_CHECK_REVOCATION", "1") not in ("0", "false", "no")
 
+        # VOUCH_TRUSTED_ROOTS names the starting points a delegation chain may
+        # begin at; without it the trusted issuers are those starting points.
+        trusted_roots: Optional[frozenset] = None
+        raw_roots = source.get("VOUCH_TRUSTED_ROOTS")
+        if raw_roots is not None:
+            from vouch.trusted_roots import TrustedRootError, normalize_root
+
+            try:
+                trusted_roots = frozenset(
+                    normalize_root(r.strip()) for r in raw_roots.split(",") if r.strip()
+                )
+            except TrustedRootError as exc:
+                raise VouchMcpConfigError(f"VOUCH_TRUSTED_ROOTS: {exc}") from None
+
         return cls(
             rules_path=rules_path,
             trusted_issuers=issuers,
             target=target,
             check_revocation=check_revocation,
+            trusted_roots=trusted_roots,
         )
 
 
 class ToolGuard:
     """Decides whether one tool call may run, and wraps functions to enforce it."""
 
-    def __init__(self, config: GuardConfig, *, shield: Optional[Shield] = None) -> None:
+    def __init__(
+        self,
+        config: GuardConfig,
+        *,
+        shield: Optional[Shield] = None,
+        status_fetch: Optional[Callable[[str], Dict[str, Any]]] = None,
+    ) -> None:
+        """
+        Args:
+          config: The guard configuration.
+          shield: A Shield to ask; by default one built from ``config``.
+          status_fetch: Optional ``url -> status list credential`` fetcher for
+            revocation checks. By default status lists are fetched through
+            vouch.ssrf (https only, public addresses, no redirects, bounded).
+        """
         self._config = config
         self._shield = shield or Shield(
             ShieldConfig(rules_path=config.rules_path, require_signature=False)
         )
-        self._verifier = Verifier(allow_did_resolution=True)
+        self._verifier = Verifier(allow_did_resolution=True, status_fetch=status_fetch)
         if not self._shield.rules.ok:
             # Loud, but still deny-all rather than a crash: a running server
             # that refuses everything is easier to diagnose than one that will
@@ -197,12 +246,22 @@ class ToolGuard:
         # 1. Locate and parse the credential.
         if not raw:
             return Refusal("no credential", tool_name), did, resource
+        from vouch.keys import _json_too_deep
+        from vouch.nesting import MAX_NESTING, too_deep
+
         if isinstance(raw, str):
+            if _json_too_deep(raw, MAX_NESTING):
+                return Refusal("no credential", tool_name, "nested too deeply"), did, resource
             try:
                 credential = json.loads(raw)
-            except json.JSONDecodeError as exc:
-                return Refusal("no credential", tool_name, f"not valid JSON: {exc}"), did, resource
+            except (json.JSONDecodeError, RecursionError) as exc:
+                detail = (
+                    f"not valid JSON: {exc}" if isinstance(exc, ValueError) else "not valid JSON"
+                )
+                return Refusal("no credential", tool_name, detail), did, resource
         elif isinstance(raw, dict):
+            if too_deep(raw):
+                return Refusal("no credential", tool_name, "nested too deeply"), did, resource
             credential = raw
         else:
             return (
@@ -217,33 +276,22 @@ class ToolGuard:
                 resource,
             )
 
-        # 2. Verify it. Resolves the issuer key from trusted roots, did:key
-        #    offline, or did:web, then checks proof, issuer binding, proof
-        #    purpose, and the validity window.
-        is_valid, passport = self._verifier.check_vouch_credential(credential)
-        if not is_valid or passport is None:
-            return (
-                Refusal(
-                    "credential did not verify",
-                    tool_name,
-                    "signature, issuer binding, or validity window failed",
-                ),
-                did,
-                resource,
-            )
+        # 2. Trusted issuer, read from the credential before anything is
+        #    fetched (a did:web document or a status list). The claim is only
+        #    used to narrow: step 3 confirms the verified issuer is the same.
+        claimed = _claimed_issuer(credential)
+        if claimed is None:
+            return Refusal("credential did not verify", tool_name, "no issuer"), did, resource
+        did = _printable(claimed) or "-"
+        if claimed not in self._config.trusted_issuers:
+            return Refusal("untrusted issuer", tool_name, _printable(claimed)), did, resource
 
-        # 2b. Revocation, when the credential carries a status entry.
-        did = passport.iss
-        revoked = self._revocation_refusal(credential, tool_name)
-        if revoked is not None:
-            return revoked, did, resource
-
-        # 3. Trusted issuer.
-        if passport.iss not in self._config.trusted_issuers:
-            return Refusal("untrusted issuer", tool_name, passport.iss), did, resource
-
-        # 4. The credential must be for *this* call. A credential for
-        #    read_file reports/q3.txt must not authorise reports/q4.txt.
+        # 3. The credential must be for *this* call. A credential for
+        #    read_file reports/q3.txt must not authorise reports/q4.txt. The
+        #    intent the credential claims is compared before it is verified,
+        #    so a presentation to the wrong call is refused without the
+        #    replay store remembering the credential (it stays usable for the
+        #    call it was made for). Step 4 compares the verified intent again.
         try:
             expected_resource = compute_resource(args, resource_fn)
         except Exception as exc:
@@ -252,39 +300,52 @@ class ToolGuard:
                 did,
                 resource,
             )
+        subject = credential.get("credentialSubject")
+        claimed_intent = subject.get("intent") if isinstance(subject, dict) else None
+        mismatch = self._intent_mismatch(claimed_intent, tool_name, expected_resource)
+        if mismatch is not None:
+            return mismatch, did, resource
+        # Shield on the claimed issuer and intent, also before verification, so
+        # a call the rules refuse does not use the credential up either. (The
+        # same question is asked again on the verified values in step 5.)
+        decision = self._shield.check(
+            claimed,
+            action=tool_name,
+            target=self._config.target,
+            resource=expected_resource,
+        )
+        if not decision.allow:
+            return Refusal(decision.reason, tool_name), did, resource
 
-        intent = passport.intent or {}
-        if intent.get("action") != tool_name:
+        # 4. Verify it. Resolves the issuer key from did:key offline or
+        #    did:web, then checks proof, issuer binding, proof purpose, the
+        #    validity window, a delegation chain against the trusted starting
+        #    points, (unless turned off) credentialStatus, and that this
+        #    verifier has not accepted the same credential before.
+        try:
+            outcome = self._verifier.check_vouch_credential(
+                credential,
+                trusted_roots=self._config.chain_roots(),
+                check_status=self._config.check_revocation,
+            )
+        except Exception:  # noqa: BLE001 - a verifier failure is a refusal
             return (
-                Refusal(
-                    "credential does not match request",
-                    tool_name,
-                    f"intent.action is {intent.get('action')!r}, called {tool_name!r}",
-                ),
+                Refusal("credential did not verify", tool_name, _FIXED_DETAIL),
                 did,
                 resource,
             )
-        if intent.get("target") != self._config.target:
+        is_valid, passport = outcome
+        if not is_valid or passport is None:
+            return _verify_refusal(getattr(outcome, "reason", None), tool_name), did, resource
+        if passport.iss != claimed:
             return (
-                Refusal(
-                    "credential does not match request",
-                    tool_name,
-                    f"intent.target is {intent.get('target')!r}, "
-                    f"this server is {self._config.target!r}",
-                ),
+                Refusal("credential did not verify", tool_name, _FIXED_DETAIL),
                 did,
                 resource,
             )
-        if intent.get("resource") != expected_resource:
-            return (
-                Refusal(
-                    "credential does not match request",
-                    tool_name,
-                    "intent.resource does not match these arguments",
-                ),
-                did,
-                resource,
-            )
+        mismatch = self._intent_mismatch(passport.intent, tool_name, expected_resource)
+        if mismatch is not None:
+            return mismatch, did, resource
 
         # 5. Shield.
         decision = self._shield.check(
@@ -298,24 +359,30 @@ class ToolGuard:
 
         return None, did, resource
 
-    def _revocation_refusal(self, credential: Dict[str, Any], tool_name: str) -> Optional[Refusal]:
-        entry = credential.get("credentialStatus")
-        if not entry or not self._config.check_revocation:
-            return None
-        try:
-            from vouch.status_list import verify_status
-            from vouch.status_list_fetcher import StatusListFetcher
-
-            url = entry.get("statusListCredential") if isinstance(entry, dict) else None
-            if not url:
-                return Refusal("credential did not verify", tool_name, "malformed credentialStatus")
-            status_list = StatusListFetcher().get(url)
-            if verify_status(credential_status=entry, status_list_credential=status_list):
-                return Refusal("credential revoked", tool_name)
-        except Exception as exc:
-            # A status list that cannot be checked is not a status list that
-            # passed. Fail closed.
-            return Refusal("revocation status unavailable", tool_name, str(exc))
+    def _intent_mismatch(
+        self, intent: Any, tool_name: str, expected_resource: str
+    ) -> Optional[Refusal]:
+        """A refusal when ``intent`` is not exactly this call, else None."""
+        intent = intent if isinstance(intent, dict) else {}
+        if intent.get("action") != tool_name:
+            return Refusal(
+                "credential does not match request",
+                tool_name,
+                f"intent.action is {_short(intent.get('action'))}, called {tool_name!r}",
+            )
+        if intent.get("target") != self._config.target:
+            return Refusal(
+                "credential does not match request",
+                tool_name,
+                f"intent.target is {_short(intent.get('target'))}, "
+                f"this server is {self._config.target!r}",
+            )
+        if intent.get("resource") != expected_resource:
+            return Refusal(
+                "credential does not match request",
+                tool_name,
+                "intent.resource does not match these arguments",
+            )
         return None
 
     # -- wrapping ----------------------------------------------------------
@@ -347,7 +414,12 @@ class ToolGuard:
             @functools.wraps(fn)
             async def wrapper(*args: Any, **kwargs: Any) -> Any:
                 bound = _bind(fn, args, kwargs)
-                refusal = guard.check(tool_name, bound, resource_fn=resource_fn)
+                # Verification can fetch a DID document or a status list and
+                # checks signatures: run it on a worker thread, so a slow
+                # host never holds up the server's event loop.
+                refusal = await asyncio.to_thread(
+                    guard.check, tool_name, bound, resource_fn=resource_fn
+                )
                 if refusal is not None:
                     raise _tool_error(refusal)
                 bound.pop(CREDENTIAL_ARG, None)
@@ -369,15 +441,62 @@ class ToolGuard:
         return wrapper
 
 
+_FIXED_DETAIL = "signature, issuer binding, or validity window failed"
+
+# Verifier reasons that are about status, mapped to fixed refusal reasons.
+_STATUS_REFUSALS = {
+    "revoked": "credential revoked",
+    "suspended": "credential suspended",
+    "status_unavailable": "revocation status unavailable",
+    "this credential was already used": "credential already used",
+}
+
+
+def _claimed_issuer(credential: Dict[str, Any]) -> Optional[str]:
+    issuer = credential.get("issuer")
+    if isinstance(issuer, dict):
+        issuer = issuer.get("id")
+    return issuer if isinstance(issuer, str) and issuer else None
+
+
+def _short(value: Any) -> str:
+    """A bounded repr of an unverified value, for a refusal detail."""
+    text = repr(value)
+    return text if len(text) <= 80 else text[:77] + "..."
+
+
+def _printable(value: str) -> Optional[str]:
+    """``value`` for a log line or refusal detail, or None if it is not a plain DID."""
+    if len(value) > 256 or any(not ch.isprintable() or ch.isspace() for ch in value):
+        return None
+    return value
+
+
+def _verify_refusal(reason: Optional[str], tool_name: str) -> Refusal:
+    """A fixed refusal for a failed verification. Nothing fetched is echoed."""
+    if reason in _STATUS_REFUSALS:
+        return Refusal(_STATUS_REFUSALS[reason], tool_name)
+    if isinstance(reason, str) and reason.startswith("the chain's starting point"):
+        return Refusal("credential did not verify", tool_name, "delegation chain is not trusted")
+    return Refusal("credential did not verify", tool_name, _FIXED_DETAIL)
+
+
 def _tool_error(refusal: Refusal) -> Exception:
-    """An MCP ToolError carrying the refusal as JSON."""
+    """An MCP ToolError carrying the refusal as JSON.
+
+    A ToolError is an anticipated failure, so the SDK hands its text to the
+    caller. Any other exception counts as a crash, and mcp 2.x would then tell
+    the caller only "Error executing tool <name>", losing the reason.
+    """
     payload = json.dumps(refusal.to_dict(), separators=(",", ":"))
     try:
-        from mcp.server.fastmcp.exceptions import ToolError
-
-        return ToolError(payload)
-    except ImportError:  # pragma: no cover - SDK always present in practice
-        return PermissionError(payload)
+        from mcp.server.mcpserver.exceptions import ToolError  # mcp >= 2.0
+    except ImportError:
+        try:
+            from mcp.server.fastmcp.exceptions import ToolError  # type: ignore[no-redef]  # mcp 1.x
+        except ImportError:  # pragma: no cover - SDK always present in practice
+            return PermissionError(payload)
+    return ToolError(payload)
 
 
 def _bind(fn: Callable[..., Any], args: Sequence[Any], kwargs: Dict[str, Any]) -> Dict[str, Any]:

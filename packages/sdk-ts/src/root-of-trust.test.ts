@@ -21,6 +21,7 @@ import {
   verifyIdentityChain,
 } from './root-of-trust';
 import { Signer } from './signer';
+import { verify as verifyCredential } from './verifier';
 
 // Node needs DER-wrapped keys; a raw Ed25519 seed gets this fixed PKCS8 prefix.
 const PKCS8_ED25519_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
@@ -158,3 +159,48 @@ function flipOneChar(proofValue: string): string {
   const replacement = ch === 'A' ? 'B' : 'A';
   return proofValue.slice(0, i) + replacement + proofValue.slice(i + 1);
 }
+
+describe('Root of Trust: the action credential is accepted once', () => {
+  const agentSigner = signerFromSeed(seed(0x03));
+  const chain = (action: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    verifyIdentityChain(vector.agentIdentity, vector.recognizedIssuer, {
+      trustedRoot: vector.trustedRoot,
+      actionCredential: action,
+      ...extra,
+    });
+
+  it('a did:key action presented twice is refused the second time', async () => {
+    const action = (await agentSigner.sign({
+      intent: { action: 'buy', target: 'shop', resource: 'https://shop.example/cart' },
+    })) as unknown as Record<string, unknown>;
+    const first = await chain(action);
+    expect(first.ok).toBe(true);
+    const second = await chain(action);
+    expect(second.ok).toBe(false);
+    expect(second.reason).toBe('this credential was already used');
+    // A caller can turn it off, or give its own store.
+    expect((await chain(action, { replayStore: false })).ok).toBe(true);
+  });
+
+  it('a refused binding does not use the action up', async () => {
+    const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+    const did = 'did:web:agent.example';
+    const web = new Signer({ privateKey: JSON.stringify(privateKey.export({ format: 'jwk' })), did });
+    const action = (await web.sign({
+      intent: { action: 'buy', target: 'shop', resource: 'https://shop.example/cart' },
+    })) as unknown as Record<string, unknown>;
+    const pinned = { [did]: JSON.stringify(publicKey.export({ format: 'jwk' })) };
+    // Verified, then refused as not the agent's: not marked as used, so the
+    // same answer comes back, and the credential is still fresh elsewhere.
+    expect((await chain(action, { trustedRoots: pinned })).reason).toBe('action_not_from_agent');
+    expect((await chain(action, { trustedRoots: pinned })).reason).toBe('action_not_from_agent');
+    expect((await verifyCredential(action, undefined, { trustedRoots: undefined, keyResolver: () => pinned[did] })).isValid).toBe(true);
+  });
+
+  it('an unusable replayStore value is an error', async () => {
+    const action = (await agentSigner.sign({
+      intent: { action: 'buy', target: 'shop', resource: 'https://shop.example/cart' },
+    })) as unknown as Record<string, unknown>;
+    await expect(chain(action, { replayStore: 0 })).rejects.toThrow(TypeError);
+  });
+});

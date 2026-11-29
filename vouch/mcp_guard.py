@@ -20,8 +20,16 @@ rejected with ``PermissionError`` (configurable).
 Security boundary: the guard authenticates the *caller* (a valid signature from
 a trusted issuer) and, when configured, that the declared intent matches the
 route. It does NOT by itself bind the credential to the specific argument values
-of this call, and it does NOT provide replay protection; pair it with intent
-policy and the nonce tracker (``vouch.MemoryNonceTracker``) when those matter.
+of this call; pair it with intent policy when that matters.
+
+Replay protection is on: each guarded server (one ``guard_mcp`` call, one
+``guard_tools`` list, or one ``require_signed`` decorator) remembers every
+short-lived credential (valid 12 hours or less) it accepts until it expires, so
+each one is accepted once across all of that server's tools. With
+``trusted_dids``, an issuer outside the list is refused before anything is
+fetched or remembered. Pass ``replay_store=`` to share one store
+(for several servers or very high traffic, the shared Redis store,
+``vouch.RedisNonceTracker``), or ``replay_store=False`` to turn it off.
 """
 
 from __future__ import annotations
@@ -51,6 +59,7 @@ def require_signed(
     pass_credential: bool = False,
     inject_passport: bool = False,
     on_reject: str = "raise",
+    replay_store: Optional[Any] = None,
 ):
     """Decorator: require a valid Vouch credential before a tool runs.
 
@@ -80,6 +89,10 @@ def require_signed(
       inject_passport: pass the verified passport as ``vouch_passport``.
       on_reject: ``"raise"`` (default) raises ``PermissionError``; ``"none"``
         returns None without running the tool.
+      replay_store: where accepted credentials are remembered, so each
+        short-lived credential (valid 12 hours or less) is accepted once (by
+        default a store of this decorator's own). Pass one
+        store to several decorators to share it, or False to turn it off.
     """
     gate = CredentialGate(
         public_key=public_key,
@@ -88,6 +101,7 @@ def require_signed(
         require_action=require_action,
         require_target=require_target,
         require_resource=require_resource,
+        replay_store=replay_store,
     )
 
     # Bare-decorator support: @require_signed with no parentheses passes the
@@ -107,9 +121,20 @@ def require_signed(
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             credential = kwargs.get(credential_arg)
-            result = gate.check(credential)
 
             reason: Optional[str] = None
+            claimed = _claimed_issuer(credential)
+            if allow is not None and claimed not in allow:
+                # The allowlist is applied to the issuer the credential names
+                # before anything is fetched or remembered, so a stranger's
+                # credentials can neither fill the replay store nor make the
+                # server fetch a DID document.
+                reason = f"issuer {_short(claimed)} is not in trusted_dids"
+                if on_reject == "none":
+                    return None
+                raise PermissionError(f"Vouch guard rejected call to {_name(func)}: {reason}")
+
+            result = gate.check(credential)
             if not result.ok or result.passport is None:
                 reason = result.reason or "unsigned or invalid credential"
             elif allow is not None and result.passport.issuer not in allow:
@@ -149,12 +174,22 @@ def guard_mcp(server: Any, trusted_dids: Optional[Any] = None, **guard_kwargs: A
     guarded; the credential must reach each tool under the ``vouch_credential``
     argument (see :func:`require_signed`).
 
+    Every tool of the server shares one replay store, so each short-lived
+    credential (valid 12 hours or less) is accepted once by the whole server,
+    not once per tool. Pass
+    ``replay_store=`` to use your own (a shared Redis store for several
+    servers) or ``replay_store=False`` to turn replay protection off.
+
     Raises:
       TypeError: if the server exposes none of the recognized hooks. Use the
         per-tool :func:`require_signed` decorator in that case.
     """
     if trusted_dids is not None:
         guard_kwargs.setdefault("trusted_dids", trusted_dids)
+    if guard_kwargs.get("replay_store") in (None, True):
+        from vouch.nonce import MemoryNonceTracker
+
+        guard_kwargs["replay_store"] = MemoryNonceTracker()
 
     for attr, kind in (
         ("tool", "decorator"),
@@ -242,6 +277,33 @@ def _apply_guard(func: Callable, guard_kwargs: Dict[str, Any]) -> Callable:
     trusted_dids = guard_kwargs.get("trusted_dids")
     kwargs = {k: v for k, v in guard_kwargs.items() if k != "trusted_dids"}
     return require_signed(trusted_dids, **kwargs)(func)
+
+
+def _claimed_issuer(credential: Any) -> Optional[str]:
+    """The issuer DID a credential names (dict or JSON string), or None."""
+    if isinstance(credential, str):
+        import json
+
+        from vouch.keys import _json_too_deep
+        from vouch.nesting import MAX_NESTING
+
+        if _json_too_deep(credential, MAX_NESTING):
+            return None
+        try:
+            credential = json.loads(credential)
+        except (ValueError, RecursionError):
+            return None
+    if not isinstance(credential, dict):
+        return None
+    issuer = credential.get("issuer")
+    if isinstance(issuer, dict):
+        issuer = issuer.get("id")
+    return issuer if isinstance(issuer, str) and issuer else None
+
+
+def _short(value: Any) -> str:
+    text = repr(value)
+    return text if len(text) <= 80 else text[:77] + "..."
 
 
 def _accepts_kwarg(func: Callable, name: str) -> bool:

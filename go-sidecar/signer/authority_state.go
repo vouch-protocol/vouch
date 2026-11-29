@@ -17,6 +17,8 @@ import (
 	"fmt"
 	"strconv"
 	"time"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 )
 
 const (
@@ -174,20 +176,22 @@ func verifyAuthorityTemporal(credential map[string]any, nowISO string, clockSkew
 	if vf == "" || vu == "" {
 		return false, errors.New("credential missing validFrom or validUntil")
 	}
-	now, err := time.Parse("2006-01-02T15:04:05Z", nowISO)
+	if err := CheckClockSkew(clockSkewSeconds); err != nil {
+		return false, err
+	}
+	now, err := parseISO8601(nowISO)
 	if err != nil {
 		return false, fmt.Errorf("parse nowISO: %w", err)
 	}
-	from, err := time.Parse("2006-01-02T15:04:05Z", vf)
+	from, err := parseISO8601(vf)
 	if err != nil {
 		return false, fmt.Errorf("parse validFrom: %w", err)
 	}
-	until, err := time.Parse("2006-01-02T15:04:05Z", vu)
+	until, err := parseISO8601(vu)
 	if err != nil {
 		return false, fmt.Errorf("parse validUntil: %w", err)
 	}
-	skew := time.Duration(clockSkewSeconds) * time.Second
-	return !now.Before(from.Add(-skew)) && !now.After(until.Add(skew)), nil
+	return timefmt.WindowState(now, &from, &until, clockSkewSeconds) == timefmt.WindowOK, nil
 }
 
 // ReadAuthorityEpoch reads credentialSubject.authorityEpoch without verifying

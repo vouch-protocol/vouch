@@ -22,6 +22,18 @@ import {
 } from "./lib.js";
 
 const SESSION_TTL = 600; // seconds
+// Sessions one client address may open per hour. Each session's answers are
+// checked once; a client has no use for many sessions except to probe.
+const SESSIONS_PER_HOUR = 20;
+
+async function allowSession(request, env) {
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const key = `rate:${Math.floor(Date.now() / 3_600_000)}:${ip}`;
+  const count = Number((await env.CONFORMANCE.get(key)) || "0");
+  if (count >= SESSIONS_PER_HOUR) return false;
+  await env.CONFORMANCE.put(key, String(count + 1), { expirationTtl: 7200 });
+  return true;
+}
 
 let ready;
 async function loadCore() {
@@ -59,11 +71,18 @@ export default {
 };
 
 async function createSession(request, env) {
+  if (!(await allowSession(request, env))) return json({ error: "too many sessions; try again later" }, 429);
   const c = await loadCore();
   const body = await request.json();
   const implementation = body.implementation || {};
   if (!implementation.publicKeyB64) return json({ error: "implementation.publicKeyB64 is required" }, 400);
-  const session = buildSession(c, implementation, new Date().toISOString());
+  let session;
+  try {
+    session = buildSession(c, implementation, new Date().toISOString());
+  } catch {
+    // A did:key that is not the registered key, or a key that does not decode.
+    return json({ error: "implementation.did and implementation.publicKeyB64 do not belong together" }, 400);
+  }
   const sessionId = crypto.randomUUID();
   const expiresAt = new Date(Date.now() + SESSION_TTL * 1000).toISOString();
   await env.CONFORMANCE.put(`session:${sessionId}`, JSON.stringify({ ...session, expiresAt }), {

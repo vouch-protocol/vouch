@@ -907,7 +907,12 @@ func Middleware(next http.Handler) (http.Handler, error) {
 			http.Error(w, "invalid Vouch-Token", http.StatusUnauthorized)
 			return
 		}
-		ok, passport, err := signer.Verify(credential, issuerKey, 30)
+		// VerifyWith remembers each short-lived credential it accepts until it
+		// expires, so the same credential cannot be used twice (err is
+		// signer.ErrCredentialAlreadyUsed on a second presentation).
+		ok, passport, err := signer.VerifyWith(
+			credential, signer.WithPublicKey(issuerKey), signer.WithClockSkew(30),
+		)
 		if err != nil || !ok || passport == nil || passport.Issuer != IssuerDID {
 			http.Error(w, "invalid Vouch-Token", http.StatusUnauthorized)
 			return

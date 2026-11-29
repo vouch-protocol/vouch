@@ -19,7 +19,11 @@ describe('post-quantum verify', () => {
     const { signer, cred, edKey } = await pq();
     const r = await Verifier.verify(cred, edKey, 30, { mldsa44PublicKey: signer.publicKeyMLDSA44() });
     expect(r.isValid).toBe(true);
-    const m = await Verifier.verify(cred, edKey, 30, { mldsa44PublicKey: signer.publicKeyMLDSA44Multikey() });
+    // A second check of the same credential needs the replay store off.
+    const m = await Verifier.verify(cred, edKey, 30, {
+      mldsa44PublicKey: signer.publicKeyMLDSA44Multikey(),
+      replayStore: false,
+    });
     expect(m.isValid).toBe(true);
   });
 

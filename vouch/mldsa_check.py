@@ -21,7 +21,7 @@ the Rust core, Go and TypeScript readers follow these same steps.
 """
 
 import hashlib
-from typing import List
+from typing import List, Optional
 
 Q = 8380417
 N = 256
@@ -112,35 +112,20 @@ def _pack(values: List[int], bits: int) -> bytes:
     return value.to_bytes(len(values) * bits // 8, "little")
 
 
-def mldsa44_keys_match(public_key: bytes, secret_key: bytes) -> bool:
-    """Whether ``secret_key`` is the ML-DSA-44 private key of ``public_key``.
-
-    Both are the raw FIPS 204 encodings. Returns False for any length, range
-    or value that key generation could not have produced; never raises for
-    bad bytes.
-    """
-    if not isinstance(public_key, (bytes, bytearray)) or not isinstance(
-        secret_key, (bytes, bytearray)
-    ):
-        return False
-    if len(public_key) != PUBLIC_KEY_BYTES or len(secret_key) != SECRET_KEY_BYTES:
-        return False
-    public_key = bytes(public_key)
-    secret_key = bytes(secret_key)
-
+def _public_and_t0(secret_key: bytes):
+    """(public key, t0 encoding) recomputed from a secret key, or None for
+    bytes key generation could not have produced."""
     rho = secret_key[0:32]
-    tr = secret_key[64:128]
     offset = 128
     s_polys: List[List[int]] = []
     for _ in range(L_COLS + K_ROWS):
         fields = _unpack(secret_key[offset : offset + 96], 3, N)
         if any(f > 2 * ETA for f in fields):
-            return False
+            return None
         s_polys.append([(ETA - f) % Q for f in fields])
         offset += 96
     s1 = s_polys[:L_COLS]
     s2 = s_polys[L_COLS:]
-    saved_t0 = secret_key[offset:]
 
     s1_hat = [_ntt(p) for p in s1]
     t1_bytes = b""
@@ -164,12 +149,51 @@ def mldsa44_keys_match(public_key: bytes, secret_key: bytes) -> bool:
             t0_fields.append((1 << (D - 1)) - low)
         t1_bytes += _pack(t1, 10)
         t0_bytes += _pack(t0_fields, 13)
+    return rho + t1_bytes, t0_bytes
 
-    if rho + t1_bytes != public_key:
+
+def mldsa44_keys_match(public_key: bytes, secret_key: bytes) -> bool:
+    """Whether ``secret_key`` is the ML-DSA-44 private key of ``public_key``.
+
+    Both are the raw FIPS 204 encodings. Returns False for any length, range
+    or value that key generation could not have produced; never raises for
+    bad bytes.
+    """
+    if not isinstance(public_key, (bytes, bytearray)) or not isinstance(
+        secret_key, (bytes, bytearray)
+    ):
         return False
-    if hashlib.shake_256(public_key).digest(64) != tr:
+    if len(public_key) != PUBLIC_KEY_BYTES or len(secret_key) != SECRET_KEY_BYTES:
         return False
-    return t0_bytes == saved_t0
+    public_key = bytes(public_key)
+    secret_key = bytes(secret_key)
+    derived = _public_and_t0(secret_key)
+    if derived is None:
+        return False
+    computed_public, t0_bytes = derived
+    if computed_public != public_key:
+        return False
+    if hashlib.shake_256(public_key).digest(64) != secret_key[64:128]:
+        return False
+    return t0_bytes == secret_key[128 + 96 * (L_COLS + K_ROWS) :]
 
 
-__all__ = ["mldsa44_keys_match", "PUBLIC_KEY_BYTES", "SECRET_KEY_BYTES"]
+def mldsa44_public_from_secret(secret_key: bytes) -> Optional[bytes]:
+    """The ML-DSA-44 public key that belongs to ``secret_key``, recomputed the
+    same way :func:`mldsa44_keys_match` checks it, or None when the bytes are
+    not a secret key generation could have produced."""
+    if not isinstance(secret_key, (bytes, bytearray)) or len(secret_key) != SECRET_KEY_BYTES:
+        return None
+    derived = _public_and_t0(bytes(secret_key))
+    if derived is None:
+        return None
+    public_key = derived[0]
+    return public_key if mldsa44_keys_match(public_key, bytes(secret_key)) else None
+
+
+__all__ = [
+    "mldsa44_keys_match",
+    "mldsa44_public_from_secret",
+    "PUBLIC_KEY_BYTES",
+    "SECRET_KEY_BYTES",
+]
