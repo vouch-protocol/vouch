@@ -9,8 +9,9 @@ The steps, in order, all before the tool body:
 2. Confirm the issuer it names is trusted. This comes before anything is
    fetched, so a stranger's credential cannot make the server fetch a DID
    document or a status list.
-3. Confirm the intent it claims is *this* call, not a similar one, before it
-   is verified, so a presentation to the wrong call does not use it up.
+3. Confirm the intent it claims is *this* call, not a similar one, and that
+   Shield's rules allow it, before it is verified, so a presentation to the
+   wrong call or a call the rules refuse does not use it up.
 4. Verify it (proof, issuer binding, purpose, validity window, the
    delegation chain from a trusted starting point, unless revocation checking
    is off its credentialStatus through a status list the issuer signed, and
@@ -304,6 +305,17 @@ class ToolGuard:
         mismatch = self._intent_mismatch(claimed_intent, tool_name, expected_resource)
         if mismatch is not None:
             return mismatch, did, resource
+        # Shield on the claimed issuer and intent, also before verification, so
+        # a call the rules refuse does not use the credential up either. (The
+        # same question is asked again on the verified values in step 5.)
+        decision = self._shield.check(
+            claimed,
+            action=tool_name,
+            target=self._config.target,
+            resource=expected_resource,
+        )
+        if not decision.allow:
+            return Refusal(decision.reason, tool_name), did, resource
 
         # 4. Verify it. Resolves the issuer key from did:key offline or
         #    did:web, then checks proof, issuer binding, proof purpose, the

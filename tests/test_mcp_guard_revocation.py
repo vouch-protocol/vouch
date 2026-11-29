@@ -229,3 +229,15 @@ def test_async_tools_verify_off_the_event_loop(tmp_path):
     out, loop_thread = asyncio.run(run())
     assert out == "read reports/q3.txt"
     assert seen["thread"] is not loop_thread
+
+
+def test_a_call_shield_refuses_does_not_use_up_the_credential(tmp_path):
+    guard = _guard(tmp_path, _Host(), check_revocation=False)
+    # Rules allow reports/** only: secrets/key is refused by Shield.
+    cred = json.dumps(TRUSTED.sign(action="read_file", target="files", resource="secrets/key"))
+    refused = guard.check(
+        "read_file", {"path": "secrets/key", "credential": cred}, resource_fn=lambda a: a["path"]
+    )
+    assert refused is not None and refused.reason != "credential already used"
+    store = guard._verifier._replay_store
+    assert store.stats["active"] == 0
