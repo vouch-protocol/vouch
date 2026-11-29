@@ -85,17 +85,30 @@ def verify_model(
     path: str,
     credential: Dict[str, Any],
     public_key: Optional[Any] = None,
+    *,
+    trusted_roots: Optional[Any] = None,
+    allow_did_resolution: bool = True,
 ) -> Tuple[bool, Optional[Any]]:
     """Verify a model credential AND that the on-disk content still matches.
+
+    The signature is always checked. Without ``public_key`` the registering
+    principal's key is found from its DID (did:key offline, did:web through
+    its DID document); when it cannot be found, the model does not verify. A
+    credential that extends a delegation chain needs ``trusted_roots`` (or
+    ``VOUCH_TRUSTED_ROOTS`` / ``vouch trust``).
 
     Returns ``(is_valid, passport)``. ``is_valid`` is False if the signature
     fails OR the recomputed digest does not match the credential's bound digest.
     """
-    ok, passport = Verifier.verify(credential, public_key=public_key)
+    ok, passport = Verifier.verify(
+        credential,
+        public_key=public_key,
+        trusted_roots=trusted_roots,
+        allow_did_resolution=allow_did_resolution,
+    )
     if not ok:
         return False, passport
-    intent = (credential.get("credentialSubject") or {}).get("intent") or {}
-    bound = intent.get("resource")
+    bound = passport.resource
     if bound != f"{_RESOURCE_PREFIX}{compute_model_digest(path)}":
         return False, passport
     return True, passport

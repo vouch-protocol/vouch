@@ -42,6 +42,7 @@ DID Document layout:
 from __future__ import annotations
 
 import base64
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -52,7 +53,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 
 from . import data_integrity
-from .multikey import _b58decode, _b58encode
+from .multikey import _b58encode
 
 
 # The classical cryptosuite carried alongside the post-quantum one.
@@ -70,6 +71,10 @@ PROOF_TYPE = "DataIntegrityProof"
 ED25519_SIGNATURE_SIZE = 64
 MLDSA44_SIGNATURE_SIZE = 2420
 HYBRID_SIGNATURE_SIZE = ED25519_SIGNATURE_SIZE + MLDSA44_SIGNATURE_SIZE
+MLDSA44_PUBLIC_KEY_SIZE = 1312
+# 2420 bytes in base64url with no padding: 806 full groups and 2 bytes left.
+_MLDSA44_B64U_LENGTH = (MLDSA44_SIGNATURE_SIZE * 4 + 2) // 3
+_B64U_ALPHABET = re.compile(r"[A-Za-z0-9_-]*", re.ASCII)
 
 
 def _import_pqcrypto():
@@ -182,7 +187,13 @@ def verify_dual(
 ) -> bool:
     """Verify a proof set: both the Ed25519 and the ML-DSA-44 proof in the
     `proof` array MUST validate. Returns True only if both are present and
-    valid. Raises ValueError on a malformed proof structure."""
+    valid.
+
+    Each recognized member is checked exactly: type `DataIntegrityProof`, a
+    known cryptosuite, and a strict proofValue (64 bytes for Ed25519, 2420
+    for ML-DSA-44). A member with another cryptosuite is not counted.
+
+    Raises ValueError on a malformed proof structure."""
     ml_dsa_44 = _import_pqcrypto()
 
     proofs = credential.get("proof")
@@ -205,18 +216,19 @@ def verify_dual(
                 return False
             ed_ok = True
         elif cryptosuite in (CRYPTOSUITE_MLDSA44, CRYPTOSUITE_MLDSA44_LEGACY):
-            proof_value = proof.get("proofValue")
-            if not isinstance(proof_value, str):
-                raise ValueError("ML-DSA proof missing proofValue")
-            # Accept the specified base64url-nopad encoding, and the
-            # pre-alignment base58btc encoding for credentials already issued.
-            if proof_value.startswith("u"):
-                ml_sig = _b64u_decode(proof_value[1:])
-            elif proof_value.startswith("z"):
-                ml_sig = _b58decode(proof_value[1:])
-            else:
-                raise ValueError("proofValue must be multibase base64url (u) or base58btc (z)")
+            # The type and the cryptosuite are matched exactly: a proof that
+            # names the suite under another type is not an ML-DSA-44 proof.
+            if proof.get("type") != PROOF_TYPE:
+                raise ValueError(f"Unexpected proof type: {proof.get('type')}")
+            if (
+                not isinstance(mldsa44_public_key, (bytes, bytearray))
+                or len(mldsa44_public_key) != MLDSA44_PUBLIC_KEY_SIZE
+            ):
+                raise ValueError(f"ML-DSA-44 public key must be {MLDSA44_PUBLIC_KEY_SIZE} bytes")
+            ml_sig = decode_mldsa44_proof_value(proof.get("proofValue"))
             unsigned = {k: v for k, v in proof.items() if k != "proofValue"}
+            # A proof @context that is not the document's is refused.
+            data_integrity.proof_configuration(base, unsigned)
             verified = _mldsa44_verify(
                 ml_dsa_44,
                 mldsa44_public_key,
@@ -310,21 +322,29 @@ def verify_hybrid_proof(
     if proof.get("cryptosuite") != CRYPTOSUITE_HYBRID_EDDSA_MLDSA44:
         raise ValueError(f"Unexpected cryptosuite: {proof.get('cryptosuite')}")
 
+    from .ed25519_check import check_public_key, check_signature, raw_public_key
+    from .multikey import b58decode_exact
+
     proof_value = proof.get("proofValue")
     if not isinstance(proof_value, str) or not proof_value.startswith("z"):
         raise ValueError("Missing or malformed proofValue")
+    if (
+        not isinstance(mldsa44_public_key, (bytes, bytearray))
+        or len(mldsa44_public_key) != MLDSA44_PUBLIC_KEY_SIZE
+    ):
+        raise ValueError(f"ML-DSA-44 public key must be {MLDSA44_PUBLIC_KEY_SIZE} bytes")
 
-    combined = _b58decode(proof_value[1:])
-    if len(combined) != HYBRID_SIGNATURE_SIZE:
-        raise ValueError(
-            f"hybrid signature length {len(combined)}, expected {HYBRID_SIGNATURE_SIZE}"
-        )
-
+    combined = b58decode_exact(proof_value[1:], HYBRID_SIGNATURE_SIZE)
     ed_sig = combined[:ED25519_SIGNATURE_SIZE]
     ml_sig = combined[ED25519_SIGNATURE_SIZE:]
+    check_signature(ed_sig)
+    check_public_key(raw_public_key(ed25519_public_key))
 
     # Reconstruct the pre-alignment signing input.
     proof_without_value = {k: v for k, v in proof.items() if k != "proofValue"}
+    data_integrity.proof_configuration(
+        data_integrity.unsecured_document(credential), proof_without_value
+    )
     digest = data_integrity.legacy_proof_digest(credential, proof_without_value)
 
     # Classical Ed25519 verification.
@@ -349,6 +369,38 @@ def hybrid_verification_method_pair(verification_method: str) -> Tuple[str, str]
         idx = verification_method.index("#")
         return verification_method, verification_method[:idx] + "#key-2"
     return verification_method, verification_method + "#key-2"
+
+
+def decode_mldsa44_proof_value(proof_value: Any) -> bytes:
+    """The 2420-byte ML-DSA-44 signature in an mldsa44-jcs-2024 proofValue.
+
+    The specified form is multibase base64url with no padding ("u"): only the
+    base64url alphabet, exactly the length 2420 bytes encode to, and unused
+    trailing bits set to zero, so each signature has one spelling. Credentials
+    issued before the alignment used base58btc ("z"); that form is read too,
+    bounded and also exactly 2420 bytes.
+
+    Raises:
+      ValueError: for anything else.
+    """
+    if not isinstance(proof_value, str) or not proof_value:
+        raise ValueError("ML-DSA proof missing proofValue")
+    if proof_value.startswith("u"):
+        body = proof_value[1:]
+        if len(body) != _MLDSA44_B64U_LENGTH or not _B64U_ALPHABET.fullmatch(body):
+            raise ValueError("ML-DSA-44 proofValue is not a 2420-byte base64url value")
+        signature = _b64u_decode(body)
+        if _b64u_encode(signature) != body:
+            raise ValueError("ML-DSA-44 proofValue is not canonical base64url")
+    elif proof_value.startswith("z"):
+        from .multikey import b58decode_exact
+
+        signature = b58decode_exact(proof_value[1:], MLDSA44_SIGNATURE_SIZE)
+    else:
+        raise ValueError("proofValue must be multibase base64url (u) or base58btc (z)")
+    if len(signature) != MLDSA44_SIGNATURE_SIZE:
+        raise ValueError(f"ML-DSA-44 signature must be {MLDSA44_SIGNATURE_SIZE} bytes")
+    return signature
 
 
 def _b64u_encode(raw: bytes) -> str:

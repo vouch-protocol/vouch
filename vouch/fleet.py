@@ -163,11 +163,14 @@ def verify_delegated_chain(
         if index == 0 and key is None:
             return FleetResult(ok=False, reason=f"root issuer {issuer!r} is not in trusted_roots")
 
+        # The embedded delegation chain starts at the fleet's root, so the
+        # fleet's trusted roots are the chain's trusted starting points.
         ok, passport = verify(
             cred,
             public_key=key,
             allow_did_resolution=allow_did_resolution,
             key_resolver=resolve_key,
+            trusted_roots=trusted_roots,
         )
         if not ok or passport is None:
             return FleetResult(ok=False, reason=f"credential {index} failed verification")

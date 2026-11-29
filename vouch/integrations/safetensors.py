@@ -107,20 +107,38 @@ def read_embedded_credential(path: str) -> Optional[Dict[str, Any]]:
 def verify_safetensors(
     path: str,
     public_key: Optional[Any] = None,
+    *,
+    trusted_roots: Optional[Any] = None,
+    allow_did_resolution: bool = True,
 ) -> Tuple[bool, Optional[Any]]:
     """Verify a signed safetensors file: signature AND tensor-data integrity.
+
+    The signature is always checked. Without ``public_key`` the producer's
+    key is found from its DID (did:key offline, did:web through its DID
+    document); when it cannot be found, the file does not verify. A credential
+    that extends a delegation chain needs ``trusted_roots`` (or
+    ``VOUCH_TRUSTED_ROOTS`` / ``vouch trust``).
 
     Returns ``(is_valid, passport)``. ``is_valid`` is False if the file is
     unsigned, the signature fails, or the tensor data no longer matches the
     bound digest.
     """
-    credential = read_embedded_credential(path)
-    if not credential:
+    try:
+        credential = read_embedded_credential(path)
+    except (ValueError, TypeError, AttributeError, RecursionError, struct.error):
+        # Not a readable safetensors header: nothing to verify.
         return False, None
-    ok, passport = Verifier.verify(credential, public_key=public_key)
+    if not isinstance(credential, dict):
+        return False, None
+    ok, passport = Verifier.verify(
+        credential,
+        public_key=public_key,
+        trusted_roots=trusted_roots,
+        allow_did_resolution=allow_did_resolution,
+    )
     if not ok:
         return False, passport
-    bound = (credential.get("credentialSubject") or {}).get("intent", {}).get("resource")
+    bound = passport.resource
     if bound != f"{_RESOURCE_PREFIX}{tensor_data_digest(path)}":
         return False, passport
     return True, passport

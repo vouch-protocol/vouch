@@ -174,12 +174,15 @@ def test_check_authority_freshness_denies_a_suspended_authority(server_with_iden
 
 
 def test_disclose_ai_origin_signs_a_verifiable_credential(server_with_identity):
-    server, _ = server_with_identity
+    server, kp = server_with_identity
     out = server.disclose_ai_origin("sha256:abc123", content_ref="doc://report")
     cred = json.loads(out)
     assert cred["proof"]["cryptosuite"] == "eddsa-jcs-2022"
-    # The tool's own verify path should accept what it just signed.
-    assert "VERIFIED" in server.verify(out, public_key=None)
+    # The tool's own verify path accepts what it just signed, given the key.
+    assert "VERIFIED" in server.verify(out, public_key=_multikey_for(kp))
+    # Without a key the issuer's did:web must resolve; this one is not
+    # published anywhere, so the signature cannot be checked and it is refused.
+    assert server.verify(out, public_key=None).startswith("REJECTED")
 
 
 # --- Tier 3: accountability -------------------------------------------------

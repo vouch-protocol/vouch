@@ -44,7 +44,16 @@ authenticated request and forwards the credential to your service.
 
 ```python
 from vouch import Verifier
-ok, passport = Verifier.verify_credential(received_json, public_key=agent_pubkey)
+ok, passport = Verifier.verify(received_json, public_key=agent_pubkey)
+```
+
+Without `public_key`, the verifier finds the agent's key from its DID (a
+`did:key` carries it; a `did:web` agent publishes it in its DID document), and
+a credential whose key cannot be found does not verify:
+
+```python
+import vouch
+ok, passport = vouch.verify(received_json)
 ```
 
 ## License

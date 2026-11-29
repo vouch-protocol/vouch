@@ -47,7 +47,7 @@ def sign_agent_card(
     Returns:
         A new card dict with a ``vouchCredential`` field. The input is not mutated.
     """
-    url = card.get("url") or card.get("name") or "a2a:agent"
+    url = _card_identity(card)
     intent = {"action": "operate", "target": url, "resource": "a2a:agent-card"}
     issue = signer.sign_hybrid if hybrid else signer.sign
     credential = issue(
@@ -60,22 +60,57 @@ def sign_agent_card(
     return signed
 
 
+def _card_identity(card: Dict[str, Any]) -> str:
+    """What a card's credential binds to: its url, else its name."""
+    return card.get("url") or card.get("name") or "a2a:agent"
+
+
 def verify_agent_card(
     card: Dict[str, Any],
     public_key: Optional[Any] = None,
+    *,
+    trusted_roots: Optional[Any] = None,
+    allow_did_resolution: bool = True,
 ) -> Tuple[bool, Optional[Any]]:
     """Verify the Vouch Credential embedded in an A2A Agent Card.
+
+    The signature is always checked, and the credential must be bound to this
+    card (its ``operate`` intent targets the card's url), so a credential
+    lifted from another card does not verify.
 
     Args:
         card: An Agent Card that may carry a ``vouchCredential`` field.
         public_key: The operating agent's public key (Ed25519PublicKey or
-            Multikey string). If None, only structural and temporal checks run.
+            Multikey string). If None, the key is found from the issuer's DID
+            (did:key offline, did:web through its DID document); when it
+            cannot be found, the card does not verify.
+        trusted_roots: The trusted starting points when the credential
+            extends a delegation chain (else ``VOUCH_TRUSTED_ROOTS`` or the
+            list saved with ``vouch trust``).
+        allow_did_resolution: Fetch did:web documents for the key.
 
     Returns:
         An ``(is_valid, passport)`` tuple. Returns ``(False, None)`` when no
         credential is present.
     """
+    if not isinstance(card, dict):
+        return False, None
     credential = card.get(VOUCH_CARD_FIELD)
     if not credential:
         return False, None
-    return Verifier.verify(credential, public_key=public_key)
+    ok, passport = Verifier.verify(
+        credential,
+        public_key=public_key,
+        trusted_roots=trusted_roots,
+        allow_did_resolution=allow_did_resolution,
+    )
+    if not ok:
+        return False, None
+    intent = passport.intent
+    if (
+        intent.get("action") != "operate"
+        or intent.get("target") != _card_identity(card)
+        or intent.get("resource") != "a2a:agent-card"
+    ):
+        return False, None
+    return True, passport

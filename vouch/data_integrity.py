@@ -37,7 +37,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 
 from . import jcs
-from .multikey import _b58decode, _b58encode
+from .multikey import _b58encode
 
 
 CRYPTOSUITE_ID = "eddsa-jcs-2022"
@@ -59,11 +59,40 @@ def unsecured_document(credential: Dict[str, Any]) -> Dict[str, Any]:
 
 def proof_configuration(document: Dict[str, Any], unsigned_proof: Dict[str, Any]) -> Dict[str, Any]:
     """Build the proof configuration: the unsigned proof carrying the document's
-    `@context`, per the Data Integrity proof configuration algorithm."""
+    `@context`, per the Data Integrity proof configuration algorithm.
+
+    Raises:
+      ValueError: the proof carries an `@context` of its own that is not the
+        document's. It would not be covered by the signature (the document's
+        context is what gets signed), so it is refused rather than ignored.
+    """
+    if "@context" in unsigned_proof and unsigned_proof["@context"] != document.get("@context"):
+        raise ValueError("the proof's @context is not the document's @context")
     config = {k: v for k, v in unsigned_proof.items() if k != "proofValue"}
     if "@context" in document:
         config["@context"] = document["@context"]
     return config
+
+
+def decode_proof_value(proof_value: Any) -> bytes:
+    """The 64-byte Ed25519 signature in an eddsa-jcs-2022 proofValue.
+
+    The value must be multibase base58btc ("z"), no longer than the shared
+    base58 limit, and decode to exactly 64 bytes; R must be a canonical
+    encoding that is not of small order and S must be below the group order
+    (vouch.ed25519_check).
+
+    Raises:
+      ValueError: for anything else.
+    """
+    from .ed25519_check import SIGNATURE_SIZE, check_signature
+    from .multikey import b58decode_exact
+
+    if not isinstance(proof_value, str) or not proof_value.startswith("z"):
+        raise ValueError("Missing or malformed proofValue")
+    signature = b58decode_exact(proof_value[1:], SIGNATURE_SIZE)
+    check_signature(signature)
+    return signature
 
 
 def hash_data(credential: Dict[str, Any], unsigned_proof: Dict[str, Any]) -> bytes:
@@ -146,7 +175,10 @@ def verify_proof(credential: Dict[str, Any], public_key: Ed25519PublicKey) -> bo
     the alignment still verify.
 
     Returns True on success, False on signature failure.
-    Raises ValueError on malformed proof structure.
+    Raises ValueError on malformed proof structure, including a proofValue
+    that is not exactly one strict Ed25519 signature (see
+    :func:`decode_proof_value`) and a public key the strict Ed25519 rules
+    refuse.
     """
     proof = credential.get("proof")
     if not isinstance(proof, dict):
@@ -157,15 +189,17 @@ def verify_proof(credential: Dict[str, Any], public_key: Ed25519PublicKey) -> bo
     if proof.get("cryptosuite") != CRYPTOSUITE_ID:
         raise ValueError(f"Unexpected cryptosuite: {proof.get('cryptosuite')}")
 
-    proof_value = proof.get("proofValue")
-    if not isinstance(proof_value, str) or not proof_value.startswith("z"):
-        raise ValueError("Missing or malformed proofValue")
+    from .ed25519_check import check_public_key, raw_public_key
 
-    signature = _b58decode(proof_value[1:])
+    signature = decode_proof_value(proof.get("proofValue"))
+    # The key must pass the strict checks too, whoever decoded it.
+    check_public_key(raw_public_key(public_key))
 
     # Reconstruct the signing input by removing proofValue from the proof
-    # (keeping all other proof fields).
+    # (keeping all other proof fields). A proof @context that is not the
+    # document's is refused before either signing input is tried.
     proof_without_value = {k: v for k, v in proof.items() if k != "proofValue"}
+    proof_configuration(unsecured_document(credential), proof_without_value)
 
     try:
         public_key.verify(signature, hash_data(credential, proof_without_value))

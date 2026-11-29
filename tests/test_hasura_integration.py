@@ -153,7 +153,8 @@ class TestHasuraAuthWebhook:
     def test_replay_prevention(self, test_keys):
         """Same credential used twice should be rejected."""
         mock_redis = MagicMock()
-        mock_redis.exists.side_effect = [False, True]  # First: not used, second: used
+        # One atomic SET NX EX: set the first time, already there the second.
+        mock_redis.set.side_effect = [True, None]
 
         webhook = HasuraAuthWebhook(
             trusted_dids={test_keys["did"]: test_keys["public"]},

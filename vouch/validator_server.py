@@ -516,9 +516,11 @@ def _fetch_did_document(did: str) -> Any:
     """
     from .did_web import DIDDocument, did_web_to_url
 
-    raw = _bounded_get(
-        did_web_to_url(did), deadline=_KEY_FETCH_DEADLINE, max_bytes=_KEY_FETCH_MAX_BYTES
-    )
+    try:
+        url = did_web_to_url(did)
+    except ValueError:
+        raise _KeyFetchError("the DID is not a did:web identifier that can be fetched") from None
+    raw = _bounded_get(url, deadline=_KEY_FETCH_DEADLINE, max_bytes=_KEY_FETCH_MAX_BYTES)
     try:
         data = _parse_json(raw)
     except (ValueError, RecursionError):

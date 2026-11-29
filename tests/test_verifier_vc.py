@@ -263,10 +263,13 @@ def test_verify_extracts_delegation_chain():
     link = passport.delegation_chain[0]
     assert link.issuer == parent.did
     assert link.subject == child.did
-    # The link records the child's authorized intent: what the child is doing
-    # under the parent's delegation. The resource-narrowing rule (§9.3 step 5)
-    # ensures it stays within the parent's scope.
-    assert link.intent["resource"] == "https://api.example.com/v1/users/42"
+    # The link shows what the parent signed: the grant's intent, which is the
+    # scope the child acts within. (The link's own intent field is not signed
+    # by the parent, so the passport never shows it.) The resource-narrowing
+    # rule (§9.3 step 5) keeps the child's resource inside it.
+    assert link.intent["resource"] == "https://api.example.com/v1/users"
+    assert link.intent["delegatee"] == child.did
+    assert passport.resource == "https://api.example.com/v1/users/42"
 
 
 # ---------------------------------------------------------------------------
