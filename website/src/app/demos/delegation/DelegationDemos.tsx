@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 
 import styles from './DelegationDemos.module.css';
-import { tamperRootGrant, verifyAction, type Core, type Verdict } from './chain';
+import { tamperLastGrant, verifyAction, type Core, type Verdict } from './chain';
 import fixtures from './fixtures.json';
 
 /**
@@ -127,9 +127,9 @@ function Delegation() {
 
   const outcome = useMemo(() => {
     if (!core) return null;
-    // Case f edits Alice's grant here, live, after it was signed.
+    // Case f edits the assistant's grant here, live, after it was signed.
     const credential = current.tamper
-      ? tamperRootGrant(current.credential, current.tamper.action)
+      ? tamperLastGrant(current.credential, current.tamper.action)
       : current.credential;
     const verdict = verifyAction(core, credential, [fixtures.root], fixtures.now);
     return { credential, verdict, steps: stepsFor(verdict) };
@@ -217,9 +217,9 @@ function Delegation() {
               <div className={styles.card}>
                 <div className={styles.cardLabel}>Edited just now in your browser</div>
                 <div className={styles.mono}>
-                  Alice&apos;s grant now reads: {current.tamper.action.join(' + ')}
+                  The assistant&apos;s grant now reads: {current.tamper.action.join(' + ')}
                   <br />
-                  Her signature was made over: read + update
+                  Its signature was made over: read
                 </div>
               </div>
             )}

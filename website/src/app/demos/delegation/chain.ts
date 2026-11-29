@@ -191,9 +191,10 @@ export function verifyAction(core: Core, credential: Json, trustedRoots: string[
   return { allowed: chainReason === null && holderValid && coreAccepts, chainReason, holderValid, coreAccepts };
 }
 
-/** Edit the root grant after it was signed, as an attacker would. */
-export function tamperRootGrant(credential: Json, action: string[]): Json {
+/** Edit the last grant in the chain after it was signed, as an attacker would. */
+export function tamperLastGrant(credential: Json, action: string[]): Json {
   const copy = JSON.parse(JSON.stringify(credential));
-  copy.credentialSubject.delegationChain[0].parentCredential.credentialSubject.intent.action = action;
+  const links = copy.credentialSubject.delegationChain;
+  links[links.length - 1].parentCredential.credentialSubject.intent.action = action;
   return copy;
 }

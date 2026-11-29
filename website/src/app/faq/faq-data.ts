@@ -186,7 +186,7 @@ The credential is signed with \`eddsa-jcs-2022\` like every other Vouch Protocol
 
 A Vouch delegation chain captures all three steps cryptographically. Each step narrows the permission (the travel agent can find flights but not, say, sell your house). At the end, anyone looking at the action can walk the chain backward to the human who started it. "The AI did it" becomes "Person X delegated to assistant Y who delegated to agent Z, and here is each signed step." Real accountability.
 
-Each link carries the signed grant it came from. When you verify the final credential, every grant is checked: its signature, that it names the next delegate, that it is still current, and that no step is broader than the one before it on action, target, resource, time, rate, or policy. Numeric limits narrow by name: a \`max*\` limit can only be lowered and a \`min*\` limit can only be raised.
+Each link carries the signed grant it came from. When a grant is passed on, the new grant names its parent by a digest, and the next agent receives the grant chain: a list of grants, root first. So the chain grows by one grant per step. When you verify the final credential, every grant is checked: its place under the grant above it, its signature, that it names the next delegate, that it is still current, and that no step is broader than the one before it on action, target, resource, time, rate, or policy. Numeric limits narrow by name: a \`max*\` limit can only be lowered and a \`min*\` limit can only be raised.
 
 Beyond narrowing static fields, a link can carry executable caveats: live conditions ("only for shipped orders", "under the customer's lifetime spend", "business hours only") that accumulate down the chain and that no downstream holder can drop. Try it in the interactive demo, where a rule the CEO sets still blocks an agent two hops away.`,
         helpLinks: [{ label: 'See it: the delegation-envelope demo', href: '/demos/#caveats' }],
@@ -1232,8 +1232,15 @@ ok, passport = vouch.verify(action_credential, trusted_roots=["yourcompany.com"]
 
 \`trusted_roots\` names where a chain may start (a bare domain means its did:web). You can also save it once with \`vouch trust yourcompany.com\`, or set \`VOUCH_TRUSTED_ROOTS\` for a service. A chained credential with no trusted roots is refused.
 
-The verifier walks every link and checks each grant's signature, that it names the next delegate, that it is current, that the chain starts at a trusted root, and that no step is broader than the one before it. If any link fails, the whole chain fails with a structured reason such as \`scope_exceeds_parent:resource\`. Grant issuers' keys come from did:key, did:web DID documents, a \`trusted_roots\` map or \`key_resolver=\`. \`vouch.verifier.verify_delegation_chain\` runs the same check on its own.`,
+The verifier walks every link and checks each grant's signature, that it sits under the grant before it, that it names the next delegate, that it is current, that the chain starts at a trusted root, and that no step is broader than the one before it. If any link fails, the whole chain fails with a structured reason such as \`scope_exceeds_parent:resource\`. Grant issuers' keys come from did:key, did:web DID documents, a \`trusted_roots\` map or \`key_resolver=\`. \`vouch.verifier.verify_delegation_chain\` runs the same check on its own.`,
         meta: 'Specification §9 Delegation Chains',
+      },
+      {
+        q: 'Why does a delegated grant name its parent by a digest?',
+        a: `So a grant cannot be moved under a different parent. The digest is a short fingerprint of the exact grant above it, signature included. If someone tries to hang a grant under another parent that happens to name the same delegate, the fingerprint no longer matches and the chain is refused with \`delegation_parent_mismatch\`.
+
+It also keeps chains small. A grant no longer carries a copy of everything above it. It carries one fingerprint, and the agent that receives it is handed the grant chain, a list of grants with the root first. Each step adds one grant, not a copy of the whole chain. Older chains that embed their parent still verify.`,
+        meta: 'Specification §9.2.1 Flat Form',
       },
       {
         q: 'How do I use one identity across my devices without copying my private key?',
