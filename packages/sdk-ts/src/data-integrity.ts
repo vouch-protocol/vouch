@@ -26,6 +26,7 @@
  */
 
 import * as crypto from 'crypto';
+import { checkEd25519PublicKey, isStrictEd25519Signature } from './ed25519-strict';
 import { canonicalize } from './jcs';
 import { b58decode, b58encode } from './multikey';
 
@@ -182,7 +183,7 @@ export function verifyProof(
   publicKey: crypto.KeyObject
 ): boolean {
   const proof = (credential as { proof?: DataIntegrityProof }).proof;
-  if (!proof || typeof proof !== 'object') {
+  if (!proof || typeof proof !== 'object' || Array.isArray(proof)) {
     throw new Error('Credential has no proof object');
   }
   if (proof.type !== PROOF_TYPE) {
@@ -191,11 +192,13 @@ export function verifyProof(
   if (proof.cryptosuite !== CRYPTOSUITE_ID) {
     throw new Error(`Unexpected cryptosuite: ${proof.cryptosuite}`);
   }
-  if (!proof.proofValue || !proof.proofValue.startsWith('z')) {
-    throw new Error('Missing or malformed proofValue');
+  const signature = decodeEd25519ProofValue(proof.proofValue);
+  checkProofContext(credential, proof as unknown as Record<string, unknown>);
+  // A key that is not canonical or has small order, or a signature whose R is
+  // one of those points, never verifies (the Rust core's verify_strict).
+  if (!isStrictEd25519PublicKeyObject(publicKey) || !isStrictEd25519Signature(signature)) {
+    return false;
   }
-
-  const signature = b58decode(proof.proofValue.slice(1));
 
   // Rebuild the signing input from the proof with proofValue removed.
   const proofWithoutValue: Partial<DataIntegrityProof> = { ...proof };
@@ -210,6 +213,78 @@ export function verifyProof(
   // the Data Integrity alignment still verify.
   const legacy = legacyProofDigest(credential, unsignedProof);
   return crypto.verify(null, legacy, publicKey, Buffer.from(signature));
+}
+
+/**
+ * Decode an eddsa-jcs-2022 proofValue: multibase base58btc ('z') that decodes
+ * to exactly 64 bytes. Anything else throws.
+ */
+export function decodeEd25519ProofValue(proofValue: unknown): Uint8Array {
+  if (typeof proofValue !== 'string' || !proofValue.startsWith('z')) {
+    throw new Error('Missing or malformed proofValue');
+  }
+  const signature = b58decode(proofValue.slice(1));
+  if (signature.length !== 64) {
+    throw new Error(`Ed25519 proofValue must decode to 64 bytes, got ${signature.length}`);
+  }
+  return signature;
+}
+
+/**
+ * A proof that carries its own `@context` must carry the document's: the
+ * signing input always uses the document's, so a different one would be
+ * displayed but never signed.
+ */
+export function checkProofContext(
+  credential: Record<string, unknown>,
+  proof: Record<string, unknown>
+): void {
+  if (!Object.prototype.hasOwnProperty.call(proof, '@context')) return;
+  const own = proof['@context'];
+  const doc = credential['@context'];
+  if (doc === undefined || !Buffer.from(canonicalize(own)).equals(Buffer.from(canonicalize(doc)))) {
+    throw new Error("the proof's @context differs from the document's");
+  }
+}
+
+/** The raw 32 bytes of an Ed25519 public KeyObject, or null for any other key. */
+export function ed25519RawPublicKey(key: crypto.KeyObject): Uint8Array | null {
+  try {
+    const pub =
+      key instanceof crypto.KeyObject && key.type === 'public'
+        ? key
+        : crypto.createPublicKey(key as unknown as crypto.KeyObject);
+    if (pub.asymmetricKeyType !== 'ed25519') return null;
+    const jwk = pub.export({ format: 'jwk' }) as { x?: string };
+    if (typeof jwk.x !== 'string') return null;
+    return new Uint8Array(Buffer.from(jwk.x, 'base64url'));
+  } catch {
+    return null;
+  }
+}
+
+/** True for an Ed25519 public key that is canonical and not of small order. */
+export function isStrictEd25519PublicKeyObject(key: crypto.KeyObject): boolean {
+  const raw = ed25519RawPublicKey(key);
+  if (!raw) return false;
+  try {
+    checkEd25519PublicKey(raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Build an Ed25519 public KeyObject from 32 raw bytes, refusing a key that is
+ * not canonical or has small order.
+ */
+export function ed25519PublicKeyFromRaw(raw: Uint8Array): crypto.KeyObject {
+  checkEd25519PublicKey(raw);
+  return crypto.createPublicKey({
+    key: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(raw).toString('base64url') } as crypto.JsonWebKey,
+    format: 'jwk',
+  });
 }
 
 function formatIso8601(d: Date): string {

@@ -24,9 +24,12 @@
 import * as crypto from 'crypto';
 import { createRequire } from 'node:module';
 
+import { isStrictEd25519Signature } from './ed25519-strict';
 import { b58decode, b58encode } from './multikey';
 import {
   buildProof,
+  checkProofContext,
+  isStrictEd25519PublicKeyObject,
   verifyProof,
   hashData,
   legacyProofDigest,
@@ -104,6 +107,7 @@ export { EDDSA_CRYPTOSUITE_ID };
 
 const ED25519_SIG_SIZE = 64;
 const MLDSA44_SIG_SIZE = 2420;
+const MLDSA44_PUBLIC_KEY_SIZE = 1312;
 const HYBRID_SIG_SIZE = ED25519_SIG_SIZE + MLDSA44_SIG_SIZE;
 
 export interface HybridKeyPair {
@@ -189,7 +193,7 @@ export function verifyHybridProof(
   mldsa44PublicKey: Uint8Array
 ): boolean {
   const proof = (credential as { proof?: DataIntegrityProof }).proof;
-  if (!proof || typeof proof !== 'object') {
+  if (!proof || typeof proof !== 'object' || Array.isArray(proof)) {
     throw new Error('Credential has no proof object');
   }
   if (proof.type !== PROOF_TYPE) {
@@ -198,7 +202,7 @@ export function verifyHybridProof(
   if (proof.cryptosuite !== HYBRID_CRYPTOSUITE_ID) {
     throw new Error(`Unexpected cryptosuite: ${proof.cryptosuite}`);
   }
-  if (!proof.proofValue || !proof.proofValue.startsWith('z')) {
+  if (typeof proof.proofValue !== 'string' || !proof.proofValue.startsWith('z')) {
     throw new Error('Missing or malformed proofValue');
   }
 
@@ -208,9 +212,14 @@ export function verifyHybridProof(
       `hybrid signature length ${combined.length}, expected ${HYBRID_SIG_SIZE}`
     );
   }
+  checkProofContext(credential, proof as unknown as Record<string, unknown>);
+  checkMlDsaPublicKey(mldsa44PublicKey);
 
   const edSig = combined.slice(0, ED25519_SIG_SIZE);
   const mlSig = combined.slice(ED25519_SIG_SIZE);
+  if (!isStrictEd25519PublicKeyObject(ed25519PublicKey) || !isStrictEd25519Signature(edSig)) {
+    return false;
+  }
 
   const proofWithoutValue: Partial<DataIntegrityProof> = { ...proof };
   delete proofWithoutValue.proofValue;
@@ -241,15 +250,52 @@ function mb64u(bytes: Uint8Array): string {
   return 'u' + Buffer.from(bytes).toString('base64url');
 }
 
-/** Decode a proofValue that is either base64url-nopad ("u") or base58btc ("z"). */
-function decodeProofValue(proofValue: string): Uint8Array {
+const B64URL = /^[A-Za-z0-9_-]*$/;
+
+/**
+ * Decode unpadded base64url strictly: only the base64url alphabet, no padding,
+ * no whitespace, a length that is not 1 mod 4, and zero unused trailing bits,
+ * so each byte string has exactly one spelling. (Node's own decoder skips
+ * characters it does not know and ignores the trailing bits.)
+ */
+export function decodeBase64UrlStrict(s: string): Uint8Array {
+  if (typeof s !== 'string' || !B64URL.test(s) || s.length % 4 === 1) {
+    throw new Error('not strict base64url without padding');
+  }
+  const out = new Uint8Array(Buffer.from(s, 'base64url'));
+  if (Buffer.from(out).toString('base64url') !== s) {
+    throw new Error('base64url has non-zero trailing bits');
+  }
+  return out;
+}
+
+/**
+ * Decode an ML-DSA-44 proofValue to exactly 2420 bytes. The specified form is
+ * multibase base64url without padding ("u"), read strictly; the pre-alignment
+ * base58btc form ("z") is accepted for credentials already issued.
+ */
+export function decodeMlDsaProofValue(proofValue: unknown): Uint8Array {
+  if (typeof proofValue !== 'string' || proofValue.length === 0) {
+    throw new Error('ml-dsa proof missing proofValue');
+  }
+  let sig: Uint8Array;
   if (proofValue.startsWith('u')) {
-    return new Uint8Array(Buffer.from(proofValue.slice(1), 'base64url'));
+    sig = decodeBase64UrlStrict(proofValue.slice(1));
+  } else if (proofValue.startsWith('z')) {
+    sig = b58decode(proofValue.slice(1));
+  } else {
+    throw new Error('proofValue must be multibase base64url (u) or base58btc (z)');
   }
-  if (proofValue.startsWith('z')) {
-    return b58decode(proofValue.slice(1));
+  if (sig.length !== MLDSA44_SIG_SIZE) {
+    throw new Error(`ML-DSA-44 proofValue must decode to ${MLDSA44_SIG_SIZE} bytes, got ${sig.length}`);
   }
-  throw new Error('proofValue must be multibase base64url (u) or base58btc (z)');
+  return sig;
+}
+
+function checkMlDsaPublicKey(key: Uint8Array): void {
+  if (!(key instanceof Uint8Array) || key.length !== MLDSA44_PUBLIC_KEY_SIZE) {
+    throw new Error(`ML-DSA-44 public key must be ${MLDSA44_PUBLIC_KEY_SIZE} bytes`);
+  }
 }
 
 export interface BuildDualProofOptions {
@@ -333,13 +379,26 @@ export function isMlDsaCryptosuite(cryptosuite: unknown): boolean {
 
 /**
  * Verify a dual proof: both the Ed25519 and the ML-DSA-44 proof in the array
- * MUST validate. Returns true only if both are present and every proof in the
- * set validates. Accepts the pre-alignment `mldsa44-jcs-2026` identifier, a
- * base58btc ML-DSA proofValue, and the pre-alignment signing input.
+ * MUST validate. Returns true only if both are present and every proof of
+ * those two kinds in the set validates. Accepts the pre-alignment
+ * `mldsa44-jcs-2026` identifier, a base58btc ML-DSA proofValue, and the
+ * pre-alignment signing input.
  *
- * SECURITY: no proof in the set is ever skipped. A proof carrying a
- * cryptosuite this function cannot check throws rather than being ignored, and
- * a single failing member fails the whole set.
+ * The rules, in order:
+ *
+ * - `proof` must be an array of proof objects; a member that is not an
+ *   object makes the set malformed (throws).
+ * - Every `eddsa-jcs-2022` member must verify with the Ed25519 key, and every
+ *   ML-DSA-44 member (exact `DataIntegrityProof` type, exact cryptosuite,
+ *   proofValue of exactly 2420 bytes) with the ML-DSA-44 key. One failing
+ *   member fails the whole set.
+ * - A member with a cryptosuite this function does not know is not checked
+ *   and counts for nothing: it can never stand in for a missing or failing
+ *   Ed25519 or ML-DSA-44 proof. This lets a set carry a future cryptosuite
+ *   without breaking verifiers that predate it.
+ *
+ * Binding each member to the issuer (proofPurpose and verificationMethod) is
+ * the caller's job; {@link Verifier.verify} does it for every member.
  */
 export function verifyDualProof(
   credential: Record<string, unknown>,
@@ -350,45 +409,40 @@ export function verifyDualProof(
   if (!Array.isArray(proofs)) {
     throw new Error('dual proof requires a proof array');
   }
+  for (const entry of proofs) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new Error('dual proof requires a proof array of proof objects');
+    }
+  }
+  checkMlDsaPublicKey(mldsa44PublicKey);
   const base = stripProof(credential);
 
-  let edSeen = false;
-  let mlSeen = false;
-  let allOk = true;
-
+  let edOk = false;
+  let mlOk = false;
   for (const entry of proofs as DataIntegrityProof[]) {
-    const cryptosuite = entry?.cryptosuite;
+    const cryptosuite = entry.cryptosuite;
     if (cryptosuite === EDDSA_CRYPTOSUITE_ID) {
-      edSeen = true;
-      allOk = verifyProof({ ...base, proof: entry }, ed25519PublicKey) && allOk;
+      if (!verifyProof({ ...base, proof: entry }, ed25519PublicKey)) return false;
+      edOk = true;
     } else if (isMlDsaCryptosuite(cryptosuite)) {
-      mlSeen = true;
-      if (!entry.proofValue) {
-        throw new Error('ml-dsa proof missing proofValue');
+      if (entry.type !== PROOF_TYPE) {
+        throw new Error(`Unexpected proof type: ${String(entry.type)}`);
       }
-      const sig = decodeProofValue(entry.proofValue);
+      const sig = decodeMlDsaProofValue(entry.proofValue);
+      checkProofContext(base, entry as unknown as Record<string, unknown>);
       const unsigned: Partial<DataIntegrityProof> = { ...entry };
       delete unsigned.proofValue;
       const unsignedProof = unsigned as unknown as Record<string, unknown>;
 
       const ml = getMlDsa44();
-      let mlOk = ml.verify(mldsa44PublicKey, hashData(base, unsignedProof), sig);
-      if (!mlOk) {
-        mlOk = ml.verify(
-          mldsa44PublicKey,
-          legacyProofDigest(base, unsignedProof),
-          sig
-        );
-      }
-      allOk = mlOk && allOk;
+      const ok =
+        ml.verify(mldsa44PublicKey, hashData(base, unsignedProof), sig) ||
+        ml.verify(mldsa44PublicKey, legacyProofDigest(base, unsignedProof), sig);
+      if (!ok) return false;
+      mlOk = true;
     }
-    // A proof for an unrecognized cryptosuite is ignored, so a proof set may
-    // carry an additional future cryptosuite without breaking a verifier that
-    // predates it. This is safe because acceptance still requires both known
-    // members to be present and to verify; an unrecognized proof can never
-    // stand in for a missing or failing known proof.
   }
-  return edSeen && mlSeen && allOk;
+  return edOk && mlOk;
 }
 
 /**
