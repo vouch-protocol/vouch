@@ -309,3 +309,11 @@ def test_expired_entries_leave_in_expiry_order():
     # An expired key recorded again is tracked under its new expiry.
     assert t.check_and_mark_sync("mid", now + 400, now=now + 150) is True
     assert t.check_and_mark_sync("mid", now + 400, now=now + 350) is False
+
+
+def test_default_capacity_is_one_million_live_entries():
+    from vouch.nonce import DEFAULT_MAX_LIVE_ENTRIES, NonceTrackerFactory
+
+    assert DEFAULT_MAX_LIVE_ENTRIES == 1_000_000
+    assert MemoryNonceTracker().stats["max_size"] == 1_000_000
+    assert NonceTrackerFactory.create_memory().stats["max_size"] == 1_000_000

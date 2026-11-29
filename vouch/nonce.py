@@ -34,6 +34,11 @@ from typing import Any, Optional, Union
 logger = logging.getLogger(__name__)
 
 
+# The most live entries the in-memory store keeps (the same default in every
+# language). Entries leave when their credential expires.
+DEFAULT_MAX_LIVE_ENTRIES = 1_000_000
+
+
 class NonceStoreError(Exception):
     """The replay store could not answer. Callers refuse the credential."""
 
@@ -153,22 +158,24 @@ class MemoryNonceTracker(NonceTrackerInterface):
     """
     In-memory replay store with automatic expiration.
 
-    Suitable for single-instance deployments. For multi-instance
-    deployments, use RedisNonceTracker.
+    Suitable for single-instance deployments. For several servers or very
+    high traffic, use the shared Redis store (RedisNonceTracker).
 
-    Keys are stored as SHA-256 hashes, so a long key costs no more memory
-    than a short one. When the store holds ``max_size`` live entries it
-    refuses new ones (:class:`NonceStoreFullError`) instead of forgetting a
-    live one, which would let that credential be replayed.
+    Each entry lives only until its credential's own expiry, so ``max_size``
+    (default 1,000,000) bounds the credentials alive at the same moment. Keys
+    are stored as SHA-256 hashes, so a long key costs no more memory than a
+    short one. When the store holds ``max_size`` live entries it first drops
+    expired ones, then refuses new ones (:class:`NonceStoreFullError`) instead
+    of forgetting a live one, which would let that credential be replayed.
 
     Example:
-        >>> tracker = MemoryNonceTracker(max_size=100000)
+        >>> tracker = MemoryNonceTracker()
         >>> key = replay_key(issuer_did, proof["proofValue"])
         >>> if not tracker.check_and_mark_sync(key, replay_expiry(valid_until, 30)):
         ...     raise ValueError("credential already used")
     """
 
-    def __init__(self, max_size: int = 100000, cleanup_interval: int = 60):
+    def __init__(self, max_size: int = DEFAULT_MAX_LIVE_ENTRIES, cleanup_interval: int = 60):
         """
         Initialize the memory replay store.
 
@@ -434,7 +441,7 @@ class NonceTrackerFactory:
     """Factory for creating appropriate nonce tracker."""
 
     @staticmethod
-    def create_memory(max_size: int = 100000) -> MemoryNonceTracker:
+    def create_memory(max_size: int = DEFAULT_MAX_LIVE_ENTRIES) -> MemoryNonceTracker:
         """Create an in-memory nonce tracker."""
         return MemoryNonceTracker(max_size=max_size)
 
@@ -445,6 +452,7 @@ class NonceTrackerFactory:
 
 
 __all__ = [
+    "DEFAULT_MAX_LIVE_ENTRIES",
     "NonceStoreError",
     "NonceStoreFullError",
     "NonceEntry",
