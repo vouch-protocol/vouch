@@ -71,6 +71,26 @@ def _expiry(expires_at: Union[int, float]) -> float:
     return value
 
 
+def check_replay_window(seconds: Union[int, float]) -> float:
+    """Return ``seconds`` when it is a usable replay window (a positive number).
+
+    The window is the longest validity a credential may have and still be
+    remembered as used. Zero would track nothing and a negative window means
+    nothing at all, so both are refused rather than silently accepted.
+
+    Raises:
+        ValueError: not a number (``bool`` counts as not a number), not finite,
+            zero, or negative.
+    """
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+        raise ValueError(
+            f"max_replay_window must be a number of seconds, not {type(seconds).__name__}"
+        )
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError("max_replay_window must be a positive, finite number of seconds")
+    return float(seconds)
+
+
 def replay_key(issuer: str, proof_value: str) -> str:
     """The replay key for a credential: its issuer and the SHA-256 of the proof value.
 
@@ -207,14 +227,16 @@ class MemoryNonceTracker(NonceTrackerInterface):
         until = _expiry(expires_at)
         with self._lock:
             moment = time.time() if now is None else _expiry(now)
-            self._maybe_cleanup_now()
+            self._maybe_cleanup_now(moment)
             current = self._nonces.get(stored)
             if current is not None:
-                if moment < current:
+                # Up to and including its keep-until time the credential is
+                # still accepted by the window check, so it is still a replay.
+                if moment <= current:
                     self._stats["replays_blocked"] += 1
                     return False
                 del self._nonces[stored]
-            if until <= moment:
+            if until < moment:
                 # Already past its window: the window check refuses it, so
                 # there is nothing to remember.
                 return True
@@ -241,7 +263,7 @@ class MemoryNonceTracker(NonceTrackerInterface):
             self._maybe_cleanup_now()
             expires_at = self._nonces.get(stored)
             if expires_at is not None:
-                if time.time() < expires_at:
+                if time.time() <= expires_at:
                     self._stats["replays_blocked"] += 1
                     return True
                 del self._nonces[stored]
@@ -279,7 +301,7 @@ class MemoryNonceTracker(NonceTrackerInterface):
         moment = time.time() if now is None else now
         removed = 0
         heap = self._expiries
-        while heap and heap[0][0] <= moment:
+        while heap and heap[0][0] < moment:
             until, key = heapq.heappop(heap)
             # Skip a heap entry left behind when the key was re-recorded.
             if self._nonces.get(key) == until:
@@ -295,11 +317,15 @@ class MemoryNonceTracker(NonceTrackerInterface):
         """Run cleanup if interval has passed."""
         self._maybe_cleanup_now()
 
-    def _maybe_cleanup_now(self) -> None:
-        """Run cleanup if the interval has passed. The caller holds the lock."""
+    def _maybe_cleanup_now(self, moment: Optional[float] = None) -> None:
+        """Run cleanup if the interval has passed. The caller holds the lock.
+
+        Expiry is judged at ``moment`` (the caller's clock when it gave one),
+        so an entry is never dropped while the caller still counts it live.
+        """
         now = time.time()
         if now - self._last_cleanup >= self._cleanup_interval:
-            self._cleanup_now()
+            self._cleanup_now(moment)
             self._last_cleanup = now
 
     @property
@@ -354,9 +380,10 @@ class RedisNonceTracker(NonceTrackerInterface):
         """Seconds to keep a key, or None when it is already past its window."""
         moment = time.time() if now is None else _expiry(now)
         until = _expiry(expires_at)
-        if until <= moment:
+        if until < moment:
             return None
-        return int(math.ceil(until - moment)) + max(int(self._grace_period), 0)
+        # At the boundary itself the key must still be kept: at least 1 second.
+        return max(int(math.ceil(until - moment)) + max(int(self._grace_period), 0), 1)
 
     def check_and_mark_sync(
         self, key: str, expires_at: Union[int, float], now: Optional[float] = None
@@ -462,4 +489,5 @@ __all__ = [
     "NonceTrackerFactory",
     "replay_key",
     "replay_expiry",
+    "check_replay_window",
 ]

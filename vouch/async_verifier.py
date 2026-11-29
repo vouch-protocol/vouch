@@ -67,8 +67,8 @@ class AsyncVerifier:
     did:key or its did:web document), the delegation chain needs trusted
     roots, and credentialStatus is checked by default.
 
-    Replay: Vouch Protocol remembers every credential it accepts until it
-    expires, so the same credential can never be used twice. Each
+    Replay: Vouch Protocol remembers every short-lived credential (valid 12
+    hours or less) it accepts until it expires, so the same credential can never be used twice. Each
     AsyncVerifier keeps its own in-memory store by default; if you run more
     than one server, give them one shared store (for example
     :class:`~vouch.nonce.RedisNonceTracker`) as ``nonce_tracker``. The store is
@@ -161,7 +161,9 @@ class AsyncVerifier:
         self._check_status = check_status
         self._status_fetch = status_fetch
         self._require_post_quantum = require_post_quantum
-        self._max_replay_window = max_replay_window
+        from vouch.nonce import check_replay_window
+
+        self._max_replay_window = check_replay_window(max_replay_window)
         self._fetch_budget = fetch_budget_seconds
         self._http_timeout = http_timeout
         self._max_connections = max_connections

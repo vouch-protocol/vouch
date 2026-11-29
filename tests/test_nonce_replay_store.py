@@ -98,7 +98,9 @@ def test_expiry_follows_the_callers_clock():
     now = 2_000_000.0
     assert t.check_and_mark_sync("k", now + 30, now=now)
     assert t.check_and_mark_sync("k", now + 30, now=now + 29.9) is False
-    assert t.check_and_mark_sync("k", now + 30, now=now + 30) is True
+    # At the keep-until time itself the window still accepts it: still a replay.
+    assert t.check_and_mark_sync("k", now + 30, now=now + 30) is False
+    assert t.check_and_mark_sync("k", now + 30, now=now + 30.5) is True
 
 
 def test_already_expired_key_is_not_stored():
@@ -317,3 +319,77 @@ def test_default_capacity_is_one_million_live_entries():
     assert DEFAULT_MAX_LIVE_ENTRIES == 1_000_000
     assert MemoryNonceTracker().stats["max_size"] == 1_000_000
     assert NonceTrackerFactory.create_memory().stats["max_size"] == 1_000_000
+
+
+# ---------------------------------------------------------------------------
+# The boundary: at validUntil + skew the window still accepts the credential
+# ---------------------------------------------------------------------------
+
+
+def test_second_presentation_at_until_plus_skew_is_a_replay():
+    t = MemoryNonceTracker()
+    now = 3_000_000.0
+    until = now + 300  # validUntil + skew
+    assert t.check_and_mark_sync("c", until, now=now) is True
+    assert t.check_and_mark_sync("c", until, now=until) is False
+
+
+def test_both_presentations_at_until_plus_skew_accept_once():
+    t = MemoryNonceTracker()
+    until = 3_000_300.0
+    assert t.check_and_mark_sync("c", until, now=until) is True
+    assert t.check_and_mark_sync("c", until, now=until) is False
+    assert t.stats["active"] == 1
+
+
+def test_skew_zero_both_at_valid_until_accept_once():
+    t = MemoryNonceTracker()
+    until = 3_000_000.0
+    assert t.check_and_mark_sync("c", until, now=until) is True
+    assert t.check_and_mark_sync("c", until, now=until) is False
+
+
+def test_cleanup_judges_expiry_at_the_callers_clock():
+    t = MemoryNonceTracker(cleanup_interval=0)
+    old = 1_000_000.0  # far behind the wall clock
+    assert t.check_and_mark_sync("c", old + 60, now=old) is True
+    # A periodic cleanup on the wall clock would drop the entry; at the
+    # caller's clock it is still live, so this is still a replay.
+    assert t.check_and_mark_sync("c", old + 60, now=old + 1) is False
+
+
+def test_redis_keeps_a_key_at_the_boundary_for_at_least_a_second():
+    r = _FakeRedis()
+    t = RedisNonceTracker(r, grace_period=0)
+    assert asyncio.run(t.check_and_mark("x", 100.0, now=100.0)) is True
+    assert r.calls[0][1] == 1
+    assert asyncio.run(t.check_and_mark("x", 100.0, now=100.0)) is False
+
+
+def test_replay_window_must_be_positive():
+    from vouch.nonce import check_replay_window
+
+    assert check_replay_window(43200) == 43200.0
+    assert check_replay_window(0.5) == 0.5
+    for bad in (0, -1, -0.5, float("nan"), float("inf"), True, "60", None):
+        with pytest.raises(ValueError):
+            check_replay_window(bad)
+
+
+@pytest.mark.parametrize("bad", [0, -1, -60.0, float("nan"), True])
+def test_verifiers_refuse_a_bad_replay_window(bad):
+    from vouch.async_verifier import AsyncVerifier
+    from vouch.keys import generate_identity
+    from vouch.signer import Signer
+    from vouch.verifier import Verifier
+
+    with pytest.raises(ValueError):
+        Verifier(max_replay_window=bad)
+    with pytest.raises(ValueError):
+        AsyncVerifier(max_replay_window=bad)
+    kp = generate_identity("w.example")
+    cred = Signer(private_key=kp.private_key_jwk, did=kp.did).sign(
+        intent={"action": "a", "target": "t", "resource": "r"}
+    )
+    with pytest.raises(ValueError):
+        Verifier.verify(cred, public_key=kp.public_key_jwk, max_replay_window=bad)

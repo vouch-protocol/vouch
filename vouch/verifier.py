@@ -629,8 +629,14 @@ def replay_window_too_long(
     max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
 ) -> bool:
     """True when a verified credential's validity window is longer than the
-    replay window: it is meant to be shown many times, so it is not tracked."""
-    return _window_seconds(credential) > float(max_replay_window)
+    replay window: it is meant to be shown many times, so it is not tracked.
+
+    Raises:
+      ValueError: ``max_replay_window`` is not a positive number of seconds.
+    """
+    from .nonce import check_replay_window
+
+    return _window_seconds(credential) > check_replay_window(max_replay_window)
 
 
 # ---------------------------------------------------------------------------
@@ -749,7 +755,9 @@ class Verifier:
         self._check_status = check_status
         self._status_fetch = status_fetch
         self._require_post_quantum = require_post_quantum
-        self._max_replay_window = max_replay_window
+        from .nonce import check_replay_window
+
+        self._max_replay_window = check_replay_window(max_replay_window)
         self._fetch_budget = fetch_budget_seconds
         self._require_trusted_issuer = require_trusted_issuer
 
@@ -1197,6 +1205,9 @@ def _verify(
 
     # Caller configuration is checked first, so a bad setting is an error
     # whatever the credential holds.
+    from .nonce import check_replay_window
+
+    check_replay_window(max_replay_window)
     root_keys, root_dids = _resolve_roots(trusted_roots)
     for did, key in root_keys.items():
         source._trusted.setdefault(did, key)
