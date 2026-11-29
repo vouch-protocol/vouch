@@ -6,7 +6,7 @@
 //!      `@context`) and JCS-canonicalize it (RFC 8785).
 //!   2. JCS-canonicalize the unsecured document (the credential with no proof).
 //!   3. hashData = SHA-256(canonical proof configuration)
-//!                 || SHA-256(canonical document)   (64 bytes, config first).
+//!      || SHA-256(canonical document)   (64 bytes, config first).
 //!   4. Ed25519-sign hashData.
 //!   5. proofValue = "z" + base58btc(signature).
 //!
@@ -94,8 +94,8 @@ pub fn hash_data(credential: &Value, unsigned: &Map<String, Value>) -> Result<[u
     let document = unsecured_document(credential)?;
     let config = proof_configuration(&document, unsigned)?;
 
-    let config_hash = Sha256::digest(&jcs::canonicalize(&Value::Object(config)));
-    let document_hash = Sha256::digest(&jcs::canonicalize(&document));
+    let config_hash = Sha256::digest(jcs::canonicalize(&Value::Object(config)));
+    let document_hash = Sha256::digest(jcs::canonicalize(&document));
 
     let mut out = [0u8; 64];
     out[..32].copy_from_slice(&config_hash);
@@ -184,10 +184,10 @@ pub fn verify_proof(credential: &Value, raw_public_key: &[u8]) -> Result<bool> {
         .get("proofValue")
         .and_then(|v| v.as_str())
         .ok_or_else(|| CoreError::Json("missing proofValue".into()))?;
-    let body = proof_value
-        .strip_prefix('z')
-        .ok_or_else(|| CoreError::Json("proofValue must be multibase base58btc (z)".into()))?;
-    let signature = crate::multikey::decode_base58_bounded(body)?;
+    let signature = decode_ed25519_proof_value(proof_value)?;
+    if !proof_context_matches(credential, proof) {
+        return Ok(false);
+    }
 
     let mut unsigned = proof.clone();
     unsigned.remove("proofValue");
@@ -200,6 +200,32 @@ pub fn verify_proof(credential: &Value, raw_public_key: &[u8]) -> Result<bool> {
     // the Data Integrity alignment still verify.
     let legacy = legacy_proof_digest(credential, &unsigned)?;
     keys::verify(raw_public_key, &legacy, &signature)
+}
+
+/// Decode an `eddsa-jcs-2022` proofValue strictly: multibase base58btc ('z')
+/// that decodes to exactly 64 bytes.
+pub fn decode_ed25519_proof_value(proof_value: &str) -> Result<Vec<u8>> {
+    let body = proof_value
+        .strip_prefix('z')
+        .ok_or_else(|| CoreError::Json("proofValue must be multibase base58btc (z)".into()))?;
+    let signature = crate::multikey::decode_base58_bounded(body)?;
+    if signature.len() != keys::ED25519_SIGNATURE_LEN {
+        return Err(CoreError::InvalidSignatureLength {
+            expected: keys::ED25519_SIGNATURE_LEN,
+            got: signature.len(),
+        });
+    }
+    Ok(signature)
+}
+
+/// A proof may carry its own `@context`, but the signing input always uses the
+/// document's, so a proof `@context` that differs from the document's would be
+/// an unsigned field. Such a proof is refused.
+pub fn proof_context_matches(document: &Value, proof: &Map<String, Value>) -> bool {
+    match proof.get("@context") {
+        None => true,
+        Some(ctx) => document.get("@context") == Some(ctx),
+    }
 }
 
 /// Convenience: derive the public key from a seed and verify (for self-checks).

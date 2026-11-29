@@ -75,3 +75,57 @@ fn reencode_is_semantically_equivalent_to_shared_vector() {
         "Rust-encoded list must decode to the same bits as the shared vector"
     );
 }
+
+// ---------------------------------------------------------------------------
+// The strict profile and the full status check, against the shared vector.
+// ---------------------------------------------------------------------------
+
+fn strict_vector() -> Value {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../test-vectors/bitstring-status-list/strict-profile.json"
+    );
+    serde_json::from_str(&fs::read_to_string(path).expect("read strict status vector"))
+        .expect("parse strict status vector")
+}
+
+#[test]
+fn strict_profile_cases_match_reference() {
+    let v = strict_vector();
+    let cases = v["profile_cases"].as_array().expect("profile cases");
+    assert!(cases.len() > 90);
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let got = verify_status(&case["credentialStatus"], &case["statusListCredential"]);
+        if case["expected"]["error"] == Value::Bool(true) {
+            assert!(got.is_err(), "case {name} must be refused, got {got:?}");
+        } else {
+            let want = case["expected"]["bit"].as_bool().unwrap();
+            assert_eq!(got.ok(), Some(want), "case {name}");
+        }
+    }
+}
+
+#[test]
+fn full_status_check_matches_reference() {
+    use vouch_core::status_list::check_credential_status;
+    let v = strict_vector();
+    let now = v["now"].as_str().unwrap();
+    let skew = v["clockSkewSeconds"].as_i64().unwrap();
+    let cases = v["credential_cases"].as_array().expect("credential cases");
+    assert!(cases.len() > 20);
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let lists = case["statusLists"].as_object().expect("statusLists");
+        // The issuer is a did:key, so the key comes from the DID (None).
+        let got = check_credential_status(&case["credential"], lists, None, None, now, skew)
+            .unwrap_or_else(|e| panic!("case {name}: {e}"));
+        assert_eq!(
+            got.reason,
+            case["expected"].as_str().unwrap(),
+            "case {name}: {got:?}"
+        );
+        let ok = matches!(got.reason, "status_ok" | "no_status");
+        assert_eq!(got.ok, ok, "case {name}");
+    }
+}
