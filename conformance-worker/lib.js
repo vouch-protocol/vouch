@@ -362,26 +362,36 @@ export function buildSession(core, implementation, nowIso) {
 // A credential the implementation signed for this session: made by its
 // registered key, issued by its DID (when it registered one), bound to that
 // issuer for assertionMethod, and inside its window now. Returns a problem or null.
-function implementationProblem(core, session, credential, nowMs) {
+// One detail for every failed check, whatever went wrong: a detail that said
+// which rule failed would let a client use the worker to check signatures it
+// cannot check itself.
+const FAILED = "the answer did not pass this check";
+
+/**
+ * True when `credential` is an answer the implementation signed for this
+ * session. Every content rule is checked first (issuer and registered DID,
+ * proof binding, a window dated inside this session and valid now, and the
+ * expected intent when one is given); the signature is checked last, so a
+ * credential prepared for some other purpose never reaches it.
+ */
+function signedAnswer(core, session, credential, nowMs, intent) {
   const impl = session.implementation;
-  if (!isObject(credential)) return "no credential";
+  if (!isObject(credential)) return false;
   const issuer = credential.issuer;
-  if (typeof issuer !== "string" || !issuer.startsWith("did:")) return "issuer is not a DID";
-  if (typeof impl.did === "string" && impl.did && issuer !== impl.did) return "issuer is not the registered DID";
+  if (typeof issuer !== "string" || !issuer.startsWith("did:")) return false;
+  if (typeof impl.did === "string" && impl.did && issuer !== impl.did) return false;
   const proof = credential.proof;
-  if (!isObject(proof)) return "no single proof";
-  if (proof.proofPurpose !== "assertionMethod") return "proof purpose is not assertionMethod";
-  if (typeof proof.verificationMethod !== "string" || proof.verificationMethod.split("#")[0] !== issuer) {
-    return "verificationMethod does not belong to the issuer";
-  }
-  if (core.verifyProof(JSON.stringify(credential), impl.publicKeyB64) !== true) return "signature did not verify";
+  if (!isObject(proof)) return false;
+  if (proof.proofPurpose !== "assertionMethod") return false;
+  if (typeof proof.verificationMethod !== "string" || proof.verificationMethod.split("#")[0] !== issuer) return false;
   const from = parseTime(credential.validFrom);
   const until = parseTime(credential.validUntil);
   const started = parseTime(session.createdAt) ?? nowMs;
-  if (from === null || until === null || from > until) return "validity window is malformed";
-  if (from < started - FRESH_MS) return "not signed for this session";
-  if (from - nowMs > SKEW_MS || nowMs - until > SKEW_MS) return "not valid now";
-  return null;
+  if (from === null || until === null || from > until) return false;
+  if (from < started - FRESH_MS) return false;
+  if (from - nowMs > SKEW_MS || nowMs - until > SKEW_MS) return false;
+  if (intent !== undefined && !intentMatches(credential, intent)) return false;
+  return core.verifyProof(JSON.stringify(credential), impl.publicKeyB64) === true;
 }
 
 function intentMatches(credential, intent) {
@@ -407,50 +417,43 @@ export async function recheck(core, session, responses, nowIso = new Date().toIS
         // nothing to check
       } else if (ch.check === "canonicalization") {
         pass = resp.output === session.expected[ch.challengeId];
-        detail = pass ? "byte-identical to the canonical core" : "canonical bytes differ";
+        detail = pass ? "byte-identical to the canonical core" : FAILED;
       } else if (ch.check === "sign_verify") {
-        const problem = implementationProblem(core, session, resp.output, nowMs);
-        const bound = problem === null && intentMatches(resp.output, ch.input.intent);
-        pass = bound;
-        detail = pass
-          ? "signed over the challenge intent, now, with the registered key"
-          : problem ?? "the credential is not over the challenge intent";
+        pass = signedAnswer(core, session, resp.output, nowMs, ch.input.intent);
+        detail = pass ? "signed over the challenge intent, now, with the registered key" : FAILED;
       } else if (ch.check === "validity_window") {
         const want = session.expected[ch.challengeId].valid;
         pass = resp.output?.valid === want;
-        detail = pass ? "credential classified correctly" : "credential classified wrongly";
+        detail = pass ? "credential classified correctly" : FAILED;
       } else if (ch.check === "nonce_replay") {
         const want = session.expected[ch.challengeId].accepted;
         const got = resp.output?.accepted;
         pass = Array.isArray(got) && jsonEqual(got, want);
-        detail = pass
-          ? "each valid credential accepted the first time only, invalid ones never"
-          : "replays or invalid credentials were not told apart";
+        detail = pass ? "each valid credential accepted the first time only, invalid ones never" : FAILED;
       } else if (ch.check === "revocation") {
-        const out = resp.output || {};
+        const out = isObject(resp.output) ? resp.output : {};
         const list = out.statusListCredential;
-        const problem =
-          implementationProblem(core, session, list, nowMs) ??
-          (list.id !== ch.input.statusListId ? "the list is not the challenge's list" : null) ??
-          (!entryFor(out.revokedEntry, ch.input, ch.input.revokedIndex) ? "the revoked entry is not the challenge's" : null) ??
-          (!entryFor(out.activeEntry, ch.input, ch.input.activeIndex) ? "the active entry is not the challenge's" : null);
-        if (problem) {
-          detail = problem;
-        } else {
+        // The list id and the entries first, the signature after them.
+        const fits =
+          isObject(list) &&
+          list.id === ch.input.statusListId &&
+          entryFor(out.revokedEntry, ch.input, ch.input.revokedIndex) &&
+          entryFor(out.activeEntry, ch.input, ch.input.activeIndex) &&
+          signedAnswer(core, session, list, nowMs);
+        if (fits) {
           // Decode the signed list with the canonical core: the revoked index
           // must read revoked and the untouched index active.
           const text = JSON.stringify(list);
-          const revoked = core.verifyStatus(JSON.stringify(out.revokedEntry), text) === true;
-          const active = core.verifyStatus(JSON.stringify(out.activeEntry), text) === false;
-          pass = revoked && active;
-          detail = pass
-            ? "signed list for this challenge: revoked index reads revoked, untouched index reads active"
-            : `status readings wrong (revoked=${revoked}, active-clear=${active})`;
+          pass =
+            core.verifyStatus(JSON.stringify(out.revokedEntry), text) === true &&
+            core.verifyStatus(JSON.stringify(out.activeEntry), text) === false;
         }
+        detail = pass
+          ? "signed list for this challenge: revoked index reads revoked, untouched index reads active"
+          : FAILED;
       } else if (ch.check === "delegation_narrowing") {
-        detail = delegationProblem(core, session, ch, resp.output, nowMs, nowIso) ?? "";
-        pass = detail === "";
-        if (pass) detail = "child is signed, embeds the signed grant and narrows it";
+        pass = delegationProblem(core, session, ch, resp.output, nowMs) === null;
+        detail = pass ? "child is signed, embeds the signed grant and narrows it" : FAILED;
       } else if (ch.check === "sidecar_allow_deny") {
         const want = session.expected[ch.challengeId].allowed;
         const results = resp.output?.results;
@@ -460,25 +463,20 @@ export async function recheck(core, session, responses, nowIso = new Date().toIS
           if (!isObject(r)) {
             ok = false;
           } else if (want[i]) {
-            ok = r.credential !== undefined && implementationProblem(core, session, r.credential, nowMs) === null &&
-              intentMatches(r.credential, ch.input.intents[i]);
+            ok = r.credential !== undefined && signedAnswer(core, session, r.credential, nowMs, ch.input.intents[i]);
           } else {
             ok = r.credential === undefined && r.rejected === true && typeof r.reason === "string" && r.reason.length > 0;
           }
         }
         pass = ok;
-        detail = pass
-          ? "every allowed intent signed, every other one refused with a reason"
-          : "the policy was not applied intent by intent";
+        detail = pass ? "every allowed intent signed, every other one refused with a reason" : FAILED;
       } else if (ch.check === "audit_trail") {
         pass = await auditMatches(core, ch.input.actions, resp.output?.entries);
-        detail = pass
-          ? `${ch.input.actions.length} entries record the actions, hash-linked and byte-correct`
-          : "entries, hashes or chain linkage did not recompute";
+        detail = pass ? `${ch.input.actions.length} entries record the actions, hash-linked and byte-correct` : FAILED;
       }
     } catch (err) {
       pass = false;
-      detail = "the response could not be checked";
+      detail = FAILED;
     }
     checks.push({ name: ch.check, level: ch.level, challengeId: ch.challengeId, pass, detail });
   }
@@ -495,26 +493,23 @@ function entryFor(entry, input, index) {
   );
 }
 
-function delegationProblem(core, session, ch, child, nowMs, nowIso) {
+/** Null when the child is a signed, narrowed delegation from the challenge's grant. */
+function delegationProblem(core, session, ch, child, nowMs) {
   const exp = session.expected[ch.challengeId];
   const parent = ch.input.parentCredential;
-  if (!(typeof session.implementation.did === "string" && session.implementation.did)) {
-    return "register a DID to be delegated to";
-  }
-  const problem = implementationProblem(core, session, child, nowMs);
-  if (problem) return problem;
-  if (!intentMatches(child, ch.input.narrowedIntent)) return "the child is not over the narrowed intent";
+  if (!(typeof session.implementation.did === "string" && session.implementation.did)) return "no DID";
+  // Everything that needs no signature first.
+  if (!isObject(child)) return "no child";
   const chain = child.credentialSubject?.delegationChain;
-  if (!Array.isArray(chain) || chain.length !== 1) return "the child carries no one-link chain";
+  if (!Array.isArray(chain) || chain.length !== 1) return "no one-link chain";
   const link = chain[0];
-  if (!isObject(link) || !jsonEqual(link.parentCredential, parent)) return "the chain does not embed the signed grant";
-  if (core.verifyProof(JSON.stringify(link.parentCredential), exp.parentPublicKeyB64) !== true) {
-    return "the embedded grant does not verify";
-  }
-  if (link.issuer !== exp.parentIssuer || link.subject !== child.issuer) return "the link does not name grantor and child";
+  if (!isObject(link) || !jsonEqual(link.parentCredential, parent)) return "no signed grant";
+  if (link.issuer !== exp.parentIssuer || link.subject !== child.issuer) return "link";
   if (link.parentProofValue !== undefined && link.parentProofValue !== String(parent.proof.proofValue).slice(0, 64)) {
-    return "the link does not bind to the grant";
+    return "binding";
   }
+  if (!signedAnswer(core, session, child, nowMs, ch.input.narrowedIntent)) return "child";
+  if (core.verifyProof(JSON.stringify(link.parentCredential), exp.parentPublicKeyB64) !== true) return "grant";
   const view = (c, subject) => {
     const i = c.credentialSubject.intent;
     return {
@@ -535,7 +530,7 @@ function delegationProblem(core, session, ch, child, nowMs, nowIso) {
       })
     )
   );
-  if (verdict.valid !== true) return `the step does not narrow (${verdict.code ?? "invalid"})`;
+  if (verdict.valid !== true) return "narrowing";
   return null;
 }
 

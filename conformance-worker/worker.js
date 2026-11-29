@@ -22,6 +22,18 @@ import {
 } from "./lib.js";
 
 const SESSION_TTL = 600; // seconds
+// Sessions one client address may open per hour. Each session's answers are
+// checked once; a client has no use for many sessions except to probe.
+const SESSIONS_PER_HOUR = 20;
+
+async function allowSession(request, env) {
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const key = `rate:${Math.floor(Date.now() / 3_600_000)}:${ip}`;
+  const count = Number((await env.CONFORMANCE.get(key)) || "0");
+  if (count >= SESSIONS_PER_HOUR) return false;
+  await env.CONFORMANCE.put(key, String(count + 1), { expirationTtl: 7200 });
+  return true;
+}
 
 let ready;
 async function loadCore() {
@@ -59,6 +71,7 @@ export default {
 };
 
 async function createSession(request, env) {
+  if (!(await allowSession(request, env))) return json({ error: "too many sessions; try again later" }, 429);
   const c = await loadCore();
   const body = await request.json();
   const implementation = body.implementation || {};

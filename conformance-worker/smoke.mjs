@@ -325,5 +325,21 @@ const auditIn = session.challenges.find((c) => c.check === "audit_trail").input;
 const otherTrail = { entries: await auditEntries(auditIn.actions.map((a) => ({ ...a, resource: "something_else" }))) };
 ok("a trail of other actions fails", await failsCheck("audit_trail", replace("audit_trail", otherTrail)));
 
+// The worker is no signature oracle: registering a probe's own key and
+// submitting the probe as a sign_verify answer gives the same refusal and the
+// same detail whether its signature is good or not.
+const probes = session.challenges.filter((c) => c.check === "validity_window").map((c) => c.input);
+const answers = new Set();
+for (const p of probes) {
+  const s = buildSession(core, { name: "o", repo: "o/o", commit: "0", did: p.credential.issuer, publicKeyB64: p.publicKeyB64 }, now);
+  const r = (await recheck(core, s, [{ challengeId: "sign-0", output: p.credential }], now)).find((c) => c.challengeId === "sign-0");
+  answers.add(`${r.pass}|${r.detail}`);
+}
+ok("a probe submitted as an answer tells nothing about its signature", answers.size === 1 && [...answers][0].startsWith("false|"));
+const failedDetails = new Set(
+  (await recheck(core, session, [], now)).map((c) => c.detail)
+);
+ok("every failed check gives the same detail", failedDetails.size === 1);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
