@@ -25,6 +25,7 @@ import * as crypto from 'crypto';
 
 import { verifyProof } from './data-integrity';
 import { decode as decodeMultikey } from './multikey';
+import { isProtocolTime, windowState } from './timefmt';
 import type { Signer } from './signer';
 import type { CredentialPassport } from './types';
 import { PROTOCOL_VERSION, VC_CONTEXT_V2, VC_TYPE, VOUCH_CONTEXT_V1 } from './vc';
@@ -479,19 +480,18 @@ async function verifyTrustCredential(
     return { ok: false, reason: 'proof_malformed' };
   }
 
-  const now = Date.now();
-  const validFrom = parseIso8601(credential.validFrom);
-  const validUntil = parseIso8601(credential.validUntil);
-  if (validFrom === null || validUntil === null) {
+  let state: string;
+  try {
+    if (!isProtocolTime(credential.validFrom) || !isProtocolTime(credential.validUntil)) {
+      return { ok: false, reason: 'no_validity_window' };
+    }
+    state = windowState(new Date(), credential.validFrom, credential.validUntil, ctx.clockSkew);
+  } catch {
     return { ok: false, reason: 'no_validity_window' };
   }
-  const skewMs = ctx.clockSkew * 1000;
-  if (now - validUntil > skewMs) {
-    return { ok: false, reason: 'expired' };
-  }
-  if (validFrom - now > skewMs) {
-    return { ok: false, reason: 'not_yet_valid' };
-  }
+  if (state === 'expired') return { ok: false, reason: 'expired' };
+  if (state === 'not_yet_valid') return { ok: false, reason: 'not_yet_valid' };
+  if (state === 'inverted') return { ok: false, reason: 'no_validity_window' };
 
   return { ok: true };
 }
@@ -576,12 +576,6 @@ function issuerOf(credential: Record<string, unknown>): string | null {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function parseIso8601(value: unknown): number | null {
-  if (typeof value !== 'string' || !value) return null;
-  const t = Date.parse(value);
-  return Number.isNaN(t) ? null : t;
 }
 
 function iso(d: Date): string {

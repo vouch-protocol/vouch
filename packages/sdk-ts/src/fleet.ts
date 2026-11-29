@@ -11,8 +11,10 @@
  * the credential wire format is unchanged.
  */
 
-import { capabilityView, inherit, nonExpansion } from './attenuation';
 import * as crypto from 'crypto';
+
+import { capabilityView, inherit, nonExpansion } from './attenuation';
+import { tryParseProtocolTimeNs } from './timefmt';
 
 import { Signer } from './signer';
 import type { CredentialPassport, CredentialVerificationResult } from './types';
@@ -105,8 +107,11 @@ export async function verifyDelegatedChain(
     const result: CredentialVerificationResult = await verify(cred, key, {
       clockSkewSeconds: skew,
       // Grants embedded in a credential's own chain resolve from the trusted
-      // roots first (did:key issuers resolve offline).
+      // roots first (did:key issuers resolve offline), and a chain must start
+      // at one of them.
       keyResolver: (did: string) => trustedRoots[did],
+      trustedRoots,
+      allowDidResolution: opts.allowDidResolution,
     });
     if (!result.isValid || !result.passport) {
       return { ok: false, reason: `credential ${index} failed verification` };
@@ -217,10 +222,8 @@ function issuerOf(cred: VouchCredential | Record<string, unknown>): string | nul
 
 
 function windowWithin(child: CredentialPassport, parent: CredentialPassport): boolean {
-  const cFrom = Date.parse(child.validFrom);
-  const cUntil = Date.parse(child.validUntil);
-  const pFrom = Date.parse(parent.validFrom);
-  const pUntil = Date.parse(parent.validUntil);
-  if ([cFrom, cUntil, pFrom, pUntil].some((n) => Number.isNaN(n))) return false;
+  const t = [child.validFrom, child.validUntil, parent.validFrom, parent.validUntil].map(tryParseProtocolTimeNs);
+  if (t.some((n) => n === null)) return false;
+  const [cFrom, cUntil, pFrom, pUntil] = t as bigint[];
   return cFrom >= pFrom && cUntil <= pUntil;
 }

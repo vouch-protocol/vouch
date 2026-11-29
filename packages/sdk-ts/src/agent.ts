@@ -31,10 +31,11 @@ import {
   resolveDefaultStore,
   StoredIdentity,
 } from './keystore';
+import { ed25519KeyFromDidKey } from './did-resolve';
 import { Signer, generateIdentity } from './signer';
 import type { CredentialVerificationResult, SignOptions } from './types';
 import type { VouchCredential } from './vc';
-import { Verifier, verify } from './verifier';
+import { Verifier, verify, type VerifyOptions } from './verifier';
 
 export interface AgentCreateOptions {
   defaultExpirySeconds?: number;
@@ -48,7 +49,8 @@ export interface AgentCreateOptions {
   allowKeyExport?: boolean;
 }
 
-export interface AgentVerifyOptions {
+/** Options for {@link Agent.verify}: every option of `verify()` is accepted. */
+export interface AgentVerifyOptions extends VerifyOptions {
   publicKey?: crypto.KeyObject | string | Record<string, unknown>;
   clockSkewSeconds?: number;
 }
@@ -138,7 +140,16 @@ export class Agent {
     return agent;
   }
 
-  /** Rehydrate an Agent from stored keys (no new identity is minted). */
+  /**
+   * Rehydrate an Agent from stored keys (no new identity is minted).
+   *
+   * The keys must belong together: a `publicKeyJwk`, when given, must be the
+   * public half of `privateKeyJwk`, and a did:key DID must name that same key
+   * (a did:web DID names a document, so it cannot be checked offline).
+   *
+   * @throws IdentityError the key is not an Ed25519 private key, or the public
+   *   key or the did:key does not belong to it.
+   */
   static load(
     privateKeyJwk: string,
     did: string,
@@ -148,7 +159,41 @@ export class Agent {
       allowKeyExport?: boolean;
     }
   ): Agent {
-    const publicKeyJwk = opts?.publicKeyJwk ?? publicJwkFromPrivate(privateKeyJwk);
+    let derived: string;
+    try {
+      derived = publicJwkFromPrivate(privateKeyJwk);
+    } catch {
+      throw new IdentityError('Agent.load: the private key is not an Ed25519 private JWK');
+    }
+    const derivedX = (JSON.parse(derived) as { x: string }).x;
+    if (opts?.publicKeyJwk !== undefined) {
+      let statedX: unknown;
+      try {
+        const stated = JSON.parse(opts.publicKeyJwk) as Record<string, unknown>;
+        statedX = stated.kty === 'OKP' && stated.crv === 'Ed25519' ? stated.x : undefined;
+      } catch {
+        statedX = undefined;
+      }
+      if (statedX !== derivedX) {
+        throw new IdentityError('Agent.load: the public key does not belong to the private key');
+      }
+    }
+    if (typeof did !== 'string' || !did.startsWith('did:')) {
+      throw new IdentityError('Agent.load: the DID is not a DID');
+    }
+    if (did.startsWith('did:key:')) {
+      let named: string | undefined;
+      try {
+        const k = ed25519KeyFromDidKey(did).export({ format: 'jwk' }) as { x?: string };
+        named = k.x;
+      } catch {
+        named = undefined;
+      }
+      if (named !== derivedX) {
+        throw new IdentityError(`Agent.load: ${did} does not name this private key`);
+      }
+    }
+    const publicKeyJwk = opts?.publicKeyJwk ?? derived;
     const identity: StoredIdentity = { privateKeyJwk, publicKeyJwk, did };
     const signer = Signer.fromKeypair(
       { privateKeyJwk, did },
@@ -236,11 +281,12 @@ export class Agent {
     credential: VouchCredential | Record<string, unknown> | string,
     opts?: AgentVerifyOptions
   ): Promise<CredentialVerificationResult> {
-    const skew = opts?.clockSkewSeconds ?? 30;
-    if (opts?.publicKey === undefined && issuerOf(credential) === this.did) {
-      return Verifier.verify(credential, this.identity.publicKeyJwk, skew);
+    const { publicKey, clockSkewSeconds, ...rest } = opts ?? {};
+    const skew = clockSkewSeconds ?? 30;
+    if (publicKey === undefined && issuerOf(credential) === this.did) {
+      return Verifier.verify(credential, this.identity.publicKeyJwk, skew, rest);
     }
-    return verify(credential, opts?.publicKey, { clockSkewSeconds: skew });
+    return verify(credential, publicKey, { ...rest, clockSkewSeconds: skew });
   }
 
   /**
@@ -306,6 +352,7 @@ function publicJwkFromPrivate(privateKeyJwk: string): string {
     key: JSON.parse(privateKeyJwk) as crypto.JsonWebKey,
     format: 'jwk',
   });
+  if (priv.asymmetricKeyType !== 'ed25519') throw new Error('not an Ed25519 private key');
   const pub = crypto.createPublicKey(priv);
   const jwk = pub.export({ format: 'jwk' });
   return JSON.stringify(jwk);

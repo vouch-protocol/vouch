@@ -20,6 +20,7 @@ import * as crypto from 'crypto';
 
 import { buildProof, verifyProof, type BuildProofOptions } from './data-integrity';
 import { decode as decodeMultikey } from './multikey';
+import { parseProtocolTime, windowState } from './timefmt';
 import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1, VC_TYPE } from './vc';
 
 export const AUTHORITY_STATE_TYPE = 'AuthorityState';
@@ -142,7 +143,7 @@ export function buildAuthorityState(
     const base =
       opts.validFrom instanceof Date
         ? opts.validFrom
-        : new Date(Date.parse(validFrom));
+        : parseProtocolTime(validFrom);
     const seconds = opts.validSeconds ?? 300;
     validUntil = isoString(new Date(base.getTime() + seconds * 1000));
   }
@@ -403,16 +404,14 @@ function verifyTemporal(
   nowIso: string,
   clockSkewSeconds: number
 ): boolean {
-  const now = Date.parse(nowIso);
-  const validFrom = Date.parse(credential.validFrom as string);
-  const validUntil = Date.parse(credential.validUntil as string);
-  if (Number.isNaN(now) || Number.isNaN(validFrom) || Number.isNaN(validUntil)) {
+  // The one strict protocol-time grammar, compared to the nanosecond. A
+  // missing bound, a malformed time or skew, or an inverted window is false.
+  if (credential.validFrom === undefined || credential.validUntil === undefined) return false;
+  try {
+    return windowState(nowIso, credential.validFrom, credential.validUntil, clockSkewSeconds) === 'ok';
+  } catch {
     return false;
   }
-  const skewMs = clockSkewSeconds * 1000;
-  if (now - validUntil > skewMs) return false;
-  if (validFrom - now > skewMs) return false;
-  return true;
 }
 
 function coerceEd25519PublicKey(

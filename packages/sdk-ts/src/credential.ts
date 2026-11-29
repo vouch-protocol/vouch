@@ -10,6 +10,7 @@
 
 import * as crypto from 'crypto';
 
+import { tryParseProtocolTimeNs } from './timefmt';
 import type { CredentialVerificationResult } from './types';
 import type { DelegationLink, Intent, VouchCredential } from './vc';
 import { verify } from './verifier';
@@ -74,9 +75,9 @@ export class Credential {
   }
 
   get isExpired(): boolean {
-    const t = Date.parse(this.validUntil);
-    if (Number.isNaN(t)) return false;
-    return t < Date.now();
+    const t = tryParseProtocolTimeNs(this.validUntil);
+    if (t === null) return false;
+    return t < BigInt(Date.now()) * 1_000_000n;
   }
 
   get reputationScore(): number | undefined {

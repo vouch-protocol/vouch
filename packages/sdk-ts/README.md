@@ -50,6 +50,42 @@ if (result.isValid) {
 }
 ```
 
+## Verifying credentials
+
+A verdict of valid always means a signature was checked.
+
+```typescript
+import { verify, MemoryReplayStore } from '@vouch-protocol-official/sdk';
+
+// With no key, the issuer's key is found from its DID: a did:key offline, a
+// did:web from its DID document (only a key listed under assertionMethod).
+const r = await verify(credential);
+
+// Offline, with a key you already hold.
+const r2 = await verify(credential, issuerPublicKey);
+
+// A credential that carries a delegation chain needs the chain's trusted
+// starting point. A bare domain means its did:web.
+const r3 = await verify(credential, issuerPublicKey, { trustedRoots: ['yourcompany.com'] });
+```
+
+What the verifier checks, in order:
+
+1. The credential's shape: the VC 2.0 context first, the `VerifiableCredential` and `VouchCredential` types, an issuer DID, a supported `vouchVersion`, a non-empty `intent.resource`, and the validity window. Every proof must be made for `assertionMethod` by a verification method of the issuer, and a proof's `created` and `expires`, when present, are checked too.
+2. For a delegation chain: a chain larger than 1 MiB is refused, and the trusted starting points must be known, before any signature is checked. There is no fixed depth limit; pass `maxDepth` to set one.
+3. The issuer's key, then the signature. When no key can be found the answer is "no key to check the signature with". A post-quantum proof set needs both proofs; when you pass `mldsa44PublicKey` or `requirePostQuantum`, or the issuer's DID document publishes an ML-DSA-44 key, a classical proof alone is refused.
+4. The delegation chain: every grant's signature, linkage and window, and that no step is broader than the one before it.
+5. `credentialStatus`, when present, on the credential and on every grant. The status list is fetched over https with a deadline and a size limit, its signature and issuer are checked, and any failure refuses the credential (`revoked`, `suspended` or `status_unavailable`). Pass `checkStatus: false` to turn this off.
+6. Replay, when you pass a `replayStore`: each credential is accepted once. Without a store there is no replay tracking at all.
+
+The refusal reason is in `result.error`. A bad `clockSkewSeconds` (anything outside 0 to 120) or a `now` that is not a valid time throws, because it is a setting to fix rather than a credential to refuse.
+
+Trusted roots can come from three places, in this order: the call, then the `VOUCH_TRUSTED_ROOTS` environment variable (comma separated), then the list saved with `vouch trust yourcompany.com` in `~/.vouch/trusted_roots`. The last two are read on Node only. With none anywhere, a chained credential is refused with "the chain's starting point is not trusted: run `vouch trust yourcompany.com`".
+
+`Verifier.checkStructureOnly(credential)` checks shape and dates without any signature. It never says who made a credential, so use it to reject junk early, never to trust one.
+
+Times everywhere follow one strict grammar, `YYYY-MM-DDTHH:MM:SS[.fraction](Z|+HH:MM|-HH:MM)`, with real calendar days and up to nine fraction digits compared at full precision. Keys and signatures are checked strictly as well: an Ed25519 key or signature point that is not canonical or has small order is refused, and ML-DSA-44 keys use the registered multicodec `mldsa-44-pub` (0x1210). Saved identities written with the earlier code keep loading and are written back with the registered one.
+
 ## Quick Start: Daemon Client
 
 ```typescript
@@ -186,6 +222,9 @@ When the identity has no saved post-quantum key, `--hybrid` does not start and `
 - `buildVouchCredential`, `VouchCredential`, `Intent`, `DelegationLink`, credential construction primitives
 - `canonicalize`, `canonicalizeToString`, RFC 8785 JCS canonicalization
 - `encodeEd25519Public`, `encodeMLDSA44Public`, `decodeMultikey`, `multikeyAlgorithm`, Multikey verification methods
+- `verify`, `verifyDelegationChain`, `MemoryReplayStore`, `normalizeRoot`, `defaultTrustedRoots`, verification with delegation chains, trusted roots and replay protection
+- `verifyStatus`, `verifyCredentialStatus`, `decodeBitstring`, BitstringStatusList checks
+- `parseProtocolTimeNs`, `windowState`, `checkClockSkew`, the one protocol time grammar
 - `buildProof`, `verifyProof`, `eddsa-jcs-2022` Data Integrity primitives
 - `buildHybridProof`, `verifyHybridProof`, `generateMLDSA44KeyPair`, hybrid post-quantum primitives
 - `MemoryKeyStore`, `EncryptedFileKeyStore`, `resolveDefaultStore`, saved identities, with the errors `IdentityError`, `IdentityLockedError`, `WrongPasswordError`, `IdentityDamagedError`, `IdentityExistsError` and `IdentityNotFoundError`
