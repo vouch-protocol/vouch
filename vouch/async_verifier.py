@@ -34,7 +34,7 @@ from vouch.verifier import (
 )
 from vouch.cache import CacheInterface, MemoryCache
 from vouch.nonce import NonceStoreError
-from vouch import did_web
+from vouch import did_web, did_webvh
 
 
 logger = logging.getLogger(__name__)
@@ -64,8 +64,8 @@ class AsyncVerifier:
 
     Every check of :class:`~vouch.verifier.Verifier` applies: the proof is
     always checked (with no key given, the issuer's key is found from its
-    did:key or its did:web document), the delegation chain needs trusted
-    roots, and credentialStatus is checked by default.
+    did:key, its did:web document or its did:webvh log), the delegation chain
+    needs trusted roots, and credentialStatus is checked by default.
 
     Replay: Vouch Protocol remembers every short-lived credential (valid 12
     hours or less) it accepts until it expires, so the same credential can never be used twice. Each
@@ -119,7 +119,8 @@ class AsyncVerifier:
           nonce_tracker: Replay store. By default an in-memory store of this
             verifier's own; a shared store for several servers; False to turn
             replay protection off.
-          allow_did_resolution: If True, fetch did:web documents for keys.
+          allow_did_resolution: If True, fetch did:web documents and did:webvh
+            logs for keys.
             With False nothing is fetched at all, status lists included.
           clock_skew_seconds: Allowed clock drift, 0 to 120 seconds.
           http_timeout: The most seconds one DID document fetch may take.
@@ -300,11 +301,21 @@ class AsyncVerifier:
                 self._stats["cache_hits"] += 1
                 return did_web.DIDDocument.from_json(json.loads(cached))
             self._stats["did_resolutions"] += 1
-            document = did_web.resolve_did_web_sync(did, timeout=min(timeout, self._http_timeout))
-            try:
-                run(self._cache.set(key, json.dumps(document.raw), 300), timeout)
-            except Exception:  # noqa: BLE001 - not caching is not a failure
-                pass
+            budget = min(timeout, self._http_timeout)
+            keep_for = 300
+            if did.startswith(did_webvh.PREFIX):
+                # The latest state of the verified log, kept no longer than
+                # the DID's own ttl asks (0 means not at all).
+                resolution = did_webvh.resolve_did_webvh_sync(did, timeout=budget)
+                document = resolution.document
+                keep_for = min(keep_for, int(resolution.metadata["ttl"]))
+            else:
+                document = did_web.resolve_did_web_sync(did, timeout=budget)
+            if keep_for > 0:
+                try:
+                    run(self._cache.set(key, json.dumps(document.raw), keep_for), timeout)
+                except Exception:  # noqa: BLE001 - not caching is not a failure
+                    pass
             return document
 
         return load

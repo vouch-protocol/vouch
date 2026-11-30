@@ -694,11 +694,14 @@ def _coerce_mldsa44(key: Any) -> Optional[bytes]:
 
 
 def default_key_resolver(issuer: str, verification_method: str) -> Any:
-    """Resolve the key a status list proof names, for a did:key or did:web issuer.
+    """Resolve the key a status list proof names, for a did:key, did:web or
+    did:webvh issuer.
 
     A did:key carries its key in the identifier. A did:web issuer is resolved
-    through its DID document (vouch.did_web, fetched through vouch.ssrf), and
-    the method must be one of the document's assertionMethod keys.
+    through its DID document (vouch.did_web, fetched through vouch.ssrf), a
+    did:webvh issuer through the latest state of its verified log
+    (vouch.did_webvh), and the method must be one of the document's
+    assertionMethod keys.
 
     Returns:
         The key (an Ed25519PublicKey for a did:key), or None when it cannot be
@@ -713,11 +716,15 @@ def default_key_resolver(issuer: str, verification_method: str) -> Any:
             return Ed25519PublicKey.from_public_bytes(ed25519_public_from_did_key(issuer))
         except (ValueError, TypeError):
             return None
-    if issuer.startswith("did:web:"):
-        from . import did_web
+    if issuer.startswith("did:web:") or issuer.startswith("did:webvh:"):
+        from . import did_web, did_webvh
 
         try:
-            doc = did_web.resolve_did_web_sync(issuer)
+            if issuer.startswith("did:webvh:"):
+                # The latest state of the issuer's verified log.
+                doc = did_webvh.resolve_did_webvh_sync(issuer).document
+            else:
+                doc = did_web.resolve_did_web_sync(issuer)
         except Exception:  # noqa: BLE001 - unresolvable means "no key"
             return None
         if getattr(doc, "id", None) != issuer:

@@ -8,8 +8,9 @@ Verifies W3C Verifiable Credentials with Data Integrity proofs
 
 A verdict of "valid" always means a signature was checked. When no key is
 handed over, the verifier finds the issuer's key itself: a ``did:key`` carries
-it in the identifier, and a ``did:web`` issuer's key is read from its DID
-document, where it must be listed for assertions. When the key cannot be
+it in the identifier, and a ``did:web`` or ``did:webvh`` issuer's key is read
+from its DID document (for did:webvh, the latest state of its verified log),
+where it must be listed for assertions. When the key cannot be
 found, the answer is "not valid" ("no key to check the signature with").
 Checking only the structure and dates of a credential is a separate, plainly
 named call: :meth:`Verifier.check_structure_only`.
@@ -42,7 +43,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from jwcrypto import jwk
 
-from . import data_integrity, did_web, multikey, timefmt
+from . import data_integrity, did_web, did_webvh, multikey, timefmt
 
 # REASON_PARENT_MISMATCH ("delegation_parent_mismatch") is re-exported here
 # with the other refusal reasons.
@@ -300,6 +301,25 @@ class CredentialPassport:
 # ---------------------------------------------------------------------------
 
 
+def _has_did_document(did: str) -> bool:
+    """True for the methods whose keys come from a fetched DID document:
+    did:web and did:webvh. Each prefix keeps its trailing colon, so a
+    did:webvh DID never takes the did:web path."""
+    return did.startswith("did:web:") or did.startswith(did_webvh.PREFIX)
+
+
+def _fetch_document(did: str, timeout: float) -> did_web.DIDDocument:
+    """The DID document of a did:web DID, or the latest state of a did:webvh
+    DID's verified log (vouch.did_webvh; a deactivated DID has none).
+
+    Raises:
+      Exception: the document could not be fetched or was refused.
+    """
+    if did.startswith(did_webvh.PREFIX):
+        return did_webvh.resolve_did_webvh_sync(did, timeout=timeout).document
+    return did_web.resolve_did_web_sync(did, timeout=timeout)
+
+
 @dataclass
 class _Keys:
     """The keys found for one signer: the Ed25519 key for the proof the
@@ -315,7 +335,8 @@ class _Keys:
 class _KeySource:
     """Finds a signer's keys for one verification: the caller's trusted keys,
     then the caller's resolver, then the DID itself (did:key offline, did:web
-    through its DID document).
+    through its DID document, did:webvh through the latest state of its
+    verified log).
 
     For a did:key, every answer must be the key the DID itself encodes: a
     trusted key, a resolver's answer or an explicit key that is another key
@@ -360,7 +381,7 @@ class _KeySource:
                 if self._loader is not None:
                     self._documents[did] = self._loader(did, timeout)
                 else:
-                    self._documents[did] = did_web.resolve_did_web_sync(did, timeout=timeout)
+                    self._documents[did] = _fetch_document(did, timeout)
             except Exception as e:  # noqa: BLE001 - an unresolvable DID has no key
                 logger.debug("DID resolution failed: %s", type(e).__name__)
                 self._documents[did] = None
@@ -398,7 +419,7 @@ class _KeySource:
         if did_key_key is not None:
             found.ed25519 = did_key_key
             return found
-        if did.startswith("did:web:") and self._allow_resolution:
+        if _has_did_document(did) and self._allow_resolution:
             doc = self._document(did)
             if doc is None or doc.id != did:
                 return found
@@ -745,7 +766,7 @@ class Verifier:
 
     Validates the Data Integrity proof, the validity window, the intent, any
     delegation chain, and the credential's status, and finds the issuer's key
-    from trusted roots, ``did:key`` or the issuer's did:web document.
+    from trusted roots, ``did:key`` or the issuer's did:web or did:webvh document.
 
     Example:
       >>> valid, passport = Verifier.verify(credential, public_key=issuer_key)
@@ -781,7 +802,8 @@ class Verifier:
             did:web) to their public JWK strings. These keys are used for those
             issuers, and these DIDs are the trusted starting points of
             delegation chains.
-          allow_did_resolution: If True, fetch did:web documents for keys.
+          allow_did_resolution: If True, fetch did:web documents and did:webvh
+            logs for keys.
           clock_skew_seconds: Allowed clock drift for timestamp validation,
             0 to 120 seconds.
           replay_store: Vouch Protocol remembers every short-lived credential
@@ -1001,8 +1023,8 @@ class Verifier:
             datetime is refused.
           mldsa44_public_key: The issuer's ML-DSA-44 public key (1312 raw bytes
             or a Multikey string). Supplying it requires a post-quantum proof.
-          allow_did_resolution: Fetch did:web documents for keys (default
-            True). With False only `public_key`, `trusted_roots` keys,
+          allow_did_resolution: Fetch did:web documents and did:webvh logs for
+            keys (default True). With False only `public_key`, `trusted_roots` keys,
             `key_resolver` and did:key are used.
           require_post_quantum: Require the post-quantum proof on the
             credential and on every delegation grant.
@@ -1166,8 +1188,9 @@ class Verifier:
         self, did: str, verification_method_id: Optional[str] = None
     ) -> Optional[bytes]:
         """The issuer's ML-DSA-44 key from its DID document, for the method
-        the proof names (did:web only; did:key encodes only Ed25519)."""
-        if not (self._allow_resolution and did.startswith("did:web:") and verification_method_id):
+        the proof names (did:web and did:webvh only; did:key encodes only
+        Ed25519)."""
+        if not (self._allow_resolution and _has_did_document(did) and verification_method_id):
             return None
         return _KeySource(allow_did_resolution=True).keys(did, None, verification_method_id).mldsa44
 
@@ -1178,16 +1201,17 @@ class Verifier:
     ) -> Optional[Ed25519PublicKey]:
         """Resolve an Ed25519PublicKey for the modern credential path.
 
-        Trusted roots first, then did:key, then (when allowed) the did:web
-        document's assertionMethod key named by `verification_method_id`.
-        Without a method id, a did:web document's key is used only when the
-        document lists exactly one Ed25519 assertionMethod key.
+        Trusted roots first, then did:key, then (when allowed) the did:web or
+        did:webvh document's assertionMethod key named by
+        `verification_method_id`. Without a method id, the document's key is
+        used only when the document lists exactly one Ed25519 assertionMethod
+        key.
         """
         if did in self._trusted_roots:
             return _coerce_any_public_key(self._trusted_roots[did])
         if did.startswith("did:key:"):
             return _resolve_did_key(did)
-        if not (self._allow_resolution and did.startswith("did:web:")):
+        if not (self._allow_resolution and _has_did_document(did)):
             return None
         source = _KeySource(allow_did_resolution=True)
         if verification_method_id:
@@ -1560,7 +1584,8 @@ def verify(
         (``vouch.current_credential()``) - handy right after a protected call.
       public_key: an optional Multikey/JWK/``Ed25519PublicKey`` for OFFLINE
         verification. If omitted, the issuer's key is found from its DID
-        (did:key offline, did:web through its DID document).
+        (did:key offline, did:web through its DID document, did:webvh through
+        its verified log).
       allow_did_resolution: set ``False`` to forbid network DID resolution
         (offline-only).
       key_resolver: see :meth:`Verifier.verify`; used for the delegation chain.
@@ -1692,8 +1717,8 @@ def verify_delegation_chain(
 
     Keys resolve from `trusted_roots` (when it is a `{did: key}` map), then
     `key_resolver`, then `did:key` (offline), then (with
-    `allow_did_resolution`) the did:web document's assertionMethod key that
-    the grant's proof names. Revocation is not checked here; the full
+    `allow_did_resolution`) the did:web or did:webvh document's assertionMethod
+    key that the grant's proof names. Revocation is not checked here; the full
     verifier checks a grant's credentialStatus with the credential's.
     """
     moment = timefmt.resolve_now(now)

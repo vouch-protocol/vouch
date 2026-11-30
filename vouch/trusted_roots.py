@@ -14,8 +14,9 @@ This module gives three ways to say so, in the order a verifier looks:
    ``~/.vouch/trusted_roots``, one per line, readable only by you.
 
 A bare domain is short for its did:web identifier: ``yourcompany.com`` means
-``did:web:yourcompany.com``. Full DIDs (``did:web:...``, ``did:key:...``)
-work too.
+``did:web:yourcompany.com``. Full DIDs (``did:web:...``, ``did:key:...``,
+``did:webvh:...``) work too. A did:webvh root is always the exact DID, SCID
+included; a domain never stands for one.
 """
 
 from __future__ import annotations
@@ -60,6 +61,15 @@ def normalize_root(value: str) -> str:
             try:
                 did_web.parse_did_web(value)
             except ValueError as e:
+                raise TrustedRootError(str(e)) from None
+        if value.startswith("did:webvh:"):
+            # A did:webvh root is that exact DID: its SCID pins one log, so
+            # it is never widened to the domain or to the did:web DID there.
+            from . import did_webvh
+
+            try:
+                did_webvh.parse_did_webvh(value)
+            except did_webvh.DIDWebVHError as e:
                 raise TrustedRootError(str(e)) from None
         return value
     try:

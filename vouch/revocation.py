@@ -363,12 +363,24 @@ class HTTPRevocationStore(RevocationStoreInterface):
 
     @staticmethod
     def _authority(did: str) -> Optional[str]:
-        """``host[:port]`` for a did:web DID, None for any other method.
+        """``host[:port]`` for a did:web or did:webvh DID (the domain that
+        hosts it), None for any other method.
 
         Raises:
-            RevocationUnavailable: a did:web identifier that is not well formed.
+            RevocationUnavailable: a did:web or did:webvh identifier that is
+                not well formed.
         """
-        if not isinstance(did, str) or not did.startswith("did:web:"):
+        if not isinstance(did, str):
+            return None
+        if did.startswith("did:webvh:"):
+            from . import did_webvh
+
+            try:
+                parsed = did_webvh.parse_did_webvh(did)
+            except did_webvh.DIDWebVHError as e:
+                raise RevocationUnavailable("not a well-formed did:webvh identifier") from e
+            return parsed.host if parsed.port is None else f"{parsed.host}:{parsed.port}"
+        if not did.startswith("did:web:"):
             return None
         from . import did_web
 
@@ -446,9 +458,9 @@ class HTTPRevocationStore(RevocationStoreInterface):
         return records
 
     async def is_revoked(self, did: str) -> bool:
-        """Check if a did:web DID is revoked by querying its domain.
+        """Check if a did:web or did:webvh DID is revoked by querying its domain.
 
-        Returns False for a DID that is not did:web (no domain to ask).
+        Returns False for a DID of any other method (no domain to ask).
 
         Raises:
             RevocationUnavailable: the list could not be fetched or is malformed.
