@@ -171,6 +171,55 @@ export function canonicalize(json_str) {
 }
 
 /**
+ * The full status check a verifier must run for a credential that carries
+ * credentialStatus. `status_lists_json` maps each statusListCredential URL to
+ * the list fetched from it. Pass null/undefined for the issuer keys to take a
+ * did:key issuer's key from the DID; the ML-DSA-44 key is needed only for a
+ * list with a dual proof. Returns {ok, reason, detail} as a JSON string.
+ * @param {string} credential_json
+ * @param {string} status_lists_json
+ * @param {string | null | undefined} issuer_public_b64
+ * @param {string | null | undefined} issuer_mldsa44_public_b64
+ * @param {string} now_iso
+ * @param {any} clock_skew_seconds
+ * @returns {string}
+ */
+export function checkCredentialStatus(credential_json, status_lists_json, issuer_public_b64, issuer_mldsa44_public_b64, now_iso, clock_skew_seconds) {
+    let deferred7_0;
+    let deferred7_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(status_lists_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len1 = WASM_VECTOR_LEN;
+        var ptr2 = isLikeNone(issuer_public_b64) ? 0 : passStringToWasm0(issuer_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len2 = WASM_VECTOR_LEN;
+        var ptr3 = isLikeNone(issuer_mldsa44_public_b64) ? 0 : passStringToWasm0(issuer_mldsa44_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len3 = WASM_VECTOR_LEN;
+        const ptr4 = passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len4 = WASM_VECTOR_LEN;
+        wasm.checkCredentialStatus(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, addHeapObject(clock_skew_seconds));
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr6 = r0;
+        var len6 = r1;
+        if (r3) {
+            ptr6 = 0; len6 = 0;
+            throw takeObject(r2);
+        }
+        deferred7_0 = ptr6;
+        deferred7_1 = len6;
+        return getStringFromWasm0(ptr6, len6);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred7_0, deferred7_1, 1);
+    }
+}
+
+/**
  * @param {string} multikey_str
  * @returns {string}
  */
@@ -641,7 +690,7 @@ export function reasoningBuildJustification(intent_json, anchors_json, commitmen
  * @param {string} credential_json
  * @param {string} public_b64
  * @param {string | null | undefined} escrow_public_b64
- * @param {boolean} require_escrow
+ * @param {any} require_escrow
  * @returns {string | undefined}
  */
 export function reasoningCheckReasonedAction(credential_json, public_b64, escrow_public_b64, require_escrow) {
@@ -653,7 +702,7 @@ export function reasoningCheckReasonedAction(credential_json, public_b64, escrow
         const len1 = WASM_VECTOR_LEN;
         var ptr2 = isLikeNone(escrow_public_b64) ? 0 : passStringToWasm0(escrow_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len2 = WASM_VECTOR_LEN;
-        wasm.reasoningCheckReasonedAction(retptr, ptr0, len0, ptr1, len1, ptr2, len2, require_escrow);
+        wasm.reasoningCheckReasonedAction(retptr, ptr0, len0, ptr1, len1, ptr2, len2, addHeapObject(require_escrow));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -667,6 +716,48 @@ export function reasoningCheckReasonedAction(credential_json, public_b64, escrow
             wasm.__wbindgen_export4(r0, r1 * 1, 1);
         }
         return v4;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
+ * Verify a ReasonedActionCredential against the verifier's clock: also
+ * refuses a sealedAt or depositedAt later than `now` plus the skew
+ * ("seal_in_future"). Returns null on success, else the stable reason string.
+ * @param {string} credential_json
+ * @param {string} public_b64
+ * @param {string | null | undefined} escrow_public_b64
+ * @param {any} require_escrow
+ * @param {string} now_iso
+ * @param {any} clock_skew_seconds
+ * @returns {string | undefined}
+ */
+export function reasoningCheckReasonedActionAt(credential_json, public_b64, escrow_public_b64, require_escrow, now_iso, clock_skew_seconds) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len1 = WASM_VECTOR_LEN;
+        var ptr2 = isLikeNone(escrow_public_b64) ? 0 : passStringToWasm0(escrow_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len2 = WASM_VECTOR_LEN;
+        const ptr3 = passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len3 = WASM_VECTOR_LEN;
+        wasm.reasoningCheckReasonedActionAt(retptr, ptr0, len0, ptr1, len1, ptr2, len2, addHeapObject(require_escrow), ptr3, len3, addHeapObject(clock_skew_seconds));
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        if (r3) {
+            throw takeObject(r2);
+        }
+        let v5;
+        if (r0 !== 0) {
+            v5 = getStringFromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+        }
+        return v5;
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
     }
@@ -742,6 +833,49 @@ export function reasoningPulseWindow(last_pulse, interval_seconds, exec_time) {
 }
 
 /**
+ * The intent recheck a verifier runs at a consequence tier (reference tier
+ * policy): the seal time comes from the escrow receipt, verified with
+ * `escrow_public_b64`, and is compared with the verifier's own clock `now`.
+ * Returns null when accepted, else the stable reason string.
+ * @param {string} credential_json
+ * @param {number} tier
+ * @param {string} last_pulse
+ * @param {string} now_iso
+ * @param {any} clock_skew_seconds
+ * @param {string | null} [escrow_public_b64]
+ * @returns {string | undefined}
+ */
+export function reasoningRecheckIntentFreshness(credential_json, tier, last_pulse, now_iso, clock_skew_seconds, escrow_public_b64) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(last_pulse, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len2 = WASM_VECTOR_LEN;
+        var ptr3 = isLikeNone(escrow_public_b64) ? 0 : passStringToWasm0(escrow_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len3 = WASM_VECTOR_LEN;
+        wasm.reasoningRecheckIntentFreshness(retptr, ptr0, len0, tier, ptr1, len1, ptr2, len2, addHeapObject(clock_skew_seconds), ptr3, len3);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        if (r3) {
+            throw takeObject(r2);
+        }
+        let v5;
+        if (r0 !== 0) {
+            v5 = getStringFromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+        }
+        return v5;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
  * Execution-time reseal: seal the intent at `now` and issue a fresh
  * ReasonedActionCredential whose sealedAt and validFrom are both `now`.
  * @param {string} seed_b64
@@ -752,7 +886,7 @@ export function reasoningPulseWindow(last_pulse, interval_seconds, exec_time) {
  * @param {number | null | undefined} commitment_level
  * @param {string} now
  * @param {string} credential_id
- * @param {boolean} include_reasoning
+ * @param {any} include_reasoning
  * @returns {string}
  */
 export function reasoningResealIntent(seed_b64, issuer_did, verification_method, intent_json, anchors_json, commitment_level, now, credential_id, include_reasoning) {
@@ -774,7 +908,7 @@ export function reasoningResealIntent(seed_b64, issuer_did, verification_method,
         const len5 = WASM_VECTOR_LEN;
         const ptr6 = passStringToWasm0(credential_id, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len6 = WASM_VECTOR_LEN;
-        wasm.reasoningResealIntent(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, isLikeNone(commitment_level) ? Number.MAX_SAFE_INTEGER : (commitment_level) >> 0, ptr5, len5, ptr6, len6, include_reasoning);
+        wasm.reasoningResealIntent(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, isLikeNone(commitment_level) ? Number.MAX_SAFE_INTEGER : (commitment_level) >> 0, ptr5, len5, ptr6, len6, addHeapObject(include_reasoning));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -804,7 +938,7 @@ export function reasoningResealIntent(seed_b64, issuer_did, verification_method,
  * @param {string} justification_json
  * @param {string} valid_from
  * @param {string} credential_id
- * @param {boolean} include_reasoning
+ * @param {any} include_reasoning
  * @param {string | null} [sealed_at]
  * @param {string | null} [escrow_receipt_json]
  * @returns {string}
@@ -832,7 +966,7 @@ export function reasoningSignReasonedAction(seed_b64, issuer_did, verification_m
         var len7 = WASM_VECTOR_LEN;
         var ptr8 = isLikeNone(escrow_receipt_json) ? 0 : passStringToWasm0(escrow_receipt_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len8 = WASM_VECTOR_LEN;
-        wasm.reasoningSignReasonedAction(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, include_reasoning, ptr7, len7, ptr8, len8);
+        wasm.reasoningSignReasonedAction(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, addHeapObject(include_reasoning), ptr7, len7, ptr8, len8);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -854,8 +988,10 @@ export function reasoningSignReasonedAction(seed_b64, issuer_did, verification_m
 
 /**
  * Verify intent freshness for a credential at a consequence tier, using the
- * reference tier policy. Returns null when accepted, else the stable reason
- * string (e.g. "intent_seal_stale:...").
+ * reference tier policy, without an escrow key or a clock: a tier that needs a
+ * fresh seal is refused (it needs a verified escrow receipt). A verifier
+ * calls reasoningRecheckIntentFreshness, which verifies the escrow receipt
+ * and uses the verifier's clock.
  * @param {string} credential_json
  * @param {number} tier
  * @param {string} last_pulse
@@ -884,6 +1020,43 @@ export function reasoningVerifyIntentFreshness(credential_json, tier, last_pulse
         return v3;
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
+ * The replay key for a credential: lowercase hex of SHA-256(issuer || 0x00 ||
+ * SHA-256(proofValue)). The core keeps no state; the caller's replay store
+ * marks this key once a credential verifies.
+ * @param {string} issuer
+ * @param {string} proof_value
+ * @returns {string}
+ */
+export function replayKey(issuer, proof_value) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(issuer, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(proof_value, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len1 = WASM_VECTOR_LEN;
+        wasm.replayKey(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr3 = r0;
+        var len3 = r1;
+        if (r3) {
+            ptr3 = 0; len3 = 0;
+            throw takeObject(r2);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -4356,10 +4529,17 @@ export function validateDelegationChain(request_json) {
 }
 
 /**
+ * Verify a credential's proof, validity window and delegation chain. Returns
+ * {proofValid, timeValid, chainValid, valid, chainReason} as a JSON string. A
+ * credential that carries a delegation chain is refused here because no
+ * trusted starting point is named: use verifyWithRoots for those.
+ * `clockSkewSeconds` is a whole number from 0 to 120. credentialStatus is not
+ * checked here (call checkCredentialStatus), and the core keeps no replay
+ * store: the caller keeps one.
  * @param {string} credential_json
  * @param {string} public_b64
  * @param {string} now_iso
- * @param {number} clock_skew_seconds
+ * @param {any} clock_skew_seconds
  * @returns {string}
  */
 export function verify(credential_json, public_b64, now_iso, clock_skew_seconds) {
@@ -4373,7 +4553,7 @@ export function verify(credential_json, public_b64, now_iso, clock_skew_seconds)
         const len1 = WASM_VECTOR_LEN;
         const ptr2 = passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len2 = WASM_VECTOR_LEN;
-        wasm.verify(retptr, ptr0, len0, ptr1, len1, ptr2, len2, clock_skew_seconds);
+        wasm.verify(retptr, ptr0, len0, ptr1, len1, ptr2, len2, addHeapObject(clock_skew_seconds));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -4399,7 +4579,7 @@ export function verify(credential_json, public_b64, now_iso, clock_skew_seconds)
  * @param {string} credential_json
  * @param {string} public_b64
  * @param {string} now_iso
- * @param {number} clock_skew_seconds
+ * @param {any} clock_skew_seconds
  * @returns {string}
  */
 export function verifyAuthorityState(credential_json, public_b64, now_iso, clock_skew_seconds) {
@@ -4413,7 +4593,7 @@ export function verifyAuthorityState(credential_json, public_b64, now_iso, clock
         const len1 = WASM_VECTOR_LEN;
         const ptr2 = passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len2 = WASM_VECTOR_LEN;
-        wasm.verifyAuthorityState(retptr, ptr0, len0, ptr1, len1, ptr2, len2, clock_skew_seconds);
+        wasm.verifyAuthorityState(retptr, ptr0, len0, ptr1, len1, ptr2, len2, addHeapObject(clock_skew_seconds));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -4437,7 +4617,7 @@ export function verifyAuthorityState(credential_json, public_b64, now_iso, clock
  * Validate the time-bound rule over a delegation chain (JSON array of links).
  * @param {string} chain_json
  * @param {string} now_iso
- * @param {number} clock_skew_seconds
+ * @param {any} clock_skew_seconds
  * @returns {boolean}
  */
 export function verifyChainTimeBound(chain_json, now_iso, clock_skew_seconds) {
@@ -4447,7 +4627,7 @@ export function verifyChainTimeBound(chain_json, now_iso, clock_skew_seconds) {
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len1 = WASM_VECTOR_LEN;
-        wasm.verifyChainTimeBound(retptr, ptr0, len0, ptr1, len1, clock_skew_seconds);
+        wasm.verifyChainTimeBound(retptr, ptr0, len0, ptr1, len1, addHeapObject(clock_skew_seconds));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -4542,6 +4722,9 @@ export function verifyProof(credential_json, public_b64) {
 }
 
 /**
+ * Apply the strict status list profile and read the bit. This does not check
+ * the list's signature, issuer or window: a verifier must call
+ * checkCredentialStatus instead.
  * @param {string} credential_status_json
  * @param {string} status_list_credential_json
  * @returns {boolean}
@@ -4563,6 +4746,103 @@ export function verifyStatus(credential_status_json, status_list_credential_json
         return r0 !== 0;
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
+ * The top-level verifier for every proof shape: one eddsa-jcs-2022 proof, a
+ * proof set (Ed25519 and ML-DSA-44) or the earlier composite proof. Pass the
+ * ML-DSA-44 key for the last two (null otherwise); a supplied ML-DSA-44 key
+ * (1312 bytes) means post-quantum is required for this credential, and
+ * `requirePostQuantum` (a real boolean) also requires it of every grant.
+ * Returns the same verdict as verify; status and replay are the caller's.
+ * @param {string} credential_json
+ * @param {string} ed25519_public_b64
+ * @param {string | null | undefined} mldsa44_public_b64
+ * @param {string} now_iso
+ * @param {any} clock_skew_seconds
+ * @param {string} trusted_roots_json
+ * @param {any} require_post_quantum
+ * @returns {string}
+ */
+export function verifyWithKeys(credential_json, ed25519_public_b64, mldsa44_public_b64, now_iso, clock_skew_seconds, trusted_roots_json, require_post_quantum) {
+    let deferred7_0;
+    let deferred7_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(ed25519_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len1 = WASM_VECTOR_LEN;
+        var ptr2 = isLikeNone(mldsa44_public_b64) ? 0 : passStringToWasm0(mldsa44_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len2 = WASM_VECTOR_LEN;
+        const ptr3 = passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len3 = WASM_VECTOR_LEN;
+        const ptr4 = passStringToWasm0(trusted_roots_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len4 = WASM_VECTOR_LEN;
+        wasm.verifyWithKeys(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, addHeapObject(clock_skew_seconds), ptr4, len4, addHeapObject(require_post_quantum));
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr6 = r0;
+        var len6 = r1;
+        if (r3) {
+            ptr6 = 0; len6 = 0;
+            throw takeObject(r2);
+        }
+        deferred7_0 = ptr6;
+        deferred7_1 = len6;
+        return getStringFromWasm0(ptr6, len6);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred7_0, deferred7_1, 1);
+    }
+}
+
+/**
+ * verify with the trusted starting points a delegation chain must begin
+ * from: `trusted_roots_json` is a JSON array of root DID strings, for example
+ * '["did:web:yourcompany.com"]' (a bare domain means its did:web); an empty
+ * list trusts nobody. A credential without a chain needs none. Status and
+ * replay are the caller's, as for verify.
+ * @param {string} credential_json
+ * @param {string} public_b64
+ * @param {string} now_iso
+ * @param {any} clock_skew_seconds
+ * @param {string} trusted_roots_json
+ * @returns {string}
+ */
+export function verifyWithRoots(credential_json, public_b64, now_iso, clock_skew_seconds, trusted_roots_json) {
+    let deferred6_0;
+    let deferred6_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passStringToWasm0(trusted_roots_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len3 = WASM_VECTOR_LEN;
+        wasm.verifyWithRoots(retptr, ptr0, len0, ptr1, len1, ptr2, len2, addHeapObject(clock_skew_seconds), ptr3, len3);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr5 = r0;
+        var len5 = r1;
+        if (r3) {
+            ptr5 = 0; len5 = 0;
+            throw takeObject(r2);
+        }
+        deferred6_0 = ptr5;
+        deferred6_1 = len5;
+        return getStringFromWasm0(ptr5, len5);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred6_0, deferred6_1, 1);
     }
 }
 
@@ -4593,6 +4873,11 @@ function __wbg_get_imports() {
             const ret = Error(getStringFromWasm0(arg0, arg1));
             return addHeapObject(ret);
         },
+        __wbg___wbindgen_boolean_get_1a45e2c38d4d41b9: function(arg0) {
+            const v = getObject(arg0);
+            const ret = typeof(v) === 'boolean' ? v : undefined;
+            return isLikeNone(ret) ? 0xFFFFFF : ret ? 1 : 0;
+        },
         __wbg___wbindgen_is_function_754e9f305ff6029e: function(arg0) {
             const ret = typeof(getObject(arg0)) === 'function';
             return ret;
@@ -4609,6 +4894,12 @@ function __wbg_get_imports() {
         __wbg___wbindgen_is_undefined_67b456be8673d3d7: function(arg0) {
             const ret = getObject(arg0) === undefined;
             return ret;
+        },
+        __wbg___wbindgen_number_get_9bb1761122181af2: function(arg0, arg1) {
+            const obj = getObject(arg1);
+            const ret = typeof(obj) === 'number' ? obj : undefined;
+            getDataViewMemory0().setFloat64(arg0 + 8 * 1, isLikeNone(ret) ? 0 : ret, true);
+            getDataViewMemory0().setInt32(arg0 + 4 * 0, !isLikeNone(ret), true);
         },
         __wbg___wbindgen_throw_1506f2235d1bdba0: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
