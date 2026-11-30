@@ -115,17 +115,34 @@ def sub_agent_leaf(extra):
     return sub_agent.sign(intent=intent, parent_credential=grants, valid_from=NOW)
 
 
-add("a", "Read the calendar", sub_agent, "ALLOWED",
-    sub_agent_leaf({"resource": CALENDAR + "/events"}))
+add(
+    "a",
+    "Read the calendar",
+    sub_agent,
+    "ALLOWED",
+    sub_agent_leaf({"resource": CALENDAR + "/events"}),
+)
 add("b", "Spend $15 (cap is $20)", sub_agent, "ALLOWED", sub_agent_leaf({"amount": 15}))
 
 update = {"action": "update", "target": "calendar", "resource": CALENDAR}
-add("c", "Update the calendar (granted read only)", sub_agent, "DENIED",
-    hand_built(sub_agent, update, chain), refusal=try_sign(sub_agent, update, grants))
+add(
+    "c",
+    "Update the calendar (granted read only)",
+    sub_agent,
+    "DENIED",
+    hand_built(sub_agent, update, chain),
+    refusal=try_sign(sub_agent, update, grants),
+)
 
 over = {"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 30}
-add("d", "Spend $30 (cap is $20)", sub_agent, "DENIED",
-    hand_built(sub_agent, over, chain), refusal=try_sign(sub_agent, over, grants))
+add(
+    "d",
+    "Spend $30 (cap is $20)",
+    sub_agent,
+    "DENIED",
+    hand_built(sub_agent, over, chain),
+    refusal=try_sign(sub_agent, over, grants),
+)
 
 
 def regrant(extra):
@@ -142,7 +159,12 @@ def regrant(extra):
 
 for case_id, label, extra, act in (
     ("e1", "Sub-agent grants a grandchild update", {"action": "update"}, {"action": "update"}),
-    ("e2", "Sub-agent grants a grandchild a $100 cap", {"policy": {"maxSpend": 100}}, {"amount": 100}),
+    (
+        "e2",
+        "Sub-agent grants a grandchild a $100 cap",
+        {"policy": {"maxSpend": 100}},
+        {"amount": 100},
+    ),
 ):
     wide = regrant(extra)
     refusal = try_sign(sub_agent, wide, grants)
@@ -178,8 +200,14 @@ for case_id, label, extra, act in (
 
 # f) a valid credential; the page edits the assistant's grant (the last grant in
 # the chain) after the fact.
-add("f", "The assistant's grant is edited after it was signed", sub_agent, "DENIED",
-    sub_agent_leaf({}), tamper={"action": ["read", "update", "delete"]})
+add(
+    "f",
+    "The assistant's grant is edited after it was signed",
+    sub_agent,
+    "DENIED",
+    sub_agent_leaf({}),
+    tamper={"action": ["read", "update", "delete"]},
+)
 
 # g) a grant that claims to be Alice's but is signed with Mallory's key.
 forger = Signer(private_key=keypairs["mallory"].private_key_jwk, did=alice.did)
@@ -199,8 +227,9 @@ forged_leaf = mallory.sign(
     parent_credential=forged_root,
     valid_from=NOW,
 )
-add("g", "A grant that claims to be Alice's, signed by someone else", mallory, "DENIED",
-    forged_leaf)
+add(
+    "g", "A grant that claims to be Alice's, signed by someone else", mallory, "DENIED", forged_leaf
+)
 
 # h) the assistant's grant is valid and signed, but it was made under a second,
 # separate grant from Alice, so its digest names that grant and not the one above
@@ -236,8 +265,14 @@ other_chain = sub_agent.sign(
 )["credentialSubject"]["delegationChain"]
 moved = [chain[0], other_chain[1]]
 read = {"action": "read", "target": "calendar", "resource": CALENDAR}
-add("h", "A grant moved under another parent", sub_agent, "DENIED",
-    hand_built(sub_agent, read, moved), refusal=try_sign(sub_agent, read, [root_grant, other_sub]))
+add(
+    "h",
+    "A grant moved under another parent",
+    sub_agent,
+    "DENIED",
+    hand_built(sub_agent, read, moved),
+    refusal=try_sign(sub_agent, read, [root_grant, other_sub]),
+)
 
 fixtures = {
     "now": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"),
