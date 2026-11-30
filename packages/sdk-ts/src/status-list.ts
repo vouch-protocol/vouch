@@ -21,6 +21,7 @@ import {
   mldsa44KeyFromDocument,
   resolveDidWebDocument,
 } from './did-resolve';
+import { DEFAULT_WEBVH_RECORD, isDidWebvh, resolveDidWebvhForVerifier, type DidLogFetcher } from './did-webvh';
 import { decode as decodeMultikey } from './multikey';
 import { safeFetchJson, type JsonFetcher } from './safe-fetch';
 import { checkClockSkew, isProtocolTime, resolveNowNs, windowState, ProtocolTimeError } from './timefmt';
@@ -637,10 +638,15 @@ export type StatusKeyResolver = (
 export interface CheckCredentialStatusOptions {
   /** `url -> status list credential`. Must throw on failure. Default: a safe https fetch. */
   fetchStatusList?: JsonFetcher;
-  /** Default: did:key offline, did:web through the DID document (assertionMethod keys only). */
+  /**
+   * Default: did:key offline, did:web through the DID document, did:webvh
+   * through the latest state of its verified log (assertionMethod keys only).
+   */
   keyResolver?: StatusKeyResolver;
   /** Fetcher for did:web DID documents used by the default key resolver. */
   fetchDidDocument?: JsonFetcher;
+  /** Fetcher for did:webvh logs (raw bytes) used by the default key resolver. */
+  fetchDidLog?: DidLogFetcher;
   /** The verifier's clock (default: now). */
   now?: Date | string;
   /** Tolerance on the list's validity window, 0 to 120 (default 30). */
@@ -655,15 +661,32 @@ function issuerId(v: unknown): string | null {
   return o && typeof o.id === 'string' && o.id ? o.id : null;
 }
 
-/** The default status-list key resolver: did:key offline, did:web via its document. */
-export function defaultStatusKeyResolver(fetchDidDocument?: JsonFetcher): StatusKeyResolver {
+/**
+ * The default status-list key resolver: did:key offline, did:web via its
+ * document, did:webvh via the latest state of its verified log, checked
+ * against {@link DEFAULT_WEBVH_RECORD} so a rolled-back log is refused (a state
+ * read over the default fetch is reused as the verifiers reuse it). Each
+ * prefix keeps its trailing colon, so a did:webvh issuer never takes the
+ * did:web path.
+ */
+export function defaultStatusKeyResolver(
+  fetchDidDocument?: JsonFetcher,
+  fetchDidLog?: DidLogFetcher
+): StatusKeyResolver {
   const docs = new Map<string, Promise<Record<string, unknown>>>();
   return async (issuer: string, vm: string) => {
     if (issuer.startsWith('did:key:')) return ed25519KeyFromDidKey(issuer);
-    if (!issuer.startsWith('did:web:')) return null;
+    const webvh = isDidWebvh(issuer);
+    if (!webvh && !issuer.startsWith('did:web:')) return null;
     let doc = docs.get(issuer);
     if (!doc) {
-      doc = resolveDidWebDocument(issuer, fetchDidDocument);
+      doc = webvh
+        ? resolveDidWebvhForVerifier(issuer, {
+            record: DEFAULT_WEBVH_RECORD,
+            fetch: fetchDidLog,
+            keep: fetchDidLog === undefined,
+          }).then((resolution) => resolution.document)
+        : resolveDidWebDocument(issuer, fetchDidDocument);
       docs.set(issuer, doc);
     }
     const d = await doc;
@@ -867,7 +890,7 @@ export async function checkCredentialStatus(
 
   const fetchList: JsonFetcher =
     opts.fetchStatusList ?? ((url: string) => safeFetchJson(url, { maxBytes: MAX_STATUS_LIST_BYTES }));
-  const resolver = opts.keyResolver ?? defaultStatusKeyResolver(opts.fetchDidDocument);
+  const resolver = opts.keyResolver ?? defaultStatusKeyResolver(opts.fetchDidDocument, opts.fetchDidLog);
   const lists = new Map<string, unknown>();
   for (const e of entries) {
     const entry = asObj(e);

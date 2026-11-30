@@ -9,8 +9,9 @@
  *
  * A verdict of "valid" always means a signature was checked. When no key is
  * handed over, the verifier finds the issuer's key itself: a did:key carries
- * it in the identifier, and a did:web issuer's key is read from its DID
- * document, where it must be listed for assertions. When the key cannot be
+ * it in the identifier, and a did:web or did:webvh issuer's key is read from
+ * its DID document (for did:webvh, the latest state of its verified log),
+ * where it must be listed for assertions. When the key cannot be
  * found the answer is "not valid" ("no key to check the signature with").
  * Checking only the structure and dates of a credential is a separate, plainly
  * named call: {@link Verifier.checkStructureOnly}.
@@ -55,11 +56,19 @@ import {
   publishesMlDsa44Key,
   resolveDidWebDocument,
 } from './did-resolve';
+import {
+  DEFAULT_WEBVH_RECORD,
+  DID_WEBVH_ACCEPT,
+  isDidWebvh,
+  resolveDidWebvhForVerifier,
+  type DidLogFetcher,
+  type VersionRecord,
+} from './did-webvh';
 import { decode as decodeMultikey } from './multikey';
 import { nestingTooDeep, pyPrefix } from './pycompat';
 import { MemoryReplayStore, replayExpiryMs, replayKey, type ReplayStore } from './replay';
 import type { JsonFetcher } from './safe-fetch';
-import { MAX_JSON_DEPTH, safeFetchJson, DEFAULT_FETCH_MAX_BYTES } from './safe-fetch';
+import { MAX_JSON_DEPTH, safeFetchBytes, safeFetchJson, DEFAULT_FETCH_MAX_BYTES } from './safe-fetch';
 import { checkCredentialStatus, MAX_STATUS_LIST_BYTES, type StatusKeyResolver } from './status-list';
 import {
   checkClockSkew,
@@ -117,8 +126,9 @@ export interface VerifyOptions {
   /**
    * The trusted starting points of a delegation chain: a list of DIDs (a bare
    * domain means its did:web, so `yourcompany.com` is
-   * `did:web:yourcompany.com`), or a `{did: key}` map whose keys are also used
-   * for those issuers. When omitted, `VOUCH_TRUSTED_ROOTS` or the list saved
+   * `did:web:yourcompany.com`; a did:webvh root is always the exact DID), or a
+   * `{did: key}` map whose keys are also used for those issuers. When
+   * omitted, `VOUCH_TRUSTED_ROOTS` or the list saved
    * with `vouch trust` (Node only) is used. A credential carrying a chain is
    * refused when none are known; a credential with no chain needs none.
    */
@@ -134,10 +144,29 @@ export interface VerifyOptions {
   requirePostQuantum?: boolean;
   /** When given, intent.resource must equal it. */
   expectedResource?: string;
-  /** Fetch did:web DID documents for keys (default true). */
+  /** Fetch did:web DID documents and did:webvh logs for keys (default true). */
   allowDidResolution?: boolean;
   /** Fetcher for did:web DID documents (default: https only, no redirects, 10 s, 1 MiB). */
   fetchDidDocument?: JsonFetcher;
+  /**
+   * Fetcher for did:webvh logs, returning the raw `did.jsonl` bytes (default:
+   * https only, no redirects, 10 s, 1 MiB; for `checkVouchCredential`, the
+   * verifier's own `fetchDidLog` when it has one). The log is verified in full
+   * either way and its latest state is the DID document. A state read over the
+   * default fetch is reused for up to five minutes (never longer than the log's
+   * ttl); logs from a fetcher of your own are checked every time.
+   */
+  fetchDidLog?: DidLogFetcher;
+  /**
+   * The record of the highest version seen of each did:webvh issuer, so a log
+   * served later rolled back or forked is refused. By default the
+   * process-wide {@link DEFAULT_WEBVH_RECORD} (for `checkVouchCredential`, the
+   * verifier's own setting); pass your own (anything with `get` and `put`, a
+   * shared store for several servers) or `false` to keep none. Every
+   * did:webvh trusted root is pinned in a record that can pin, so it is never
+   * forgotten.
+   */
+  didWebvhRecord?: VersionRecord | boolean | null;
   /** Check credentialStatus when present (default true). Off means a revoked credential still verifies. */
   checkStatus?: boolean;
   /** Fetcher for status list credentials (default: https only, no redirects, 10 s, 5 MiB). */
@@ -291,6 +320,35 @@ class FetchBudget {
       }
     };
   }
+
+  /** Wrap a did:webvh log fetcher (raw bytes) so it never runs past the budget. */
+  wrapBytes(fetcher: DidLogFetcher | undefined, maxBytes: number): DidLogFetcher {
+    return async (url: string) => {
+      const left = this.remaining();
+      if (left <= 0) throw new Error('the fetch time for this verification is used up');
+      if (!fetcher) return safeFetchBytes(url, { timeoutMs: left, maxBytes, accept: DID_WEBVH_ACCEPT });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        return await Promise.race([
+          fetcher(url),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error('the fetch took too long')), left);
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+  }
+}
+
+/**
+ * True for the methods whose keys come from a fetched DID document: did:web
+ * and did:webvh. Each prefix keeps its trailing colon, so a did:webvh DID never
+ * takes the did:web path.
+ */
+function hasDidDocument(did: string): boolean {
+  return did.startsWith('did:web:') || isDidWebvh(did);
 }
 
 function sameEd25519Key(a: crypto.KeyObject, b: crypto.KeyObject): boolean {
@@ -322,28 +380,108 @@ function checkSuppliedKey(did: string, supplied: PublicKeyInput): { key: crypto.
 }
 
 /**
+ * The did:webvh version record one verification uses: the process-wide
+ * {@link DEFAULT_WEBVH_RECORD} for undefined, null or true, no record for
+ * false, else the caller's own (anything with `get` and `put`).
+ *
+ * @throws TypeError `choice` is none of these.
+ */
+function webvhRecord(choice: unknown): VersionRecord | null {
+  if (choice === undefined || choice === null || choice === true) return DEFAULT_WEBVH_RECORD;
+  if (choice === false) return null;
+  const o = choice as Partial<VersionRecord> | null;
+  if (
+    (typeof choice === 'object' || typeof choice === 'function') &&
+    typeof o?.get === 'function' &&
+    typeof o?.put === 'function'
+  ) {
+    return choice as VersionRecord;
+  }
+  throw new TypeError('didWebvhRecord must have get and put methods, or be false');
+}
+
+/**
+ * The caller's did:webvh log fetcher, or undefined.
+ *
+ * @throws TypeError `fetcher` is not a function.
+ */
+function logFetcher(fetcher: unknown): DidLogFetcher | undefined {
+  if (fetcher === undefined || fetcher === null) return undefined;
+  if (typeof fetcher !== 'function') {
+    throw new TypeError('fetchDidLog must be a function that takes a URL and returns bytes');
+  }
+  return fetcher as DidLogFetcher;
+}
+
+/** How one verification reads did:webvh logs. */
+interface WebvhSettings {
+  /** The record of the highest version seen, or null for none. */
+  record: VersionRecord | null;
+  /** The caller's log fetcher; undefined means the built-in HTTPS fetch. */
+  fetchLog: DidLogFetcher | undefined;
+}
+
+/**
  * Finds a signer's keys for one verification: the caller's trusted keys, then
  * the caller's resolver, then the DID itself (did:key offline, did:web through
- * its DID document).
+ * its DID document, did:webvh through the latest state of its verified log).
+ *
+ * Fetching DID documents shares the verification's time budget: once it is
+ * spent, a DID that still needs fetching has no key. A did:webvh log is
+ * checked against the settings' version record and fetched with the caller's
+ * fetcher when one is given.
  */
 class KeySource {
   readonly trusted: Map<string, PublicKeyInput>;
   private readonly documents = new Map<string, Promise<Obj | null>>();
+  private readonly fetchDoc: JsonFetcher;
+  private readonly fetchLog: DidLogFetcher;
 
   constructor(
     trusted: Map<string, PublicKeyInput> | null,
     private readonly resolver: VerifyOptions['keyResolver'],
     private readonly mlResolver: VerifyOptions['mldsa44KeyResolver'],
     private readonly allowResolution: boolean,
-    private readonly fetchDoc: JsonFetcher
+    fetchDidDocument: JsonFetcher | undefined,
+    private readonly budget: FetchBudget,
+    private readonly webvh: WebvhSettings
   ) {
     this.trusted = new Map(trusted ?? []);
+    this.fetchDoc = budget.wrap(fetchDidDocument, DEFAULT_FETCH_MAX_BYTES);
+    this.fetchLog = budget.wrapBytes(webvh.fetchLog, DEFAULT_FETCH_MAX_BYTES);
   }
 
+  /**
+   * Keep the did:webvh trusted roots in the version record for good, when
+   * the record can pin (see `MemoryVersionRecord.pin`).
+   */
+  async pinRoots(rootDids: string[] | null): Promise<void> {
+    const record = this.webvh.record;
+    if (!record || typeof record.pin !== 'function') return;
+    for (const did of rootDids ?? []) {
+      if (typeof did === 'string' && isDidWebvh(did)) await record.pin(did);
+    }
+  }
+
+  /**
+   * The DID document of a did:web DID, or the latest state of a did:webvh
+   * DID's verified log (a deactivated DID has none). Null when it cannot be
+   * found or is refused, or when the fetch time is spent.
+   */
   private document(did: string): Promise<Obj | null> {
     let doc = this.documents.get(did);
     if (!doc) {
-      doc = resolveDidWebDocument(did, this.fetchDoc).catch(() => null);
+      const remaining = this.budget.remaining();
+      if (remaining <= 0) return Promise.resolve(null);
+      const found = isDidWebvh(did)
+        ? resolveDidWebvhForVerifier(did, {
+            timeoutMs: remaining,
+            record: this.webvh.record,
+            fetch: this.fetchLog,
+            keep: this.webvh.fetchLog === undefined,
+          }).then((resolution) => resolution.document)
+        : resolveDidWebDocument(did, this.fetchDoc);
+      doc = found.catch(() => null);
       this.documents.set(did, doc);
     }
     return doc;
@@ -390,7 +528,7 @@ class KeySource {
       }
       return found;
     }
-    if (did.startsWith('did:web:') && this.allowResolution) {
+    if (hasDidDocument(did) && this.allowResolution) {
       const doc = await this.document(did);
       if (!doc || doc.id !== did) return found;
       found.publishesMlDsa44 = publishesMlDsa44Key(doc, did);
@@ -692,6 +830,10 @@ export interface StructureOnlyOptions {
 export class Verifier {
   private trustedRootsRaw: Map<string, crypto.KeyObject>;
   private clockSkew: number;
+  /** This verifier's did:webvh version record setting (undefined: the default record). */
+  private readonly didWebvhRecord: VersionRecord | boolean | undefined;
+  /** This verifier's did:webvh log fetcher (undefined: the built-in HTTPS fetch). */
+  private readonly fetchDidLog: DidLogFetcher | undefined;
   /** This verifier's own replay store (on by default). */
   readonly replayStore: ReplayStore;
 
@@ -700,11 +842,22 @@ export class Verifier {
    *   and their public keys. These keys are used for those issuers, and these
    *   DIDs are the trusted starting points of delegation chains.
    * @param config.clockSkewSeconds 0 to 120 (default 30).
+   * @param config.didWebvhRecord The record of the highest version seen of
+   *   each did:webvh issuer: by default {@link DEFAULT_WEBVH_RECORD}, or your
+   *   own (anything with `get` and `put`), or `false` for none. A call's own
+   *   `didWebvhRecord` option replaces it for that call.
+   * @param config.fetchDidLog Optional `url -> bytes` that gets did:webvh logs
+   *   instead of the built-in HTTPS fetch (a local copy, your own cache). The
+   *   log is checked in full either way.
    * @throws ProtocolTimeError the clock skew is outside 0 to 120 seconds.
+   * @throws TypeError `didWebvhRecord` or `fetchDidLog` is not usable.
    */
   constructor(config: VerifierConfig = {}) {
     this.trustedRootsRaw = new Map();
     this.clockSkew = checkClockSkew(config.clockSkewSeconds ?? 30);
+    webvhRecord(config.didWebvhRecord); // a bad choice fails here, not per credential
+    this.didWebvhRecord = config.didWebvhRecord ?? undefined;
+    this.fetchDidLog = logFetcher(config.fetchDidLog);
     this.replayStore = new MemoryReplayStore();
 
     if (config.trustedRoots) {
@@ -759,8 +912,9 @@ export class Verifier {
    *      trusted starting points, and require every grant to be bound to the
    *      grant before it, before any signature is checked.
    *   3. Find the issuer's key: `publicKey` when given; otherwise the issuer's
-   *      did:key, or the key its did:web document lists under assertionMethod
-   *      for the verificationMethod the proof names. No key means "not valid".
+   *      did:key, or the key its did:web document (or the latest state of its
+   *      verified did:webvh log) lists under assertionMethod for the
+   *      verificationMethod the proof names. No key means "not valid".
    *   4. Verify the proof. A proof set (eddsa-jcs-2022 plus mldsa44-jcs-2024)
    *      needs both to verify; so does the earlier composite
    *      `hybrid-eddsa-mldsa44-jcs-2026` proof. When the caller supplies an
@@ -787,6 +941,10 @@ export class Verifier {
   ): Promise<CredentialVerificationResult> {
     const nowNs = resolveNowNs(options.now);
     const skew = checkClockSkew(clockSkewSeconds);
+    const webvh: WebvhSettings = {
+      record: webvhRecord(options.didWebvhRecord),
+      fetchLog: logFetcher(options.fetchDidLog),
+    };
     const budget = new FetchBudget(options.maxFetchMs ?? DEFAULT_MAX_FETCH_MS);
     return verifyCredential(credential, {
       explicitKey: publicKey,
@@ -796,7 +954,9 @@ export class Verifier {
         options.keyResolver,
         options.mldsa44KeyResolver,
         options.allowDidResolution ?? true,
-        budget.wrap(options.fetchDidDocument, DEFAULT_FETCH_MAX_BYTES)
+        options.fetchDidDocument,
+        budget,
+        webvh
       ),
       budget,
       replayStore: chooseReplayStore(options.replayStore, MODULE_REPLAY_STORE),
@@ -808,8 +968,8 @@ export class Verifier {
 
   /**
    * Verify a W3C Vouch Credential, finding the issuer's key from this
-   * verifier's trusted roots, did:key, or the issuer's did:web document,
-   * using the verificationMethod each proof names.
+   * verifier's trusted roots, did:key, or the issuer's did:web or did:webvh
+   * document, using the verificationMethod each proof names.
    *
    * The chain's trusted starting points are `options.trustedRoots`, else this
    * verifier's trusted roots, else `VOUCH_TRUSTED_ROOTS` or the saved list.
@@ -821,6 +981,11 @@ export class Verifier {
     const nowNs = resolveNowNs(options.now);
     let roots = options.trustedRoots;
     if (roots === undefined && this.trustedRootsRaw.size > 0) roots = [...this.trustedRootsRaw.keys()];
+    const choice = options.didWebvhRecord ?? this.didWebvhRecord;
+    const webvh: WebvhSettings = {
+      record: webvhRecord(choice),
+      fetchLog: logFetcher(options.fetchDidLog) ?? this.fetchDidLog,
+    };
     const budget = new FetchBudget(options.maxFetchMs ?? DEFAULT_MAX_FETCH_MS);
     return verifyCredential(credential, {
       explicitKey: undefined,
@@ -830,7 +995,9 @@ export class Verifier {
         options.keyResolver,
         options.mldsa44KeyResolver,
         options.allowDidResolution ?? true,
-        budget.wrap(options.fetchDidDocument, DEFAULT_FETCH_MAX_BYTES)
+        options.fetchDidDocument,
+        budget,
+        webvh
       ),
       budget,
       replayStore: chooseReplayStore(options.replayStore, this.replayStore),
@@ -892,6 +1059,7 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
   }
   const [rootKeys, rootDids] = resolveRoots(ctx.trustedRoots);
   for (const [did, key] of rootKeys) if (!source.trusted.has(did)) source.trusted.set(did, key);
+  await source.pinRoots(rootDids);
   const requirePq = options.requirePostQuantum === true;
 
   let issuer: string;
@@ -1112,14 +1280,15 @@ function buildPassport(cred: Obj, grants: Obj[]): CredentialPassport {
  * {@link sign}).
  *
  * ```ts
- * const { isValid } = await verify(credential);                 // did:key / did:web issuers
+ * const { isValid } = await verify(credential);                 // did:key / did:web / did:webvh issuers
  * const r = await verify(credential, key, { trustedRoots: ['did:web:yourcompany.com'] });
  * ```
  *
  * With a `publicKey`, verifies offline against that key. Without one, the
  * issuer's key is found from its DID: a did:key offline, a did:web through its
- * DID document. Every option of {@link Verifier.verify} is forwarded
- * (`mldsa44PublicKey`, `trustedRoots`, `checkStatus`, `replayStore`, ...).
+ * DID document, a did:webvh through its verified log. Every option of
+ * {@link Verifier.verify} is forwarded (`mldsa44PublicKey`, `trustedRoots`,
+ * `checkStatus`, `replayStore`, ...).
  */
 export async function verify(
   credential: VouchCredential | Record<string, unknown> | string,
@@ -1193,8 +1362,8 @@ export function parentProofBinding(grant: Obj): string {
  *
  * Keys resolve from `trustedRoots` (when it is a `{did: key}` map), then
  * `keyResolver`, then did:key (offline), then (only with
- * `allowDidResolution: true` here) the did:web document's assertionMethod key
- * the grant's proof names. Revocation is not checked here; the full verifier
+ * `allowDidResolution: true` here) the did:web or did:webvh document's
+ * assertionMethod key the grant's proof names. Revocation is not checked here; the full verifier
  * checks a grant's credentialStatus with the credential's.
  */
 export async function verifyDelegationChain(
@@ -1203,6 +1372,10 @@ export async function verifyDelegationChain(
 ): Promise<string | null> {
   const nowNs = resolveNowNs(options.now);
   const skew = checkClockSkew(options.clockSkewSeconds ?? 30);
+  const webvh: WebvhSettings = {
+    record: webvhRecord(options.didWebvhRecord),
+    fetchLog: logFetcher(options.fetchDidLog),
+  };
   const cred = parseCredential(credential);
   if (!cred) return 'malformed_delegation';
   const subject = asObj(cred.credentialSubject);
@@ -1231,8 +1404,11 @@ export async function verifyDelegationChain(
     options.keyResolver,
     options.mldsa44KeyResolver,
     options.allowDidResolution ?? false,
-    budget.wrap(options.fetchDidDocument, DEFAULT_FETCH_MAX_BYTES)
+    options.fetchDidDocument,
+    budget,
+    webvh
   );
+  await source.pinRoots(rootDids);
   try {
     const [reason] = await checkChain(cred, chain, {
       source,

@@ -1,6 +1,6 @@
 /**
  * A careful fetch for documents a verifier needs from the network: did:web DID
- * documents and status list credentials. Mirrors `vouch.ssrf`.
+ * documents, did:webvh logs and status list credentials. Mirrors `vouch.ssrf`.
  *
  * - https only, and no user name or password in the URL.
  * - Only public addresses: an IP literal that is private, loopback,
@@ -45,16 +45,27 @@ export interface SafeFetchOptions {
    * `dns.lookup` with `all: true`. Every answer is checked as public.
    */
   lookup?: (host: string) => Promise<Array<{ address: string; family: number }>>;
+  /** The Accept header (default `application/did+json, application/json`). */
+  accept?: string;
 }
+
+/** The Accept header sent when the caller names none. */
+export const DEFAULT_ACCEPT = 'application/did+json, application/json';
 
 /** Deepest JSON nesting accepted in a fetched document (Python's vouch.ssrf.MAX_JSON_DEPTH). */
 export const MAX_JSON_DEPTH = 512;
 
-/** A network document could not be fetched under the rules above. */
+/**
+ * A network document could not be fetched under the rules above. `status` is
+ * the HTTP status when the server answered with something other than 200.
+ */
 export class SafeFetchError extends Error {
-  constructor(message: string) {
+  readonly status?: number;
+
+  constructor(message: string, status?: number) {
     super(message);
     this.name = 'SafeFetchError';
+    if (status !== undefined) this.status = status;
   }
 }
 
@@ -207,8 +218,9 @@ export async function safeFetchBytes(url: string, opts: SafeFetchOptions = {}): 
   const u = checkHttpsUrl(url);
   const timeoutMs = opts.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
   const maxBytes = opts.maxBytes ?? DEFAULT_FETCH_MAX_BYTES;
-  if (isNode()) return nodeFetch(u, timeoutMs, maxBytes, opts.lookup ?? lookupAll);
-  return platformFetch(u, timeoutMs, maxBytes);
+  const accept = opts.accept ?? DEFAULT_ACCEPT;
+  if (isNode()) return nodeFetch(u, timeoutMs, maxBytes, opts.lookup ?? lookupAll, accept);
+  return platformFetch(u, timeoutMs, maxBytes, accept);
 }
 
 /**
@@ -219,7 +231,8 @@ async function nodeFetch(
   u: URL,
   timeoutMs: number,
   maxBytes: number,
-  lookup: (host: string) => Promise<Array<{ address: string; family: number }>>
+  lookup: (host: string) => Promise<Array<{ address: string; family: number }>>,
+  accept: string
 ): Promise<Uint8Array> {
   const deadline = Date.now() + timeoutMs;
   const host = hostOf(u);
@@ -250,7 +263,7 @@ async function nodeFetch(
     address = answers[0].address;
     family = answers[0].family === 6 ? 6 : 4;
   }
-  return connectAndRead(u, host, address, family, Math.max(1, deadline - Date.now()), maxBytes);
+  return connectAndRead(u, host, address, family, Math.max(1, deadline - Date.now()), maxBytes, {}, accept);
 }
 
 /**
@@ -266,16 +279,17 @@ export function connectAndRead(
   family: number,
   timeoutMs: number,
   maxBytes: number,
-  tls: { ca?: string | Buffer } = {}
+  tls: { ca?: string | Buffer } = {},
+  accept: string = DEFAULT_ACCEPT
 ): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
     let settled = false;
-    const fail = (message: string) => {
+    const fail = (message: string, status?: number) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       req.destroy();
-      reject(new SafeFetchError(message));
+      reject(new SafeFetchError(message, status));
     };
     const req = https.request(
       {
@@ -286,7 +300,7 @@ export function connectAndRead(
         method: 'GET',
         agent: false,
         servername: net.isIP(host) ? undefined : host,
-        headers: { accept: 'application/did+json, application/json', 'user-agent': 'vouch-protocol/fetch' },
+        headers: { accept, 'user-agent': 'vouch-protocol/fetch' },
         ca: tls.ca,
         lookup: (_h: string, o: { all?: boolean } | number, cb: (...args: unknown[]) => void) => {
           if (typeof o === 'object' && o && o.all) cb(null, [{ address, family }]);
@@ -294,7 +308,7 @@ export function connectAndRead(
         },
       } as https.RequestOptions,
       (res) => {
-        if (res.statusCode !== 200) return fail('the server did not answer 200');
+        if (res.statusCode !== 200) return fail('the server did not answer 200', res.statusCode);
         const declared = Number(res.headers['content-length']);
         if (Number.isFinite(declared) && declared > maxBytes) return fail('the document is larger than the limit');
         const chunks: Buffer[] = [];
@@ -320,7 +334,7 @@ export function connectAndRead(
 }
 
 /** Browsers and React Native: the platform fetch, with the same limits. */
-async function platformFetch(u: URL, timeoutMs: number, maxBytes: number): Promise<Uint8Array> {
+async function platformFetch(u: URL, timeoutMs: number, maxBytes: number, accept: string): Promise<Uint8Array> {
   const f = (globalThis as { fetch?: typeof fetch }).fetch;
   if (typeof f !== 'function') throw new SafeFetchError('no fetch implementation is available');
 
@@ -332,7 +346,7 @@ async function platformFetch(u: URL, timeoutMs: number, maxBytes: number): Promi
       res = await f(u.toString(), {
         redirect: 'manual',
         signal: controller.signal,
-        headers: { accept: 'application/did+json, application/json' },
+        headers: { accept },
       });
     } catch {
       throw new SafeFetchError('the document could not be fetched');
@@ -343,7 +357,7 @@ async function platformFetch(u: URL, timeoutMs: number, maxBytes: number): Promi
       } catch {
         // nothing more to do
       }
-      throw new SafeFetchError('the server did not answer 200');
+      throw new SafeFetchError('the server did not answer 200', res.status);
     }
     const declared = Number(res.headers.get('content-length'));
     if (Number.isFinite(declared) && declared > maxBytes) {
