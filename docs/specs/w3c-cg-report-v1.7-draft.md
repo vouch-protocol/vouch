@@ -63,12 +63,12 @@ A grant made by a delegatee (a sub-grant) does not copy the chain above it. It n
 
 **Delivery.** A grant chain is a JSON array of grants, root first. A signer accepts a single grant (a root grant, or an older grant that embeds its chain) or a grant chain. A single grant that carries `parentGrantDigest` without its ancestors is refused at signing, because the signer cannot build the links without them. Before signing, the signer checks, in this order:
 
-- every grant is a signed credential with an intent, issued by a DID string (an issuer object's string `id` counts);
+- the last grant carries an intent, the new resource sits under its resource, it is signed, and it names this signer as its delegatee;
+- every grant in the chain is a signed credential with an intent, issued by a DID string (an issuer object's string `id` counts);
 - each grant's delegatee is the next grant's issuer;
 - a link copied from an older nested grant names that grant's issuer and delegatee;
 - every grant is bound to the grant before it, by the binding rule below;
 - with two grants or more, no grant is broader than the grants before it on any dimension, time included;
-- the last grant's delegatee is the signer;
 - the new intent does not widen the effective capability of the chain.
 
 A parent with no JCS form has no digest, and the signer refuses it.

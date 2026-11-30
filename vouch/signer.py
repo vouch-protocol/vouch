@@ -582,7 +582,7 @@ class Signer:
             any dimension (time included) from one grant to the next, embeds
             an older nested link that names another issuer or subject than its
             grant, or the child would broaden it on any dimension
-            (`vouch.grant_chain.check_grant_chain`).
+            (`check_grant_chain` in the `vouch.grant_chain` module).
         """
         from .attenuation import capability_view, non_expansion
         from .grant_chain import chain_capability, check_grant_chain, parent_grants

@@ -550,7 +550,7 @@ def _structure_problem(
     """The first rule of a Vouch Credential's shape that ``cred`` breaks.
 
     The last rule is the credential's own binding fields
-    (`vouch.grant_chain.binding_fields_problem`): a ``parentGrantDigest``
+    (`binding_fields_problem` in the `vouch.grant_chain` module): a ``parentGrantDigest``
     that is not a string, a ``delegationChain`` that is not a list, or a
     digest together with a non-empty ``delegationChain`` is
     ``malformed_delegation``. A sub-grant with a string digest and no chain
@@ -1220,7 +1220,7 @@ def _chain_prefilter(cred: Dict[str, Any], chain: List[Any], root_dids: List[str
     link's issuer is the previous link's subject, the last link's subject is
     the credential's issuer, the first link's issuer is a trusted root, and,
     when every link carries its grant as an object, every grant is bound to
-    the grant before it (`vouch.grant_chain.chain_binding_problem`). The full
+    the grant before it (`chain_binding_problem` in the `vouch.grant_chain` module). The full
     checks, against the signed grants, still run afterwards."""
     for link in chain:
         if (
@@ -1643,7 +1643,7 @@ def verify_delegation_chain(
         false is malformed), a present parentGrantDigest
         is a string, and the credential does not carry a
         digest together with a non-empty delegationChain
-        (`vouch.grant_chain.binding_fields_problem`)    -> malformed_delegation
+        (`binding_fields_problem` in the `vouch.grant_chain` module)    -> malformed_delegation
       - the chain is encoded no larger than 1 MiB (and no
         longer than `max_depth` links, when given; there
         is no fixed depth limit)                        -> verifier_budget_exceeded
@@ -1656,7 +1656,7 @@ def verify_delegation_chain(
         and the first issuer is a trusted root          -> untrusted_principal
       - when every link carries its grant as an object,
         each grant is bound to the grant before it
-        (`vouch.grant_chain.chain_binding_problem`): the
+        (`chain_binding_problem` in the `vouch.grant_chain` module): the
         first grant is a root grant, and every later
         grant carries the digest of the grant before it
         (`parentGrantDigest`) or embeds a chain equal to

@@ -696,7 +696,7 @@ See it in the browser: the [interactive demos](/demos/#caveats) show a delegatio
 
 ## Build a chain in Python
 
-Each credential chains under its parent with \`parent_credential=\`, which appends a delegation link. Each grant names its delegate (\`delegatee\`), and the signer refuses a child that is broader than its grant:
+Each credential chains under its parent with \`parent_credential=\`: an action gets one delegation link per grant, and a new grant names its parent by digest. Each grant names its delegate (\`delegatee\`), and the signer refuses a child that is broader than its grant:
 
 \`\`\`python
 from vouch import Signer

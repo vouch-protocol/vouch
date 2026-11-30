@@ -1068,7 +1068,7 @@ def test_a_proof_value_that_is_not_a_string_binds_as_empty(p, chain, value):
 
     leaf = p["a"].sign(intent=_ci(), parent_credential=chain["g1"], valid_seconds=60)
     leaf["credentialSubject"]["delegationChain"][0]["parentCredential"] = grant
-    assert Credential(leaf).delegation_chain[0].parent_proof_value is None
+    assert Credential(leaf).delegation_chain[0].parent_proof_value == ""
     assert verify_delegation_chain(leaf, trusted_roots=[p["root"].did]) is not None
 
 
@@ -1093,3 +1093,18 @@ def test_a_parent_with_no_jcs_form_keeps_no_cause(p):
         a.sign(intent=_gi(b.did), parent_credential=_nan_grant(root, _gi(a.did)))
     assert str(e.value) == PLAIN_JSON
     assert e.value.__cause__ is None and e.value.__suppress_context__
+
+
+def test_a_credential_link_copies_the_intent_and_cuts_the_binding_to_64():
+    from vouch.credential import _link_from_grant
+
+    grant = {
+        "issuer": "did:key:zIssuer",
+        "proof": {"proofValue": "z" + "a" * 100},
+        "credentialSubject": {"intent": {"delegatee": "did:key:zB", "nested": {"k": [1]}}},
+    }
+    link = _link_from_grant(grant)
+    assert link.parent_proof_value == ("z" + "a" * 100)[:64]
+    link.intent["nested"]["k"].append(2)
+    assert grant["credentialSubject"]["intent"]["nested"]["k"] == [1]
+    assert _link_from_grant({"credentialSubject": {"intent": {}}}).parent_proof_value == ""

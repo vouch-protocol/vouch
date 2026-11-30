@@ -132,7 +132,7 @@ def verify_delegated_chain(
       - every credential is a JSON object (a dict), else
         ``"credential {i} is not a JSON object"``;
       - every credential is bound to the credential before it
-        (`vouch.grant_chain.presented_chain_problem`), first failure wins:
+        (`presented_chain_problem` in the `vouch.grant_chain` module), first failure wins:
         credential 0 carries no ``parentGrantDigest`` and no non-empty
         ``delegationChain``; a later credential with a digest carries the
         digest of the credential before it; a later credential with a

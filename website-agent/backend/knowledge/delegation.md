@@ -121,8 +121,7 @@ TypeScript use `grantChain(parent, grant)` and the `parentCredential` option
 
 ## Construction (lower level)
 
-To build a chain explicitly, sign each credential under its parent. The
-`parent_credential` argument appends a delegation link. `Signer.sign` issues a
+To build a chain explicitly, sign each credential under its parent. Signed under `parent_credential`, a credential gets one delegation link per grant in the chain. A new grant (its intent names a `delegatee`) carries `parentGrantDigest` instead. `Signer.sign` issues a
 child only for the delegate the grant names (its `delegatee`), and only within
 the grant: no link may broaden its parent on action, target, resource, time,
 rate, or policy. The verifier checks the same rule again. There is no fixed

@@ -2,6 +2,10 @@
 Flat delegation chains: grant digests, grant chains, and the rule that binds
 every grant to the grant above it.
 
+The package attribute ``vouch.grant_chain`` is the ``grant_chain`` function, so
+name the functions here as ``<name>`` in the ``vouch.grant_chain`` module and
+import them with ``from vouch.grant_chain import <name>``.
+
 A grant made by a delegatee (a sub-grant) does not copy the chain above it.
 It names its direct parent grant by digest instead, in
 ``credentialSubject.parentGrantDigest``. The delegatee of a sub-grant is handed

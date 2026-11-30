@@ -18,6 +18,7 @@ passed in (not a copy), so nothing about the wire format changes.
 
 from __future__ import annotations
 
+import copy
 import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple, Union
@@ -42,7 +43,7 @@ def _link_from_grant(grant: Any) -> CredentialDelegationLink:
         return CredentialDelegationLink(issuer="", subject="", intent={})
     subject = grant.get("credentialSubject")
     intent = subject.get("intent") if isinstance(subject, dict) else None
-    intent = dict(intent) if isinstance(intent, dict) else {}
+    intent = copy.deepcopy(intent) if isinstance(intent, dict) else {}
     delegatee = intent.get("delegatee")
     valid_from = grant.get("validFrom")
     valid_until = grant.get("validUntil")
@@ -53,7 +54,7 @@ def _link_from_grant(grant: Any) -> CredentialDelegationLink:
         intent=intent,
         valid_from=valid_from if isinstance(valid_from, str) else None,
         valid_until=valid_until if isinstance(valid_until, str) else None,
-        parent_proof_value=binding[:64] if isinstance(binding, str) and binding else None,
+        parent_proof_value=binding[:64] if isinstance(binding, str) else "",
     )
 
 

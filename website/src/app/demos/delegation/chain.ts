@@ -174,8 +174,10 @@ export async function verifyDelegationChain(
     if (typeof subject.parentGrantDigest !== 'string') return 'malformed_delegation';
     if (Array.isArray(chain) && chain.length > 0) return 'malformed_delegation';
   }
-  if (!chain) return null;
-  if (!Array.isArray(chain)) return 'malformed_delegation';
+  if (subject && typeof subject === 'object' && 'delegationChain' in subject && !Array.isArray(chain)) {
+    return 'malformed_delegation';
+  }
+  if (!Array.isArray(chain) || chain.length === 0) return null;
   const now = Date.parse(nowIso);
   const grants: Json[] = [];
 

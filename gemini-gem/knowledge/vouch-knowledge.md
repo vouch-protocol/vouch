@@ -726,8 +726,7 @@ TypeScript use `grantChain(parent, grant)` and the `parentCredential` option
 
 ### Construction (lower level)
 
-To build a chain explicitly, sign each credential under its parent. The
-`parent_credential` argument appends a delegation link. `Signer.sign` issues a
+To build a chain explicitly, sign each credential under its parent. Signed under `parent_credential`, a credential gets one delegation link per grant in the chain. A new grant (its intent names a `delegatee`) carries `parentGrantDigest` instead. `Signer.sign` issues a
 child only for the delegate the grant names (its `delegatee`), and only within
 the grant: no link may broaden its parent on action, target, resource, time,
 rate, or policy. The verifier checks the same rule again. There is no fixed
@@ -3097,7 +3096,7 @@ ordered root-first: `[root_grant, ...intermediate grants, leaf_action]`.
 A grant that passes on part of a device's scope names the grant above it by
 `parentGrantDigest`, so each one is presented right after the credential it was made under. Before any credential is verified, the
 list is checked from the credentials alone. Every entry must be a JSON object (`credential {i} is not a
-JSON object`). The first credential carries no digest and no embedded `delegationChain`. A later
+JSON object`). The first credential carries no digest and no non-empty `delegationChain`. A later
 credential that carries a digest carries the digest of the one before it, and one that embeds its own
 chain (the older nested form) ends that chain with the credential before it. A mismatch is refused as
 `credential {i}: delegation_parent_mismatch`. A digest that is not a string, a chain that is not a list,
