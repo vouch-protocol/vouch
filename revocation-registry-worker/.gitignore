@@ -1,0 +1,6 @@
+node_modules/
+.wrangler/
+dist/
+# Local secrets for `wrangler dev` (the seed); never committed.
+.dev.vars
+.dev.vars.*

@@ -1,0 +1,5 @@
+{
+  "host": "revocation.vouch-protocol.com",
+  "issuerDid": "did:web:revocation.vouch-protocol.com",
+  "publicKeyMultibase": "PIN_AFTER_FIRST_DEPLOY"
+}
