@@ -12,10 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 This release makes verification stricter and the same in every language. It ships as
 `vouch-protocol` 3.1.0 and `vouch-mcp` 3.1.0 on PyPI, `@vouch-protocol-official/sdk` 4.1.0,
 `@vouch-protocol-official/core-wasm` 3.1.0 and `@vouch-protocol-official/mcp` 3.1.0 on npm,
-`vouch-core` and `vouch-core-uniffi` 3.1.0 on crates.io, the .NET package and the C library
-at 3.1.0, and the Swift package at 0.2.0. Before this, on npm, the SDK 4.0.0 and core-wasm
-3.0.1 carried the keystore, recovery, sidecar and canonical-form changes below for TypeScript
-and the browser. The upgrade notes are under "Upgrading" below.
+`vouch-core` and `vouch-core-uniffi` 3.1.0 on crates.io, and the .NET package
+`VouchProtocol.Core` 3.1.0. The C library and the Swift package follow in a later build.
+Before this, on npm, the SDK 4.0.0 and core-wasm 3.0.1 carried the keystore, recovery,
+sidecar and canonical-form changes below for TypeScript and the browser. The upgrade notes
+are under "Upgrading" below.
 
 ### Changed
 
