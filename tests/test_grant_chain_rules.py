@@ -571,9 +571,525 @@ def test_cli_verify_on_a_list_says_what_to_pass(p, chain, _home, capsys):
 
 
 def test_mcp_verify_notes_a_sub_grant(chain):
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.integrations.mcp import server
 
     out = server.verify(json.dumps(chain["g2"]))
     assert out.startswith("VERIFIED")
     assert out.endswith(f"\n  {SUB_GRANT_NOTE}")
     assert SUB_GRANT_NOTE not in server.verify(json.dumps(chain["g1"]))
+
+
+# ---------------------------------------------------------------------------
+# Fleet chains: how the issuer is read, and what is refused first
+# ---------------------------------------------------------------------------
+
+
+def _with_issuer(signer: Signer, cred: dict, issuer) -> dict:
+    """``cred`` with its issuer replaced and its proof made again by ``signer``."""
+    cred = copy.deepcopy(cred)
+    cred["issuer"] = issuer
+    return _resign(signer, cred)
+
+
+def test_fleet_reads_an_issuer_object_as_its_id(p, chain):
+    root, a, b = p["root"], p["a"], p["b"]
+    roots = _roots(root)
+    # The root grant's issuer is an object.
+    g1 = _with_issuer(root, chain["g1"], {"id": root.did, "name": "Root"})
+    g2 = a.sign(intent=_gi(b.did), parent_credential=g1, valid_seconds=3000)
+    leaf = b.sign(intent=_ci(), parent_credential=grant_chain(g1, g2), valid_seconds=60)
+    result = _fleet([g1, g2, leaf], roots)
+    assert result.ok, result.reason
+    assert result.root_did == root.did
+    # An intermediate grant and a leaf with an issuer object.
+    mid = _raw(a, _gi(b.did), parentGrantDigest=grant_digest(chain["g1"]), valid_seconds=3000)
+    mid = _with_issuer(a, mid, {"id": a.did})
+    leaf = b.sign(intent=_ci(), parent_credential=[chain["g1"], mid], valid_seconds=60)
+    assert _fleet([chain["g1"], mid, leaf], roots).ok
+    plain_leaf = _with_issuer(b, b.sign(intent=_ci(), valid_seconds=60), {"id": b.did})
+    assert _fleet([chain["g1"], chain["g2"], plain_leaf], roots).ok
+
+
+@pytest.mark.parametrize(
+    "issuer",
+    [{"name": "B"}, {"id": 5}, {"id": ""}, "", 7, None, [], [{"id": "did:key:z"}], [5]],
+    ids=[
+        "object_without_id",
+        "object_with_number_id",
+        "object_with_empty_id",
+        "empty_string",
+        "number",
+        "null",
+        "empty_list",
+        "list_of_objects",
+        "list_of_numbers",
+    ],
+)
+def test_fleet_reads_any_other_issuer_shape_as_no_issuer(p, chain, issuer):
+    b = p["b"]
+    leaf = b.sign(intent=_ci(), valid_seconds=60)
+    leaf["issuer"] = issuer
+    result = _fleet([chain["g1"], chain["g2"], leaf], _roots(p["root"]))
+    assert result.reason == "credential 2 has no issuer"
+
+
+def test_fleet_reads_the_first_entry_of_an_issuer_list(p, chain):
+    root = p["root"]
+    g1 = _with_issuer(root, chain["g1"], [root.did, "did:web:other.example"])
+    result = _fleet([g1], _roots(root))
+    # The list's first entry is the issuer, so it is looked up as the root
+    # (the verifier itself reads no issuer list, so the proof check fails).
+    assert result.reason == "credential 0 failed verification"
+    other = _with_issuer(root, chain["g1"], ["did:web:other.example", root.did])
+    assert _fleet([other], _roots(root)).reason == (
+        "root issuer 'did:web:other.example' is not in trusted_roots"
+    )
+
+
+def test_fleet_refuses_a_non_object_anywhere_before_any_other_rule(p, chain):
+    root, a, b = p["root"], p["a"], p["b"]
+    cut = _raw(root, _gi(a.did), parentGrantDigest=grant_digest(chain["g2"]))
+    assert _fleet([cut, "x"], _roots(root)).reason == "credential 1 is not a JSON object"
+    null_digest = _raw(a, _gi(b.did), parentGrantDigest=None)
+    assert _fleet([chain["g1"], null_digest, 7], _roots(root)).reason == (
+        "credential 2 is not a JSON object"
+    )
+
+
+@pytest.mark.parametrize("value", [5, 2.5, True], ids=["int", "float", "bool"])
+def test_fleet_refuses_a_chain_that_is_not_iterable(value):
+    result = verify_delegated_chain(value, trusted_roots={}, allow_did_resolution=False)
+    assert not result.ok
+    assert result.reason == "the chain is not a list of credentials"
+
+
+def test_the_binding_rule_takes_any_iterable(p, chain):
+    a, b = p["a"], p["b"]
+    leaf = b.sign(intent=_ci(), parent_credential=grant_chain(chain["g1"], chain["g2"]))
+    creds = [chain["g1"], chain["g2"], leaf]
+    assert presented_chain_problem(c for c in creds) is None
+    assert presented_chain_problem(iter(creds)) is None
+    assert presented_chain_problem(tuple(creds)) is None
+    nested_b = _nested(a, chain["g1b"], _gi(b.did))
+    assert presented_chain_problem(c for c in [chain["g1"], nested_b, leaf]) == (1, MISMATCH)
+    assert presented_chain_problem(c for c in [chain["g1"], "x"]) == (1, MALFORMED)
+
+
+# ---------------------------------------------------------------------------
+# The grant chain helpers: grants that are not objects, malformed roots,
+# copies, and parents with no JCS form
+# ---------------------------------------------------------------------------
+
+
+NO_INTENT = "Delegation refused: the parent grant carries no intent object"
+
+
+@pytest.mark.parametrize(
+    "bad", ["x", None, 5, ["nested"], b"bytes"], ids=["str", "none", "int", "list", "bytes"]
+)
+def test_the_helpers_refuse_a_grant_that_is_not_an_object(p, chain, bad):
+    from vouch.grant_chain import chain_links
+
+    g1 = chain["g1"]
+    for grants in ([bad], [g1, bad], [bad, g1]):
+        with pytest.raises(ValueError) as e:
+            check_grant_chain(grants, _ci())
+        assert str(e.value) == NO_INTENT
+        with pytest.raises(ValueError) as e:
+            chain_links(grants, _ci())
+        assert str(e.value) == NO_INTENT
+
+
+def test_the_helpers_refuse_a_grant_whose_subject_carries_no_intent(p, chain):
+    from vouch.grant_chain import chain_links
+
+    no_intent = copy.deepcopy(chain["g2"])
+    del no_intent["credentialSubject"]["intent"]
+    no_subject = copy.deepcopy(chain["g2"])
+    no_subject["credentialSubject"] = "subject"
+    for bad in (no_intent, no_subject):
+        for fn in (check_grant_chain, chain_links):
+            with pytest.raises(ValueError) as e:
+                fn([chain["g1"], bad], _ci())
+            assert str(e.value) == NO_INTENT
+
+
+def _with_window(signer: Signer, cred: dict, **window) -> dict:
+    cred = copy.deepcopy(cred)
+    cred.update(window)
+    return _resign(signer, cred)
+
+
+@pytest.mark.parametrize(
+    "dimension", ["rate", "policy", "action", "resource", "time"], ids=lambda d: d
+)
+def test_a_malformed_first_grant_is_named_as_malformed(p, dimension):
+    root, a, b, c = p["root"], p["a"], p["b"], p["c"]
+    if dimension == "rate":
+        g1 = _raw(root, _gi(a.did, rate="lots"))
+    elif dimension == "policy":
+        g1 = _raw(root, _gi(a.did, policy=["not", "an", "object"]))
+    elif dimension == "action":
+        g1 = _raw(root, _gi(a.did, action=7))
+    elif dimension == "resource":
+        g1 = root.sign(intent=_gi(a.did))
+        g1["credentialSubject"]["intent"]["resource"] = 7
+        g1 = _resign(root, g1)
+    else:
+        g1 = _with_window(root, root.sign(intent=_gi(a.did)), validUntil="soon")
+    g2 = _raw(a, _gi(b.did), parentGrantDigest=grant_digest(g1), valid_seconds=600)
+    message = f"Delegation refused: grant 1 of the grant chain has a malformed '{dimension}'"
+    with pytest.raises(ValueError) as e:
+        check_grant_chain([g1, g2], _ci())
+    assert str(e.value) == message
+    for intent in (_ci(), _gi(c.did)):
+        with pytest.raises(ValueError) as e:
+            b.sign(intent=intent, parent_credential=[g1, g2], valid_seconds=60)
+        assert str(e.value) == message
+
+
+def test_a_malformed_later_grant_is_still_broader(p, chain):
+    a, b = p["a"], p["b"]
+    g2 = _raw(a, _gi(b.did, rate="lots"), parentGrantDigest=grant_digest(chain["g1"]))
+    with pytest.raises(ValueError) as e:
+        check_grant_chain([chain["g1"], g2], _ci())
+    assert str(e.value) == BROADER + "'rate'"
+
+
+def test_grant_chain_returns_copies(p, chain):
+    b, c = p["b"], p["c"]
+    g1, g2 = chain["g1"], chain["g2"]
+    before = copy.deepcopy([g1, g2])
+    handoff = grant_chain(g1, g2)
+    assert handoff == [g1, g2]
+    assert handoff[0] is not g1 and handoff[1] is not g2
+    assert handoff[1]["credentialSubject"] is not g2["credentialSubject"]
+    handoff[0]["credentialSubject"]["intent"]["action"] = "write"
+    handoff[1]["proof"]["proofValue"] = "z"
+    assert [g1, g2] == before
+    # A chain passed in is copied too, and so is an older nested grant.
+    handed = grant_chain(g1, g2)
+    sub = b.sign(intent=_gi(c.did), parent_credential=handed, valid_seconds=600)
+    longer = grant_chain(handed, sub)
+    assert longer[:2] == handed and longer[0] is not handed[0] and longer[2] is not sub
+    nested = _nested(p["a"], g1, _gi(b.did))
+    out = grant_chain(nested, b.sign(intent=_gi(c.did), parent_credential=nested))
+    embedded = nested["credentialSubject"]["delegationChain"][0]["parentCredential"]
+    assert out[0] == embedded and out[0] is not embedded and out[1] is not nested
+
+
+def _nan_grant(signer: Signer, intent: dict, **subject) -> dict:
+    """A signed grant that then had a NaN written into it: it has no JCS
+    form, so no digest (a signer handed it as JSON text could get one)."""
+    grant = _raw(signer, intent, **subject)
+    grant["credentialSubject"]["intent"]["note"] = float("nan")
+    return grant
+
+
+PLAIN_JSON = "Delegation refused: the parent grant is not plain JSON, so it has no digest"
+
+
+def test_a_sub_grant_under_a_parent_with_no_jcs_form_is_refused(p, chain):
+    from vouch.grant_chain import PARENT_NOT_PLAIN_JSON
+
+    assert PARENT_NOT_PLAIN_JSON == PLAIN_JSON
+    root, a, b, c = p["root"], p["a"], p["b"], p["c"]
+    bad_root = _nan_grant(root, _gi(a.did))
+    with pytest.raises(ValueError) as e:
+        a.sign(intent=_gi(b.did), parent_credential=bad_root, valid_seconds=60)
+    assert str(e.value) == PLAIN_JSON
+    assert not isinstance(e.value, GrantDigestError)
+    # The direct parent of a grant chain.
+    bad_mid = _nan_grant(a, _gi(b.did), parentGrantDigest=grant_digest(chain["g1"]))
+    with pytest.raises(ValueError) as e:
+        b.sign(intent=_gi(c.did), parent_credential=[chain["g1"], bad_mid], valid_seconds=60)
+    assert str(e.value) == PLAIN_JSON
+
+
+def test_a_post_quantum_sub_grant_under_a_parent_with_no_jcs_form_is_refused(p):
+    pytest.importorskip("pqcrypto", reason="pqcrypto not installed")
+    root, a, b = p["root"], p["a"], p["b"]
+    with pytest.raises(ValueError) as e:
+        a.sign_hybrid(intent=_gi(b.did), parent_credential=_nan_grant(root, _gi(a.did)))
+    assert str(e.value) == PLAIN_JSON
+
+
+# ---------------------------------------------------------------------------
+# What a credential and the trifecta linter read from a delegation link
+# ---------------------------------------------------------------------------
+
+
+def _lying_links(links: list, p) -> list:
+    """The same links with every field a link carries next to its grant
+    changed: they are covered only by the outer credential's signature."""
+    lying = copy.deepcopy(links)
+    for link in lying:
+        link["issuer"] = p["x"].did
+        link["subject"] = p["x"].did
+        link["intent"] = {"action": "send_email", "target": "smtp", "resource": "mailto:x"}
+        link["validFrom"] = "2000-01-01T00:00:00Z"
+        link["validUntil"] = "2999-01-01T00:00:00Z"
+        link["parentProofValue"] = "z" * 64
+        link["scope"] = ["http_post", "shell"]
+    return lying
+
+
+def test_credential_delegation_chain_reads_each_grant(p, chain, _home):
+    from vouch import Credential
+
+    root, b = p["root"], p["b"]
+    g1, g2 = chain["g1"], chain["g2"]
+    leaf = b.sign(intent=_ci(), parent_credential=grant_chain(g1, g2), valid_seconds=60)
+    ok, passport = vouch.verify(leaf, trusted_roots=[root.did], replay_store=False)
+    assert ok
+    read = Credential(leaf).delegation_chain
+    assert read == passport.delegation_chain
+    assert [link.issuer for link in read] == [root.did, p["a"].did]
+    assert [link.subject for link in read] == [p["a"].did, b.did]
+    assert read[0].intent == g1["credentialSubject"]["intent"]
+    assert (read[1].valid_from, read[1].valid_until) == (g2["validFrom"], g2["validUntil"])
+    # Lying link fields change nothing that is read.
+    lying = copy.deepcopy(leaf)
+    links = lying["credentialSubject"]["delegationChain"]
+    lying["credentialSubject"]["delegationChain"] = _lying_links(links, p)
+    assert Credential(lying).delegation_chain == read
+
+
+def test_credential_delegation_chain_reads_a_link_without_a_grant_as_empty(p, chain):
+    from vouch import Credential
+    from vouch.verifier import CredentialDelegationLink
+
+    leaf = p["b"].sign(intent=_ci(), parent_credential=grant_chain(chain["g1"], chain["g2"]))
+    links = leaf["credentialSubject"]["delegationChain"]
+    del links[0]["parentCredential"]
+    links[1]["parentCredential"] = json.dumps(chain["g2"])
+    links.append("not a link")
+    empty = CredentialDelegationLink(issuer="", subject="", intent={})
+    assert Credential(leaf).delegation_chain == [empty, empty, empty]
+    leaf["credentialSubject"]["delegationChain"] = {"not": "a list"}
+    assert Credential(leaf).delegation_chain == []
+    leaf["credentialSubject"] = "subject"
+    assert Credential(leaf).delegation_chain == []
+
+
+def test_credential_verify_takes_trusted_roots(p, chain, _home):
+    from vouch import Credential
+
+    root, b = p["root"], p["b"]
+    leaf = b.sign(intent=_ci(), parent_credential=grant_chain(chain["g1"], chain["g2"]))
+    wrapped = Credential(leaf)
+    ok, _ = wrapped.verify(allow_did_resolution=False)
+    assert not ok
+    ok, passport = wrapped.verify(allow_did_resolution=False, trusted_roots=[root.did])
+    assert ok and passport.delegation_chain[0].issuer == root.did
+    ok, _ = wrapped.verify(allow_did_resolution=False, trusted_roots=[p["root2"].did])
+    assert not ok
+
+
+def test_trifecta_reads_capabilities_from_each_grant(p, chain):
+    from vouch.trifecta import analyze_credential, capabilities_from_credential
+
+    root, a, b = p["root"], p["a"], p["b"]
+    g1 = _raw(root, _gi(a.did, action="read_email"), scope=["calendar"])
+    g2 = a.sign(intent=_gi(b.did, action="read_email"), parent_credential=g1)
+    leaf = b.sign(intent=_ci(action="read_email"), parent_credential=grant_chain(g1, g2))
+    caps = capabilities_from_credential(leaf)
+    # The credential's own fields, then each grant's, root first.
+    assert caps == ["read_email", "calendar", CAL] * 2 + ["calendar"] + [
+        "read_email",
+        "calendar",
+        CAL,
+    ]
+    # Lying link fields (an exfiltration intent and scope) add nothing.
+    lying = copy.deepcopy(leaf)
+    links = _lying_links(lying["credentialSubject"]["delegationChain"], p)
+    lying["credentialSubject"]["delegationChain"] = links
+    assert capabilities_from_credential(lying) == caps
+    assert not analyze_credential(lying).lethal
+    # A link without a grant adds nothing; a grant's scope is read.
+    del links[1]["parentCredential"]
+    links[0]["parentCredential"]["credentialSubject"]["scope"] = ["http_post"]
+    assert capabilities_from_credential(lying) == (
+        ["read_email", "calendar", CAL] * 2 + ["http_post"]
+    )
+
+
+# ---------------------------------------------------------------------------
+# The command line and the MCP tools: sub-grant notes, lists, headers
+# ---------------------------------------------------------------------------
+
+
+def _empty_digest_grant(p) -> dict:
+    a, b = p["a"], p["b"]
+    return _raw(a, _gi(b.did), parentGrantDigest="", valid_seconds=600)
+
+
+def test_cli_verify_notes_a_sub_grant_with_an_empty_digest(p, _home, capsys):
+    path = _home / "empty.json"
+    path.write_text(json.dumps(_empty_digest_grant(p)))
+    capsys.readouterr()
+    assert cli.main(["verify", str(path)]) == 0
+    assert f"   {SUB_GRANT_NOTE}\n" in capsys.readouterr().out
+    assert cli.main(["verify", str(path), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["parent_grant_digest"] == ""
+
+
+def test_cli_sign_refuses_a_header_for_a_sub_grant(p, chain, _home, capsys):
+    b, c = p["b"], p["c"]
+    handed = _home / "chain.json"
+    handed.write_text(json.dumps(grant_chain(chain["g1"], chain["g2"])))
+    capsys.readouterr()
+    argv = ["sign", json.dumps(_gi(c.did)), "--json", "--parent", str(handed), "--header"]
+    assert cli.main([*argv, *_who(b)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        "Error: --header sends one credential; a sub-grant's output is a grant chain "
+        "(a JSON list). Drop --header.\n"
+    )
+    # A credential signed under the chain still goes in a header.
+    argv = ["sign", json.dumps(_ci()), "--json", "--parent", str(handed), "--header"]
+    assert cli.main([*argv, *_who(b)]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("Vouch-Credential: {")
+    # So does a root grant (no parent).
+    assert cli.main(["sign", json.dumps(_gi(c.did)), "--json", "--header", *_who(b)]) == 0
+    assert capsys.readouterr().out.startswith("Vouch-Credential: {")
+
+
+def test_cli_sign_names_a_parent_with_no_jcs_form(p, _home, capsys):
+    root, a, b = p["root"], p["a"], p["b"]
+    path = _home / "nan.json"
+    path.write_text(json.dumps(_nan_grant(root, _gi(a.did))))
+    assert "NaN" in path.read_text()
+    capsys.readouterr()
+    assert (
+        cli.main(["sign", json.dumps(_gi(b.did)), "--json", "--parent", str(path), *_who(a)]) == 1
+    )
+    assert capsys.readouterr().err == f"Error: {PLAIN_JSON}\n"
+
+
+def test_cli_verify_list_hint_is_the_shared_text():
+    from vouch.grant_chain import JSON_LIST_HINT
+
+    assert JSON_LIST_HINT == (
+        "This is a JSON list, such as a grant chain. Pass one grant or one credential "
+        "instead: a grant chain is checked when you run `vouch verify` on a credential "
+        "signed under it."
+    )
+
+
+def test_mcp_verify_on_a_list_says_what_to_pass(chain):
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
+    from vouch.grant_chain import JSON_LIST_HINT
+    from vouch.integrations.mcp import server
+
+    for value in (grant_chain(chain["g1"], chain["g2"]), []):
+        out = server.verify(json.dumps(value))
+        assert out == f"REJECTED: the credential must be a JSON object\n  {JSON_LIST_HINT}"
+    # Other JSON that is not an object gets no hint.
+    assert server.verify('"x"') == "REJECTED: the credential must be a JSON object"
+
+
+def test_mcp_verify_notes_a_sub_grant_with_an_empty_digest(p):
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
+    from vouch.integrations.mcp import server
+
+    out = server.verify(
+        json.dumps(_empty_digest_grant(p)), public_key=p["a"].get_public_key_multikey()
+    )
+    assert out.startswith("VERIFIED")
+    assert out.endswith(f"\n  {SUB_GRANT_NOTE}")
+
+
+def test_mcp_delegate_names_a_parent_with_no_jcs_form(p, monkeypatch):
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
+    from vouch.autosign import reset_default_signer
+    from vouch.integrations.mcp import server
+
+    root, a, b = p["root"], p["a"], p["b"]
+    monkeypatch.setenv("VOUCH_PRIVATE_KEY", a._key.export_private())
+    monkeypatch.setenv("VOUCH_DID", a.did)
+    reset_default_signer()
+    try:
+        out = server.delegate(
+            action="read",
+            target="calendar",
+            resource=CAL,
+            to=b.did,
+            parent=json.dumps(_nan_grant(root, _gi(a.did))),
+        )
+    finally:
+        reset_default_signer()
+    assert out == f"Error issuing delegation: {PLAIN_JSON}"
+
+
+# ---------------------------------------------------------------------------
+# The proof value a link binds to, and what a digest error keeps
+# ---------------------------------------------------------------------------
+
+
+NOT_TEXT = [5, 2.5, None, True, {"v": "z"}, ["z"]]
+NOT_TEXT_IDS = ["number", "float", "null", "bool", "object", "list"]
+
+
+@pytest.mark.parametrize("value", NOT_TEXT, ids=NOT_TEXT_IDS)
+def test_a_proof_value_that_is_not_a_string_binds_as_empty(p, chain, value):
+    from vouch.grant_chain import chain_links
+    from vouch.signer import _parent_proof_binding_value
+
+    eddsa = data_integrity.CRYPTOSUITE_ID
+    single = {"proof": {"cryptosuite": eddsa, "proofValue": value}}
+    in_set = {
+        "proof": [
+            {"cryptosuite": "mldsa44-jcs-2024", "proofValue": "zML"},
+            {"cryptosuite": eddsa, "proofValue": value},
+        ]
+    }
+    fallback = {
+        "proof": [
+            {"cryptosuite": "other", "proofValue": value},
+            {"cryptosuite": "other", "proofValue": "zNext"},
+        ]
+    }
+    assert _parent_proof_binding_value(single) == ""
+    assert _parent_proof_binding_value(in_set) == ""
+    assert _parent_proof_binding_value(fallback) == "zNext"
+    only = {"proof": [{"cryptosuite": "other", "proofValue": value}, "not a proof"]}
+    assert _parent_proof_binding_value(only) == ""
+    # The signer builds the link with an empty binding instead of raising.
+    grant = copy.deepcopy(chain["g1"])
+    grant["proof"]["proofValue"] = value
+    link = chain_links([grant], _ci())[0]
+    assert link["parentProofValue"] == ""
+    # Readers and verifiers refuse or read it as empty, never raise.
+    from vouch import Credential
+
+    leaf = p["a"].sign(intent=_ci(), parent_credential=chain["g1"], valid_seconds=60)
+    leaf["credentialSubject"]["delegationChain"][0]["parentCredential"] = grant
+    assert Credential(leaf).delegation_chain[0].parent_proof_value is None
+    assert verify_delegation_chain(leaf, trusted_roots=[p["root"].did]) is not None
+
+
+def test_the_binding_reads_no_proof_as_empty():
+    from vouch.signer import _parent_proof_binding_value
+
+    for grant in ({}, {"proof": None}, {"proof": "z"}, {"proof": []}, "not a grant"):
+        assert _parent_proof_binding_value(grant) == ""
+    assert _parent_proof_binding_value({"proof": {"proofValue": "z" * 90}}) == "z" * 90
+
+
+def test_a_digest_error_keeps_no_cause():
+    with pytest.raises(GrantDigestError) as e:
+        grant_digest({"x": float("nan")})
+    assert e.value.__cause__ is None
+    assert e.value.__suppress_context__
+
+
+def test_a_parent_with_no_jcs_form_keeps_no_cause(p):
+    root, a, b = p["root"], p["a"], p["b"]
+    with pytest.raises(ValueError) as e:
+        a.sign(intent=_gi(b.did), parent_credential=_nan_grant(root, _gi(a.did)))
+    assert str(e.value) == PLAIN_JSON
+    assert e.value.__cause__ is None and e.value.__suppress_context__

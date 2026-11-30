@@ -23,7 +23,12 @@ from jwcrypto import jwk
 from cryptography.hazmat.primitives import serialization
 
 from vouch.signer import Signer
-from vouch.grant_chain import REASON_PARENT_MISMATCH, SUB_GRANT_NOTE, is_grant_intent
+from vouch.grant_chain import (
+    JSON_LIST_HINT,
+    REASON_PARENT_MISMATCH,
+    SUB_GRANT_NOTE,
+    is_grant_intent,
+)
 from vouch.verifier import Verifier, verify as resolve_and_verify
 from vouch.keys import (
     MLDSA44,
@@ -365,6 +370,16 @@ def cmd_sign(args: argparse.Namespace) -> int:
         intent.setdefault("target", did)
         intent.setdefault("resource", intent["action"])
 
+        if args.header and getattr(args, "parent", None) and is_grant_intent(intent):
+            # A sub-grant's output is the grant chain to hand on, which is
+            # not one credential and so cannot go in a header.
+            print(
+                "Error: --header sends one credential; a sub-grant's output is a grant chain "
+                "(a JSON list). Drop --header.",
+                file=sys.stderr,
+            )
+            return 1
+
         # Create signer and issue a Verifiable Credential.
         # The person signing decides how long the credential stays valid.
         valid_seconds = None
@@ -561,7 +576,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 }
                 if passport.delegation_chain:
                     result["delegation_root"] = passport.delegation_chain[0].issuer
-                if passport.parent_grant_digest:
+                if passport.parent_grant_digest is not None:
                     result["parent_grant_digest"] = passport.parent_grant_digest
                 print(json.dumps(result, indent=2))
             else:
@@ -572,7 +587,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 if passport.delegation_chain:
                     print(f"   Chain:   starts at {passport.delegation_chain[0].issuer}")
                 print(f"   Signature checked against {key_source}")
-                if passport.parent_grant_digest:
+                if passport.parent_grant_digest is not None:
+                    # Any digest, an empty string included, makes this a
+                    # sub-grant.
                     print(f"   {SUB_GRANT_NOTE}")
             return 0
         else:
@@ -602,11 +619,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                         "the chain was cut short or put together from other chains."
                     )
                 if isinstance(credential, list):
-                    print(
-                        "   This is a JSON list, such as a grant chain. Pass one grant or one "
-                        "credential instead: a grant chain is checked when you run "
-                        "`vouch verify` on a credential signed under it."
-                    )
+                    print(f"   {JSON_LIST_HINT}")
             return 1
 
     except Exception as e:

@@ -181,32 +181,41 @@ def analyze(
 
 def capabilities_from_credential(credential: Dict[str, Any]) -> List[str]:
     """
-    Extract capability tokens from a Vouch credential: the intent action and
-    resource, any scope list, and the same fields down the delegation chain.
+    Extract capability tokens from a Vouch credential: its intent action,
+    target and resource and any scope list, then the same fields of every
+    grant in its delegation chain, root first.
+
+    Each grant's fields are read from the signed grant the link embeds
+    (``parentCredential``: its ``credentialSubject.intent`` and
+    ``credentialSubject.scope``), never from the link's own fields, which
+    only the outer credential's signature covers. A link without a grant
+    object adds nothing.
     """
     caps: List[str] = []
-    subject = credential.get("credentialSubject", {}) or {}
 
-    def _from_intent(intent: Dict[str, Any]) -> None:
-        if not isinstance(intent, dict):
-            return
-        for field_name in ("action", "target", "resource"):
-            val = intent.get(field_name)
-            if isinstance(val, str) and val:
-                caps.append(val)
+    def _subject(cred: Any) -> Dict[str, Any]:
+        subject = cred.get("credentialSubject") if isinstance(cred, dict) else None
+        return subject if isinstance(subject, dict) else {}
 
-    _from_intent(subject.get("intent", {}))
+    def _from_subject(subject: Dict[str, Any]) -> None:
+        intent = subject.get("intent")
+        if isinstance(intent, dict):
+            for field_name in ("action", "target", "resource"):
+                val = intent.get(field_name)
+                if isinstance(val, str) and val:
+                    caps.append(val)
+        scope = subject.get("scope")
+        if isinstance(scope, list):
+            caps.extend(str(s) for s in scope)
 
-    scope = subject.get("scope")
-    if isinstance(scope, list):
-        caps.extend(str(s) for s in scope)
+    subject = _subject(credential)
+    _from_subject(subject)
 
-    for link in subject.get("delegationChain", []) or []:
-        if isinstance(link, dict):
-            _from_intent(link.get("intent", {}))
-            link_scope = link.get("scope")
-            if isinstance(link_scope, list):
-                caps.extend(str(s) for s in link_scope)
+    chain = subject.get("delegationChain")
+    for link in chain if isinstance(chain, list) else []:
+        grant = link.get("parentCredential") if isinstance(link, dict) else None
+        if isinstance(grant, dict):
+            _from_subject(_subject(grant))
 
     return caps
 

@@ -291,7 +291,8 @@ def verify(credential_json: str, public_key: Optional[str] = None) -> str:
         A human-readable verdict: the issuer DID and authorized intent when
         valid, or a rejection reason. A credential that names a parent grant
         (a sub-grant) adds the line "This is a sub-grant: verify it with its
-        grant chain."
+        grant chain." A JSON list (such as a grant chain) is rejected with a
+        line that says to pass one grant or one credential instead.
     """
     # Use the module-level resolver-enabled verify(). When no public_key is
     # supplied it resolves the issuer's key from the credential's DID and
@@ -305,6 +306,11 @@ def verify(credential_json: str, public_key: Optional[str] = None) -> str:
         credential = _load_json(credential_json)
     except json.JSONDecodeError as e:
         return f"REJECTED: not valid JSON ({e})"
+    if isinstance(credential, list):
+        # A grant chain, most likely: say what to pass instead.
+        from vouch.grant_chain import JSON_LIST_HINT
+
+        return f"REJECTED: the credential must be a JSON object\n  {JSON_LIST_HINT}"
     if not isinstance(credential, dict):
         return "REJECTED: the credential must be a JSON object"
 
@@ -345,8 +351,9 @@ def verify(credential_json: str, public_key: Optional[str] = None) -> str:
         f"  target:   {intent.get('target')}\n"
         f"  resource: {intent.get('resource')}"
     )
-    if getattr(passport, "parent_grant_digest", None):
-        # A sub-grant verifies on its own; its chain is checked apart.
+    if getattr(passport, "parent_grant_digest", None) is not None:
+        # A sub-grant (any digest, an empty string included) verifies on its
+        # own; its chain is checked apart.
         from vouch.grant_chain import SUB_GRANT_NOTE
 
         verdict += f"\n  {SUB_GRANT_NOTE}"

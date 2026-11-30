@@ -294,6 +294,29 @@ def test_verify_notes_a_sub_grant(server_with_identity):
     assert "sub-grant" not in out
 
 
+def test_verify_on_a_grant_chain_says_what_to_pass(server_with_identity):
+    server, kp = server_with_identity
+    principal = generate_identity("principal.example.com")
+    from vouch import Signer
+
+    root = Signer(private_key=principal.private_key_jwk, did=principal.did).sign(
+        {
+            "action": "read",
+            "target": "calendar",
+            "resource": "https://calendar.example.com/team",
+            "delegatee": kp.did,
+        },
+        valid_seconds=3600,
+    )
+    out = server.verify(json.dumps([root]))
+    assert out == (
+        "REJECTED: the credential must be a JSON object\n"
+        "  This is a JSON list, such as a grant chain. Pass one grant or one credential "
+        "instead: a grant chain is checked when you run `vouch verify` on a credential "
+        "signed under it."
+    )
+
+
 def test_check_action_allows_and_denies(server_with_identity, tmp_path):
     server, kp = server_with_identity
     rules = tmp_path / "rules.json"

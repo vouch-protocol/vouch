@@ -1129,10 +1129,12 @@ def _build(
     digest: Optional[str] = None,
     valid_seconds: int = FLAT_SECONDS,
     subject_over: Optional[Dict[str, Any]] = None,
+    issuer: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """A credential exactly as Signer.sign builds it, valid from T0, with its
     proof created at T0. `subject_over` writes credentialSubject fields by
-    hand (fields the signer never writes) before it is signed."""
+    hand (fields the signer never writes) before it is signed; `issuer`
+    replaces the issuer string (for example with an issuer object)."""
     cred = vc.build_vouch_credential(
         issuer_did=signer.did,
         intent=intent,
@@ -1142,6 +1144,8 @@ def _build(
         valid_from=T0,
         parent_grant_digest=digest,
     )
+    if issuer is not None:
+        cred["issuer"] = issuer
     cred["credentialSubject"].update(subject_over or {})
     cred["proof"] = data_integrity.build_proof(
         cred, signer._raw_priv, signer.verification_method_id(), created=T0
@@ -1671,6 +1675,22 @@ def flat_vector() -> Dict[str, Any]:
         "its last grant): never both",
     )
 
+    # The fleet reads an issuer object's string id as the issuer. Made after
+    # every case above, so their ids and proofs stay as they were.
+    f1_obj = fleet_grant(root, a, issuer={"id": root.did})
+    f2_obj = _issue_under(a, _grant_intent(b.did), cid(), f1_obj, valid_seconds=FLEET_SECONDS)
+    f_leaf_obj = _issue_under(
+        b, _leaf_intent(), cid(), grant_chain(f1_obj, f2_obj), valid_seconds=FLEET_SECONDS
+    )
+    fleet_case(
+        "fleet_issuer_object",
+        [f1_obj, f2_obj, f_leaf_obj],
+        [root.did],
+        None,
+        'the root grant\'s issuer is an object, {"id": <root>}: the fleet reads its string id '
+        "as the issuer, the same as an issuer string",
+    )
+
     return {
         "description": (
             "Flat delegation chains. A sub-grant names the grant it was made under in "
@@ -1701,7 +1721,9 @@ def flat_vector() -> Dict[str, Any]:
             "credential with a digest must carry the digest of the credential before it; a "
             "later credential with a non-empty delegationChain must end it with a link whose "
             "parentCredential is an object JCS-equal to the credential before it; otherwise "
-            "delegation_parent_mismatch. A credential with neither is read as before. "
+            "delegation_parent_mismatch. A credential with neither is read as before. The "
+            "fleet reads each credential's issuer as the issuer string, the first entry of an "
+            "issuer list, or an issuer object's string id. "
             "`expected` is null when the chain verifies, otherwise the code, and the fleet "
             "refusal is 'credential {index}: {expected}'. Fleet credentials stay valid until "
             "2126, so check them at the time of the run."

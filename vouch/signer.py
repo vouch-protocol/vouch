@@ -526,18 +526,31 @@ class Signer:
         is clamped to the direct parent grant, which sits inside every grant
         above it (the chain check refuses a grant that outlives, or starts
         before, a grant above it).
-        """
-        from .grant_chain import grant_digest, is_grant_intent
 
-        links = self._extend_delegation_chain_from_parent(parent_credential, intent)
-        direct_parent = links[-1]["parentCredential"]
-        # A child can never outlive, or start before, the grant it acts
-        # under (the time dimension of the non-expansion rule).
-        valid_from, valid_seconds = _clamp_to_parent_window(
-            direct_parent, valid_from, valid_seconds
+        A parent grant with no JCS form (a NaN or infinite number, a lone
+        surrogate, or a type JSON cannot carry) has no digest, so a sub-grant
+        cannot name it: "Delegation refused: the parent grant is not plain
+        JSON, so it has no digest".
+        """
+        from .grant_chain import (
+            PARENT_NOT_PLAIN_JSON,
+            GrantDigestError,
+            grant_digest,
+            is_grant_intent,
         )
-        if is_grant_intent(intent):
-            return [], grant_digest(direct_parent), valid_from, valid_seconds
+
+        try:
+            links = self._extend_delegation_chain_from_parent(parent_credential, intent)
+            direct_parent = links[-1]["parentCredential"]
+            # A child can never outlive, or start before, the grant it acts
+            # under (the time dimension of the non-expansion rule).
+            valid_from, valid_seconds = _clamp_to_parent_window(
+                direct_parent, valid_from, valid_seconds
+            )
+            if is_grant_intent(intent):
+                return [], grant_digest(direct_parent), valid_from, valid_seconds
+        except GrantDigestError:
+            raise ValueError(PARENT_NOT_PLAIN_JSON) from None
         return links, None, valid_from, valid_seconds
 
     def _extend_delegation_chain_from_parent(
@@ -710,22 +723,31 @@ def _parent_proof_binding_value(parent_credential: dict) -> str:
     The proof value a delegation link binds to its parent. When the parent
     carries a proof set (a `proof` array), bind to the classical
     `eddsa-jcs-2022` member, whose value is deterministic, falling back to the
-    first proof. For a single proof object, use its proof value.
+    first proof with a non-empty proof value. For a single proof object, use
+    its proof value.
+
+    Always a string: a `proofValue` that is not one (a number, null, a
+    boolean, an object or a list), a missing one, or a parent that is not an
+    object reads as ``""``, the same as in every other language.
     """
-    proof = parent_credential.get("proof")
+
+    def text(value: Any) -> str:
+        return value if isinstance(value, str) else ""
+
+    proof = parent_credential.get("proof") if isinstance(parent_credential, dict) else None
     if isinstance(proof, list):
         for entry in proof:
             if (
                 isinstance(entry, dict)
                 and entry.get("cryptosuite") == data_integrity.CRYPTOSUITE_ID
             ):
-                return entry.get("proofValue", "")
+                return text(entry.get("proofValue"))
         for entry in proof:
-            if isinstance(entry, dict) and entry.get("proofValue"):
-                return entry.get("proofValue", "")
+            if isinstance(entry, dict) and text(entry.get("proofValue")):
+                return entry["proofValue"]
         return ""
     if isinstance(proof, dict):
-        return proof.get("proofValue", "")
+        return text(proof.get("proofValue"))
     return ""
 
 

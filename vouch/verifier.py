@@ -204,10 +204,11 @@ class CredentialDelegationLink:
     """
     A single link in a VC delegation chain (Specification §9.2).
 
-    In a verified passport every field comes from the signed grant the link
-    embeds: who granted (its issuer), to whom (its delegatee), what it allows
-    (its intent) and for how long (its window). Nothing is taken from the
-    link's own unsigned fields.
+    In a verified passport, and in `vouch.Credential.delegation_chain`, every
+    field comes from the signed grant the link embeds: who granted (its
+    issuer), to whom (its delegatee), what it allows (its intent) and for how
+    long (its window). Nothing is taken from the link's own fields, which only
+    the outer credential's signature covers.
     """
 
     issuer: str

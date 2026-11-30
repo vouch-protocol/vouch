@@ -147,6 +147,10 @@ def verify_delegated_chain(
 
     A credential with neither binding is read as before.
 
+    Each credential's issuer is read as the ``issuer`` string, the first
+    entry of an issuer list, or an issuer object's string ``id``; anything
+    else is ``"credential {i} has no issuer"``.
+
     Args:
       credentials: the presented chain, root grant first, leaf action last.
       trusted_roots: a ``{did: public_key}`` map of accepted root issuers. The
@@ -174,7 +178,11 @@ def verify_delegated_chain(
     """
     # Read once: a generator or other one-pass iterable is walked several
     # times below.
-    credentials = [] if credentials is None else list(credentials)
+    try:
+        credentials = [] if credentials is None else list(credentials)
+    except TypeError:
+        # Not iterable at all (a number, say): refused, never raised.
+        return FleetResult(ok=False, reason="the chain is not a list of credentials")
     if not credentials:
         return FleetResult(ok=False, reason="empty chain")
     for index, cred in enumerate(credentials):
@@ -304,10 +312,17 @@ def _mark_leaf(credential: Dict[str, Any], replay_store: Optional[Any]) -> Optio
 
 
 def _issuer_of(cred: Dict[str, Any]) -> Optional[str]:
+    """The issuer the fleet reads, the same in every language: the
+    ``issuer`` string, the first entry of an issuer list, or the ``id`` of an
+    issuer object. Anything else (a number, an empty string, an object
+    without a string ``id``, a list whose first entry is not a string) is no
+    issuer."""
     issuer = cred.get("issuer")
     if isinstance(issuer, list):
-        return issuer[0] if issuer else None
-    return issuer
+        issuer = issuer[0] if issuer else None
+    elif isinstance(issuer, dict):
+        issuer = issuer.get("id")
+    return issuer if isinstance(issuer, str) and issuer else None
 
 
 def _window_within(child: CredentialPassport, parent: CredentialPassport) -> bool:
