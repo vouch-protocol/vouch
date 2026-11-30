@@ -104,11 +104,88 @@ char *vouch_verify_with_keys(const char *credential_json,
                              char **err_out);
 
 /**
+ * Verify a fleet chain the way the reference vouch.fleet.verify_delegated_chain
+ * does: credentials presented one by one, root grant first, leaf action last.
+ * credentials_json is a JSON array of strings, each one credential's JSON
+ * text. trusted_roots_json is a JSON object of root DID to base64 Ed25519
+ * key: the first issuer must be there, its DIDs are the trusted starting
+ * points of any embedded chain, and its keys resolve later issuers and grants
+ * before a did:key is decoded. options_json is a JSON object:
+ * {"nowIso": (required), "clockSkewSeconds": 0..120 (default 30),
+ * "revoked": [revoked device DIDs and credential ids], "requireAction",
+ * "requireTarget", "requireResource": exact leaf intent fields,
+ * "checkStatus": true (default), "statusLists": {statusListCredential URL:
+ * the list fetched from it}}; an option that is present must be well formed.
+ * Returns JSON {"ok", "reason", "leaf", "rootDid"}. Before any credential is
+ * verified, a text that is not a JSON object is refused ("credential {i} is
+ * not a JSON object"), then the binding rule runs (see
+ * vouch_presented_chain_problem). The core keeps no replay state: mark the
+ * returned leaf in your replay store.
+ */
+char *vouch_verify_delegated_chain(const char *credentials_json,
+                                   const char *trusted_roots_json,
+                                   const char *options_json,
+                                   char **err_out);
+
+/**
+ * The identifiers the fleet revocation check asks about (each credential's
+ * issuer and id, then each delegatee), as a JSON array of strings, for a
+ * caller that decides revocation with a callback: pass the ones it reports
+ * as revoked in vouch_verify_delegated_chain's options.revoked.
+ * credentials_json is a JSON array of credential JSON texts.
+ */
+char *vouch_fleet_revocation_candidates(const char *credentials_json, char **err_out);
+
+/**
+ * vouch_verify_with_roots the way a fleet verifier checks each presented
+ * credential: root_keys_json is the fleet's trusted roots, a JSON object of
+ * root DID to its base64 Ed25519 public key, for example
+ * {"did:web:yourcompany.com": "<base64>"}. Its DIDs are the trusted starting
+ * points an embedded delegation chain must begin from, and its keys resolve
+ * chain grants whose issuer is not a did:key (a did:key issuer resolves from
+ * the DID itself, and a key given for one must be that key). Returns JSON
+ * {proofValid, timeValid, chainValid, valid, chainReason}. Status and replay
+ * are the caller's, as for vouch_verify.
+ */
+char *vouch_verify_with_root_keys(const char *credential_json,
+                                  const char *public_b64,
+                                  const char *now_iso,
+                                  int64_t clock_skew_seconds,
+                                  const char *root_keys_json,
+                                  char **err_out);
+
+/**
  * The replay key for a credential: lowercase hex of SHA-256(issuer || 0x00 ||
  * SHA-256(proofValue)). The core keeps no state; the caller's replay store
  * marks this key once a credential verifies.
  */
 char *vouch_replay_key(const char *issuer, const char *proof_value, char **err_out);
+
+/**
+ * The digest of a signed grant (a JSON object, proof included), the value a
+ * sub-grant carries in credentialSubject.parentGrantDigest: "u" +
+ * base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). Digests compare as exact
+ * strings. NULL (with *err_out set) when the JSON does not parse or is not an
+ * object.
+ */
+char *vouch_grant_digest(const char *grant_json, char **err_out);
+
+/**
+ * The binding rule for credentials presented one by one, root first (a fleet
+ * chain). credentials_json is a JSON array of strings, each one credential's
+ * JSON text. Returns "null" when the chain is bound, else JSON {"index",
+ * "code", "reason"} for the first credential that breaks it, where reason is
+ * "credential {index}: {code}". Per credential, in order: a text that is not
+ * a JSON object, a parentGrantDigest that is not a string, a delegationChain
+ * that is not a list, or a digest together with a non-empty delegationChain
+ * is "malformed_delegation"; credential 0 carrying a digest or a non-empty
+ * delegationChain, a later digest that is not the digest of the credential
+ * before it, or a later non-empty delegationChain whose last link's
+ * parentCredential is not JCS-equal to the credential before it is
+ * "delegation_parent_mismatch". A credential with neither binding is read as
+ * before. Run it before any credential is verified.
+ */
+char *vouch_presented_chain_problem(const char *credentials_json, char **err_out);
 
 /**
  * Verify a dual proof (Ed25519 + ML-DSA-44). Returns "true"/"false".

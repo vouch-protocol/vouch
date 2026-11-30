@@ -88,6 +88,27 @@ public enum Vouch {
         )
     }
 
+    /// `verify` with roots the way a fleet verifier checks each presented
+    /// credential: `rootKeys` is the fleet's trusted roots, root DID to its
+    /// Ed25519 public key. Its DIDs are the trusted starting points an embedded
+    /// delegation chain must begin from, and its keys resolve chain grants
+    /// whose issuer is not a did:key.
+    public static func verifyWithRootKeys(
+        _ credentialJson: String,
+        publicKey: Data,
+        now: String,
+        clockSkewSeconds: Int64 = 30,
+        rootKeys: [String: Data]
+    ) throws -> VerifyResult {
+        try VouchCore.verifyWithRootKeys(
+            credentialJson: credentialJson,
+            publicKey: publicKey,
+            nowIso: now,
+            clockSkewSeconds: clockSkewSeconds,
+            rootKeys: rootKeys
+        )
+    }
+
     /// Verify every proof shape: one eddsa-jcs-2022 proof, a proof set
     /// (Ed25519 and ML-DSA-44) or the earlier composite proof (pass the
     /// ML-DSA-44 key for the last two; a supplied key means post-quantum is
@@ -118,6 +139,27 @@ public enum Vouch {
     /// keyed by this.
     public static func replayKey(issuer: String, proofValue: String) throws -> String {
         try VouchCore.replayKey(issuer: issuer, proofValue: proofValue)
+    }
+
+    /// The digest of a signed grant (a JSON object, proof included): "u" +
+    /// base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). A sub-grant carries
+    /// its direct parent grant's digest in
+    /// `credentialSubject.parentGrantDigest`; digests compare as exact strings.
+    public static func grantDigest(_ grantJson: String) throws -> String {
+        try VouchCore.grantDigest(grantJson: grantJson)
+    }
+
+    /// The binding rule for credentials presented one by one, root first (a
+    /// fleet chain): "null" when the chain is bound, else JSON
+    /// `{index, code, reason}` for the first credential that breaks it.
+    /// Credential 0 is a root grant (no `parentGrantDigest`, no non-empty
+    /// `delegationChain`); a later credential with a digest carries the digest
+    /// of the credential before it, and one with a non-empty `delegationChain`
+    /// ends it with a link whose grant is the credential before it. A text that
+    /// is not a JSON object, or a binding field of the wrong shape, is
+    /// `malformed_delegation`. Run it before any credential is verified.
+    public static func presentedChainProblem(_ credentials: [String]) -> String {
+        VouchCore.presentedChainProblem(credentials: credentials)
     }
 
     // MARK: Post-quantum

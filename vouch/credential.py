@@ -18,6 +18,7 @@ passed in (not a copy), so nothing about the wire format changes.
 
 from __future__ import annotations
 
+import copy
 import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple, Union
@@ -25,9 +26,36 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 from vouch.verifier import (
     CredentialDelegationLink,
     CredentialPassport,
+    _issuer_did,
     _parse_iso8601,
     verify,
 )
+
+
+def _link_from_grant(grant: Any) -> CredentialDelegationLink:
+    """One delegation link read from the grant it embeds, never from the
+    link's own fields: the same fields a verified passport takes from each
+    grant. A grant that is not an object, or a field of the wrong type,
+    reads as empty."""
+    from vouch.signer import _parent_proof_binding_value
+
+    if not isinstance(grant, dict):
+        return CredentialDelegationLink(issuer="", subject="", intent={})
+    subject = grant.get("credentialSubject")
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    intent = copy.deepcopy(intent) if isinstance(intent, dict) else {}
+    delegatee = intent.get("delegatee")
+    valid_from = grant.get("validFrom")
+    valid_until = grant.get("validUntil")
+    binding = _parent_proof_binding_value(grant)
+    return CredentialDelegationLink(
+        issuer=_issuer_did(grant) or "",
+        subject=delegatee if isinstance(delegatee, str) else "",
+        intent=intent,
+        valid_from=valid_from if isinstance(valid_from, str) else None,
+        valid_until=valid_until if isinstance(valid_until, str) else None,
+        parent_proof_value=binding[:64] if isinstance(binding, str) else "",
+    )
 
 
 class Credential:
@@ -117,20 +145,27 @@ class Credential:
 
     @property
     def delegation_chain(self) -> List[CredentialDelegationLink]:
-        chain: List[CredentialDelegationLink] = []
-        raw = (self._cred.get("credentialSubject") or {}).get("delegationChain") or []
-        for link in raw:
-            chain.append(
-                CredentialDelegationLink(
-                    issuer=link.get("issuer", ""),
-                    subject=link.get("subject", ""),
-                    intent=link.get("intent", {}) or {},
-                    valid_from=link.get("validFrom"),
-                    valid_until=link.get("validUntil"),
-                    parent_proof_value=link.get("parentProofValue"),
-                )
-            )
-        return chain
+        """The delegation links, root first, one per link.
+
+        Every field is read from the signed grant the link embeds
+        (``parentCredential``), the way a verified passport reads it: who
+        granted (the grant's issuer DID), to whom (its delegatee), what it
+        allows (its intent), for how long (its ``validFrom`` and
+        ``validUntil``) and the binding to its proof (the first 64 characters
+        of its proof value). Nothing is taken from a link's own fields, which
+        only the outer credential's signature covers. A link that carries no
+        grant object reads as empty (``""``, ``{}`` and None).
+
+        Nothing is verified here; :meth:`verify` checks the chain.
+        """
+        subject = self._cred.get("credentialSubject")
+        raw = subject.get("delegationChain") if isinstance(subject, dict) else None
+        if not isinstance(raw, list):
+            return []
+        return [
+            _link_from_grant(link.get("parentCredential") if isinstance(link, dict) else None)
+            for link in raw
+        ]
 
     @property
     def proof(self) -> Dict[str, Any]:
@@ -144,18 +179,23 @@ class Credential:
         public_key: Optional[Any] = None,
         *,
         allow_did_resolution: bool = True,
+        trusted_roots: Optional[Any] = None,
     ) -> Tuple[bool, Optional[CredentialPassport]]:
         """Verify this credential.
 
         With ``public_key`` it verifies offline against that key. Without it,
         the issuer key is resolved from trusted roots, ``did:web``, or
         ``did:key`` (set ``allow_did_resolution=False`` to forbid the network).
+        ``trusted_roots`` names the trusted starting points of a delegation
+        chain, as for :func:`vouch.verify` (when omitted, ``VOUCH_TRUSTED_ROOTS``
+        or the list saved with ``vouch trust`` is used).
         Returns ``(is_valid, CredentialPassport | None)``.
         """
         return verify(
             self._cred,
             public_key=public_key,
             allow_did_resolution=allow_did_resolution,
+            trusted_roots=trusted_roots,
         )
 
     # -- serialization --------------------------------------------------------

@@ -5,6 +5,8 @@
 //! are `Vec<u8>`; credentials and proofs are JSON strings. Every function
 //! delegates to the canonical core, so all platforms produce identical bytes.
 
+use std::collections::{BTreeMap, HashMap};
+
 use serde_json::Value;
 
 use vouch_core::{
@@ -70,6 +72,7 @@ fn verify_result(r: credentials::VerifyResult, reason: Option<String>) -> Verify
 
 /// The shared body of the verify entry points; `roots` None means the caller
 /// named no trusted roots at all.
+#[allow(clippy::too_many_arguments)]
 fn verify_inner(
     credential_json: &str,
     ed25519_public_key: &[u8],
@@ -77,10 +80,12 @@ fn verify_inner(
     now_iso: &str,
     clock_skew_seconds: i64,
     roots: Option<&[String]>,
+    grant_keys: Option<&BTreeMap<String, Vec<u8>>>,
     require_post_quantum: bool,
 ) -> Result<VerifyResult, CoreError> {
     let opts = delegation::ChainOptions {
         trusted_roots: roots,
+        grant_keys,
         require_pq: require_post_quantum,
         ..Default::default()
     };
@@ -191,6 +196,7 @@ pub fn verify(
         &now_iso,
         clock_skew_seconds,
         None,
+        None,
         false,
     )
 }
@@ -213,6 +219,35 @@ pub fn verify_with_roots(
         &now_iso,
         clock_skew_seconds,
         Some(&trusted_roots),
+        None,
+        false,
+    )
+}
+
+/// [`verify_with_roots`] the way a fleet verifier checks each presented
+/// credential: `root_keys` is the fleet's trusted roots, a map of root DID to
+/// its Ed25519 public key. Its DIDs are the trusted starting points an
+/// embedded delegation chain must begin from, and its keys resolve chain
+/// grants whose issuer is not a `did:key` (a `did:key` issuer resolves from
+/// the DID itself, and a key given for one must be that key). Status and
+/// replay are the caller's, as for [`verify`].
+pub fn verify_with_root_keys(
+    credential_json: String,
+    public_key: Vec<u8>,
+    now_iso: String,
+    clock_skew_seconds: i64,
+    root_keys: HashMap<String, Vec<u8>>,
+) -> Result<VerifyResult, CoreError> {
+    let grant_keys: BTreeMap<String, Vec<u8>> = root_keys.into_iter().collect();
+    let roots: Vec<String> = grant_keys.keys().cloned().collect();
+    verify_inner(
+        &credential_json,
+        &public_key,
+        None,
+        &now_iso,
+        clock_skew_seconds,
+        Some(&roots),
+        Some(&grant_keys),
         false,
     )
 }
@@ -239,6 +274,7 @@ pub fn verify_with_keys(
         &now_iso,
         clock_skew_seconds,
         Some(&trusted_roots),
+        None,
         require_post_quantum,
     )
 }
@@ -248,6 +284,159 @@ pub fn verify_with_keys(
 /// marks this key once a credential verifies.
 pub fn replay_key(issuer: String, proof_value: String) -> Result<String, CoreError> {
     Ok(credentials::replay_key(&issuer, &proof_value)?)
+}
+
+/// The digest of a signed grant (a JSON object, proof included), the value a
+/// sub-grant carries in `credentialSubject.parentGrantDigest`: "u" +
+/// base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). Digests compare as exact
+/// strings. Errors when the JSON does not parse or is not an object.
+pub fn grant_digest(grant_json: String) -> Result<String, CoreError> {
+    vouch_core::grant_chain::grant_digest(&parse(&grant_json)?)
+        .map_err(|e| CoreError::Core(e.to_string()))
+}
+
+/// The binding rule for credentials presented one by one, root first (a fleet
+/// chain), each given as its JSON text (see
+/// `vouch_core::grant_chain::presented_chain_problem`): credential 0 is a root
+/// grant (no `parentGrantDigest`, no non-empty `delegationChain`); a later
+/// credential with a digest carries the digest of the credential before it;
+/// one with a non-empty `delegationChain` ends it with a link whose grant is
+/// JCS-equal to the credential before it. Returns "null" when the chain is
+/// bound, else `{"index": i, "code": c, "reason": "credential {i}: {c}"}` for
+/// the first credential that breaks it (`c` is "delegation_parent_mismatch",
+/// or "malformed_delegation" for a text that is not a JSON object, a digest
+/// that is not a string, a `delegationChain` that is not a list, or a digest
+/// together with a non-empty `delegationChain`). A fleet verifier runs it
+/// before any credential is verified, after refusing a text that is not a JSON
+/// object ("credential {i} is not a JSON object").
+pub fn presented_chain_problem(credentials: Vec<String>) -> String {
+    let parsed: Vec<Value> = credentials
+        .iter()
+        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .collect();
+    match vouch_core::grant_chain::presented_chain_problem(&parsed) {
+        None => "null".into(),
+        Some((index, code)) => serde_json::json!({
+            "index": index,
+            "code": code,
+            "reason": format!("credential {index}: {code}"),
+        })
+        .to_string(),
+    }
+}
+
+/// Options for [`verify_delegated_chain`] (see `vouch_core::fleet::FleetOptions`).
+pub struct FleetOptions {
+    pub now_iso: String,
+    pub clock_skew_seconds: i64,
+    pub revoked: Vec<String>,
+    pub require_action: Option<String>,
+    pub require_target: Option<String>,
+    pub require_resource: Option<String>,
+    pub check_status: bool,
+    pub status_lists_json: Option<String>,
+}
+
+/// The outcome of [`verify_delegated_chain`]: `leaf_json` is the leaf
+/// credential (on success, and when only the leaf policy failed).
+pub struct FleetResult {
+    pub ok: bool,
+    pub reason: Option<String>,
+    pub leaf_json: Option<String>,
+    pub root_did: Option<String>,
+}
+
+/// The shared body of the fleet entry points: caller mistakes (a clock skew
+/// outside 0..120, a malformed now, status lists that are not a JSON object)
+/// are errors; everything about the credentials is a verdict.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fleet_verify(
+    credentials: &[String],
+    trusted_roots: &BTreeMap<String, Vec<u8>>,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    revoked: &[String],
+    require: [Option<&str>; 3],
+    check_status: bool,
+    status_lists: Option<&serde_json::Map<String, Value>>,
+) -> Result<vouch_core::fleet::FleetResult, CoreError> {
+    vouch_core::time::check_clock_skew(clock_skew_seconds)?;
+    vouch_core::time::parse_protocol_time_ns(now_iso)?;
+    let parsed: Vec<Value> = credentials
+        .iter()
+        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .collect();
+    Ok(vouch_core::fleet::verify_delegated_chain(
+        &parsed,
+        &vouch_core::fleet::FleetOptions {
+            trusted_roots,
+            revoked,
+            now_iso,
+            clock_skew_seconds,
+            require_action: require[0],
+            require_target: require[1],
+            require_resource: require[2],
+            check_status,
+            status_lists,
+        },
+    ))
+}
+
+/// Verify a fleet chain: credentials presented one by one (each its JSON
+/// text), root grant first, leaf action last, mirroring the reference
+/// `vouch.fleet.verify_delegated_chain`. `trusted_roots` maps each accepted
+/// root DID to its Ed25519 key; `options.revoked` lists revoked identifiers
+/// (device DIDs, credential ids). A text that is not a JSON object is refused
+/// before anything else ("credential {i} is not a JSON object"). The core
+/// keeps no replay state: mark the returned leaf in your replay store.
+pub fn verify_delegated_chain(
+    credentials: Vec<String>,
+    trusted_roots: HashMap<String, Vec<u8>>,
+    options: FleetOptions,
+) -> Result<FleetResult, CoreError> {
+    let roots: BTreeMap<String, Vec<u8>> = trusted_roots.into_iter().collect();
+    let lists = match &options.status_lists_json {
+        None => None,
+        Some(s) => match parse(s)? {
+            Value::Object(m) => Some(m),
+            _ => {
+                return Err(CoreError::Core(
+                    "status_lists_json must be a JSON object".into(),
+                ))
+            }
+        },
+    };
+    let r = fleet_verify(
+        &credentials,
+        &roots,
+        &options.now_iso,
+        options.clock_skew_seconds,
+        &options.revoked,
+        [
+            options.require_action.as_deref(),
+            options.require_target.as_deref(),
+            options.require_resource.as_deref(),
+        ],
+        options.check_status,
+        lists.as_ref(),
+    )?;
+    Ok(FleetResult {
+        ok: r.ok,
+        reason: r.reason,
+        leaf_json: r.leaf.map(|l| l.to_string()),
+        root_did: r.root_did,
+    })
+}
+
+/// Every identifier the fleet revocation check asks about (each credential's
+/// issuer and id, then each delegatee). A caller with a revocation callback
+/// passes the ones it reports as revoked to [`verify_delegated_chain`].
+pub fn fleet_revocation_candidates(credentials: Vec<String>) -> Vec<String> {
+    let parsed: Vec<Value> = credentials
+        .iter()
+        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .collect();
+    vouch_core::fleet::revocation_candidates(&parsed)
 }
 
 pub fn verify_chain_time_bound(

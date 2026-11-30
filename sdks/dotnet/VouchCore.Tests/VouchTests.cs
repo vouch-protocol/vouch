@@ -305,4 +305,21 @@ public class VouchTests
         Assert.NotEqual(k, Vouch.ReplayKey("did:web:a.example", "z3abd"));
         Assert.Throws<VouchException>(() => Vouch.ReplayKey("", "z3abc"));
     }
+
+    [Fact]
+    public void GrantDigestMatchesTheSharedVector()
+    {
+        var vec = Parse(File.ReadAllText("flat-delegation-vector.json"));
+        var digests = vec.GetProperty("digests").EnumerateArray().ToList();
+        Assert.True(digests.Count >= 4);
+        foreach (var d in digests)
+        {
+            Assert.Equal(d.GetProperty("digest").GetString(), Vouch.GrantDigest(d.GetProperty("grant").GetRawText()));
+        }
+        // Only a JSON object has a digest.
+        foreach (var bad in new[] { "[]", "\"grant\"", "null", "{\"a\":" })
+        {
+            Assert.Throws<VouchException>(() => Vouch.GrantDigest(bad));
+        }
+    }
 }

@@ -300,6 +300,15 @@ pub fn replay_key(issuer: &str, proof_value: &str) -> Result<String, JsError> {
     credentials::replay_key(issuer, proof_value).map_err(jerr)
 }
 
+/// The digest of a signed grant (a JSON string of an object, proof included),
+/// the value a sub-grant carries in credentialSubject.parentGrantDigest: "u" +
+/// base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). Digests compare as exact
+/// strings. Throws when the JSON does not parse or is not an object.
+#[wasm_bindgen(js_name = grantDigest)]
+pub fn grant_digest(grant_json: &str) -> Result<String, JsError> {
+    vouch_core::grant_chain::grant_digest(&parse(grant_json)?).map_err(jerr)
+}
+
 /// Build a delegation link. Pass null/undefined for the optional validFrom,
 /// validUntil, parentProofValue. Returns the link as a JSON string.
 #[wasm_bindgen(js_name = buildDelegationLink)]

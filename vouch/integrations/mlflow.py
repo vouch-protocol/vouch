@@ -17,6 +17,7 @@ import os
 from typing import Any, Dict, Optional, Tuple
 
 from vouch import Signer, Verifier
+from vouch.signer import ParentCredential
 from vouch.verifier import MissingMLDSA44KeyError
 
 _RESOURCE_PREFIX = "model:sha256:"
@@ -51,7 +52,7 @@ def sign_model(
     path: str,
     *,
     name: Optional[str] = None,
-    parent_credential: Optional[Dict[str, Any]] = None,
+    parent_credential: Optional[ParentCredential] = None,
     hybrid: bool = False,
     valid_seconds: Optional[int] = None,
 ) -> Dict[str, Any]:
@@ -64,7 +65,8 @@ def sign_model(
         signer: The registering principal's Signer.
         path: Path to the model file or directory.
         name: Human label for the model. Defaults to the basename of ``path``.
-        parent_credential: Optional parent credential to extend (delegation).
+        parent_credential: Optional grant, or grant chain (a list of grants,
+            root first), to sign under (delegation).
         hybrid: Issue under the post-quantum hybrid profile when True.
         valid_seconds: Optional validity window override.
 

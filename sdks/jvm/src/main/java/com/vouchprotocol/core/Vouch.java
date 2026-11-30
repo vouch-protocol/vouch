@@ -31,8 +31,13 @@ public final class Vouch {
         Pointer vouch_verify_composite(String cred, String edPubB64, String mldsaPubB64, PointerByReference err);
         Pointer vouch_verify_status(String csJson, String slJson, PointerByReference err);
         Pointer vouch_replay_key(String issuer, String proofValue, PointerByReference err);
+        Pointer vouch_grant_digest(String grantJson, PointerByReference err);
+        Pointer vouch_presented_chain_problem(String credentialsJson, PointerByReference err);
+        Pointer vouch_verify_delegated_chain(String credentialsJson, String trustedRootsJson, String optionsJson, PointerByReference err);
+        Pointer vouch_fleet_revocation_candidates(String credentialsJson, PointerByReference err);
         Pointer vouch_verify_with_keys(String cred, String edPubB64, String mldsaPubB64, String nowIso, long skew, String rootsJson, int requirePq, PointerByReference err);
         Pointer vouch_verify_with_roots(String cred, String pubB64, String nowIso, long skew, String rootsJson, PointerByReference err);
+        Pointer vouch_verify_with_root_keys(String cred, String pubB64, String nowIso, long skew, String rootKeysJson, PointerByReference err);
         Pointer vouch_check_credential_status(String cred, String listsJson, String issuerPubB64, String issuerMldsaPubB64, String nowIso, long skew, PointerByReference err);
         Pointer vouch_build_delegation_link(String issuer, String subject, String intentJson, String validFrom, String validUntil, String parentProofValue, PointerByReference err);
         Pointer vouch_verify_chain_time_bound(String chainJson, String nowIso, long skew, PointerByReference err);
@@ -121,6 +126,57 @@ public final class Vouch {
         return take(LIB.vouch_replay_key(issuer, proofValue, err), err);
     }
 
+    /** The digest of a signed grant (a JSON object, proof included): "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). A sub-grant carries its direct parent grant's digest in credentialSubject.parentGrantDigest; digests compare as exact strings. */
+    public static String grantDigest(String grantJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_grant_digest(grantJson, err), err);
+    }
+
+    /** The binding rule for credentials presented one by one, root first (a fleet chain): "null" when the chain is bound, else JSON {index, code, reason} for the first credential that breaks it. Credential 0 is a root grant (no parentGrantDigest, no non-empty delegationChain); a later credential with a digest carries the digest of the credential before it, and one with a non-empty delegationChain ends it with a link whose grant is the credential before it. A text that is not a JSON object, or a binding field of the wrong shape, is malformed_delegation. Run it before any credential is verified. */
+    public static String presentedChainProblem(java.util.List<String> credentials) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_presented_chain_problem(credentialTexts(credentials), err), err);
+    }
+
+    /** The fleet verifier (credentials presented one by one, root first): trustedRoots maps each root DID to its base64 Ed25519 key, and optionsJson is {"nowIso", "clockSkewSeconds", "revoked", "requireAction", "requireTarget", "requireResource", "checkStatus", "statusLists"} (nowIso required). Returns JSON {ok, reason, leaf, rootDid}. {@link VouchFleet#verifyDelegatedChain} is the idiomatic entry point. */
+    public static String verifyDelegatedChain(java.util.List<String> credentials, java.util.Map<String, String> trustedRoots, String optionsJson) {
+        StringBuilder roots = new StringBuilder("{");
+        for (java.util.Map.Entry<String, String> e : trustedRoots.entrySet()) {
+            if (roots.length() > 1) {
+                roots.append(',');
+            }
+            roots.append(VouchCredentials.str(e.getKey())).append(':').append(VouchCredentials.str(e.getValue()));
+        }
+        roots.append('}');
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_verify_delegated_chain(credentialTexts(credentials), roots.toString(), optionsJson, err), err);
+    }
+
+    /** Every identifier the fleet revocation check asks about (each credential's issuer and id, then each delegatee). */
+    public static java.util.List<String> fleetRevocationCandidates(java.util.List<String> credentials) {
+        PointerByReference err = new PointerByReference();
+        Object ids = JsonReader.parse(take(LIB.vouch_fleet_revocation_candidates(credentialTexts(credentials), err), err));
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (Object id : (java.util.List<?>) ids) {
+            out.add((String) id);
+        }
+        return out;
+    }
+
+    /** A JSON array of credential texts; a missing credential is no JSON object. */
+    private static String credentialTexts(java.util.List<String> credentials) {
+        StringBuilder array = new StringBuilder("[");
+        for (int i = 0; i < credentials.size(); i++) {
+            if (i > 0) {
+                array.append(',');
+            }
+            String c = credentials.get(i);
+            array.append(VouchCredentials.str(c == null ? "" : c));
+        }
+        array.append(']');
+        return array.toString();
+    }
+
     /** Verify every proof shape: one eddsa-jcs-2022 proof, a proof set (Ed25519 and ML-DSA-44) or the earlier composite proof (pass the ML-DSA-44 key, or null; a supplied key means post-quantum is required). requirePostQuantum also requires it of every grant. Status and replay are the caller's. */
     public static String verifyWithKeys(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String nowIso, long clockSkewSeconds, String rootsJson, boolean requirePostQuantum) {
         PointerByReference err = new PointerByReference();
@@ -131,6 +187,20 @@ public final class Vouch {
     public static String verifyWithRoots(String credentialJson, String publicB64, String nowIso, long clockSkewSeconds, String rootsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_verify_with_roots(credentialJson, publicB64, nowIso, clockSkewSeconds, rootsJson, err), err);
+    }
+
+    /** verifyWithRoots the way a fleet verifier checks each presented credential: rootKeys is the fleet's trusted roots, root DID to base64 Ed25519 key. Its DIDs are the trusted starting points an embedded delegation chain must begin from, and its keys resolve chain grants whose issuer is not a did:key. Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. */
+    public static String verifyWithRootKeys(String credentialJson, String publicB64, String nowIso, long clockSkewSeconds, java.util.Map<String, String> rootKeys) {
+        StringBuilder object = new StringBuilder("{");
+        for (java.util.Map.Entry<String, String> e : rootKeys.entrySet()) {
+            if (object.length() > 1) {
+                object.append(',');
+            }
+            object.append(VouchCredentials.str(e.getKey())).append(':').append(VouchCredentials.str(e.getValue()));
+        }
+        object.append('}');
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_verify_with_root_keys(credentialJson, publicB64, nowIso, clockSkewSeconds, object.toString(), err), err);
     }
 
     /** Verify a dual proof (Ed25519 + ML-DSA-44). */

@@ -21,6 +21,7 @@ import struct
 from typing import Any, Dict, Optional, Tuple
 
 from vouch import Signer, Verifier
+from vouch.signer import ParentCredential
 from vouch.verifier import MissingMLDSA44KeyError
 
 _META_KEY = "vouch_credential"
@@ -57,7 +58,7 @@ def sign_safetensors(
     *,
     out_path: Optional[str] = None,
     name: Optional[str] = None,
-    parent_credential: Optional[Dict[str, Any]] = None,
+    parent_credential: Optional[ParentCredential] = None,
     hybrid: bool = False,
     valid_seconds: Optional[int] = None,
 ) -> Dict[str, Any]:
@@ -71,7 +72,8 @@ def sign_safetensors(
         path: Path to the input .safetensors file.
         out_path: Where to write the signed file. Defaults to ``path`` (in place).
         name: Human label for the model.
-        parent_credential: Optional parent credential to extend (delegation).
+        parent_credential: Optional grant, or grant chain (a list of grants,
+            root first), to sign under (delegation).
         hybrid: Issue under the post-quantum hybrid profile when True.
         valid_seconds: Optional validity window override.
 

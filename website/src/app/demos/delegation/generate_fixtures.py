@@ -20,7 +20,7 @@ import json
 import pathlib
 from datetime import datetime, timedelta, timezone
 
-from vouch import Signer, generate_identity, multikey
+from vouch import Signer, data_integrity, generate_identity, grant_chain, grant_digest, multikey, vc
 
 CALENDAR = "https://calendar.example.com/alice"
 T0 = datetime(2026, 11, 10, 17, 0, 0, tzinfo=timezone.utc)  # fake clock
@@ -83,9 +83,12 @@ sub_grant = assistant.sign(
     valid_from=T0,
     valid_seconds=3600,
 )
+# The sub-agent is handed the grant chain: a list of grants, root first. The
+# assistant's grant is bare and names Alice's grant by a digest.
+grants = grant_chain(root_grant, sub_grant)
 chain = sub_agent.sign(
     intent={"action": "read", "target": "calendar", "resource": CALENDAR},
-    parent_credential=sub_grant,
+    parent_credential=grants,
     valid_from=NOW,
 )["credentialSubject"]["delegationChain"]
 
@@ -109,20 +112,37 @@ def add(case_id, label, holder, expected, credential, refusal=None, tamper=None)
 def sub_agent_leaf(extra):
     intent = {"action": "read", "target": "calendar", "resource": CALENDAR}
     intent.update(extra)
-    return sub_agent.sign(intent=intent, parent_credential=sub_grant, valid_from=NOW)
+    return sub_agent.sign(intent=intent, parent_credential=grants, valid_from=NOW)
 
 
-add("a", "Read the calendar", sub_agent, "ALLOWED",
-    sub_agent_leaf({"resource": CALENDAR + "/events"}))
+add(
+    "a",
+    "Read the calendar",
+    sub_agent,
+    "ALLOWED",
+    sub_agent_leaf({"resource": CALENDAR + "/events"}),
+)
 add("b", "Spend $15 (cap is $20)", sub_agent, "ALLOWED", sub_agent_leaf({"amount": 15}))
 
 update = {"action": "update", "target": "calendar", "resource": CALENDAR}
-add("c", "Update the calendar (granted read only)", sub_agent, "DENIED",
-    hand_built(sub_agent, update, chain), refusal=try_sign(sub_agent, update, sub_grant))
+add(
+    "c",
+    "Update the calendar (granted read only)",
+    sub_agent,
+    "DENIED",
+    hand_built(sub_agent, update, chain),
+    refusal=try_sign(sub_agent, update, grants),
+)
 
 over = {"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 30}
-add("d", "Spend $30 (cap is $20)", sub_agent, "DENIED",
-    hand_built(sub_agent, over, chain), refusal=try_sign(sub_agent, over, sub_grant))
+add(
+    "d",
+    "Spend $30 (cap is $20)",
+    sub_agent,
+    "DENIED",
+    hand_built(sub_agent, over, chain),
+    refusal=try_sign(sub_agent, over, grants),
+)
 
 
 def regrant(extra):
@@ -139,11 +159,29 @@ def regrant(extra):
 
 for case_id, label, extra, act in (
     ("e1", "Sub-agent grants a grandchild update", {"action": "update"}, {"action": "update"}),
-    ("e2", "Sub-agent grants a grandchild a $100 cap", {"policy": {"maxSpend": 100}}, {"amount": 100}),
+    (
+        "e2",
+        "Sub-agent grants a grandchild a $100 cap",
+        {"policy": {"maxSpend": 100}},
+        {"amount": 100},
+    ),
 ):
     wide = regrant(extra)
-    refusal = try_sign(sub_agent, wide, sub_grant)
-    wide_grant = sub_agent.sign(intent=wide, delegation_chain=copy.deepcopy(chain), valid_from=NOW)
+    refusal = try_sign(sub_agent, wide, grants)
+    # A grant the sub-agent signs itself, skipping the signer's checks. It is
+    # bare and names the assistant's grant by its digest, like any sub-grant.
+    wide_grant = vc.build_vouch_credential(
+        issuer_did=sub_agent.did,
+        intent=wide,
+        valid_seconds=sub_agent.default_expiry,
+        valid_from=NOW,
+        parent_grant_digest=grant_digest(sub_grant),
+    )
+    wide_grant["proof"] = data_integrity.build_proof(
+        wide_grant,
+        private_key=sub_agent._raw_priv,
+        verification_method=sub_agent.verification_method_id(),
+    )
     g_intent = {"action": "read", "target": "calendar", "resource": CALENDAR}
     g_intent.update(act)
     link = {
@@ -160,9 +198,16 @@ for case_id, label, extra, act in (
     )
     add(case_id, label, grandchild, "DENIED", leaf, refusal=refusal)
 
-# f) a valid credential; the page edits Alice's grant after the fact.
-add("f", "Alice's grant is edited after she signed it", sub_agent, "DENIED",
-    sub_agent_leaf({}), tamper={"action": ["read", "update", "delete"]})
+# f) a valid credential; the page edits the assistant's grant (the last grant in
+# the chain) after the fact.
+add(
+    "f",
+    "The assistant's grant is edited after it was signed",
+    sub_agent,
+    "DENIED",
+    sub_agent_leaf({}),
+    tamper={"action": ["read", "update", "delete"]},
+)
 
 # g) a grant that claims to be Alice's but is signed with Mallory's key.
 forger = Signer(private_key=keypairs["mallory"].private_key_jwk, did=alice.did)
@@ -182,8 +227,52 @@ forged_leaf = mallory.sign(
     parent_credential=forged_root,
     valid_from=NOW,
 )
-add("g", "A grant that claims to be Alice's, signed by someone else", mallory, "DENIED",
-    forged_leaf)
+add(
+    "g", "A grant that claims to be Alice's, signed by someone else", mallory, "DENIED", forged_leaf
+)
+
+# h) the assistant's grant is valid and signed, but it was made under a second,
+# separate grant from Alice, so its digest names that grant and not the one above
+# it in this chain. Every signature, window and scope checks out; only the
+# binding to the grant above fails.
+other_root = alice.sign(
+    intent={
+        "action": ["read", "update"],
+        "target": "calendar",
+        "resource": CALENDAR,
+        "delegatee": assistant.did,
+        "policy": {"maxSpend": 50},
+    },
+    valid_from=T0,
+    valid_seconds=3600,
+)
+other_sub = assistant.sign(
+    intent={
+        "action": "read",
+        "target": "calendar",
+        "resource": CALENDAR,
+        "delegatee": sub_agent.did,
+        "policy": {"maxSpend": 20},
+    },
+    parent_credential=other_root,
+    valid_from=T0,
+    valid_seconds=3600,
+)
+other_chain = sub_agent.sign(
+    intent={"action": "read", "target": "calendar", "resource": CALENDAR},
+    parent_credential=grant_chain(other_root, other_sub),
+    valid_from=NOW,
+)["credentialSubject"]["delegationChain"]
+moved = [chain[0], other_chain[1]]
+read = {"action": "read", "target": "calendar", "resource": CALENDAR}
+add(
+    "h",
+    "A grant moved under another parent",
+    sub_agent,
+    "DENIED",
+    hand_built(sub_agent, read, moved),
+    refusal=try_sign(sub_agent, read, [root_grant, other_sub]),
+)
 
 fixtures = {
     "now": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"),

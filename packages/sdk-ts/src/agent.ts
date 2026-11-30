@@ -251,7 +251,18 @@ export class Agent {
     return this.signerInstance.sign(opts);
   }
 
-  /** Issue a delegation grant from this agent (the principal side). */
+  /**
+   * Issue a delegation grant from this agent (the principal side).
+   *
+   * Hand the returned grant to a delegatee and pass it as `parentCredential`
+   * to its `sign` calls; the resource-narrowing rule (Specification §9.3) then
+   * constrains what it can sign.
+   *
+   * To pass on part of a grant this agent holds, give that grant (or the grant
+   * chain it was handed) as `parentCredential`. The result is a sub-grant that
+   * names its parent grant by digest; hand the delegatee
+   * `grantChain(parentCredential, subGrant)`.
+   */
   async delegate(opts: {
     action: string;
     target: string;
@@ -259,6 +270,7 @@ export class Agent {
     to?: string;
     validSeconds?: number;
     reputationScore?: number;
+    parentCredential?: VouchCredential | VouchCredential[];
   }): Promise<VouchCredential> {
     const intent: Record<string, unknown> = {
       action: opts.action,
@@ -270,6 +282,7 @@ export class Agent {
       intent: intent as never,
       validSeconds: opts.validSeconds,
       reputationScore: opts.reputationScore,
+      parentCredential: opts.parentCredential,
     });
   }
 

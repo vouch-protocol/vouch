@@ -388,7 +388,8 @@ Data Integrity proof sibling. Human-readable; no opaque envelopes.
 | `credentialSubject.vouchVersion` | Vouch | Protocol version, "1.0" today. A verifier refuses a credential without it, or with a version it does not support. |
 | `credentialSubject.intent` | Vouch | REQUIRED. `action`, `target`, `resource` all required. `resource` is a non-empty string. |
 | `credentialSubject.reputationScore` | Vouch | Optional, [0, 100]. |
-| `credentialSubject.delegationChain` | Vouch | Optional, ordered list of prior delegation links. |
+| `credentialSubject.delegationChain` | Vouch | Optional, ordered list of delegation links, root first, one per grant in the grant chain the credential was signed under. |
+| `credentialSubject.parentGrantDigest` | Vouch | Optional, on a sub-grant (a grant whose intent names a `delegatee`): the digest of its direct parent grant, `"u"` plus the base64url (no padding) of `0x12 0x20` and the SHA-256 of the JCS form of that grant, proof included. Compared as an exact string. A credential carries this or a non-empty `delegationChain`, never both, and a value that is not a string is refused as `malformed_delegation`. |
 | `credentialStatus` | VC + BitstringStatusList | Optional, for per-credential revocation. Verifiers check it by default. |
 | `proof` | Data Integrity | Sibling object with signature. |
 
@@ -657,6 +658,29 @@ from (`parentCredential`), and the proof value of the parent link (binding
 the chain cryptographically). A verifier reads each link's scope from its
 signed grant, never from the link's own unsigned fields.
 
+#### Flat form: grant digests and grant chains
+
+A grant made by a delegatee (a sub-grant) does not copy the chain above it.
+It names its direct parent grant by a digest, in
+`credentialSubject.parentGrantDigest`:
+
+```json
+"credentialSubject": {
+    "intent": { "action": "submit_claim", "target": "claim:HC-001",
+                "resource": "orders/HC-001", "delegatee": "did:web:sub.example.com" },
+    "parentGrantDigest": "u..."
+}
+```
+
+The digest is `"u"` plus the base64url (no padding) of the bytes `0x12 0x20`
+and the SHA-256 of the JCS form of the whole parent grant, proof included. It
+is compared as an exact string. The agent that receives a sub-grant is handed
+the **grant chain**: a list of grants, root first. A credential signed under a
+grant chain carries one link per grant in `delegationChain`, so the chain grows
+by one grant per step and every grant is tied to its exact parent.
+Chains built the older nested way (a grant that embeds its own chain) still
+verify.
+
 ### Construction (one line)
 
 The one-line path uses `vouch.delegate` on the principal side and a `parent=`
@@ -668,22 +692,41 @@ credential can only be issued by the delegate the grant names.
 ```python
 import vouch
 
-## Principal grants narrow authority in one call.
+# Principal grants narrow authority in one call.
 grant = vouch.delegate(
     action="submit_claim", target="claim:HC-001", resource="orders",
     to="did:web:agent.example.com", signer=principal_signer,
 )
 
-## Every action the agent signs is chained under the grant.
+# Every action the agent signs is chained under the grant.
 agent.tools = vouch.protect([submit_claim], parent=grant)
 ```
 
 `parent=` also works on `@signed` and `sign_intent`.
 
+To pass part of a grant you hold on to another agent, give it (or the grant
+chain you were handed) as `parent=`, then hand the delegatee the grant chain:
+
+```python
+# agent_signer is the agent's own Signer, the delegate that `grant` names.
+sub = vouch.delegate(
+    action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
+    to="did:web:sub.example.com", signer=agent_signer, parent=grant,
+)
+handoff = vouch.grant_chain(grant, sub)   # a list of grants, root first
+# On the sub-agent, with its own identity:
+sub_tools = vouch.protect([submit_claim], parent=handoff)
+```
+
+`Agent.delegate(..., parent_credential=...)` does the same on an `Agent`. In
+TypeScript use `grantChain(parent, grant)` and the `parentCredential` option
+(a grant or an array). In Go, a single root grant goes in
+`SignOptions.ParentCredential` and a grant chain (from `GrantChain`) goes in
+`SignOptions.ParentChain`; set one of them, never both.
+
 ### Construction (lower level)
 
-To build a chain explicitly, sign each credential under its parent. The
-`parent_credential` argument appends a delegation link. `Signer.sign` issues a
+To build a chain explicitly, sign each credential under its parent. Signed under `parent_credential`, a credential gets one delegation link per grant in the chain. A new grant (its intent names a `delegatee`) carries `parentGrantDigest` instead. `Signer.sign` issues a
 child only for the delegate the grant names (its `delegatee`), and only within
 the grant: no link may broaden its parent on action, target, resource, time,
 rate, or policy. The verifier checks the same rule again. There is no fixed
@@ -692,7 +735,7 @@ chain-depth limit.
 ```python
 from vouch import Signer
 
-## Principal grants to the agent.
+# Principal grants to the agent.
 principal_signer = Signer(private_key=principal_priv_jwk, did="did:web:cfo.example.com")
 delegation_to_agent = principal_signer.sign(
     intent={"action": "submit_claim", "target": "claim:HC-001", "resource": "orders",
@@ -700,7 +743,7 @@ delegation_to_agent = principal_signer.sign(
     valid_seconds=86400,  # 24h
 )
 
-## Agent narrows and re-delegates to a sub-agent.
+# Agent narrows and re-delegates to a sub-agent.
 agent_signer = Signer(private_key=agent_priv_jwk, did="did:web:agent.example.com")
 delegation_to_sub = agent_signer.sign(
     intent={"action": "submit_claim", "target": "claim:HC-001", "resource": "orders/HC-001",
@@ -709,13 +752,38 @@ delegation_to_sub = agent_signer.sign(
     valid_seconds=3600,
 )
 
-## Sub-agent signs the action under the chain.
+# The sub-agent is handed the grant chain: a list of grants, root first.
+from vouch import grant_chain
+chain = grant_chain(delegation_to_agent, delegation_to_sub)
+
+# Sub-agent signs the action under the chain.
 sub_signer = Signer(private_key=sub_priv_jwk, did="did:web:sub.example.com")
 action = sub_signer.sign(
     intent={"action": "submit_claim", "target": "claim:HC-001", "resource": "orders/HC-001"},
-    parent_credential=delegation_to_sub,
+    parent_credential=chain,
     valid_seconds=300,
 )
+```
+
+A sub-grant handed on alone is refused at signing: "this grant names a parent
+grant; pass the whole grant chain (a list, root first)". A single root grant
+(the first grant in a chain) can still be passed alone.
+
+A sub-grant checked on its own, with `vouch verify` or `vouch.verify`, passes
+its signature and window checks, and its `parentGrantDigest` is returned in the
+passport as `parent_grant_digest` (the CLI also prints "This is a sub-grant:
+verify it with its grant chain."). Whether it was made under a trusted chain is
+checked with its grant chain: verify a credential signed under it, or present the
+chain as a fleet.
+
+From the command line, `vouch delegate` writes the grant or the chain to hand
+on. Here the sub-agent runs the first line with the chain it was handed, and
+the worker signs under the result with the second. The action is written out as
+JSON so the target and resource stay inside the grant:
+
+```bash
+vouch delegate --to did:web:worker.example.com --action submit_claim --target claim:HC-001 --resource orders/HC-001/notes --parent chain.json --out worker-chain.json
+vouch sign --json '{"action":"submit_claim","target":"claim:HC-001","resource":"orders/HC-001/notes"}' --parent worker-chain.json
 ```
 
 ### Verification
@@ -758,7 +826,12 @@ Grant issuers' keys come from did:key, from their did:web DID documents, from a
 (`did -> key`).
 
 Before any signature is checked, a chain larger than 1 MiB is refused, and the
-trusted starting points must be known. Then the verifier checks at each link:
+trusted starting points must be known. The verifier also checks that every
+grant is bound to the grant before it: the first grant is a root grant, and
+each later grant carries the digest of the one above it (or, in the older
+nested form, embeds a chain equal to the links before it). A grant that is
+not bound is refused with `delegation_parent_mismatch`, before any key is
+looked up. Then the verifier checks at each link:
 
 1. Signature: the signed grant (`parentCredential`) carries a valid proof made by the link's issuer
 2. Delegatee: the grant names a delegate, and that delegate is the link's subject
@@ -820,7 +893,8 @@ inherited from its parent, so a later link is held to it.
 ### Chain length and verifier budgets
 
 There is no fixed chain-depth limit: a chain is limited by its scope, never by
-the number of links. To keep verification cheap, a chain whose encoded size
+the number of links. A chain in the flat form grows by one grant per step, so
+long chains stay small. To keep verification cheap, a chain whose encoded size
 passes 1 MiB is refused before any signature is checked
 (`verifier_budget_exceeded`). A caller can set its own budget too, such as
 `max_depth=`.
@@ -830,6 +904,14 @@ passes 1 MiB is refused before any signature is checked
 - **`delegation_link_tampered`**: a link's `parentProofValue` doesn't
   match its signed grant. Usually means the chain was reassembled out of
   order.
+- **`delegation_parent_mismatch`**: a grant is not bound to the grant before
+  it: its `parentGrantDigest` does not match, or the first grant is not a root
+  grant, or an older nested grant embeds a chain that differs from the links
+  before it. Hand the delegatee the grant chain that was built with the grant.
+- **`malformed_delegation`**: a binding field has the wrong type. A
+  `parentGrantDigest` that is not a string, a `delegationChain` that is not a
+  list, a digest together with a non-empty `delegationChain`, or a grant that
+  cannot be put in JCS form.
 - **`scope_exceeds_parent:<dimension>`**: a child link tried to go beyond
   its parent on action, target, resource, time, rate, or policy.
 - **`delegation_subject_mismatch`**: the grant names a different delegate
@@ -3011,6 +3093,15 @@ assert result.ok
 by the one before it (the child's issuer is the parent's delegatee), that the
 resource only narrows, and that the validity windows nest. The credentials are
 ordered root-first: `[root_grant, ...intermediate grants, leaf_action]`.
+A grant that passes on part of a device's scope names the grant above it by
+`parentGrantDigest`, so each one is presented right after the credential it was made under. Before any credential is verified, the
+list is checked from the credentials alone. Every entry must be a JSON object (`credential {i} is not a
+JSON object`). The first credential carries no digest and no non-empty `delegationChain`. A later
+credential that carries a digest carries the digest of the one before it, and one that embeds its own
+chain (the older nested form) ends that chain with the credential before it. A mismatch is refused as
+`credential {i}: delegation_parent_mismatch`. A digest that is not a string, a chain that is not a list,
+or both together is refused as `credential {i}: malformed_delegation`. A credential with neither is read
+as before.
 
 ### Revoke a lost device
 

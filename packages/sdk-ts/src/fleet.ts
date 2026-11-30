@@ -17,10 +17,11 @@ import { capabilityView, inherit, nonExpansion } from './attenuation';
 import type { ReplayStore } from './replay';
 import { tryParseProtocolTimeNs } from './timefmt';
 
+import { presentedChainProblem } from './grant-chain';
 import { Signer } from './signer';
 import type { CredentialPassport, CredentialVerificationResult } from './types';
 import type { VouchCredential } from './vc';
-import { chooseReplayStore, rememberOnce, verify } from './verifier';
+import { MISSING_MLDSA_KEY, chooseReplayStore, rememberOnce, verify } from './verifier';
 
 type RootLike = Signer | { signer: Signer };
 
@@ -43,7 +44,9 @@ export interface EnrollDeviceOptions {
 
 /**
  * Issue a delegation grant from the root identity to a device's DID. Hand the
- * grant to the device; it signs actions with `parentCredential` set to it.
+ * grant to the device; it signs actions with `parentCredential` set to it. A
+ * device that passes on part of its scope signs a sub-grant with
+ * `parentCredential` set to the grant and hands on `grantChain(grant, sub)`.
  */
 export async function enrollDevice(
   root: RootLike,
@@ -87,14 +90,56 @@ export interface VerifyDelegatedChainOptions {
 
 /**
  * Verify a delegation chain from a trusted root down to a leaf action. The
- * `credentials` array is ordered root-first: [rootGrant, ...grants, leafAction].
+ * `credentials` are ordered root-first: [rootGrant, ...grants, leafAction].
+ *
+ * Before any credential is verified or any key is looked up, the credentials
+ * are read into a list (any iterable works, a one-pass iterator included) and
+ * checked from their fields alone:
+ *
+ * - every credential is a JSON object, else `"credential {i} is not a JSON object"`;
+ * - every credential is bound to the credential before it
+ *   (`presentedChainProblem`), first failure wins: credential 0 carries no
+ *   `parentGrantDigest` and no non-empty `delegationChain`; a later credential
+ *   with a digest carries the digest of the credential before it; a later
+ *   credential with a non-empty `delegationChain` (an older nested sub-grant,
+ *   or an action that embeds its chain) ends it with a link whose grant is
+ *   JCS-equal to the credential before it. The refusal is
+ *   `"credential {i}: delegation_parent_mismatch"`, or
+ *   `"credential {i}: malformed_delegation"` for a digest that is not a
+ *   string, a `delegationChain` that is not a list, a digest together with a
+ *   non-empty `delegationChain`, or a credential with no JCS form.
+ *
+ * A credential with neither binding is read as before.
+ *
+ * Each credential's issuer is read as the `issuer` string, the first entry of
+ * an issuer list, or an issuer object's string `id`; anything else is
+ * `"credential {i} has no issuer"`. A credential with a proof set whose issuer
+ * is in `trustedRoots` (so its key is pinned) and has no ML-DSA-44 key to
+ * check the post-quantum proof with is `"credential {i} needs an ML-DSA-44 key"`.
  */
 export async function verifyDelegatedChain(
-  credentials: Array<VouchCredential | Record<string, unknown>>,
+  presented: Iterable<VouchCredential | Record<string, unknown>>,
   opts: VerifyDelegatedChainOptions = {}
 ): Promise<FleetResult> {
-  if (!credentials || credentials.length === 0) {
+  // Read once: a generator or other one-pass iterable is walked several
+  // times below.
+  const read: unknown[] = presented === null || presented === undefined ? [] : Array.from(presented);
+  if (read.length === 0) {
     return { ok: false, reason: 'empty chain' };
+  }
+  for (let index = 0; index < read.length; index++) {
+    const cred = read[index];
+    if (cred === null || typeof cred !== 'object' || Array.isArray(cred)) {
+      return { ok: false, reason: `credential ${index} is not a JSON object` };
+    }
+  }
+  const credentials = read as Array<VouchCredential | Record<string, unknown>>;
+  // Every credential is bound to the one above it: checked from the
+  // credentials alone, before any key is looked up.
+  const unbound = presentedChainProblem(credentials);
+  if (unbound !== null) {
+    const [index, code] = unbound;
+    return { ok: false, reason: `credential ${index}: ${code}` };
   }
   const trustedRoots = opts.trustedRoots ?? {};
   const isRevoked = revocationOracle(opts.revoked);
@@ -109,7 +154,7 @@ export async function verifyDelegatedChain(
     const issuer = issuerOf(cred);
     if (!issuer) return { ok: false, reason: `credential ${index} has no issuer` };
 
-    const key = trustedRoots[issuer];
+    const key = rootKey(trustedRoots, issuer);
     if (index === 0 && key === undefined) {
       return { ok: false, reason: `root issuer ${issuer} is not in trustedRoots` };
     }
@@ -119,12 +164,17 @@ export async function verifyDelegatedChain(
       // Grants embedded in a credential's own chain resolve from the trusted
       // roots first (did:key issuers resolve offline), and a chain must start
       // at one of them.
-      keyResolver: (did: string) => trustedRoots[did],
+      keyResolver: (did: string) => rootKey(trustedRoots, did),
       trustedRoots,
       allowDidResolution: opts.allowDidResolution,
       replayStore: false,
     });
     if (!result.isValid || !result.passport) {
+      // The key was pinned from trustedRoots, so nothing can supply the
+      // post-quantum half of a proof set.
+      if (result.error === MISSING_MLDSA_KEY) {
+        return { ok: false, reason: `credential ${index} needs an ML-DSA-44 key` };
+      }
       return { ok: false, reason: `credential ${index} failed verification` };
     }
 
@@ -236,10 +286,25 @@ function revocationOracle(
   return (id) => set.has(id);
 }
 
+/**
+ * The issuer the fleet reads, the same in every language: the `issuer`
+ * string, the first entry of an issuer list, or the `id` of an issuer object.
+ * Anything else (a number, an empty string, an object without a string `id`,
+ * a list whose first entry is not a string) is no issuer.
+ */
 function issuerOf(cred: VouchCredential | Record<string, unknown>): string | null {
-  const issuer = (cred as Record<string, unknown>).issuer;
-  if (Array.isArray(issuer)) return (issuer[0] as string) ?? null;
-  return (issuer as string) ?? null;
+  let issuer: unknown = (cred as Record<string, unknown>).issuer;
+  if (Array.isArray(issuer)) {
+    issuer = issuer.length > 0 ? issuer[0] : null;
+  } else if (issuer !== null && typeof issuer === 'object') {
+    issuer = (issuer as Record<string, unknown>).id;
+  }
+  return typeof issuer === 'string' && issuer.length > 0 ? issuer : null;
+}
+
+/** The trusted root's key for `did`: an own entry of the map only, never an inherited property. */
+function rootKey<V>(trustedRoots: Record<string, V>, did: string): V | undefined {
+  return Object.prototype.hasOwnProperty.call(trustedRoots, did) ? trustedRoots[did] : undefined;
 }
 
 

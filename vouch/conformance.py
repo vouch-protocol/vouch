@@ -336,14 +336,21 @@ def check_delegation_narrowing() -> CheckResult:
         )
 
     # No fixed depth bound (v1.7): a deep restate-only chain must be accepted.
+    # Each sub-grant names its parent grant by digest, and each delegatee is
+    # handed the grant chain so far.
+    from vouch.grant_chain import grant_chain
+
     hops = [_did_key_signer() for _ in range(9)]
     scope = {"action": "manage", "target": "all_tables", "resource": db}
-    current = hops[0].sign(intent={**scope, "delegatee": hops[1].did})
+    grants: List[Dict[str, Any]] = [hops[0].sign(intent={**scope, "delegatee": hops[1].did})]
+    current = grants[0]
     for i in range(1, 9):
         nxt = {**scope}
         if i + 1 < len(hops):
             nxt["delegatee"] = hops[i + 1].did
-        current = hops[i].sign(intent=nxt, parent_credential=current)
+        current = hops[i].sign(intent=nxt, parent_credential=grants)
+        if i + 1 < len(hops):
+            grants = grant_chain(grants, current)
     deep_chain = current.get("credentialSubject", {}).get("delegationChain") or []
     if (
         len(deep_chain) < 8

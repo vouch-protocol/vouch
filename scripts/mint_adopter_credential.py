@@ -45,7 +45,7 @@ def mint_credential(
     private_key: str,
     did: str,
     valid_days: int = DEFAULT_VALID_DAYS,
-    parent_credential: dict | None = None,
+    parent_credential: dict | list | None = None,
 ) -> dict:
     """Return a signed Vouch Credential attesting a reference integration."""
     signer = Signer(private_key=private_key, did=did)
@@ -84,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--parent",
         default="",
-        help="Path to the root delegation credential (adopters/delegation.json).",
+        help="Path to the root delegation credential (adopters/delegation.json), or to a grant chain file (a JSON list, root first).",
     )
     args = parser.parse_args(argv)
 

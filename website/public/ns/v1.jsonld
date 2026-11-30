@@ -107,6 +107,13 @@
       "isDefinedBy": "https://vouch-protocol.com/ns/v1"
     },
     {
+      "id": "vouch:parentGrantDigest",
+      "type": "rdf:Property",
+      "label": "parentGrantDigest",
+      "comment": "Digest of the direct parent grant, in a grant made by a delegatee. A multibase (base64url, no padding) multihash (sha2-256) of the parent grant's JCS form. Specification section 9.2.1.",
+      "isDefinedBy": "https://vouch-protocol.com/ns/v1"
+    },
+    {
       "id": "vouch:subject",
       "type": "rdf:Property",
       "label": "subject",

@@ -51,7 +51,7 @@ def mint_credential(
     private_key: str,
     did: str,
     valid_days: int = DEFAULT_VALID_DAYS,
-    parent_credential: dict | None = None,
+    parent_credential: dict | list | None = None,
     mldsa_secret: bytes | None = None,
     mldsa_public: bytes | None = None,
 ) -> dict:
@@ -112,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--parent",
         default="",
-        help="Path to the root delegation credential (conformance/delegation.json). Optional.",
+        help="Path to the root delegation credential (conformance/delegation.json), or to a grant chain file (a JSON list, root first). Optional.",
     )
     args = parser.parse_args(argv)
 

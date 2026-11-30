@@ -31,6 +31,7 @@
 import * as crypto from 'crypto';
 
 import { capabilityView, chainBudgetExceeded, firstBroaderStep } from './attenuation';
+import { PARENT_GRANT_DIGEST, bindingFieldsProblem, chainBindingProblem } from './grant-chain';
 import {
   CRYPTOSUITE_ID,
   ed25519PublicKeyFromRaw,
@@ -55,7 +56,7 @@ import {
   resolveDidWebDocument,
 } from './did-resolve';
 import { decode as decodeMultikey } from './multikey';
-import { nestingTooDeep } from './pycompat';
+import { nestingTooDeep, pyPrefix } from './pycompat';
 import { MemoryReplayStore, replayExpiryMs, replayKey, type ReplayStore } from './replay';
 import type { JsonFetcher } from './safe-fetch';
 import { MAX_JSON_DEPTH, safeFetchJson, DEFAULT_FETCH_MAX_BYTES } from './safe-fetch';
@@ -96,7 +97,11 @@ export const REASON_BUDGET = 'verifier_budget_exceeded';
 
 const MLDSA_SUITES = [MLDSA44_CRYPTOSUITE_ID, MLDSA44_LEGACY_CRYPTOSUITE_ID];
 
-const MISSING_MLDSA_KEY =
+/**
+ * The refusal when the caller pins the issuer's public key, the credential
+ * carries a post-quantum proof, and no ML-DSA-44 key was given.
+ */
+export const MISSING_MLDSA_KEY =
   'missing ML-DSA-44 key: this credential carries an ML-DSA-44 post-quantum proof; ' +
   "pass options.mldsa44PublicKey or publish the key in the issuer's DID document " +
   '(a did:key encodes only the Ed25519 key)';
@@ -561,7 +566,15 @@ function readProofs(cred: Obj, issuer: string, nowNs: bigint, skew: number): Pro
   return 'the credential has no proof';
 }
 
-/** The first rule of a Vouch Credential's shape that `cred` breaks. */
+/**
+ * The first rule of a Vouch Credential's shape that `cred` breaks.
+ *
+ * The last rule is the credential's own binding fields
+ * (`bindingFieldsProblem`): a `parentGrantDigest` that is not a string, a
+ * `delegationChain` that is not a list, or a digest together with a non-empty
+ * `delegationChain` is `malformed_delegation`. A sub-grant with a string digest
+ * and no chain passes; its digest is in the passport (`parentGrantDigest`).
+ */
 function structureProblem(
   cred: Obj,
   nowNs: bigint,
@@ -606,9 +619,11 @@ function structureProblem(
   if (state === 'inverted') return "the credential's validity window ends before it starts";
   if (state === 'expired') return 'the credential expired';
   if (state === 'not_yet_valid') return 'the credential is not yet valid';
-  // A delegationChain that is present must be a list (null, {}, "" or false is malformed).
-  if ('delegationChain' in subject && !Array.isArray(subject.delegationChain)) return 'malformed_delegation';
-  return null;
+  // The credential's own binding fields: a present delegationChain is a list
+  // and a present parentGrantDigest is a string (null, {}, "", 0 or false is
+  // malformed, never absent, D29), and a credential never carries a digest
+  // together with a non-empty delegationChain.
+  return bindingFieldsProblem(subject);
 }
 
 function parseCredential(credential: unknown): Obj | null {
@@ -740,8 +755,9 @@ export class Verifier {
    * always means the credential's proof was checked:
    *
    *   1. Parse the credential and check its shape.
-   *   2. For a delegation chain: refuse one larger than 1 MiB, and require
-   *      trusted starting points, before any signature is checked.
+   *   2. For a delegation chain: refuse one larger than 1 MiB, require
+   *      trusted starting points, and require every grant to be bound to the
+   *      grant before it, before any signature is checked.
    *   3. Find the issuer's key: `publicKey` when given; otherwise the issuer's
    *      did:key, or the key its did:web document lists under assertionMethod
    *      for the verificationMethod the proof names. No key means "not valid".
@@ -839,9 +855,11 @@ interface VerifyContext {
 /**
  * The chain checks that need no key: every link names an issuer and a subject,
  * each link's issuer is the previous link's subject, the last link's subject
- * is the credential's issuer, and the first link's issuer is a trusted root.
- * Run before any key is resolved or any document fetched, so a chain from an
- * untrusted start never makes the verifier fetch anything.
+ * is the credential's issuer, the first link's issuer is a trusted root, and,
+ * when every link carries its grant as an object, every grant is bound to the
+ * grant before it (`chainBindingProblem`). Run before any key is resolved or
+ * any document fetched, so a chain from an untrusted start, or one put
+ * together from other chains, never makes the verifier fetch anything.
  */
 function chainPrefilter(chain: unknown[], leafIssuer: string | null, rootDids: string[]): string | null {
   const links: Obj[] = [];
@@ -855,6 +873,9 @@ function chainPrefilter(chain: unknown[], leafIssuer: string | null, rootDids: s
   }
   if (links[links.length - 1].subject !== leafIssuer) return 'delegation_subject_issuer_mismatch';
   if (!rootDids.includes(links[0].issuer as string)) return 'untrusted_principal';
+  // A link without its grant is left to the per-link checks, which report it
+  // as delegation_link_unsigned.
+  if (links.every((link) => asObj(link.parentCredential) !== null)) return chainBindingProblem(links);
   return null;
 }
 
@@ -1049,7 +1070,7 @@ function buildPassport(cred: Obj, grants: Obj[]): CredentialPassport {
       intent: { ...intent } as unknown as Intent,
       validFrom: grant.validFrom as string,
       validUntil: grant.validUntil as string,
-      parentProofValue: parentProofBinding(grant).slice(0, 64),
+      parentProofValue: pyPrefix(parentProofBinding(grant), 64),
     };
   });
   const subject = asObj(cred.credentialSubject)!;
@@ -1061,6 +1082,8 @@ function buildPassport(cred: Obj, grants: Obj[]): CredentialPassport {
       : undefined;
   const issuer = issuerDid(cred) ?? '';
   const untilNs = resolveNowNs(cred.validUntil as string);
+  // The shape check has refused a digest that is not a string.
+  const digest = subject[PARENT_GRANT_DIGEST];
   return {
     sub: typeof subject.id === 'string' ? subject.id : '',
     iss: issuer,
@@ -1076,6 +1099,7 @@ function buildPassport(cred: Obj, grants: Obj[]): CredentialPassport {
     reputationScore: repScore,
     delegationChain: chain,
     rawCredential: cred as unknown as VouchCredential,
+    ...(typeof digest === 'string' ? { parentGrantDigest: digest } : {}),
   };
 }
 
@@ -1136,11 +1160,25 @@ export function parentProofBinding(grant: Obj): string {
  *
  * First, before any signature is checked:
  *
+ * - the credential's own binding fields: a present delegationChain is a list
+ *   (null, {}, "", 0 or false is malformed), a present parentGrantDigest is a
+ *   string, and the credential does not carry a digest together with a
+ *   non-empty delegationChain (`bindingFieldsProblem`) -> malformed_delegation
  * - the chain is a list of links, encoded no larger than 1 MiB (and no longer
  *   than `maxDepth` links when given; there is no fixed depth limit)
  *   -> verifier_budget_exceeded
  * - trusted starting points are known: `trustedRoots`, else
  *   VOUCH_TRUSTED_ROOTS or the list saved with `vouch trust` -> untrusted_principal
+ * - every link names an issuer and a subject, each link's issuer is the
+ *   previous link's subject, the last subject is the credential's issuer
+ *   -> delegation_subject_issuer_mismatch, and the first issuer is a trusted
+ *   root -> untrusted_principal
+ * - when every link carries its grant as an object, each grant is bound to
+ *   the grant before it (`chainBindingProblem`): the first grant is a root
+ *   grant, and every later grant carries the digest of the grant before it
+ *   (`parentGrantDigest`) or embeds a chain equal to the links before it
+ *   -> delegation_parent_mismatch (a binding field of the wrong type, both
+ *   bindings on one grant, or no JCS form -> malformed_delegation)
  *
  * Then for every link, in order (first failure wins): delegation_link_unsigned,
  * delegation_link_issuer_mismatch, delegation_issuer_key_unresolved,
@@ -1168,10 +1206,16 @@ export async function verifyDelegationChain(
   const cred = parseCredential(credential);
   if (!cred) return 'malformed_delegation';
   const subject = asObj(cred.credentialSubject);
-  const chain = subject ? subject.delegationChain : undefined;
-  // Absent or an empty list is no chain; a present null is malformed (D29).
-  if (chain === undefined || (Array.isArray(chain) && chain.length === 0)) return null;
-  if (!Array.isArray(chain)) return 'malformed_delegation';
+  if (!subject) return null;
+  // The credential's own binding fields, the same rule as the full verifiers'
+  // shape check: a present delegationChain must be a list and a present
+  // parentGrantDigest a string (null, {}, "", 0 or false is malformed, never
+  // absent, D29), never both a digest and a chain.
+  const binding = bindingFieldsProblem(subject);
+  if (binding !== null) return binding;
+  const chain = subject.delegationChain;
+  // An absent or empty delegationChain is no chain.
+  if (!Array.isArray(chain) || chain.length === 0) return null;
   try {
     if (chainBudgetExceeded(chain, { maxDepth: options.maxDepth, maxBytes: MAX_CHAIN_BYTES })) return REASON_BUDGET;
   } catch {
@@ -1230,7 +1274,7 @@ async function checkChain(cred: Obj, chain: unknown[], ctx: ChainContext): Promi
     if ('parentProofValue' in link) {
       // Present but null or not text is malformed (D29); text must bind.
       if (typeof link.parentProofValue !== 'string') return ['malformed_delegation', []];
-      if (link.parentProofValue !== parentProofBinding(grant).slice(0, 64)) return ['delegation_link_tampered', []];
+      if (link.parentProofValue !== pyPrefix(parentProofBinding(grant), 64)) return ['delegation_link_tampered', []];
     }
     const grantIntent = asObj(asObj(grant.credentialSubject)?.intent);
     const delegatee = grantIntent ? grantIntent.delegatee : undefined;

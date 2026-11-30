@@ -67,17 +67,30 @@ inline std::string json_string(const std::string& json, const std::string& key) 
   return out;
 }
 
+// The body of a JSON string holding v (UTF-8): the quote and backslash
+// escaped, newline, carriage return and tab as \n, \r, \t, and every other
+// control character (below 0x20) as \u00XX, so the result is always a valid
+// JSON string body. Bytes from 0x20 up, UTF-8 included, pass through.
 inline std::string json_escape(const std::string& v) {
+  static const char* hex = "0123456789abcdef";
   std::string out;
   out.reserve(v.size() + 2);
   for (char c : v) {
+    unsigned char u = static_cast<unsigned char>(c);
     switch (c) {
       case '"': out += "\\\""; break;
       case '\\': out += "\\\\"; break;
       case '\n': out += "\\n"; break;
       case '\r': out += "\\r"; break;
       case '\t': out += "\\t"; break;
-      default: out.push_back(c);
+      default:
+        if (u < 0x20) {
+          out += "\\u00";
+          out.push_back(hex[u >> 4]);
+          out.push_back(hex[u & 0x0f]);
+        } else {
+          out.push_back(c);
+        }
     }
   }
   return out;
@@ -290,6 +303,35 @@ class Agent {
   std::string public_b64_;
   int64_t default_expiry_;
 };
+
+// The digest of a signed grant (a JSON object, proof included): "u" +
+// base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). A sub-grant carries its
+// direct parent grant's digest in credentialSubject.parentGrantDigest; digests
+// compare as exact strings. Throws VouchError for anything but a JSON object.
+inline std::string grant_digest(const std::string& grant_json) {
+  char* err = nullptr;
+  return detail::take(vouch_grant_digest(grant_json.c_str(), &err), err);
+}
+
+// The binding rule for credentials presented one by one, root first (a fleet
+// chain), each its JSON text: "null" when the chain is bound, else JSON
+// {"index", "code", "reason"} for the first credential that breaks it.
+// Credential 0 is a root grant (no parentGrantDigest, no non-empty
+// delegationChain); a later credential with a digest carries the digest of the
+// credential before it, and one with a non-empty delegationChain ends it with
+// a link whose grant is the credential before it. A text that is not a JSON
+// object, or a binding field of the wrong shape, is "malformed_delegation".
+// Run it before any credential is verified.
+inline std::string presented_chain_problem(const std::vector<std::string>& credentials) {
+  std::string array = "[";
+  for (size_t i = 0; i < credentials.size(); i++) {
+    if (i > 0) array.push_back(',');
+    array += "\"" + detail::json_escape(credentials[i]) + "\"";
+  }
+  array.push_back(']');
+  char* err = nullptr;
+  return detail::take(vouch_presented_chain_problem(array.c_str(), &err), err);
+}
 
 // Idiomatic wrappers over the robotics C ABI. Each function takes and returns
 // strings (JSON or base64), turns a NULL core result into a VouchError, and

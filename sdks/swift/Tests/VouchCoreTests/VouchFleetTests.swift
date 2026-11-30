@@ -125,4 +125,145 @@ final class VouchFleetTests: XCTestCase {
         let result = VouchFleet.verifyDelegatedChain([grant, action], trustedRoots: trustedRoot(root))
         XCTAssertTrue(result.ok, result.reason ?? "")
     }
+
+    func testSubGrantsMustNameTheCredentialBeforeThem() throws {
+        // The binding rule runs before any credential is verified, so these
+        // hand-written sub-grants are refused for their digest alone.
+        let root = try VouchAgent.create(domain: "root.example")
+        let device = try VouchAgent.create()
+        let grant = try VouchFleet.enrollDevice(
+            root: root, deviceDid: device.did, action: "read", target: "t", resource: "https://x/y")
+        func sub(_ digest: String) -> String {
+            #"{"issuer":"\#(device.did)","credentialSubject":{"parentGrantDigest":\#(digest)}}"#
+        }
+        let roots = trustedRoot(root)
+        let wrong = VouchFleet.verifyDelegatedChain([grant, sub(#""uEiAwrong""#)], trustedRoots: roots)
+        XCTAssertEqual(wrong.reason, "credential 1: delegation_parent_mismatch")
+        let notString = VouchFleet.verifyDelegatedChain([grant, sub("null")], trustedRoots: roots)
+        XCTAssertEqual(notString.reason, "credential 1: malformed_delegation")
+        let first = VouchFleet.verifyDelegatedChain([sub(#""uEiAwrong""#), grant], trustedRoots: roots)
+        XCTAssertEqual(first.reason, "credential 0: delegation_parent_mismatch")
+        // The right digest passes the binding rule; the unsigned sub-grant then
+        // fails its own verification.
+        let digest = try Vouch.grantDigest(grant)
+        let bound = sub("\"\(digest)\"")
+        XCTAssertEqual(Vouch.presentedChainProblem([grant, bound]), "null")
+        let unsigned = VouchFleet.verifyDelegatedChain([grant, bound], trustedRoots: roots)
+        XCTAssertEqual(unsigned.reason, "credential 1 failed verification")
+    }
+
+    func testSharedFleetChainsMatchTheReference() throws {
+        // test-vectors/delegation-chain/flat.json: bound chains (flat, or with
+        // older nested sub-grants) verify end to end with the fleet's roots as
+        // the trusted starting points of each credential's own chain; unbound
+        // ones (a digest or an embedded chain that does not end at the
+        // credential before, or binding fields of the wrong shape) are refused
+        // before any credential is verified.
+        let url = Bundle.module.url(forResource: "flat", withExtension: "json")!
+        let vector = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+        let fleet = vector["fleet"] as! [[String: Any]]
+        XCTAssertGreaterThanOrEqual(fleet.count, 11)
+        for c in fleet {
+            let name = c["name"] as! String
+            let creds = try (c["credentials"] as! [[String: Any]]).map {
+                String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self)
+            }
+            var roots: [String: Data] = [:]
+            for did in (c["trustedRoots"] as! [String: Any]).keys {
+                roots[did] = VouchAgent.publicKeyForIssuer(did)
+            }
+            let result = VouchFleet.verifyDelegatedChain(creds, trustedRoots: roots)
+            // A text that is not a JSON object is refused first, wherever it sits.
+            for i in creds.indices {
+                for odd in ["null", "[]", "not json"] {
+                    var bent = creds
+                    bent[i] = odd
+                    XCTAssertEqual(
+                        VouchFleet.verifyDelegatedChain(bent, trustedRoots: [:]).reason,
+                        "credential \(i) is not a JSON object", name)
+                }
+            }
+            if let code = c["expected"] as? String {
+                let index = (c["index"] as! NSNumber).intValue
+                XCTAssertFalse(result.ok, name)
+                XCTAssertEqual(result.reason, "credential \(index): \(code)", name)
+                let problem = try JSONSerialization.jsonObject(
+                    with: Data(Vouch.presentedChainProblem(creds).utf8)) as! [String: Any]
+                XCTAssertEqual((problem["index"] as? NSNumber)?.intValue, index, name)
+                XCTAssertEqual(problem["code"] as? String, code, name)
+                // Refused from the fields alone: no root key is needed.
+                XCTAssertEqual(
+                    VouchFleet.verifyDelegatedChain(creds, trustedRoots: [:]).reason, result.reason, name)
+            } else {
+                XCTAssertEqual(Vouch.presentedChainProblem(creds), "null", name)
+                XCTAssertTrue(result.ok, "\(name): \(result.reason ?? "")")
+                XCTAssertNotNil(roots[result.rootDid ?? ""], name)
+                let leaf = (c["credentials"] as! [[String: Any]]).last!
+                XCTAssertEqual(result.leaf?.issuer, leaf["issuer"] as? String, name)
+                XCTAssertFalse(VouchFleet.verifyDelegatedChain(creds, trustedRoots: [:]).ok, name)
+            }
+        }
+    }
+
+    /// A credential signed by who, with extra intent members merged in.
+    private func signWith(
+        _ who: VouchAgent, action: String, target: String, resource: String,
+        delegatee: String? = nil, seconds: Double, extra: [String: Any] = [:]
+    ) throws -> String {
+        let now = Date()
+        let from = VouchAgent.iso(now)
+        let unsigned = try VouchCredentials.build(
+            issuerDid: who.did, action: action, target: target, resource: resource,
+            delegatee: delegatee, validFrom: from, validUntil: VouchAgent.iso(now.addingTimeInterval(seconds)),
+            credentialId: "urn:uuid:\(UUID().uuidString.lowercased())"
+        )
+        var cred = try JSONSerialization.jsonObject(with: Data(unsigned.utf8)) as! [String: Any]
+        var subject = cred["credentialSubject"] as! [String: Any]
+        var intent = subject["intent"] as! [String: Any]
+        for (k, v) in extra { intent[k] = v }
+        subject["intent"] = intent
+        cred["credentialSubject"] = subject
+        let text = String(decoding: try JSONSerialization.data(withJSONObject: cred), as: UTF8.self)
+        return try Vouch.sign(text, seed: who.seedData, verificationMethod: "\(who.did)#key-1", created: from)
+    }
+
+    func testWiderStepsAreRefusedWithTheReferenceText() throws {
+        let root = try VouchAgent.create(domain: "root.example")
+        let device = try VouchAgent.create()
+        let impostor = try VouchAgent.create()
+        let grant = try signWith(
+            root, action: "read", target: "calendar", resource: "https://x/a", delegatee: device.did,
+            seconds: 3600, extra: ["rate": ["limit": 10, "window": "PT1H"]])
+        let roots = trustedRoot(root)
+        let cases: [(String, String)] = [
+            (try signWith(device, action: "write", target: "calendar", resource: "https://x/a", seconds: 60),
+             "link 0: action 'write' is not within the granted 'read'"),
+            (try signWith(device, action: "read", target: "mail", resource: "https://x/a", seconds: 60),
+             "link 0: target 'mail' is not within the granted 'calendar'"),
+            (try signWith(device, action: "read", target: "calendar", resource: "https://x/b", seconds: 60),
+             "link 0: resource 'https://x/b' is not within the granted 'https://x/a'"),
+            (try signWith(device, action: "read", target: "calendar", resource: "https://x/a", seconds: 60,
+                          extra: ["rate": ["limit": 100, "window": "PT1H"]]),
+             "link 0: rate {'limit': 100, 'window': 'PT1H'} is not within the granted {'limit': 10, 'window': 'PT1H'}"),
+            (try signWith(impostor, action: "read", target: "calendar", resource: "https://x/a", seconds: 60),
+             "link 0: child issuer '\(impostor.did)' is not the delegatee '\(device.did)' the parent authorized"),
+            (try signWith(device, action: "read", target: "calendar", resource: "https://x/a", seconds: 7200),
+             "link 0: child validity is outside the grant window"),
+        ]
+        for (leaf, reason) in cases {
+            let r = VouchFleet.verifyDelegatedChain([grant, leaf], trustedRoots: roots)
+            XCTAssertFalse(r.ok, reason)
+            XCTAssertEqual(r.reason, reason)
+        }
+        let good = try signWith(device, action: "read", target: "calendar", resource: "https://x/a/1", seconds: 60)
+        XCTAssertTrue(VouchFleet.verifyDelegatedChain([grant, good], trustedRoots: roots).ok)
+        let revoked = VouchFleet.verifyDelegatedChain([grant, good], trustedRoots: roots, revoked: { $0 == device.did })
+        XCTAssertEqual(revoked.reason, "credential 1 issuer '\(device.did)' is revoked")
+        let policy = VouchFleet.verifyDelegatedChain([grant, good], trustedRoots: roots, requireAction: "write")
+        XCTAssertEqual(policy.reason, "leaf intent.action != 'write'")
+        XCTAssertEqual(policy.leaf?.resource, "https://x/a/1")
+        XCTAssertEqual(
+            VouchFleet.verifyDelegatedChain([grant, good], trustedRoots: [:]).reason,
+            "root issuer 'did:web:root.example' is not in trusted_roots")
+    }
 }

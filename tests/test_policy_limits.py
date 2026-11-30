@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from vouch import Signer, generate_identity, multikey
+from vouch import Signer, generate_identity, grant_chain, multikey
 from vouch.attenuation import non_expansion
 from vouch.verifier import Verifier, verify_delegation_chain
 
@@ -73,14 +73,15 @@ def capped():
         parent_credential=root_grant,
         valid_seconds=3600,
     )
-    return root, a, b, root_grant, a_grant
+    # b is handed the grant chain: the root grant, then a's sub-grant.
+    return root, a, b, root_grant, grant_chain(root_grant, a_grant)
 
 
 def test_spend_within_cap_is_allowed(capped):
-    root, _, b, _, a_grant = capped
+    root, _, b, _, b_chain = capped
     leaf = b.sign(
         intent={"action": "read", "target": "calendar", "resource": CAL, "amount": 15},
-        parent_credential=a_grant,
+        parent_credential=b_chain,
     )
     assert verify_delegation_chain(leaf, trusted_roots=[root.did]) is None
     assert (
@@ -90,20 +91,20 @@ def test_spend_within_cap_is_allowed(capped):
 
 
 def test_spend_over_cap_is_refused_by_signer(capped):
-    _, _, b, _, a_grant = capped
+    _, _, b, _, b_chain = capped
     with pytest.raises(ValueError, match="policy"):
         b.sign(
             intent={"action": "read", "target": "calendar", "resource": CAL, "amount": 30},
-            parent_credential=a_grant,
+            parent_credential=b_chain,
         )
 
 
 def test_spend_over_cap_is_refused_by_verifier(capped):
-    root, _, b, _, a_grant = capped
+    root, _, b, _, b_chain = capped
     links = None
     ok_leaf = b.sign(
         intent={"action": "read", "target": "calendar", "resource": CAL, "amount": 15},
-        parent_credential=a_grant,
+        parent_credential=b_chain,
     )
     links = ok_leaf["credentialSubject"]["delegationChain"]
     over = b.sign(
@@ -129,9 +130,9 @@ def test_spend_cap_cannot_be_raised_by_a_sub_grant(capped):
 
 
 def test_amount_must_be_a_number_under_a_cap(capped):
-    _, _, b, _, a_grant = capped
+    _, _, b, _, b_chain = capped
     with pytest.raises(ValueError, match="policy"):
         b.sign(
             intent={"action": "read", "target": "calendar", "resource": CAL, "amount": "15"},
-            parent_credential=a_grant,
+            parent_credential=b_chain,
         )

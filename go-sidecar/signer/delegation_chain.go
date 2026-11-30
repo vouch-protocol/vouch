@@ -24,12 +24,22 @@ import (
 // resolve offline, and a supplied key for a did:key must be the key the DID
 // encodes.
 //
-// Before any key is resolved or signature checked: a chain whose JCS encoding
-// is larger than MaxEncodedChainBytes is refused with
+// Before any key is resolved or signature checked: first the credential's own
+// binding fields (a present delegationChain is a list, a present
+// parentGrantDigest is a string, and the credential does not carry a digest
+// together with a non-empty delegationChain, else "malformed_delegation");
+// then a chain whose JCS encoding is larger than MaxEncodedChainBytes is
+// refused with
 // "verifier_budget_exceeded" (there is no fixed depth limit), then the
 // trusted roots must be known, then the link fields alone must show a
 // continuous chain (each link's issuer is the previous link's subject, the last
-// link's subject is the credential's issuer) that starts at a trusted root.
+// link's subject is the credential's issuer) that starts at a trusted root,
+// and, when every link carries its grant as an object, every grant must be
+// bound to the grant before it: the first grant is a root grant, and every
+// later grant carries the digest of the grant before it (parentGrantDigest) or
+// embeds a chain equal to the links before it ("delegation_parent_mismatch";
+// a binding field of the wrong type, both bindings on one grant, or a grant
+// with no JCS form is "malformed_delegation").
 func VerifyDelegationChain(
 	credential map[string]any,
 	nowISO string,
@@ -88,7 +98,7 @@ type chainConfig struct {
 }
 
 const (
-	reasonMalformedDelegation = "malformed_delegation"
+	reasonMalformedDelegation = ReasonMalformedDelegation
 	reasonUntrustedPrincipal  = "untrusted_principal"
 	reasonSubjectIssuer       = "delegation_subject_issuer_mismatch"
 	reasonSignatureInvalid    = "delegation_signature_invalid"
@@ -97,64 +107,119 @@ const (
 
 // verifyDelegationChainCfg returns the reason code ("" when valid) and, when
 // valid, the signed grants in chain order.
+//
+// First the credential's own binding fields (bindingFieldsProblem), then, for
+// a non-empty chain, the size guard, the trusted roots and the link-field
+// pre-filter (chainPrefilter), all before any key is resolved; then the
+// per-link checks against the signed grants (checkChainGrants).
 func verifyDelegationChainCfg(credential map[string]any, cfg chainConfig) (string, []map[string]any) {
 	subject, _ := credential["credentialSubject"].(map[string]any)
 	if subject == nil {
 		return "", nil
 	}
-	raw, present := subject["delegationChain"]
-	if !present {
+	// The credential's own binding fields, the same rule as the full
+	// verifier's shape check: a present delegationChain must be a list and a
+	// present parentGrantDigest a string (null, {}, "", 0 or false is
+	// malformed, never absent, D29), never both a digest and a chain.
+	if reason := bindingFieldsProblem(subject); reason != "" {
+		return reason, nil
+	}
+	raw := subject["delegationChain"]
+	// An absent or empty delegationChain is no chain.
+	if items, _ := jsonList(raw); len(items) == 0 {
 		return "", nil
 	}
-	var chain []map[string]any
-	switch v := raw.(type) {
-	case []any:
-		for _, item := range v {
-			m, ok := item.(map[string]any)
-			if !ok {
-				return reasonMalformedDelegation, nil
-			}
-			chain = append(chain, m)
-		}
-	case []map[string]any:
-		chain = v
-	default:
-		// null, {}, "", 0 and false are malformed, never "no chain" (D29).
-		return reasonMalformedDelegation, nil
-	}
-	if len(chain) == 0 {
-		return "", nil
-	}
-	if over, err := attenuation.ChainBudgetExceeded(raw, -1); err != nil {
-		return reasonMalformedDelegation, nil
-	} else if over != "" {
-		return ReasonBudgetExceeded, nil
+	if reason := chainBudgetProblem(raw); reason != "" {
+		return reason, nil
 	}
 	if len(cfg.rootDIDs) == 0 {
 		return reasonUntrustedPrincipal, nil
 	}
+	chain, reason := chainPrefilter(credential, raw, cfg.rootDIDs)
+	if reason != "" {
+		return reason, nil
+	}
+	return checkChainGrants(credential, chain, cfg)
+}
 
-	// Pre-filter from the link fields alone, before any key is resolved
-	// (D30): well-formed links, a continuous chain, a trusted start.
-	for _, link := range chain {
+// chainBudgetProblem is the size guard on a delegation chain (D20): "" when
+// the chain's JCS encoding is no larger than MaxEncodedChainBytes,
+// verifier_budget_exceeded when it is, and malformed_delegation when it
+// cannot be measured (not plain JSON).
+func chainBudgetProblem(raw any) string {
+	over, err := attenuation.ChainBudgetExceeded(raw, -1)
+	if err != nil {
+		return reasonMalformedDelegation
+	}
+	if over != "" {
+		return ReasonBudgetExceeded
+	}
+	return ""
+}
+
+// chainPrefilter is what the link fields alone say about a non-empty chain,
+// before any key or DID document is fetched (D30). It returns the links, or
+// the reason the chain is refused:
+//
+//   - every link is an object naming an issuer and a subject (strings):
+//     malformed_delegation
+//   - each link's issuer is the previous link's subject, and the last link's
+//     subject is the credential's issuer: delegation_subject_issuer_mismatch
+//   - the first link's issuer is a trusted root: untrusted_principal
+//   - when every link carries its grant as an object, every grant is bound to
+//     the grant before it (chainBindingProblem)
+//
+// A link without its grant is left to the per-link checks, which report it as
+// delegation_link_unsigned. The full checks, against the signed grants, still
+// run afterwards (checkChainGrants).
+func chainPrefilter(credential map[string]any, raw any, rootDIDs []string) ([]map[string]any, string) {
+	items, isList := jsonList(raw)
+	if !isList {
+		// null, {}, "", 0 and false are malformed, never "no chain" (D29).
+		return nil, reasonMalformedDelegation
+	}
+	chain := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		link, _ := item.(map[string]any)
+		if link == nil {
+			return nil, reasonMalformedDelegation
+		}
 		_, ok1 := link["issuer"].(string)
 		_, ok2 := link["subject"].(string)
 		if !ok1 || !ok2 {
-			return reasonMalformedDelegation, nil
+			return nil, reasonMalformedDelegation
 		}
+		chain = append(chain, link)
+	}
+	if len(chain) == 0 {
+		return chain, ""
 	}
 	for i := 1; i < len(chain); i++ {
 		if chain[i-1]["subject"].(string) != chain[i]["issuer"].(string) {
-			return reasonSubjectIssuer, nil
+			return nil, reasonSubjectIssuer
 		}
 	}
 	if chain[len(chain)-1]["subject"].(string) != credentialIssuerDID(credential) {
-		return reasonSubjectIssuer, nil
+		return nil, reasonSubjectIssuer
 	}
-	if !containsDID(cfg.rootDIDs, chain[0]["issuer"].(string)) {
-		return reasonUntrustedPrincipal, nil
+	if !containsDID(rootDIDs, chain[0]["issuer"].(string)) {
+		return nil, reasonUntrustedPrincipal
 	}
+	if everyLinkCarriesAGrant(chain) {
+		if reason := chainBindingProblem(chain); reason != "" {
+			return nil, reason
+		}
+	}
+	return chain, ""
+}
 
+// checkChainGrants runs the per-link checks on a chain that passed
+// chainPrefilter: each link's grant is signed by the link's issuer (keys are
+// resolved here), bound to its parentProofValue, names the link's subject as
+// its delegatee and is valid now; then no step is broader than the one before
+// it. It returns the reason code ("" when valid) and, when valid, the signed
+// grants in chain order.
+func checkChainGrants(credential map[string]any, chain []map[string]any, cfg chainConfig) (string, []map[string]any) {
 	grants := make([]map[string]any, 0, len(chain))
 	for _, link := range chain {
 		linkIssuer := link["issuer"].(string)
@@ -183,11 +248,7 @@ func verifyDelegationChainCfg(credential map[string]any, cfg chainConfig) (strin
 				// null or any other non-string value is malformed (D29).
 				return reasonMalformedDelegation, nil
 			}
-			binding := parentProofBindingValue(grant)
-			if len(binding) > 64 {
-				binding = binding[:64]
-			}
-			if s != binding {
+			if s != proofBinding(grant) {
 				return "delegation_link_tampered", nil
 			}
 		}
@@ -228,6 +289,17 @@ func verifyDelegationChainCfg(credential map[string]any, cfg chainConfig) (strin
 		return "scope_exceeds_parent:" + dim, nil
 	}
 	return "", grants
+}
+
+// everyLinkCarriesAGrant reports whether every link's parentCredential is an
+// object.
+func everyLinkCarriesAGrant(chain []map[string]any) bool {
+	for _, link := range chain {
+		if grant, _ := link["parentCredential"].(map[string]any); grant == nil {
+			return false
+		}
+	}
+	return true
 }
 
 func containsDID(dids []string, did string) bool {

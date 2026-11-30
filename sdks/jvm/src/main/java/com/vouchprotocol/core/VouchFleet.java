@@ -1,7 +1,6 @@
 package com.vouchprotocol.core;
 
 import java.time.Instant;
-import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -88,12 +87,22 @@ public final class VouchFleet {
     /**
      * Verifies a delegation chain from a trusted root down to a leaf action.
      * credentials is ordered root-first: [rootGrant, ...intermediateGrants,
-     * leafAction]. Every credential's Data Integrity proof and validity
-     * window are checked, each step must be authorized by the step before it
-     * (the child's issuer is the parent's delegatee), the resource may only
-     * narrow, and the validity windows must nest. trustedRoots maps an
-     * accepted root issuer DID to its base64 public key; the first
-     * credential's issuer MUST appear there.
+     * leafAction]. The check is the Rust core's, the same as the reference
+     * {@code vouch.fleet.verify_delegated_chain}, with its refusal texts: every
+     * credential is a JSON object; every credential is bound to the credential
+     * before it (by its parentGrantDigest, or by the last link of the
+     * delegationChain it embeds); every credential verifies (proof, window, and any embedded delegation chain,
+     * which must start at one of trustedRoots), and its status when it carries
+     * one; each step is authorized by the step before it (the child's issuer is
+     * the parent's delegatee); no step is broader than the effective capability
+     * above it on action, target, resource, rate or policy (omitted dimensions
+     * are inherited); validity windows nest; and the leaf meets requireAction /
+     * requireTarget / requireResource exactly. trustedRoots maps an accepted
+     * root issuer DID to its base64 public key; the first credential's issuer
+     * MUST appear there, and its keys resolve later issuers before a did:key is
+     * decoded. revoked is asked about every issuer, credential id and delegatee
+     * in the chain. Replay protection is the caller's: mark the returned leaf
+     * in your replay store.
      */
     public static ChainResult verifyDelegatedChain(List<String> credentials, Map<String, String> trustedRoots) {
         return verifyDelegatedChain(credentials, trustedRoots, null, DEFAULT_CLOCK_SKEW_SECONDS, null, null, null);
@@ -107,106 +116,71 @@ public final class VouchFleet {
             String requireAction,
             String requireTarget,
             String requireResource) {
-        if (credentials == null || credentials.isEmpty()) {
-            return ChainResult.fail("empty chain");
-        }
-        RevocationCheck isRevoked = revoked != null ? revoked : id -> false;
-
-        List<VouchCredentials.Credential> passports = new ArrayList<>(credentials.size());
-        for (int index = 0; index < credentials.size(); index++) {
-            String credentialJson = credentials.get(index);
-            VouchCredentials.Credential passport = new VouchCredentials.Credential(credentialJson);
-            String issuer = passport.issuer();
-            if (issuer == null || issuer.isEmpty()) {
-                return ChainResult.fail("credential " + index + " has no issuer");
-            }
-
-            String key = trustedRoots.get(issuer);
-            if (index == 0 && key == null) {
-                return ChainResult.fail("root issuer \"" + issuer + "\" is not in trusted roots");
-            }
-            if (key == null) {
-                key = VouchAgent.publicKeyForIssuer(issuer);
-            }
-            if (key == null) {
-                return ChainResult.fail("credential " + index + " issuer \"" + issuer + "\" key could not be resolved");
-            }
-
-            String result = Vouch.verify(credentialJson, key, VouchAgent.iso(Instant.now()), clockSkewSeconds);
-            if (!result.contains("\"valid\":true")) {
-                return ChainResult.fail("credential " + index + " failed verification");
-            }
-
-            if (isRevoked.isRevoked(issuer)) {
-                return ChainResult.fail("credential " + index + " issuer \"" + issuer + "\" is revoked");
-            }
-            String credId = passport.id();
-            if (credId != null && !credId.isEmpty() && isRevoked.isRevoked(credId)) {
-                return ChainResult.fail("credential " + index + " (" + credId + ") is revoked");
-            }
-            passports.add(passport);
-        }
-
-        for (int i = 0; i < passports.size() - 1; i++) {
-            VouchCredentials.Credential parent = passports.get(i);
-            VouchCredentials.Credential child = passports.get(i + 1);
-
-            String delegatee = parent.delegatee();
-            if (delegatee == null || delegatee.isEmpty()) {
-                return ChainResult.fail("link " + i + " (grant by \"" + parent.issuer() + "\") names no delegatee");
-            }
-            if (isRevoked.isRevoked(delegatee)) {
-                return ChainResult.fail("link " + i + ": delegatee \"" + delegatee + "\" is revoked");
-            }
-            if (!delegatee.equals(child.issuer())) {
-                return ChainResult.fail("link " + i + ": child issuer \"" + child.issuer()
-                        + "\" is not the delegatee \"" + delegatee + "\" the parent authorized");
-            }
-
-            String parentResource = parent.resource();
-            String childResource = child.resource();
-            if (parentResource != null && childResource != null && !isSubResource(childResource, parentResource)) {
-                return ChainResult.fail("link " + i + ": resource \"" + childResource
-                        + "\" is not within the granted \"" + parentResource + "\"");
-            }
-
-            if (!windowWithin(child, parent)) {
-                return ChainResult.fail("link " + i + ": child validity is outside the grant window");
-            }
-        }
-
-        VouchCredentials.Credential leaf = passports.get(passports.size() - 1);
-        if (requireAction != null && !requireAction.equals(leaf.action())) {
-            return ChainResult.fail("leaf intent.action != \"" + requireAction + "\"", leaf);
-        }
-        if (requireTarget != null && !requireTarget.equals(leaf.target())) {
-            return ChainResult.fail("leaf intent.target != \"" + requireTarget + "\"", leaf);
-        }
-        if (requireResource != null && !requireResource.equals(leaf.resource())) {
-            return ChainResult.fail("leaf intent.resource != \"" + requireResource + "\"", leaf);
-        }
-
-        return ChainResult.ok(leaf, passports.get(0).issuer());
+        return verifyDelegatedChain(credentials, trustedRoots, revoked, clockSkewSeconds,
+                requireAction, requireTarget, requireResource, true, null);
     }
 
-    private static boolean isSubResource(String child, String parent) {
-        if (child.equals(parent)) {
-            return true;
+    /**
+     * {@link #verifyDelegatedChain(List, Map, RevocationCheck, long, String, String, String)}
+     * with the status check spelled out. A credential (or an embedded grant)
+     * that carries credentialStatus is checked against statusListsJson, a JSON
+     * object of statusListCredential URL to the list fetched from it; with no
+     * lists (null) it is refused, as the reference refuses it offline.
+     * checkStatus false skips the status check.
+     */
+    public static ChainResult verifyDelegatedChain(
+            List<String> credentials,
+            Map<String, String> trustedRoots,
+            RevocationCheck revoked,
+            long clockSkewSeconds,
+            String requireAction,
+            String requireTarget,
+            String requireResource,
+            boolean checkStatus,
+            String statusListsJson) {
+        if (credentials == null) {
+            credentials = new ArrayList<>();
         }
-        String trimmed = parent.endsWith("/") ? parent.substring(0, parent.length() - 1) : parent;
-        return child.startsWith(trimmed + "/");
-    }
+        // The core takes revoked identifiers as a list: ask the callback about
+        // every identifier the check looks at.
+        List<String> revokedIds = new ArrayList<>();
+        if (revoked != null) {
+            for (String id : Vouch.fleetRevocationCandidates(credentials)) {
+                if (revoked.isRevoked(id)) {
+                    revokedIds.add(id);
+                }
+            }
+        }
+        StringBuilder options = new StringBuilder("{\"nowIso\":")
+                .append(VouchCredentials.str(VouchAgent.iso(Instant.now())))
+                .append(",\"clockSkewSeconds\":").append(clockSkewSeconds)
+                .append(",\"checkStatus\":").append(checkStatus)
+                .append(",\"revoked\":[");
+        for (int i = 0; i < revokedIds.size(); i++) {
+            options.append(i > 0 ? "," : "").append(VouchCredentials.str(revokedIds.get(i)));
+        }
+        options.append(']');
+        String[][] require = {
+            {"requireAction", requireAction}, {"requireTarget", requireTarget}, {"requireResource", requireResource},
+        };
+        for (String[] r : require) {
+            if (r[1] != null) {
+                options.append(",\"").append(r[0]).append("\":").append(VouchCredentials.str(r[1]));
+            }
+        }
+        if (statusListsJson != null) {
+            options.append(",\"statusLists\":").append(statusListsJson);
+        }
+        options.append('}');
 
-    private static boolean windowWithin(VouchCredentials.Credential child, VouchCredentials.Credential parent) {
-        try {
-            Instant cFrom = Instant.parse(child.validFrom());
-            Instant cUntil = Instant.parse(child.validUntil());
-            Instant pFrom = Instant.parse(parent.validFrom());
-            Instant pUntil = Instant.parse(parent.validUntil());
-            return !cFrom.isBefore(pFrom) && !cUntil.isAfter(pUntil);
-        } catch (DateTimeParseException | NullPointerException e) {
-            return false;
+        Object verdict = JsonReader.parse(Vouch.verifyDelegatedChain(credentials, trustedRoots, options.toString()));
+        VouchCredentials.Credential leaf = JsonReader.member(verdict, "leaf") != null
+                ? new VouchCredentials.Credential(credentials.get(credentials.size() - 1))
+                : null;
+        if (Boolean.TRUE.equals(JsonReader.member(verdict, "ok"))) {
+            return ChainResult.ok(leaf, JsonReader.string(verdict, "rootDid"));
         }
+        return ChainResult.fail(JsonReader.string(verdict, "reason"), leaf);
     }
 
     /**

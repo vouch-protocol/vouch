@@ -39,6 +39,11 @@ export interface CredentialSubject {
   vouchVersion: string;
   intent: Intent;
   reputationScore?: number;
+  /**
+   * For a sub-grant, the digest of the grant it was made under
+   * (`grantDigest`). A credential carries this or a delegationChain, never both.
+   */
+  parentGrantDigest?: string;
   delegationChain?: DelegationLink[];
 }
 
@@ -63,6 +68,11 @@ export interface BuildVouchCredentialOptions {
   credentialId?: string;
   validFrom?: Date;
   credentialStatus?: Record<string, unknown>;
+  /**
+   * For a sub-grant, the digest of the grant it is made under (`grantDigest`),
+   * written to `credentialSubject.parentGrantDigest`.
+   */
+  parentGrantDigest?: string;
 }
 
 /**
@@ -71,11 +81,23 @@ export interface BuildVouchCredentialOptions {
  *
  * `credentialStatus` is typically built via `buildStatusListEntry` to
  * reference a BitstringStatusListCredential (Specification §11.2).
+ *
+ * @throws Error the intent is missing a required field, or both
+ *   `parentGrantDigest` and a `delegationChain` are given (a grant names its
+ *   parent one way, never both).
  */
 export function buildVouchCredential(
   opts: BuildVouchCredentialOptions
 ): VouchCredential {
   validateIntent(opts.intent);
+  if (opts.parentGrantDigest !== undefined && opts.parentGrantDigest !== null) {
+    if (typeof opts.parentGrantDigest !== 'string' || !opts.parentGrantDigest) {
+      throw new Error('parentGrantDigest must be a grant digest string');
+    }
+    if (opts.delegationChain && opts.delegationChain.length > 0) {
+      throw new Error('a credential carries parentGrantDigest or a delegationChain, never both');
+    }
+  }
 
   const issuedAt = opts.validFrom ?? new Date();
   const validSeconds = opts.validSeconds ?? 300;
@@ -92,6 +114,10 @@ export function buildVouchCredential(
       0,
       Math.min(100, Math.floor(opts.reputationScore))
     );
+  }
+
+  if (opts.parentGrantDigest !== undefined && opts.parentGrantDigest !== null) {
+    subject.parentGrantDigest = opts.parentGrantDigest;
   }
 
   if (opts.delegationChain && opts.delegationChain.length > 0) {

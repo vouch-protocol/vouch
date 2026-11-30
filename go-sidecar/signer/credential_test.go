@@ -494,23 +494,44 @@ func TestDelegationDeepChainAllowedV17(t *testing.T) {
 		return m
 	}
 
-	cred, err := signers[0].Sign(SignOptions{Intent: hop(1)})
+	// Each sub-grant is bare and names its parent grant by digest; each hop is
+	// handed the grant chain so far.
+	root, err := signers[0].Sign(SignOptions{Intent: hop(1)})
 	if err != nil {
 		t.Fatal(err)
 	}
+	grants := []map[string]any{root}
+	// Six hops: the sixth was previously rejected by the depth limit.
 	for i := 1; i <= 6; i++ {
-		cred, err = signers[i].Sign(SignOptions{
-			Intent:           hop(i + 1),
-			ParentCredential: cred,
+		sub, err := signers[i].Sign(SignOptions{
+			Intent:      hop(i + 1),
+			ParentChain: grants,
 		})
 		if err != nil {
 			t.Fatalf("hop %d: %v", i, err)
 		}
+		subject := sub["credentialSubject"].(map[string]any)
+		if _, has := subject["delegationChain"]; has {
+			t.Fatalf("hop %d: a sub-grant carries a delegationChain", i)
+		}
+		want, err := GrantDigest(grants[len(grants)-1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if subject["parentGrantDigest"] != want {
+			t.Fatalf("hop %d: parentGrantDigest %v, want %s", i, subject["parentGrantDigest"], want)
+		}
+		if grants, err = GrantChain(grants, sub); err != nil {
+			t.Fatalf("hop %d: %v", i, err)
+		}
 	}
-	subject := cred["credentialSubject"].(map[string]any)
-	chain := subject["delegationChain"].([]any)
-	if len(chain) != 6 {
-		t.Fatalf("expected 6 links, got %d", len(chain))
+	leaf, err := signers[7].Sign(SignOptions{Intent: intent, ParentChain: grants})
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain := leaf["credentialSubject"].(map[string]any)["delegationChain"].([]any)
+	if len(chain) != 7 {
+		t.Fatalf("expected 7 links, got %d", len(chain))
 	}
 }
 

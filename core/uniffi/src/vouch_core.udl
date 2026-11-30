@@ -51,8 +51,32 @@ namespace vouch_core {
     // ML-DSA-44), or the earlier composite proof (both need the ML-DSA-44 key).
     [Throws=CoreError]
     VerifyResult verify_with_keys(string credential_json, bytes ed25519_public_key, bytes? mldsa44_public_key, string now_iso, i64 clock_skew_seconds, sequence<string> trusted_roots, boolean require_post_quantum);
+    // verify_with_roots as a fleet verifier checks each presented credential:
+    // root_keys maps each trusted root DID to its Ed25519 key; the DIDs are the
+    // trusted starting points of an embedded chain, and the keys resolve its
+    // grants whose issuer is not a did:key.
+    [Throws=CoreError]
+    VerifyResult verify_with_root_keys(string credential_json, bytes public_key, string now_iso, i64 clock_skew_seconds, record<string, bytes> root_keys);
     [Throws=CoreError]
     string replay_key(string issuer, string proof_value);
+    // The digest a sub-grant carries in credentialSubject.parentGrantDigest:
+    // "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))), proof included.
+    [Throws=CoreError]
+    string grant_digest(string grant_json);
+    // The fleet binding rule over credentials presented one by one, root first
+    // (each its JSON text): "null", or {"index", "code", "reason"} for the
+    // first credential that is not bound to the one before it (by its
+    // parentGrantDigest, or by the last link of its delegationChain) or whose
+    // binding fields are malformed.
+    string presented_chain_problem(sequence<string> credentials);
+    // A fleet chain (credentials presented one by one, root first, each its
+    // JSON text), checked as the reference vouch.fleet.verify_delegated_chain
+    // checks it. trusted_roots maps each root DID to its Ed25519 key.
+    [Throws=CoreError]
+    FleetResult verify_delegated_chain(sequence<string> credentials, record<string, bytes> trusted_roots, FleetOptions options);
+    // The identifiers the fleet revocation check asks about, for callers that
+    // decide revocation with a callback.
+    sequence<string> fleet_revocation_candidates(sequence<string> credentials);
 
     // Delegation: build a link and validate a chain's time-bound rule.
     [Throws=CoreError]
@@ -341,6 +365,24 @@ dictionary MlDsaKeyPair {
 dictionary DecodedKey {
     string algorithm;
     bytes raw_key;
+};
+
+dictionary FleetOptions {
+    string now_iso;
+    i64 clock_skew_seconds;
+    sequence<string> revoked;
+    string? require_action;
+    string? require_target;
+    string? require_resource;
+    boolean check_status;
+    string? status_lists_json;
+};
+
+dictionary FleetResult {
+    boolean ok;
+    string? reason;
+    string? leaf_json;
+    string? root_did;
 };
 
 dictionary VerifyResult {

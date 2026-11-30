@@ -10,10 +10,12 @@ package signer
 
 import (
 	"crypto/ed25519"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/attenuation"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 )
 
 // EnrollDeviceOptions configures EnrollDevice.
@@ -30,7 +32,9 @@ type EnrollDeviceOptions struct {
 // DID. The returned grant authorizes DeviceDID to act within the given scope.
 // The device, holding its own key, signs actions with this grant as
 // SignOptions.ParentCredential, so each action chains back to the
-// root. The root never sees or holds the device's key.
+// root. The root never sees or holds the device's key. A device that passes
+// on part of its scope signs a sub-grant with ParentCredential: grant and
+// hands on GrantChain([]map[string]any{grant}, sub).
 func EnrollDevice(root *Signer, opts EnrollDeviceOptions) (map[string]any, error) {
 	validSeconds := opts.ValidSeconds
 	if validSeconds <= 0 {
@@ -57,6 +61,11 @@ type FleetResult struct {
 	Reason  string
 }
 
+// fleetVerifyCredential verifies one credential of a fleet chain. It is
+// verifyCredential; tests swap it to show that a chain refused from its
+// fields alone verifies no credential and looks up no key.
+var fleetVerifyCredential = verifyCredential
+
 // VerifyDelegatedChainOptions configures VerifyDelegatedChain.
 type VerifyDelegatedChainOptions struct {
 	// TrustedRoots maps an accepted root issuer DID to its public key. The
@@ -73,9 +82,33 @@ type VerifyDelegatedChainOptions struct {
 	// handled by revoking its DID here; nil means nothing is revoked.
 	Revoked func(identifier string) bool
 
+	// RequireAction, RequireTarget and RequireResource are an optional exact
+	// policy on the leaf action's intent: a non-empty value must equal the
+	// leaf's intent.action, intent.target or intent.resource. An empty string
+	// means no requirement (the Go zero value), so a leaf cannot be required
+	// to carry an empty value. The Python reference reads only None as no
+	// requirement, so there require_action="" refuses every leaf whose
+	// action is not the empty string.
 	RequireAction   string
 	RequireTarget   string
 	RequireResource string
+
+	// StatusFetcher returns each status list credential, by its URL, for the
+	// status check. The check is on by default, as in the reference: every
+	// credential of the chain, and every grant embedded in a credential's own
+	// delegationChain, that carries credentialStatus is checked with the
+	// strict status check (CheckCredentialStatus) against a list signed by
+	// that credential's issuer. A revoked or suspended one, or one whose
+	// status cannot be established, is refused with "credential {i} failed
+	// verification". This package fetches nothing over the network: with no
+	// StatusFetcher, a credential that carries credentialStatus is refused,
+	// as the reference refuses it offline. A caller that already holds the
+	// lists passes a fetcher that reads them from a map.
+	StatusFetcher StatusListFetcher
+
+	// WithoutStatusCheck turns the status check off for this call (the
+	// reference's check_status=False): credentialStatus is not read.
+	WithoutStatusCheck bool
 
 	// ReplayStore remembers the leaf (the action credential; grants are never
 	// marked) after every chain check passes, so the same action cannot be
@@ -94,12 +127,48 @@ type VerifyDelegatedChainOptions struct {
 // authorized by the step before it (the child's issuer is the parent's
 // delegatee), the resource may only narrow, and the validity windows must
 // nest.
+//
+// Before any credential is verified or any key is looked up, the credentials
+// are checked from their fields alone:
+//
+//   - every credential is a JSON object (not nil), else "credential {i} is not
+//     a JSON object";
+//   - every credential is bound to the credential before it
+//     (presentedChainProblem), first failure wins: credential 0 carries no
+//     parentGrantDigest and no non-empty delegationChain; a later credential
+//     with a digest carries the digest of the credential before it
+//     (GrantDigest); a later credential with a non-empty delegationChain (an
+//     older nested sub-grant, or an action that embeds its chain) ends it with
+//     a link whose grant is JCS-equal to the credential before it. The refusal
+//     is "credential {i}: delegation_parent_mismatch", or "credential {i}:
+//     malformed_delegation" for a digest that is not a string, a
+//     delegationChain that is not a list, a digest together with a non-empty
+//     delegationChain, or a credential with no JCS form.
+//
+// A credential with neither binding is read as before.
+//
+// Then, for each credential in order: it names an issuer, the first issuer is
+// a trusted root, the credential verifies ("credential {i} needs an ML-DSA-44
+// key" when its issuer's key comes from TrustedRoots and it carries a
+// post-quantum proof, else "credential {i} failed verification"), its status
+// and the status of every grant it embeds are good (unless
+// WithoutStatusCheck), and neither its issuer nor its id is revoked.
 func VerifyDelegatedChain(
 	credentials []map[string]any,
 	opts VerifyDelegatedChainOptions,
 ) FleetResult {
 	if len(credentials) == 0 {
 		return FleetResult{OK: false, Reason: "empty chain"}
+	}
+	for index, cred := range credentials {
+		if cred == nil {
+			return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d is not a JSON object", index)}
+		}
+	}
+	// Every credential is bound to the one above it: checked from the
+	// credentials alone, before any key is looked up.
+	if index, code := presentedChainProblem(credentials); index >= 0 {
+		return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d: %s", index, code)}
 	}
 	skew := opts.ClockSkewSeconds
 	if skew == 0 {
@@ -146,10 +215,27 @@ func VerifyDelegatedChain(
 			key, err = Ed25519FromDIDKey(issuer)
 		}
 		if err == nil {
-			ok, passport, err = verifyCredential(cred, key, now, skew, chainKeys, rootDIDs)
+			ok, passport, err = fleetVerifyCredential(cred, key, now, skew, chainKeys, rootDIDs)
+		}
+		if trusted && errors.Is(err, ErrMissingMLDSA44Key) && checkedBeforeProofs(cred, key, nowTime, skew) {
+			return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d needs an ML-DSA-44 key", index)}
 		}
 		if err != nil || !ok || passport == nil {
 			return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d failed verification", index)}
+		}
+
+		// Status: the credential's own entries, then those of every grant
+		// its own delegationChain embeds, each against a list signed by that
+		// credential's issuer.
+		if !opts.WithoutStatusCheck {
+			statusOpts := StatusCheckOptions{
+				Fetch:            opts.StatusFetcher,
+				IssuerKey:        ed25519.PublicKey(key),
+				ClockSkewSeconds: skew,
+			}
+			if !statusAccepted(cred, embeddedGrants(cred), statusOpts, chainKeys, nil, nil, nowTime) {
+				return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d failed verification", index)}
+			}
 		}
 
 		if isRevoked(passport.Issuer) {
@@ -224,6 +310,45 @@ func VerifyDelegatedChain(
 	}
 
 	return FleetResult{OK: true, Leaf: leaf, RootDID: passports[0].Issuer}
+}
+
+// embeddedGrants returns the grants a credential's own delegationChain
+// carries, root first.
+func embeddedGrants(credential map[string]any) []map[string]any {
+	links, _ := jsonList(subjectOf(credential)["delegationChain"])
+	grants := make([]map[string]any, 0, len(links))
+	for _, item := range links {
+		link, _ := item.(map[string]any)
+		if grant, _ := link["parentCredential"].(map[string]any); grant != nil {
+			grants = append(grants, grant)
+		}
+	}
+	return grants
+}
+
+// checkedBeforeProofs reports whether a credential that carries a
+// post-quantum proof, presented with an Ed25519 key from the trusted roots,
+// passes every check the reference makes before it reads the proofs, so
+// that it is refused there for want of an ML-DSA-44 key: the key is a usable
+// Ed25519 key, the validity window holds now, and the subject carries a
+// supported vouchVersion and an intent with a non-empty resource. Its shape,
+// binding fields and delegation chain pre-filter were checked already.
+func checkedBeforeProofs(cred map[string]any, key []byte, now time.Time, skew int64) bool {
+	if CheckEd25519PublicKey(key) != nil {
+		return false
+	}
+	validFrom, fromErr := parseISO8601Any(cred["validFrom"])
+	validUntil, untilErr := parseISO8601Any(cred["validUntil"])
+	if fromErr != nil || untilErr != nil || timefmt.WindowState(now, &validFrom, &validUntil, skew) != timefmt.WindowOK {
+		return false
+	}
+	subject := subjectOf(cred)
+	if subject == nil || !vouchVersionSupported(subject["vouchVersion"]) {
+		return false
+	}
+	intent, _ := subject["intent"].(map[string]any)
+	resource, _ := intent["resource"].(string)
+	return resource != ""
 }
 
 func windowWithin(child, parent *CredentialPassport) bool {

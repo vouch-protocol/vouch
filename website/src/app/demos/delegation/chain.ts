@@ -30,6 +30,65 @@ type Json = any;
 
 const SKEW_SECONDS = 30;
 
+/** RFC 8785 canonical JSON text for plain JSON (the form every grant digest is taken over). */
+export function jcs(value: Json): string {
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') return JSON.stringify(value);
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new Error('not plain JSON');
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) return `[${value.map(jcs).join(',')}]`;
+  if (typeof value === 'object') {
+    const keys = Object.keys(value).sort(); // UTF-16 code unit order, as RFC 8785 asks
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${jcs(value[k])}`).join(',')}}`;
+  }
+  throw new Error('not plain JSON');
+}
+
+/** "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))), proof included (Specification 9.2.1). */
+export async function grantDigest(grant: Json): Promise<string> {
+  if (!grant || typeof grant !== 'object' || Array.isArray(grant)) throw new Error('a grant is a JSON object');
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(jcs(grant))));
+  const bytes = new Uint8Array(34);
+  bytes.set([0x12, 0x20]);
+  bytes.set(hash, 2);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return 'u' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/**
+ * Every grant is tied to its exact parent, link by link, root first. The first
+ * failing link decides: the types of the binding fields, then the root check on
+ * the first grant, then (for later grants) the parent's digest, or an older
+ * embedded chain equal to the links before it.
+ */
+async function bindingProblem(chain: Json[]): Promise<string | null> {
+  for (let i = 0; i < chain.length; i++) {
+    const grant = chain[i].parentCredential;
+    const cs = grant.credentialSubject;
+    const subject: Json = cs && typeof cs === 'object' && !Array.isArray(cs) ? cs : {};
+    const hasDigest = 'parentGrantDigest' in subject;
+    if (hasDigest && typeof subject.parentGrantDigest !== 'string') return 'malformed_delegation';
+    if ('delegationChain' in subject && !Array.isArray(subject.delegationChain)) return 'malformed_delegation';
+    const embedded: Json[] = subject.delegationChain ?? [];
+    if (hasDigest && embedded.length > 0) return 'malformed_delegation';
+    if (i === 0) {
+      if (hasDigest || embedded.length > 0) return 'delegation_parent_mismatch';
+      continue;
+    }
+    let bound = false;
+    try {
+      if (hasDigest) bound = subject.parentGrantDigest === (await grantDigest(chain[i - 1].parentCredential));
+      else if (embedded.length > 0) bound = jcs(embedded) === jcs(chain.slice(0, i));
+    } catch {
+      return 'malformed_delegation';
+    }
+    if (!bound) return 'delegation_parent_mismatch';
+  }
+  return null;
+}
+
 function issuerDid(credential: Json): string | null {
   let issuer = credential?.issuer;
   if (Array.isArray(issuer)) issuer = issuer[0];
@@ -101,22 +160,45 @@ function capabilityView(credential: Json): Json {
 }
 
 /** Returns null for a valid chain, otherwise a stable reason code. */
-export function verifyDelegationChain(
+export async function verifyDelegationChain(
   core: Core,
   credential: Json,
   trustedRoots: string[],
   nowIso: string,
-): string | null {
-  const chain = credential?.credentialSubject?.delegationChain;
-  if (!chain) return null;
-  if (!Array.isArray(chain)) return 'malformed_delegation';
+): Promise<string | null> {
+  const subject = credential?.credentialSubject;
+  const chain = subject?.delegationChain;
+  // The credential's own binding fields: a digest is a string, and a digest never
+  // comes with a non-empty delegationChain.
+  if (subject && typeof subject === 'object' && 'parentGrantDigest' in subject) {
+    if (typeof subject.parentGrantDigest !== 'string') return 'malformed_delegation';
+    if (Array.isArray(chain) && chain.length > 0) return 'malformed_delegation';
+  }
+  if (subject && typeof subject === 'object' && 'delegationChain' in subject && !Array.isArray(chain)) {
+    return 'malformed_delegation';
+  }
+  if (!Array.isArray(chain) || chain.length === 0) return null;
   const now = Date.parse(nowIso);
   const grants: Json[] = [];
 
+  // From the link fields alone, before any key is looked up.
   for (const link of chain) {
     if (!link || typeof link.issuer !== 'string' || typeof link.subject !== 'string') {
       return 'malformed_delegation';
     }
+  }
+  for (let i = 1; i < chain.length; i++) {
+    if (chain[i - 1].subject !== chain[i].issuer) return 'delegation_subject_issuer_mismatch';
+  }
+  if (chain[chain.length - 1].subject !== issuerDid(credential)) return 'delegation_subject_issuer_mismatch';
+  if (!trustedRoots.includes(chain[0].issuer)) return 'untrusted_principal';
+  // Every grant is tied to its exact parent (only when each link carries its grant as an object).
+  if (chain.every((link: Json) => link.parentCredential && typeof link.parentCredential === 'object')) {
+    const unbound = await bindingProblem(chain);
+    if (unbound) return unbound;
+  }
+
+  for (const link of chain) {
     const grant = link.parentCredential;
     if (!grant || typeof grant !== 'object' || !grant.proof) return 'delegation_link_unsigned';
     const grantIssuer = issuerDid(grant);
@@ -138,11 +220,6 @@ export function verifyDelegationChain(
     grants.push(grant);
   }
 
-  for (let i = 1; i < chain.length; i++) {
-    if (chain[i - 1].subject !== chain[i].issuer) return 'delegation_subject_issuer_mismatch';
-  }
-  if (chain[chain.length - 1].subject !== issuerDid(credential)) return 'delegation_subject_issuer_mismatch';
-  if (!trustedRoots.includes(chain[0].issuer)) return 'untrusted_principal';
 
   // Non-expansion: every grant, then the credential itself, must stay inside its parent.
   const views = [...grants, credential].map(capabilityView);
@@ -167,8 +244,13 @@ export type Verdict = {
 };
 
 /** Verify the way a calendar API would: holder signature, chain, root. */
-export function verifyAction(core: Core, credential: Json, trustedRoots: string[], nowIso: string): Verdict {
-  const chainReason = verifyDelegationChain(core, credential, trustedRoots, nowIso);
+export async function verifyAction(
+  core: Core,
+  credential: Json,
+  trustedRoots: string[],
+  nowIso: string,
+): Promise<Verdict> {
+  const chainReason = await verifyDelegationChain(core, credential, trustedRoots, nowIso);
   let holderValid = false;
   let coreAccepts = false;
   const pub = didKeyPublic(core, issuerDid(credential) ?? '');
@@ -191,9 +273,10 @@ export function verifyAction(core: Core, credential: Json, trustedRoots: string[
   return { allowed: chainReason === null && holderValid && coreAccepts, chainReason, holderValid, coreAccepts };
 }
 
-/** Edit the root grant after it was signed, as an attacker would. */
-export function tamperRootGrant(credential: Json, action: string[]): Json {
+/** Edit the last grant in the chain after it was signed, to show the change is caught. */
+export function tamperLastGrant(credential: Json, action: string[]): Json {
   const copy = JSON.parse(JSON.stringify(credential));
-  copy.credentialSubject.delegationChain[0].parentCredential.credentialSubject.intent.action = action;
+  const links = copy.credentialSubject.delegationChain;
+  links[links.length - 1].parentCredential.credentialSubject.intent.action = action;
   return copy;
 }

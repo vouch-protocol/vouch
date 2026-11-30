@@ -57,16 +57,27 @@ type BuildVouchCredentialOptions struct {
 	// (Specification §11.2). When non-nil, it is attached to the credential as
 	// the `credentialStatus` property.
 	CredentialStatus map[string]any
+
+	// ParentGrantDigest is, for a sub-grant, the digest of the grant it is
+	// made under (GrantDigest), written to credentialSubject.parentGrantDigest.
+	// Empty means none. A credential carries it or a DelegationChain, never
+	// both.
+	ParentGrantDigest string
 }
 
 // BuildVouchCredential constructs an unsigned Vouch Credential. The caller
 // attaches a Data Integrity proof via BuildDataIntegrityProof.
 //
 // Returns the credential as a map[string]any so it composes naturally with
-// the JCS canonicalizer.
+// the JCS canonicalizer. It refuses an intent missing a required field, and
+// both a ParentGrantDigest and a DelegationChain (a grant names its parent one
+// way, never both).
 func BuildVouchCredential(opts BuildVouchCredentialOptions) (map[string]any, error) {
 	if err := validateIntent(opts.Intent); err != nil {
 		return nil, err
+	}
+	if opts.ParentGrantDigest != "" && len(opts.DelegationChain) > 0 {
+		return nil, errors.New("a credential carries parentGrantDigest or a delegationChain, never both")
 	}
 
 	issuedAt := opts.ValidFrom
@@ -97,6 +108,10 @@ func BuildVouchCredential(opts BuildVouchCredentialOptions) (map[string]any, err
 			score = 100
 		}
 		subject["reputationScore"] = score
+	}
+
+	if opts.ParentGrantDigest != "" {
+		subject[ParentGrantDigestField] = opts.ParentGrantDigest
 	}
 
 	if len(opts.DelegationChain) > 0 {

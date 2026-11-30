@@ -67,6 +67,15 @@ assert result.ok
 by the one before it (the child's issuer is the parent's delegatee), that the
 resource only narrows, and that the validity windows nest. The credentials are
 ordered root-first: `[root_grant, ...intermediate grants, leaf_action]`.
+A grant that passes on part of a device's scope names the grant above it by
+`parentGrantDigest`, so each one is presented right after the credential it was made under. Before any credential is verified, the
+list is checked from the credentials alone. Every entry must be a JSON object (`credential {i} is not a
+JSON object`). The first credential carries no digest and no non-empty `delegationChain`. A later
+credential that carries a digest carries the digest of the one before it, and one that embeds its own
+chain (the older nested form) ends that chain with the credential before it. A mismatch is refused as
+`credential {i}: delegation_parent_mismatch`. A digest that is not a string, a chain that is not a list,
+or both together is refused as `credential {i}: malformed_delegation`. A credential with neither is read
+as before.
 
 ## Revoke a lost device
 

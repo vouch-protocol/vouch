@@ -53,11 +53,26 @@ type SignOptions struct {
 	// DelegationChain is a pre-built chain to attach as-is (advanced).
 	DelegationChain []map[string]any
 
-	// ParentCredential, if non-nil, indicates this signer is acting as a
-	// sub-agent. The chain is extended by appending a new link from the
-	// parent's subject to this signer's DID, enforcing the 5-hop depth
-	// limit (§9.4) and the resource-narrowing rule (§9.3 step 5).
+	// ParentCredential, if non-nil, is the single grant this credential is
+	// signed under, naming this signer as its delegatee: a root grant, or an
+	// older grant that embeds the chain above it. A grant that names its own
+	// parent grant (parentGrantDigest) is refused here: pass its whole grant
+	// chain as ParentChain. Set ParentCredential or ParentChain, never both.
 	ParentCredential map[string]any
+
+	// ParentChain, if non-nil, is the grant chain this credential is signed
+	// under: a list of grants, root first, whose last grant names this signer
+	// as its delegatee (as GrantChain returns it). Each grant must be bound to
+	// the grant before it, and the new intent must stay inside the effective
+	// capability of the whole chain (§9.3-9.5).
+	//
+	// Under a parent (ParentCredential or ParentChain), a new grant (an intent
+	// that names a delegatee) is a bare sub-grant: it carries no
+	// delegationChain, only credentialSubject.parentGrantDigest, the digest of
+	// the last grant; hand its delegatee GrantChain(parentChain, subGrant).
+	// Anything else gets one delegation link per grant. Either way the window
+	// is clamped to the last grant's.
+	ParentChain []map[string]any
 
 	// CredentialStatus is an optional W3C credentialStatus entry, typically
 	// built via BuildStatusListEntry to reference a BitstringStatusListCredential
@@ -100,40 +115,7 @@ func parentProofBindingValue(parentCredential map[string]any) string {
 }
 
 func (s *Signer) Sign(opts SignOptions) (map[string]any, error) {
-	opts.Intent = mergeIntent(opts.Intent, opts.Action, opts.Target, opts.Resource)
-	chain := opts.DelegationChain
-	if opts.ParentCredential != nil {
-		extended, err := s.extendDelegationChain(opts.ParentCredential, opts.Intent)
-		if err != nil {
-			return nil, err
-		}
-		chain = extended
-	}
-
-	validSeconds := opts.ValidSeconds
-	if validSeconds <= 0 {
-		validSeconds = s.defaultExpiry
-	}
-	validFrom := opts.ValidFrom
-	if opts.ParentCredential != nil {
-		// A child never outlives, or starts before, the grant it acts under.
-		var cerr error
-		validFrom, validSeconds, cerr = clampToParentWindow(opts.ParentCredential, validFrom, validSeconds)
-		if cerr != nil {
-			return nil, cerr
-		}
-	}
-
-	cred, err := BuildVouchCredential(BuildVouchCredentialOptions{
-		IssuerDID:        s.did,
-		Intent:           opts.Intent,
-		ValidSeconds:     validSeconds,
-		ReputationScore:  opts.ReputationScore,
-		DelegationChain:  chain,
-		CredentialID:     opts.CredentialID,
-		ValidFrom:        validFrom,
-		CredentialStatus: opts.CredentialStatus,
-	})
+	cred, err := s.unsignedCredential(opts)
 	if err != nil {
 		return nil, err
 	}
@@ -274,40 +256,7 @@ func (s *Signer) SignHybrid(opts SignOptions) (map[string]any, error) {
 		// not available there.
 		return nil, errors.New("vouch: SignHybrid is not supported for a backend Signer")
 	}
-	opts.Intent = mergeIntent(opts.Intent, opts.Action, opts.Target, opts.Resource)
-	chain := opts.DelegationChain
-	if opts.ParentCredential != nil {
-		extended, err := s.extendDelegationChain(opts.ParentCredential, opts.Intent)
-		if err != nil {
-			return nil, err
-		}
-		chain = extended
-	}
-
-	validSeconds := opts.ValidSeconds
-	if validSeconds <= 0 {
-		validSeconds = s.defaultExpiry
-	}
-	validFrom := opts.ValidFrom
-	if opts.ParentCredential != nil {
-		// A child never outlives, or starts before, the grant it acts under.
-		var cerr error
-		validFrom, validSeconds, cerr = clampToParentWindow(opts.ParentCredential, validFrom, validSeconds)
-		if cerr != nil {
-			return nil, cerr
-		}
-	}
-
-	cred, err := BuildVouchCredential(BuildVouchCredentialOptions{
-		IssuerDID:        s.did,
-		Intent:           opts.Intent,
-		ValidSeconds:     validSeconds,
-		ReputationScore:  opts.ReputationScore,
-		DelegationChain:  chain,
-		CredentialID:     opts.CredentialID,
-		ValidFrom:        validFrom,
-		CredentialStatus: opts.CredentialStatus,
-	})
+	cred, err := s.unsignedCredential(opts)
 	if err != nil {
 		return nil, err
 	}
@@ -326,35 +275,137 @@ func (s *Signer) SignHybrid(opts SignOptions) (map[string]any, error) {
 	return cred, nil
 }
 
-// extendDelegationChain builds a delegation link from parentCredential to
-// this signer, validating depth and the resource-narrowing rule.
+// unsignedCredential builds the credential Sign and SignHybrid sign: the
+// merged intent, the validity window, and, under a parent, the delegation
+// links or the parent grant digest (delegationFromParent).
+func (s *Signer) unsignedCredential(opts SignOptions) (map[string]any, error) {
+	opts.Intent = mergeIntent(opts.Intent, opts.Action, opts.Target, opts.Resource)
+	if opts.ParentCredential != nil && opts.ParentChain != nil {
+		return nil, errors.New("vouch: SignOptions sets both ParentCredential and ParentChain; set one of them")
+	}
+
+	chain := opts.DelegationChain
+	parentDigest := ""
+	validSeconds := opts.ValidSeconds
+	if validSeconds <= 0 {
+		validSeconds = s.defaultExpiry
+	}
+	validFrom := opts.ValidFrom
+	if opts.ParentCredential != nil || opts.ParentChain != nil {
+		var grants []map[string]any
+		var err error
+		if opts.ParentChain != nil {
+			grants, err = parentGrantsOfChain(opts.ParentChain)
+		} else {
+			grants, err = parentGrantsOfGrant(opts.ParentCredential)
+		}
+		if err != nil {
+			return nil, err
+		}
+		chain, parentDigest, validFrom, validSeconds, err = s.delegationFromParent(grants, opts.Intent, validFrom, validSeconds)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return BuildVouchCredential(BuildVouchCredentialOptions{
+		IssuerDID:         s.did,
+		Intent:            opts.Intent,
+		ValidSeconds:      validSeconds,
+		ReputationScore:   opts.ReputationScore,
+		DelegationChain:   chain,
+		CredentialID:      opts.CredentialID,
+		ValidFrom:         validFrom,
+		CredentialStatus:  opts.CredentialStatus,
+		ParentGrantDigest: parentDigest,
+	})
+}
+
+// delegationFromParent returns what signing under grants (root first) adds
+// to a new credential: the delegation links, the parent grant digest, and the
+// clamped validFrom and validSeconds.
+//
+// A new grant (its intent names a delegatee) is a bare sub-grant: no links,
+// and the digest of its direct parent grant. Anything else gets one link per
+// grant of the chain and no digest. Either way the window is clamped to the
+// direct parent grant, which sits inside every grant above it (the chain
+// check refuses a grant that outlives, or starts before, a grant above it).
+//
+// A parent grant with no JCS form (a NaN or infinite number, text that is not
+// UTF-8, or a type JSON cannot carry) has no digest, so a sub-grant cannot
+// name it: the error is parentNotPlainJSON, which does not wrap
+// ErrGrantDigest.
+func (s *Signer) delegationFromParent(
+	grants []map[string]any,
+	intent map[string]any,
+	validFrom time.Time,
+	validSeconds int,
+) ([]map[string]any, string, time.Time, int, error) {
+	links, digest, from, seconds, err := s.delegationFromGrants(grants, intent, validFrom, validSeconds)
+	if errors.Is(err, ErrGrantDigest) {
+		err = errors.New(parentNotPlainJSON)
+	}
+	return links, digest, from, seconds, err
+}
+
+// parentNotPlainJSON is the refusal when a signer is handed a parent grant
+// that has no JCS form.
+const parentNotPlainJSON = "Delegation refused: the parent grant is not plain JSON, so it has no digest"
+
+// delegationFromGrants is delegationFromParent before a digest error is
+// named for the signer.
+func (s *Signer) delegationFromGrants(
+	grants []map[string]any,
+	intent map[string]any,
+	validFrom time.Time,
+	validSeconds int,
+) ([]map[string]any, string, time.Time, int, error) {
+	links, err := s.extendDelegationChain(grants, intent)
+	if err != nil {
+		return nil, "", validFrom, validSeconds, err
+	}
+	direct, _ := links[len(links)-1]["parentCredential"].(map[string]any)
+	// A child never outlives, or starts before, the grant it acts under (the
+	// time dimension of the non-expansion rule).
+	validFrom, validSeconds, err = clampToParentWindow(direct, validFrom, validSeconds)
+	if err != nil {
+		return nil, "", validFrom, validSeconds, err
+	}
+	if isGrantIntent(intent) {
+		digest, err := GrantDigest(direct)
+		if err != nil {
+			return nil, "", validFrom, validSeconds, err
+		}
+		return nil, digest, validFrom, validSeconds, nil
+	}
+	return links, "", validFrom, validSeconds, nil
+}
+
+// extendDelegationChain checks grants (root first, the last naming this
+// signer as its delegatee) and builds the delegation links for currentIntent
+// signed under them (Specification §9.2), enforcing the v1.7 non-expansion
+// rule (§9.3-9.5): the new step must not broaden the chain on any dimension.
+// There is no fixed depth limit; verifiers bound chain cost with their own
+// budgets.
+//
+// It refuses a parent that is unsigned, names no delegatee or a different
+// one (a delegatee that is not a string is a different one), a chain whose
+// grants do not follow on from each other, are not bound to each other, are
+// not issued by a DID string, or widen on any dimension (time included) from
+// one grant to the next, a nested grant that embeds a link naming another
+// issuer or subject than its grant, and a child that would broaden the chain
+// on any dimension (checkGrantChain).
 func (s *Signer) extendDelegationChain(
-	parentCredential map[string]any,
+	grants []map[string]any,
 	currentIntent map[string]any,
 ) ([]map[string]any, error) {
-	parentSubject, _ := parentCredential["credentialSubject"].(map[string]any)
-	if parentSubject == nil {
-		return nil, fmt.Errorf("parent credential has no credentialSubject")
-	}
-	parentIntent, _ := parentSubject["intent"].(map[string]any)
-
-	var parentChain []map[string]any
-	switch raw := parentSubject["delegationChain"].(type) {
-	case []any:
-		for _, item := range raw {
-			if m, ok := item.(map[string]any); ok {
-				parentChain = append(parentChain, m)
-			}
-		}
-	case []map[string]any:
-		parentChain = raw
+	parentCredential := grants[len(grants)-1]
+	parentIntent, err := intentOf(parentCredential)
+	if err != nil {
+		return nil, err
 	}
 
-	// v1.7 removes the fixed depth limit; the non-expansion rule is enforced at
-	// verification by the shared attenuation validator, and cost is a
-	// verifier-side budget. The resource-narrowing guard below stays as a fast
-	// build-time check.
-
+	// Resource first, so the long-standing error message is unchanged.
 	parentResource, _ := parentIntent["resource"].(string)
 	childResource, _ := currentIntent["resource"].(string)
 	if parentResource != "" && childResource != "" {
@@ -366,7 +417,9 @@ func (s *Signer) extendDelegationChain(
 		}
 	}
 
-	if issuerOf(parentCredential) == "" {
+	// Any issuer value at all counts here, as in the Python reference; the
+	// chain check then refuses one that is not a DID string.
+	if !pyTruthy(parentCredential["issuer"]) {
 		return nil, fmt.Errorf("delegation refused: the parent grant is not a signed credential")
 	}
 	switch parentCredential["proof"].(type) {
@@ -374,46 +427,41 @@ func (s *Signer) extendDelegationChain(
 	default:
 		return nil, fmt.Errorf("delegation refused: the parent grant is not a signed credential")
 	}
-	delegatee, _ := parentIntent["delegatee"].(string)
-	if delegatee == "" {
+	// A delegatee that is present but not a string (a number, a list) names
+	// someone other than this signer, as in the Python reference.
+	delegatee := parentIntent["delegatee"]
+	if !pyTruthy(delegatee) {
 		return nil, fmt.Errorf(
 			"delegation refused: the parent grant names no delegatee; issue it with the delegatee's DID",
 		)
 	}
-	if delegatee != s.did {
+	if named, isString := delegatee.(string); !isString || named != s.did {
 		return nil, fmt.Errorf(
-			"delegation refused: the parent grant names delegatee %q, not this signer %q", delegatee, s.did,
+			"Delegation refused: the parent grant names delegatee %s, not this signer %s",
+			pyRepr(delegatee), pyRepr(s.did),
 		)
 	}
+	// The chain from its link fields: every grant signed by a DID, each
+	// delegatee the next grant's issuer, every grant bound to the one before
+	// it and no broader than it. The links are deep copies.
+	links, err := checkGrantChain(grants, currentIntent)
+	if err != nil {
+		return nil, err
+	}
+
 	childView := attenuation.CapabilityView(
 		map[string]any{"credentialSubject": map[string]any{"intent": currentIntent}}, false,
 	)
-	if dim := attenuation.NonExpansion(attenuation.EffectiveCapability(parentCredential, false), childView); dim != "" {
+	effective, err := chainCapability(grants, false)
+	if err != nil {
+		return nil, err
+	}
+	if dim := attenuation.NonExpansion(effective, childView); dim != "" {
 		return nil, fmt.Errorf(
 			"delegation violates the non-expansion rule: the child is broader than the parent grant on %q", dim,
 		)
 	}
-
-	parentProofValue := parentProofBindingValue(parentCredential)
-	if len(parentProofValue) > 64 {
-		parentProofValue = parentProofValue[:64]
-	}
-
-	parentIssuer, _ := parentCredential["issuer"].(string)
-	parentValidFrom, _ := parentCredential["validFrom"].(string)
-	parentValidUntil, _ := parentCredential["validUntil"].(string)
-
-	newLink := map[string]any{
-		"issuer":           parentIssuer,
-		"subject":          s.did,
-		"intent":           currentIntent,
-		"validFrom":        parentValidFrom,
-		"validUntil":       parentValidUntil,
-		"parentProofValue": parentProofValue,
-		"parentCredential": parentCredential,
-	}
-
-	return append(parentChain, newLink), nil
+	return links, nil
 }
 
 // clampToParentWindow fits a child credential's window inside its parent

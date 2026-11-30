@@ -19,8 +19,9 @@ The order of the checks, the same on every path:
   1. the credential's shape: contexts, types, issuer, vouchVersion, intent
      and its resource (a non-empty string), the validity window, and every proof's type,
      cryptosuite, purpose and verificationMethod;
-  2. for a delegation chain, the encoded-size guard (1 MiB) and the trusted
-     starting points (trusted roots), before any signature is checked;
+  2. for a delegation chain, the encoded-size guard (1 MiB), the trusted
+     starting points (trusted roots), and that every grant is bound to the
+     grant before it, before any signature is checked;
   3. the issuer's keys, then the proof (or both proofs of a proof set);
   4. the delegation chain's grants;
   5. the credential's status (credentialStatus), on by default;
@@ -42,6 +43,15 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from jwcrypto import jwk
 
 from . import data_integrity, did_web, multikey, timefmt
+
+# REASON_PARENT_MISMATCH ("delegation_parent_mismatch") is re-exported here
+# with the other refusal reasons.
+from .grant_chain import (  # noqa: F401
+    PARENT_GRANT_DIGEST,
+    REASON_PARENT_MISMATCH,
+    binding_fields_problem,
+    chain_binding_problem,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -194,10 +204,11 @@ class CredentialDelegationLink:
     """
     A single link in a VC delegation chain (Specification §9.2).
 
-    In a verified passport every field comes from the signed grant the link
-    embeds: who granted (its issuer), to whom (its delegatee), what it allows
-    (its intent) and for how long (its window). Nothing is taken from the
-    link's own unsigned fields.
+    In a verified passport, and in `vouch.Credential.delegation_chain`, every
+    field comes from the signed grant the link embeds: who granted (its
+    issuer), to whom (its delegatee), what it allows (its intent) and for how
+    long (its window). Nothing is taken from the link's own fields, which only
+    the outer credential's signature covers.
     """
 
     issuer: str
@@ -229,6 +240,12 @@ class CredentialPassport:
       delegation_chain: Ordered list of delegation links from root to current,
         each built from the grant it embeds
       raw_credential: Full verified credential dict
+      parent_grant_digest: The credential's ``parentGrantDigest`` when it has
+        one, else None. A credential that carries one is a sub-grant: it
+        verifies on its own (its signature and window), but whether it was
+        made under a trusted chain is checked with its grant chain, by
+        verifying a credential signed under it or the chain presented as a
+        fleet chain (`vouch.fleet.verify_delegated_chain`).
     """
 
     sub: str
@@ -240,6 +257,7 @@ class CredentialPassport:
     raw_credential: Dict[str, Any]
     reputation_score: Optional[int] = None
     delegation_chain: List[CredentialDelegationLink] = field(default_factory=list)
+    parent_grant_digest: Optional[str] = None
 
     # Convenience accessors so callers can read what was authorized without
     # reaching into `intent` or `raw_credential` by hand.
@@ -529,7 +547,14 @@ def _structure_problem(
     skew: Union[int, float],
     expected_resource: Optional[str],
 ) -> Optional[str]:
-    """The first rule of a Vouch Credential's shape that ``cred`` breaks."""
+    """The first rule of a Vouch Credential's shape that ``cred`` breaks.
+
+    The last rule is the credential's own binding fields
+    (`binding_fields_problem` in the `vouch.grant_chain` module): a ``parentGrantDigest``
+    that is not a string, a ``delegationChain`` that is not a list, or a
+    digest together with a non-empty ``delegationChain`` is
+    ``malformed_delegation``. A sub-grant with a string digest and no chain
+    passes; its digest is in the passport (``parent_grant_digest``)."""
     context = cred.get("@context")
     if not isinstance(context, list) or not context or context[0] != VC_CONTEXT_V2:
         return "the credential's @context does not start with the VC 2.0 context"
@@ -564,10 +589,13 @@ def _structure_problem(
         return "the credential expired"
     if state == "not_yet_valid":
         return "the credential is not yet valid"
-    # A present delegationChain must be a list: null, {}, "", 0 or false is
-    # malformed, never "no chain" (D29).
-    if "delegationChain" in subject and not isinstance(subject["delegationChain"], list):
-        return "malformed_delegation"
+    # The credential's own binding fields: a present delegationChain is a
+    # list and a present parentGrantDigest is a string (null, {}, "", 0 or
+    # false is malformed, never absent, D29), and a credential never carries
+    # a digest together with a non-empty delegationChain.
+    binding = binding_fields_problem(subject)
+    if binding is not None:
+        return binding
     return None
 
 
@@ -1190,8 +1218,10 @@ def _chain_prefilter(cred: Dict[str, Any], chain: List[Any], root_dids: List[str
     """What the link fields alone say about a chain, before any key or DID
     document is fetched (D30): every link names an issuer and a subject, each
     link's issuer is the previous link's subject, the last link's subject is
-    the credential's issuer, and the first link's issuer is a trusted root.
-    The full checks, against the signed grants, still run afterwards."""
+    the credential's issuer, the first link's issuer is a trusted root, and,
+    when every link carries its grant as an object, every grant is bound to
+    the grant before it (`chain_binding_problem` in the `vouch.grant_chain` module). The full
+    checks, against the signed grants, still run afterwards."""
     for link in chain:
         if (
             not isinstance(link, dict)
@@ -1206,6 +1236,10 @@ def _chain_prefilter(cred: Dict[str, Any], chain: List[Any], root_dids: List[str
         return "delegation_subject_issuer_mismatch"
     if chain[0]["issuer"] not in root_dids:
         return "untrusted_principal"
+    # A link without its grant is left to the per-link checks, which report
+    # it as delegation_link_unsigned.
+    if all(isinstance(link.get("parentCredential"), dict) for link in chain):
+        return chain_binding_problem(chain)
     return None
 
 
@@ -1472,6 +1506,8 @@ def _passport(cred: Dict[str, Any], grants: List[Dict[str, Any]]) -> CredentialP
         rep_score = None
     subject_id = subject.get("id")
     credential_id = cred.get("id")
+    # The shape check has refused a digest that is not a string.
+    digest = subject.get(PARENT_GRANT_DIGEST)
     return CredentialPassport(
         sub=subject_id if isinstance(subject_id, str) else "",
         iss=_issuer_did(cred) or "",
@@ -1482,6 +1518,7 @@ def _passport(cred: Dict[str, Any], grants: List[Dict[str, Any]]) -> CredentialP
         raw_credential=cred,
         reputation_score=rep_score,
         delegation_chain=chain,
+        parent_grant_digest=digest if isinstance(digest, str) else None,
     )
 
 
@@ -1601,8 +1638,12 @@ def verify_delegation_chain(
 
     First, before any signature is checked:
 
-      - a present delegationChain is a list (null, {}, "", 0
-        or false is malformed)                          -> malformed_delegation
+      - the credential's own binding fields: a present
+        delegationChain is a list (null, {}, "", 0 or
+        false is malformed), a present parentGrantDigest
+        is a string, and the credential does not carry a
+        digest together with a non-empty delegationChain
+        (`binding_fields_problem` in the `vouch.grant_chain` module)    -> malformed_delegation
       - the chain is encoded no larger than 1 MiB (and no
         longer than `max_depth` links, when given; there
         is no fixed depth limit)                        -> verifier_budget_exceeded
@@ -1613,6 +1654,15 @@ def verify_delegation_chain(
         the previous link's subject, the last subject is
         the credential's issuer                         -> delegation_subject_issuer_mismatch
         and the first issuer is a trusted root          -> untrusted_principal
+      - when every link carries its grant as an object,
+        each grant is bound to the grant before it
+        (`chain_binding_problem` in the `vouch.grant_chain` module): the
+        first grant is a root grant, and every later
+        grant carries the digest of the grant before it
+        (`parentGrantDigest`) or embeds a chain equal to
+        the links before it                             -> delegation_parent_mismatch
+        (a binding field of the wrong type, both
+        bindings on one grant, or no JCS form           -> malformed_delegation)
 
     Each link embeds the signed grant it was derived from (`parentCredential`).
     For every link, in order (first failure wins):
@@ -1652,13 +1702,17 @@ def verify_delegation_chain(
     if cred is None:
         return "malformed_delegation"
     subject = cred.get("credentialSubject")
-    if not isinstance(subject, dict) or "delegationChain" not in subject:
+    if not isinstance(subject, dict):
         return None
-    chain = subject["delegationChain"]
-    # A present delegationChain must be a list: null, {}, "", 0 or false is
-    # malformed, never "no chain" (D29). An empty list is no chain.
-    if not isinstance(chain, list):
-        return "malformed_delegation"
+    # The credential's own binding fields, the same rule as the full
+    # verifiers' shape check: a present delegationChain must be a list and a
+    # present parentGrantDigest a string (null, {}, "", 0 or false is
+    # malformed, never absent, D29), never both a digest and a chain.
+    binding = binding_fields_problem(subject)
+    if binding is not None:
+        return binding
+    chain = subject.get("delegationChain")
+    # An absent or empty delegationChain is no chain.
     if not chain:
         return None
     from .attenuation import chain_budget_exceeded

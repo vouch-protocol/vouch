@@ -7,6 +7,80 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Flat delegation chains. A grant made by a delegatee names its parent by a SHA-256
+  digest (`credentialSubject.parentGrantDigest`) instead of copying the chain above it,
+  and the delegatee receives the grant chain, a list of grants with the root first. A
+  credential's chain grows by one grant per step, and every grant is tied to its exact
+  parent. Chains built the older nested way keep verifying, and each embedded chain
+  agrees with the credential's own chain. A grant that does not match its parent is
+  refused with `delegation_parent_mismatch`.
+  - Python: `vouch.grant_digest`, `vouch.grant_chain`, `Agent.delegate(..., parent_credential=)`,
+    and `parent_credential=` on sign (a grant or a grant chain). The verification passport
+    carries `parent_grant_digest` for a sub-grant.
+  - CLI: `vouch delegate --to DID --action A --resource R [--target T] [--parent FILE]
+    [--valid-for D] [--out FILE]` and `vouch sign --json INTENT --parent FILE`. `vouch verify`
+    on a sub-grant prints "This is a sub-grant: verify it with its grant chain." and returns
+    `parent_grant_digest`.
+  - TypeScript: `grantDigest`, `grantChain`, and `parentCredential` (a grant or an array).
+    The passport carries `parentGrantDigest` for a sub-grant.
+  - Go: `GrantDigest`, `GrantChain` and `SignOptions.ParentChain`. The passport carries
+    `ParentGrantDigest` for a sub-grant.
+  - MCP: the `delegate` tool takes an optional `parent` and returns the grant chain to hand on.
+  - Rust core: `vouch_core::grant_chain` (`grant_digest`, `grant_chain`, `parent_grants`,
+    `chain_binding_problem`, `presented_chain_problem`). The core's chain check applies the
+    binding rule before any key is looked up, so every binding that verifies through the
+    core gets it.
+  - C ABI: `vouch_grant_digest`, `vouch_presented_chain_problem`, `vouch_verify_delegated_chain`
+    and `vouch_fleet_revocation_candidates` (C and C++: `grant_digest` and
+    `presented_chain_problem` in `vouch.hpp`).
+  - WASM: `grantDigest`. UniFFI: `grant_digest`, `presented_chain_problem`,
+    `verify_delegated_chain` and `fleet_revocation_candidates`.
+  - .NET, JVM and Swift: `Vouch.GrantDigest` / `Vouch.grantDigest` and
+    `PresentedChainProblem` / `presentedChainProblem`. Their fleet verifiers now run the
+    core's check, so a fleet gives the same answer in every language.
+  - Fleet chains (credentials presented one by one, root first): each credential is checked
+    against its neighbour before any credential is verified. Every entry must be a JSON
+    object. The first credential carries no `parentGrantDigest` and no non-empty
+    `delegationChain`, and each later one carries the digest of the one before it (or, in
+    the older nested form, ends its chain with the credential before it). A mismatch is
+    refused as `credential {i}: delegation_parent_mismatch`, and a binding field of the
+    wrong type as `credential {i}: malformed_delegation`. Python, TypeScript, Go and the
+    .NET, JVM and Swift fleet verifiers apply it.
+  - A credential's own binding fields are checked wherever it is verified: a
+    `parentGrantDigest` that is not a string, a `delegationChain` that is not a list, or a
+    digest together with a non-empty `delegationChain` is `malformed_delegation`.
+  - Shared vectors: `test-vectors/delegation-chain/flat.json`.
+
+### Changed
+
+- Go: `VerifyDelegatedChain` checks each credential's status list by default, the way the
+  Python fleet does. Give it the lists with `StatusFetcher`, or turn the check off with
+  `WithoutStatusCheck`. With neither, a credential that carries `credentialStatus` is refused.
+- Every fleet verifier reads an issuer given as an object by its `id`, and the first entry of
+  an issuer list.
+- Python: `Credential.delegation_chain` and `trifecta.capabilities_from_credential` read each
+  link's values from its signed grant, so a link's `intent` is the grant's own intent.
+  `Credential.verify` takes `trusted_roots`.
+
+### Upgrading
+
+- Delegation chains are flat. A grant handed on alone as a sub-grant is refused at
+  signing ("this grant names a parent grant; pass the whole grant chain"). Pass the
+  grant chain, a list of grants with the root first: `parent_credential=chain` in
+  Python, `parentCredential: chain` in TypeScript, `SignOptions.ParentChain` in Go.
+  `vouch delegate --parent chain.json --out sub-chain.json` writes one. A single root
+  grant, and chains built the older nested way, still work as before.
+- Verifying nested chains. A chain built the older nested way verifies when each grant's
+  embedded chain matches the links before it in the credential. Verifiers read
+  both forms with no change. Upgrade signers and verifiers together: a sub-grant made
+  by a newer signer carries `parentGrantDigest`, which the newer verifiers read.
+- Fleets. Credentials presented one by one, root first, are checked for their
+  `parentGrantDigest` or embedded chain before any credential is verified (see Added). A fleet
+  that presents sub-grants passes them in order, each right after the credential it was
+  made under.
+
 ## [3.1.0] - 2026-11-30
 
 This release makes verification stricter and the same in every language. It ships as

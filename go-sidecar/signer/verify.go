@@ -38,6 +38,15 @@ type CredentialPassport struct {
 	ReputationScore *int
 	DelegationChain []DelegationLink
 	RawCredential   map[string]any
+
+	// ParentGrantDigest is the credential's parentGrantDigest when it has
+	// one, else "". A credential that carries one is a sub-grant: it verifies
+	// on its own (its signature and window), but whether it was made under a
+	// trusted chain is checked with its grant chain, by verifying a credential
+	// signed under it or the chain presented as a fleet chain
+	// (VerifyDelegatedChain). A verify command or tool shows SubGrantNote for
+	// it.
+	ParentGrantDigest string `json:"parentGrantDigest,omitempty"`
 }
 
 // Action returns intent["action"] as a string, or "" if absent.
@@ -429,10 +438,8 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		return false, nil, nil
 	}
 
-	// The key that checks the proof (D1, D31): the supplied key, else the
-	// caller's key sources (trusted root keys, chain keys, the key resolver),
-	// else the did:key itself. For a did:key issuer every key must be the one
-	// the DID encodes, and a did:key that does not decode refuses.
+	// For a did:key issuer every key must be the one the DID encodes, and a
+	// did:key that does not decode refuses (D31). Both are read offline.
 	publicKey := cfg.publicKey
 	if IsDIDKey(issuer) {
 		resolved, err := Ed25519FromDIDKey(issuer)
@@ -445,33 +452,25 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 			return false, nil, nil
 		}
 	}
-	if publicKey == nil {
-		if k := resolveChainKey(issuer, cfg.rootKeys, cfg.keyResolver); k != nil {
-			publicKey = k
-		} else if IsDIDKey(issuer) {
-			return false, nil, nil // a supplied key was not the did:key's own
-		}
-	}
-	if publicKey == nil {
-		return false, nil, ErrNoVerificationKey
-	}
 
-	// The delegation chain needs trusted starting points (D25), and an
-	// oversized chain is refused before any signature is checked (D20).
 	subjectRaw, hasSubject := credential["credentialSubject"]
 	subject, _ := subjectRaw.(map[string]any)
 	if hasSubject && subject == nil {
 		return false, nil, nil
 	}
-	// A present delegationChain must be a list; null, {}, "", 0 or false is
-	// malformed, never "no chain" (D29). An empty list is no chain.
-	if raw, present := subject["delegationChain"]; present {
-		switch raw.(type) {
-		case []any, []map[string]any:
-		default:
-			return false, nil, nil // malformed_delegation
-		}
+	// The credential's own binding fields: a present delegationChain is a list
+	// and a present parentGrantDigest is a string (null, {}, "", 0 or false is
+	// malformed, never absent, D29), and a credential never carries a digest
+	// together with a non-empty delegationChain. A sub-grant with a string
+	// digest and no chain passes; its digest is in the passport.
+	if bindingFieldsProblem(subject) != "" {
+		return false, nil, nil // malformed_delegation
 	}
+	// The delegation chain needs trusted starting points (D25), an oversized
+	// chain is refused before any signature is checked (D20), and the link
+	// fields alone must show a continuous, bound chain from a trusted root
+	// before any key is looked up, the credential's own included (D30).
+	var prefiltered []map[string]any
 	chainPresent := chainIsPresent(subject)
 	if chainPresent {
 		// The size guard runs before the roots check (D35).
@@ -481,6 +480,25 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		if len(cfg.trustedRoots) == 0 {
 			return false, nil, ErrChainRootsRequired
 		}
+		links, reason := chainPrefilter(credential, subject["delegationChain"], cfg.trustedRoots)
+		if reason != "" {
+			return false, nil, nil
+		}
+		prefiltered = links
+	}
+
+	// The key that checks the proof (D1, D31): the supplied key, else the
+	// caller's key sources (trusted root keys, chain keys, the key resolver),
+	// else the did:key itself.
+	if publicKey == nil {
+		if k := resolveChainKey(issuer, cfg.rootKeys, cfg.keyResolver); k != nil {
+			publicKey = k
+		} else if IsDIDKey(issuer) {
+			return false, nil, nil // a supplied key was not the did:key's own
+		}
+	}
+	if publicKey == nil {
+		return false, nil, ErrNoVerificationKey
 	}
 
 	// Every proof is bound to the issuer and made for assertionMethod (D6).
@@ -544,7 +562,8 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 			mldsaResolver: cfg.mldsaResolver,
 			requirePQ:     cfg.requirePQ,
 		}
-		reason, grants := verifyDelegationChainCfg(credential, chainCfg)
+		// The link-field pre-filter ran above, before any key was looked up.
+		reason, grants := checkChainGrants(credential, prefiltered, chainCfg)
 		if reason != "" {
 			return false, nil, nil
 		}
@@ -560,19 +579,8 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 			IssuerMLDSA44Key: cfg.mldsa44,
 			ClockSkewSeconds: cfg.skew,
 		}
-		if !checkCredentialStatusAt(credential, statusOpts, now).OK {
+		if !statusAccepted(credential, chainGrants, statusOpts, cfg.rootKeys, cfg.keyResolver, cfg.mldsaResolver, now) {
 			return false, nil, nil
-		}
-		for _, grant := range chainGrants {
-			if _, carries := grant["credentialStatus"]; !carries {
-				continue
-			}
-			grantOpts := statusOpts
-			grantOpts.IssuerKey = resolveChainKey(issuerOf(grant), cfg.rootKeys, cfg.keyResolver)
-			grantOpts.IssuerMLDSA44Key = resolveChainMLDSA44Key(issuerOf(grant), cfg.mldsaResolver)
-			if grantOpts.IssuerKey == nil || !checkCredentialStatusAt(grant, grantOpts, now).OK {
-				return false, nil, nil
-			}
 		}
 	}
 
@@ -619,8 +627,43 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		ReputationScore: repScore,
 		DelegationChain: chain,
 		RawCredential:   credential,
+		// The shape check refused a digest that is not a string.
+		ParentGrantDigest: asString(subject[ParentGrantDigestField]),
 	}
 	return true, passport, nil
+}
+
+// statusAccepted runs the strict status check on a verified credential and on
+// each of its delegation grants that carries a status entry, each against a
+// list signed by that credential's own issuer: opts holds the credential
+// issuer's keys, and a grant issuer's keys come from rootKeys, keyResolver
+// (or its did:key) and mldsaResolver. It is false when any entry is revoked or
+// suspended, or its status cannot be established (with no fetcher, a status
+// entry never can).
+func statusAccepted(
+	credential map[string]any,
+	grants []map[string]any,
+	opts StatusCheckOptions,
+	rootKeys map[string]ed25519.PublicKey,
+	keyResolver KeyResolver,
+	mldsaResolver MLDSA44KeyResolver,
+	now time.Time,
+) bool {
+	if !checkCredentialStatusAt(credential, opts, now).OK {
+		return false
+	}
+	for _, grant := range grants {
+		if _, carries := grant["credentialStatus"]; !carries {
+			continue
+		}
+		grantOpts := opts
+		grantOpts.IssuerKey = resolveChainKey(issuerOf(grant), rootKeys, keyResolver)
+		grantOpts.IssuerMLDSA44Key = resolveChainMLDSA44Key(issuerOf(grant), mldsaResolver)
+		if grantOpts.IssuerKey == nil || !checkCredentialStatusAt(grant, grantOpts, now).OK {
+			return false
+		}
+	}
+	return true
 }
 
 // linksFromGrants builds the passport's chain from the signed grants, never
@@ -633,17 +676,13 @@ func linksFromGrants(grants []map[string]any) []DelegationLink {
 	for _, g := range grants {
 		gs, _ := g["credentialSubject"].(map[string]any)
 		gi, _ := gs["intent"].(map[string]any)
-		binding := parentProofBindingValue(g)
-		if len(binding) > 64 {
-			binding = binding[:64]
-		}
 		out = append(out, DelegationLink{
 			Issuer:           issuerOf(g),
 			Subject:          asString(gi["delegatee"]),
 			Intent:           gi,
 			ValidFrom:        asString(g["validFrom"]),
 			ValidUntil:       asString(g["validUntil"]),
-			ParentProofValue: binding,
+			ParentProofValue: proofBinding(g),
 		})
 	}
 	return out

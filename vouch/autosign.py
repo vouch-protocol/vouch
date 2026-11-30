@@ -40,7 +40,7 @@ from contextvars import ContextVar
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from vouch.keys import IdentityDamagedError, KeyManager
-from vouch.signer import Signer
+from vouch.signer import ParentCredential, Signer
 
 logger = logging.getLogger(__name__)
 
@@ -275,7 +275,7 @@ def sign_intent(
     resource: str = "unspecified",
     signer: Optional[Signer] = None,
     extra: Optional[Dict[str, Any]] = None,
-    parent: Optional[Dict[str, Any]] = None,
+    parent: Optional[ParentCredential] = None,
     publish: bool = True,
 ) -> Optional[Dict[str, Any]]:
     """Sign a single intent and (by default) publish it as the current credential.
@@ -285,9 +285,10 @@ def sign_intent(
     ``target``, ``resource``) are always populated, defaulting to sensible
     placeholders so a caller can sign with just an action.
 
-    Pass ``parent`` (a delegation grant credential from :func:`delegate`) to
-    chain this credential under it; the protocol's resource-narrowing rule
-    (§9.3) is enforced - a child can only narrow the granted authority.
+    Pass ``parent`` (a delegation grant credential from :func:`delegate`, or
+    the grant chain a delegatee was handed) to chain this credential under it;
+    the protocol's resource-narrowing rule (§9.3) is enforced - a child can
+    only narrow the granted authority.
 
     Returns the signed Verifiable Credential dict, or ``None`` if no identity
     could be resolved (the call still proceeds - unsigned, loudly logged).
@@ -312,9 +313,12 @@ def sign_intent(
     return credential
 
 
-def _parent_intent(parent: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """The granted intent inside a delegation grant credential, or {}."""
-    if not parent:
+def _parent_intent(parent: Optional[ParentCredential]) -> Dict[str, Any]:
+    """The granted intent inside a delegation grant credential (the last
+    grant of a grant chain), or {}."""
+    if isinstance(parent, (list, tuple)):
+        parent = parent[-1] if parent else None
+    if not isinstance(parent, dict):
         return {}
     return parent.get("credentialSubject", {}).get("intent", {}) or {}
 
@@ -328,6 +332,7 @@ def delegate(
     signer: Optional[Signer] = None,
     valid_seconds: Optional[int] = None,
     reputation_score: Optional[int] = None,
+    parent: Optional[ParentCredential] = None,
 ) -> Optional[Dict[str, Any]]:
     """Issue a delegation grant in one call (the principal/supervisor side).
 
@@ -349,6 +354,11 @@ def delegate(
     verifier refuses a chain whose link does not match it. A grant issued
     without ``to`` is a plain credential that nobody can delegate under.
 
+    To pass on part of a grant you hold, give it (or the grant chain you were
+    handed, a list with the root first) as ``parent``. The result is a
+    sub-grant that names its parent grant by digest; hand the delegatee
+    ``vouch.grant_chain(parent, sub_grant)``.
+
     Returns the signed grant credential, or ``None`` if no identity resolved.
     """
     resolved = resolve_signer(signer)
@@ -362,6 +372,7 @@ def delegate(
         intent,
         valid_seconds=valid_seconds,
         reputation_score=reputation_score,
+        parent_credential=parent,
     )
 
 
@@ -386,7 +397,7 @@ def signed(
     target: Optional[str] = None,
     resource: Optional[str] = None,
     signer: Optional[Signer] = None,
-    parent: Optional[Dict[str, Any]] = None,
+    parent: Optional[ParentCredential] = None,
 ):
     """Wrap a callable so every invocation is signed before it runs.
 
@@ -550,7 +561,7 @@ def protect(
     tools: Sequence[Callable],
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[Dict[str, Any]] = None,
+    parent: Optional[ParentCredential] = None,
     **signed_kwargs: Any,
 ) -> List[Callable]:
     """Sign-wrap a list of plain callable tools, preserving their signatures.

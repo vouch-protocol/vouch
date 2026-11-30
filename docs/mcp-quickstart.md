@@ -73,7 +73,7 @@ You'll see 🛠️ tools with:
 - **get_identity** - Show your DID
 - **scan** - Scan text for leaked private keys before it crosses a trust boundary
 - **decode_did** - Decode a DID key / Multikey and report its algorithm
-- **delegate** - Issue a narrowed sub-delegation grant to a worker agent
+- **delegate** - Issue a narrowed sub-delegation grant to a worker agent (pass `parent` and `to` to hand on a grant you hold; it returns the grant chain to give the worker)
 - **check_action** - Decide if an agent's capabilities permit a tool call (Shield)
 - **check_trust** - Recompute a session voucher's decayed trust vs a threshold
 - **disclose_ai_origin** - Sign a disclosure that content is AI-generated

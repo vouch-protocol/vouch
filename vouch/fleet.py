@@ -17,7 +17,9 @@ Two pieces:
 
   grant = enroll_device(root, device_did=..., action=..., target=..., resource=...)
       The root authorizes a device's DID for a scope. Hand the grant to the
-      device; it signs actions with `parent_credential=grant`.
+      device; it signs actions with `parent_credential=grant`. A device that
+      passes on part of its scope signs a sub-grant with
+      `parent_credential=grant` and hands on `vouch.grant_chain(grant, sub)`.
 
   result = verify_delegated_chain([grant, action_credential],
                                   trusted_roots={root_did: root_public_key})
@@ -30,9 +32,10 @@ Two pieces:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Union
 
 from vouch.attenuation import capability_view, inherit, non_expansion
+from vouch.grant_chain import presented_chain_problem
 from vouch.signer import Signer
 from vouch.verifier import CredentialPassport, MissingMLDSA44KeyError, Verifier, verify
 
@@ -100,7 +103,7 @@ class FleetResult:
 
 
 def verify_delegated_chain(
-    credentials: Sequence[Dict[str, Any]],
+    credentials: Iterable[Dict[str, Any]],
     *,
     trusted_roots: Optional[Dict[str, Any]] = None,
     allow_did_resolution: bool = True,
@@ -121,6 +124,32 @@ def verify_delegated_chain(
     target, resource, rate, or policy (`vouch.attenuation.non_expansion`, the
     same rule the verifier applies to embedded chains). Validity windows must
     nest.
+
+    Before any credential is verified or any key is looked up, the
+    credentials are read into a list (any iterable works, a one-pass iterator
+    included) and checked from their fields alone:
+
+      - every credential is a JSON object (a dict), else
+        ``"credential {i} is not a JSON object"``;
+      - every credential is bound to the credential before it
+        (`presented_chain_problem` in the `vouch.grant_chain` module), first failure wins:
+        credential 0 carries no ``parentGrantDigest`` and no non-empty
+        ``delegationChain``; a later credential with a digest carries the
+        digest of the credential before it; a later credential with a
+        non-empty ``delegationChain`` (an older nested sub-grant, or an
+        action that embeds its chain) ends it with a link whose grant is
+        JCS-equal to the credential before it. The refusal is
+        ``"credential {i}: delegation_parent_mismatch"``, or
+        ``"credential {i}: malformed_delegation"`` for a digest that is not
+        a string, a ``delegationChain`` that is not a list, a digest together
+        with a non-empty ``delegationChain``, or a credential with no JCS
+        form.
+
+    A credential with neither binding is read as before.
+
+    Each credential's issuer is read as the ``issuer`` string, the first
+    entry of an issuer list, or an issuer object's string ``id``; anything
+    else is ``"credential {i} has no issuer"``.
 
     Args:
       credentials: the presented chain, root grant first, leaf action last.
@@ -147,8 +176,24 @@ def verify_delegated_chain(
     Returns:
       A FleetResult. ``ok`` is True only when every check passes.
     """
+    # Read once: a generator or other one-pass iterable is walked several
+    # times below.
+    try:
+        credentials = [] if credentials is None else list(credentials)
+    except TypeError:
+        # Not iterable at all (a number, say): refused, never raised.
+        return FleetResult(ok=False, reason="the chain is not a list of credentials")
     if not credentials:
         return FleetResult(ok=False, reason="empty chain")
+    for index, cred in enumerate(credentials):
+        if not isinstance(cred, dict):
+            return FleetResult(ok=False, reason=f"credential {index} is not a JSON object")
+    # Every credential is bound to the one above it: checked from the
+    # credentials alone, before any key is looked up.
+    unbound = presented_chain_problem(credentials)
+    if unbound is not None:
+        index, code = unbound
+        return FleetResult(ok=False, reason=f"credential {index}: {code}")
     trusted_roots = trusted_roots or {}
     is_revoked = _revocation_oracle(revoked)
     resolver_verifier = Verifier(allow_did_resolution=allow_did_resolution)
@@ -267,10 +312,17 @@ def _mark_leaf(credential: Dict[str, Any], replay_store: Optional[Any]) -> Optio
 
 
 def _issuer_of(cred: Dict[str, Any]) -> Optional[str]:
+    """The issuer the fleet reads, the same in every language: the
+    ``issuer`` string, the first entry of an issuer list, or the ``id`` of an
+    issuer object. Anything else (a number, an empty string, an object
+    without a string ``id``, a list whose first entry is not a string) is no
+    issuer."""
     issuer = cred.get("issuer")
     if isinstance(issuer, list):
-        return issuer[0] if issuer else None
-    return issuer
+        issuer = issuer[0] if issuer else None
+    elif isinstance(issuer, dict):
+        issuer = issuer.get("id")
+    return issuer if isinstance(issuer, str) and issuer else None
 
 
 def _window_within(child: CredentialPassport, parent: CredentialPassport) -> bool:

@@ -51,7 +51,54 @@ pub fn validate_intent(intent: &Value) -> Result<()> {
 
 /// Construct an unsigned Vouch Credential matching `buildVouchCredential`.
 pub fn build_vouch_credential(opts: &BuildCredentialOptions) -> Result<Value> {
+    build_credential(opts, None)
+}
+
+/// Construct an unsigned sub-grant: a Vouch Credential that names the grant it
+/// is made under by digest, in `credentialSubject.parentGrantDigest`
+/// ([`crate::grant_chain::grant_digest`] of the direct parent grant). A
+/// sub-grant carries no `delegationChain`; its delegatee is handed the whole
+/// grant chain instead ([`crate::grant_chain::grant_chain`]). Matches the
+/// reference builder's `parent_grant_digest` (vc.build_vouch_credential).
+///
+/// Errors: the intent is missing a required field, the digest is empty, or
+/// `opts.delegation_chain` is a non-empty list (a grant names its parent one
+/// way, never both).
+pub fn build_sub_grant(opts: &BuildCredentialOptions, parent_grant_digest: &str) -> Result<Value> {
+    build_credential(opts, Some(parent_grant_digest))
+}
+
+/// Build and sign a sub-grant in one step (eddsa-jcs-2022); see
+/// [`build_sub_grant`].
+pub fn sign_sub_grant(
+    opts: &BuildCredentialOptions,
+    parent_grant_digest: &str,
+    raw_private_seed: &[u8],
+    proof_opts: &BuildProofOptions,
+) -> Result<Value> {
+    let cred = build_sub_grant(opts, parent_grant_digest)?;
+    data_integrity::sign(&cred, raw_private_seed, proof_opts)
+}
+
+fn build_credential(opts: &BuildCredentialOptions, parent_digest: Option<&str>) -> Result<Value> {
     validate_intent(&opts.intent)?;
+    let has_chain = opts
+        .delegation_chain
+        .as_ref()
+        .and_then(|c| c.as_array())
+        .is_some_and(|a| !a.is_empty());
+    if let Some(digest) = parent_digest {
+        if digest.is_empty() {
+            return Err(CoreError::Json(
+                "parent_grant_digest must be a grant digest string".into(),
+            ));
+        }
+        if has_chain {
+            return Err(CoreError::Json(
+                "a credential carries parentGrantDigest or a delegationChain, never both".into(),
+            ));
+        }
+    }
 
     let mut subject = Map::new();
     subject.insert("id".into(), json!(opts.issuer_did));
@@ -59,6 +106,12 @@ pub fn build_vouch_credential(opts: &BuildCredentialOptions) -> Result<Value> {
     subject.insert("intent".into(), opts.intent.clone());
     if let Some(r) = opts.reputation_score {
         subject.insert("reputationScore".into(), json!(r.clamp(0, 100)));
+    }
+    if let Some(digest) = parent_digest {
+        subject.insert(
+            crate::grant_chain::PARENT_GRANT_DIGEST.into(),
+            json!(digest),
+        );
     }
     if let Some(chain) = &opts.delegation_chain {
         if chain.as_array().map(|a| !a.is_empty()).unwrap_or(false) {
@@ -417,7 +470,14 @@ pub fn verify_explained(
 /// cryptosuite, proofPurpose "assertionMethod", a verificationMethod of the
 /// issuer's DID). For a `did:key` issuer the Ed25519 key must be the one the DID
 /// encodes. Then the window ([`verify_temporal`]) and the delegation chain
-/// (which needs trusted roots, see [`verify_with_roots`]).
+/// (which needs trusted roots, see [`verify_with_roots`]). The chain step
+/// starts with the credential's own binding fields
+/// ([`crate::grant_chain::binding_fields_problem`]): a `parentGrantDigest`
+/// that is not a string, a `delegationChain` that is not a list, or a digest
+/// together with a non-empty `delegationChain` gives `chain_valid` false with
+/// the reason "malformed_delegation", whatever roots are named. A sub-grant (a
+/// string digest and no chain) verifies on its own; whether it was made under
+/// a trusted chain is checked with its grant chain.
 ///
 /// Supplying `mldsa44_key` means post-quantum is required for this
 /// credential: it must be 1312 bytes (else an `Err`), and a single classical
@@ -637,6 +697,144 @@ mod tests {
         let mut o = opts();
         o.intent = json!({ "action": "read", "target": "t" }); // no resource
         assert!(build_vouch_credential(&o).is_err());
+    }
+
+    #[test]
+    fn sub_grant_names_its_parent_one_way_only() {
+        let digest = "uEiCJcGBDXiN3XLgg5yQXBbX0UV019vMoX1n9_Ttuka1VAQ";
+        let sub = build_sub_grant(&opts(), digest).unwrap();
+        assert_eq!(sub["credentialSubject"]["parentGrantDigest"], json!(digest));
+        assert!(sub["credentialSubject"].get("delegationChain").is_none());
+        // Written after reputationScore, as the reference builder does.
+        let keys: Vec<&str> = sub["credentialSubject"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(|k| k.as_str())
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "id",
+                "vouchVersion",
+                "intent",
+                "reputationScore",
+                "parentGrantDigest"
+            ]
+        );
+        assert!(build_vouch_credential(&opts())
+            .unwrap()
+            .pointer("/credentialSubject/parentGrantDigest")
+            .is_none());
+        assert_eq!(
+            build_sub_grant(&opts(), "").unwrap_err().to_string(),
+            "json error: parent_grant_digest must be a grant digest string"
+        );
+        let mut both = opts();
+        both.delegation_chain = Some(json!([{"issuer": "did:web:a"}]));
+        assert_eq!(
+            build_sub_grant(&both, digest).unwrap_err().to_string(),
+            "json error: a credential carries parentGrantDigest or a delegationChain, never both"
+        );
+        // An empty chain is no chain.
+        both.delegation_chain = Some(json!([]));
+        assert!(build_sub_grant(&both, digest).is_ok());
+        // The intent is still checked first.
+        let mut bad = opts();
+        bad.intent = json!({ "action": "read" });
+        assert!(build_sub_grant(&bad, "")
+            .unwrap_err()
+            .to_string()
+            .contains("intent."));
+        let seed = [5u8; 32];
+        let signed = sign_sub_grant(
+            &opts(),
+            digest,
+            &seed,
+            &BuildProofOptions::new("did:web:agent.example.com#key-1", "2026-04-26T10:00:00Z"),
+        )
+        .unwrap();
+        let pk = crate::keys::Ed25519KeyPair::from_seed(&seed).public_key();
+        assert!(verify(&signed, &pk, "2026-04-26T10:02:00Z", 30)
+            .unwrap()
+            .is_valid());
+    }
+
+    #[test]
+    fn own_binding_fields_are_checked_on_every_verify_path() {
+        let seed = [5u8; 32];
+        let po = BuildProofOptions::new("did:web:agent.example.com#key-1", "2026-04-26T10:00:00Z");
+        let with = |fields: Value| {
+            let mut c = build_vouch_credential(&opts()).unwrap();
+            for (k, v) in fields.as_object().unwrap() {
+                c["credentialSubject"][k] = v.clone();
+            }
+            data_integrity::sign(&c, &seed, &po).unwrap()
+        };
+        let roots = ["did:web:root.example".to_string()];
+        let with_roots = crate::delegation::ChainOptions {
+            trusted_roots: Some(&roots),
+            ..Default::default()
+        };
+        let none = crate::delegation::ChainOptions::default();
+        // (chain_valid, reason) from each verify path.
+        let every_path = |c: &Value| {
+            let mut out = Vec::new();
+            for r in [
+                verify(c, &pk(), NOW, 30).unwrap(),
+                verify_with_roots(c, &pk(), NOW, 30, &roots).unwrap(),
+            ] {
+                assert!(r.proof_valid && r.time_valid);
+                out.push((r.chain_valid, None));
+            }
+            for o in [&none, &with_roots] {
+                let (r, reason) = verify_explained(c, &pk(), NOW, 30, o).unwrap();
+                assert!(r.proof_valid && r.time_valid);
+                out.push((r.chain_valid, reason.clone()));
+                let (r, reason2) = verify_with_keys(c, &pk(), None, NOW, 30, o).unwrap();
+                assert_eq!(reason2, reason);
+                out.push((r.chain_valid, reason2));
+                out.push((
+                    reason.is_none(),
+                    crate::delegation::verify_delegation_chain_with(c, NOW, 30, o),
+                ));
+            }
+            out
+        };
+        let malformed = Some("malformed_delegation".to_string());
+        let digest = "uEiCJcGBDXiN3XLgg5yQXBbX0UV019vMoX1n9_Ttuka1VAQ";
+        for fields in [
+            json!({"parentGrantDigest": null}),
+            json!({"parentGrantDigest": 5}),
+            json!({"parentGrantDigest": ["u"]}),
+            json!({"parentGrantDigest": {}}),
+            json!({"delegationChain": null}),
+            json!({"delegationChain": {}}),
+            json!({"parentGrantDigest": digest, "delegationChain": [{"issuer": "did:web:a"}]}),
+            json!({"parentGrantDigest": null, "delegationChain": [{"issuer": "did:web:a"}]}),
+        ] {
+            for (i, (chain_valid, reason)) in
+                every_path(&with(fields.clone())).into_iter().enumerate()
+            {
+                assert!(!chain_valid, "{fields} path {i}");
+                if i >= 2 {
+                    assert_eq!(reason, malformed, "{fields} path {i}");
+                }
+            }
+        }
+        // A sub-grant on its own (a string digest, no chain) verifies, with or
+        // without roots; so does one with an empty chain.
+        for fields in [
+            json!({ "parentGrantDigest": digest }),
+            json!({"parentGrantDigest": digest, "delegationChain": []}),
+        ] {
+            for (i, (chain_valid, reason)) in
+                every_path(&with(fields.clone())).into_iter().enumerate()
+            {
+                assert!(chain_valid, "{fields} path {i}");
+                assert_eq!(reason, None, "{fields} path {i}");
+            }
+        }
     }
 
     #[test]

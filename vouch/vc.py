@@ -33,6 +33,7 @@ def build_vouch_credential(
     credential_id: Optional[str] = None,
     valid_from: Optional[datetime] = None,
     credential_status: Optional[Dict[str, Any]] = None,
+    parent_grant_digest: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Construct an unsigned Vouch Credential. Caller is responsible for attaching
@@ -49,11 +50,26 @@ def build_vouch_credential(
       credential_status: Optional W3C `credentialStatus` entry, typically built
         via `status_list.build_status_list_entry` to reference a
         BitstringStatusListCredential (Specification §11.2).
+      parent_grant_digest: For a sub-grant, the digest of the grant it is
+        made under (`vouch.grant_digest`), written to
+        `credentialSubject.parentGrantDigest`.
 
     Returns:
       A dict suitable for proof attachment.
+
+    Raises:
+      ValueError: the intent is missing a required field, or both
+        `parent_grant_digest` and a `delegation_chain` are given (a grant
+        names its parent one way, never both).
     """
     _validate_intent(intent)
+    if parent_grant_digest is not None:
+        if not isinstance(parent_grant_digest, str) or not parent_grant_digest:
+            raise ValueError("parent_grant_digest must be a grant digest string")
+        if delegation_chain:
+            raise ValueError(
+                "a credential carries parentGrantDigest or a delegationChain, never both"
+            )
 
     issued_at = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
     expires_at = issued_at + timedelta(seconds=valid_seconds)
@@ -66,6 +82,9 @@ def build_vouch_credential(
 
     if reputation_score is not None:
         subject["reputationScore"] = max(0, min(100, int(reputation_score)))
+
+    if parent_grant_digest is not None:
+        subject["parentGrantDigest"] = parent_grant_digest
 
     if delegation_chain:
         subject["delegationChain"] = delegation_chain

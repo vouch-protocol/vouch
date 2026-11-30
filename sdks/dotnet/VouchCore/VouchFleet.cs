@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 
 namespace VouchProtocol.Core;
 
@@ -69,12 +70,22 @@ public static class VouchFleet
     /// <summary>
     /// Verifies a delegation chain from a trusted root down to a leaf action.
     /// credentials is ordered root-first: [rootGrant, ...intermediateGrants,
-    /// leafAction]. Every credential's Data Integrity proof and validity
-    /// window are checked, each step must be authorized by the step before it
-    /// (the child's issuer is the parent's delegatee), the resource may only
-    /// narrow, and the validity windows must nest. trustedRoots maps an
-    /// accepted root issuer DID to its base64 public key; the first
-    /// credential's issuer MUST appear there.
+    /// leafAction]. The check is the Rust core's, the same as the reference
+    /// <c>vouch.fleet.verify_delegated_chain</c>, with its refusal texts:
+    /// every credential is a JSON object; every credential is bound to the
+    /// credential before it (by its parentGrantDigest, or by the last link of
+    /// the delegationChain it embeds); every credential verifies (proof, window, and any embedded delegation
+    /// chain, which must start at one of trustedRoots), and its status when it
+    /// carries one; each step is authorized by the step before it (the child's
+    /// issuer is the parent's delegatee); no step is broader than the
+    /// effective capability above it on action, target, resource, rate or
+    /// policy (omitted dimensions are inherited); validity windows nest; and
+    /// the leaf meets requireAction / requireTarget / requireResource exactly.
+    /// trustedRoots maps an accepted root issuer DID to its base64 public key;
+    /// the first credential's issuer MUST appear there, and its keys resolve
+    /// later issuers before a did:key is decoded. revoked is asked about every
+    /// issuer, credential id and delegatee in the chain. Replay protection is
+    /// the caller's: mark the returned leaf in your replay store.
     /// </summary>
     public static ChainResult VerifyDelegatedChain(
         IReadOnlyList<string> credentials,
@@ -84,123 +95,57 @@ public static class VouchFleet
         string? requireAction = null,
         string? requireTarget = null,
         string? requireResource = null)
+        => VerifyDelegatedChain(credentials, trustedRoots, revoked, clockSkewSeconds,
+            requireAction, requireTarget, requireResource, checkStatus: true, statusListsJson: null);
+
+    /// <summary>
+    /// <see cref="VerifyDelegatedChain(IReadOnlyList{string}, IReadOnlyDictionary{string, string}, RevocationCheck?, long, string?, string?, string?)"/>
+    /// with the status check spelled out. A credential (or an embedded grant)
+    /// that carries credentialStatus is checked against statusListsJson, a JSON
+    /// object of statusListCredential URL to the list fetched from it; with no
+    /// lists it is refused, as the reference refuses it offline. checkStatus
+    /// false skips the status check.
+    /// </summary>
+    public static ChainResult VerifyDelegatedChain(
+        IReadOnlyList<string> credentials,
+        IReadOnlyDictionary<string, string> trustedRoots,
+        RevocationCheck? revoked,
+        long clockSkewSeconds,
+        string? requireAction,
+        string? requireTarget,
+        string? requireResource,
+        bool checkStatus,
+        string? statusListsJson = null)
     {
-        if (credentials.Count == 0)
+        // The core takes revoked identifiers as a list: ask the callback about
+        // every identifier the check looks at.
+        List<string> revokedIds = revoked is null
+            ? new List<string>()
+            : Vouch.FleetRevocationCandidates(credentials).Where(id => revoked(id)).ToList();
+        using JsonDocument? lists = statusListsJson is null ? null : JsonDocument.Parse(statusListsJson);
+        var options = new Dictionary<string, object?>
         {
-            return ChainResult.Fail("empty chain");
-        }
-        RevocationCheck isRevoked = revoked ?? (_ => false);
+            ["nowIso"] = VouchAgent.Iso(DateTimeOffset.UtcNow),
+            ["clockSkewSeconds"] = clockSkewSeconds,
+            ["revoked"] = revokedIds,
+            ["checkStatus"] = checkStatus,
+        };
+        if (requireAction is not null) options["requireAction"] = requireAction;
+        if (requireTarget is not null) options["requireTarget"] = requireTarget;
+        if (requireResource is not null) options["requireResource"] = requireResource;
+        if (lists is not null) options["statusLists"] = lists.RootElement;
 
-        var passports = new List<VouchCredentials.Credential>(credentials.Count);
-        for (int index = 0; index < credentials.Count; index++)
+        using JsonDocument verdict = JsonDocument.Parse(
+            Vouch.VerifyDelegatedChain(credentials, trustedRoots, JsonSerializer.Serialize(options)));
+        JsonElement result = verdict.RootElement;
+        VouchCredentials.Credential? leaf = result.GetProperty("leaf").ValueKind == JsonValueKind.Object
+            ? new VouchCredentials.Credential(credentials[credentials.Count - 1])
+            : null;
+        if (result.GetProperty("ok").GetBoolean())
         {
-            string credentialJson = credentials[index];
-            var passport = new VouchCredentials.Credential(credentialJson);
-            string? issuer = passport.Issuer;
-            if (string.IsNullOrEmpty(issuer))
-            {
-                return ChainResult.Fail($"credential {index} has no issuer");
-            }
-
-            string? key = trustedRoots.TryGetValue(issuer, out string? rk) ? rk : null;
-            if (index == 0 && key is null)
-            {
-                return ChainResult.Fail($"root issuer \"{issuer}\" is not in trusted roots");
-            }
-            key ??= VouchAgent.PublicKeyForIssuer(issuer);
-            if (key is null)
-            {
-                return ChainResult.Fail($"credential {index} issuer \"{issuer}\" key could not be resolved");
-            }
-
-            string result = Vouch.Verify(credentialJson, key, VouchAgent.Iso(DateTimeOffset.UtcNow), clockSkewSeconds);
-            if (!result.Contains("\"valid\":true"))
-            {
-                return ChainResult.Fail($"credential {index} failed verification");
-            }
-
-            if (isRevoked(issuer))
-            {
-                return ChainResult.Fail($"credential {index} issuer \"{issuer}\" is revoked");
-            }
-            if (!string.IsNullOrEmpty(passport.Id) && isRevoked(passport.Id))
-            {
-                return ChainResult.Fail($"credential {index} ({passport.Id}) is revoked");
-            }
-            passports.Add(passport);
+            return ChainResult.Success(leaf!, result.GetProperty("rootDid").GetString()!);
         }
-
-        for (int i = 0; i < passports.Count - 1; i++)
-        {
-            VouchCredentials.Credential parent = passports[i];
-            VouchCredentials.Credential child = passports[i + 1];
-
-            string? delegatee = parent.Delegatee;
-            if (string.IsNullOrEmpty(delegatee))
-            {
-                return ChainResult.Fail($"link {i} (grant by \"{parent.Issuer}\") names no delegatee");
-            }
-            if (isRevoked(delegatee))
-            {
-                return ChainResult.Fail($"link {i}: delegatee \"{delegatee}\" is revoked");
-            }
-            if (delegatee != child.Issuer)
-            {
-                return ChainResult.Fail($"link {i}: child issuer \"{child.Issuer}\" is not the delegatee \"{delegatee}\" the parent authorized");
-            }
-
-            string? parentResource = parent.Resource;
-            string? childResource = child.Resource;
-            if (parentResource is not null && childResource is not null && !IsSubResource(childResource, parentResource))
-            {
-                return ChainResult.Fail($"link {i}: resource \"{childResource}\" is not within the granted \"{parentResource}\"");
-            }
-
-            if (!WindowWithin(child, parent))
-            {
-                return ChainResult.Fail($"link {i}: child validity is outside the grant window");
-            }
-        }
-
-        VouchCredentials.Credential leaf = passports[^1];
-        if (requireAction is not null && requireAction != leaf.Action)
-        {
-            return ChainResult.Fail($"leaf intent.action != \"{requireAction}\"", leaf);
-        }
-        if (requireTarget is not null && requireTarget != leaf.Target)
-        {
-            return ChainResult.Fail($"leaf intent.target != \"{requireTarget}\"", leaf);
-        }
-        if (requireResource is not null && requireResource != leaf.Resource)
-        {
-            return ChainResult.Fail($"leaf intent.resource != \"{requireResource}\"", leaf);
-        }
-
-        return ChainResult.Success(leaf, passports[0].Issuer!);
-    }
-
-    private static bool IsSubResource(string child, string parent)
-    {
-        if (child == parent)
-        {
-            return true;
-        }
-        string trimmed = parent.EndsWith('/') ? parent[..^1] : parent;
-        return child.StartsWith(trimmed + "/", StringComparison.Ordinal);
-    }
-
-    private static bool WindowWithin(VouchCredentials.Credential child, VouchCredentials.Credential parent)
-    {
-        if (child.ValidFrom is null || child.ValidUntil is null || parent.ValidFrom is null || parent.ValidUntil is null)
-        {
-            return false;
-        }
-        if (!DateTimeOffset.TryParse(child.ValidFrom, out var cFrom) || !DateTimeOffset.TryParse(child.ValidUntil, out var cUntil)
-            || !DateTimeOffset.TryParse(parent.ValidFrom, out var pFrom) || !DateTimeOffset.TryParse(parent.ValidUntil, out var pUntil))
-        {
-            return false;
-        }
-        return cFrom >= pFrom && cUntil <= pUntil;
+        return ChainResult.Fail(result.GetProperty("reason").GetString()!, leaf);
     }
 
     /// <summary>

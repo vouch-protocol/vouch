@@ -696,7 +696,7 @@ See it in the browser: the [interactive demos](/demos/#caveats) show a delegatio
 
 ## Build a chain in Python
 
-Each credential chains under its parent with \`parent_credential=\`, which appends a delegation link. Each grant names its delegate (\`delegatee\`), and the signer refuses a child that is broader than its grant:
+Each credential chains under its parent with \`parent_credential=\`: an action gets one delegation link per grant, and a new grant names its parent by digest. Each grant names its delegate (\`delegatee\`), and the signer refuses a child that is broader than its grant:
 
 \`\`\`python
 from vouch import Signer
@@ -720,13 +720,55 @@ agent_link = agent.sign(
   parent_credential=principal_link,
 )
 
+# The sub-agent is handed the grant chain: a list of grants, root first.
+from vouch import grant_chain
+chain = grant_chain(principal_link, agent_link)
+
 # Sub-agent signs its actual action under the chain.
 action = sub_agent.sign(
   intent={"action": "read", "target": "claim:HC-001", "resource": "claims/HC-001"},
   valid_seconds=60,
-  parent_credential=agent_link,
+  parent_credential=chain,
 )
 \`\`\`
+
+## Pass a grant on
+
+When an agent hands part of its authority to another agent, the new grant names its parent by a digest (a short fingerprint of the exact grant above it), and the agent receiving it is handed the grant chain: a list of grants with the root first. Each step adds one grant, and every grant is tied to its exact parent. A sub-grant handed on alone is refused at signing with "this grant names a parent grant; pass the whole grant chain". Pass the chain instead.
+
+A sub-grant checked on its own with \`vouch verify\` passes its signature and window checks, and its digest comes back in the result as \`parent_grant_digest\`, with the note "This is a sub-grant: verify it with its grant chain." Whether it was made under a trusted chain is checked with its grant chain: verify a credential signed under it, or present the chain as a fleet.
+
+Here the sub-agent from the chain above (the holder of \`chain\`) passes part of its grant to a helper. In Python, the agent that holds a grant (or a chain) passes it on with one call (an \`Agent\` has \`agent.delegate(..., parent_credential=chain)\` for the same job):
+
+\`\`\`python
+import vouch
+from vouch import grant_chain
+
+helper_did = "did:web:helper.example.com"
+sub = vouch.delegate(action="read", target="claim:HC-001", resource="claims/HC-001/notes",
+                     to=helper_did, signer=sub_agent, parent=chain)
+handoff = grant_chain(chain, sub)   # hand this list to the helper
+\`\`\`
+
+In TypeScript:
+
+\`\`\`typescript
+import { grantChain } from '@vouch-protocol-official/sdk';
+
+const helperDid = 'did:web:helper.example.com';
+const sub = await subAgent.delegate({ action: 'read', target: 'claim:HC-001',
+  resource: 'claims/HC-001/notes', to: helperDid, parentCredential: chain });
+const handoff = grantChain(chain, sub); // hand this array to the helper
+\`\`\`
+
+From the command line, \`--parent\` takes the grant or chain file you were handed and \`--out\` writes the chain to hand on. The sub-agent runs the first line, and the helper signs under the result with the second. The action is written out as JSON so it stays inside the grant:
+
+\`\`\`bash
+vouch delegate --to did:web:helper.example.com --action read --resource claims/HC-001/notes --parent chain.json --out sub-chain.json
+vouch sign --json '{"action":"read","target":"claim:HC-001","resource":"claims/HC-001/notes"}' --parent sub-chain.json
+\`\`\`
+
+Chains built the older nested way still verify.
 
 For the one-line path, the principal can issue the grant with \`vouch.delegate(..., to=agent_did)\` and the agent's tools can be wrapped with \`vouch.protect([...], parent=grant)\`. A child credential can only be issued by the delegate its grant names, and only within the grant.
 
@@ -751,7 +793,7 @@ ok, passport = vouch.verify(action, trusted_roots=["principal.example.com"])
 
 Or save it once with \`vouch trust principal.example.com\`, then \`vouch.verify(action)\` and \`vouch verify credential.json\` use it. A service can set \`VOUCH_TRUSTED_ROOTS\` instead. A chained credential with no trusted roots is refused: "the chain's starting point is not trusted: run \`vouch trust yourcompany.com\`".
 
-Each link carries the signed grant it came from. The verifier checks every grant's signature, that it names the next delegate, that it is current, that the chain starts at a trusted root, and that no step is broader than the one before it. There is no fixed depth limit; a chain larger than 1 MiB is refused before any signature is checked. Grant issuers' keys come from did:key, their did:web DID documents, a \`trusted_roots\` map, or \`key_resolver=\`.
+Each link carries the signed grant it came from. The verifier checks every grant's signature, that it sits under the grant before it (a mismatch is refused with \`delegation_parent_mismatch\`), that it names the next delegate, that it is current, that the chain starts at a trusted root, and that no step is broader than the one before it. There is no fixed depth limit; a chain larger than 1 MiB is refused before any signature is checked. Grant issuers' keys come from did:key, their did:web DID documents, a \`trusted_roots\` map, or \`key_resolver=\`.
 `,
       },
       {

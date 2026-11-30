@@ -22,6 +22,8 @@ import {
   VC_TYPE,
   VOUCH_CREDENTIAL_TYPE,
   PROTOCOL_VERSION,
+  grantChain,
+  grantDigest,
 } from '../src';
 import type { VouchCredential, Intent } from '../src';
 
@@ -415,17 +417,23 @@ describe('Delegation chains', () => {
     }
 
     // Each hop restates the scope and names the next hop as its delegatee.
-    let cred: VouchCredential = await signers[0].sign({
-      intent: { ...intentTpl, delegatee: signers[1].getDid() },
-    });
+    // Each sub-grant is bare and names its parent grant by digest; each hop
+    // is handed the grant chain so far.
+    let grants: VouchCredential[] = [
+      await signers[0].sign({ intent: { ...intentTpl, delegatee: signers[1].getDid() } }),
+    ];
     // Six hops: the sixth was previously rejected by the depth limit.
     for (let i = 1; i < 7; i++) {
-      cred = await signers[i].sign({
+      const sub = await signers[i].sign({
         intent: { ...intentTpl, delegatee: signers[i + 1].getDid() },
-        parentCredential: cred,
+        parentCredential: grants,
       });
+      expect(sub.credentialSubject.delegationChain).toBeUndefined();
+      expect(sub.credentialSubject.parentGrantDigest).toBe(grantDigest(grants[grants.length - 1]));
+      grants = grantChain(grants, sub);
     }
-    expect(cred.credentialSubject.delegationChain).toHaveLength(6);
+    const leaf = await signers[7].sign({ intent: { ...intentTpl }, parentCredential: grants });
+    expect(leaf.credentialSubject.delegationChain).toHaveLength(7);
   });
 
   test('binds to a proof-set (post-quantum) parent via its classical proof member', async () => {

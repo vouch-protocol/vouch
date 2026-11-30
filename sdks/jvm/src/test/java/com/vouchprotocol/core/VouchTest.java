@@ -334,6 +334,29 @@ class VouchTest {
         assertFalse(k.equals(Vouch.replayKey("did:web:a.example", "z3abd")));
     }
 
+    @Test
+    void grantDigestMatchesTheSharedVector() throws Exception {
+        String vec = Files.readString(Path.of("../../test-vectors/delegation-chain/flat.json"));
+        int at = vec.indexOf("\"digests\"");
+        int end = vec.indexOf("\"cases\"", at);
+        Pattern digest = Pattern.compile("\"digest\"\\s*:\\s*\"([^\"]+)\"");
+        int seen = 0;
+        for (int g = vec.indexOf("\"grant\"", at); g >= 0 && g < end; ) {
+            String grant = extractObject(vec, g);
+            int after = vec.indexOf('{', g) + grant.length();
+            Matcher m = digest.matcher(vec);
+            assertTrue(m.find(after));
+            assertEquals(m.group(1), Vouch.grantDigest(grant));
+            seen++;
+            g = vec.indexOf("\"grant\"", after);
+        }
+        assertTrue(seen >= 4);
+        // Only a JSON object has a digest.
+        for (String bad : new String[] {"[]", "\"grant\"", "null", "{\"a\":"}) {
+            assertThrows(RuntimeException.class, () -> Vouch.grantDigest(bad));
+        }
+    }
+
     private static String extractObject(String json, int fromKey) {
         int b = json.indexOf('{', fromKey);
         int depth = 0;
