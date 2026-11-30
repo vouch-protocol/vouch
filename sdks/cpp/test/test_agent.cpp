@@ -4,6 +4,8 @@
 
 #include <cassert>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <string>
 
 #include "vouch.hpp"
@@ -137,6 +139,85 @@ int main() {
     check(!threw && got.find("\"reason\":\"credential 1: malformed_delegation\"") !=
                         std::string::npos,
           "a text with control characters reaches the core intact");
+  }
+
+  // did:webvh: parse a DID, and verify a log from the did:webvh test suite
+  // offline, as it is.
+  {
+    std::string parsed = vouch::parse_did_webvh(
+        "did:webvh:QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ:example.com%3A3000:dids:issuer");
+    check(parsed.find("\"url\":\"https://example.com:3000/dids/issuer/did.jsonl\"") !=
+              std::string::npos,
+          "did:webvh DID to its log URL");
+    check(vouch::parse_did_webvh("did:web:example.com").find("\"code\":\"invalidDid\"") !=
+              std::string::npos,
+          "a did:web DID is not a did:webvh DID");
+
+    std::ifstream in("../../../test-vectors/did-webvh/suite/basic-create--python.jsonl",
+                     std::ios::binary);
+    std::stringstream log;
+    log << in.rdbuf();
+    const std::string did = "did:webvh:QmXhVjFG6EBTosDastaaHMRypm2qSv4SMGctADsx878Yux:example.com";
+    std::string resolved = vouch::verify_did_webvh_log(did, log.str(), "2026-11-30T00:00:00Z");
+    check(resolved.find("\"latestVersionId\":\"1-QmWFwGhwjwRBMcQRzHHSQwpebk7iQ8CKd8rihrzbU1BGRt\"") !=
+              std::string::npos,
+          "did:webvh log verifies");
+    std::string tampered = log.str();
+    size_t at = tampered.find("2000-01-01T00:00:00Z");
+    if (at != std::string::npos) tampered.replace(at, 20, "2000-01-01T00:00:01Z");
+    check(vouch::verify_did_webvh_log(did, tampered, "2026-11-30T00:00:00Z")
+                  .find("\"code\":\"invalidDid\"") != std::string::npos,
+          "a changed did:webvh log is refused");
+    bool threw = false;
+    try {
+      vouch::verify_did_webvh_log(did, log.str(), "not a time");
+    } catch (const vouch::VouchError&) {
+      threw = true;
+    }
+    check(threw, "a malformed did:webvh request throws");
+
+    // The log is refused before the form of seenVersionId is read, as in the
+    // reference; limits cannot be raised past their caps.
+    std::string empty = vouch::verify_did_webvh_log(
+        "{\"did\":\"" + did + "\",\"log\":\"\",\"now\":\"2026-11-30T00:00:00Z\","
+        "\"options\":{\"seenVersionId\":\"garbage\"}}");
+    check(empty.find("the DID log is empty") != std::string::npos,
+          "the log is checked before seenVersionId");
+    threw = false;
+    try {
+      vouch::verify_did_webvh_log(
+          "{\"did\":\"" + did + "\",\"log\":\"\",\"now\":\"2026-11-30T00:00:00Z\","
+          "\"options\":{\"limits\":{\"maxEntries\":1001}}}");
+    } catch (const vouch::VouchError&) {
+      threw = true;
+    }
+    check(threw, "maxEntries cannot be raised past 1000");
+  }
+
+  // One verify request with the issuer's key, grant keys kept apart from the
+  // trusted roots.
+  {
+    vouch::Agent agent = vouch::Agent::create();
+    std::string cred = agent.sign("read", "did:web:files", "https://files/x");
+    std::string out = vouch::verify_credential_request(
+        "{\"credential\":" + cred + ",\"publicKey\":\"" + agent.public_key_b64() +
+        "\",\"now\":\"" + vouch::detail::iso_now() + "\",\"clockSkewSeconds\":30}");
+    check(out.find("\"valid\":true") != std::string::npos &&
+              out.find("\"grantVersionIds\":{}") != std::string::npos,
+          "verify_credential_request verifies with the issuer's key");
+    vouch::Agent other = vouch::Agent::create();
+    std::string wrong = vouch::verify_credential_request(
+        "{\"credential\":" + cred + ",\"publicKey\":\"" + other.public_key_b64() +
+        "\",\"now\":\"" + vouch::detail::iso_now() + "\",\"clockSkewSeconds\":30}");
+    check(wrong.find("\"valid\":false") != std::string::npos,
+          "verify_credential_request refuses another key");
+    bool threw = false;
+    try {
+      vouch::verify_credential_request("{}");
+    } catch (const vouch::VouchError&) {
+      threw = true;
+    }
+    check(threw, "a malformed verify request throws");
   }
 
   if (failures == 0) {

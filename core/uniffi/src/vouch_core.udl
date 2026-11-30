@@ -63,6 +63,33 @@ namespace vouch_core {
     // "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))), proof included.
     [Throws=CoreError]
     string grant_digest(string grant_json);
+    // did:webvh (DIF v1.0), offline: the core never fetches. parse_did_webvh
+    // gives JSON {"scid", "host", "port", "path", "url"} (url: the log's HTTPS
+    // URL) or {"error": {"code", "text"}}.
+    string parse_did_webvh(string did);
+    // Verify a did:webvh log the caller fetched. Request JSON {"did", "log" or
+    // "logB64", "now", "options"}; JSON {"document", "metadata",
+    // "versionNumber", "latestVersionId"} or {"error": {"code", "text",
+    // "entry"}}.
+    [Throws=CoreError]
+    string verify_did_webvh_log(string request_json);
+    // Verify a credential from a did:webvh issuer with its log. Request JSON
+    // {"credential", "issuerLog" or "issuerLogB64", "seenVersionId"} plus the
+    // members of verify_credential_request; logs are checked against the
+    // system clock (or "logNow"). JSON {"proofValid", "timeValid",
+    // "chainValid", "valid", "chainReason", "issuerVersionId",
+    // "issuerLogError", "grantVersionIds", "grantLogErrors"}.
+    [Throws=CoreError]
+    string verify_with_did_webvh_log(string request_json);
+    // Verify a credential with the issuer's keys, grant keys kept apart from
+    // trusted roots. Request JSON {"credential", "publicKey",
+    // "mldsa44PublicKey", "now", "clockSkewSeconds", "trustedRoots",
+    // "requirePostQuantum", "grantKeys", "grantMldsa44Keys", "grantLogs" or
+    // "grantLogsB64", "grantSeenVersionIds", "limits", "logNow"}; JSON
+    // {"proofValid", "timeValid", "chainValid", "valid", "chainReason",
+    // "grantVersionIds", "grantLogErrors"}.
+    [Throws=CoreError]
+    string verify_credential_request(string request_json);
     // The fleet binding rule over credentials presented one by one, root first
     // (each its JSON text): "null", or {"index", "code", "reason"} for the
     // first credential that is not bound to the one before it (by its

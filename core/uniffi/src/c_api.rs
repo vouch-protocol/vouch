@@ -425,9 +425,11 @@ pub extern "C" fn vouch_fleet_revocation_candidates(
 /// {"did:web:yourcompany.com": "<base64>"}. Its DIDs are the trusted starting
 /// points an embedded delegation chain must begin from, and its keys resolve
 /// chain grants whose issuer is not a did:key (a did:key issuer resolves from
-/// the DID itself, and a key given for one must be that key). Returns JSON
-/// {proofValid, timeValid, chainValid, valid, chainReason}. Status and replay
-/// are the caller's, as for vouch_verify.
+/// the DID itself, and a key given for one must be that key). Every key here
+/// also makes its DID a trusted root: to give keys for grant issuers that are
+/// not trusted roots, use vouch_verify_credential_request ("grantKeys").
+/// Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}.
+/// Status and replay are the caller's, as for vouch_verify.
 #[no_mangle]
 pub extern "C" fn vouch_verify_with_root_keys(
     credential_json: *const c_char,
@@ -492,6 +494,90 @@ pub extern "C" fn vouch_grant_digest(
     guard(err_out, move || {
         let grant = cstr_in(grant_json)?;
         core::grant_digest(grant).map_err(|e| e.to_string())
+    })
+}
+
+/// A did:webvh DID (DIF did:webvh v1.0) split into its parts. Returns JSON
+/// {"scid", "host", "port", "path", "url"}, where url is the HTTPS URL of the
+/// DID's log (did.jsonl), or {"error": {"code", "text"}} for a refused DID
+/// (codes: invalidDid, unsupported). The core never fetches: the caller
+/// fetches the log from url (https only, no redirects, a size cap).
+#[no_mangle]
+pub extern "C" fn vouch_parse_did_webvh(
+    did: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || Ok(core::parse_did_webvh(cstr_in(did)?)))
+}
+
+/// Verify a did:webvh log the caller fetched and resolve one version of it,
+/// offline. request_json is {"did", "log" or "logB64", "now", "options"}:
+/// log is the log as text (logB64 its bytes in base64), now a protocol time,
+/// and options (optional) at most one of versionId, versionTime and
+/// versionNumber, plus seenVersionId (the latest versionId seen before for
+/// this DID) and limits ({"maxBytes", "maxEntries", "maxLineBytes",
+/// "maxProofs", "maxUpdateKeys", "maxNextKeyHashes"}, any of them). Returns
+/// JSON {"document", "metadata", "versionNumber", "latestVersionId"}, or
+/// {"error": {"code", "text", "entry"}} when the DID or the log is refused
+/// (codes: invalidDid, notFound, unsupported, deactivated, tooLarge). NULL
+/// (with *err_out set) on a malformed request.
+#[no_mangle]
+pub extern "C" fn vouch_verify_did_webvh_log(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        core::verify_did_webvh_log(cstr_in(request_json)?).map_err(|e| e.to_string())
+    })
+}
+
+/// Verify a credential whose issuer is a did:webvh DID, with the issuer's
+/// log, which the caller fetched. The issuer's key comes from the latest
+/// verified state and must be listed in its assertionMethod; a state that
+/// lists an ML-DSA-44 assertion key requires the post-quantum proof.
+/// request_json is {"credential", "issuerLog" or "issuerLogB64",
+/// "seenVersionId"} plus the members of vouch_verify_credential_request
+/// ("now", "clockSkewSeconds", "trustedRoots", "requirePostQuantum",
+/// "grantKeys", "grantMldsa44Keys", "grantLogs" or "grantLogsB64",
+/// "grantSeenVersionIds", "limits", "logNow"). Every log is checked against
+/// the system clock (or logNow), never against the credential's now. Returns
+/// JSON {"proofValid", "timeValid", "chainValid", "valid", "chainReason",
+/// "issuerVersionId", "issuerLogError", "grantVersionIds",
+/// "grantLogErrors"}: remember issuerVersionId, and each DID's entry in
+/// grantVersionIds, as the version seen for that DID. NULL (with *err_out
+/// set) on a malformed request or an issuer that is not a did:webvh DID.
+#[no_mangle]
+pub extern "C" fn vouch_verify_with_did_webvh_log(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        core::verify_with_did_webvh_log(cstr_in(request_json)?).map_err(|e| e.to_string())
+    })
+}
+
+/// Verify a credential with the issuer's keys the caller holds, as one JSON
+/// request that keeps a delegation chain's grant keys apart from its trusted
+/// roots. request_json is {"credential", "publicKey" (base64 Ed25519),
+/// "mldsa44PublicKey" (optional, base64; giving it requires the
+/// post-quantum proof), "now", "clockSkewSeconds" (0 to 120, default 0),
+/// "trustedRoots" (the DIDs a chain must start from; without it a chain is
+/// refused), "requirePostQuantum", "grantKeys" (DID to base64 Ed25519 key:
+/// resolves a grant signature, never makes its DID a trusted root),
+/// "grantMldsa44Keys", "grantLogs" or "grantLogsB64" (DID to the did:webvh
+/// grant issuer's did.jsonl, fetched by the caller), "grantSeenVersionIds"
+/// (DID to the versionId seen before), "limits", "logNow" (a fixed log
+/// clock for tests; the system clock otherwise)}. Returns JSON
+/// {"proofValid", "timeValid", "chainValid", "valid", "chainReason",
+/// "grantVersionIds", "grantLogErrors"}. NULL (with *err_out set) on a
+/// malformed request.
+#[no_mangle]
+pub extern "C" fn vouch_verify_credential_request(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        core::verify_credential_request(cstr_in(request_json)?).map_err(|e| e.to_string())
     })
 }
 
@@ -1163,6 +1249,186 @@ mod tests {
             "/../../test-vectors/delegation-chain/flat.json"
         );
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    fn did_webvh_vector() -> serde_json::Value {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/did-webvh/vector.json"
+        );
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn did_webvh_matches_every_shared_case() {
+        let v = did_webvh_vector();
+        let parse_cases = v["parse"].as_array().unwrap();
+        for case in parse_cases {
+            let got = call(vouch_parse_did_webvh, case["did"].as_str().unwrap()).unwrap();
+            let got: serde_json::Value = serde_json::from_str(&got).unwrap();
+            assert_eq!(got, case["expected"], "{}", case["name"]);
+        }
+        let log_cases = v["logs"].as_array().unwrap();
+        for case in log_cases {
+            let mut req = serde_json::json!({
+                "did": case["did"], "now": case["now"], "options": case["options"],
+            });
+            match case.get("log_b64") {
+                Some(b64) => req["logB64"] = b64.clone(),
+                None => req["log"] = case["log"].clone(),
+            }
+            let got = call(vouch_verify_did_webvh_log, &req.to_string()).unwrap();
+            let got: serde_json::Value = serde_json::from_str(&got).unwrap();
+            // The exact code, text and entry, or the document and metadata.
+            assert_eq!(got, case["expected"], "{}", case["name"]);
+        }
+        assert_eq!((parse_cases.len(), log_cases.len()), (86, 185));
+
+        // A malformed request is an error, never a refusal.
+        assert!(call(vouch_verify_did_webvh_log, "[]").is_err());
+        assert!(call(
+            vouch_verify_did_webvh_log,
+            r#"{"did":"x","log":"","now":"bad"}"#
+        )
+        .is_err());
+        let mut err = ptr::null_mut();
+        assert!(vouch_parse_did_webvh(ptr::null(), &mut err).is_null());
+        assert!(!err.is_null());
+        vouch_string_free(err);
+
+        // The credential path: an issuer's key from its verified log.
+        let create = v["logs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "create")
+            .unwrap();
+        let did = create["did"].as_str().unwrap();
+        let mut seed = [0u8; 32];
+        seed[31] = 100; // the vector's assertion key
+        let cred = vouch_core::credentials::build_vouch_credential(
+            &vouch_core::credentials::BuildCredentialOptions {
+                issuer_did: did.into(),
+                credential_id: "urn:uuid:00000000-0000-4000-8000-000000000002".into(),
+                intent: serde_json::json!({"action": "read", "target": "t", "resource": "r"}),
+                valid_from: "2026-11-29T23:59:00Z".into(),
+                valid_until: "2026-11-30T00:04:00Z".into(),
+                reputation_score: None,
+                delegation_chain: None,
+                credential_status: None,
+            },
+        )
+        .unwrap();
+        let signed = vouch_core::data_integrity::sign(
+            &cred,
+            &seed,
+            &vouch_core::data_integrity::BuildProofOptions::new(
+                format!("{did}#key-1"),
+                "2026-11-30T00:00:00Z",
+            ),
+        )
+        .unwrap();
+        let req = serde_json::json!({
+            "credential": signed, "issuerLog": create["log"],
+            "now": "2026-11-30T00:00:00Z", "trustedRoots": [],
+        });
+        let out: serde_json::Value =
+            serde_json::from_str(&call(vouch_verify_with_did_webvh_log, &req.to_string()).unwrap())
+                .unwrap();
+        assert_eq!(out["valid"], true, "{out}");
+        assert_eq!(
+            out["issuerVersionId"],
+            create["expected"]["latestVersionId"]
+        );
+        let mut wrong = req.clone();
+        wrong["issuerLog"] = serde_json::json!("{}\n");
+        let out: serde_json::Value = serde_json::from_str(
+            &call(vouch_verify_with_did_webvh_log, &wrong.to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(out["valid"], false);
+        assert_eq!(out["issuerLogError"]["code"], "invalidDid");
+        assert_eq!(out["grantVersionIds"], serde_json::json!({}));
+
+        // The log is checked against the system clock, not the credential's
+        // now; logNow fixes the log clock.
+        let mut early = req.clone();
+        early["logNow"] = serde_json::json!("2025-06-01T00:00:00Z");
+        let out: serde_json::Value = serde_json::from_str(
+            &call(vouch_verify_with_did_webvh_log, &early.to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            out["issuerLogError"]["text"],
+            "a versionTime is more than five minutes in the future"
+        );
+
+        // The general request: the did:webvh DID as a grant issuer, its key
+        // from its log, and grant keys that never make a trusted root.
+        let leaf_seed = [7u8; 32];
+        let leaf = vouch_core::keys::Ed25519KeyPair::from_seed(&leaf_seed);
+        let leaf_did = leaf.did_key();
+        let grant = vouch_core::data_integrity::sign(
+            &serde_json::json!({
+                "@context": ["https://www.w3.org/ns/credentials/v2"],
+                "type": ["VerifiableCredential", "VouchCredential"],
+                "issuer": did,
+                "validFrom": "2026-04-26T09:00:00Z",
+                "validUntil": "2026-04-26T12:00:00Z",
+                "credentialSubject": {"id": did, "vouchVersion": "1.0", "intent": {
+                    "action": "read", "target": "t", "resource": "https://x/a",
+                    "delegatee": leaf_did}}
+            }),
+            &seed,
+            &vouch_core::data_integrity::BuildProofOptions::new(
+                format!("{did}#key-1"),
+                "2026-04-26T09:00:00Z",
+            ),
+        )
+        .unwrap();
+        let leaf_cred = vouch_core::data_integrity::sign(
+            &serde_json::json!({
+                "@context": ["https://www.w3.org/ns/credentials/v2"],
+                "type": ["VerifiableCredential", "VouchCredential"],
+                "issuer": leaf_did,
+                "validFrom": "2026-04-26T10:00:00Z",
+                "validUntil": "2026-04-26T10:05:00Z",
+                "credentialSubject": {"id": leaf_did, "vouchVersion": "1.0",
+                    "intent": {"action": "read", "target": "t", "resource": "https://x/a/b"},
+                    "delegationChain": [
+                        {"issuer": did, "subject": leaf_did, "parentCredential": grant}]}
+            }),
+            &leaf_seed,
+            &vouch_core::data_integrity::BuildProofOptions::new(
+                format!("{leaf_did}#{}", leaf_did.trim_start_matches("did:key:")),
+                "2026-04-26T10:00:00Z",
+            ),
+        )
+        .unwrap();
+        let general = |extra: serde_json::Value| -> serde_json::Value {
+            let mut r = serde_json::json!({
+                "credential": leaf_cred, "publicKey": b64(&leaf.public_key()),
+                "now": "2026-04-26T10:01:00Z", "clockSkewSeconds": 30,
+            });
+            for (k, v) in extra.as_object().unwrap() {
+                r[k] = v.clone();
+            }
+            serde_json::from_str(&call(vouch_verify_credential_request, &r.to_string()).unwrap())
+                .unwrap()
+        };
+        let out =
+            general(serde_json::json!({"trustedRoots": [did], "grantLogs": {did: create["log"]}}));
+        assert_eq!(out["valid"], true, "{out}");
+        assert_eq!(
+            out["grantVersionIds"][did],
+            create["expected"]["latestVersionId"]
+        );
+        let out = general(serde_json::json!({"trustedRoots": [did]}));
+        assert_eq!(out["chainReason"], "delegation_issuer_key_unresolved");
+        let root_key = b64(&vouch_core::keys::Ed25519KeyPair::from_seed(&seed).public_key());
+        let out = general(serde_json::json!({"trustedRoots": [], "grantKeys": {did: root_key}}));
+        assert_eq!(out["chainReason"], "untrusted_principal");
+        assert!(call(vouch_verify_credential_request, "{}").is_err());
     }
 
     #[test]

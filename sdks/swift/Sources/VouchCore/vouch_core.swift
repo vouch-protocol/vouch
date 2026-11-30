@@ -1334,6 +1334,13 @@ public func mldsa44Verify(publicKey: Data, message: Data, signature: Data)throws
     )
 })
 }
+public func parseDidWebvh(did: String) -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vouch_core_uniffi_fn_func_parse_did_webvh(
+        FfiConverterString.lower(did),$0
+    )
+})
+}
 public func presentedChainProblem(credentials: [String]) -> String {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_vouch_core_uniffi_fn_func_presented_chain_problem(
@@ -2231,12 +2238,26 @@ public func verifyComposite(credentialJson: String, ed25519Public: Data, mldsaPu
     )
 })
 }
+public func verifyCredentialRequest(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_verify_credential_request(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
 public func verifyDelegatedChain(credentials: [String], trustedRoots: [String: Data], options: FleetOptions)throws  -> FleetResult {
     return try  FfiConverterTypeFleetResult.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_delegated_chain(
         FfiConverterSequenceString.lower(credentials),
         FfiConverterDictionaryStringData.lower(trustedRoots),
         FfiConverterTypeFleetOptions.lower(options),$0
+    )
+})
+}
+public func verifyDidWebvhLog(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_verify_did_webvh_log(
+        FfiConverterString.lower(requestJson),$0
     )
 })
 }
@@ -2262,6 +2283,13 @@ public func verifyStatus(credentialStatusJson: String, statusListCredentialJson:
     uniffi_vouch_core_uniffi_fn_func_verify_status(
         FfiConverterString.lower(credentialStatusJson),
         FfiConverterString.lower(statusListCredentialJson),$0
+    )
+})
+}
+public func verifyWithDidWebvhLog(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_verify_with_did_webvh_log(
+        FfiConverterString.lower(requestJson),$0
     )
 })
 }
@@ -2368,6 +2396,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_mldsa44_verify() != 56375) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_parse_did_webvh() != 54647) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_presented_chain_problem() != 49456) {
@@ -2697,7 +2728,13 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vouch_core_uniffi_checksum_func_verify_composite() != 16114) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_credential_request() != 32334) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vouch_core_uniffi_checksum_func_verify_delegated_chain() != 52418) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_did_webvh_log() != 16474) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_verify_dual() != 159) {
@@ -2707,6 +2744,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_verify_status() != 26347) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_with_did_webvh_log() != 6766) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_verify_with_keys() != 26138) {

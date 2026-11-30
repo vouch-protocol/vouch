@@ -197,5 +197,93 @@ for (const c of flat.cases) {
 }
 ok(`verifyWithRoots matches all ${flat.cases.length} flat chain cases`, flatFailures === 0);
 
+// did:webvh v1.0: every shared parse and log case, exactly (code, text and
+// entry for a refusal; document and metadata for a resolution).
+const webvh = rd('../../test-vectors/did-webvh/vector.json');
+const same = (a, b) => core.canonicalize(JSON.stringify(a)) === core.canonicalize(JSON.stringify(b));
+const parseMisses = webvh.parse.filter((c) => !same(JSON.parse(core.parseDidWebvh(c.did)), c.expected));
+parseMisses.forEach((c) => console.log(`    parse case ${c.name}: ${core.parseDidWebvh(c.did)}`));
+ok(`parseDidWebvh matches all ${webvh.parse.length} shared parse cases`, parseMisses.length === 0 && webvh.parse.length === 86);
+const webvhRequest = (c) => {
+  const req = { did: c.did, now: c.now, options: c.options };
+  if (c.log_b64 !== undefined) req.logB64 = c.log_b64; else req.log = c.log;
+  return JSON.stringify(req);
+};
+const logMisses = webvh.logs.filter((c) => !same(JSON.parse(core.verifyDidWebvhLog(webvhRequest(c))), c.expected));
+logMisses.forEach((c) => console.log(`    log case ${c.name}: ${core.verifyDidWebvhLog(webvhRequest(c)).slice(0, 200)}`));
+ok(`verifyDidWebvhLog matches all ${webvh.logs.length} shared log cases`, logMisses.length === 0 && webvh.logs.length === 185);
+ok('verifyDidWebvhLog throws on a malformed request', refuses(() => core.verifyDidWebvhLog('{"did":"x","log":"","now":"bad"}')));
+const webvhCreate = webvh.logs.find((c) => c.name === 'create');
+// A credential from the did:webvh issuer, signed with the key its state lists
+// for assertions (seed 100: the number 100 as 32 big-endian bytes).
+const seed100 = Buffer.from([...new Array(31).fill(0), 100]).toString('base64');
+const webvhCredential = JSON.parse(core.sign(JSON.stringify({
+  '@context': ['https://www.w3.org/ns/credentials/v2', 'https://vouch-protocol.com/contexts/v1'],
+  id: 'urn:uuid:00000000-0000-4000-8000-000000000003',
+  type: ['VerifiableCredential', 'VouchCredential'],
+  issuer: webvhCreate.did,
+  validFrom: '2026-11-29T23:59:00Z',
+  validUntil: '2026-11-30T00:04:00Z',
+  credentialSubject: { id: webvhCreate.did, vouchVersion: '1.0', intent: { action: 'read', target: 't', resource: 'r' } },
+}), seed100, `${webvhCreate.did}#key-1`, '2026-11-30T00:00:00Z'));
+const webvhVerify = (log) => JSON.parse(core.verifyWithDidWebvhLog(JSON.stringify({
+  credential: webvhCredential, issuerLog: log, now: '2026-11-30T00:00:00Z', trustedRoots: [],
+})));
+ok('verifyWithDidWebvhLog takes the key from the verified log',
+  webvhVerify(webvhCreate.log).valid === true && webvhVerify(webvhCreate.log).issuerVersionId === webvhCreate.expected.latestVersionId);
+ok('verifyWithDidWebvhLog: a log that does not verify gives no key',
+  webvhVerify('').valid === false && webvhVerify('').issuerLogError.text === 'the DID log is empty');
+ok('verifyWithDidWebvhLog throws for an issuer that is not did:webvh',
+  refuses(() => core.verifyWithDidWebvhLog(JSON.stringify({ credential: { ...webvhCredential, issuer: 'did:web:example.com' }, issuerLog: webvhCreate.log, now: webvhCreate.now }))));
+
+// The log clock is Date.now(), never the credential's now: a credential
+// checked at a time before the log's first entry still gets its key; logNow
+// fixes the log clock (tests, replays).
+const earlyCredential = JSON.parse(core.sign(JSON.stringify({
+  ...webvhCredential, proof: undefined, validFrom: '2025-05-31T23:59:00Z', validUntil: '2025-06-01T00:04:00Z',
+}), seed100, `${webvhCreate.did}#key-1`, '2025-06-01T00:00:00Z'));
+const earlyVerify = (extra) => JSON.parse(core.verifyWithDidWebvhLog(JSON.stringify({
+  credential: earlyCredential, issuerLog: webvhCreate.log, now: '2025-06-01T00:00:00Z', ...extra,
+})));
+ok('verifyWithDidWebvhLog checks the log against Date.now(), not the credential\'s now', earlyVerify({}).valid === true);
+ok('verifyWithDidWebvhLog: logNow fixes the log clock',
+  earlyVerify({ logNow: '2025-06-01T00:00:00Z' }).issuerLogError?.text === 'a versionTime is more than five minutes in the future');
+// The reference's check order: the log before the form of seenVersionId, the
+// DID before a second query; and the caps on the limits.
+ok('verifyDidWebvhLog refuses the log before reading seenVersionId',
+  JSON.parse(core.verifyDidWebvhLog(JSON.stringify({ did: webvhCreate.did, log: '', now: webvhCreate.now, options: { seenVersionId: 'garbage' } }))).error?.text === 'the DID log is empty');
+ok('verifyDidWebvhLog refuses the DID before two queries',
+  JSON.parse(core.verifyDidWebvhLog(JSON.stringify({ did: 'did:webvh:x:example.com', log: webvhCreate.log, now: webvhCreate.now, options: { versionId: 'x', versionNumber: 1 } }))).error?.text === 'the SCID is not 46 base58btc characters');
+ok('verifyDidWebvhLog: limits cannot be raised past their caps',
+  ['maxEntries', 'maxProofs', 'maxUpdateKeys', 'maxNextKeyHashes'].every((k) =>
+    refuses(() => core.verifyDidWebvhLog(JSON.stringify({ did: webvhCreate.did, log: webvhCreate.log, now: webvhCreate.now, options: { limits: { [k]: 1001 } } })))));
+// A did:webvh grant issuer: its key from its log, grant keys kept apart from
+// the trusted roots.
+const leafDid = core.didKeyFromEd25519(pub);
+const webvhGrant = JSON.parse(core.sign(JSON.stringify({
+  '@context': ['https://www.w3.org/ns/credentials/v2'], type: ['VerifiableCredential', 'VouchCredential'],
+  issuer: webvhCreate.did, validFrom: '2026-04-26T09:00:00Z', validUntil: '2026-04-26T12:00:00Z',
+  credentialSubject: { id: webvhCreate.did, vouchVersion: '1.0', intent: { action: 'read', target: 't', resource: 'https://x/a', delegatee: leafDid } },
+}), seed100, `${webvhCreate.did}#key-1`, '2026-04-26T09:00:00Z'));
+const chainedLeaf = core.sign(JSON.stringify({
+  '@context': ['https://www.w3.org/ns/credentials/v2'], type: ['VerifiableCredential', 'VouchCredential'],
+  issuer: leafDid, validFrom: '2026-04-26T10:00:00Z', validUntil: '2026-04-26T10:05:00Z',
+  credentialSubject: { id: leafDid, vouchVersion: '1.0', intent: { action: 'read', target: 't', resource: 'https://x/a/b' },
+    delegationChain: [{ issuer: webvhCreate.did, subject: leafDid, parentCredential: webvhGrant }] },
+}), seed, `${leafDid}#${leafDid.slice('did:key:'.length)}`, '2026-04-26T10:00:00Z');
+const general = (extra) => JSON.parse(core.verifyCredentialRequest(JSON.stringify({
+  credential: JSON.parse(chainedLeaf), publicKey: pub, now: '2026-04-26T10:01:00Z', clockSkewSeconds: 30, ...extra,
+})));
+const fromLog = general({ trustedRoots: [webvhCreate.did], grantLogs: { [webvhCreate.did]: webvhCreate.log } });
+ok('verifyCredentialRequest takes a did:webvh grant issuer\'s key from its log',
+  fromLog.valid === true && fromLog.grantVersionIds[webvhCreate.did] === webvhCreate.expected.latestVersionId);
+ok('verifyCredentialRequest: no log, no key',
+  general({ trustedRoots: [webvhCreate.did] }).chainReason === 'delegation_issuer_key_unresolved');
+const root100 = JSON.parse(core.decodeMultikey(JSON.parse(webvhCreate.log.trim()).state.verificationMethod[0].publicKeyMultibase)).raw_b64;
+ok('verifyCredentialRequest: a grant key never makes a trusted root',
+  root100 !== undefined && general({ trustedRoots: [], grantKeys: { [webvhCreate.did]: root100 } }).chainReason === 'untrusted_principal'
+  && general({ trustedRoots: [webvhCreate.did], grantKeys: { [webvhCreate.did]: root100 } }).valid === true);
+ok('verifyCredentialRequest throws on a malformed request', refuses(() => core.verifyCredentialRequest('{}')));
+
 console.log(`\nTOTAL: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

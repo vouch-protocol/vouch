@@ -127,6 +127,35 @@ final class VouchCoreTests: XCTestCase {
         XCTAssertNotEqual(key, try Vouch.replayKey(issuer: "did:web:a.example", proofValue: "z3abd"))
     }
 
+    func testDidWebvhParsesAndVerifiesALogOffline() throws {
+        XCTAssertTrue(Vouch.parseDidWebvh("did:webvh:QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ:example.com%3A3000:dids:issuer")
+            .contains(#""url":"https://example.com:3000/dids/issuer/did.jsonl""#))
+        XCTAssertTrue(Vouch.parseDidWebvh("did:web:example.com").contains(#""code":"invalidDid""#))
+
+        // A log from the did:webvh test suite (basic-create, python), as it is.
+        let log = #"{"versionId": "1-QmWFwGhwjwRBMcQRzHHSQwpebk7iQ8CKd8rihrzbU1BGRt", "versionTime": "2000-01-01T00:00:00Z", "parameters": {"updateKeys": ["z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG"], "portable": false, "watchers": [], "witness": {}, "deactivated": false, "method": "did:webvh:1.0", "scid": "QmXhVjFG6EBTosDastaaHMRypm2qSv4SMGctADsx878Yux"}, "state": {"@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"], "id": "did:webvh:QmXhVjFG6EBTosDastaaHMRypm2qSv4SMGctADsx878Yux:example.com", "controller": "did:webvh:QmXhVjFG6EBTosDastaaHMRypm2qSv4SMGctADsx878Yux:example.com", "verificationMethod": [{"type": "Multikey", "publicKeyMultibase": "z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG", "purpose": "authentication", "id": "did:webvh:QmXhVjFG6EBTosDastaaHMRypm2qSv4SMGctADsx878Yux:example.com#P5RDjVJG"}], "authentication": ["did:webvh:QmXhVjFG6EBTosDastaaHMRypm2qSv4SMGctADsx878Yux:example.com#P5RDjVJG"], "assertionMethod": [], "keyAgreement": [], "capabilityDelegation": [], "capabilityInvocation": []}, "proof": [{"type": "DataIntegrityProof", "cryptosuite": "eddsa-jcs-2022", "verificationMethod": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG#z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG", "created": "2000-01-01T00:00:00Z", "proofPurpose": "assertionMethod", "proofValue": "z33ApmedSA2ebP5dknMvrUvZLMB1UoNtaSu6bZkRVELao2QxwFB1pSSQQ4MrLidZ8jXCCic8Y4CqMAiUrmrnN3tyg"}]}"# + "\n"
+        func request(_ log: String) throws -> String {
+            let body: [String: Any] = [
+                "did": "did:webvh:QmXhVjFG6EBTosDastaaHMRypm2qSv4SMGctADsx878Yux:example.com",
+                "log": log,
+                "now": "2026-11-30T00:00:00Z",
+            ]
+            return String(decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self)
+        }
+        let resolved = try Vouch.verifyDidWebvhLog(try request(log))
+        XCTAssertTrue(resolved.contains(#""latestVersionId":"1-QmWFwGhwjwRBMcQRzHHSQwpebk7iQ8CKd8rihrzbU1BGRt""#))
+        // One changed character refuses the whole log, with a fixed code.
+        let tampered = log.replacingOccurrences(of: "2000-01-01T00:00:00Z", with: "2000-01-01T00:00:01Z")
+        XCTAssertTrue(try Vouch.verifyDidWebvhLog(try request(tampered)).contains(#""code":"invalidDid""#))
+        // A malformed request throws.
+        XCTAssertThrowsError(try Vouch.verifyDidWebvhLog(#"{"did":"x","log":"","now":"bad"}"#))
+        XCTAssertThrowsError(try Vouch.verifyWithDidWebvhLog("{}"))
+        XCTAssertThrowsError(try Vouch.verifyCredentialRequest("{}"))
+        // The log is refused before the form of seenVersionId is read.
+        let early = #"{"did":"did:webvh:QmXhVjFG6EBTosDastaaHMRypm2qSv4SMGctADsx878Yux:example.com","log":"","now":"2026-11-30T00:00:00Z","options":{"seenVersionId":"garbage"}}"#
+        XCTAssertTrue(try Vouch.verifyDidWebvhLog(early).contains("the DID log is empty"))
+    }
+
     func testGrantDigestMatchesTheSharedVector() throws {
         // The jcs_canonical_form entry of test-vectors/delegation-chain/flat.json:
         // the digest is over the JCS form (keys in UTF-16 order, shortest numbers).

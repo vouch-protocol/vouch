@@ -335,6 +335,86 @@ class VouchTest {
     }
 
     @Test
+    void didWebvhParsesAndVerifiesALogOffline() throws Exception {
+        String parsed = Vouch.parseDidWebvh("did:webvh:QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ:example.com%3A3000:dids:issuer");
+        assertTrue(parsed.contains("\"url\":\"https://example.com:3000/dids/issuer/did.jsonl\""), parsed);
+        assertTrue(Vouch.parseDidWebvh("did:web:example.com").contains("\"code\":\"invalidDid\""));
+
+        // A log from the did:webvh test suite, read as it is.
+        String did = "did:webvh:QmXhVjFG6EBTosDastaaHMRypm2qSv4SMGctADsx878Yux:example.com";
+        String log = Files.readString(Path.of("../../test-vectors/did-webvh/suite/basic-create--python.jsonl"));
+        String request = "{\"did\":" + VouchCredentials.str(did) + ",\"log\":" + VouchCredentials.str(log) + ",\"now\":\"2026-11-30T00:00:00Z\"}";
+        String resolved = Vouch.verifyDidWebvhLog(request);
+        assertTrue(resolved.contains("\"latestVersionId\":\"1-QmWFwGhwjwRBMcQRzHHSQwpebk7iQ8CKd8rihrzbU1BGRt\""), resolved);
+        assertTrue(resolved.contains("\"versionNumber\":1"), resolved);
+
+        // One changed byte refuses the whole log, with a fixed code and text.
+        String tampered = request.replace("2000-01-01T00:00:00Z", "2000-01-01T00:00:01Z");
+        assertTrue(Vouch.verifyDidWebvhLog(tampered).contains("\"code\":\"invalidDid\""));
+        // A malformed request is an exception, not a refusal.
+        assertThrows(RuntimeException.class, () -> Vouch.verifyDidWebvhLog("{\"did\":\"x\",\"log\":\"\",\"now\":\"bad\"}"));
+        assertThrows(RuntimeException.class, () -> Vouch.verifyWithDidWebvhLog("{}"));
+
+        // The log is refused before the form of seenVersionId is read, and
+        // limits cannot be raised past their caps.
+        String early = "{\"did\":" + VouchCredentials.str(did) + ",\"log\":\"\",\"now\":\"2026-11-30T00:00:00Z\","
+                + "\"options\":{\"seenVersionId\":\"garbage\"}}";
+        assertTrue(Vouch.verifyDidWebvhLog(early).contains("the DID log is empty"));
+        assertThrows(RuntimeException.class, () -> Vouch.verifyDidWebvhLog(
+                request.replace("\"now\":", "\"options\":{\"limits\":{\"maxEntries\":1001}},\"now\":")));
+    }
+
+    /** The log test-vectors/did-webvh/example.jsonl hosts for its DID, made for the Ed25519 seed 100 (the number 100 as 32 big-endian bytes). */
+    private static final String EXAMPLE_DID = "did:webvh:QmcVV8gJhTXGJBjbTmpfeuUS1GrHyUr8ntX7u4kePMGiFy:example.com";
+    private static final String SEED_100 = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGQ=";
+    /** The Ed25519 public key of seed 100 (the example log's z6MkeaCBF6LB9rddbnhdBwywJhbJiX2LVXiQjUgaQzBFo4i7). */
+    private static final String PUBLIC_100 = "AcaxKSasjLh3j5es5N5ubXGMJCES3JPVEWYwPGEQS8w=";
+
+    @Test
+    void aDidWebvhGrantIssuerTakesItsKeyFromItsLog() throws Exception {
+        String log = Files.readString(Path.of("../../test-vectors/did-webvh/example.jsonl"));
+        String leaf = Vouch.generateEd25519();
+        String leafDid = field(leaf, "did_key");
+        String grant = Vouch.sign("{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],"
+                + "\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"" + EXAMPLE_DID + "\","
+                + "\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
+                + "\"credentialSubject\":{\"id\":\"" + EXAMPLE_DID + "\",\"vouchVersion\":\"1.0\",\"intent\":{"
+                + "\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/a\",\"delegatee\":\"" + leafDid + "\"}}}",
+                SEED_100, EXAMPLE_DID + "#key-1", "2026-04-26T09:00:00Z");
+        String cred = Vouch.sign("{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],"
+                + "\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"" + leafDid + "\","
+                + "\"validFrom\":\"2026-04-26T10:00:00Z\",\"validUntil\":\"2026-04-26T10:05:00Z\","
+                + "\"credentialSubject\":{\"id\":\"" + leafDid + "\",\"vouchVersion\":\"1.0\",\"intent\":{"
+                + "\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/a/b\"},"
+                + "\"delegationChain\":[{\"issuer\":\"" + EXAMPLE_DID + "\",\"subject\":\"" + leafDid + "\","
+                + "\"parentCredential\":" + grant + "}]}}",
+                field(leaf, "seed_b64"), leafDid + "#" + leafDid.substring("did:key:".length()), "2026-04-26T10:00:00Z");
+        String base = "{\"credential\":" + cred + ",\"publicKey\":\"" + field(leaf, "public_b64")
+                + "\",\"now\":\"2026-04-26T10:01:00Z\",\"clockSkewSeconds\":30";
+
+        // The root's key comes from its verified log, and its version is reported.
+        String ok = Vouch.verifyCredentialRequest(base + ",\"trustedRoots\":[\"" + EXAMPLE_DID + "\"],"
+                + "\"grantLogs\":{\"" + EXAMPLE_DID + "\":" + VouchCredentials.str(log) + "}}");
+        assertTrue(ok.contains("\"valid\":true"), ok);
+        assertTrue(ok.contains("\"grantVersionIds\":{\"" + EXAMPLE_DID + "\":\"1-QmUni12HE8NGkk9eSmijWiRnJKQqRh7A3mCQQanpKCa6hq\"}"), ok);
+        // No log: no key.
+        String none = Vouch.verifyCredentialRequest(base + ",\"trustedRoots\":[\"" + EXAMPLE_DID + "\"]}");
+        assertTrue(none.contains("\"chainReason\":\"delegation_issuer_key_unresolved\""), none);
+        // A grant key resolves the signature but never makes a trusted root.
+        String untrusted = Vouch.verifyCredentialRequest(base + ",\"trustedRoots\":[],"
+                + "\"grantKeys\":{\"" + EXAMPLE_DID + "\":\"" + PUBLIC_100 + "\"}}");
+        assertTrue(untrusted.contains("\"chainReason\":\"untrusted_principal\""), untrusted);
+        String trusted = Vouch.verifyCredentialRequest(base + ",\"trustedRoots\":[\"" + EXAMPLE_DID + "\"],"
+                + "\"grantKeys\":{\"" + EXAMPLE_DID + "\":\"" + PUBLIC_100 + "\"}}");
+        assertTrue(trusted.contains("\"valid\":true"), trusted);
+        // A fixed log clock before the log's first entry refuses the log.
+        String fixed = Vouch.verifyCredentialRequest(base + ",\"trustedRoots\":[\"" + EXAMPLE_DID + "\"],"
+                + "\"grantLogs\":{\"" + EXAMPLE_DID + "\":" + VouchCredentials.str(log) + "},\"logNow\":\"2025-06-01T00:00:00Z\"}");
+        assertTrue(fixed.contains("a versionTime is more than five minutes in the future"), fixed);
+        assertThrows(RuntimeException.class, () -> Vouch.verifyCredentialRequest("{}"));
+    }
+
+    @Test
     void grantDigestMatchesTheSharedVector() throws Exception {
         String vec = Files.readString(Path.of("../../test-vectors/delegation-chain/flat.json"));
         int at = vec.indexOf("\"digests\"");

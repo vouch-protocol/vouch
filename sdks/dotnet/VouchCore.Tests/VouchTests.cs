@@ -307,6 +307,59 @@ public class VouchTests
     }
 
     [Fact]
+    public void DidWebvhMatchesEverySharedCase()
+    {
+        var vec = Parse(File.ReadAllText("did-webvh-vector.json"));
+        var parseCases = vec.GetProperty("parse").EnumerateArray().ToList();
+        foreach (var c in parseCases)
+        {
+            var got = Vouch.ParseDidWebvh(c.GetProperty("did").GetString()!);
+            Assert.Equal(Vouch.Canonicalize(c.GetProperty("expected").GetRawText()), Vouch.Canonicalize(got));
+        }
+        var logCases = vec.GetProperty("logs").EnumerateArray().ToList();
+        foreach (var c in logCases)
+        {
+            var request = new Dictionary<string, object?>
+            {
+                ["did"] = c.GetProperty("did").GetString(),
+                ["now"] = c.GetProperty("now").GetString(),
+                ["options"] = c.GetProperty("options"),
+            };
+            if (c.TryGetProperty("log_b64", out var b64))
+            {
+                request["logB64"] = b64.GetString();
+            }
+            else
+            {
+                request["log"] = c.GetProperty("log").GetString();
+            }
+            var got = Vouch.VerifyDidWebvhLog(JsonSerializer.Serialize(request));
+            // The exact code, text and entry, or the document and metadata.
+            Assert.Equal(Vouch.Canonicalize(c.GetProperty("expected").GetRawText()), Vouch.Canonicalize(got));
+        }
+        Assert.Equal(86, parseCases.Count);
+        Assert.Equal(185, logCases.Count);
+        // A malformed request is an exception, never a refusal.
+        Assert.Throws<VouchException>(() => Vouch.VerifyDidWebvhLog("{\"did\":\"x\",\"log\":\"\",\"now\":\"bad\"}"));
+        Assert.Throws<VouchException>(() => Vouch.VerifyWithDidWebvhLog("{}"));
+        Assert.Throws<VouchException>(() => Vouch.VerifyCredentialRequest("{}"));
+        // The log is refused before the form of seenVersionId is read, and
+        // limits cannot be raised past their caps.
+        var did = logCases[0].GetProperty("did").GetString();
+        var early = Vouch.VerifyDidWebvhLog(JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["did"] = did, ["log"] = "", ["now"] = "2026-11-30T00:00:00Z",
+            ["options"] = new Dictionary<string, object?> { ["seenVersionId"] = "garbage" },
+        }));
+        Assert.Contains("the DID log is empty", early);
+        Assert.Throws<VouchException>(() => Vouch.VerifyDidWebvhLog(JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["did"] = did, ["log"] = "", ["now"] = "2026-11-30T00:00:00Z",
+            ["options"] = new Dictionary<string, object?> { ["limits"] = new Dictionary<string, object?> { ["maxEntries"] = 1001 } },
+        })));
+    }
+
+    [Fact]
     public void GrantDigestMatchesTheSharedVector()
     {
         var vec = Parse(File.ReadAllText("flat-delegation-vector.json"));

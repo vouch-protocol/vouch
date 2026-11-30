@@ -355,6 +355,34 @@ int main(int argc, char **argv) {
     vouch_string_free(err);
     err = NULL;
 
+    /* did:webvh: a DID's log URL, and a log the caller holds, verified
+     * offline (a log copied from the did:webvh test suite). */
+    char *parsed = vouch_parse_did_webvh(
+        "did:webvh:QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ:example.com", &err);
+    ok("did:webvh DID to its log URL",
+       parsed && strstr(parsed, "\"url\":\"https://example.com/.well-known/did.jsonl\""));
+    vouch_string_free(parsed);
+    vouch_string_free(err);
+    err = NULL;
+    char *empty_log = vouch_verify_did_webvh_log(
+        "{\"did\":\"did:webvh:QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ:example.com\","
+        "\"log\":\"\",\"now\":\"2026-11-30T00:00:00Z\"}",
+        &err);
+    ok("an empty did:webvh log is refused with its code and text",
+       empty_log && strstr(empty_log, "\"code\":\"invalidDid\"") &&
+           strstr(empty_log, "\"text\":\"the DID log is empty\""));
+    vouch_string_free(empty_log);
+    vouch_string_free(err);
+    err = NULL;
+
+    /* One verify request that keeps a chain's grant keys apart from its
+     * trusted roots: a malformed request is an error, never a verdict. */
+    char *bad_request = vouch_verify_credential_request("{}", &err);
+    ok("a malformed verify request is an error", bad_request == NULL && err != NULL);
+    vouch_string_free(bad_request);
+    vouch_string_free(err);
+    err = NULL;
+
     vouch_string_free(got_digest);
     free(root_grant);
     free(want_digest);

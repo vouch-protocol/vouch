@@ -34,6 +34,10 @@ public static class Vouch
     [DllImport(Lib)] private static extern IntPtr vouch_verify_status([MarshalAs(UnmanagedType.LPUTF8Str)] string csJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string slJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_replay_key([MarshalAs(UnmanagedType.LPUTF8Str)] string issuer, [MarshalAs(UnmanagedType.LPUTF8Str)] string proofValue, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_grant_digest([MarshalAs(UnmanagedType.LPUTF8Str)] string grantJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_parse_did_webvh([MarshalAs(UnmanagedType.LPUTF8Str)] string did, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_verify_did_webvh_log([MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_verify_with_did_webvh_log([MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_verify_credential_request([MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_presented_chain_problem([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialsJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_delegated_chain([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialsJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string trustedRootsJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string optionsJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_fleet_revocation_candidates([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialsJson, out IntPtr err);
@@ -109,6 +113,22 @@ public static class Vouch
     public static string GrantDigest(string grantJson)
         => Take(vouch_grant_digest(grantJson, out var err), err);
 
+    /// <summary>A did:webvh DID (DIF did:webvh v1.0) split into its parts: JSON {"scid", "host", "port", "path", "url"}, where url is the HTTPS URL of the DID's log (did.jsonl), or {"error": {"code", "text"}} for a refused DID. The core never fetches: fetch the log from url (https only, no redirects, a size cap).</summary>
+    public static string ParseDidWebvh(string did)
+        => Take(vouch_parse_did_webvh(did, out var err), err);
+
+    /// <summary>Verify a did:webvh log you fetched and resolve one version of it, offline. The request is JSON {"did", "log" or "logB64", "now", "options"} (options: at most one of versionId, versionTime and versionNumber, plus seenVersionId and limits). Returns JSON {"document", "metadata", "versionNumber", "latestVersionId"}, or {"error": {"code", "text", "entry"}} when the DID or the log is refused. Throws VouchException on a malformed request.</summary>
+    public static string VerifyDidWebvhLog(string requestJson)
+        => Take(vouch_verify_did_webvh_log(requestJson, out var err), err);
+
+    /// <summary>Verify a credential whose issuer is a did:webvh DID, with the issuer's log (which you fetched): the key comes from the latest verified state, listed in its assertionMethod, and a state that lists an ML-DSA-44 assertion key requires the post-quantum proof. The request is JSON {"credential", "issuerLog" or "issuerLogB64", "seenVersionId"} plus the members of VerifyCredentialRequest. Every log is checked against the system clock (or "logNow"), never against the credential's now. Returns JSON {"proofValid", "timeValid", "chainValid", "valid", "chainReason", "issuerVersionId", "issuerLogError", "grantVersionIds", "grantLogErrors"}; remember issuerVersionId, and each DID in grantVersionIds, as the version seen for that DID.</summary>
+    public static string VerifyWithDidWebvhLog(string requestJson)
+        => Take(vouch_verify_with_did_webvh_log(requestJson, out var err), err);
+
+    /// <summary>Verify a credential with the issuer's keys you hold, as one JSON request that keeps a delegation chain's grant keys apart from its trusted roots: {"credential", "publicKey" (base64 Ed25519), "mldsa44PublicKey" (optional; giving it requires the post-quantum proof), "now", "clockSkewSeconds", "trustedRoots", "requirePostQuantum", "grantKeys" (DID to base64 key: resolves a grant signature, never makes a trusted root), "grantMldsa44Keys", "grantLogs" or "grantLogsB64" (DID to a did:webvh grant issuer's did.jsonl, which you fetched), "grantSeenVersionIds", "limits", "logNow"}. Returns JSON {"proofValid", "timeValid", "chainValid", "valid", "chainReason", "grantVersionIds", "grantLogErrors"}. Throws VouchException on a malformed request.</summary>
+    public static string VerifyCredentialRequest(string requestJson)
+        => Take(vouch_verify_credential_request(requestJson, out var err), err);
+
     /// <summary>The binding rule for credentials presented one by one, root first (a fleet chain): "null" when the chain is bound, else JSON {index, code, reason} for the first credential that breaks it. Credential 0 is a root grant (no parentGrantDigest, no non-empty delegationChain); a later credential with a digest carries the digest of the credential before it, and one with a non-empty delegationChain ends it with a link whose grant is the credential before it. A text that is not a JSON object, or a binding field of the wrong shape, is malformed_delegation. Run it before any credential is verified.</summary>
     public static string PresentedChainProblem(IReadOnlyList<string> credentials)
         => Take(vouch_presented_chain_problem(JsonSerializer.Serialize(credentials), out var err), err);
@@ -129,7 +149,7 @@ public static class Vouch
     public static string VerifyWithRoots(string credentialJson, string publicB64, string nowIso, string rootsJson, long clockSkewSeconds = 30)
         => Take(vouch_verify_with_roots(credentialJson, publicB64, nowIso, clockSkewSeconds, rootsJson, out var err), err);
 
-    /// <summary>VerifyWithRoots the way a fleet verifier checks each presented credential: rootKeys is the fleet's trusted roots, root DID to base64 Ed25519 key. Its DIDs are the trusted starting points an embedded delegation chain must begin from, and its keys resolve chain grants whose issuer is not a did:key. Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}.</summary>
+    /// <summary>VerifyWithRoots the way a fleet verifier checks each presented credential: rootKeys is the fleet's trusted roots, root DID to base64 Ed25519 key. Its DIDs are the trusted starting points an embedded delegation chain must begin from, and its keys resolve chain grants whose issuer is not a did:key. Every key here also makes its DID a trusted root: for grant issuers that are not trusted roots, use VerifyCredentialRequest ("grantKeys"). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}.</summary>
     public static string VerifyWithRootKeys(string credentialJson, string publicB64, string nowIso, IReadOnlyDictionary<string, string> rootKeys, long clockSkewSeconds = 30)
         => Take(vouch_verify_with_root_keys(credentialJson, publicB64, nowIso, clockSkewSeconds, JsonSerializer.Serialize(rootKeys), out var err), err);
 

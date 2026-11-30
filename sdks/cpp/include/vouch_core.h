@@ -143,9 +143,11 @@ char *vouch_fleet_revocation_candidates(const char *credentials_json, char **err
  * {"did:web:yourcompany.com": "<base64>"}. Its DIDs are the trusted starting
  * points an embedded delegation chain must begin from, and its keys resolve
  * chain grants whose issuer is not a did:key (a did:key issuer resolves from
- * the DID itself, and a key given for one must be that key). Returns JSON
- * {proofValid, timeValid, chainValid, valid, chainReason}. Status and replay
- * are the caller's, as for vouch_verify.
+ * the DID itself, and a key given for one must be that key). Every key here
+ * also makes its DID a trusted root: to give keys for grant issuers that are
+ * not trusted roots, use vouch_verify_credential_request ("grantKeys").
+ * Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}.
+ * Status and replay are the caller's, as for vouch_verify.
  */
 char *vouch_verify_with_root_keys(const char *credential_json,
                                   const char *public_b64,
@@ -169,6 +171,68 @@ char *vouch_replay_key(const char *issuer, const char *proof_value, char **err_o
  * object.
  */
 char *vouch_grant_digest(const char *grant_json, char **err_out);
+
+/**
+ * A did:webvh DID (DIF did:webvh v1.0) split into its parts. Returns JSON
+ * {"scid", "host", "port", "path", "url"}, where url is the HTTPS URL of the
+ * DID's log (did.jsonl), or {"error": {"code", "text"}} for a refused DID
+ * (codes: invalidDid, unsupported). The core never fetches: the caller
+ * fetches the log from url (https only, no redirects, a size cap).
+ */
+char *vouch_parse_did_webvh(const char *did, char **err_out);
+
+/**
+ * Verify a did:webvh log the caller fetched and resolve one version of it,
+ * offline. request_json is {"did", "log" or "logB64", "now", "options"}:
+ * log is the log as text (logB64 its bytes in base64), now a protocol time,
+ * and options (optional) at most one of versionId, versionTime and
+ * versionNumber, plus seenVersionId (the latest versionId seen before for
+ * this DID) and limits ({"maxBytes", "maxEntries", "maxLineBytes",
+ * "maxProofs", "maxUpdateKeys", "maxNextKeyHashes"}, any of them). Returns
+ * JSON {"document", "metadata", "versionNumber", "latestVersionId"}, or
+ * {"error": {"code", "text", "entry"}} when the DID or the log is refused
+ * (codes: invalidDid, notFound, unsupported, deactivated, tooLarge). NULL
+ * (with *err_out set) on a malformed request.
+ */
+char *vouch_verify_did_webvh_log(const char *request_json, char **err_out);
+
+/**
+ * Verify a credential whose issuer is a did:webvh DID, with the issuer's
+ * log, which the caller fetched. The issuer's key comes from the latest
+ * verified state and must be listed in its assertionMethod; a state that
+ * lists an ML-DSA-44 assertion key requires the post-quantum proof.
+ * request_json is {"credential", "issuerLog" or "issuerLogB64",
+ * "seenVersionId"} plus the members of vouch_verify_credential_request
+ * ("now", "clockSkewSeconds", "trustedRoots", "requirePostQuantum",
+ * "grantKeys", "grantMldsa44Keys", "grantLogs" or "grantLogsB64",
+ * "grantSeenVersionIds", "limits", "logNow"). Every log is checked against
+ * the system clock (or logNow), never against the credential's now. Returns
+ * JSON {"proofValid", "timeValid", "chainValid", "valid", "chainReason",
+ * "issuerVersionId", "issuerLogError", "grantVersionIds",
+ * "grantLogErrors"}: remember issuerVersionId, and each DID's entry in
+ * grantVersionIds, as the version seen for that DID. NULL (with *err_out
+ * set) on a malformed request or an issuer that is not a did:webvh DID.
+ */
+char *vouch_verify_with_did_webvh_log(const char *request_json, char **err_out);
+
+/**
+ * Verify a credential with the issuer's keys the caller holds, as one JSON
+ * request that keeps a delegation chain's grant keys apart from its trusted
+ * roots. request_json is {"credential", "publicKey" (base64 Ed25519),
+ * "mldsa44PublicKey" (optional, base64; giving it requires the
+ * post-quantum proof), "now", "clockSkewSeconds" (0 to 120, default 0),
+ * "trustedRoots" (the DIDs a chain must start from; without it a chain is
+ * refused), "requirePostQuantum", "grantKeys" (DID to base64 Ed25519 key:
+ * resolves a grant signature, never makes its DID a trusted root),
+ * "grantMldsa44Keys", "grantLogs" or "grantLogsB64" (DID to the did:webvh
+ * grant issuer's did.jsonl, fetched by the caller), "grantSeenVersionIds"
+ * (DID to the versionId seen before), "limits", "logNow" (a fixed log
+ * clock for tests; the system clock otherwise)}. Returns JSON
+ * {"proofValid", "timeValid", "chainValid", "valid", "chainReason",
+ * "grantVersionIds", "grantLogErrors"}. NULL (with *err_out set) on a
+ * malformed request.
+ */
+char *vouch_verify_credential_request(const char *request_json, char **err_out);
 
 /**
  * The binding rule for credentials presented one by one, root first (a fleet
