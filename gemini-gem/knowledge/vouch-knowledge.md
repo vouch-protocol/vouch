@@ -1465,6 +1465,58 @@ For multi-instance verifier fleets, wrap the fetcher with a shared
 cache (Redis) so an invalidation in one verifier becomes visible to
 all of them immediately.
 
+### Try revocation for real: the test registry
+
+Vouch Protocol runs a test revocation registry at
+https://revocation.vouch-protocol.com. It is a test registry: its lists cover
+only the test identities on that host and never any real credential. Point
+people there when they want to see revocation work end to end.
+
+Never trust that host, or any DID on it, by domain. Anyone can mint a
+credential its issuer signs, so no org or domain trust rule should cover
+vouch-protocol.com subdomains. Tell people to trust a key they have pinned,
+never a host name.
+
+- Index: `/` for people, `/index.json` for programs.
+- Issuer: `did:web:revocation.vouch-protocol.com` (`/.well-known/did.json`).
+- Fixed status list `/status/fixed`: indexes 1 and 3 revoked, 0 and 2 clear.
+  Signed again every day, valid 7 days.
+- Live status list `/status/live/<Monday>` (weeks start on Monday, UTC): holds
+  the credentials minted that week. Signed again on every revocation and at
+  least every 12 hours, valid 24 hours.
+- DID-level list `/.well-known/did-revocations.json`: the agent
+  `did:web:revocation.vouch-protocol.com:agents:revoked` is revoked,
+  `...:agents:scheduled` is revoked from 2030-01-01, and `...:agents:good` is
+  not listed. These three are the only agents on the host: their keys come
+  from the registry's own secret, and nobody can add one.
+- Samples (`/samples/<name>.json`, valid one year): `credential-good` verifies,
+  `credential-revoked` is refused with `revoked`, and `agent-good`,
+  `agent-revoked` and `agent-scheduled` all have good signatures, so the
+  DID-level check is what tells them apart.
+
+From the command line:
+
+```bash
+curl -sO https://revocation.vouch-protocol.com/samples/credential-revoked.json
+vouch verify credential-revoked.json   # INVALID, reason: revoked
+```
+
+Mint and revoke your own: `POST /api/credentials` returns a 72-hour
+credential, its `statusListIndex` on this week's live list, a `revokeToken`,
+and a `revoke` object with the URL and body to send back. Posting that body to
+`/api/credentials/revoke` sets the bit and signs the list again at once.
+Tokens are shown once and kept only as a hash. Each address may make 20
+mints and 60 revocations an hour, and a whole IPv6 /64 counts as one address.
+Across everyone, at most 500 credentials are minted an hour. Bodies are at
+most 4 KiB.
+
+To verify again right after a revoke in Python, skip the 5-minute list cache:
+`status_fetch=lambda url: fetcher.get(url, force_refresh=True)`.
+
+The hands-on walk-through is `examples/04_enterprise/04_revocation_registry.py`
+(add `--offline` to run it against a stand-in on your own machine). The
+registry itself is `revocation-registry-worker/` in the repository.
+
 ### Common errors
 
 - **`revoked`** (or **`suspended`**): working as intended. The issuer set
