@@ -21,7 +21,7 @@ import { presentedChainProblem } from './grant-chain';
 import { Signer } from './signer';
 import type { CredentialPassport, CredentialVerificationResult } from './types';
 import type { VouchCredential } from './vc';
-import { chooseReplayStore, rememberOnce, verify } from './verifier';
+import { MISSING_MLDSA_KEY, chooseReplayStore, rememberOnce, verify } from './verifier';
 
 type RootLike = Signer | { signer: Signer };
 
@@ -110,6 +110,12 @@ export interface VerifyDelegatedChainOptions {
  *   non-empty `delegationChain`, or a credential with no JCS form.
  *
  * A credential with neither binding is read as before.
+ *
+ * Each credential's issuer is read as the `issuer` string, the first entry of
+ * an issuer list, or an issuer object's string `id`; anything else is
+ * `"credential {i} has no issuer"`. A credential with a proof set whose issuer
+ * is in `trustedRoots` (so its key is pinned) and has no ML-DSA-44 key to
+ * check the post-quantum proof with is `"credential {i} needs an ML-DSA-44 key"`.
  */
 export async function verifyDelegatedChain(
   presented: Iterable<VouchCredential | Record<string, unknown>>,
@@ -148,7 +154,7 @@ export async function verifyDelegatedChain(
     const issuer = issuerOf(cred);
     if (!issuer) return { ok: false, reason: `credential ${index} has no issuer` };
 
-    const key = trustedRoots[issuer];
+    const key = rootKey(trustedRoots, issuer);
     if (index === 0 && key === undefined) {
       return { ok: false, reason: `root issuer ${issuer} is not in trustedRoots` };
     }
@@ -158,12 +164,17 @@ export async function verifyDelegatedChain(
       // Grants embedded in a credential's own chain resolve from the trusted
       // roots first (did:key issuers resolve offline), and a chain must start
       // at one of them.
-      keyResolver: (did: string) => trustedRoots[did],
+      keyResolver: (did: string) => rootKey(trustedRoots, did),
       trustedRoots,
       allowDidResolution: opts.allowDidResolution,
       replayStore: false,
     });
     if (!result.isValid || !result.passport) {
+      // The key was pinned from trustedRoots, so nothing can supply the
+      // post-quantum half of a proof set.
+      if (result.error === MISSING_MLDSA_KEY) {
+        return { ok: false, reason: `credential ${index} needs an ML-DSA-44 key` };
+      }
       return { ok: false, reason: `credential ${index} failed verification` };
     }
 
@@ -275,10 +286,25 @@ function revocationOracle(
   return (id) => set.has(id);
 }
 
+/**
+ * The issuer the fleet reads, the same in every language: the `issuer`
+ * string, the first entry of an issuer list, or the `id` of an issuer object.
+ * Anything else (a number, an empty string, an object without a string `id`,
+ * a list whose first entry is not a string) is no issuer.
+ */
 function issuerOf(cred: VouchCredential | Record<string, unknown>): string | null {
-  const issuer = (cred as Record<string, unknown>).issuer;
-  if (Array.isArray(issuer)) return (issuer[0] as string) ?? null;
-  return (issuer as string) ?? null;
+  let issuer: unknown = (cred as Record<string, unknown>).issuer;
+  if (Array.isArray(issuer)) {
+    issuer = issuer.length > 0 ? issuer[0] : null;
+  } else if (issuer !== null && typeof issuer === 'object') {
+    issuer = (issuer as Record<string, unknown>).id;
+  }
+  return typeof issuer === 'string' && issuer.length > 0 ? issuer : null;
+}
+
+/** The trusted root's key for `did`: an own entry of the map only, never an inherited property. */
+function rootKey<V>(trustedRoots: Record<string, V>, did: string): V | undefined {
+  return Object.prototype.hasOwnProperty.call(trustedRoots, did) ? trustedRoots[did] : undefined;
 }
 
 

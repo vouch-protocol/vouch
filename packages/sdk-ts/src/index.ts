@@ -54,6 +54,7 @@ export {
   PARENT_GRANT_DIGEST,
   NAMES_PARENT_GRANT,
   SUB_GRANT_NOTE,
+  PARENT_NOT_PLAIN_JSON,
   bindingFieldsProblem,
   chainBindingProblem,
   presentedChainProblem,

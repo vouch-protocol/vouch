@@ -97,7 +97,11 @@ export const REASON_BUDGET = 'verifier_budget_exceeded';
 
 const MLDSA_SUITES = [MLDSA44_CRYPTOSUITE_ID, MLDSA44_LEGACY_CRYPTOSUITE_ID];
 
-const MISSING_MLDSA_KEY =
+/**
+ * The refusal when the caller pins the issuer's public key, the credential
+ * carries a post-quantum proof, and no ML-DSA-44 key was given.
+ */
+export const MISSING_MLDSA_KEY =
   'missing ML-DSA-44 key: this credential carries an ML-DSA-44 post-quantum proof; ' +
   "pass options.mldsa44PublicKey or publish the key in the issuer's DID document " +
   '(a did:key encodes only the Ed25519 key)';

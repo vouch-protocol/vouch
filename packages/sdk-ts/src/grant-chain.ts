@@ -46,7 +46,7 @@
 
 import { sha256 } from '@noble/hashes/sha256';
 
-import { capabilityView, firstBroaderStep, inherit } from './attenuation';
+import { capabilityView, firstBroaderStep, inherit, malformedDimension } from './attenuation';
 import { canonicalizeToString } from './jcs';
 import { pyDeepCopy, pyEqual, pyPrefix, pyRepr, pyTruthy } from './pycompat';
 
@@ -67,6 +67,16 @@ export const NAMES_PARENT_GRANT =
  * `parentGrantDigest` (it verifies alone; its chain is checked apart).
  */
 export const SUB_GRANT_NOTE = 'This is a sub-grant: verify it with its grant chain.';
+
+/**
+ * The refusal when a signer is handed a parent grant that has no JCS form (a
+ * NaN or infinite number, a lone surrogate, or a type JSON cannot carry).
+ */
+export const PARENT_NOT_PLAIN_JSON =
+  'Delegation refused: the parent grant is not plain JSON, so it has no digest';
+
+/** The refusal for a grant that is not an object, or whose subject carries no intent object. */
+const NO_INTENT = 'Delegation refused: the parent grant carries no intent object';
 
 // The multihash prefix of a SHA-256 digest: code 0x12, length 0x20 (32 bytes).
 const MULTIHASH_SHA2_256 = [0x12, 0x20];
@@ -151,8 +161,10 @@ export function grantDigest(grant: unknown): string {
   return 'u' + base64UrlNoPad(multihash);
 }
 
-function subjectOf(grant: Obj): Obj {
-  return asObj(grant.credentialSubject) ?? {};
+/** The grant's `credentialSubject`; `{}` when the grant is not an object or its subject is not one. */
+function subjectOf(grant: unknown): Obj {
+  const g = asObj(grant);
+  return (g ? asObj(g.credentialSubject) : null) ?? {};
 }
 
 /**
@@ -281,9 +293,14 @@ export function chainBindingProblem(chain: readonly unknown[]): string | null {
  * A credential with neither binding is read as before (its place in the
  * chain is checked by the issuer and delegatee walk).
  *
- * @param credentials the presented credentials, root grant first.
+ * Any iterable works (it is read into a list first), a one-pass iterator
+ * included.
+ *
+ * @param presented the presented credentials, root grant first.
  */
-export function presentedChainProblem(credentials: readonly unknown[]): [number, string] | null {
+export function presentedChainProblem(presented: Iterable<unknown>): [number, string] | null {
+  // Read once: credential i is compared with credential i-1.
+  const credentials = Array.from(presented);
   for (let i = 0; i < credentials.length; i++) {
     const cred = asObj(credentials[i]);
     if (cred === null) return [i, REASON_MALFORMED];
@@ -324,7 +341,7 @@ export function presentedChainProblem(credentials: readonly unknown[]): [number,
 // Grant chains (the signing side)
 // ---------------------------------------------------------------------------
 
-function embeddedChain(grant: Obj): unknown[] {
+function embeddedChain(grant: unknown): unknown[] {
   const chain = subjectOf(grant).delegationChain;
   return Array.isArray(chain) ? chain : [];
 }
@@ -385,9 +402,13 @@ export function parentGrants(parent: unknown): Obj[] {
   );
 }
 
-function intentOf(grant: Obj): Obj {
+/**
+ * The grant's intent object. A grant that is not an object, or whose subject
+ * carries no intent object, is refused with the same text.
+ */
+function intentOf(grant: unknown): Obj {
   const intent = asObj(subjectOf(grant).intent);
-  if (intent === null) throw new Error('Delegation refused: the parent grant carries no intent object');
+  if (intent === null) throw new Error(NO_INTENT);
   return intent;
 }
 
@@ -419,8 +440,9 @@ function orNull(value: unknown): unknown {
 }
 
 /** The grant's issuer: the string, or the `id` of an issuer object. */
-function issuerOf(grant: Obj): unknown {
-  let issuer = grant.issuer;
+function issuerOf(grant: unknown): unknown {
+  const g = asObj(grant);
+  let issuer = g ? g.issuer : undefined;
   const o = asObj(issuer);
   if (o !== null) issuer = o.id;
   return issuer;
@@ -461,12 +483,15 @@ function linkFor(grant: Obj, intent: Obj): Obj {
  * Every link is a deep copy: the result shares no object with `grants`,
  * `intent` or the links a nested grant embeds.
  *
- * @throws Error a grant carries no intent object, the grants before an older
- *   nested grant are not the ones it embeds, or a link it embeds names another
- *   issuer or subject than its grant.
+ * @throws Error a grant is not an object or carries no intent object
+ *   ("Delegation refused: the parent grant carries no intent object", checked
+ *   for every grant first), the grants before an older nested grant are not
+ *   the ones it embeds, or a link it embeds names another issuer or subject
+ *   than its grant.
  */
 export function chainLinks(grants: readonly Obj[], intent: Obj): Obj[] {
   const list = [...grants];
+  for (const grant of list) intentOf(grant);
   let links: Obj[] = [];
   let start = 0;
   for (let j = list.length - 1; j >= 0; j--) {
@@ -518,15 +543,20 @@ export function chainLinks(grants: readonly Obj[], intent: Obj): Obj[] {
  *
  * The rules, in order (first failure wins):
  *
- * - each grant is a signed credential with an intent, issued by a DID string
- *   (an issuer object's string `id` counts, and the link carries the string);
+ * - each grant is an object whose subject carries an intent object
+ *   ("Delegation refused: the parent grant carries no intent object"), is
+ *   signed, and is issued by a DID string (an issuer object's string `id`
+ *   counts, and the link carries the string);
  * - each grant's delegatee is the next grant's issuer;
  * - a link copied from an older nested grant names that grant's issuer and
  *   delegatee ({@link chainLinks});
  * - every grant is bound to the grant before it ({@link chainBindingProblem});
- * - with two grants or more, no grant is broader than the grants before it on
- *   any dimension, time included (`firstBroaderStep` over the grants), so a
- *   window clamped to the last grant sits inside every grant above it.
+ * - with two grants or more: the first grant writes down every dimension in a
+ *   form that can be compared, time included ("Delegation refused: grant 1 of
+ *   the grant chain has a malformed '{dimension}'", `malformedDimension`), and
+ *   no grant is broader than the grants before it on any dimension, time
+ *   included (`firstBroaderStep` over the grants), so a window clamped to the
+ *   last grant sits inside every grant above it.
  *
  * Who the last delegatee is, and whether `intent` stays inside the chain, are
  * the signer's checks. No signature is checked here: the verifier checks every
@@ -575,12 +605,21 @@ export function checkGrantChain(grants: readonly Obj[], intent: Obj): Obj[] {
   }
   // A single grant has no grant before it; the signer checks the new intent
   // against it.
-  const dimension = list.length > 1 ? firstBroaderStep(list.map((g) => capabilityView(g))) : null;
-  if (dimension !== null) {
-    throw new Error(
-      'Delegation refused: a grant in the grant chain is broader than the grant ' +
-        `before it on ${pyRepr(dimension)}`
-    );
+  if (list.length > 1) {
+    const views = list.map((g) => capabilityView(g));
+    // A malformed bound on the first grant is named as such: nothing in the
+    // chain can be shown to sit inside it.
+    let dimension = malformedDimension(views[0]);
+    if (dimension !== null) {
+      throw new Error(`Delegation refused: grant 1 of the grant chain has a malformed ${pyRepr(dimension)}`);
+    }
+    dimension = firstBroaderStep(views);
+    if (dimension !== null) {
+      throw new Error(
+        'Delegation refused: a grant in the grant chain is broader than the grant ' +
+          `before it on ${pyRepr(dimension)}`
+      );
+    }
   }
   return links;
 }
@@ -614,6 +653,9 @@ export function chainCapability(grants: readonly Obj[], includeTime = true): Obj
  * const handoff = grantChain(myGrants, sub);
  * ```
  *
+ * The result is a deep copy: it shares no object with `parent` or `grant`, so
+ * changing one never changes the other.
+ *
  * @throws Error `grant` names no delegatee, is not issued by the delegatee of
  *   the last parent grant, or is not bound to it, or the chain itself breaks a
  *   rule of {@link checkGrantChain}.
@@ -628,5 +670,5 @@ export function grantChain<T extends object>(parent: T | readonly T[], grant: T)
     throw new Error('this credential names no delegatee, so nobody can sign under it');
   }
   checkGrantChain([...grants, g], intentOf(g));
-  return [...grants, g] as unknown as T[];
+  return pyDeepCopy([...grants, g]) as unknown as T[];
 }

@@ -12,6 +12,8 @@ import * as jose from 'jose';
 
 import { capabilityView, nonExpansion } from './attenuation';
 import {
+  GrantDigestError,
+  PARENT_NOT_PLAIN_JSON,
   chainCapability,
   checkGrantChain,
   grantDigest,
@@ -478,6 +480,11 @@ export class Signer {
    * grant of the chain and no digest. Either way the window is clamped to the
    * direct parent grant, which sits inside every grant above it (the chain
    * check refuses a grant that outlives, or starts before, a grant above it).
+   *
+   * A parent grant with no JCS form (a NaN or infinite number, a lone
+   * surrogate, or a type JSON cannot carry) has no digest, so a sub-grant
+   * cannot name it: "Delegation refused: the parent grant is not plain JSON,
+   * so it has no digest".
    */
   private delegationFromParent(
     parentCredential: unknown,
@@ -485,13 +492,20 @@ export class Signer {
     validFrom: Date | undefined,
     validSeconds: number
   ): [DelegationLink[] | undefined, string | undefined, Date, number] {
-    const links = this.extendDelegationChainFromParent(parentCredential, intent);
-    const directParent = links[links.length - 1].parentCredential as unknown as VouchCredential;
-    // A child never outlives, or starts before, the grant it acts under (the
-    // time dimension of the non-expansion rule).
-    const [from, seconds] = clampToParentWindow(directParent, validFrom, validSeconds);
-    if (isGrantIntent(intent)) return [undefined, grantDigest(directParent), from, seconds];
-    return [links, undefined, from, seconds];
+    try {
+      const links = this.extendDelegationChainFromParent(parentCredential, intent);
+      const directParent = links[links.length - 1].parentCredential as unknown as VouchCredential;
+      // A child never outlives, or starts before, the grant it acts under (the
+      // time dimension of the non-expansion rule).
+      const [from, seconds] = clampToParentWindow(directParent, validFrom, validSeconds);
+      if (isGrantIntent(intent)) return [undefined, grantDigest(directParent), from, seconds];
+      return [links, undefined, from, seconds];
+    } catch (e) {
+      // The digest error names only the kind of value; the refusal says what
+      // the signer was handed, and keeps no cause.
+      if (e instanceof GrantDigestError) throw new Error(PARENT_NOT_PLAIN_JSON);
+      throw e;
+    }
   }
 
   /**

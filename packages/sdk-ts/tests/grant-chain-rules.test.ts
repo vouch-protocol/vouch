@@ -17,6 +17,7 @@ import * as crypto from 'crypto';
 
 import {
   GrantDigestError,
+  PARENT_NOT_PLAIN_JSON,
   SUB_GRANT_NOTE,
   Signer,
   Verifier,
@@ -576,6 +577,255 @@ describe('what the signer checks before it signs under a grant chain', () => {
       }
       expect(caught).toBeInstanceOf(GrantDigestError);
       expect((caught as Error).message).toBe(`not plain JSON (${kind})`);
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Fleet chains: how the issuer is read, and a proof set under a pinned key
+// ---------------------------------------------------------------------------
+
+/** `cred` with its issuer replaced and its proof made again by `signer`. */
+async function withIssuer(signer: Party, cred: unknown, issuer: unknown): Promise<Obj> {
+  const copy = deep(cred) as Obj;
+  copy.issuer = issuer;
+  return resign(signer, copy);
+}
+
+describe('fleet chains: the issuer and the keys', () => {
+  test('an issuer object is read as its id', async () => {
+    const trusted = roots(p.root);
+    // The root grant's issuer is an object: it is found in the trusted roots.
+    const objectRoot = await withIssuer(p.root, g1, { id: p.root.did, name: 'Root' });
+    const sub = await sign(p.a, gi(p.b.did), { parentCredential: objectRoot, validSeconds: 3000 });
+    const leaf = await sign(p.b, ci(), { parentCredential: grantChain(objectRoot, sub), validSeconds: 60 });
+    const result = await fleet([objectRoot, sub, leaf], trusted);
+    expect(result.ok, result.reason).toBe(true);
+    expect(result.rootDid).toBe(p.root.did);
+    // An intermediate grant and a leaf with an issuer object.
+    let mid = await raw(p.a, gi(p.b.did), { parentGrantDigest: grantDigest(g1) }, 3000);
+    mid = await withIssuer(p.a, mid, { id: p.a.did });
+    const midLeaf = await sign(p.b, ci(), { parentCredential: [g1, mid], validSeconds: 60 });
+    const midResult = await fleet([g1, mid, midLeaf], trusted);
+    expect(midResult.ok, midResult.reason).toBe(true);
+    const plainLeaf = await withIssuer(p.b, await sign(p.b, ci(), { validSeconds: 60 }), { id: p.b.did });
+    const plainResult = await fleet([g1, g2, plainLeaf], trusted);
+    expect(plainResult.ok, plainResult.reason).toBe(true);
+  });
+
+  const otherShapes: Array<[string, unknown]> = [
+    ['object_without_id', { name: 'B' }],
+    ['object_with_number_id', { id: 5 }],
+    ['object_with_empty_id', { id: '' }],
+    ['empty_string', ''],
+    ['number', 7],
+    ['null', null],
+    ['empty_list', []],
+    ['list_of_objects', [{ id: 'did:key:z' }]],
+    ['list_of_numbers', [5]],
+    ['missing', undefined],
+  ];
+  for (const [name, issuer] of otherShapes) {
+    test(`any other issuer shape is no issuer (${name})`, async () => {
+      const leaf = (await sign(p.b, ci(), { validSeconds: 60 })) as unknown as Obj;
+      if (issuer === undefined) delete leaf.issuer;
+      else leaf.issuer = issuer;
+      const result = await fleet([g1, g2, leaf], roots(p.root));
+      expect(result.reason).toBe('credential 2 has no issuer');
+    });
+  }
+
+  test('the first entry of an issuer list is the issuer', async () => {
+    const listed = await withIssuer(p.root, g1, [p.root.did, 'did:web:other.example']);
+    // The list's first entry is looked up as the root (the verifier itself
+    // reads no issuer list, so the proof check fails).
+    expect((await fleet([listed], roots(p.root))).reason).toBe('credential 0 failed verification');
+    const other = await withIssuer(p.root, g1, ['did:web:other.example', p.root.did]);
+    expect((await fleet([other], roots(p.root))).reason).toBe(
+      'root issuer did:web:other.example is not in trustedRoots'
+    );
+  });
+
+  for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+    test(`an inherited property name is not a trusted root (${name})`, async () => {
+      const grant = (await sign(p.root, gi(p.a.did), { validSeconds: 600 })) as unknown as Obj;
+      grant.issuer = name;
+      expect((await fleet([grant], roots(p.root))).reason).toBe(`root issuer ${name} is not in trustedRoots`);
+      grant.issuer = { id: name };
+      expect((await fleet([grant], roots(p.root))).reason).toBe(`root issuer ${name} is not in trustedRoots`);
+    });
+  }
+
+  test('a proof set from an issuer with a pinned key needs an ML-DSA-44 key', async () => {
+    const trusted = roots(p.root, p.a);
+    const pqRoot = (await p.root.signer.signHybrid({ intent: gi(p.a.did) as never })) as unknown as Obj;
+    expect((await fleet([pqRoot], trusted)).reason).toBe('credential 0 needs an ML-DSA-44 key');
+    const pqSub = (await p.a.signer.signHybrid({
+      intent: gi(p.b.did) as never,
+      parentCredential: g1,
+    })) as unknown as Obj;
+    expect((await fleet([g1, pqSub], trusted)).reason).toBe('credential 1 needs an ML-DSA-44 key');
+    // An issuer resolved by its did:key (not pinned) has no ML-DSA-44 key
+    // either, and its proof set simply fails.
+    expect((await fleet([g1, pqSub], roots(p.root))).reason).toBe('credential 1 failed verification');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The grant chain helpers: grants that are not objects, malformed roots,
+// copies, and parents with no JCS form
+// ---------------------------------------------------------------------------
+
+const NO_INTENT = 'Delegation refused: the parent grant carries no intent object';
+const PLAIN_JSON = 'Delegation refused: the parent grant is not plain JSON, so it has no digest';
+
+/** The error a call throws, synchronous or not. */
+async function thrown(fn: () => unknown): Promise<Error> {
+  try {
+    await fn();
+  } catch (e) {
+    return e as Error;
+  }
+  throw new Error('nothing was thrown');
+}
+
+describe('the grant chain helpers', () => {
+  const notObjects: Array<[string, unknown]> = [
+    ['str', 'x'],
+    ['null', null],
+    ['undefined', undefined],
+    ['int', 5],
+    ['bool', true],
+    ['list', ['nested']],
+    ['bytes', new Uint8Array([1, 2])],
+  ];
+  for (const [name, bad] of notObjects) {
+    test(`checkGrantChain and chainLinks refuse a grant that is not an object (${name})`, () => {
+      for (const grants of [[bad], [g1, bad], [bad, g1]]) {
+        const list = grants as Obj[];
+        expect(() => checkGrantChain(list, ci())).toThrow(new Error(NO_INTENT));
+        expect(() => chainLinks(list, ci())).toThrow(new Error(NO_INTENT));
+      }
+    });
+  }
+
+  test('checkGrantChain and chainLinks refuse a grant whose subject carries no intent', () => {
+    const noIntent = deep(g2);
+    delete subjectOf(noIntent).intent;
+    const noSubject = { ...deep(g2), credentialSubject: 'subject' };
+    for (const bad of [noIntent, noSubject]) {
+      expect(() => checkGrantChain([g1, bad], ci())).toThrow(new Error(NO_INTENT));
+      expect(() => chainLinks([g1, bad], ci())).toThrow(new Error(NO_INTENT));
+    }
+  });
+
+  for (const dimension of ['rate', 'policy', 'action', 'resource', 'time']) {
+    test(`a malformed first grant is named as malformed (${dimension})`, async () => {
+      let first: Obj;
+      if (dimension === 'rate') {
+        first = await raw(p.root, gi(p.a.did, { rate: 'lots' }));
+      } else if (dimension === 'policy') {
+        first = await raw(p.root, gi(p.a.did, { policy: ['not', 'an', 'object'] }));
+      } else if (dimension === 'action') {
+        first = await raw(p.root, gi(p.a.did, { action: 7 }));
+      } else if (dimension === 'resource') {
+        const signed = deep(await sign(p.root, gi(p.a.did))) as unknown as Obj;
+        (subjectOf(signed).intent as Obj).resource = 7;
+        first = await resign(p.root, signed);
+      } else {
+        const signed = deep(await sign(p.root, gi(p.a.did))) as unknown as Obj;
+        signed.validUntil = 'soon';
+        first = await resign(p.root, signed);
+      }
+      const second = await raw(p.a, gi(p.b.did), { parentGrantDigest: grantDigest(first) }, 600);
+      const message = `Delegation refused: grant 1 of the grant chain has a malformed '${dimension}'`;
+      expect(() => checkGrantChain([first, second], ci())).toThrow(new Error(message));
+      for (const intent of [ci(), gi(p.c.did)]) {
+        await expect(sign(p.b, intent, { parentCredential: [first, second], validSeconds: 60 })).rejects.toThrow(
+          new Error(message)
+        );
+      }
+    });
+  }
+
+  test('a malformed later grant is still broader', async () => {
+    const second = await raw(p.a, gi(p.b.did, { rate: 'lots' }), { parentGrantDigest: grantDigest(g1) });
+    expect(() => checkGrantChain([g1, second], ci())).toThrow(new Error(BROADER + "'rate'"));
+  });
+
+  test('grantChain returns copies', async () => {
+    const before = deep([g1, g2]);
+    const handoff = grantChain(g1, g2);
+    expect(handoff).toEqual([g1, g2]);
+    expect(handoff[0]).not.toBe(g1);
+    expect(handoff[1]).not.toBe(g2);
+    expect(handoff[1].credentialSubject).not.toBe(g2.credentialSubject);
+    (subjectOf(handoff[0]).intent as Obj).action = 'write';
+    (handoff[1].proof as Obj).proofValue = 'z';
+    expect([g1, g2]).toEqual(before);
+    // A chain passed in is copied too, and so is an older nested grant.
+    const handed = grantChain(g1, g2);
+    const sub = (await sign(p.b, gi(p.c.did), { parentCredential: handed, validSeconds: 600 })) as unknown as Obj;
+    const longer = grantChain(handed, sub);
+    expect(longer.slice(0, 2)).toEqual(handed);
+    expect(longer[0]).not.toBe(handed[0]);
+    expect(longer[2]).not.toBe(sub);
+    const nestedB = await nested(p.a, g1, gi(p.b.did));
+    const underNested = (await sign(p.b, gi(p.c.did), { parentCredential: nestedB })) as unknown as Obj;
+    const out = grantChain(nestedB, underNested);
+    const embedded = (subjectOf(nestedB).delegationChain as Obj[])[0].parentCredential;
+    expect(out[0]).toEqual(embedded);
+    expect(out[0]).not.toBe(embedded);
+    expect(out[1]).not.toBe(nestedB);
+  });
+
+  test('presentedChainProblem takes any iterable', async () => {
+    const leaf = await sign(p.b, ci(), { parentCredential: grantChain(g1, g2) });
+    const creds: unknown[] = [g1, g2, leaf];
+    function* each(items: unknown[]): Generator<unknown> {
+      yield* items;
+    }
+    expect(presentedChainProblem(each(creds))).toBeNull();
+    expect(presentedChainProblem(creds.values())).toBeNull();
+    expect(presentedChainProblem(new Set(creds))).toBeNull();
+    expect(presentedChainProblem(Object.freeze([...creds]))).toBeNull();
+    const nestedB = await nested(p.a, g1b, gi(p.b.did));
+    expect(presentedChainProblem(each([g1, nestedB, leaf]))).toEqual([1, MISMATCH]);
+    expect(presentedChainProblem(each([g1, 'x']))).toEqual([1, MALFORMED]);
+  });
+
+  /**
+   * A signed grant that then had a value with no JCS form written into it: it
+   * has no digest (a signer handed it as JSON text could get one).
+   */
+  async function unplainGrant(signer: Party, intent: Obj, subject: Obj, value: unknown): Promise<Obj> {
+    const grant = await raw(signer, intent, subject);
+    (subjectOf(grant).intent as Obj).note = value;
+    return grant;
+  }
+
+  const unplain: Array<[string, unknown]> = [
+    ['nan', NaN],
+    ['infinity', -Infinity],
+    ['lone_surrogate', '\ud800'],
+  ];
+  for (const [name, value] of unplain) {
+    test(`a sub-grant under a parent with no JCS form is refused (${name})`, async () => {
+      expect(PARENT_NOT_PLAIN_JSON).toBe(PLAIN_JSON);
+      const badRoot = await unplainGrant(p.root, gi(p.a.did), {}, value);
+      const e = await thrown(() => sign(p.a, gi(p.b.did), { parentCredential: badRoot, validSeconds: 60 }));
+      expect(e.message).toBe(PLAIN_JSON);
+      expect(e).not.toBeInstanceOf(GrantDigestError);
+      expect(e.cause).toBeUndefined();
+      // The direct parent of a grant chain.
+      const badMid = await unplainGrant(p.a, gi(p.b.did), { parentGrantDigest: grantDigest(g1) }, value);
+      await expect(
+        sign(p.b, gi(p.c.did), { parentCredential: [g1, badMid], validSeconds: 60 })
+      ).rejects.toThrow(new Error(PLAIN_JSON));
+      // The post-quantum signer refuses it the same way.
+      await expect(
+        p.a.signer.signHybrid({ intent: gi(p.b.did) as never, parentCredential: badRoot })
+      ).rejects.toThrow(new Error(PLAIN_JSON));
     });
   }
 });
