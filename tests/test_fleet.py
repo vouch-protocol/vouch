@@ -330,5 +330,16 @@ def test_the_leaf_action_is_used_once_and_grants_are_not_remembered():
     again = verify_delegated_chain([grant, action], trusted_roots=roots)
     assert not again.ok and again.reason == "this credential was already used"
     # A new action under the same grant is fine: the grant is not "used".
-    _, second = _signed_chain(root, device)
+    second = device.sign(
+        action="charge",
+        target="api.bank",
+        resource="https://api.bank/invoices/43",
+        parent_credential=grant,
+    )
     assert verify_delegated_chain([grant, second], trusted_roots=roots).ok
+    # An action signed under another grant is not presented under this one:
+    # the chain it embeds ends at the grant it was signed under.
+    _, elsewhere = _signed_chain(root, device)
+    spliced = verify_delegated_chain([grant, elsewhere], trusted_roots=roots)
+    assert not spliced.ok
+    assert spliced.reason == "credential 1: delegation_parent_mismatch"

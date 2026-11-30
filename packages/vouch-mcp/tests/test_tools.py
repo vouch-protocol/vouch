@@ -233,6 +233,67 @@ def test_delegate_refuses_a_parent_that_is_not_json(server_with_identity):
     assert out.startswith("Error")
 
 
+@pytest.mark.parametrize("parent", ["", "   "])
+def test_delegate_refuses_an_empty_parent(server_with_identity, parent):
+    """An empty parent is an error, never a silent root grant."""
+    server, _ = server_with_identity
+    helper = generate_identity("helper.example.com")
+    out = server.delegate(
+        action="read",
+        target="calendar",
+        resource="https://calendar.example.com/team",
+        to=helper.did,
+        parent=parent,
+    )
+    assert out == "Error issuing delegation: 'parent' must be a grant or a list of grants."
+
+
+def test_delegate_reads_the_parent_with_the_bounded_loader(server_with_identity):
+    server, _ = server_with_identity
+    helper = generate_identity("helper.example.com")
+    out = server.delegate(
+        action="read",
+        target="calendar",
+        resource="x",
+        to=helper.did,
+        parent="[" * 100000 + "]" * 100000,
+    )
+    assert out.startswith("Error issuing delegation: nested too deeply")
+
+
+def test_verify_notes_a_sub_grant(server_with_identity):
+    from vouch import Signer
+
+    server, kp = server_with_identity
+    principal = generate_identity("principal.example.com")
+    root = Signer(private_key=principal.private_key_jwk, did=principal.did).sign(
+        {
+            "action": "read",
+            "target": "calendar",
+            "resource": "https://calendar.example.com/team",
+            "delegatee": kp.did,
+        },
+        valid_seconds=3600,
+    )
+    helper = generate_identity("helper.example.com")
+    chain = json.loads(
+        server.delegate(
+            action="read",
+            target="calendar",
+            resource="https://calendar.example.com/team",
+            to=helper.did,
+            valid_seconds=600,
+            parent=json.dumps(root),
+        )
+    )
+    out = server.verify(json.dumps(chain[1]), public_key=_multikey_for(kp))
+    assert out.startswith("VERIFIED")
+    assert out.endswith("\n  This is a sub-grant: verify it with its grant chain.")
+    out = server.verify(json.dumps(chain[0]), public_key=_multikey_for(principal))
+    assert out.startswith("VERIFIED")
+    assert "sub-grant" not in out
+
+
 def test_check_action_allows_and_denies(server_with_identity, tmp_path):
     server, kp = server_with_identity
     rules = tmp_path / "rules.json"

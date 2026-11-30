@@ -523,7 +523,9 @@ class Signer:
         A new grant (its intent names a delegatee) is a bare sub-grant: no
         links, and the digest of its direct parent grant. Anything else gets
         one link per grant of the chain and no digest. Either way the window
-        is clamped to the direct parent grant.
+        is clamped to the direct parent grant, which sits inside every grant
+        above it (the chain check refuses a grant that outlives, or starts
+        before, a grant above it).
         """
         from .grant_chain import grant_digest, is_grant_intent
 
@@ -562,9 +564,12 @@ class Signer:
         Raises:
           ValueError: the parent is unsigned, names no delegatee or a different
             one, is a grant that names a parent grant without its ancestors, is
-            a chain whose grants do not follow on from each other or are not
-            bound to each other, or the child would broaden it on any
-            dimension.
+            a chain whose grants do not follow on from each other, are not
+            bound to each other, are not issued by a DID string, or widen on
+            any dimension (time included) from one grant to the next, embeds
+            an older nested link that names another issuer or subject than its
+            grant, or the child would broaden it on any dimension
+            (`vouch.grant_chain.check_grant_chain`).
         """
         from .attenuation import capability_view, non_expansion
         from .grant_chain import chain_capability, check_grant_chain, parent_grants
@@ -609,8 +614,9 @@ class Signer:
                 f"not this signer {self.did!r}"
             )
 
-        # The chain from its link fields: every grant signed, each delegatee
-        # the next grant's issuer, every grant bound to the one before it.
+        # The chain from its link fields: every grant signed by a DID, each
+        # delegatee the next grant's issuer, every grant bound to the one
+        # before it and no broader than it. The links are deep copies.
         links = check_grant_chain(grants, current_intent)
 
         child_view = capability_view(

@@ -23,7 +23,7 @@ from jwcrypto import jwk
 from cryptography.hazmat.primitives import serialization
 
 from vouch.signer import Signer
-from vouch.grant_chain import REASON_PARENT_MISMATCH
+from vouch.grant_chain import REASON_PARENT_MISMATCH, SUB_GRANT_NOTE, is_grant_intent
 from vouch.verifier import Verifier, verify as resolve_and_verify
 from vouch.keys import (
     MLDSA44,
@@ -386,6 +386,12 @@ def cmd_sign(args: argparse.Namespace) -> int:
         credential = signer.sign(
             intent=intent, valid_seconds=valid_seconds, parent_credential=parent
         )
+        if parent is not None and is_grant_intent(intent):
+            # A sub-grant: its delegatee needs the whole grant chain, root
+            # first, the same output as `vouch delegate --parent`.
+            from vouch.grant_chain import grant_chain
+
+            credential = grant_chain(parent, credential)
         out = json.dumps(credential, separators=(",", ":"))
 
         if args.header:
@@ -555,6 +561,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 }
                 if passport.delegation_chain:
                     result["delegation_root"] = passport.delegation_chain[0].issuer
+                if passport.parent_grant_digest:
+                    result["parent_grant_digest"] = passport.parent_grant_digest
                 print(json.dumps(result, indent=2))
             else:
                 print("✅ VALID")
@@ -564,6 +572,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 if passport.delegation_chain:
                     print(f"   Chain:   starts at {passport.delegation_chain[0].issuer}")
                 print(f"   Signature checked against {key_source}")
+                if passport.parent_grant_digest:
+                    print(f"   {SUB_GRANT_NOTE}")
             return 0
         else:
             reason = getattr(outcome, "reason", None)
@@ -590,6 +600,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     print(
                         "   A grant in the chain was not made under the grant before it: "
                         "the chain was cut short or put together from other chains."
+                    )
+                if isinstance(credential, list):
+                    print(
+                        "   This is a JSON list, such as a grant chain. Pass one grant or one "
+                        "credential instead: a grant chain is checked when you run "
+                        "`vouch verify` on a credential signed under it."
                     )
             return 1
 
@@ -2075,7 +2091,10 @@ def main(argv: "list[str] | None" = None) -> int:
     p_sign.add_argument(
         "--parent",
         metavar="FILE",
-        help="Sign under a grant: a grant file, or a grant chain file (a JSON list, root first)",
+        help=(
+            "Sign under a grant: a grant file, or a grant chain file (a JSON list, root first). "
+            "When the intent names a delegatee, the output is the grant chain to hand them"
+        ),
     )
 
     # delegate command

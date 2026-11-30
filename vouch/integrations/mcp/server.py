@@ -289,7 +289,9 @@ def verify(credential_json: str, public_key: Optional[str] = None) -> str:
 
     Returns:
         A human-readable verdict: the issuer DID and authorized intent when
-        valid, or a rejection reason.
+        valid, or a rejection reason. A credential that names a parent grant
+        (a sub-grant) adds the line "This is a sub-grant: verify it with its
+        grant chain."
     """
     # Use the module-level resolver-enabled verify(). When no public_key is
     # supplied it resolves the issuer's key from the credential's DID and
@@ -336,13 +338,19 @@ def verify(credential_json: str, public_key: Optional[str] = None) -> str:
 
     intent = getattr(passport, "intent", {}) or {}
     issuer = getattr(passport, "iss", None) or getattr(passport, "sub", "(unknown)")
-    return (
+    verdict = (
         "VERIFIED\n"
         f"  issuer:   {issuer}\n"
         f"  action:   {intent.get('action')}\n"
         f"  target:   {intent.get('target')}\n"
         f"  resource: {intent.get('resource')}"
     )
+    if getattr(passport, "parent_grant_digest", None):
+        # A sub-grant verifies on its own; its chain is checked apart.
+        from vouch.grant_chain import SUB_GRANT_NOTE
+
+        verdict += f"\n  {SUB_GRANT_NOTE}"
+    return verdict
 
 
 @mcp.tool()
@@ -825,7 +833,8 @@ def delegate(
         parent: Optional JSON of a grant this server's identity was handed, or
             the grant chain it was handed (a list of grants, root first). With
             it, the new grant is a sub-grant that names its parent by digest,
-            and ``to`` is required.
+            and ``to`` is required. An empty string is refused; leave it out
+            for a root grant.
 
     Returns:
         A compact JSON delegation grant to pass to the sub-agent as its
@@ -843,10 +852,14 @@ def delegate(
         from vouch import grant_chain as _grant_chain
 
         parent_value = None
-        if parent:
+        if parent is not None:
+            # Given means given: an empty parent is refused, never read as
+            # "no parent" (which would issue a root grant instead).
+            if not isinstance(parent, str) or not parent.strip():
+                return "Error issuing delegation: 'parent' must be a grant or a list of grants."
             if not to:
                 return "Error issuing delegation: 'to' is required when 'parent' is given."
-            parent_value = json.loads(parent)
+            parent_value = _load_json(parent)
             if not isinstance(parent_value, (dict, list)):
                 return "Error issuing delegation: 'parent' must be a grant or a list of grants."
 

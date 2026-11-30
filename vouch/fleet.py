@@ -32,7 +32,7 @@ Two pieces:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Union
 
 from vouch.attenuation import capability_view, inherit, non_expansion
 from vouch.grant_chain import presented_chain_problem
@@ -103,7 +103,7 @@ class FleetResult:
 
 
 def verify_delegated_chain(
-    credentials: Sequence[Dict[str, Any]],
+    credentials: Iterable[Dict[str, Any]],
     *,
     trusted_roots: Optional[Dict[str, Any]] = None,
     allow_did_resolution: bool = True,
@@ -125,13 +125,27 @@ def verify_delegated_chain(
     same rule the verifier applies to embedded chains). Validity windows must
     nest.
 
-    Before any credential is verified, every sub-grant must be bound to the
-    credential before it: credential 0 carries no ``parentGrantDigest``, and a
-    later credential that carries one carries the digest of the credential
-    before it (`vouch.grant_chain.presented_chain_problem`). The refusal is
-    ``"credential {i}: delegation_parent_mismatch"``, or
-    ``"credential {i}: malformed_delegation"`` for a digest that is not a
-    string.
+    Before any credential is verified or any key is looked up, the
+    credentials are read into a list (any iterable works, a one-pass iterator
+    included) and checked from their fields alone:
+
+      - every credential is a JSON object (a dict), else
+        ``"credential {i} is not a JSON object"``;
+      - every credential is bound to the credential before it
+        (`vouch.grant_chain.presented_chain_problem`), first failure wins:
+        credential 0 carries no ``parentGrantDigest`` and no non-empty
+        ``delegationChain``; a later credential with a digest carries the
+        digest of the credential before it; a later credential with a
+        non-empty ``delegationChain`` (an older nested sub-grant, or an
+        action that embeds its chain) ends it with a link whose grant is
+        JCS-equal to the credential before it. The refusal is
+        ``"credential {i}: delegation_parent_mismatch"``, or
+        ``"credential {i}: malformed_delegation"`` for a digest that is not
+        a string, a ``delegationChain`` that is not a list, a digest together
+        with a non-empty ``delegationChain``, or a credential with no JCS
+        form.
+
+    A credential with neither binding is read as before.
 
     Args:
       credentials: the presented chain, root grant first, leaf action last.
@@ -158,9 +172,15 @@ def verify_delegated_chain(
     Returns:
       A FleetResult. ``ok`` is True only when every check passes.
     """
+    # Read once: a generator or other one-pass iterable is walked several
+    # times below.
+    credentials = [] if credentials is None else list(credentials)
     if not credentials:
         return FleetResult(ok=False, reason="empty chain")
-    # Sub-grants name the credential above them by digest: checked from the
+    for index, cred in enumerate(credentials):
+        if not isinstance(cred, dict):
+            return FleetResult(ok=False, reason=f"credential {index} is not a JSON object")
+    # Every credential is bound to the one above it: checked from the
     # credentials alone, before any key is looked up.
     unbound = presented_chain_problem(credentials)
     if unbound is not None:
