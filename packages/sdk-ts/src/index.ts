@@ -53,6 +53,8 @@ export {
   REASON_MALFORMED,
   PARENT_GRANT_DIGEST,
   NAMES_PARENT_GRANT,
+  SUB_GRANT_NOTE,
+  bindingFieldsProblem,
   chainBindingProblem,
   presentedChainProblem,
   chainLinks,

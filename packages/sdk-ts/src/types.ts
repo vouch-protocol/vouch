@@ -71,6 +71,14 @@ export interface CredentialPassport {
   delegationChain: DelegationLink[];
   /** Full verified credential */
   rawCredential: VouchCredential;
+  /**
+   * The credential's `parentGrantDigest` when it has one. A credential that
+   * carries one is a sub-grant: it verifies on its own (its signature and
+   * window), but whether it was made under a trusted chain is checked with its
+   * grant chain, by verifying a credential signed under it or the chain
+   * presented as a fleet chain (`verifyDelegatedChain`).
+   */
+  parentGrantDigest?: string;
 }
 
 /**

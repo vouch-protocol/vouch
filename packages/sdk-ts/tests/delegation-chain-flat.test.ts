@@ -205,11 +205,36 @@ describe('flat delegation-chain vectors', () => {
     expect(new Set(Object.keys(FLAT))).toEqual(
       new Set(['description', 'spec', 'version', 'generator', 'digests', 'cases', 'generated', 'fleet'])
     );
-    expect(fs.statSync(FILE).size).toBeLessThan(320 * 1024);
+    // Long chains are described generatively; the concrete cases stay small.
+    expect(fs.statSync(FILE).size).toBeLessThan(400 * 1024);
     expect(FLAT.digests.length).toBeGreaterThanOrEqual(4);
-    expect(FLAT.cases.length).toBeGreaterThanOrEqual(28);
+    expect(FLAT.cases.length).toBeGreaterThanOrEqual(32);
     expect(FLAT.generated.length).toBeGreaterThanOrEqual(3);
-    expect(FLAT.fleet.length).toBeGreaterThanOrEqual(5);
+    expect(FLAT.fleet.length).toBeGreaterThanOrEqual(11);
+  });
+
+  test('the binding field and fleet binding cases are listed', () => {
+    const names = (section: Array<{ name: string }>) => new Set(section.map((c) => c.name));
+    const cases = names(FLAT.cases);
+    for (const name of [
+      'top_level_sub_grant_alone',
+      'top_level_digest_null',
+      'top_level_digest_number',
+      'top_level_digest_and_chain',
+    ]) {
+      expect(cases.has(name), name).toBe(true);
+    }
+    const fleet = names(FLAT.fleet);
+    for (const name of [
+      'fleet_nested_sub_grant_from_another_root',
+      'fleet_nested_sub_grant_first',
+      'fleet_leaf_embeds_another_chain',
+      'fleet_digest_and_chain',
+      'fleet_chain_not_a_list',
+      'fleet_older_nested_two_hops',
+    ]) {
+      expect(fleet.has(name), name).toBe(true);
+    }
   });
 
   describe('digests', () => {
@@ -240,6 +265,16 @@ describe('flat delegation-chain vectors', () => {
           if (c.expected === 'delegation_parent_mismatch' || c.expected === 'malformed_delegation') {
             expect(r.error).toBe(c.expected);
           }
+          // A valid credential's passport carries its own parentGrantDigest
+          // (a sub-grant verified on its own), and nothing for anything else.
+          if (r.isValid) {
+            const digest = (cred.credentialSubject as Obj).parentGrantDigest;
+            expect(r.passport!.parentGrantDigest).toBe(typeof digest === 'string' ? digest : undefined);
+          }
+        }
+        if (c.expected === 'malformed_delegation' && c.name.startsWith('top_level_')) {
+          // The verified credential's own binding fields are part of its shape.
+          expect(Verifier.checkStructureOnly(cred, { now: new Date(c.now) }).error).toBe(c.expected);
         }
       });
     }

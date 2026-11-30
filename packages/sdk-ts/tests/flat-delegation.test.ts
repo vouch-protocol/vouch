@@ -704,8 +704,10 @@ describe('fleet chains', () => {
     expect(result.reason).toBe('credential 1: delegation_parent_mismatch');
     // A previous credential with no JCS form is malformed, not a crash.
     expect(presentedChainProblem([{ n: NaN }, fake])).toEqual([1, 'malformed_delegation']);
-    // Entries that are not objects are skipped, as Python skips them.
-    expect(presentedChainProblem(['x', null, 3])).toBeNull();
+    // An entry that is not an object is malformed, as in Python (the fleet
+    // verifier refuses it first, by name).
+    expect(presentedChainProblem(['x', null, 3])).toEqual([0, 'malformed_delegation']);
+    expect(presentedChainProblem([{}, null])).toEqual([1, 'malformed_delegation']);
   });
 
   test('a credential without a digest is read as before', async () => {

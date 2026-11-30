@@ -16,11 +16,27 @@
  *   of the bytes `0x12 0x20` and the SHA-256 of the JCS form of the whole
  *   grant, proof included. That is a multibase, multihash SHA-256 value, the
  *   shape of VC 2.0 `digestMultibase`. Digests compare as exact strings.
+ * - Binding fields: a `parentGrantDigest` that is present must be a string, a
+ *   `delegationChain` that is present must be a list, and one credential
+ *   never carries a digest together with a non-empty `delegationChain`.
+ *   Anything else is `malformed_delegation`. This holds for every grant in a
+ *   chain, for every credential in a fleet chain, and for the credential being
+ *   verified itself.
  * - Binding (checked by verifiers for every embedded chain, and by signers
  *   before they sign): the first link's grant is a root grant (no digest, no
  *   embedded chain). Every later link's grant either carries the digest of the
  *   grant before it, or (the older nested form) embeds a chain that is
  *   JCS-equal to the links before it in the credential.
+ * - Fleet chains (credentials presented one by one, root first): credential 0
+ *   names no parent. A later credential with a digest carries the digest of
+ *   the credential before it; one with a non-empty `delegationChain` ends that
+ *   chain with a link whose grant is JCS-equal to the credential before it.
+ * - Signing: before a signer signs under a grant chain it checks the chain
+ *   from its link fields: every grant signed and issued by a DID, each
+ *   delegatee the next grant's issuer, every grant bound to the one before it,
+ *   no grant broader than the one before it (time included), and every link
+ *   copied from an older nested grant naming that grant's issuer and
+ *   delegatee.
  *
  * Every rule lives here, and the signer, the verifiers and the fleet check
  * call into this module, so they agree by construction. A port of
@@ -30,9 +46,9 @@
 
 import { sha256 } from '@noble/hashes/sha256';
 
-import { capabilityView, inherit } from './attenuation';
+import { capabilityView, firstBroaderStep, inherit } from './attenuation';
 import { canonicalizeToString } from './jcs';
-import { pyTruthy } from './pycompat';
+import { pyDeepCopy, pyEqual, pyPrefix, pyRepr, pyTruthy } from './pycompat';
 
 /** The reason a grant in a chain is not bound to the grant before it. */
 export const REASON_PARENT_MISMATCH = 'delegation_parent_mismatch';
@@ -46,6 +62,12 @@ export const PARENT_GRANT_DIGEST = 'parentGrantDigest';
 export const NAMES_PARENT_GRANT =
   'this grant names a parent grant; pass the whole grant chain (a list, root first)';
 
+/**
+ * The line a verify command or tool adds for a credential that carries a
+ * `parentGrantDigest` (it verifies alone; its chain is checked apart).
+ */
+export const SUB_GRANT_NOTE = 'This is a sub-grant: verify it with its grant chain.';
+
 // The multihash prefix of a SHA-256 digest: code 0x12, length 0x20 (32 bytes).
 const MULTIHASH_SHA2_256 = [0x12, 0x20];
 
@@ -58,6 +80,9 @@ type Obj = Record<string, unknown>;
  * A grant cannot be put in JCS form (it is not plain JSON: a NaN or infinite
  * number, a lone surrogate, or a type JSON cannot carry), so it has no digest.
  * Verifiers report it as `malformed_delegation`.
+ *
+ * The message names the kind of error only (for example
+ * `"not plain JSON (RangeError)"`), never any part of the value.
  */
 export class GrantDigestError extends Error {
   constructor(message: string) {
@@ -80,8 +105,9 @@ function jcs(value: unknown): string {
   try {
     return canonicalizeToString(value);
   } catch (e) {
-    const detail = e instanceof Error ? e.message : String(e);
-    throw new GrantDigestError(`not plain JSON: ${detail.slice(0, 120)}`);
+    // The kind only: an error's own message or name can carry the value.
+    const kind = e instanceof RangeError ? 'RangeError' : e instanceof TypeError ? 'TypeError' : 'Error';
+    throw new GrantDigestError(`not plain JSON (${kind})`);
   }
 }
 
@@ -130,9 +156,38 @@ function subjectOf(grant: Obj): Obj {
 }
 
 /**
+ * The shape of a credential's own binding fields, read from its
+ * `credentialSubject`: null when they are well formed, otherwise
+ * `malformed_delegation`.
+ *
+ * - `parentGrantDigest` present and not a string     -> malformed_delegation
+ * - `delegationChain` present and not a list         -> malformed_delegation
+ * - a digest together with a non-empty
+ *   `delegationChain`                                -> malformed_delegation
+ *
+ * A present null, number or object is malformed, never absent (D29); a member
+ * whose value is `undefined` is absent (JSON cannot carry it, and it is never
+ * signed). An empty `delegationChain` is no chain. The verifiers apply this to
+ * the credential they verify (its shape check), to every grant in an embedded
+ * chain and to every credential in a fleet chain.
+ *
+ * @param subject the credential's `credentialSubject`; anything that is not an
+ *   object carries no binding fields.
+ */
+export function bindingFieldsProblem(subject: unknown): string | null {
+  const s = asObj(subject);
+  if (s === null) return null;
+  const hasDigest = has(s, PARENT_GRANT_DIGEST);
+  if (hasDigest && typeof s[PARENT_GRANT_DIGEST] !== 'string') return REASON_MALFORMED;
+  if (has(s, 'delegationChain') && !Array.isArray(s.delegationChain)) return REASON_MALFORMED;
+  if (hasDigest && Array.isArray(s.delegationChain) && s.delegationChain.length > 0) return REASON_MALFORMED;
+  return null;
+}
+
+/**
  * [index of the link, reason] for the first link whose grant is not bound to
  * the grant before it, or null. Links are checked in order; for each one: the
- * binding fields' types, then both bindings at once, then the binding.
+ * binding fields' shape ({@link bindingFieldsProblem}), then the binding.
  */
 function bindingFailure(chain: readonly unknown[]): [number, string] | null {
   for (let i = 0; i < chain.length; i++) {
@@ -140,12 +195,10 @@ function bindingFailure(chain: readonly unknown[]): [number, string] | null {
     const grant = link ? asObj(link.parentCredential) : null;
     if (grant === null) return [i, REASON_MALFORMED];
     const subject = subjectOf(grant);
-    // A present null, number or object is malformed, never absent (D29).
+    const malformed = bindingFieldsProblem(subject);
+    if (malformed !== null) return [i, malformed];
     const hasDigest = has(subject, PARENT_GRANT_DIGEST);
-    if (hasDigest && typeof subject[PARENT_GRANT_DIGEST] !== 'string') return [i, REASON_MALFORMED];
-    if (has(subject, 'delegationChain') && !Array.isArray(subject.delegationChain)) return [i, REASON_MALFORMED];
     const embedded = Array.isArray(subject.delegationChain) ? (subject.delegationChain as unknown[]) : [];
-    if (hasDigest && embedded.length > 0) return [i, REASON_MALFORMED];
     if (i === 0) {
       // The first grant is a root grant: it names no grant above it.
       if (hasDigest || embedded.length > 0) return [i, REASON_PARENT_MISMATCH];
@@ -177,10 +230,11 @@ function bindingFailure(chain: readonly unknown[]): [number, string] | null {
  *
  * For each link, in order (first failure wins):
  *
+ * - the link carries no grant object                     -> malformed_delegation
  * - `parentGrantDigest` present but not a string, or `delegationChain`
  *   present but not a list                               -> malformed_delegation
  * - the grant carries a digest and a non-empty embedded
- *   chain                                                -> malformed_delegation
+ *   chain ({@link bindingFieldsProblem})                 -> malformed_delegation
  * - first link: the grant carries a digest or a non-empty
  *   embedded chain (not a root grant)                    -> delegation_parent_mismatch
  * - later links: the digest is the digest of the previous
@@ -203,30 +257,60 @@ export function chainBindingProblem(chain: readonly unknown[]): string | null {
  * The binding rule for credentials presented one by one, root first (a fleet
  * chain): [index, reason] for the first credential that breaks it, or null.
  *
- * - credential 0 carries a `parentGrantDigest`          -> delegation_parent_mismatch
- * - credential i >= 1 carries one that is not the digest
- *   of credential i-1                                   -> delegation_parent_mismatch
- * - a `parentGrantDigest` that is not a string, or a
- *   credential with no JCS form                         -> malformed_delegation
+ * For each credential, in order (first failure wins):
  *
- * A credential without a digest is read as before (its place in the chain is
- * checked by the issuer and delegatee walk).
+ * - the credential is not an object                     -> malformed_delegation
+ *   (the fleet verifier refuses it before this runs:
+ *   "credential {i} is not a JSON object")
+ * - `parentGrantDigest` present and not a string,
+ *   `delegationChain` present and not a list, or a
+ *   digest together with a non-empty
+ *   `delegationChain`                                   -> malformed_delegation
+ * - credential 0 carries a digest or a non-empty
+ *   `delegationChain` (it is not a root grant)           -> delegation_parent_mismatch
+ * - credential i >= 1 carries a digest that is not the
+ *   digest of credential i-1                            -> delegation_parent_mismatch
+ * - credential i >= 1 carries a non-empty
+ *   `delegationChain` (an older nested sub-grant, or a
+ *   credential that embeds its chain) whose last link's
+ *   `parentCredential` is not an object JCS-equal to
+ *   credential i-1                                      -> delegation_parent_mismatch
+ * - a credential, or that last link's grant, has no
+ *   JCS form                                            -> malformed_delegation
+ *
+ * A credential with neither binding is read as before (its place in the
+ * chain is checked by the issuer and delegatee walk).
  *
  * @param credentials the presented credentials, root grant first.
  */
 export function presentedChainProblem(credentials: readonly unknown[]): [number, string] | null {
   for (let i = 0; i < credentials.length; i++) {
     const cred = asObj(credentials[i]);
-    if (cred === null) continue;
+    if (cred === null) return [i, REASON_MALFORMED];
     const subject = subjectOf(cred);
-    if (!has(subject, PARENT_GRANT_DIGEST)) continue;
-    const digest = subject[PARENT_GRANT_DIGEST];
-    if (typeof digest !== 'string') return [i, REASON_MALFORMED];
-    if (i === 0) return [i, REASON_PARENT_MISMATCH];
-    const previous = asObj(credentials[i - 1]);
+    const malformed = bindingFieldsProblem(subject);
+    if (malformed !== null) return [i, malformed];
+    const hasDigest = has(subject, PARENT_GRANT_DIGEST);
+    const embedded = Array.isArray(subject.delegationChain) ? (subject.delegationChain as unknown[]) : [];
+    if (i === 0) {
+      // The first credential is a root grant: it names nothing above it.
+      if (hasDigest || embedded.length > 0) return [i, REASON_PARENT_MISMATCH];
+      continue;
+    }
+    if (!hasDigest && embedded.length === 0) continue;
+    // Credential i-1 is an object: the loop refused it otherwise.
+    const previous = credentials[i - 1] as Obj;
     let bound: boolean;
     try {
-      bound = previous !== null && digest === grantDigest(previous);
+      if (hasDigest) {
+        bound = subject[PARENT_GRANT_DIGEST] === grantDigest(previous);
+      } else {
+        // The older nested form, or a credential that embeds its chain: the
+        // chain it carries ends at the credential before it.
+        const last = asObj(embedded[embedded.length - 1]);
+        const lastGrant = last ? asObj(last.parentCredential) : null;
+        bound = lastGrant !== null && jcs(lastGrant) === jcs(previous);
+      }
     } catch (e) {
       if (e instanceof GrantDigestError) return [i, REASON_MALFORMED];
       throw e;
@@ -334,19 +418,33 @@ function orNull(value: unknown): unknown {
   return value === undefined ? null : value;
 }
 
+/** The grant's issuer: the string, or the `id` of an issuer object. */
+function issuerOf(grant: Obj): unknown {
+  let issuer = grant.issuer;
+  const o = asObj(issuer);
+  if (o !== null) issuer = o.id;
+  return issuer;
+}
+
 /**
  * The delegation link for one grant (Specification 9.2), in the shape every
  * verifier reads: the intent is the one signed at the next step.
+ *
+ * The link's issuer is the grant's issuer as a string (the `id` of an issuer
+ * object). The intent and the grant are deep copies, so the link shares
+ * nothing with the caller's objects. `parentProofValue` is the first 64
+ * characters of the proof value, counted in code points as Python counts them.
  */
 function linkFor(grant: Obj, intent: Obj): Obj {
+  const issuer = issuerOf(grant);
   return {
-    issuer: has(grant, 'issuer') ? grant.issuer : '',
+    issuer: typeof issuer === 'string' ? issuer : '',
     subject: orNull(intentOf(grant).delegatee),
-    intent,
+    intent: pyDeepCopy(intent),
     validFrom: orNull(grant.validFrom),
     validUntil: orNull(grant.validUntil),
-    parentProofValue: proofBinding(grant).slice(0, 64),
-    parentCredential: grant,
+    parentProofValue: pyPrefix(proofBinding(grant), 64),
+    parentCredential: pyDeepCopy(grant),
   };
 }
 
@@ -357,10 +455,15 @@ function linkFor(grant: Obj, intent: Obj): Obj {
  *
  * When a grant embeds the chain above it (the older nested form), the links
  * before it are copied from it verbatim, so they stay JCS-equal to what that
- * grant signed.
+ * grant signed. Each copied link must carry grant i of the chain, name grant
+ * i's issuer as its issuer, and name grant i's delegatee as its subject.
  *
- * @throws Error a grant carries no intent object, or the grants before an
- *   older nested grant are not the ones it embeds.
+ * Every link is a deep copy: the result shares no object with `grants`,
+ * `intent` or the links a nested grant embeds.
+ *
+ * @throws Error a grant carries no intent object, the grants before an older
+ *   nested grant are not the ones it embeds, or a link it embeds names another
+ *   issuer or subject than its grant.
  */
 export function chainLinks(grants: readonly Obj[], intent: Obj): Obj[] {
   const list = [...grants];
@@ -382,7 +485,23 @@ export function chainLinks(grants: readonly Obj[], intent: Obj): Obj[] {
           'that is not the grants before it'
       );
     }
-    links = [...(embedded as Obj[])];
+    for (let i = 0; i < embedded.length; i++) {
+      // Every embedded entry is a link object: `same` refused it otherwise.
+      const link = embedded[i] as Obj;
+      if (!pyEqual(link.issuer, issuerOf(list[i]))) {
+        throw new Error(
+          `Delegation refused: grant ${j + 1} of the grant chain embeds a link ` +
+            `whose issuer is not the issuer of grant ${i + 1}`
+        );
+      }
+      if (!pyEqual(link.subject, intentOf(list[i]).delegatee)) {
+        throw new Error(
+          `Delegation refused: grant ${j + 1} of the grant chain embeds a link ` +
+            `whose subject is not the delegatee of grant ${i + 1}`
+        );
+      }
+    }
+    links = pyDeepCopy(embedded as Obj[]);
     start = j;
     break;
   }
@@ -393,35 +512,43 @@ export function chainLinks(grants: readonly Obj[], intent: Obj): Obj[] {
   return links;
 }
 
-function issuerOf(grant: Obj): unknown {
-  let issuer = grant.issuer;
-  const o = asObj(issuer);
-  if (o !== null) issuer = o.id;
-  return issuer;
-}
-
-function quote(value: unknown): string {
-  return value === undefined ? 'null' : JSON.stringify(value);
-}
-
 /**
  * Check a grant chain from its link fields and build the links for `intent`
  * signed under it (see {@link chainLinks}).
  *
- * Each grant is a signed credential with an intent, each grant's delegatee is
- * the next grant's issuer, and every grant is bound to the grant before it
- * ({@link chainBindingProblem}). Who the last delegatee is, and whether
- * `intent` stays inside the chain, are the signer's checks.
+ * The rules, in order (first failure wins):
+ *
+ * - each grant is a signed credential with an intent, issued by a DID string
+ *   (an issuer object's string `id` counts, and the link carries the string);
+ * - each grant's delegatee is the next grant's issuer;
+ * - a link copied from an older nested grant names that grant's issuer and
+ *   delegatee ({@link chainLinks});
+ * - every grant is bound to the grant before it ({@link chainBindingProblem});
+ * - with two grants or more, no grant is broader than the grants before it on
+ *   any dimension, time included (`firstBroaderStep` over the grants), so a
+ *   window clamped to the last grant sits inside every grant above it.
+ *
+ * Who the last delegatee is, and whether `intent` stays inside the chain, are
+ * the signer's checks. No signature is checked here: the verifier checks every
+ * grant's proof. Values in the refusal texts are quoted as Python's `repr`
+ * quotes them, so every language refuses with the same words.
  *
  * @throws Error the first rule the chain breaks.
  */
 export function checkGrantChain(grants: readonly Obj[], intent: Obj): Obj[] {
   const list = [...grants];
-  for (const grant of list) {
+  for (let j = 0; j < list.length; j++) {
+    const grant = list[j];
     intentOf(grant);
     const proof = grant.proof;
     if (!pyTruthy(grant.issuer) || proof === null || typeof proof !== 'object') {
       throw new Error('Delegation refused: the parent grant is not a signed credential');
+    }
+    if (typeof issuerOf(grant) !== 'string') {
+      throw new Error(
+        `Delegation refused: grant ${j + 1} of the grant chain has an issuer that ` +
+          'is not a string or an object with a string id'
+      );
     }
   }
   for (let j = 0; j < list.length - 1; j++) {
@@ -433,7 +560,7 @@ export function checkGrantChain(grants: readonly Obj[], intent: Obj): Obj[] {
     if (delegatee !== next) {
       throw new Error(
         `Delegation refused: grant ${j + 1} of the grant chain names delegatee ` +
-          `${quote(delegatee)}, but grant ${j + 2} is issued by ${quote(next)}`
+          `${pyRepr(delegatee)}, but grant ${j + 2} is issued by ${pyRepr(next)}`
       );
     }
   }
@@ -444,6 +571,15 @@ export function checkGrantChain(grants: readonly Obj[], intent: Obj): Obj[] {
     throw new Error(
       `Delegation refused: grant ${index + 1} of the grant chain is not bound to the ` +
         `grant before it (${reason})`
+    );
+  }
+  // A single grant has no grant before it; the signer checks the new intent
+  // against it.
+  const dimension = list.length > 1 ? firstBroaderStep(list.map((g) => capabilityView(g))) : null;
+  if (dimension !== null) {
+    throw new Error(
+      'Delegation refused: a grant in the grant chain is broader than the grant ' +
+        `before it on ${pyRepr(dimension)}`
     );
   }
   return links;

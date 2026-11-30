@@ -90,23 +90,45 @@ export interface VerifyDelegatedChainOptions {
 
 /**
  * Verify a delegation chain from a trusted root down to a leaf action. The
- * `credentials` array is ordered root-first: [rootGrant, ...grants, leafAction].
+ * `credentials` are ordered root-first: [rootGrant, ...grants, leafAction].
  *
- * Before any credential is verified, every sub-grant must be bound to the
- * credential before it: credential 0 carries no `parentGrantDigest`, and a
- * later credential that carries one carries the digest of the credential
- * before it (`presentedChainProblem`). The refusal is
- * `"credential {i}: delegation_parent_mismatch"`, or
- * `"credential {i}: malformed_delegation"` for a digest that is not a string.
+ * Before any credential is verified or any key is looked up, the credentials
+ * are read into a list (any iterable works, a one-pass iterator included) and
+ * checked from their fields alone:
+ *
+ * - every credential is a JSON object, else `"credential {i} is not a JSON object"`;
+ * - every credential is bound to the credential before it
+ *   (`presentedChainProblem`), first failure wins: credential 0 carries no
+ *   `parentGrantDigest` and no non-empty `delegationChain`; a later credential
+ *   with a digest carries the digest of the credential before it; a later
+ *   credential with a non-empty `delegationChain` (an older nested sub-grant,
+ *   or an action that embeds its chain) ends it with a link whose grant is
+ *   JCS-equal to the credential before it. The refusal is
+ *   `"credential {i}: delegation_parent_mismatch"`, or
+ *   `"credential {i}: malformed_delegation"` for a digest that is not a
+ *   string, a `delegationChain` that is not a list, a digest together with a
+ *   non-empty `delegationChain`, or a credential with no JCS form.
+ *
+ * A credential with neither binding is read as before.
  */
 export async function verifyDelegatedChain(
-  credentials: Array<VouchCredential | Record<string, unknown>>,
+  presented: Iterable<VouchCredential | Record<string, unknown>>,
   opts: VerifyDelegatedChainOptions = {}
 ): Promise<FleetResult> {
-  if (!credentials || credentials.length === 0) {
+  // Read once: a generator or other one-pass iterable is walked several
+  // times below.
+  const read: unknown[] = presented === null || presented === undefined ? [] : Array.from(presented);
+  if (read.length === 0) {
     return { ok: false, reason: 'empty chain' };
   }
-  // Sub-grants name the credential above them by digest: checked from the
+  for (let index = 0; index < read.length; index++) {
+    const cred = read[index];
+    if (cred === null || typeof cred !== 'object' || Array.isArray(cred)) {
+      return { ok: false, reason: `credential ${index} is not a JSON object` };
+    }
+  }
+  const credentials = read as Array<VouchCredential | Record<string, unknown>>;
+  // Every credential is bound to the one above it: checked from the
   // credentials alone, before any key is looked up.
   const unbound = presentedChainProblem(credentials);
   if (unbound !== null) {
