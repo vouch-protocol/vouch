@@ -1,13 +1,13 @@
 # did:webvh v1.0 vectors
 
-Shared cases for did:webvh resolution. The Python reference is
+Shared cases for did:webvh resolution and creation. The Python reference is
 `vouch/did_webvh.py`; every port (TypeScript, Go, Rust) must give the same
 answer for every case in `vector.json`.
 
-`generate.py` writes `vector.json`. Keys come from fixed seeds (Ed25519 seed
-`n` is the number `n` as 32 big-endian bytes, the same seeds the did:webvh
-test suite uses), every time is fixed, and `now` is pinned to
-2026-11-30T00:00:00Z. Each case carries the code it was written to end with
+`generate.py` writes `vector.json` and `example.jsonl`. Keys come from fixed
+seeds (Ed25519 seed `n` is the number `n` as 32 big-endian bytes, the same
+seeds the did:webvh test suite uses), every time is fixed, and `now` is
+pinned to 2026-11-30T00:00:00Z. Each case carries the code it was written to end with
 (`intent`); the generator stops if the implementation disagrees. Re-running it
 gives no diff.
 
@@ -55,6 +55,21 @@ python3 test-vectors/did-webvh/generate.py
   `"expected": {"error": {"code": "...", "text": "...", "entry": 2}}`, where
   `entry` is the 1-based line, or null when the problem is not in one entry.
   `document` is the selected state exactly as the log holds it.
+
+- `create`: inputs for `create_log` (the Ed25519 key of `seed`, a domain, a
+  path and a time) and the DID, log URL and log it must give, byte for byte.
+
+  ```json
+  {"name": "example", "seed": 100, "domain": "example.com", "path": [],
+   "now": "2026-01-01T00:00:00Z",
+   "expected": {"did": "did:webvh:QmcVV8gJhTXGJBjbTmpfeuUS1GrHyUr8ntX7u4kePMGiFy:example.com",
+                "url": "https://example.com/.well-known/did.jsonl",
+                "log": "{\"versionId\":\"1-Qm...\",...}\n"}}
+  ```
+
+`example.jsonl` is the log of the first `create` case: one entry that lists
+the key of seed 100 as `#key-1` under `assertionMethod`. The docs use it as
+their example log.
 
 The error codes are `invalidDid`, `notFound`, `unsupported`, `deactivated`
 and `tooLarge` (and, for fetching, `timeout` and `fetchFailed`). The texts

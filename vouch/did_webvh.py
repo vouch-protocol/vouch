@@ -26,17 +26,24 @@ What is supported
   - The latest state plus metadata; ``version_id``, ``version_time`` and
     ``version_number`` as resolver options (credential verification always
     uses the latest entry).
-  - An optional record of the highest version seen per DID, so a log that is
-    later served truncated (rolled back) or forked is refused.
+  - A record of the highest version seen per DID, so a log that is later
+    served truncated (rolled back) or forked is refused. The verifiers keep
+    one by default (:data:`DEFAULT_RECORD`).
+  - Creating a new DID: :func:`create_log` writes the first entry of a log
+    for an Ed25519 key. Updates and key rotation are left to the DIF
+    did:webvh tools.
 
 What is refused, explicitly
 ---------------------------
 
   - Witnesses (a non-empty ``witness`` parameter): code ``unsupported``.
-  - A DID that moves (a ``state.id`` that changes, portability): ``unsupported``.
+  - A ``state.id`` that changes: ``invalidDid`` when the DID is not portable,
+    ``unsupported`` when it is (moving a DID). ``portable: true`` in the first
+    entry is accepted while the DID stays where it is.
   - Other method versions (``did:webvh:0.5``, ``did:webvh:2.0``): ``unsupported``.
-  - Internationalized domains given as U-labels: ``unsupported`` (write the
-    A-label form). Single-label domains, IP addresses in any form and
+  - A domain whose ``%XX`` escapes decode to non-ASCII text (a U-label):
+    ``unsupported`` (write the A-label form). Raw non-ASCII characters in
+    the DID, single-label domains, IP addresses in any form and
     ``localhost`` are ``invalidDid``.
   - DID URLs (a path, query or fragment): ``unsupported``. No DID URL is
     dereferenced and no implicit ``#files`` or ``#whois`` service is added.
@@ -70,32 +77,41 @@ error, so every port runs the checks in this order:
      surrogate; exactly the members versionId, versionTime, parameters, state
      and proof, of the right types; ``proof`` a non-empty list of at most
      ``max_proofs`` objects. All lines are read before any entry is verified.
-  2. Then each entry, in order: no entry after a deactivated one or after
-     ``updateKeys`` was emptied; the versionId (one dash, its number, the
-     entry hash's form); the versionTime (UTC, later than the one before, at
+  2. Then each entry, in order: no entry after a deactivated one, or after
+     ``updateKeys`` was emptied when pre-rotation is off; the versionId (one
+     dash, its number, the entry hash's form); the versionTime (UTC, later
+     than the one before, at
      most five minutes ahead of ``now``); the parameters (unknown members,
-     then null, then method, scid, updateKeys, nextKeyHashes, witness,
-     watchers, portable, deactivated, ttl); the pre-rotation commitment; the
-     SCID (first entry); the entry hash; every proof; the state's id.
+     then null, then the three the first entry must set, then method, scid,
+     updateKeys, nextKeyHashes, witness, watchers, portable, deactivated,
+     ttl); the pre-rotation commitment; the SCID (first entry: the log's scid
+     is the DID's, then the hash); the entry hash; every proof, in order; the
+     state's id.
   3. Then the log as a whole: some entry's ``state.id`` is the DID; the
-     version seen before is still in the log; the version query.
+     version seen before is still in the log; the version query; and last,
+     that the selected version is not the deactivated one.
 
 Any failure invalidates the whole log, even for a version query that names
 an earlier entry. Log proofs are checked with
 :func:`vouch.data_integrity.hash_data` and strict Ed25519
 (:mod:`vouch.ed25519_check`), never with ``data_integrity.verify_proof``,
-which also accepts an older signing input.
+which also accepts an older signing input. When resolving, the deadline is
+checked before each entry, so a large log cannot run past it.
 
 Usage::
 
     from vouch import did_webvh
 
-    result = did_webvh.resolve_did_webvh_sync(did)   # fetches did.jsonl
+    record = did_webvh.MemoryVersionRecord()         # one, kept for good
+    result = did_webvh.resolve_did_webvh_sync(did, record=record)
     result.document        # a vouch.did_web.DIDDocument
     result.metadata        # versionId, versionTime, created, updated, ...
 
     # Offline, from bytes you already hold:
     result = did_webvh.verify_did_webvh_log(did, log_bytes, now=now)
+
+    # A new DID for a key, and the log to host for it:
+    did, log_bytes = did_webvh.create_log(private_key, "example.com")
 """
 
 from __future__ import annotations
@@ -104,18 +120,21 @@ import asyncio
 import copy
 import functools
 import hashlib
+import inspect
 import json
 import re
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple, Union
+from datetime import datetime, timezone
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from . import did_web, multikey, ssrf, timefmt
 
 __all__ = [
     "DEACTIVATED",
+    "DEFAULT_RECORD",
     "DIDWebVH",
     "DIDWebVHError",
     "FETCH_FAILED",
@@ -127,6 +146,7 @@ __all__ = [
     "UNSUPPORTED",
     "WebvhLimits",
     "WebvhResolution",
+    "create_log",
     "did_webvh_to_url",
     "is_did_webvh",
     "parse_did_webvh",
@@ -151,6 +171,16 @@ MAX_TTL = 2**31
 MAX_SAFE_INTEGER = 2**53 - 1
 # The largest log any caller may allow (the spec's suggested default cap).
 HARD_MAX_BYTES = 5 * 1024 * 1024
+# The highest counts any caller may allow. Every proof hashes its entry's
+# proof options and every entry is hashed a few times, so these bound the work
+# one log can ask for.
+HARD_MAX_ENTRIES = 1000
+HARD_MAX_PROOFS = 4
+HARD_MAX_UPDATE_KEYS = 32
+HARD_MAX_NEXT_KEY_HASHES = 32
+# The longest a verifier keeps a resolved state before fetching the log
+# again, in seconds (less when the log's ttl says so; ttl 0 means never).
+MAX_CACHE_SECONDS = 300
 # How deeply one log line may nest objects and lists: the limit the sidecars
 # already share across Python, Go and TypeScript (vouch.keys._MAX_JSON_DEPTH),
 # counted the same way (vouch.keys._json_too_deep). Every entry is
@@ -462,15 +492,18 @@ def did_webvh_to_url(did: str) -> str:
 
 @dataclass(frozen=True)
 class WebvhLimits:
-    """Size and count limits for one log.
+    """Size and count limits for one log. Each may be lowered; none may be
+    raised past its default, except ``max_bytes``, which goes up to 5 MiB.
 
     Attributes:
       max_bytes: the largest log, at most 5 MiB (default 1 MiB).
-      max_entries: the most entries (default 1000).
+      max_entries: the most entries (default and most 1000).
       max_line_bytes: the longest line, without its newline (default 128 KiB).
-      max_proofs: the most proofs on one entry (default 4).
-      max_update_keys: the most keys in one ``updateKeys`` (default 32).
-      max_next_key_hashes: the most hashes in one ``nextKeyHashes`` (default 32).
+      max_proofs: the most proofs on one entry (default and most 4).
+      max_update_keys: the most keys in one ``updateKeys`` (default and
+        most 32).
+      max_next_key_hashes: the most hashes in one ``nextKeyHashes`` (default
+        and most 32).
     """
 
     max_bytes: int = 1024 * 1024
@@ -494,6 +527,14 @@ class WebvhLimits:
                 raise ValueError(f"{name} must be a positive whole number")
         if self.max_bytes > HARD_MAX_BYTES:
             raise ValueError(f"max_bytes may be at most {HARD_MAX_BYTES} (5 MiB)")
+        for name, most in (
+            ("max_entries", HARD_MAX_ENTRIES),
+            ("max_proofs", HARD_MAX_PROOFS),
+            ("max_update_keys", HARD_MAX_UPDATE_KEYS),
+            ("max_next_key_hashes", HARD_MAX_NEXT_KEY_HASHES),
+        ):
+            if getattr(self, name) > most:
+                raise ValueError(f"{name} may be at most {most}")
 
 
 @dataclass(frozen=True)
@@ -786,7 +827,8 @@ def _check_parameters(
 ) -> Dict[str, Any]:
     """Check one entry's parameters and return the parameters active after
     it (spec 3.7.1). The members are checked in a fixed order: unknown names,
-    then null, then each parameter in ``_PARAMETERS`` order.
+    then null, then that the first entry sets method, scid and updateKeys,
+    then each parameter in ``_PARAMETERS`` order.
 
     Raises:
       DIDWebVHError: with the first rule broken.
@@ -906,14 +948,17 @@ def _check_proofs(entry: Dict[str, Any], authorized: List[str], number: int) -> 
 
     The signing input is ``data_integrity.hash_data``: SHA-256 of the JCS
     proof configuration (the proof without proofValue) joined with SHA-256 of
-    the JCS entry without its proof. The key and the signature are checked
-    with the strict Ed25519 rules.
+    the JCS entry without its proof. The entry's half is computed once and
+    shared by every proof. The key and the signature are checked with the
+    strict Ed25519 rules.
     """
     from cryptography.exceptions import InvalidSignature
 
-    from . import data_integrity
+    from . import data_integrity, jcs
     from .ed25519_check import public_key_from_bytes
 
+    document = data_integrity.unsecured_document(entry)
+    document_hash: Optional[bytes] = None
     for proof in entry["proof"]:
         if any(name not in _PROOF_MEMBERS for name in proof):
             raise _fail(INVALID_DID, "a log entry proof has a member it may not have", number)
@@ -942,8 +987,12 @@ def _check_proofs(entry: Dict[str, Any], authorized: List[str], number: int) -> 
             ) from None
         unsigned = {k: v for k, v in proof.items() if k != "proofValue"}
         public_key = public_key_from_bytes(multikey.decode(key)[1])
+        if document_hash is None:
+            document_hash = hashlib.sha256(jcs.canonicalize(document)).digest()
+        config = data_integrity.proof_configuration(document, unsigned)
+        signing_input = hashlib.sha256(jcs.canonicalize(config)).digest() + document_hash
         try:
-            public_key.verify(signature, data_integrity.hash_data(entry, unsigned))
+            public_key.verify(signature, signing_input)
         except InvalidSignature:
             raise _fail(INVALID_DID, "a log entry proof does not verify", number) from None
 
@@ -978,10 +1027,22 @@ class _Verified:
     times: List[int]  # each entry's versionTime, in nanoseconds
 
 
+def _check_deadline(deadline: Optional[float]) -> None:
+    """Refuse once the resolution's deadline (a ``time.monotonic`` value) has
+    passed. None means no deadline (offline verification)."""
+    if deadline is not None and time.monotonic() > deadline:
+        raise _fail(TIMEOUT, "resolving the DID took too long")
+
+
 def _verify_entries(
-    did: DIDWebVH, entries: List[Dict[str, Any]], now_ns: int, limits: WebvhLimits
+    did: DIDWebVH,
+    entries: List[Dict[str, Any]],
+    now_ns: int,
+    limits: WebvhLimits,
+    deadline: Optional[float] = None,
 ) -> _Verified:
-    """Verify every entry in order (step 2), then that the DID appears."""
+    """Verify every entry in order (step 2), then that the DID appears. The
+    deadline, when there is one, is checked before each entry."""
     active: Dict[str, Any] = {}
     after_each: List[Dict[str, Any]] = []
     times: List[int] = []
@@ -993,6 +1054,7 @@ def _verify_entries(
     limit_ns = now_ns + MAX_FUTURE_SECONDS * 1_000_000_000
 
     for number, entry in enumerate(entries, 1):
+        _check_deadline(deadline)
         pre_rotation = number > 1 and bool(active["nextKeyHashes"])
         if number > 1 and active["deactivated"]:
             raise _fail(
@@ -1188,6 +1250,34 @@ def verify_did_webvh_log(
       TypeError: an argument has the wrong type.
       ValueError: more than one query, or a malformed ``seen_version_id``.
     """
+    return _verify_log(
+        did,
+        log_bytes,
+        now=now,
+        version_id=version_id,
+        version_time=version_time,
+        version_number=version_number,
+        limits=limits,
+        seen_version_id=seen_version_id,
+        deadline=None,
+    )
+
+
+def _verify_log(
+    did: str,
+    log_bytes: bytes,
+    *,
+    now: Optional[datetime],
+    version_id: Optional[str],
+    version_time: Optional[Union[str, datetime]],
+    version_number: Optional[int],
+    limits: Optional[WebvhLimits],
+    seen_version_id: Optional[str],
+    deadline: Optional[float],
+) -> WebvhResolution:
+    """:func:`verify_did_webvh_log`, with the resolution's deadline (a
+    ``time.monotonic`` value, or None) checked after the lines are read and
+    before each entry."""
     parsed = parse_did_webvh(did)
     if not isinstance(log_bytes, (bytes, bytearray, memoryview)):
         raise TypeError("log_bytes must be bytes")
@@ -1211,7 +1301,7 @@ def verify_did_webvh_log(
     now_ns = timefmt.datetime_to_ns(timefmt.resolve_now(now))
 
     entries = _read_log(bytes(log_bytes), limits)
-    verified = _verify_entries(parsed, entries, now_ns, limits)
+    verified = _verify_entries(parsed, entries, now_ns, limits, deadline)
     if seen_version_id is not None:
         _check_seen(verified, seen_version_id)
     index = _select(verified, version_id, version_time, version_number)
@@ -1250,21 +1340,34 @@ class MemoryVersionRecord:
 
     Give it to :func:`resolve_did_webvh_sync` as ``record``: a later log that
     no longer holds that version (served truncated, or forked) is refused.
-    Any object with the same ``get`` and ``put`` methods works (a shared
-    store, for several servers).
+    Make one and keep it for as long as the program runs; a new record each
+    time remembers nothing. The verifiers already keep one,
+    :data:`DEFAULT_RECORD`. Any object with the same ``get`` and ``put``
+    methods works (a shared store, for several servers).
+
+    It holds up to ``max_dids`` DIDs. When it is full, the DID used least
+    recently is forgotten first. A pinned DID (:meth:`pin`; the verifiers pin
+    every did:webvh trusted root) is never forgotten and does not count
+    toward ``max_dids``.
     """
 
-    def __init__(self, max_dids: int = 4096) -> None:
+    def __init__(self, max_dids: int = 65536) -> None:
         if isinstance(max_dids, bool) or not isinstance(max_dids, int) or max_dids < 1:
             raise ValueError("max_dids must be a positive whole number")
         self._max = max_dids
-        self._seen: Dict[str, str] = {}
+        self._seen: "OrderedDict[str, str]" = OrderedDict()  # least recently used first
+        self._pinned: Dict[str, Optional[str]] = {}
         self._lock = threading.Lock()
 
     def get(self, did: str) -> Optional[str]:
         """The latest versionId recorded for ``did``, or None."""
         with self._lock:
-            return self._seen.get(did)
+            if did in self._pinned:
+                return self._pinned[did]
+            version_id = self._seen.get(did)
+            if version_id is not None:
+                self._seen.move_to_end(did)
+            return version_id
 
     def put(self, did: str, version_id: str) -> None:
         """Record ``version_id`` as the latest version of ``did``. A version
@@ -1273,13 +1376,75 @@ class MemoryVersionRecord:
         if number is None:
             raise ValueError("not a did:webvh versionId")
         with self._lock:
-            current = self._seen.get(did)
-            if current is not None and (_version_number(current) or 0) > number:
+            if did in self._pinned:
+                current = self._pinned[did]
+                if current is None or (_version_number(current) or 0) <= number:
+                    self._pinned[did] = version_id
                 return
-            if current is None and len(self._seen) >= self._max:
-                del self._seen[next(iter(self._seen))]  # the oldest DID
-            self._seen.pop(did, None)
-            self._seen[did] = version_id
+            current = self._seen.get(did)
+            if current is None or (_version_number(current) or 0) <= number:
+                self._seen[did] = version_id
+            self._seen.move_to_end(did)
+            while len(self._seen) > self._max:
+                self._seen.popitem(last=False)  # the DID used least recently
+
+    def pin(self, did: str) -> None:
+        """Never forget ``did`` (a trusted root), whatever else is recorded."""
+        if not isinstance(did, str):
+            raise TypeError("did must be a string")
+        with self._lock:
+            if did not in self._pinned:
+                self._pinned[did] = self._seen.pop(did, None)
+
+
+#: The record of the highest version seen that :func:`vouch.verify`,
+#: :class:`vouch.verifier.Verifier`, :class:`vouch.async_verifier.AsyncVerifier`,
+#: :func:`vouch.verifier.verify_delegation_chain` and status list checks use
+#: unless they are given their own (``did_webvh_record=``) or told to keep
+#: none (``did_webvh_record=False``). One per process.
+DEFAULT_RECORD = MemoryVersionRecord()
+
+
+class _StateCache:
+    """Verified resolutions the verifiers reuse, per DID, for at most
+    :data:`MAX_CACHE_SECONDS` and never longer than the log's ttl asks (a ttl
+    of 0 is never kept). Bounded: the DID used least recently goes first."""
+
+    def __init__(self, max_dids: int = 1024) -> None:
+        self._max = max_dids
+        self._items: "OrderedDict[str, Tuple[float, WebvhResolution]]" = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, did: str) -> Optional[WebvhResolution]:
+        with self._lock:
+            item = self._items.get(did)
+            if item is None:
+                return None
+            if time.monotonic() >= item[0]:
+                del self._items[did]
+                return None
+            self._items.move_to_end(did)
+            return item[1]
+
+    def put(self, did: str, resolution: WebvhResolution) -> None:
+        try:
+            seconds = min(MAX_CACHE_SECONDS, int(resolution.metadata["ttl"]))
+        except (KeyError, TypeError, ValueError):
+            seconds = 0
+        with self._lock:
+            self._items.pop(did, None)
+            if seconds <= 0:
+                return
+            self._items[did] = (time.monotonic() + seconds, resolution)
+            while len(self._items) > self._max:
+                self._items.popitem(last=False)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._items.clear()
+
+
+_STATES = _StateCache()
 
 
 # =============================================================================
@@ -1321,6 +1486,100 @@ def _fetch_log(url: str, deadline: float, max_bytes: int, verify_ssl: bool) -> b
         raise _fail(FETCH_FAILED, "the DID log could not be fetched") from e
 
 
+def _checked_limits(limits: Optional[WebvhLimits]) -> WebvhLimits:
+    if limits is None:
+        return WebvhLimits()
+    if not isinstance(limits, WebvhLimits):
+        raise TypeError("limits must be a WebvhLimits")
+    return limits
+
+
+def _checked_timeout(timeout: Any) -> float:
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+        raise TypeError("timeout must be a number of seconds")
+    seconds = float(timeout)
+    if not seconds > 0 or seconds == float("inf"):
+        raise ValueError("timeout must be a positive number of seconds")
+    return seconds
+
+
+def _checked_fetch(fetch: Any) -> Optional[Callable[[str], Any]]:
+    if fetch is not None and not callable(fetch):
+        raise TypeError("fetch must be a function that takes the log's URL and returns its bytes")
+    return fetch
+
+
+def _fetched_body(body: Any, started: float, timeout: float, max_bytes: int) -> bytes:
+    """What a caller's fetcher returned, held to the same rules as the
+    built-in fetch: within the deadline, bytes, no larger than the limit.
+
+    Raises:
+      DIDWebVHError: ``timeout``, ``fetchFailed`` (not bytes) or ``tooLarge``.
+    """
+    if time.monotonic() - started > timeout:
+        raise _fail(TIMEOUT, "fetching the DID log took too long")
+    if not isinstance(body, (bytes, bytearray, memoryview)):
+        raise _fail(FETCH_FAILED, "the DID log could not be fetched")
+    body = bytes(body)
+    if len(body) > max_bytes:
+        raise _fail(TOO_LARGE, "the DID log is larger than the limit")
+    return body
+
+
+def _fetch_through(fetch: Callable[[str], Any], url: str, timeout: float, max_bytes: int) -> bytes:
+    """GET the log with the caller's fetcher. A ``DIDWebVHError`` it raises
+    keeps its code (``notFound`` for HTTP 404 or 410, say); any other failure
+    is ``fetchFailed``. A fetcher cannot be interrupted, so one that returns
+    after the deadline is refused with ``timeout``.
+    """
+    started = time.monotonic()
+    try:
+        body = fetch(url)
+    except DIDWebVHError:
+        raise
+    except Exception as e:  # noqa: BLE001 - any fetcher failure is a fetch failure
+        raise _fail(FETCH_FAILED, "the DID log could not be fetched") from e
+    if inspect.isawaitable(body):
+        # An async fetcher belongs to resolve_did_webvh, not to this call.
+        close = getattr(body, "close", None)
+        if callable(close):
+            close()
+        raise _fail(FETCH_FAILED, "the DID log could not be fetched")
+    return _fetched_body(body, started, timeout, max_bytes)
+
+
+def _finish(
+    did: str,
+    body: bytes,
+    *,
+    deadline: float,
+    record: Optional[Any],
+    now: Optional[datetime],
+    version_id: Optional[str],
+    version_time: Optional[Union[str, datetime]],
+    version_number: Optional[int],
+    limits: WebvhLimits,
+) -> WebvhResolution:
+    """Verify fetched bytes against the record, inside the deadline, and
+    record the log's latest version once it verifies."""
+    seen = record.get(did) if record is not None else None
+    result = _verify_log(
+        did,
+        body,
+        now=now,
+        version_id=version_id,
+        version_time=version_time,
+        version_number=version_number,
+        limits=limits,
+        seen_version_id=seen,
+        deadline=deadline,
+    )
+    _check_deadline(deadline)
+    if record is not None:
+        record.put(did, result.latest_version_id)
+    return result
+
+
 def resolve_did_webvh_sync(
     did: str,
     *,
@@ -1332,6 +1591,7 @@ def resolve_did_webvh_sync(
     version_number: Optional[int] = None,
     limits: Optional[WebvhLimits] = None,
     record: Optional[Any] = None,
+    fetch: Optional[Callable[[str], bytes]] = None,
 ) -> WebvhResolution:
     """Fetch a did:webvh DID's log and resolve it (spec 3.6.2).
 
@@ -1339,7 +1599,8 @@ def resolve_did_webvh_sync(
     refused before anything is fetched. The log is fetched once, from the URL
     :func:`did_webvh_to_url` names, with no redirects; ``did-witness.json``
     and watchers are never fetched. Then :func:`verify_did_webvh_log` runs on
-    the bytes. Fetching and verifying share one deadline.
+    the bytes. Fetching and verifying share one deadline, checked again
+    before each entry.
 
     Args:
       did: the DID.
@@ -1349,7 +1610,13 @@ def resolve_did_webvh_sync(
         :func:`verify_did_webvh_log`.
       record: optional :class:`MemoryVersionRecord` (or anything with its
         ``get``/``put``): the version seen before must still be in the log,
-        and the log's latest version is recorded after it verifies.
+        and the log's latest version is recorded after it verifies. Keep one
+        record and pass it every time.
+      fetch: optional ``fetch(url) -> bytes`` that gets the log instead of
+        the built-in HTTPS fetch (a local file, a cache, a test). Its answer
+        must come back within ``timeout`` and be no larger than
+        ``limits.max_bytes``. It may raise :class:`DIDWebVHError` to report
+        its own code; any other exception is ``fetchFailed``.
 
     Returns:
       The resolution.
@@ -1357,30 +1624,28 @@ def resolve_did_webvh_sync(
     Raises:
       DIDWebVHError: as for :func:`verify_did_webvh_log`, plus ``notFound``,
         ``tooLarge``, ``timeout`` and ``fetchFailed`` for the fetch.
+      TypeError, ValueError: a bad ``timeout``, ``limits`` or ``fetch``.
     """
     started = time.monotonic()
     url = did_webvh_to_url(did)
-    if limits is None:
-        limits = WebvhLimits()
-    elif not isinstance(limits, WebvhLimits):
-        raise TypeError("limits must be a WebvhLimits")
-    body = _fetch_log(url, float(timeout), limits.max_bytes, verify_ssl)
-    seen = record.get(did) if record is not None else None
-    result = verify_did_webvh_log(
+    limits = _checked_limits(limits)
+    seconds = _checked_timeout(timeout)
+    fetch = _checked_fetch(fetch)
+    if fetch is None:
+        body = _fetch_log(url, seconds, limits.max_bytes, verify_ssl)
+    else:
+        body = _fetch_through(fetch, url, seconds, limits.max_bytes)
+    return _finish(
         did,
         body,
+        deadline=started + seconds,
+        record=record,
         now=now,
         version_id=version_id,
         version_time=version_time,
         version_number=version_number,
         limits=limits,
-        seen_version_id=seen,
     )
-    if time.monotonic() - started > float(timeout):
-        raise _fail(TIMEOUT, "resolving the DID took too long")
-    if record is not None:
-        record.put(did, result.latest_version_id)
-    return result
 
 
 async def resolve_did_webvh(
@@ -1394,22 +1659,295 @@ async def resolve_did_webvh(
     version_number: Optional[int] = None,
     limits: Optional[WebvhLimits] = None,
     record: Optional[Any] = None,
+    fetch: Optional[Callable[[str], Any]] = None,
 ) -> WebvhResolution:
-    """:func:`resolve_did_webvh_sync` on a worker thread (the pool did:web
-    resolution uses), so the fetch never holds up the event loop."""
+    """:func:`resolve_did_webvh_sync` for async code. The fetch and the
+    checks run on a worker thread (the pool did:web resolution uses), so they
+    never hold up the event loop.
+
+    ``fetch`` may be a plain function or an ``async`` one. Either way the
+    deadline is enforced while it runs: one that has not answered within
+    ``timeout`` is ``timeout``.
+    """
     loop = asyncio.get_running_loop()
+    pool = did_web._fetch_pool()
+    if fetch is None:
+        return await loop.run_in_executor(
+            pool,
+            functools.partial(
+                resolve_did_webvh_sync,
+                did,
+                timeout=timeout,
+                verify_ssl=verify_ssl,
+                now=now,
+                version_id=version_id,
+                version_time=version_time,
+                version_number=version_number,
+                limits=limits,
+                record=record,
+            ),
+        )
+    started = time.monotonic()
+    url = did_webvh_to_url(did)
+    limits = _checked_limits(limits)
+    seconds = _checked_timeout(timeout)
+    fetch = _checked_fetch(fetch)
+
+    async def get() -> Any:
+        if inspect.iscoroutinefunction(fetch):
+            answer = fetch(url)
+        else:
+            answer = await loop.run_in_executor(pool, fetch, url)
+        if inspect.isawaitable(answer):
+            answer = await answer
+        return answer
+
+    try:
+        body = await asyncio.wait_for(get(), timeout=seconds)
+    except DIDWebVHError:
+        raise
+    except asyncio.TimeoutError:
+        raise _fail(TIMEOUT, "fetching the DID log took too long") from None
+    except Exception as e:  # noqa: BLE001 - any fetcher failure is a fetch failure
+        raise _fail(FETCH_FAILED, "the DID log could not be fetched") from e
+    body = _fetched_body(body, started, seconds, limits.max_bytes)
     return await loop.run_in_executor(
-        did_web._fetch_pool(),
+        pool,
         functools.partial(
-            resolve_did_webvh_sync,
+            _finish,
             did,
-            timeout=timeout,
-            verify_ssl=verify_ssl,
+            body,
+            deadline=started + seconds,
+            record=record,
             now=now,
             version_id=version_id,
             version_time=version_time,
             version_number=version_number,
             limits=limits,
-            record=record,
         ),
     )
+
+
+def _resolve_for_verifier(
+    did: str,
+    *,
+    timeout: float,
+    record: Optional[Any] = None,
+    fetch: Optional[Callable[[str], Any]] = None,
+) -> WebvhResolution:
+    """The latest state of a did:webvh DID, for credential verification.
+
+    A state fetched over HTTPS is kept and reused for :data:`MAX_CACHE_SECONDS`
+    at most, and never longer than the log's ``ttl`` (0: never kept), so a
+    busy verifier does not fetch and check the same log for every credential.
+    A kept state is used only while ``record`` has seen nothing newer for the
+    DID. Logs from a caller's ``fetch`` are checked every time.
+    """
+    if fetch is None:
+        cached = _STATES.get(did)
+        if cached is not None:
+            seen = record.get(did) if record is not None else None
+            if seen is None or seen == cached.latest_version_id:
+                if record is not None and seen is None:
+                    record.put(did, cached.latest_version_id)
+                return cached
+    result = resolve_did_webvh_sync(did, timeout=timeout, record=record, fetch=fetch)
+    if fetch is None:
+        _STATES.put(did, result)
+    return result
+
+
+# =============================================================================
+# Creating a DID (spec 3.6.1)
+# =============================================================================
+
+_CONTEXT = ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"]
+# Bytes a did:webvh path segment may hold as they are; the rest are %XX.
+_SEGMENT_SAFE = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._")
+# A stand-in SCID, so the rest of a DID can be checked before its SCID exists.
+_STAND_IN_SCID = "1" * 46
+
+
+def _did_segment(segment: str) -> str:
+    """A path segment written for a did:webvh DID: letters, digits, ``-``,
+    ``.`` and ``_`` as they are, every other UTF-8 byte as uppercase ``%XX``."""
+    return "".join(
+        chr(b) if b in _SEGMENT_SAFE else "%{:02X}".format(b) for b in segment.encode("utf-8")
+    )
+
+
+def _location(domain: str, path: Optional[Union[str, Sequence[str]]] = None) -> str:
+    """The part of a did:webvh DID after its SCID, for a domain (``host`` or
+    ``host:port``) and an optional path, checked by :func:`parse_did_webvh`'s
+    rules.
+
+    Raises:
+      TypeError: ``domain`` or ``path`` is not text.
+      DIDWebVHError: the domain or path breaks a did:webvh rule (the code
+        and text say which).
+    """
+    if not isinstance(domain, str):
+        raise TypeError("domain must be a string, such as example.com")
+    host, colon, port = domain.partition(":")
+    component = host.lower() + ("%3A" + port if colon else "")
+    _parse_domain(component)  # a "/", "?" or "#" here is part of no domain
+    if path is None:
+        segments: List[str] = []
+    elif isinstance(path, str):
+        trimmed = path.strip("/")
+        segments = trimmed.split("/") if trimmed else []
+    else:
+        segments = list(path)
+        if not all(isinstance(segment, str) for segment in segments):
+            raise TypeError("path must be a string or a list of strings")
+    location = ":".join([component] + [_did_segment(segment) for segment in segments])
+    parse_did_webvh(PREFIX + _STAND_IN_SCID + ":" + location)
+    return location
+
+
+def _private_key_from_jwk(text: str) -> Any:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from jwcrypto import jwk
+    from jwcrypto.common import base64url_decode
+
+    try:
+        key = jwk.JWK.from_json(text)
+        if key.get("kty") != "OKP" or key.get("crv") != "Ed25519" or not key.get("d"):
+            raise ValueError("not a private Ed25519 JWK")
+        return Ed25519PrivateKey.from_private_bytes(base64url_decode(key.get("d")))
+    except Exception as e:  # noqa: BLE001 - one plain error for any bad key text
+        raise ValueError("the key is not a private Ed25519 JWK") from e
+
+
+def _signing_key(key: Any) -> Tuple[str, Callable[[bytes], Any]]:
+    """The Ed25519 Multikey and a ``sign(signing_input)`` function for a key
+    given as an ``Ed25519PrivateKey``, a :class:`vouch.Signer` (one made with
+    ``Signer.from_backend`` too), a :class:`vouch.keys.KeyPair` or a private
+    Ed25519 JWK string."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from .ed25519_check import raw_public_key
+    from .signer import Signer
+
+    if isinstance(key, Ed25519PrivateKey):
+        return multikey.encode_ed25519_public(raw_public_key(key.public_key())), key.sign
+    if isinstance(key, Signer):
+        inner = key._credential_signer()
+        if isinstance(inner, Ed25519PrivateKey):
+            return _signing_key(inner)
+        return key.get_public_key_multikey(), inner
+    text = getattr(key, "private_key_jwk", key)
+    if isinstance(text, str):
+        return _signing_key(_private_key_from_jwk(text))
+    raise TypeError(
+        "the key must be an Ed25519PrivateKey, a vouch Signer, a KeyPair or a private "
+        "Ed25519 JWK string"
+    )
+
+
+def _first_entry(did: str, scid: str, update_key: str, version_time: str) -> Dict[str, Any]:
+    """The first log entry, without its proof, for ``did`` (which may hold
+    the ``{SCID}`` placeholder, with ``scid`` the placeholder too). Its
+    versionId is the SCID, which is what the first entry hash chains to."""
+    return {
+        "versionId": scid,
+        "versionTime": version_time,
+        "parameters": {
+            "method": METHOD,
+            "scid": scid,
+            "updateKeys": [update_key],
+            "portable": False,
+        },
+        "state": {
+            "@context": list(_CONTEXT),
+            "id": did,
+            "verificationMethod": [
+                {
+                    "id": did + "#key-1",
+                    "type": "Multikey",
+                    "controller": did,
+                    "publicKeyMultibase": update_key,
+                }
+            ],
+            "authentication": [did + "#key-1"],
+            "assertionMethod": [did + "#key-1"],
+        },
+    }
+
+
+def create_log(
+    private_key_or_signer: Any,
+    domain: str,
+    path: Optional[Union[str, Sequence[str]]] = None,
+    now: Optional[datetime] = None,
+) -> Tuple[str, bytes]:
+    """Create a new did:webvh DID for an Ed25519 key, with its log (spec
+    3.6.1, "Create (Register)").
+
+    The log has one entry. Its parameters are ``method`` ``did:webvh:1.0``,
+    the SCID, ``updateKeys`` (the key's Multikey) and ``portable: false``.
+    Its state is a DID document that lists the same key as ``<did>#key-1``,
+    with the DID as its controller, under ``authentication`` and
+    ``assertionMethod``, so credentials a :class:`vouch.Signer` makes for the
+    DID verify against it. The entry is signed with the key
+    (``eddsa-jcs-2022``, :func:`vouch.data_integrity.hash_data`), and the
+    finished log is checked with :func:`verify_did_webvh_log` before it is
+    returned.
+
+    Host the bytes at :func:`did_webvh_to_url` of the DID. The same key,
+    domain, path and ``now`` always give the same DID and the same bytes.
+    Updating the log later (new keys, pre-rotation, deactivation) is done
+    with the DIF did:webvh tools; the entry that adds a version must be
+    signed by this key.
+
+    Args:
+      private_key_or_signer: an ``Ed25519PrivateKey``, a :class:`vouch.Signer`
+        (its DID is not used), a :class:`vouch.keys.KeyPair` or a private
+        Ed25519 JWK string.
+      domain: where the log is hosted: ``example.com``, or
+        ``example.com:8443`` with a port. It follows the did:webvh domain
+        rules (two or more labels, ASCII ``xn--`` form, no IP address, not
+        ``localhost``).
+      path: optional path segments, as a list (``["dids", "issuer"]``) or a
+        string (``"dids/issuer"``). Without one the log goes under
+        ``/.well-known/``.
+      now: the entry's versionTime (an aware datetime, cut to whole
+        seconds); the current time when None.
+
+    Returns:
+      ``(did, log_bytes)``: the new DID and the ``did.jsonl`` contents.
+
+    Raises:
+      DIDWebVHError: the domain or path breaks a did:webvh rule.
+      TypeError: an argument has the wrong type.
+      ValueError: the key is not a usable Ed25519 key.
+    """
+    from . import data_integrity
+
+    location = _location(domain, path)
+    update_key, sign = _signing_key(private_key_or_signer)
+    moment = timefmt.resolve_now(now).astimezone(timezone.utc).replace(microsecond=0)
+    version_time = moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    template = f"{PREFIX}{SCID_PLACEHOLDER}:{location}"
+    scid = _jcs_hash(_first_entry(template, SCID_PLACEHOLDER, update_key, version_time))
+    did = f"{PREFIX}{scid}:{location}"
+    entry = _first_entry(did, scid, update_key, version_time)
+    entry["versionId"] = "1-" + _jcs_hash(entry)
+    proof: Dict[str, Any] = {
+        "type": PROOF_TYPE,
+        "cryptosuite": CRYPTOSUITE,
+        "verificationMethod": f"did:key:{update_key}#{update_key}",
+        "created": version_time,
+        "proofPurpose": PROOF_PURPOSE,
+    }
+    signature = sign(data_integrity.hash_data(entry, proof))
+    if not isinstance(signature, (bytes, bytearray)) or len(signature) != 64:
+        raise ValueError("the signing key gave no Ed25519 signature")
+    proof["proofValue"] = "z" + multikey._b58encode(bytes(signature))
+    entry["proof"] = [proof]
+    log_bytes = (json.dumps(entry, separators=(",", ":"), ensure_ascii=False) + "\n").encode(
+        "utf-8"
+    )
+    verify_did_webvh_log(did, log_bytes, now=moment)
+    return did, log_bytes

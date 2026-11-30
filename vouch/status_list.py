@@ -700,8 +700,9 @@ def default_key_resolver(issuer: str, verification_method: str) -> Any:
     A did:key carries its key in the identifier. A did:web issuer is resolved
     through its DID document (vouch.did_web, fetched through vouch.ssrf), a
     did:webvh issuer through the latest state of its verified log
-    (vouch.did_webvh), and the method must be one of the document's
-    assertionMethod keys.
+    (vouch.did_webvh, checked against ``vouch.did_webvh.DEFAULT_RECORD`` so a
+    rolled-back log is refused), and the method must be one of the
+    document's assertionMethod keys.
 
     Returns:
         The key (an Ed25519PublicKey for a did:key), or None when it cannot be
@@ -722,7 +723,9 @@ def default_key_resolver(issuer: str, verification_method: str) -> Any:
         try:
             if issuer.startswith("did:webvh:"):
                 # The latest state of the issuer's verified log.
-                doc = did_webvh.resolve_did_webvh_sync(issuer).document
+                doc = did_webvh._resolve_for_verifier(
+                    issuer, timeout=10.0, record=did_webvh.DEFAULT_RECORD
+                ).document
             else:
                 doc = did_web.resolve_did_web_sync(issuer)
         except Exception:  # noqa: BLE001 - unresolvable means "no key"

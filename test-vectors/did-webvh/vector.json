@@ -1,5 +1,5 @@
 {
-  "description": "did:webvh v1.0 resolution (vouch.did_webvh). `parse`: run parse_did_webvh and did_webvh_to_url on `did`; `expected` holds the parts and URL, or the error code and text. `logs`: run verify_did_webvh_log(did, log bytes, now, options); the log bytes are `log` encoded as UTF-8, or `log_b64` decoded. `expected` holds the resolved document (the selected state, as JSON), metadata, versionNumber and latestVersionId, or the error code, text and entry (1-based, or null). Options: versionId, versionTime, versionNumber, seenVersionId, limits (maxBytes, maxEntries, maxLineBytes, maxProofs, maxUpdateKeys, maxNextKeyHashes; the rest stay at their defaults). `intent` is the code each case was written to end with.",
+  "description": "did:webvh v1.0 resolution (vouch.did_webvh). `parse`: run parse_did_webvh and did_webvh_to_url on `did`; `expected` holds the parts and URL, or the error code and text. `logs`: run verify_did_webvh_log(did, log bytes, now, options); the log bytes are `log` encoded as UTF-8, or `log_b64` decoded. `expected` holds the resolved document (the selected state, as JSON), metadata, versionNumber and latestVersionId, or the error code, text and entry (1-based, or null). Options: versionId, versionTime, versionNumber, seenVersionId, limits (maxBytes, maxEntries, maxLineBytes, maxProofs, maxUpdateKeys, maxNextKeyHashes; the rest stay at their defaults). `intent` is the code each case was written to end with. `create`: run create_log(Ed25519 key of `seed`, domain, path, now); `expected` holds the DID, its log URL and the log, byte for byte.",
   "module": "vouch.did_webvh",
   "spec_reference": "did:webvh v1.0 (DIF), https://identity.foundation/didwebvh/v1.0/",
   "version": "1.0",
@@ -4337,7 +4337,7 @@
     {
       "name": "pre-rotation-one-key-not-committed",
       "intent": "invalidDid",
-      "note": "every key, not only the new ones",
+      "note": "every key in updateKeys, old or new",
       "source": "vouch",
       "did": "did:webvh:QmT1ToJDPQu98wJ73PUC2LUyKbkhy3n6hJvXnYJx3kNSPY:example.com",
       "log": "{\"versionId\":\"1-QmUNvRziZrM2f3BLiH5TvogKnEN2zkKetDvDYRNBf85V2J\",\"versionTime\":\"2026-01-01T00:00:00Z\",\"parameters\":{\"method\":\"did:webvh:1.0\",\"scid\":\"QmT1ToJDPQu98wJ73PUC2LUyKbkhy3n6hJvXnYJx3kNSPY\",\"updateKeys\":[\"z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\"],\"nextKeyHashes\":[\"Qmf2V5jB2UwPcFL5bvmKed7VvY3CSQ1RXyDdtip7ufpQ3R\"]},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmT1ToJDPQu98wJ73PUC2LUyKbkhy3n6hJvXnYJx3kNSPY:example.com\",\"verificationMethod\":[{\"id\":\"did:webvh:QmT1ToJDPQu98wJ73PUC2LUyKbkhy3n6hJvXnYJx3kNSPY:example.com#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmT1ToJDPQu98wJ73PUC2LUyKbkhy3n6hJvXnYJx3kNSPY:example.com\",\"publicKeyMultibase\":\"z6MkeaCBF6LB9rddbnhdBwywJhbJiX2LVXiQjUgaQzBFo4i7\"}],\"authentication\":[\"did:webvh:QmT1ToJDPQu98wJ73PUC2LUyKbkhy3n6hJvXnYJx3kNSPY:example.com#key-1\"],\"assertionMethod\":[\"did:webvh:QmT1ToJDPQu98wJ73PUC2LUyKbkhy3n6hJvXnYJx3kNSPY:example.com#key-1\"]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG#z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\",\"created\":\"2026-01-01T00:00:00Z\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3e21idmYbJiPtCvQsWzZLVpzvqtzeJours2MzDMxb612CWFpwuZAfPJfk3vV4eCWLBY5KJtqxAYJZoM2iLxHM1dW\"}]}\n{\"versionId\":\"2-QmQewYtBz2S9yPXrboAw4QCM9xkPsWubk1JDqL9FQ3YAb2\",\"versionTime\":\"2026-01-02T00:00:00Z\",\"parameters\":{\"updateKeys\":[\"z6MknGc3ocHs3zdPiJbnaaqDi58NGb4pk1Sp9WxWufuXSdxf\",\"z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\"],\"nextKeyHashes\":[\"QmPz1YVUT3mXMEixAWj8J6NkiQbskFmNu3DLYQLdynmrtR\"]},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmT1ToJDPQu98wJ73PUC2LUyKbkhy3n6hJvXnYJx3kNSPY:example.com\",\"verificationMethod\":[{\"id\":\"did:webvh:QmT1ToJDPQu98wJ73PUC2LUyKbkhy3n6hJvXnYJx3kNSPY:example.com#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmT1ToJDPQu98wJ73PUC2LUyKbkhy3n6hJvXnYJx3kNSPY:example.com\",\"publicKeyMultibase\":\"z6MkeaCBF6LB9rddbnhdBwywJhbJiX2LVXiQjUgaQzBFo4i7\"}],\"authentication\":[\"did:webvh:QmT1ToJDPQu98wJ73PUC2LUyKbkhy3n6hJvXnYJx3kNSPY:example.com#key-1\"],\"assertionMethod\":[\"did:webvh:QmT1ToJDPQu98wJ73PUC2LUyKbkhy3n6hJvXnYJx3kNSPY:example.com#key-1\"]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MknGc3ocHs3zdPiJbnaaqDi58NGb4pk1Sp9WxWufuXSdxf#z6MknGc3ocHs3zdPiJbnaaqDi58NGb4pk1Sp9WxWufuXSdxf\",\"created\":\"2026-01-02T00:00:00Z\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4pBYkBB84PwnTrjc6yQ7toRZDuhSRrdjWi44UgqsdzUC6zULJ2Nv8gn6wn6knn5m5ZB97z3wQKvkXF2aUNgtSdSV\"}]}\n",
@@ -5800,6 +5800,50 @@
           "text": "did:webvh witnesses are not supported",
           "entry": 1
         }
+      }
+    }
+  ],
+  "create": [
+    {
+      "name": "example",
+      "seed": 100,
+      "domain": "example.com",
+      "path": [],
+      "now": "2026-01-01T00:00:00Z",
+      "expected": {
+        "did": "did:webvh:QmcVV8gJhTXGJBjbTmpfeuUS1GrHyUr8ntX7u4kePMGiFy:example.com",
+        "url": "https://example.com/.well-known/did.jsonl",
+        "log": "{\"versionId\":\"1-QmUni12HE8NGkk9eSmijWiRnJKQqRh7A3mCQQanpKCa6hq\",\"versionTime\":\"2026-01-01T00:00:00Z\",\"parameters\":{\"method\":\"did:webvh:1.0\",\"scid\":\"QmcVV8gJhTXGJBjbTmpfeuUS1GrHyUr8ntX7u4kePMGiFy\",\"updateKeys\":[\"z6MkeaCBF6LB9rddbnhdBwywJhbJiX2LVXiQjUgaQzBFo4i7\"],\"portable\":false},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmcVV8gJhTXGJBjbTmpfeuUS1GrHyUr8ntX7u4kePMGiFy:example.com\",\"verificationMethod\":[{\"id\":\"did:webvh:QmcVV8gJhTXGJBjbTmpfeuUS1GrHyUr8ntX7u4kePMGiFy:example.com#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmcVV8gJhTXGJBjbTmpfeuUS1GrHyUr8ntX7u4kePMGiFy:example.com\",\"publicKeyMultibase\":\"z6MkeaCBF6LB9rddbnhdBwywJhbJiX2LVXiQjUgaQzBFo4i7\"}],\"authentication\":[\"did:webvh:QmcVV8gJhTXGJBjbTmpfeuUS1GrHyUr8ntX7u4kePMGiFy:example.com#key-1\"],\"assertionMethod\":[\"did:webvh:QmcVV8gJhTXGJBjbTmpfeuUS1GrHyUr8ntX7u4kePMGiFy:example.com#key-1\"]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkeaCBF6LB9rddbnhdBwywJhbJiX2LVXiQjUgaQzBFo4i7#z6MkeaCBF6LB9rddbnhdBwywJhbJiX2LVXiQjUgaQzBFo4i7\",\"created\":\"2026-01-01T00:00:00Z\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"zA5mYFR5KQwqSeTY7Y3VPTKLbJZgWnLdXQ7QacRmcXevQSN2m7vp83R9HudB9GMbvs1WNiXzLu1wzhReZ8fW1ZFB\"}]}\n"
+      }
+    },
+    {
+      "name": "port-and-path",
+      "seed": 100,
+      "domain": "example.com:8443",
+      "path": [
+        "dids",
+        "issuer"
+      ],
+      "now": "2026-01-01T00:00:00Z",
+      "expected": {
+        "did": "did:webvh:QmV1Mks8HiDm4cKQWai24ULqZvKJJ57fDdfsrDirT2Znyc:example.com%3A8443:dids:issuer",
+        "url": "https://example.com:8443/dids/issuer/did.jsonl",
+        "log": "{\"versionId\":\"1-QmcGKTsjPoLfZ9HLLwn37wSHJcsnkPef2Bk9VLMjS2WZ78\",\"versionTime\":\"2026-01-01T00:00:00Z\",\"parameters\":{\"method\":\"did:webvh:1.0\",\"scid\":\"QmV1Mks8HiDm4cKQWai24ULqZvKJJ57fDdfsrDirT2Znyc\",\"updateKeys\":[\"z6MkeaCBF6LB9rddbnhdBwywJhbJiX2LVXiQjUgaQzBFo4i7\"],\"portable\":false},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmV1Mks8HiDm4cKQWai24ULqZvKJJ57fDdfsrDirT2Znyc:example.com%3A8443:dids:issuer\",\"verificationMethod\":[{\"id\":\"did:webvh:QmV1Mks8HiDm4cKQWai24ULqZvKJJ57fDdfsrDirT2Znyc:example.com%3A8443:dids:issuer#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmV1Mks8HiDm4cKQWai24ULqZvKJJ57fDdfsrDirT2Znyc:example.com%3A8443:dids:issuer\",\"publicKeyMultibase\":\"z6MkeaCBF6LB9rddbnhdBwywJhbJiX2LVXiQjUgaQzBFo4i7\"}],\"authentication\":[\"did:webvh:QmV1Mks8HiDm4cKQWai24ULqZvKJJ57fDdfsrDirT2Znyc:example.com%3A8443:dids:issuer#key-1\"],\"assertionMethod\":[\"did:webvh:QmV1Mks8HiDm4cKQWai24ULqZvKJJ57fDdfsrDirT2Znyc:example.com%3A8443:dids:issuer#key-1\"]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkeaCBF6LB9rddbnhdBwywJhbJiX2LVXiQjUgaQzBFo4i7#z6MkeaCBF6LB9rddbnhdBwywJhbJiX2LVXiQjUgaQzBFo4i7\",\"created\":\"2026-01-01T00:00:00Z\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z216tauaMwhsQv9VMB2qvLGvKKyj4E3Vwv4N7uouKAomMhnsiaUsYzLJGAzUoaaUpX6ssgs1BXrAsVQAekiVNdcXd\"}]}\n"
+      }
+    },
+    {
+      "name": "path-escapes",
+      "seed": 1,
+      "domain": "Issuer.Example.com",
+      "path": [
+        "ana maria",
+        "\u7528\u6237"
+      ],
+      "now": "2026-01-02T00:00:01Z",
+      "expected": {
+        "did": "did:webvh:QmPoukj7RsXJX9fRoLiT8E7gKts1PDTRPLV2NQrmoJvt4z:issuer.example.com:ana%20maria:%E7%94%A8%E6%88%B7",
+        "url": "https://issuer.example.com/ana%20maria/%E7%94%A8%E6%88%B7/did.jsonl",
+        "log": "{\"versionId\":\"1-QmTk2VZAnzZs9WcdbSiSN6KLP6faHRUbLA8tSFmskRcAxL\",\"versionTime\":\"2026-01-02T00:00:01Z\",\"parameters\":{\"method\":\"did:webvh:1.0\",\"scid\":\"QmPoukj7RsXJX9fRoLiT8E7gKts1PDTRPLV2NQrmoJvt4z\",\"updateKeys\":[\"z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\"],\"portable\":false},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmPoukj7RsXJX9fRoLiT8E7gKts1PDTRPLV2NQrmoJvt4z:issuer.example.com:ana%20maria:%E7%94%A8%E6%88%B7\",\"verificationMethod\":[{\"id\":\"did:webvh:QmPoukj7RsXJX9fRoLiT8E7gKts1PDTRPLV2NQrmoJvt4z:issuer.example.com:ana%20maria:%E7%94%A8%E6%88%B7#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmPoukj7RsXJX9fRoLiT8E7gKts1PDTRPLV2NQrmoJvt4z:issuer.example.com:ana%20maria:%E7%94%A8%E6%88%B7\",\"publicKeyMultibase\":\"z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\"}],\"authentication\":[\"did:webvh:QmPoukj7RsXJX9fRoLiT8E7gKts1PDTRPLV2NQrmoJvt4z:issuer.example.com:ana%20maria:%E7%94%A8%E6%88%B7#key-1\"],\"assertionMethod\":[\"did:webvh:QmPoukj7RsXJX9fRoLiT8E7gKts1PDTRPLV2NQrmoJvt4z:issuer.example.com:ana%20maria:%E7%94%A8%E6%88%B7#key-1\"]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG#z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\",\"created\":\"2026-01-02T00:00:01Z\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3AWgpGyvqhrfPJQkGj5Fguso3ro2BpoDSpvV7j4LH17cSEM62XGJx9TC58iYZzx3gGsSs2zCcL2bFWTiXkMaK52c\"}]}\n"
       }
     }
   ]

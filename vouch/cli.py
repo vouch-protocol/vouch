@@ -152,8 +152,204 @@ def _keep_existing_identity(did: str, args: argparse.Namespace) -> int:
     return 0
 
 
+def _webvh_log_path(km: KeyManager, did: str) -> str:
+    """Where `vouch init --webvh` keeps a did:webvh identity's log: beside
+    the identity file, as <name>.did.jsonl. It holds no secret."""
+    return km._get_filename(did)[: -len(".json")] + ".did.jsonl"
+
+
+def _split_webvh_target(target: str) -> Tuple[str, Optional[str]]:
+    """``example.com[:port][/path/...]`` as (domain, path or None)."""
+    domain, slash, path = target.partition("/")
+    return domain, (path if slash else None)
+
+
+def _saved_webvh_dids(km: KeyManager) -> List[str]:
+    return sorted(
+        ident["did"] for ident in km.list_identities() if ident["did"].startswith("did:webvh:")
+    )
+
+
+def _print_webvh_next_steps(did: str) -> None:
+    from vouch import did_webvh
+
+    print("\nPublish its DID log, then sign as usual:")
+    print(f"    vouch did-log --did {did} --out did.jsonl")
+    print("Host did.jsonl at:")
+    print(f"    {did_webvh.did_webvh_to_url(did)}")
+
+
+def _init_webvh(args: argparse.Namespace) -> int:
+    """`vouch init --webvh DOMAIN`: a new did:webvh identity. The DID comes
+    from the first entry of its log, so the log is made here and saved beside
+    the identity for `vouch did-log` to write out."""
+    from vouch import did_webvh
+
+    if args.domain or getattr(args, "did", None) or getattr(args, "add_post_quantum_key", False):
+        print(
+            "❌ Error: --webvh makes a new did:webvh identity; it does not go with --domain, "
+            "--did or --add-post-quantum-key",
+            file=sys.stderr,
+        )
+        return 1
+    if args.env:
+        print(
+            "❌ Error: --webvh saves the identity and its DID log, so it does not go with --env",
+            file=sys.stderr,
+        )
+        return 1
+    if "://" in args.webvh:
+        print(
+            "❌ Error: give --webvh the domain alone, without https:// (for example "
+            "example.com or example.com/a/path)",
+            file=sys.stderr,
+        )
+        return 1
+    domain, path = _split_webvh_target(args.webvh)
+    try:
+        location = did_webvh._location(domain, path)
+    except (TypeError, ValueError) as e:
+        print(f"❌ Error: {args.webvh} is not a did:webvh location: {e}", file=sys.stderr)
+        return 1
+
+    km = KeyManager()
+    # One identity per location: a second log at the same URL would replace
+    # the first, so an identity already saved there is kept.
+    for existing in _saved_webvh_dids(km):
+        if existing.split(":", 3)[3] == location:
+            print(f"A did:webvh identity for {args.webvh} already exists. Its key is kept.")
+            print(f"DID: {existing}")
+            _print_webvh_next_steps(existing)
+            return 0
+
+    pq_missing = False
+    try:
+        keys = generate_identity(post_quantum=True)
+    except ImportError:
+        keys = generate_identity()
+        pq_missing = True
+    did, log = did_webvh.create_log(keys, domain, path)
+    keys.did = did
+
+    non_interactive = args.yes or not sys.stdin.isatty()
+    if non_interactive:
+        passphrase = None
+    else:
+        print("\n🔐 Secure Storage")
+        passphrase = getpass.getpass(
+            f"Enter passphrase for {did} (leave empty for no encryption): "
+        )
+        confirm = getpass.getpass("Confirm passphrase: ") if passphrase else ""
+        if passphrase != confirm:
+            print("❌ Error: Passphrases do not match", file=sys.stderr)
+            return 1
+
+    log_path = _webvh_log_path(km, did)
+    try:
+        with open(log_path, "xb") as f:
+            f.write(log)
+        km.create_identity(keys, passphrase if passphrase else None)
+    except Exception as e:
+        if os.path.exists(log_path) and not os.path.exists(km._get_filename(did)):
+            os.remove(log_path)
+        print(f"❌ Error saving identity: {e}", file=sys.stderr)
+        return 1
+
+    print("🔑 NEW AGENT IDENTITY GENERATED\n")
+    print(f"DID: {did}")
+    print(f"✅ Identity saved to: {km._get_filename(did)}")
+    if not passphrase:
+        print("⚠️  Warning: Key saved in PLAIN TEXT. Use a passphrase for security.")
+    if pq_missing:
+        print(_PQ_PACKAGE_MISSING.format(did=did))
+    _print_webvh_next_steps(did)
+    _print_agent_quickstart(keys)
+    return 0
+
+
+def cmd_did_log(args: argparse.Namespace) -> int:
+    """`vouch did-log`: write the did.jsonl of a saved did:webvh identity."""
+    from vouch import did_webvh
+
+    km = KeyManager()
+    did = args.did
+    if not did:
+        saved = _saved_webvh_dids(km)
+        if not saved:
+            print(
+                "❌ Error: no did:webvh identity is saved. Make one with: "
+                "vouch init --webvh your.domain",
+                file=sys.stderr,
+            )
+            return 1
+        if len(saved) > 1:
+            print(
+                "❌ Error: more than one did:webvh identity is saved; name one with --did:",
+                file=sys.stderr,
+            )
+            for one in saved:
+                print(f"    {one}", file=sys.stderr)
+            return 1
+        did = saved[0]
+    if not did_webvh.is_did_webvh(did):
+        print("❌ Error: --did must be a did:webvh DID", file=sys.stderr)
+        return 1
+    public_jwk = km.get_public_key(did)
+    if public_jwk is None:
+        print(f"❌ Error: no identity is saved for {did}", file=sys.stderr)
+        return 1
+    try:
+        with open(_webvh_log_path(km, did), "rb") as f:
+            log = f.read(did_webvh.HARD_MAX_BYTES + 1)
+    except FileNotFoundError:
+        print(
+            f"❌ Error: no DID log is saved for {did}. `vouch init --webvh` saves one when it "
+            "makes the identity.",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        from jwcrypto.common import base64url_decode
+
+        result = did_webvh.verify_did_webvh_log(did, log)
+        published = result.document.assertion_key(did, did + "#key-1", "Ed25519")
+        own = base64url_decode(json.loads(public_jwk)["x"])
+    except Exception as e:
+        print(f"❌ Error: the saved DID log for {did} does not verify: {e}", file=sys.stderr)
+        return 1
+    if published != own:
+        print(
+            f"❌ Error: the saved DID log for {did} does not list this identity's key",
+            file=sys.stderr,
+        )
+        return 1
+
+    url = did_webvh.did_webvh_to_url(did)
+    if args.out:
+        try:
+            with open(args.out, "wb") as f:
+                f.write(log)
+        except OSError as e:
+            print(f"❌ Error writing {args.out}: {e}", file=sys.stderr)
+            return 1
+        print(f"✅ Wrote {args.out}")
+        print(f"Host it at: {url}")
+    else:
+        sys.stdout.flush()
+        sys.stdout.buffer.write(log)
+        sys.stdout.flush()
+        print(f"Host it at: {url}", file=sys.stderr)
+    return 0
+
+
 def cmd_init(args: argparse.Namespace) -> int:
     """Generate a new agent identity: an Ed25519 key and an ML-DSA-44 key."""
+    if getattr(args, "webvh", None):
+        try:
+            return _init_webvh(args)
+        except Exception as e:
+            print(f"Error generating keys: {e}", file=sys.stderr)
+            return 1
     try:
         # Build DID
         if args.domain:
@@ -2068,6 +2264,14 @@ def main(argv: "list[str] | None" = None) -> int:
     # init command
     p_init = subparsers.add_parser("init", help="Generate a new agent identity")
     p_init.add_argument("--domain", help="Domain for the DID (e.g., example.com)")
+    p_init.add_argument(
+        "--webvh",
+        metavar="DOMAIN",
+        help=(
+            "Make a did:webvh identity hosted on DOMAIN (example.com, example.com:8443 or "
+            "example.com/a/path); `vouch did-log` writes the log to host"
+        ),
+    )
     p_init.add_argument("--env", action="store_true", help="Output as environment variables")
     p_init.add_argument(
         "--add-post-quantum-key",
@@ -2084,6 +2288,17 @@ def main(argv: "list[str] | None" = None) -> int:
         "-y",
         action="store_true",
         help="Non-interactive: save the identity without prompting for a passphrase",
+    )
+
+    # did-log command
+    p_did_log = subparsers.add_parser(
+        "did-log", help="Write the did.jsonl log of a did:webvh identity made by init --webvh"
+    )
+    p_did_log.add_argument(
+        "--did", help="The did:webvh identity (needed when more than one is saved)"
+    )
+    p_did_log.add_argument(
+        "--out", metavar="FILE", help="Write to FILE (for example did.jsonl) instead of printing"
     )
 
     # sign command
@@ -2595,6 +2810,8 @@ def main(argv: "list[str] | None" = None) -> int:
 
     if args.command == "init":
         return cmd_init(args)
+    elif args.command == "did-log":
+        return cmd_did_log(args)
     elif args.command == "sign":
         return cmd_sign(args)
     elif args.command == "delegate":

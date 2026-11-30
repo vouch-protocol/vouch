@@ -308,16 +308,54 @@ def _has_did_document(did: str) -> bool:
     return did.startswith("did:web:") or did.startswith(did_webvh.PREFIX)
 
 
-def _fetch_document(did: str, timeout: float) -> did_web.DIDDocument:
+def _fetch_document(
+    did: str,
+    timeout: float,
+    webvh_record: Optional[Any] = None,
+    did_log_fetcher: Optional[Callable[[str], Any]] = None,
+) -> did_web.DIDDocument:
     """The DID document of a did:web DID, or the latest state of a did:webvh
-    DID's verified log (vouch.did_webvh; a deactivated DID has none).
+    DID's verified log (vouch.did_webvh; a deactivated DID has none). For
+    did:webvh, ``webvh_record`` is the record of the highest version seen
+    (None: none) and ``did_log_fetcher`` the caller's log fetcher (None: the
+    built-in HTTPS fetch).
 
     Raises:
       Exception: the document could not be fetched or was refused.
     """
     if did.startswith(did_webvh.PREFIX):
-        return did_webvh.resolve_did_webvh_sync(did, timeout=timeout).document
+        return did_webvh._resolve_for_verifier(
+            did, timeout=timeout, record=webvh_record, fetch=did_log_fetcher
+        ).document
     return did_web.resolve_did_web_sync(did, timeout=timeout)
+
+
+def _webvh_record(choice: Any) -> Optional[Any]:
+    """The did:webvh version record one verification uses: the process-wide
+    ``vouch.did_webvh.DEFAULT_RECORD`` for None (or True), no record for
+    False, else the caller's own (anything with ``get`` and ``put``).
+
+    Raises:
+      TypeError: ``choice`` is none of these.
+    """
+    if choice is None or choice is True:
+        return did_webvh.DEFAULT_RECORD
+    if choice is False:
+        return None
+    if not (callable(getattr(choice, "get", None)) and callable(getattr(choice, "put", None))):
+        raise TypeError("did_webvh_record must have get and put methods, or be False")
+    return choice
+
+
+def _log_fetcher(fetcher: Any) -> Optional[Callable[[str], Any]]:
+    """The caller's did:webvh log fetcher, or None.
+
+    Raises:
+      TypeError: ``fetcher`` is not callable.
+    """
+    if fetcher is not None and not callable(fetcher):
+        raise TypeError("did_log_fetcher must be a function that takes a URL and returns bytes")
+    return fetcher
 
 
 @dataclass
@@ -344,6 +382,10 @@ class _KeySource:
 
     Fetching DID documents shares one time budget per verification: once it
     is spent, a DID that still needs fetching has no key.
+
+    A did:webvh log is checked against ``webvh_record`` (the highest version
+    seen per DID; None keeps no record) and fetched with ``did_log_fetcher``
+    when one is given.
     """
 
     def __init__(
@@ -356,6 +398,8 @@ class _KeySource:
         fetch_budget_seconds: float = DEFAULT_FETCH_BUDGET_SECONDS,
         fetch_timeout: float = DEFAULT_FETCH_TIMEOUT_SECONDS,
         document_loader: Optional[Callable[[str, float], Any]] = None,
+        webvh_record: Optional[Any] = None,
+        did_log_fetcher: Optional[Callable[[str], Any]] = None,
     ) -> None:
         self._trusted = dict(trusted_keys or {})
         self._resolver = key_resolver
@@ -365,10 +409,22 @@ class _KeySource:
         self._deadline = time.monotonic() + max(0.0, float(fetch_budget_seconds))
         self._fetch_timeout = float(fetch_timeout)
         self._loader = document_loader
+        self._webvh_record = webvh_record
+        self._did_log_fetcher = did_log_fetcher
 
     def remaining(self) -> float:
         """Seconds of fetch time left for this verification."""
         return self._deadline - time.monotonic()
+
+    def pin_roots(self, root_dids: Optional[Iterable[str]]) -> None:
+        """Keep the did:webvh trusted roots in the version record for good
+        (a record that can pin; see ``MemoryVersionRecord.pin``)."""
+        pin = getattr(self._webvh_record, "pin", None)
+        if not callable(pin):
+            return
+        for did in root_dids or ():
+            if isinstance(did, str) and did.startswith(did_webvh.PREFIX):
+                pin(did)
 
     def _document(self, did: str) -> Optional[did_web.DIDDocument]:
         if did not in self._documents:
@@ -381,7 +437,9 @@ class _KeySource:
                 if self._loader is not None:
                     self._documents[did] = self._loader(did, timeout)
                 else:
-                    self._documents[did] = _fetch_document(did, timeout)
+                    self._documents[did] = _fetch_document(
+                        did, timeout, self._webvh_record, self._did_log_fetcher
+                    )
             except Exception as e:  # noqa: BLE001 - an unresolvable DID has no key
                 logger.debug("DID resolution failed: %s", type(e).__name__)
                 self._documents[did] = None
@@ -793,6 +851,8 @@ class Verifier:
         max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
         fetch_budget_seconds: float = DEFAULT_FETCH_BUDGET_SECONDS,
         require_trusted_issuer: bool = False,
+        did_webvh_record: Optional[Any] = None,
+        did_log_fetcher: Optional[Callable[[str], Any]] = None,
     ):
         """
         Initialize the Verifier.
@@ -824,14 +884,27 @@ class Verifier:
           require_trusted_issuer: Accept only issuers in ``trusted_roots``
             (an offline allowlist); any other issuer is refused, even a
             did:key whose signature verifies.
+          did_webvh_record: The record of the highest version seen of each
+            did:webvh issuer, so a log served later rolled back or forked is
+            refused. By default the process-wide
+            ``vouch.did_webvh.DEFAULT_RECORD``; pass your own (anything with
+            ``get`` and ``put``, a shared store for several servers) or
+            False to keep none.
+          did_log_fetcher: Optional ``url -> bytes`` that gets did:webvh logs
+            instead of the built-in HTTPS fetch (a local copy, your own
+            cache). The log is checked in full either way.
 
         Raises:
           ValueError: the clock skew is outside 0 to 120 seconds.
+          TypeError: ``did_webvh_record`` or ``did_log_fetcher`` is not usable.
         """
         from .nonce import MemoryNonceTracker
         from .trusted_roots import normalize_root
 
         timefmt.check_clock_skew(clock_skew_seconds)
+        _webvh_record(did_webvh_record)  # a bad choice fails here, not per credential
+        self._webvh_record_choice = did_webvh_record
+        self._did_log_fetcher = _log_fetcher(did_log_fetcher)
         self._trusted_roots: Dict[str, jwk.JWK] = {}
         self._allow_resolution = allow_did_resolution
         self._clock_skew = clock_skew_seconds
@@ -977,6 +1050,8 @@ class Verifier:
         mldsa44_key_resolver: Optional[Callable[[str], Any]] = None,
         max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
         fetch_budget_seconds: float = DEFAULT_FETCH_BUDGET_SECONDS,
+        did_webvh_record: Optional[Any] = None,
+        did_log_fetcher: Optional[Callable[[str], Any]] = None,
     ) -> VerifyOutcome:
         """
         Verify a Verifiable Credential issued under Vouch Protocol v1.0.
@@ -989,9 +1064,9 @@ class Verifier:
           2. For a delegation chain: refuse one larger than 1 MiB, and require
              trusted starting points, before any signature is checked.
           3. Find the issuer's key: `public_key` when given; otherwise the
-             issuer's did:key, or the key its did:web document lists under
-             assertionMethod for the verificationMethod the proof names. No
-             key means "not valid".
+             issuer's did:key, or the key its did:web document (or the latest
+             state of its did:webvh log) lists under assertionMethod for the
+             verificationMethod the proof names. No key means "not valid".
           4. Verify the proof. A proof set (eddsa-jcs-2022 plus
              mldsa44-jcs-2024) needs both to verify; so does the earlier
              composite `hybrid-eddsa-mldsa44-jcs-2026` proof. When the caller
@@ -1013,7 +1088,7 @@ class Verifier:
           key_resolver: Optional `did -> key` callable, asked for the issuer's
             key when `public_key` is not given, and for the keys of the
             delegation chain's grant issuers. Returning None passes the
-            question on to did:key and did:web resolution.
+            question on to did:key, did:web and did:webvh resolution.
           trusted_roots: The trusted starting points for a delegation chain:
             a list of DIDs (a bare domain means its did:web), or a
             `{did: key}` map (its keys are also used for those issuers). When
@@ -1045,6 +1120,11 @@ class Verifier:
             credential is accepted without being remembered.
           fetch_budget_seconds: The most time this verification spends
             fetching DID documents and status lists.
+          did_webvh_record: The record of the highest version seen of each
+            did:webvh issuer: by default ``vouch.did_webvh.DEFAULT_RECORD``,
+            or your own, or False for none (see :class:`Verifier`).
+          did_log_fetcher: Optional ``url -> bytes`` that gets did:webvh logs
+            instead of the built-in HTTPS fetch.
 
         Returns:
           A :class:`VerifyOutcome`: unpacks as `(is_valid, CredentialPassport
@@ -1055,7 +1135,8 @@ class Verifier:
             carries a post-quantum proof, and no ML-DSA-44 key was given.
           vouch.timefmt.ProtocolTimeError: `now` is naive or the skew is out
             of range.
-          TypeError: `trusted_roots` is not a list of DIDs or a map.
+          TypeError: `trusted_roots` is not a list of DIDs or a map, or
+            `did_webvh_record` or `did_log_fetcher` is not usable.
         """
         moment = timefmt.resolve_now(now)
         timefmt.check_clock_skew(clock_skew_seconds)
@@ -1068,6 +1149,8 @@ class Verifier:
                 mldsa44_key_resolver=mldsa44_key_resolver,
                 allow_did_resolution=allow_did_resolution,
                 fetch_budget_seconds=fetch_budget_seconds,
+                webvh_record=_webvh_record(did_webvh_record),
+                did_log_fetcher=_log_fetcher(did_log_fetcher),
             ),
             trusted_roots=trusted_roots,
             moment=moment,
@@ -1094,11 +1177,13 @@ class Verifier:
         replay_store: Optional[Any] = None,
         require_post_quantum: Optional[bool] = None,
         max_depth: Optional[int] = None,
+        did_webvh_record: Optional[Any] = None,
     ) -> VerifyOutcome:
         """
         Verify a W3C Vouch Credential, finding the issuer's key from this
         verifier's trusted roots, did:key, or (when allowed) the issuer's
-        did:web document, using the verificationMethod each proof names.
+        did:web document or the latest state of its did:webvh log, using the
+        verificationMethod each proof names.
 
         For a post-quantum proof the ML-DSA-44 key comes from
         `mldsa44_public_key` or the issuer's DID document; a did:key issuer
@@ -1113,7 +1198,9 @@ class Verifier:
         saved list.
 
         Other options default to this verifier's settings; see
-        :meth:`Verifier.verify`.
+        :meth:`Verifier.verify`. `did_webvh_record` replaces this verifier's
+        record of the highest did:webvh versions seen for this one call (False
+        keeps none).
         """
         return self._check(
             credential,
@@ -1126,6 +1213,7 @@ class Verifier:
             replay_store=replay_store,
             require_post_quantum=require_post_quantum,
             max_depth=max_depth,
+            did_webvh_record=did_webvh_record,
         )
 
     def _check(
@@ -1144,10 +1232,12 @@ class Verifier:
         max_depth: Optional[int] = None,
         document_loader: Optional[Callable[[str, float], Any]] = None,
         fetch_timeout: float = DEFAULT_FETCH_TIMEOUT_SECONDS,
+        did_webvh_record: Optional[Any] = None,
     ) -> VerifyOutcome:
         """One verification with this verifier's settings (shared by the sync
         and async verifiers)."""
         moment = timefmt.resolve_now(now)
+        record = self._webvh_record_for(did_webvh_record)
         roots = trusted_roots
         if roots is None and self._trusted_roots:
             roots = list(self._trusted_roots)
@@ -1168,6 +1258,8 @@ class Verifier:
                 fetch_budget_seconds=self._fetch_budget,
                 fetch_timeout=fetch_timeout,
                 document_loader=document_loader,
+                webvh_record=record,
+                did_log_fetcher=self._did_log_fetcher,
             ),
             trusted_roots=roots,
             moment=moment,
@@ -1184,6 +1276,20 @@ class Verifier:
             allowed_issuers=set(self._trusted_roots) if self._require_trusted_issuer else None,
         )
 
+    def _webvh_record_for(self, choice: Optional[Any] = None) -> Optional[Any]:
+        """The did:webvh version record for one call: ``choice`` when given
+        (False for none), else this verifier's own setting."""
+        return _webvh_record(self._webvh_record_choice if choice is None else choice)
+
+    def _key_source(self) -> "_KeySource":
+        """A key source for the single-key lookups, with this verifier's
+        did:webvh record and log fetcher."""
+        return _KeySource(
+            allow_did_resolution=True,
+            webvh_record=self._webvh_record_for(),
+            did_log_fetcher=self._did_log_fetcher,
+        )
+
     def _resolve_mldsa44_public_key(
         self, did: str, verification_method_id: Optional[str] = None
     ) -> Optional[bytes]:
@@ -1192,7 +1298,7 @@ class Verifier:
         Ed25519)."""
         if not (self._allow_resolution and _has_did_document(did) and verification_method_id):
             return None
-        return _KeySource(allow_did_resolution=True).keys(did, None, verification_method_id).mldsa44
+        return self._key_source().keys(did, None, verification_method_id).mldsa44
 
     def _resolve_credential_public_key(
         self,
@@ -1213,7 +1319,7 @@ class Verifier:
             return _resolve_did_key(did)
         if not (self._allow_resolution and _has_did_document(did)):
             return None
-        source = _KeySource(allow_did_resolution=True)
+        source = self._key_source()
         if verification_method_id:
             return source.keys(did, verification_method_id, None).ed25519
         doc = source._document(did)
@@ -1304,6 +1410,7 @@ def _verify(
     root_keys, root_dids = _resolve_roots(trusted_roots)
     for did, key in root_keys.items():
         source._trusted.setdefault(did, key)
+    source.pin_roots(root_dids)
 
     try:
         problem = _structure_problem(cred, moment, skew, expected_resource)
@@ -1570,6 +1677,8 @@ def verify(
     mldsa44_key_resolver: Optional[Callable[[str], Any]] = None,
     max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
     fetch_budget_seconds: float = DEFAULT_FETCH_BUDGET_SECONDS,
+    did_webvh_record: Optional[Any] = None,
+    did_log_fetcher: Optional[Callable[[str], Any]] = None,
 ) -> VerifyOutcome:
     """Verify a Vouch Credential in one line.
 
@@ -1595,7 +1704,14 @@ def verify(
         none is refused.
       mldsa44_public_key: the issuer's ML-DSA-44 key for a post-quantum proof
         (raw bytes or Multikey). Without it, a did:web issuer's DID document
-        is consulted.
+        (or a did:webvh issuer's latest state) is consulted.
+      did_webvh_record: the record of the highest version seen of each
+        did:webvh issuer, so a log served later rolled back or forked is
+        refused: by default ``vouch.did_webvh.DEFAULT_RECORD``, or your own,
+        or False for none.
+      did_log_fetcher: optional ``url -> bytes`` that gets did:webvh logs
+        instead of the built-in HTTPS fetch (for example a local copy). The
+        log is checked in full either way.
       replay_store: Vouch Protocol remembers every short-lived credential
         (valid 12 hours or less) it accepts until it expires, so the same
         credential can never be used twice. By default
@@ -1637,6 +1753,8 @@ def verify(
         mldsa44_key_resolver=mldsa44_key_resolver,
         max_replay_window=max_replay_window,
         fetch_budget_seconds=fetch_budget_seconds,
+        did_webvh_record=did_webvh_record,
+        did_log_fetcher=did_log_fetcher,
     )
 
 
@@ -1656,6 +1774,8 @@ def verify_delegation_chain(
     mldsa44_key_resolver: Optional[Callable[[str], Any]] = None,
     allow_did_resolution: bool = False,
     max_depth: Optional[int] = None,
+    did_webvh_record: Optional[Any] = None,
+    did_log_fetcher: Optional[Callable[[str], Any]] = None,
 ) -> Optional[str]:
     """
     Verify a credential's embedded `delegationChain`. Returns None when the
@@ -1718,11 +1838,16 @@ def verify_delegation_chain(
     Keys resolve from `trusted_roots` (when it is a `{did: key}` map), then
     `key_resolver`, then `did:key` (offline), then (with
     `allow_did_resolution`) the did:web or did:webvh document's assertionMethod
-    key that the grant's proof names. Revocation is not checked here; the full
-    verifier checks a grant's credentialStatus with the credential's.
+    key that the grant's proof names. A did:webvh log is checked against
+    `did_webvh_record` (by default `vouch.did_webvh.DEFAULT_RECORD`; False for
+    none) and fetched with `did_log_fetcher` when one is given. Revocation is
+    not checked here; the full verifier checks a grant's credentialStatus with
+    the credential's.
     """
     moment = timefmt.resolve_now(now)
     timefmt.check_clock_skew(clock_skew_seconds)
+    webvh_record = _webvh_record(did_webvh_record)
+    log_fetcher = _log_fetcher(did_log_fetcher)
     cred = _parse_credential(credential)
     if cred is None:
         return "malformed_delegation"
@@ -1759,7 +1884,10 @@ def verify_delegation_chain(
         key_resolver=key_resolver,
         mldsa44_key_resolver=mldsa44_key_resolver,
         allow_did_resolution=allow_did_resolution,
+        webvh_record=webvh_record,
+        did_log_fetcher=log_fetcher,
     )
+    source.pin_roots(root_dids)
     try:
         reason, _grants = _check_chain(
             cred,

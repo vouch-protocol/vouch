@@ -646,19 +646,43 @@ def test_at_most_four_proofs_each_by_an_authorized_key():
     _refused(
         "tooLarge", "a DID log entry has more proofs than the limit", log.did, log.bytes(), entry=1
     )
-    assert _ok(log.did, log.bytes(), limits=WebvhLimits(max_proofs=5)).version_number == 1
+    two = gen.Log().create([1, 2], at(0), gen.genesis([1, 2]))
+    _refused(
+        "tooLarge",
+        "a DID log entry has more proofs than the limit",
+        two.did,
+        two.bytes(),
+        entry=1,
+        limits=WebvhLimits(max_proofs=1),
+    )
 
 
 def test_at_most_32_update_keys_and_32_next_key_hashes():
     keys = list(range(1, 34))
     log = gen.Log().create([1], at(0), gen.genesis(keys))
     _refused("tooLarge", "updateKeys holds more keys than the limit", log.did, log.bytes(), entry=1)
-    assert _ok(log.did, log.bytes(), limits=WebvhLimits(max_update_keys=33)).version_number == 1
     hashes = [gen.key_hash(s) for s in range(2, 35)]
     log = gen.Log().create([1], at(0), gen.genesis([1], nextKeyHashes=hashes))
     _refused(
         "tooLarge", "nextKeyHashes holds more hashes than the limit", log.did, log.bytes(), entry=1
     )
+
+
+@pytest.mark.parametrize(
+    "field, most",
+    [
+        ("max_entries", 1000),
+        ("max_proofs", 4),
+        ("max_update_keys", 32),
+        ("max_next_key_hashes", 32),
+    ],
+)
+def test_the_count_limits_may_be_lowered_but_never_raised(field, most):
+    assert getattr(WebvhLimits(**{field: most}), field) == most
+    assert getattr(WebvhLimits(**{field: 1}), field) == 1
+    with pytest.raises(ValueError, match=f"{field} may be at most {most}"):
+        WebvhLimits(**{field: most + 1})
+    assert getattr(WebvhLimits(), field) == most
 
 
 # =============================================================================
@@ -1626,17 +1650,80 @@ def test_the_version_record_refuses_a_rollback(monkeypatch):
 def test_resolve_has_one_deadline_for_fetching_and_verifying(monkeypatch):
     log = gen.basic()
     _serve(monkeypatch, log.bytes())
-    clock = iter([0.0, 11.0])
-    monkeypatch.setattr(did_webvh.time, "monotonic", lambda: next(clock))
+    clock = iter([0.0])
+    monkeypatch.setattr(did_webvh.time, "monotonic", lambda: next(clock, 11.0))
     with pytest.raises(DIDWebVHError) as caught:
         did_webvh.resolve_did_webvh_sync(log.did, timeout=10.0, now=NOW)
     assert (caught.value.code, str(caught.value)) == ("timeout", "resolving the DID took too long")
 
 
-def test_async_resolve(monkeypatch):
+def test_the_deadline_is_checked_before_each_entry(monkeypatch):
+    """A long log cannot run past the deadline: the clock is read before each
+    entry, and the entry it passes at is never checked."""
+    log = gen.multi()
+    _serve(monkeypatch, log.bytes())
+    checked = []
+    real = did_webvh._check_proofs
+    monkeypatch.setattr(
+        did_webvh, "_check_proofs", lambda entry, keys, number: checked.append(number)
+    )
+    # The start, then entries 1 and 2 in time, entry 3 late.
+    clock = iter([0.0, 1.0, 2.0])
+    monkeypatch.setattr(did_webvh.time, "monotonic", lambda: next(clock, 11.0))
+    with pytest.raises(DIDWebVHError) as caught:
+        did_webvh.resolve_did_webvh_sync(log.did, timeout=10.0, now=NOW)
+    assert (caught.value.code, str(caught.value)) == ("timeout", "resolving the DID took too long")
+    assert checked == [1, 2]
+    # Offline verification has no deadline.
+    monkeypatch.setattr(did_webvh, "_check_proofs", real)
+    assert _ok(log.did, log.bytes()).version_number == 3
+
+
+def test_the_timeout_must_be_a_positive_number(monkeypatch):
     log = gen.basic()
     _serve(monkeypatch, log.bytes())
-    result = asyncio.run(did_webvh.resolve_did_webvh(log.did, now=NOW))
+    for bad in (0, -1, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="timeout"):
+            did_webvh.resolve_did_webvh_sync(log.did, timeout=bad, now=NOW)
+    for bad in ("10", None, True):
+        with pytest.raises(TypeError, match="timeout"):
+            did_webvh.resolve_did_webvh_sync(log.did, timeout=bad, now=NOW)
+
+
+def test_every_proof_shares_one_hash_of_the_entry(monkeypatch):
+    """The entry is canonicalized once for its proofs, however many there
+    are: the SCID, the entry hash and the proofs make three in all."""
+    from vouch import jcs
+
+    log = gen.Log().create([1, 2, 3, 4], at(0), gen.genesis([1, 2, 3, 4]))
+    entry = log.entries[0]
+    calls = []
+    real = jcs.canonicalize
+
+    def counting(value):
+        if isinstance(value, dict) and value.get("state") is not None:
+            calls.append(value.get("versionId"))
+        return real(value)
+
+    monkeypatch.setattr(jcs, "canonicalize", counting)
+    assert _ok(log.did, log.bytes()).version_number == 1
+    assert calls == ["{SCID}", log.scid, entry["versionId"]]
+
+
+def test_async_resolve(monkeypatch):
+    import concurrent.futures
+
+    from vouch import did_web
+
+    log = gen.basic()
+    _serve(monkeypatch, log.bytes())
+    # A pool of the test's own, so no worker thread outlives it.
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    monkeypatch.setattr(did_web, "_fetch_pool", lambda: pool)
+    try:
+        result = asyncio.run(did_webvh.resolve_did_webvh(log.did, now=NOW))
+    finally:
+        pool.shutdown(wait=True)
     assert result.document.id == log.did
 
 
@@ -1727,3 +1814,390 @@ def test_the_real_fetch_returns_a_log_that_verifies(monkeypatch):
     head = b"HTTP/1.1 200 OK\r\nContent-Type: text/jsonl\r\nContent-Length: %d\r\n\r\n" % len(body)
     _through_real_fetch(monkeypatch, _LocalServer(head + body))
     assert did_webvh.resolve_did_webvh_sync(log.did, timeout=3.0, now=NOW).version_number == 1
+
+
+# =============================================================================
+# A fetcher of the caller's own
+# =============================================================================
+
+
+def _no_network(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AssertionError("the built-in fetch ran")
+
+    monkeypatch.setattr(ssrf, "_fetch", refuse)
+
+
+def test_a_fetcher_hands_over_the_log(monkeypatch):
+    _no_network(monkeypatch)
+    log = gen.basic("example.com%3A8443:dids:issuer")
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        return log.bytes()
+
+    result = did_webvh.resolve_did_webvh_sync(log.did, now=NOW, fetch=fetch)
+    assert result.document.id == log.did
+    assert asked == ["https://example.com:8443/dids/issuer/did.jsonl"]
+    # bytearray and memoryview are bytes too.
+    for kind in (bytearray, memoryview):
+        body = kind(log.bytes())
+        assert did_webvh.resolve_did_webvh_sync(log.did, now=NOW, fetch=lambda url, b=body: b)
+
+
+def test_a_fetcher_answer_is_held_to_the_byte_limit(monkeypatch):
+    _no_network(monkeypatch)
+    log = gen.basic()
+    with pytest.raises(DIDWebVHError) as caught:
+        did_webvh.resolve_did_webvh_sync(
+            log.did, now=NOW, fetch=lambda url: log.bytes(), limits=WebvhLimits(max_bytes=100)
+        )
+    assert (caught.value.code, str(caught.value)) == (
+        "tooLarge",
+        "the DID log is larger than the limit",
+    )
+
+
+def test_a_fetcher_answer_is_held_to_the_deadline(monkeypatch):
+    _no_network(monkeypatch)
+    log = gen.basic()
+    clock = iter([0.0, 0.0])
+    monkeypatch.setattr(did_webvh.time, "monotonic", lambda: next(clock, 11.0))
+    with pytest.raises(DIDWebVHError) as caught:
+        did_webvh.resolve_did_webvh_sync(
+            log.did, now=NOW, timeout=10.0, fetch=lambda url: log.bytes()
+        )
+    assert (caught.value.code, str(caught.value)) == (
+        "timeout",
+        "fetching the DID log took too long",
+    )
+
+
+def test_fetcher_failures_have_codes(monkeypatch):
+    _no_network(monkeypatch)
+    did = gen.basic().did
+    gone = DIDWebVHError("notFound", "the DID log was not found")
+
+    def not_found(url):
+        raise gone
+
+    with pytest.raises(DIDWebVHError) as caught:
+        did_webvh.resolve_did_webvh_sync(did, now=NOW, fetch=not_found)
+    assert caught.value is gone
+    broken = OSError("connection reset")
+
+    def failing(url):
+        raise broken
+
+    for fetch, cause in (
+        (failing, broken),
+        (lambda url: "text, not bytes", None),
+        (lambda url: None, None),
+    ):
+        with pytest.raises(DIDWebVHError) as caught:
+            did_webvh.resolve_did_webvh_sync(did, now=NOW, fetch=fetch)
+        assert (caught.value.code, str(caught.value)) == (
+            "fetchFailed",
+            "the DID log could not be fetched",
+        )
+        assert caught.value.__cause__ is cause
+
+
+def test_an_async_fetcher_belongs_to_the_async_resolver(monkeypatch):
+    _no_network(monkeypatch)
+    log = gen.basic()
+
+    async def fetch(url):
+        return log.bytes()
+
+    with pytest.raises(DIDWebVHError) as caught:
+        did_webvh.resolve_did_webvh_sync(log.did, now=NOW, fetch=fetch)
+    assert caught.value.code == "fetchFailed"
+    with pytest.raises(TypeError, match="fetch"):
+        did_webvh.resolve_did_webvh_sync(log.did, now=NOW, fetch="https://example.com/")
+
+
+def test_a_fetched_log_is_checked_as_fully_as_any_other(monkeypatch):
+    _no_network(monkeypatch)
+    log = gen.multi()
+    record = did_webvh.MemoryVersionRecord()
+    did_webvh.resolve_did_webvh_sync(log.did, now=NOW, record=record, fetch=lambda u: log.bytes())
+    with pytest.raises(DIDWebVHError, match="older than a version seen before"):
+        did_webvh.resolve_did_webvh_sync(
+            log.did, now=NOW, record=record, fetch=lambda u: log.truncated(2)
+        )
+    other = gen.basic("example.org")
+    with pytest.raises(DIDWebVHError) as caught:
+        did_webvh.resolve_did_webvh_sync(log.did, now=NOW, fetch=lambda u: other.bytes())
+    assert caught.value.code == "invalidDid"
+
+
+def _in_own_pool(monkeypatch, coro):
+    import concurrent.futures
+
+    from vouch import did_web
+
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+    monkeypatch.setattr(did_web, "_fetch_pool", lambda: pool)
+    try:
+        return asyncio.run(coro)
+    finally:
+        pool.shutdown(wait=True)
+
+
+def test_the_async_resolver_takes_plain_and_async_fetchers(monkeypatch):
+    _no_network(monkeypatch)
+    log = gen.multi()
+    record = did_webvh.MemoryVersionRecord()
+
+    async def fetch(url):
+        await asyncio.sleep(0)
+        return log.bytes()
+
+    result = _in_own_pool(
+        monkeypatch, did_webvh.resolve_did_webvh(log.did, now=NOW, fetch=fetch, record=record)
+    )
+    assert result.version_number == 3
+    assert record.get(log.did) == log.entries[2]["versionId"]
+    with pytest.raises(DIDWebVHError, match="older than a version seen before"):
+        _in_own_pool(
+            monkeypatch,
+            did_webvh.resolve_did_webvh(
+                log.did, now=NOW, fetch=lambda url: log.truncated(1), record=record
+            ),
+        )
+
+
+def test_the_async_resolver_stops_waiting_at_the_deadline(monkeypatch):
+    _no_network(monkeypatch)
+    log = gen.basic()
+
+    async def slow(url):
+        await asyncio.sleep(5)
+        return log.bytes()
+
+    async def failing(url):
+        raise OSError("no route")
+
+    with pytest.raises(DIDWebVHError) as caught:
+        _in_own_pool(monkeypatch, did_webvh.resolve_did_webvh(log.did, timeout=0.2, fetch=slow))
+    assert (caught.value.code, str(caught.value)) == (
+        "timeout",
+        "fetching the DID log took too long",
+    )
+    with pytest.raises(DIDWebVHError) as caught:
+        _in_own_pool(monkeypatch, did_webvh.resolve_did_webvh(log.did, fetch=failing))
+    assert caught.value.code == "fetchFailed"
+
+
+# =============================================================================
+# The record of the highest version seen
+# =============================================================================
+
+
+def test_the_record_forgets_the_did_used_least_recently():
+    record = did_webvh.MemoryVersionRecord(max_dids=2)
+    record.put("did:a", "1-x")
+    record.put("did:b", "1-x")
+    assert record.get("did:a") == "1-x"  # a is now the most recently used
+    record.put("did:c", "1-x")
+    assert (record.get("did:a"), record.get("did:b"), record.get("did:c")) == ("1-x", None, "1-x")
+
+
+def test_a_pinned_did_is_never_forgotten():
+    record = did_webvh.MemoryVersionRecord(max_dids=1)
+    record.put("did:root", "2-x")
+    record.pin("did:root")
+    record.pin("did:later")
+    for n in range(50):
+        record.put(f"did:other{n}", "1-x")
+    assert record.get("did:root") == "2-x"
+    assert record.get("did:later") is None
+    record.put("did:later", "3-x")
+    record.put("did:later", "2-y")  # a lower version is ignored
+    for n in range(50):
+        record.put(f"did:more{n}", "1-x")
+    assert record.get("did:later") == "3-x"
+    assert record.get("did:more49") == "1-x" and record.get("did:more48") is None
+    with pytest.raises(TypeError):
+        record.pin(None)
+
+
+def test_the_record_keeps_the_highest_version():
+    record = did_webvh.MemoryVersionRecord()
+    record.put("did:a", "3-x")
+    record.put("did:a", "2-y")
+    assert record.get("did:a") == "3-x"
+    record.put("did:a", "4-z")
+    assert record.get("did:a") == "4-z"
+    with pytest.raises(ValueError):
+        record.put("did:a", "not-a-version")
+
+
+def test_the_default_record_is_large():
+    assert did_webvh.MemoryVersionRecord()._max == 65536
+    assert isinstance(did_webvh.DEFAULT_RECORD, did_webvh.MemoryVersionRecord)
+    for bad in (0, -1, True, 1.5, "10"):
+        with pytest.raises(ValueError):
+            did_webvh.MemoryVersionRecord(max_dids=bad)
+
+
+# =============================================================================
+# Creating a DID
+# =============================================================================
+
+T0 = gen.T0
+
+
+def _seed_key(seed=gen.ASSERTION_SEED):
+    return gen.private_key(seed)
+
+
+def test_create_log_makes_a_did_and_a_log_that_verifies():
+    did, log = did_webvh.create_log(_seed_key(), "example.com", now=T0)
+    assert did_webvh.parse_did_webvh(did).host == "example.com"
+    assert log.endswith(b"\n") and log.count(b"\n") == 1
+    entry = json.loads(log)
+    scid = did_webvh.parse_did_webvh(did).scid
+    assert list(entry) == ["versionId", "versionTime", "parameters", "state", "proof"]
+    assert entry["versionTime"] == "2026-01-01T00:00:00Z"
+    assert entry["parameters"] == {
+        "method": "did:webvh:1.0",
+        "scid": scid,
+        "updateKeys": [mk(100)],
+        "portable": False,
+    }
+    state = entry["state"]
+    assert state["id"] == did
+    assert state["verificationMethod"] == [
+        {"id": did + "#key-1", "type": "Multikey", "controller": did, "publicKeyMultibase": mk(100)}
+    ]
+    assert state["assertionMethod"] == [did + "#key-1"]
+    assert state["authentication"] == [did + "#key-1"]
+    (proof,) = entry["proof"]
+    assert proof["verificationMethod"] == gen.did_key_vm(100)
+    assert proof["created"] == entry["versionTime"]
+    result = verify_did_webvh_log(did, log, now=NOW)
+    assert result.version_number == 1 and result.metadata["portable"] is False
+    raw = result.document.assertion_key(did, did + "#key-1", "Ed25519")
+    assert multikey.encode_ed25519_public(raw) == mk(100)
+
+
+def test_create_log_matches_the_creation_steps_done_by_text_replacement():
+    """The generator builds a log the way the spec describes it, replacing the
+    {SCID} placeholder in the JSON text. Same key, time and domain: the same
+    bytes."""
+    built = gen.Log().create([100], at(0), gen.genesis([100], portable=False))
+    did, log = did_webvh.create_log(_seed_key(), "example.com", now=T0)
+    assert (did, log) == (built.did, built.bytes())
+
+
+def test_create_log_is_the_same_for_every_form_of_the_key():
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from vouch import Signer
+    from vouch.keys import KeyPair
+
+    jwk_text = json.dumps(
+        {
+            "kty": "OKP",
+            "crv": "Ed25519",
+            "x": base64_url(raw_public(100)),
+            "d": base64_url((100).to_bytes(32, "big")),
+        }
+    )
+    expected = did_webvh.create_log(_seed_key(), "example.com", now=T0)
+    signer = Signer(private_key=jwk_text, did="did:web:ignored.example.com")
+    backend = Signer.from_backend(
+        did="did:key:" + mk(100), public_key=mk(100), sign=_seed_key().sign
+    )
+    keypair = KeyPair(private_key_jwk=jwk_text, public_key_jwk="{}")
+    for key in (signer, backend, keypair, jwk_text):
+        assert did_webvh.create_log(key, "example.com", now=T0) == expected
+    other = did_webvh.create_log(Ed25519PrivateKey.generate(), "example.com", now=T0)
+    assert other[0] != expected[0]
+
+
+def base64_url(raw):
+    import base64
+
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def raw_public(seed):
+    from vouch.ed25519_check import raw_public_key
+
+    return raw_public_key(gen.private_key(seed).public_key())
+
+
+def test_create_log_takes_a_port_and_a_path():
+    for domain, path, url in (
+        ("example.com:8443", None, "https://example.com:8443/.well-known/did.jsonl"),
+        ("Example.COM", ["dids", "issuer"], "https://example.com/dids/issuer/did.jsonl"),
+        ("example.com", "/dids/issuer/", "https://example.com/dids/issuer/did.jsonl"),
+        ("example.com", "users/ana maria", "https://example.com/users/ana%20maria/did.jsonl"),
+        ("example.com", ["a~b", "用户"], "https://example.com/a~b/%E7%94%A8%E6%88%B7/did.jsonl"),
+        ("example.com", "", "https://example.com/.well-known/did.jsonl"),
+    ):
+        did, log = did_webvh.create_log(_seed_key(), domain, path, now=T0)
+        assert did_webvh.did_webvh_to_url(did) == url
+        assert verify_did_webvh_log(did, log, now=NOW).document.id == did
+    did, _ = did_webvh.create_log(_seed_key(), "example.com:8443", ["dids"], now=T0)
+    assert did.endswith(":example.com%3A8443:dids")
+
+
+@pytest.mark.parametrize(
+    "domain, path, code",
+    [
+        ("localhost", None, "invalidDid"),
+        ("app.localhost", None, "invalidDid"),
+        ("127.0.0.1", None, "invalidDid"),
+        ("example", None, "invalidDid"),
+        ("example.com:0", None, "invalidDid"),
+        ("example.com:99999", None, "invalidDid"),
+        ("https://example.com", None, "invalidDid"),
+        ("example.com/dids", None, "invalidDid"),
+        ("bücher.example.com", None, "invalidDid"),
+        ("b%C3%BCcher.example.com", None, "unsupported"),
+        ("", None, "invalidDid"),
+        ("example.com", "a//b", "invalidDid"),
+        ("example.com", ["..", "admin"], "invalidDid"),
+        ("example.com", [" padded"], "invalidDid"),
+    ],
+)
+def test_create_log_refuses_what_a_did_webvh_did_cannot_hold(domain, path, code):
+    with pytest.raises(DIDWebVHError) as caught:
+        did_webvh.create_log(_seed_key(), domain, path, now=T0)
+    assert caught.value.code == code
+
+
+def test_create_log_refuses_bad_arguments():
+    for key in (None, 42, b"\x00" * 32, '{"kty": "OKP", "crv": "Ed25519"}', "not json"):
+        with pytest.raises((TypeError, ValueError)):
+            did_webvh.create_log(key, "example.com", now=T0)
+    with pytest.raises(TypeError):
+        did_webvh.create_log(_seed_key(), None)
+    with pytest.raises(TypeError):
+        did_webvh.create_log(_seed_key(), "example.com", [1])
+    with pytest.raises(ValueError, match="timezone-aware"):
+        did_webvh.create_log(_seed_key(), "example.com", now=datetime(2026, 1, 1))
+
+    from vouch import Signer
+
+    broken = Signer.from_backend(did="did:key:x", public_key=mk(100), sign=lambda data: b"short")
+    with pytest.raises(ValueError, match="no Ed25519 signature"):
+        did_webvh.create_log(broken, "example.com", now=T0)
+
+
+def test_create_log_uses_whole_seconds_of_the_current_time():
+    before = datetime.now(timezone.utc).replace(microsecond=0)
+    did, log = did_webvh.create_log(_seed_key(), "example.com")
+    after = datetime.now(timezone.utc)
+    moment = datetime.strptime(json.loads(log)["versionTime"], "%Y-%m-%dT%H:%M:%SZ").replace(
+        tzinfo=timezone.utc
+    )
+    assert before <= moment <= after
+    stamped = datetime(2026, 3, 4, 5, 6, 7, 890000, tzinfo=timezone(timedelta(hours=5)))
+    _, log = did_webvh.create_log(_seed_key(), "example.com", now=stamped)
+    assert json.loads(log)["versionTime"] == "2026-03-04T00:06:07Z"

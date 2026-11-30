@@ -1,0 +1,217 @@
+"""`vouch init --webvh` and `vouch did-log`, run through the `vouch` console
+entry point in a fresh home folder each time: create a did:webvh identity,
+write its log, sign with it, and verify what was signed.
+
+Nothing here touches the network: the credential is verified with a log
+fetcher, or with the built-in fetch stubbed.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import site
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import vouch
+from vouch import did_webvh, ssrf
+from vouch.verifier import REASON_NO_KEY, Verifier
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _entry_point() -> str:
+    """The `vouch` console script as pyproject.toml declares it."""
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(r'^vouch = "([\w.]+):(\w+)"$', text, re.MULTILINE)
+    assert match, "pyproject.toml declares the vouch console script"
+    return (
+        f"import sys; from {match.group(1)} import {match.group(2)}; sys.exit({match.group(2)}())"
+    )
+
+
+ENTRY = _entry_point()
+
+
+def _vouch(home: Path, *args: str, cwd: Path = None) -> subprocess.CompletedProcess:
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("VOUCH_") and key not in ("PYTHONPATH", "HOME")
+    }
+    env.update(
+        HOME=str(home),
+        PYTHONPATH=str(ROOT),
+        # Packages installed for the user stay importable under another HOME.
+        PYTHONUSERBASE=site.getuserbase(),
+    )
+    return subprocess.run(
+        [sys.executable, "-c", ENTRY, *args],
+        cwd=str(cwd or home),
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+
+def _did_of(output: str) -> str:
+    match = re.search(r"^DID: (did:webvh:\S+)$", output, re.MULTILINE)
+    assert match, output
+    return match.group(1)
+
+
+@pytest.fixture
+def home(tmp_path):
+    folder = tmp_path / "home"
+    folder.mkdir()
+    return folder
+
+
+def test_init_webvh_then_sign_and_verify(home):
+    made = _vouch(home, "init", "--webvh", "example.com", "--yes")
+    assert made.returncode == 0, made.stderr
+    did = _did_of(made.stdout)
+    assert did.startswith("did:webvh:") and did.endswith(":example.com")
+    assert "https://example.com/.well-known/did.jsonl" in made.stdout
+    assert f"vouch did-log --did {did} --out did.jsonl" in made.stdout
+
+    written = _vouch(home, "did-log", "--out", "did.jsonl")
+    assert written.returncode == 0, written.stderr
+    assert "Host it at: https://example.com/.well-known/did.jsonl" in written.stdout
+    log = (home / "did.jsonl").read_bytes()
+    printed = _vouch(home, "did-log", "--did", did)
+    assert printed.returncode == 0 and printed.stdout.encode() == log
+
+    result = did_webvh.verify_did_webvh_log(did, log)
+    assert result.document.id == did and result.version_number == 1
+    entry = json.loads(log)
+    assert entry["parameters"]["portable"] is False
+    assert entry["state"]["assertionMethod"] == [did + "#key-1"]
+
+    signed = _vouch(home, "sign", "read")
+    assert signed.returncode == 0, signed.stderr
+    credential = json.loads(signed.stdout)
+    assert credential["issuer"] == did
+    assert credential["proof"]["verificationMethod"] == did + "#key-1"
+
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        return log
+
+    ok, passport = vouch.verify(credential, replay_store=False, did_log_fetcher=fetch)
+    assert ok is True and passport.iss == did
+    assert asked == ["https://example.com/.well-known/did.jsonl"]
+
+
+def test_a_credential_is_refused_when_the_log_is_not_served(home, monkeypatch):
+    made = _vouch(home, "init", "--webvh", "issuer.example.com:8443/agents/billing", "--yes")
+    assert made.returncode == 0, made.stderr
+    did = _did_of(made.stdout)
+    url = "https://issuer.example.com:8443/agents/billing/did.jsonl"
+    assert did_webvh.did_webvh_to_url(did) == url and url in made.stdout
+    assert _vouch(home, "did-log", "--out", "did.jsonl").returncode == 0
+    log = (home / "did.jsonl").read_bytes()
+    credential = json.loads(_vouch(home, "sign", "read").stdout)
+
+    served = {}
+    fetched = []
+
+    def fake_fetch(target, **kwargs):
+        fetched.append(target)
+        if target not in served:
+            raise ssrf.FetchError(f"HTTP 404 from {target}")
+        return served[target]
+
+    monkeypatch.setattr(ssrf, "_fetch", fake_fetch)
+    verifier = Verifier(allow_did_resolution=True, replay_store=False)
+    outcome = verifier.check_vouch_credential(credential)
+    assert (outcome.valid, outcome.reason) == (False, REASON_NO_KEY)
+    assert fetched == [url]
+
+    served[url] = log
+    assert verifier.check_vouch_credential(credential).valid is True
+
+    def missing(target):
+        raise did_webvh.DIDWebVHError("notFound", "the DID log was not found")
+
+    outcome = vouch.verify(credential, replay_store=False, did_log_fetcher=missing)
+    assert (outcome.valid, outcome.reason) == (False, REASON_NO_KEY)
+
+
+def test_init_webvh_keeps_the_identity_already_made_for_a_location(home):
+    first = _vouch(home, "init", "--webvh", "example.com", "--yes")
+    again = _vouch(home, "init", "--webvh", "example.com", "--yes")
+    assert again.returncode == 0, again.stderr
+    assert "already exists. Its key is kept." in again.stdout
+    assert _did_of(again.stdout) == _did_of(first.stdout)
+    other = _vouch(home, "init", "--webvh", "example.com/dids/two", "--yes")
+    assert other.returncode == 0 and _did_of(other.stdout) != _did_of(first.stdout)
+    # Two did:webvh identities now: did-log needs --did.
+    unnamed = _vouch(home, "did-log")
+    assert unnamed.returncode == 1 and "more than one did:webvh identity" in unnamed.stderr
+    named = _vouch(home, "did-log", "--did", _did_of(other.stdout))
+    assert named.returncode == 0
+    assert did_webvh.verify_did_webvh_log(_did_of(other.stdout), named.stdout.encode())
+
+
+@pytest.mark.parametrize(
+    "location, text",
+    [
+        ("localhost", "a did:webvh domain needs at least two labels"),
+        ("example", "a did:webvh domain needs at least two labels"),
+        ("127.0.0.1", "the domain is an IP address, not a domain name"),
+        ("example.com:0", "the port must be 1 to 65535, with no leading zero"),
+        ("https://example.com", "without https://"),
+        ("exa_mple.com", "the domain holds a character a did:webvh domain cannot"),
+        ("example.com/a/../b", "a did:webvh path segment is . or .."),
+        (
+            "b%C3%BCcher.example.com",
+            "internationalized domains must be written in their A-label (xn--) form",
+        ),
+    ],
+)
+def test_init_webvh_refuses_a_location_a_did_webvh_did_cannot_name(home, location, text):
+    refused = _vouch(home, "init", "--webvh", location, "--yes")
+    assert refused.returncode == 1
+    assert text in refused.stderr
+    assert not (home / ".vouch" / "keys").exists() or not list((home / ".vouch" / "keys").iterdir())
+
+
+def test_init_webvh_does_not_mix_with_the_other_init_options(home):
+    for extra in (["--domain", "example.org"], ["--env"], ["--add-post-quantum-key"]):
+        refused = _vouch(home, "init", "--webvh", "example.com", "--yes", *extra)
+        assert refused.returncode == 1, extra
+        assert "--webvh" in refused.stderr
+
+
+def test_did_log_needs_a_saved_did_webvh_identity(home):
+    nothing = _vouch(home, "did-log")
+    assert nothing.returncode == 1
+    assert "vouch init --webvh your.domain" in nothing.stderr
+    web = _vouch(home, "init", "--domain", "example.com", "--yes")
+    assert web.returncode == 0
+    assert _vouch(home, "did-log", "--did", "did:web:example.com").returncode == 1
+    unknown = _vouch(home, "did-log", "--did", f"did:webvh:{'Q' * 46}:example.com")
+    assert unknown.returncode == 1 and "no identity is saved" in unknown.stderr
+
+
+def test_did_log_refuses_a_saved_log_that_was_changed(home):
+    made = _vouch(home, "init", "--webvh", "example.com", "--yes")
+    did = _did_of(made.stdout)
+    saved = next((home / ".vouch" / "keys").glob("*.did.jsonl"))
+    saved.write_bytes(saved.read_bytes().replace(b"example.com", b"example.org"))
+    refused = _vouch(home, "did-log")
+    assert refused.returncode == 1
+    assert f"the saved DID log for {did} does not verify" in refused.stderr
+    saved.unlink()
+    missing = _vouch(home, "did-log")
+    assert missing.returncode == 1 and "no DID log is saved" in missing.stderr

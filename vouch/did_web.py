@@ -314,6 +314,8 @@ def _key_material(vm: Dict[str, Any], algorithm: str) -> bytes:
     if has_multibase and has_jwk:
         raise ValueError("the verificationMethod carries more than one key")
     vm_type = vm.get("type")
+    if not isinstance(vm_type, str):
+        vm_type = None  # a list, number or object names no key type
     if has_multibase:
         if algorithm not in _MULTIBASE_TYPES.get(vm_type, ()):
             raise ValueError(f"a {vm_type!r} verificationMethod cannot carry this key")

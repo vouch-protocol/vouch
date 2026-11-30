@@ -22,6 +22,17 @@ def _fresh_replay_store():
     verifier_module._process_store = None
 
 
+@pytest.fixture(autouse=True)
+def _fresh_did_webvh_memory(monkeypatch):
+    """Each test starts with an empty did:webvh version record and state
+    cache. The vector logs come from fixed seeds, so the same DID appears in
+    many tests with different logs; inside one test both still apply."""
+    from vouch import did_webvh
+
+    monkeypatch.setattr(did_webvh, "DEFAULT_RECORD", did_webvh.MemoryVersionRecord())
+    monkeypatch.setattr(did_webvh, "_STATES", did_webvh._StateCache())
+
+
 @pytest.fixture
 def keypair() -> KeyPair:
     """Generate a fresh keypair for testing."""

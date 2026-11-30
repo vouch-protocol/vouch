@@ -1,4 +1,5 @@
-"""Write test-vectors/did-webvh/vector.json from the Python reference.
+"""Write test-vectors/did-webvh/vector.json (and example.jsonl, the example
+log the docs use) from the Python reference.
 
 Run from the repository root:  python3 test-vectors/did-webvh/generate.py
 
@@ -11,7 +12,7 @@ Nothing is typed in by hand except each case's intent (the code it must
 end with). Keys come from fixed seeds (the 32-byte big-endian number n, the
 same seeds the did:webvh test suite uses), every time is fixed, and the
 logs are built here by the did:webvh creation steps (spec 3.6.1 and 3.6.3),
-then verified by vouch.did_webvh. A re-run writes the same file.
+then verified by vouch.did_webvh. A re-run writes the same files.
 
 The logs imported from the did:webvh test suite are in suite/, with their
 provenance and licence in README.md.
@@ -1182,7 +1183,7 @@ def own_cases() -> List[Case]:
         "pre-rotation-one-key-not-committed",
         [2],
         {"updateKeys": [mk(2), mk(1)], "nextKeyHashes": [key_hash(4)]},
-        "every key, not only the new ones",
+        "every key in updateKeys, old or new",
     )
     pre_case("pre-rotation-omits-next-key-hashes", [2], {"updateKeys": [mk(2)]})
     pre_case(
@@ -1437,6 +1438,64 @@ def suite_cases() -> List[Case]:
     return cases
 
 
+# -- creating a DID -----------------------------------------------------------
+
+# The log the docs use as their example: one entry made by
+# did_webvh.create_log for the assertion key (seed 100), at T0, on example.com.
+EXAMPLE_FILE = "example.jsonl"
+
+
+def create_cases() -> List[Dict[str, Any]]:
+    """Inputs for did_webvh.create_log: the same key, domain, path and time
+    give the same DID and the same bytes in every language."""
+    when = at(0)
+    return [
+        {
+            "name": "example",
+            "seed": ASSERTION_SEED,
+            "domain": "example.com",
+            "path": [],
+            "now": when,
+        },
+        {
+            "name": "port-and-path",
+            "seed": ASSERTION_SEED,
+            "domain": "example.com:8443",
+            "path": ["dids", "issuer"],
+            "now": when,
+        },
+        {
+            "name": "path-escapes",
+            "seed": 1,
+            "domain": "Issuer.Example.com",
+            "path": ["ana maria", "用户"],
+            "now": at(1, 1),
+        },
+    ]
+
+
+def run_create(c: Dict[str, Any]) -> Dict[str, Any]:
+    """What did_webvh.create_log makes for a case: the DID, its log URL and
+    the log (UTF-8 text). The log must verify, and the generator's own
+    construction (replacing {SCID} in the JSON text) must give the same bytes
+    when the domain is already in lower case."""
+    from vouch import timefmt
+
+    did, log_bytes = did_webvh.create_log(
+        private_key(c["seed"]), c["domain"], c["path"], timefmt.parse_protocol_time(c["now"])
+    )
+    did_webvh.verify_did_webvh_log(did, log_bytes, now=NOW)
+    if c["domain"] == "example.com" and not c["path"]:
+        built = Log().create([c["seed"]], c["now"], genesis([c["seed"]], portable=False))
+        if (built.did, built.bytes()) != (did, log_bytes):
+            raise AssertionError(f"create case {c['name']}: create_log differs from the steps")
+    return {"did": did, "url": did_webvh.did_webvh_to_url(did), "log": log_bytes.decode("utf-8")}
+
+
+def example_log() -> bytes:
+    return run_create(create_cases()[0])["log"].encode("utf-8")
+
+
 # -- expected outcomes --------------------------------------------------------
 
 _LIMIT_NAMES = {
@@ -1497,7 +1556,10 @@ def build() -> Dict[str, Any]:
             raise AssertionError(f"log case {c['name']}: intent {c['intent']}, got {expected}")
         c["expected"] = expected
         logs.append(c)
-    for group in (parse, logs):
+    create = []
+    for c in create_cases():
+        create.append(dict(c, expected=run_create(c)))
+    for group in (parse, logs, create):
         names = [c["name"] for c in group]
         if len(set(names)) != len(names):
             raise AssertionError("two cases share a name")
@@ -1511,7 +1573,9 @@ def build() -> Dict[str, Any]:
             "latestVersionId, or the error code, text and entry (1-based, or null). Options: "
             "versionId, versionTime, versionNumber, seenVersionId, limits (maxBytes, "
             "maxEntries, maxLineBytes, maxProofs, maxUpdateKeys, maxNextKeyHashes; the rest "
-            "stay at their defaults). `intent` is the code each case was written to end with."
+            "stay at their defaults). `intent` is the code each case was written to end with. "
+            "`create`: run create_log(Ed25519 key of `seed`, domain, path, now); `expected` "
+            "holds the DID, its log URL and the log, byte for byte."
         ),
         "module": "vouch.did_webvh",
         "spec_reference": "did:webvh v1.0 (DIF), https://identity.foundation/didwebvh/v1.0/",
@@ -1529,6 +1593,7 @@ def build() -> Dict[str, Any]:
         },
         "parse": parse,
         "logs": logs,
+        "create": create,
     }
 
 
@@ -1539,6 +1604,8 @@ def render() -> str:
 def main() -> None:
     with open(os.path.join(HERE, "vector.json"), "w", encoding="utf-8") as f:
         f.write(render())
+    with open(os.path.join(HERE, EXAMPLE_FILE), "wb") as f:
+        f.write(example_log())
 
 
 if __name__ == "__main__":
