@@ -101,6 +101,51 @@ func TestFlatVectorLayout(t *testing.T) {
 	if fmt.Sprint(keys) != fmt.Sprint(want) {
 		t.Fatalf("keys %v, want %v", keys, want)
 	}
+	// Long chains are described generatively; the concrete cases stay small.
+	if size := len(flatVectorBytes(t)); size >= 400*1024 {
+		t.Fatalf("flat.json is %d bytes, not under 400 KiB", size)
+	}
+}
+
+// The cases added with the round 1 rules are in the file, with the outcomes
+// the Python reference gives: the verified credential's own binding fields,
+// and fleet credentials that embed a chain.
+func TestFlatVectorCarriesTheRound1Cases(t *testing.T) {
+	v := loadFlatVector(t)
+	cases := map[string]string{}
+	for _, c := range v.Cases {
+		cases[c.Name] = orEmpty(c.Expected)
+	}
+	for name, want := range map[string]string{
+		"top_level_sub_grant_alone":  "",
+		"top_level_digest_null":      ReasonMalformedDelegation,
+		"top_level_digest_number":    ReasonMalformedDelegation,
+		"top_level_digest_and_chain": ReasonMalformedDelegation,
+	} {
+		got, ok := cases[name]
+		if !ok || got != want {
+			t.Fatalf("case %s: present %v, expected %q, want %q", name, ok, got, want)
+		}
+	}
+	fleet := map[string]string{}
+	for _, c := range v.Fleet {
+		fleet[c.Name] = "valid"
+		if c.Expected != nil && c.Index != nil {
+			fleet[c.Name] = fmt.Sprintf("%d %s", *c.Index, *c.Expected)
+		}
+	}
+	for name, want := range map[string]string{
+		"fleet_nested_sub_grant_from_another_root": "1 " + ReasonParentMismatch,
+		"fleet_nested_sub_grant_first":             "0 " + ReasonParentMismatch,
+		"fleet_leaf_embeds_another_chain":          "2 " + ReasonParentMismatch,
+		"fleet_digest_and_chain":                   "1 " + ReasonMalformedDelegation,
+		"fleet_chain_not_a_list":                   "1 " + ReasonMalformedDelegation,
+		"fleet_older_nested_two_hops":              "valid",
+	} {
+		if got := fleet[name]; got != want {
+			t.Fatalf("fleet %s: %q, want %q", name, got, want)
+		}
+	}
 }
 
 // digests: grant JSON -> digest, read both as plain doubles and with every
@@ -146,13 +191,29 @@ func TestFlatVectorCases(t *testing.T) {
 			if err != nil {
 				t.Fatalf("leaf key: %v", err)
 			}
-			ok, _, err := VerifyWith(c.Credential, WithPublicKey(key), WithNow(c.Now),
+			ok, passport, err := VerifyWith(c.Credential, WithPublicKey(key), WithNow(c.Now),
 				WithTrustedRoots(c.TrustedRoots...), WithoutReplayStore())
 			if err != nil {
 				t.Fatalf("verify: %v", err)
 			}
 			if ok != (want == "") {
 				t.Fatalf("full verify = %v, want %v", ok, want == "")
+			}
+			subject := subjectOf(c.Credential)
+			if ok {
+				// The passport names the parent grant of a sub-grant, and only
+				// of a sub-grant.
+				if digest, _ := subject[ParentGrantDigestField].(string); passport.ParentGrantDigest != digest {
+					t.Fatalf("passport digest %q, credential %q", passport.ParentGrantDigest, digest)
+				}
+			}
+			if bindingFieldsProblem(subject) != "" {
+				// The credential's own binding fields are refused before the
+				// trusted roots are asked for.
+				ok, _, err := VerifyWith(c.Credential, WithPublicKey(key), WithNow(c.Now), WithoutReplayStore())
+				if ok || err != nil {
+					t.Fatalf("without roots: %v, %v", ok, err)
+				}
 			}
 		})
 	}
@@ -260,7 +321,22 @@ func TestFlatVectorFleet(t *testing.T) {
 				}
 				roots[did] = raw
 			}
+			// A chain refused from the credentials' fields verifies no
+			// credential (and so looks up no key).
+			verified := 0
+			saved := fleetVerifyCredential
+			fleetVerifyCredential = func(cred map[string]any, key []byte, now string, skew int64, chainKeys map[string]ed25519.PublicKey, rootDIDs []string) (bool, *CredentialPassport, error) {
+				verified++
+				return saved(cred, key, now, skew, chainKeys, rootDIDs)
+			}
 			r := VerifyDelegatedChain(c.Credentials, VerifyDelegatedChainOptions{TrustedRoots: roots, WithoutReplay: true})
+			fleetVerifyCredential = saved
+			if c.Expected != nil && verified != 0 {
+				t.Fatalf("%d credentials were verified before the refusal", verified)
+			}
+			if c.Expected == nil && verified != len(c.Credentials) {
+				t.Fatalf("%d of %d credentials were verified", verified, len(c.Credentials))
+			}
 			if r.OK != (c.Expected == nil) {
 				t.Fatalf("ok = %v (%s), want %v", r.OK, r.Reason, c.Expected == nil)
 			}

@@ -939,9 +939,14 @@ func TestFleetBindingRunsBeforeTheClockSkewAndKeys(t *testing.T) {
 }
 
 func TestPresentedChainProblemEdges(t *testing.T) {
-	f := newFlatFleet(t, newFlatParties(t))
-	// The credential before a digest is missing (null in the list).
-	if i, code := presentedChainProblem([]map[string]any{nil, f.g2}); i != 1 || code != ReasonParentMismatch {
+	p := newFlatParties(t)
+	f := newFlatFleet(t, p)
+	// A credential that is not an object (null in the list) is malformed
+	// where it stands.
+	if i, code := presentedChainProblem([]map[string]any{nil, f.g2}); i != 0 || code != ReasonMalformedDelegation {
+		t.Fatalf("got (%d, %q)", i, code)
+	}
+	if i, code := presentedChainProblem([]map[string]any{f.g1, nil, f.leaf}); i != 1 || code != ReasonMalformedDelegation {
 		t.Fatalf("got (%d, %q)", i, code)
 	}
 	// The credential before a digest has no JCS form.
@@ -949,12 +954,14 @@ func TestPresentedChainProblemEdges(t *testing.T) {
 	if i, code := presentedChainProblem([]map[string]any{broken, f.g2}); i != 1 || code != ReasonMalformedDelegation {
 		t.Fatalf("got (%d, %q)", i, code)
 	}
-	// A digest that names the grandparent.
-	if i, code := presentedChainProblem([]map[string]any{f.g1, f.leaf, f.g2}); i != 2 || code != ReasonParentMismatch {
+	// An action whose embedded chain ends at another credential than the one
+	// before it.
+	if i, code := presentedChainProblem([]map[string]any{f.g1, f.leaf, f.g2}); i != 1 || code != ReasonParentMismatch {
 		t.Fatalf("got (%d, %q)", i, code)
 	}
-	// Credentials without a digest are skipped.
-	if i, code := presentedChainProblem([]map[string]any{nil, f.g1, f.leaf}); i != -1 || code != "" {
+	// Credentials with neither binding are read as before.
+	plain := mustSign(t, p.b, SignOptions{Intent: readIntent(nil)})
+	if i, code := presentedChainProblem([]map[string]any{f.g1, plain, plain}); i != -1 || code != "" {
 		t.Fatalf("got (%d, %q)", i, code)
 	}
 }
@@ -986,6 +993,18 @@ func TestPyRepr(t *testing.T) {
 		"":           "''",
 		"tab\there":  `'tab\there'`,
 		"cr\rreturn": `'cr\rreturn'`,
+		// What str.isprintable() rejects is escaped, by code point size.
+		"\x7f":         `'\x7f'`,
+		"\u0085":       `'\x85'`,
+		"nb\u00a0sp":   `'nb\xa0sp'`,
+		"zw\u200bsp":   `'zw\u200bsp'`,
+		"\u2028":       `'\u2028'`,
+		"\u3000":       `'\u3000'`,
+		"\ue000":       `'\ue000'`,
+		"\U000e0001":   `'\U000e0001'`,
+		"\U0010ffff":   `'\U0010ffff'`,
+		"a b":          "'a b'",
+		"日本\U0001f600": "'日本\U0001f600'",
 	} {
 		if got := pyRepr(in); got != want {
 			t.Fatalf("pyRepr(%q) = %s, want %s", in, got, want)

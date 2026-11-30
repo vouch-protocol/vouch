@@ -59,6 +59,11 @@ type FleetResult struct {
 	Reason  string
 }
 
+// fleetVerifyCredential verifies one credential of a fleet chain. It is
+// verifyCredential; tests swap it to show that a chain refused from its
+// fields alone verifies no credential and looks up no key.
+var fleetVerifyCredential = verifyCredential
+
 // VerifyDelegatedChainOptions configures VerifyDelegatedChain.
 type VerifyDelegatedChainOptions struct {
 	// TrustedRoots maps an accepted root issuer DID to its public key. The
@@ -97,12 +102,24 @@ type VerifyDelegatedChainOptions struct {
 // delegatee), the resource may only narrow, and the validity windows must
 // nest.
 //
-// Before any credential is verified, every sub-grant must be bound to the
-// credential before it: credential 0 carries no parentGrantDigest, and a
-// later credential that carries one carries the digest of the credential
-// before it (GrantDigest). The refusal is "credential {i}:
-// delegation_parent_mismatch", or "credential {i}: malformed_delegation" for
-// a digest that is not a string.
+// Before any credential is verified or any key is looked up, the credentials
+// are checked from their fields alone:
+//
+//   - every credential is a JSON object (not nil), else "credential {i} is not
+//     a JSON object";
+//   - every credential is bound to the credential before it
+//     (presentedChainProblem), first failure wins: credential 0 carries no
+//     parentGrantDigest and no non-empty delegationChain; a later credential
+//     with a digest carries the digest of the credential before it
+//     (GrantDigest); a later credential with a non-empty delegationChain (an
+//     older nested sub-grant, or an action that embeds its chain) ends it with
+//     a link whose grant is JCS-equal to the credential before it. The refusal
+//     is "credential {i}: delegation_parent_mismatch", or "credential {i}:
+//     malformed_delegation" for a digest that is not a string, a
+//     delegationChain that is not a list, a digest together with a non-empty
+//     delegationChain, or a credential with no JCS form.
+//
+// A credential with neither binding is read as before.
 func VerifyDelegatedChain(
 	credentials []map[string]any,
 	opts VerifyDelegatedChainOptions,
@@ -110,7 +127,12 @@ func VerifyDelegatedChain(
 	if len(credentials) == 0 {
 		return FleetResult{OK: false, Reason: "empty chain"}
 	}
-	// Sub-grants name the credential above them by digest: checked from the
+	for index, cred := range credentials {
+		if cred == nil {
+			return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d is not a JSON object", index)}
+		}
+	}
+	// Every credential is bound to the one above it: checked from the
 	// credentials alone, before any key is looked up.
 	if index, code := presentedChainProblem(credentials); index >= 0 {
 		return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d: %s", index, code)}
@@ -160,7 +182,7 @@ func VerifyDelegatedChain(
 			key, err = Ed25519FromDIDKey(issuer)
 		}
 		if err == nil {
-			ok, passport, err = verifyCredential(cred, key, now, skew, chainKeys, rootDIDs)
+			ok, passport, err = fleetVerifyCredential(cred, key, now, skew, chainKeys, rootDIDs)
 		}
 		if err != nil || !ok || passport == nil {
 			return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d failed verification", index)}

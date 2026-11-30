@@ -328,7 +328,8 @@ func (s *Signer) unsignedCredential(opts SignOptions) (map[string]any, error) {
 // A new grant (its intent names a delegatee) is a bare sub-grant: no links,
 // and the digest of its direct parent grant. Anything else gets one link per
 // grant of the chain and no digest. Either way the window is clamped to the
-// direct parent grant.
+// direct parent grant, which sits inside every grant above it (the chain
+// check refuses a grant that outlives, or starts before, a grant above it).
 func (s *Signer) delegationFromParent(
 	grants []map[string]any,
 	intent map[string]any,
@@ -364,8 +365,12 @@ func (s *Signer) delegationFromParent(
 // budgets.
 //
 // It refuses a parent that is unsigned, names no delegatee or a different
-// one, a chain whose grants do not follow on from each other or are not bound
-// to each other, and a child that would broaden the chain on any dimension.
+// one (a delegatee that is not a string is a different one), a chain whose
+// grants do not follow on from each other, are not bound to each other, are
+// not issued by a DID string, or widen on any dimension (time included) from
+// one grant to the next, a nested grant that embeds a link naming another
+// issuer or subject than its grant, and a child that would broaden the chain
+// on any dimension (checkGrantChain).
 func (s *Signer) extendDelegationChain(
 	grants []map[string]any,
 	currentIntent map[string]any,
@@ -388,7 +393,9 @@ func (s *Signer) extendDelegationChain(
 		}
 	}
 
-	if issuerOf(parentCredential) == "" {
+	// Any issuer value at all counts here, as in the Python reference; the
+	// chain check then refuses one that is not a DID string.
+	if !pyTruthy(parentCredential["issuer"]) {
 		return nil, fmt.Errorf("delegation refused: the parent grant is not a signed credential")
 	}
 	switch parentCredential["proof"].(type) {
@@ -396,19 +403,23 @@ func (s *Signer) extendDelegationChain(
 	default:
 		return nil, fmt.Errorf("delegation refused: the parent grant is not a signed credential")
 	}
-	delegatee, _ := parentIntent["delegatee"].(string)
-	if delegatee == "" {
+	// A delegatee that is present but not a string (a number, a list) names
+	// someone other than this signer, as in the Python reference.
+	delegatee := parentIntent["delegatee"]
+	if !pyTruthy(delegatee) {
 		return nil, fmt.Errorf(
 			"delegation refused: the parent grant names no delegatee; issue it with the delegatee's DID",
 		)
 	}
-	if delegatee != s.did {
+	if named, isString := delegatee.(string); !isString || named != s.did {
 		return nil, fmt.Errorf(
-			"delegation refused: the parent grant names delegatee %q, not this signer %q", delegatee, s.did,
+			"Delegation refused: the parent grant names delegatee %s, not this signer %s",
+			pyRepr(delegatee), pyRepr(s.did),
 		)
 	}
-	// The chain from its link fields: every grant signed, each delegatee the
-	// next grant's issuer, every grant bound to the one before it.
+	// The chain from its link fields: every grant signed by a DID, each
+	// delegatee the next grant's issuer, every grant bound to the one before
+	// it and no broader than it. The links are deep copies.
 	links, err := checkGrantChain(grants, currentIntent)
 	if err != nil {
 		return nil, err
