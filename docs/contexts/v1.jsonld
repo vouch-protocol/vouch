@@ -26,6 +26,7 @@
         }
       }
     },
+    "parentGrantDigest": "https://vouch-protocol.com/ns/v1#parentGrantDigest",
     "reputationScore": {
       "@id": "https://vouch-protocol.com/ns/v1#reputationScore",
       "@type": "http://www.w3.org/2001/XMLSchema#integer"
