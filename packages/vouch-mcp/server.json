@@ -7,12 +7,12 @@
     "url": "https://github.com/vouch-protocol/vouch",
     "source": "github"
   },
-  "version": "3.0.0",
+  "version": "3.1.0",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "vouch-mcp",
-      "version": "3.0.0",
+      "version": "3.1.0",
       "transport": { "type": "stdio" },
       "environmentVariables": [
         {
