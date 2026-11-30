@@ -89,7 +89,7 @@ const GO_ADVICE_TS =
   '--add-post-quantum-key`: it keeps your key and adds the post-quantum one';
 
 const NO_KEY =
-  'no signing key found: create an identity with `vouch init --domain <your domain>`, ' +
+  'no signing key found: create an identity with `vouch init`, ' +
   'or pass --key <file>. For local testing, --did did:web:localhost --dev uses a throwaway key';
 
 // ---------------------------------------------------------------------------
@@ -113,6 +113,25 @@ describe('finding the identity', () => {
       `several identities found (did:web:python.example, did:web:typescript.example): choose one with --did`
     );
     expect((await build(['--did', 'did:web:typescript.example'])).did).toBe('did:web:typescript.example');
+  });
+
+  it('takes the identity from VOUCH_DID when --did is not given, as the Python sidecar does', async () => {
+    place('python-unlocked.json', PY_DID);
+    place('ts-unlocked.json', 'did:web:typescript.example');
+    const sidecar = await build([], { VOUCH_DID: 'did:web:typescript.example' });
+    expect(sidecar.did).toBe('did:web:typescript.example');
+    expect(sidecar.keySource).toBe('keystore');
+    // --did wins over VOUCH_DID.
+    expect((await build(['--did', PY_DID], { VOUCH_DID: 'did:web:typescript.example' })).did).toBe(PY_DID);
+    // A VOUCH_DID with no saved identity is refused, never swapped for another.
+    expect(await startupError([], { VOUCH_DID: 'did:web:nobody.example' })).toBe(
+      'no signing key for did:web:nobody.example: create it with `vouch init`, or pass --key <file>. ' +
+      'For local testing, --dev uses a throwaway key'
+    );
+    // It also names the DID of VOUCH_ED25519_SEED.
+    const seeded = await build([], { VOUCH_DID: 'did:web:seed.example', VOUCH_ED25519_SEED: SEED_HEX });
+    expect(seeded.did).toBe('did:web:seed.example');
+    expect(seeded.keySource).toBe('environment');
   });
 
   it('does not start without a key, with the message the Go sidecar gives', async () => {
@@ -146,6 +165,18 @@ describe('finding the identity', () => {
     expect(sidecar.did).toBe(PY_DID);
     expect(sidecar.postQuantum).toBe('saved');
     expect(env.VOUCH_KEY_PASSPHRASE).toBeUndefined();
+  });
+
+  it('opens a locked identity with VOUCH_KEY_PASSWORD, the same setting', async () => {
+    place('python-locked.json', PY_DID);
+    const env: NodeJS.ProcessEnv = { VOUCH_KEY_PASSWORD: PY.passphrase };
+    const sidecar = await build([], env);
+    expect(sidecar.did).toBe(PY_DID);
+    expect(env.VOUCH_KEY_PASSWORD).toBeUndefined();
+    // VOUCH_KEY_PASSPHRASE wins when both are set.
+    expect(
+      await startupError([], { VOUCH_KEY_PASSPHRASE: 'wrong', VOUCH_KEY_PASSWORD: PY.passphrase })
+    ).toBe(`wrong passphrase for ${PY_DID}`);
   });
 
   it('asks for the passphrase on a terminal, and says how when it cannot', async () => {
@@ -764,15 +795,19 @@ describe('running the command', () => {
 // ---------------------------------------------------------------------------
 
 describe('settings that belong to the other sidecars', () => {
-  it('refuses the Python sidecar key settings instead of ignoring them', async () => {
+  it('refuses the Python sidecar key setting instead of ignoring it', async () => {
     const message =
-      'VOUCH_PRIVATE_KEY and VOUCH_DID are read by the Python sidecar only; use --key or ' +
-      'VOUCH_ED25519_SEED with --did here';
+      'VOUCH_PRIVATE_KEY is read by the Python sidecar only; use --key, or ' +
+      'VOUCH_ED25519_SEED with --did, here';
     const env: NodeJS.ProcessEnv = { VOUCH_PRIVATE_KEY: PY.main.private_key_jwk };
     expect(await startupError(['--did', 'did:web:localhost', '--dev'], env)).toBe(message);
     // The key is dropped from the environment either way.
     expect(env.VOUCH_PRIVATE_KEY).toBeUndefined();
-    expect(await startupError(['--did', 'did:web:localhost', '--dev'], { VOUCH_DID: 'did:web:x' })).toBe(message);
+    // With VOUCH_DID beside it, the same refusal.
+    place('python-unlocked.json', PY_DID);
+    expect(
+      await startupError([], { VOUCH_PRIVATE_KEY: PY.main.private_key_jwk, VOUCH_DID: PY_DID })
+    ).toBe(message);
   });
 
   it('refuses the key-service settings of the Python and Go sidecars', async () => {

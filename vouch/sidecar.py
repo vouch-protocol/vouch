@@ -65,6 +65,7 @@ from vouch.keys import (
     KeyPair,
     WrongPasswordError,
     generate_identity,
+    passphrase_from_env,
 )
 from vouch.keys import _MAX_JSON_DEPTH, _JSONProblem, _json_too_deep, _load_json_text
 from vouch.keys import _read_rows as read_key_rows
@@ -74,6 +75,9 @@ SEED_ENV = "VOUCH_ED25519_SEED"
 PRIVATE_KEY_ENV = "VOUCH_PRIVATE_KEY"
 DID_ENV = "VOUCH_DID"
 PASSPHRASE_ENV = "VOUCH_KEY_PASSPHRASE"
+# The same setting under the name vouch.Agent reads; PASSPHRASE_ENV wins when
+# both are set.
+PASSWORD_ENV = "VOUCH_KEY_PASSWORD"
 TOKEN_ENV = "VOUCH_SIDECAR_TOKEN"
 HOST_ENV = "VOUCH_SIDECAR_HOST"
 DEFAULT_VALIDITY_ENV = "VOUCH_SIDECAR_DEFAULT_VALIDITY"
@@ -419,7 +423,7 @@ def _no_key_error(did: Optional[str]) -> SidecarError:
             "For local testing, --dev uses a throwaway key"
         )
     return SidecarError(
-        "no signing key found: create an identity with `vouch init --domain <your domain>`, "
+        "no signing key found: create an identity with `vouch init`, "
         "or pass --key <file>. For local testing, --did did:web:localhost --dev uses a "
         "throwaway key"
     )
@@ -457,9 +461,10 @@ def _identity_from_keystore(
     if stored.get("id") != did:
         raise SidecarError(f"the keystore file for {did} names a different identity")
 
-    # A passphrase set in the environment is always used, so a locked file
-    # swapped for an unlocked one is noticed instead of loaded.
-    passphrase = environ.get(PASSPHRASE_ENV, "")
+    # A passphrase set in the environment (VOUCH_KEY_PASSPHRASE, or
+    # VOUCH_KEY_PASSWORD) is always used, so a locked file swapped for an
+    # unlocked one is noticed instead of loaded.
+    passphrase = passphrase_from_env(environ) or ""
     try:
         try:
             keys = km.load_identity(did, passphrase or None)
@@ -575,7 +580,10 @@ def _resolve_identity(
             raise SidecarError("--did is required with --dev, for example --did did:web:localhost")
         return ResolvedIdentity(did, generate_identity().private_key_jwk, KEY_EPHEMERAL)
 
-    return _identity_from_keystore(did, env, ask_passphrase, need_post_quantum)
+    # VOUCH_DID names the saved identity when --did does not.
+    return _identity_from_keystore(
+        did or env.get(DID_ENV) or None, env, ask_passphrase, need_post_quantum
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1334,16 +1342,32 @@ def make_server(sidecar: Sidecar, host: str, port: int) -> ThreadingHTTPServer:
 # ---------------------------------------------------------------------------
 
 
+def _port_number(text: str) -> int:
+    """argparse type for --port: a whole number from 1 to 65535."""
+    try:
+        port = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a port number (use 1 to 65535)")
+    if not 1 <= port <= 65535:
+        raise argparse.ArgumentTypeError(f"port {port} is out of range (use 1 to 65535)")
+    return port
+
+
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     """The flags of `vouch sidecar`, shared with `vouch-bridge --did ...`."""
     env = os.environ
     parser.add_argument(
-        "--did", help="Agent DID. Optional when the keystore holds exactly one identity"
+        "--did",
+        help=(
+            "Agent DID (default: VOUCH_DID). Optional when the keystore holds exactly one identity"
+        ),
     )
     parser.add_argument(
         "--host", default=env.get(HOST_ENV, DEFAULT_HOST), help="Address to listen on"
     )
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="HTTP listen port")
+    parser.add_argument(
+        "--port", type=_port_number, default=DEFAULT_PORT, help="HTTP listen port (1 to 65535)"
+    )
     parser.add_argument(
         "--key",
         help="Path to a private Ed25519 JWK file or an identity file, in place of the keystore",
@@ -1454,7 +1478,7 @@ def build_sidecar(args: argparse.Namespace, log_stream: Optional[TextIO] = None)
     default_seconds, max_seconds = validity_window(args.default_validity, args.max_validity)
     if getattr(args, "kms", None):
         signer, did = _build_cloud_signer(args, default_seconds)
-        for name in (PASSPHRASE_ENV, TOKEN_ENV):
+        for name in (PASSPHRASE_ENV, PASSWORD_ENV, TOKEN_ENV):
             os.environ.pop(name, None)
         return Sidecar(
             signer,
@@ -1491,7 +1515,7 @@ def build_sidecar(args: argparse.Namespace, log_stream: Optional[TextIO] = None)
         )
     # The secrets have been read; drop them so nothing this process starts
     # later inherits them.
-    for name in (SEED_ENV, PRIVATE_KEY_ENV, PASSPHRASE_ENV, TOKEN_ENV):
+    for name in (SEED_ENV, PRIVATE_KEY_ENV, PASSPHRASE_ENV, PASSWORD_ENV, TOKEN_ENV):
         os.environ.pop(name, None)
 
     allowed = load_allowlist(args.allowlist, identity.did) if args.allowlist else None

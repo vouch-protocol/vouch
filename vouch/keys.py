@@ -18,7 +18,7 @@ import glob
 import logging
 import secrets
 from dataclasses import dataclass, asdict, field
-from typing import Optional, List, Dict, Any, Iterator, Tuple
+from typing import Optional, List, Dict, Any, Iterator, Mapping, Tuple
 
 from jwcrypto import jwk
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
@@ -29,6 +29,26 @@ logger = logging.getLogger(__name__)
 # Constants
 VOUCH_DIR = os.path.expanduser("~/.vouch")
 KEYS_DIR = os.path.join(VOUCH_DIR, "keys")
+
+#: The environment variables that hold the passphrase of a locked identity.
+#: Both names mean the same thing; when both are set, VOUCH_KEY_PASSPHRASE is
+#: used. The CLI, vouch.Agent, autosign and the sidecars all read them.
+PASSPHRASE_ENV_VARS = ("VOUCH_KEY_PASSPHRASE", "VOUCH_KEY_PASSWORD")
+
+
+def passphrase_from_env(environ: Optional[Mapping[str, str]] = None) -> Optional[str]:
+    """The identity passphrase set in the environment, or None.
+
+    That is VOUCH_KEY_PASSPHRASE, else VOUCH_KEY_PASSWORD (the same setting
+    under the name vouch.Agent has always read). An empty value counts as
+    not set.
+    """
+    env = os.environ if environ is None else environ
+    for name in PASSPHRASE_ENV_VARS:
+        value = env.get(name)
+        if value:
+            return value
+    return None
 
 
 # The post-quantum key of an identity. It sits in the "#key-2" slot next to the
@@ -1120,8 +1140,22 @@ class KeyManager:
         return identities
 
 
+def _did_key_of_public_jwk(public_key_jwk: str) -> str:
+    """The did:key of an Ed25519 public key JWK."""
+    from vouch import multikey
+
+    x = json.loads(public_key_jwk)["x"]
+    raw = base64.urlsafe_b64decode(x + "=" * (-len(x) % 4))
+    return "did:key:" + multikey.encode_ed25519_public(raw)
+
+
 def generate_identity(domain: Optional[str] = None, post_quantum: bool = False) -> KeyPair:
     """Generate a new Ed25519 keypair for agent identity.
+
+    With a ``domain`` the identity is ``did:web:<domain>``, whose DID document
+    is then hosted at that domain. Without one it is a ``did:key``: the DID
+    carries its own public key, so what it signs verifies offline with
+    nothing hosted.
 
     With ``post_quantum`` the identity also gets an ML-DSA-44 key, so that both
     keys are saved, and can be published, from the start.
@@ -1129,7 +1163,7 @@ def generate_identity(domain: Optional[str] = None, post_quantum: bool = False) 
     key = jwk.JWK.generate(kty="OKP", crv="Ed25519")
     private_key = key.export_private()
     public_key = key.export_public()
-    did = f"did:web:{domain}" if domain else None
+    did = f"did:web:{domain}" if domain else _did_key_of_public_jwk(public_key)
     identity = KeyPair(private_key_jwk=private_key, public_key_jwk=public_key, did=did)
     if post_quantum:
         identity.additional_keys.append(new_post_quantum_key())

@@ -59,6 +59,11 @@ export interface ResolvedIdentity {
 export interface ResolveIdentityOptions {
   /** --did; may be empty when the key source names the DID. */
   did?: string;
+  /**
+   * VOUCH_DID: names the saved identity (or the DID of VOUCH_ED25519_SEED)
+   * when --did is not given, as in the Python sidecar.
+   */
+  envDid?: string;
   /** --key */
   keyPath?: string;
   /** VOUCH_ED25519_SEED (64 hex characters). */
@@ -67,7 +72,7 @@ export interface ResolveIdentityOptions {
   dev?: boolean;
   /** Where `vouch init` saves identities. Default ~/.vouch/keys. */
   keystoreDir?: string;
-  /** VOUCH_KEY_PASSPHRASE, for a locked identity. */
+  /** VOUCH_KEY_PASSPHRASE (or VOUCH_KEY_PASSWORD), for a locked identity. */
   passphrase?: string;
   /** Asks for the passphrase of a locked identity; resolves to "" when it cannot. */
   askPassphrase?: (did: string) => Promise<string>;
@@ -154,7 +159,7 @@ export function noKeyError(did?: string): SidecarError {
     );
   }
   return new SidecarError(
-    'no signing key found: create an identity with `vouch init --domain <your domain>`, ' +
+    'no signing key found: create an identity with `vouch init`, ' +
     'or pass --key <file>. For local testing, --did did:web:localhost --dev uses a ' +
     'throwaway key'
   );
@@ -385,15 +390,19 @@ async function findIdentity(o: ResolveIdentityOptions): Promise<ResolvedIdentity
 
   if (o.keyPath) return identityFromKeyFile(o.keyPath, did);
 
+  // VOUCH_DID names the identity when --did does not (a --key file and --dev
+  // take the DID from --did only, as in the Python sidecar).
+  const chosen = did || o.envDid || undefined;
+
   if (o.seedHex) {
-    if (!did) throw new SidecarError(`--did is required with ${SEED_ENV}`);
+    if (!chosen) throw new SidecarError(`--did is required with ${SEED_ENV}`);
     const hex = o.seedHex.trim();
     // The value is not echoed: it is a secret.
     if (!/^[0-9a-fA-F]{64}$/.test(hex)) {
       throw new SidecarError(`${SEED_ENV} must be 64 hex characters`);
     }
     return {
-      did,
+      did: chosen,
       seed: new Uint8Array(Buffer.from(hex, 'hex')),
       source: KEY_FROM_ENV,
       mldsa44: null,
@@ -412,5 +421,5 @@ async function findIdentity(o: ResolveIdentityOptions): Promise<ResolvedIdentity
     return { did, seed, source: KEY_EPHEMERAL, mldsa44: null, fileNamesIdentity: false };
   }
 
-  return identityFromKeystore({ ...o, did });
+  return identityFromKeystore({ ...o, did: chosen });
 }

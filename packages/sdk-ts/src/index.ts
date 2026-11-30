@@ -39,6 +39,7 @@ export {
   REASON_NO_KEY,
   REASON_UNTRUSTED_START,
   REASON_START_NOT_LISTED,
+  untrustedRootReason,
   REASON_BUDGET,
 } from './verifier';
 export type { VerifyOptions, PublicKeyInput, StructureOnlyOptions } from './verifier';

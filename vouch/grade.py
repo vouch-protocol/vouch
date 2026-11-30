@@ -127,8 +127,9 @@ def fix_its(signals: Dict[str, Any]) -> List[str]:
     fixes: List[str] = []
     if not signals.get("has_did"):
         fixes.append(
-            "Publish a did:web. Run `vouch init --domain yourdomain.com` and serve the "
-            "DID document at https://yourdomain.com/.well-known/did.json."
+            "Publish a did:web. Run `vouch init --domain yourdomain.com`, then serve the "
+            "DID document that `vouch did-document` prints at "
+            "https://yourdomain.com/.well-known/did.json."
         )
     if not signals.get("has_verification_method"):
         fixes.append(

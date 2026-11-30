@@ -1,0 +1,120 @@
+"""
+Doc snippets from the first-run path, run exactly as written.
+
+The Help page and the knowledge base show these Python examples. Each one is
+read out of the page, run in its own process with a temporary home folder,
+and has to print what the page says it prints:
+
+- checking a did:web delegation chain with nothing hosted (`key_resolver=`
+  with the key of every DID in the chain, the signer included);
+- revoking offline: a lost device (`DeviceRegistry`) and one credential (a
+  status list handed over with `status_fetch=`).
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import List
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent
+HELP = REPO / "website" / "src" / "app" / "help" / "help-data.ts"
+KNOWLEDGE = {
+    "delegation": [
+        REPO / "claude-skill" / "skills" / "vouch-protocol" / "reference" / "delegation.md",
+        REPO / "website-agent" / "backend" / "knowledge" / "delegation.md",
+        REPO / "openai-gpt" / "knowledge" / "vouch-knowledge.md",
+        REPO / "gemini-gem" / "knowledge" / "vouch-knowledge.md",
+    ],
+    "revocation": [
+        REPO / "claude-skill" / "skills" / "vouch-protocol" / "reference" / "revocation.md",
+        REPO / "website-agent" / "backend" / "knowledge" / "revocation.md",
+        REPO / "openai-gpt" / "knowledge" / "vouch-knowledge.md",
+        REPO / "gemini-gem" / "knowledge" / "vouch-knowledge.md",
+    ],
+}
+
+KEY_RESOLVER = "# Three did:web identities, checked here with nothing hosted."
+DEVICES = "root = Agent(persist=False)     # your root identity (a did:key)"
+STATUS_LIST = "issuer = Signer.from_keypair(generate_identity())   # a did:key issuer"
+
+
+def _help_text() -> str:
+    """The Help page's markdown, with the template-literal escapes undone."""
+    if not HELP.exists():
+        pytest.skip("website sources are not part of this checkout")
+    return HELP.read_text().replace("\\`", "`").replace("\\${", "${")
+
+
+def _python_block(text: str, marker: str) -> str:
+    """The ```python block that holds ``marker``."""
+    at = text.index(marker)
+    start = text.rindex("```python\n", 0, at) + len("```python\n")
+    end = text.index("```", at)
+    return text[start:end]
+
+
+def _sources(topic: str) -> List[str]:
+    texts = [_help_text()]
+    for path in KNOWLEDGE[topic]:
+        if not path.exists():
+            pytest.skip(f"{path.name} is not part of this checkout")
+        texts.append(path.read_text())
+    return texts
+
+
+def _run(code: str, tmp_path: Path) -> List[str]:
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env.update(HOME=str(home), USERPROFILE=str(home), PYTHONPATH=str(REPO))
+    script = tmp_path / "snippet.py"
+    script.write_text(code)
+    result = subprocess.run(
+        [sys.executable, str(script)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout.splitlines()
+
+
+def test_every_copy_shows_the_same_snippets():
+    for topic, markers in (
+        ("delegation", [KEY_RESOLVER]),
+        ("revocation", [DEVICES, STATUS_LIST]),
+    ):
+        for marker in markers:
+            blocks = {_python_block(text, marker) for text in _sources(topic)}
+            assert len(blocks) == 1, f"the copies of the {topic} snippet differ"
+
+
+def test_key_resolver_with_every_did_in_the_chain_verifies(tmp_path):
+    code = _python_block(_help_text(), KEY_RESOLVER)
+    # The text around it says to list every DID, the signer included.
+    assert "worker.did: worker.public_key_jwk" in code
+    assert _run(code, tmp_path) == ["True"]
+
+
+def test_key_resolver_without_the_signer_is_refused(tmp_path):
+    code = _python_block(_help_text(), KEY_RESOLVER)
+    without_signer = code.replace("    worker.did: worker.public_key_jwk,\n", "")
+    assert without_signer != code
+    assert _run(without_signer, tmp_path) == ["False"]
+
+
+def test_a_revoked_device_is_refused_offline(tmp_path):
+    out = _run(_python_block(_help_text(), DEVICES), tmp_path)
+    assert out[0] == "True"
+    assert out[1].startswith("False ") and "is revoked" in out[1]
+
+
+def test_a_revoked_credential_is_refused_offline(tmp_path):
+    assert _run(_python_block(_help_text(), STATUS_LIST), tmp_path) == ["True", "False revoked"]

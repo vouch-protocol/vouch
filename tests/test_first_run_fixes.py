@@ -1,0 +1,360 @@
+"""
+The first-run path: which identity signs, how a locked one opens, what
+`vouch onboard` publishes, and what a new user is told.
+
+- One saved identity is used everywhere (CLI, autosign, the sidecar). With
+  several and none named, nothing is picked: the refusal lists them and names
+  the flag or variable to set.
+- VOUCH_KEY_PASSPHRASE and VOUCH_KEY_PASSWORD mean the same thing everywhere.
+- `vouch onboard` lists the post-quantum key in did.json exactly when the
+  sidecar command it prints signs with both proofs.
+- generate_identity() with no domain is a did:key, and verify_agent_call
+  reads a did:key issuer's key from the DID, as vouch.verify does.
+- `vouch git init` says commits show Verified once the key is on GitHub.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import logging
+import re
+import types
+
+import pytest
+
+import vouch
+import vouch.autosign as autosign
+from vouch import cli, onboard, sidecar
+from vouch.did_web import DIDDocument
+from vouch.keys import KeyManager, generate_identity, passphrase_from_env
+from vouch.signer import Signer
+from vouch.trust_check import verify_agent_call
+
+INTENT = {"action": "read", "target": "calendar", "resource": "calendar/alice"}
+WEB = "did:web:agent.example.org"
+PASSPHRASE = "correct horse"
+
+
+@pytest.fixture
+def keystore(tmp_path, monkeypatch):
+    """Every KeyManager() uses a temp folder; no identity setting leaks in."""
+    folder = tmp_path / "keys"
+    folder.mkdir()
+    orig_init = KeyManager.__init__
+    monkeypatch.setattr(
+        KeyManager, "__init__", lambda self, key_dir=str(folder): orig_init(self, str(folder))
+    )
+    for name in (
+        "VOUCH_PRIVATE_KEY",
+        "VOUCH_DID",
+        "VOUCH_KEY_PASSPHRASE",
+        "VOUCH_KEY_PASSWORD",
+        "VOUCH_KEYSTORE",
+        "VOUCH_AUTO_IDENTITY",
+        "VOUCH_TRUSTED_ROOTS",
+        sidecar.SEED_ENV,
+        sidecar.TOKEN_ENV,
+    ):
+        monkeypatch.delenv(name, raising=False)
+    autosign.reset_default_signer()
+    yield folder
+    autosign.reset_default_signer()
+
+
+def _save(domain=None, password=None):
+    keys = generate_identity(domain)
+    KeyManager().save_identity(keys, password=password)
+    return keys
+
+
+def _verifies(credential, did):
+    ok, passport = vouch.verify(credential, replay_store=False, allow_did_resolution=False)
+    return ok and passport.iss == did
+
+
+# ---------------------------------------------------------------------------
+# VOUCH_KEY_PASSPHRASE and VOUCH_KEY_PASSWORD
+# ---------------------------------------------------------------------------
+
+
+def test_either_passphrase_variable_is_read_and_passphrase_wins():
+    assert passphrase_from_env({}) is None
+    assert passphrase_from_env({"VOUCH_KEY_PASSWORD": "b"}) == "b"
+    assert passphrase_from_env({"VOUCH_KEY_PASSPHRASE": "a"}) == "a"
+    assert passphrase_from_env({"VOUCH_KEY_PASSPHRASE": "a", "VOUCH_KEY_PASSWORD": "b"}) == "a"
+    assert passphrase_from_env({"VOUCH_KEY_PASSPHRASE": "", "VOUCH_KEY_PASSWORD": "b"}) == "b"
+
+
+@pytest.mark.parametrize("name", ["VOUCH_KEY_PASSPHRASE", "VOUCH_KEY_PASSWORD"])
+def test_agent_saves_a_locked_file_with_either_variable(keystore, monkeypatch, name):
+    monkeypatch.setenv("VOUCH_KEYSTORE", "file")
+    monkeypatch.setenv(name, PASSPHRASE)
+    agent = vouch.Agent()
+    km = KeyManager()
+    assert km.is_locked(agent.did)
+    assert km.load_identity(agent.did, PASSPHRASE).did == agent.did
+
+
+@pytest.mark.parametrize("name", ["VOUCH_KEY_PASSPHRASE", "VOUCH_KEY_PASSWORD"])
+def test_sidecar_opens_a_locked_identity_with_either_variable(keystore, monkeypatch, name):
+    keys = _save(password=PASSPHRASE)
+    identity = sidecar.resolve_identity(environ={name: PASSPHRASE})
+    assert identity.did == keys.did and identity.source == sidecar.KEY_FROM_KEYSTORE
+
+    parser = argparse.ArgumentParser()
+    sidecar.add_arguments(parser)
+    monkeypatch.setenv(name, PASSPHRASE)
+    built = sidecar.build_sidecar(parser.parse_args([]))
+    assert built.config.did == keys.did
+    import os
+
+    # The passphrase is read once, then dropped from the environment.
+    assert name not in os.environ
+
+
+def test_sidecar_takes_the_saved_identity_vouch_did_names(keystore):
+    first, second = _save(), _save(WEB[len("did:web:") :])
+    with pytest.raises(sidecar.SidecarError, match="several identities found"):
+        sidecar.resolve_identity(environ={})
+    for chosen in (first, second):
+        identity = sidecar.resolve_identity(environ={sidecar.DID_ENV: chosen.did})
+        assert identity.did == chosen.did
+    with pytest.raises(sidecar.SidecarError, match="no signing key for did:web:gone.example.org"):
+        sidecar.resolve_identity(environ={sidecar.DID_ENV: "did:web:gone.example.org"})
+
+
+# ---------------------------------------------------------------------------
+# autosign (vouch.protect): one identity, never a silent pick
+# ---------------------------------------------------------------------------
+
+
+def test_protect_signs_as_the_only_saved_identity(keystore):
+    keys = _save()
+    autosign.sign_intent("read", target="calendar", resource="calendar/alice")
+    assert _verifies(autosign.current_credential(), keys.did)
+    assert autosign.identity_problem() is None
+
+
+def test_protect_refuses_to_pick_between_several_identities(keystore, caplog):
+    first, second = _save(), _save(WEB[len("did:web:") :])
+    ran = []
+    tool = vouch.protect([lambda: ran.append(1)])[0]
+    with caplog.at_level(logging.ERROR, logger="vouch.autosign"):
+        tool()
+    # The tool still runs (signing never blocks it), but nothing is signed as
+    # an identity nobody chose.
+    assert ran == [1] and autosign.current_credential() is None
+    problem = autosign.identity_problem()
+    expected = (
+        f"several identities are saved ({', '.join(sorted([first.did, second.did]))}): set "
+        "VOUCH_DID to the one to sign as"
+    )
+    assert problem == expected
+    assert expected in caplog.text and "Tool calls are not signed until then" in caplog.text
+
+
+def test_protect_signs_as_the_identity_vouch_did_names(keystore, monkeypatch):
+    _save()
+    chosen = _save(WEB[len("did:web:") :])
+    monkeypatch.setenv("VOUCH_DID", WEB)
+    credential = autosign.sign_intent("read", target="calendar", resource="calendar/alice")
+    assert credential["issuer"] == WEB
+    ok, _ = vouch.verify(credential, public_key=chosen.public_key_jwk, replay_store=False)
+    assert ok
+
+    autosign.reset_default_signer()
+    monkeypatch.setenv("VOUCH_DID", "did:web:gone.example.org")
+    assert autosign.sign_intent("read") is None
+    assert autosign.identity_problem().startswith(
+        "VOUCH_DID is did:web:gone.example.org, but no identity is saved for it"
+    )
+
+
+@pytest.mark.parametrize("name", ["VOUCH_KEY_PASSPHRASE", "VOUCH_KEY_PASSWORD"])
+def test_protect_opens_a_locked_identity_from_the_environment(keystore, monkeypatch, name):
+    keys = _save(password=PASSPHRASE)
+    assert autosign.sign_intent("read") is None
+    assert autosign.identity_problem() == (
+        f"the identity {keys.did} is locked with a passphrase: set VOUCH_KEY_PASSPHRASE to it"
+    )
+
+    autosign.reset_default_signer()
+    monkeypatch.setenv(name, PASSPHRASE)
+    credential = autosign.sign_intent("read", target="calendar", resource="calendar/alice")
+    assert _verifies(credential, keys.did)
+
+    autosign.reset_default_signer()
+    monkeypatch.setenv(name, "wrong")
+    assert autosign.sign_intent("read") is None
+    assert (
+        autosign.identity_problem() == f"VOUCH_KEY_PASSPHRASE is not the passphrase of {keys.did}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# The CLI: no prompt, no traceback
+# ---------------------------------------------------------------------------
+
+
+def test_root_commands_refuse_to_pick_between_several_identities(keystore, capsys, monkeypatch):
+    _save(), _save(WEB[len("did:web:") :])
+    monkeypatch.setattr("builtins.input", lambda *a: pytest.fail("prompted for a choice"))
+    assert cli._load_stored_signer(None) is None
+    err = capsys.readouterr().err
+    assert "several identities are saved; choose one with --did or VOUCH_DID:" in err
+    assert cli._load_stored_signer(WEB).did == WEB
+
+
+def test_init_cancelled_at_the_passphrase_prompt_saves_nothing(keystore, capsys, monkeypatch):
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+
+    def ctrl_d(prompt=""):
+        raise EOFError
+
+    monkeypatch.setattr(cli.getpass, "getpass", ctrl_d)
+    args = types.SimpleNamespace(domain=None, env=False, yes=False, did=None)
+    assert cli.cmd_init(args) == 1
+    assert "Cancelled: no identity was saved." in capsys.readouterr().err
+    assert list(keystore.glob("*.json")) == []
+
+
+def test_sign_with_a_locked_identity_and_no_terminal_says_what_to_set(keystore, capsys):
+    keys = _save(password=PASSPHRASE)
+    args = types.SimpleNamespace(
+        message=json.dumps(INTENT), json=True, key=None, did=None, valid_for=None, header=False
+    )
+    assert cli.cmd_sign(args) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        f"Error: the identity {keys.did} is locked with a passphrase. Set VOUCH_KEY_PASSPHRASE "
+        "to it, or run this in a terminal to be asked for it.\n"
+    )
+
+
+# ---------------------------------------------------------------------------
+# vouch onboard: did.json and the sidecar command agree
+# ---------------------------------------------------------------------------
+
+
+def _onboard(tmp_path, monkeypatch, capsys, post_quantum):
+    monkeypatch.setattr(onboard, "STATE_PATH", tmp_path / "state.json")
+    out = tmp_path / "out"
+    out.mkdir(exist_ok=True)
+    args = types.SimpleNamespace(
+        quick=True,
+        domain="agent.example.org",
+        non_interactive=True,
+        out_dir=str(out),
+        post_quantum=post_quantum,
+    )
+    assert onboard.cmd_onboard(args) == 0
+    printed = capsys.readouterr().out
+    command = re.search(r"vouch sidecar (--did \S+(?: --hybrid)?) --allowlist", printed)
+    assert command, printed
+    document = json.loads((out / "did.json").read_text())
+    return command.group(1).split(), document
+
+
+def _sign_with_sidecar(flags):
+    parser = argparse.ArgumentParser()
+    sidecar.add_arguments(parser)
+    sc = sidecar.build_sidecar(parser.parse_args(flags))
+    response = sc.handle(
+        "POST",
+        "/sign",
+        {"Host": "127.0.0.1:8877", "Content-Type": "application/json"},
+        json.dumps({"intent": INTENT}).encode(),
+    )
+    assert response.status == 200, response.body
+    return json.loads(response.body)
+
+
+def _serve(monkeypatch, document):
+    parsed = DIDDocument.from_json(document)
+    monkeypatch.setattr("vouch.did_web._fetch_document", lambda did, timeout, verify_ssl: parsed)
+
+
+@pytest.mark.parametrize("post_quantum", [False, True])
+def test_onboard_did_json_verifies_what_its_sidecar_command_signs(
+    keystore, tmp_path, monkeypatch, capsys, post_quantum
+):
+    if post_quantum:
+        pytest.importorskip("pqcrypto.sign.ml_dsa_44")
+    flags, document = _onboard(tmp_path, monkeypatch, capsys, post_quantum)
+    ids = [vm["id"] for vm in document["verificationMethod"]]
+    assert ("--hybrid" in flags) == post_quantum
+    assert ids == ([f"{WEB}#key-1", f"{WEB}#key-2"] if post_quantum else [f"{WEB}#key-1"])
+
+    credential = _sign_with_sidecar(flags)
+    assert isinstance(credential["proof"], list) == post_quantum
+    _serve(monkeypatch, document)
+    ok, passport = vouch.verify(credential, replay_store=False)
+    assert ok and passport.iss == WEB
+
+
+def test_a_did_json_with_key_2_refuses_a_classical_sidecar(keystore, tmp_path, monkeypatch, capsys):
+    """Why the two must agree: a published #key-2 makes verifiers require the
+    post-quantum proof, which a sidecar without --hybrid does not make."""
+    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
+    flags, document = _onboard(tmp_path, monkeypatch, capsys, post_quantum=True)
+    classical = _sign_with_sidecar([f for f in flags if f != "--hybrid"])
+    _serve(monkeypatch, document)
+    outcome = vouch.verify(classical, replay_store=False)
+    assert not outcome[0] and outcome.reason == "a post-quantum proof is required"
+
+
+# ---------------------------------------------------------------------------
+# generate_identity, verify_agent_call and vouch git init
+# ---------------------------------------------------------------------------
+
+
+def test_generate_identity_without_a_domain_signs_as_a_did_key():
+    keys = generate_identity()
+    assert keys.did.startswith("did:key:z6Mk")
+    credential = Signer.from_keypair(keys).sign(intent=INTENT)
+    assert _verifies(credential, keys.did)
+    assert generate_identity("agent.example.org").did == WEB
+
+
+def test_verify_agent_call_reads_a_did_key_issuer_from_the_did():
+    keys = generate_identity()
+    credential = Signer.from_keypair(keys).sign(intent=INTENT)
+    verdict = verify_agent_call(credential, replay_store=False)
+    assert verdict.ok and verdict.identity_ok and verdict.reasons == []
+    assert verdict.passport.iss == keys.did
+
+    altered = copy.deepcopy(credential)
+    altered["credentialSubject"]["intent"]["action"] = "delete"
+    assert verify_agent_call(altered, replay_store=False).reasons == ["credential_invalid"]
+
+    # The issuer named is someone else's did:key: its key does not verify.
+    relabelled = copy.deepcopy(credential)
+    relabelled["issuer"] = generate_identity().did
+    assert not verify_agent_call(relabelled, replay_store=False).ok
+
+    # A did:web issuer still needs its key given.
+    web = Signer.from_keypair(generate_identity("agent.example.org")).sign(intent=INTENT)
+    assert verify_agent_call(web, replay_store=False).reasons == ["no_public_key"]
+
+
+@pytest.mark.parametrize("uploaded", [True, False])
+def test_git_init_says_verified_once_the_key_is_on_github(monkeypatch, capsys, uploaded):
+    monkeypatch.setattr(cli, "_export_vouch_key_to_ssh", lambda: ("ssh-ed25519 AAAA", "did:key:z"))
+    monkeypatch.setattr(cli, "_configure_git_signing", lambda path, did: None)
+    monkeypatch.setattr(cli, "_upload_ssh_key", lambda public: uploaded)
+    assert cli.cmd_git_init(types.SimpleNamespace(no_trailer=True, no_badge=True)) == 0
+    out = capsys.readouterr().out
+    assert "will show ✅ Verified" not in out
+    if uploaded:
+        assert (
+            "All future commits will be signed. GitHub shows them as Verified: the signing key "
+            "is on your GitHub account." in out
+        )
+    else:
+        assert (
+            "All future commits will be signed. GitHub shows them as Verified once the signing "
+            "key above is uploaded to your GitHub account as a Signing Key." in out
+        )

@@ -1008,8 +1008,9 @@ _NO_KEY_MESSAGE = (
 def _validator_identity(args: Any) -> Tuple[str, str, Optional[str]]:
     """The validator's own DID, its private JWK, and the DID of an identity made
     just now (None when none was made)."""
-    from .keys import KeyManager
+    from .keys import KeyManager, passphrase_from_env
     from .sidecar import (
+        DID_ENV,
         PASSPHRASE_ENV,
         PRIVATE_KEY_ENV,
         SEED_ENV,
@@ -1018,13 +1019,13 @@ def _validator_identity(args: Any) -> Tuple[str, str, Optional[str]]:
     )
 
     env_key = bool(os.environ.get(PRIVATE_KEY_ENV) or os.environ.get(SEED_ENV))
-    passphrase = os.environ.get(PASSPHRASE_ENV) or None
+    passphrase = passphrase_from_env()
     created: Optional[str] = None
     if not (args.key or args.dev or env_key):
         km = KeyManager()
-        if args.create_identity and not args.did:
+        chosen = args.did or os.environ.get(DID_ENV) or None
+        if args.create_identity and not chosen:
             created = _create_if_empty(km, passphrase)
-        chosen = args.did
         if not chosen:
             _check_keystore_files(km.key_dir)
             stored = sorted({entry["did"] for entry in km.list_identities()})
@@ -1156,7 +1157,12 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
         on_drop=vouchers.delete,
     )
     token = os.environ.pop(VALIDATOR_REVOKE_TOKEN_ENV, "") or None
-    for name in ("VOUCH_ED25519_SEED", "VOUCH_PRIVATE_KEY", "VOUCH_KEY_PASSPHRASE"):
+    for name in (
+        "VOUCH_ED25519_SEED",
+        "VOUCH_PRIVATE_KEY",
+        "VOUCH_KEY_PASSPHRASE",
+        "VOUCH_KEY_PASSWORD",
+    ):
         os.environ.pop(name, None)
     app = create_validator_app(
         coordinator=validator, signer=signer, voucher_store=vouchers, revoke_token=token

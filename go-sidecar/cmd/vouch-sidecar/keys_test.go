@@ -93,6 +93,48 @@ func TestKeystoreWithSeveralIdentitiesAsksWhichOne(t *testing.T) {
 	}
 }
 
+func TestVouchDIDSelectsTheSavedIdentity(t *testing.T) {
+	dir := t.TempDir()
+	saveIdentity(t, dir, "did:web:b.example.com", seedOf(1))
+	saveIdentity(t, dir, "did:web:a.example.com", seedOf(2))
+
+	// VOUCH_DID alone picks one of several, as --did does.
+	id, err := resolveIdentity(keyOptions{envDID: "did:web:a.example.com", keystoreDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id.did != "did:web:a.example.com" || id.source != keyFromKeystore || !bytes.Equal(id.seed, seedOf(2)) {
+		t.Fatalf("got %s from %q", id.did, id.source)
+	}
+	// --did wins over VOUCH_DID.
+	id, err = resolveIdentity(keyOptions{did: "did:web:b.example.com", envDID: "did:web:a.example.com", keystoreDir: dir})
+	if err != nil || id.did != "did:web:b.example.com" {
+		t.Fatalf("--did must win: %v %s", err, id.did)
+	}
+	// A VOUCH_DID with no saved identity is refused, never swapped for another.
+	if _, err := resolveIdentity(keyOptions{envDID: "did:web:nobody.example.com", keystoreDir: dir}); err == nil ||
+		!strings.Contains(err.Error(), "no signing key for did:web:nobody.example.com") {
+		t.Fatalf("unknown VOUCH_DID: %v", err)
+	}
+	// It also names the DID of VOUCH_ED25519_SEED.
+	id, err = resolveIdentity(keyOptions{envDID: "did:web:seed.example.com", seedHex: strings.Repeat("07", 32)})
+	if err != nil || id.did != "did:web:seed.example.com" || id.source != keyFromEnv {
+		t.Fatalf("VOUCH_DID with a seed: %v %s %q", err, id.did, id.source)
+	}
+}
+
+func TestVouchDIDIsReadByTheSidecar(t *testing.T) {
+	home := t.TempDir()
+	// The DID from the environment is used, so the refusal names it.
+	out, err := runMainWithEnv(t, home, []string{"VOUCH_DID=did:web:nobody.example.com"})
+	if err == nil || !strings.Contains(out, "no signing key for did:web:nobody.example.com") {
+		t.Fatalf("VOUCH_DID must name the identity: %v %s", err, out)
+	}
+	if strings.Contains(out, "Python sidecar only") {
+		t.Fatalf("VOUCH_DID alone is not refused: %s", out)
+	}
+}
+
 func TestNoKeyAnywhereFails(t *testing.T) {
 	cases := map[string]keyOptions{
 		"empty keystore":           {keystoreDir: t.TempDir()},
@@ -399,7 +441,8 @@ func runMainWithEnv(t *testing.T, home string, extra []string, args ...string) (
 	// Start from this process's environment, so the child finds the same
 	// libraries, and take out every setting the sidecar itself reads.
 	own := []string{"HOME=", "USERPROFILE=", seedEnv + "=", tokenEnv + "=", hostEnv + "=",
-		defaultValidityEnv + "=", maxValidityEnv + "=", otelEndpointEnv + "="}
+		defaultValidityEnv + "=", maxValidityEnv + "=", otelEndpointEnv + "=",
+		passphraseEnv + "=", passwordEnv + "=", didEnv + "=", privateKeyEnv + "="}
 	for _, entry := range os.Environ() {
 		keep := true
 		for _, prefix := range own {
@@ -465,6 +508,46 @@ func TestStartupRefusesBadSettings(t *testing.T) {
 		}
 		if strings.Contains(out, "listening") {
 			t.Fatalf("%s: the sidecar started anyway: %s", name, out)
+		}
+	}
+}
+
+// VOUCH_KEY_PASSWORD (the name vouch.Agent reads) means the same as
+// VOUCH_KEY_PASSPHRASE; when both are set, VOUCH_KEY_PASSPHRASE is used. Both
+// are dropped from the environment once read.
+func TestPassphraseComesFromEitherVariable(t *testing.T) {
+	t.Setenv(passphraseEnv, "")
+	t.Setenv(passwordEnv, "from the password variable")
+	if got := passphraseFromEnv(); got != "from the password variable" {
+		t.Fatalf("VOUCH_KEY_PASSWORD was not read: %q", got)
+	}
+	if os.Getenv(passwordEnv) != "" || os.Getenv(passphraseEnv) != "" {
+		t.Fatal("the passphrase variables were left in the environment")
+	}
+	t.Setenv(passphraseEnv, "first")
+	t.Setenv(passwordEnv, "second")
+	if got := passphraseFromEnv(); got != "first" {
+		t.Fatalf("VOUCH_KEY_PASSPHRASE should win when both are set: %q", got)
+	}
+	if got := passphraseFromEnv(); got != "" {
+		t.Fatalf("nothing should be left to read: %q", got)
+	}
+}
+
+// The real binary reads VOUCH_KEY_PASSWORD: set for an identity saved without
+// a passphrase, it is refused, as VOUCH_KEY_PASSPHRASE is.
+func TestStartupReadsVouchKeyPassword(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".vouch", "keys")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	saveIdentity(t, dir, testDID, seedOf(5))
+	for _, name := range []string{passphraseEnv, passwordEnv} {
+		out, err := runMainWithEnv(t, home, []string{name + "=some passphrase"}, "--port", "0")
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() <= 0 || !strings.Contains(out, "not locked") {
+			t.Fatalf("%s: an unlocked identity with a passphrase set should be refused: %v %s", name, err, out)
 		}
 	}
 }

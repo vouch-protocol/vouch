@@ -30,8 +30,8 @@
 // identity file) or from the VOUCH_ED25519_SEED environment variable (64 hex
 // characters). With no key the sidecar does not start. For local testing,
 // --dev uses a random key that lasts for this run only. A passphrase-locked
-// identity opens from the keystore with VOUCH_KEY_PASSPHRASE, or with a prompt
-// on the terminal. --kms signs with an Ed25519 key held by AWS KMS
+// identity opens from the keystore with VOUCH_KEY_PASSPHRASE (or
+// VOUCH_KEY_PASSWORD, the same setting), or with a prompt on the terminal. --kms signs with an Ed25519 key held by AWS KMS
 // (aws:<key id, ARN or alias>) or Google Cloud KMS (gcp:<key version name>)
 // instead, using the service's usual credentials.
 //
@@ -70,6 +70,8 @@ const Version = "0.2.0"
 
 const (
 	seedEnv            = "VOUCH_ED25519_SEED"
+	didEnv             = "VOUCH_DID"
+	privateKeyEnv      = "VOUCH_PRIVATE_KEY"
 	tokenEnv           = "VOUCH_SIDECAR_TOKEN"
 	hostEnv            = "VOUCH_SIDECAR_HOST"
 	defaultValidityEnv = "VOUCH_SIDECAR_DEFAULT_VALIDITY"
@@ -82,7 +84,7 @@ const (
 )
 
 func main() {
-	did := flag.String("did", "", "Agent DID. Optional when the keystore holds exactly one identity")
+	did := flag.String("did", "", "Agent DID (default "+didEnv+"). Optional when the keystore holds exactly one identity")
 	host := flag.String("host", envOr(hostEnv, defaultHost), "Address to listen on")
 	port := flag.Int("port", 8877, "HTTP listen port")
 	keyPath := flag.String("key", "", "Path to a private Ed25519 JWK file or an unlocked identity file, in place of "+
@@ -105,19 +107,21 @@ func main() {
 
 	// Read the secrets once, then drop them from the environment so nothing
 	// started later by this process inherits them.
-	// The Python sidecar also reads these two; this one does not, so it says
-	// so instead of quietly signing as some other identity.
-	if os.Getenv("VOUCH_PRIVATE_KEY") != "" || os.Getenv("VOUCH_DID") != "" {
-		os.Unsetenv("VOUCH_PRIVATE_KEY")
-		fatal(errors.New("VOUCH_PRIVATE_KEY and VOUCH_DID are read by the Python sidecar only; " +
-			"use --key or VOUCH_ED25519_SEED with --did here"))
+	// The Python sidecar also reads VOUCH_PRIVATE_KEY; this one does not, so
+	// it says so instead of quietly signing as some other identity.
+	if os.Getenv(privateKeyEnv) != "" {
+		os.Unsetenv(privateKeyEnv)
+		fatal(errors.New(privateKeyEnv + " is read by the Python sidecar only; " +
+			"use --key, or " + seedEnv + " with --did, here"))
 	}
+	// VOUCH_DID names the saved identity when --did does not, as in the
+	// Python sidecar.
+	envDID := os.Getenv(didEnv)
 	seedHex := os.Getenv(seedEnv)
 	token := os.Getenv(tokenEnv)
-	passphrase := os.Getenv(passphraseEnv)
+	passphrase := passphraseFromEnv()
 	os.Unsetenv(seedEnv)
 	os.Unsetenv(tokenEnv)
-	os.Unsetenv(passphraseEnv)
 
 	if err := checkExposure(*host, token); err != nil {
 		fatal(err)
@@ -150,6 +154,7 @@ func main() {
 	} else {
 		id, err = resolveIdentity(keyOptions{
 			did:           *did,
+			envDID:        envDID,
 			keyPath:       *keyPath,
 			seedHex:       seedHex,
 			dev:           *dev,
