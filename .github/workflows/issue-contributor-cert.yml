@@ -51,38 +51,24 @@ jobs:
             echo "::error::Issuer key not configured (VOUCH_PRIVATE_KEY / VOUCH_DID)."
             exit 1
           fi
-          PARENT=""
-          # Chain the badge to the root only when the delegation names its
-          # delegatee: an older grant without one cannot carry the badge, so
-          # the badge is issued on its own until the grant is re-minted.
-          if [ -f contributors/delegation.json ] && python -c 'import json,sys; i=json.load(open(sys.argv[1])).get("credentialSubject",{}).get("intent",{}); sys.exit(0 if isinstance(i,dict) and i.get("delegatee") else 1)' contributors/delegation.json; then
-            PARENT="--parent contributors/delegation.json"
-          elif [ -f contributors/delegation.json ]; then
-            echo "::warning::contributors/delegation.json names no delegatee; issuing the badge without the root chain."
-          fi
+          # The badge is signed under the root's grant, so it verifies back
+          # to did:web:vouch-protocol.com.
           python scripts/mint_contributor_credential.py \
             --subject "$LOGIN" \
             --pr-url "https://github.com/${REPO}/pull/${PR}" \
             --pr-number "$PR" \
             --repo "$REPO" \
-            $PARENT \
+            --parent contributors/delegation.json \
             --out credential.json
 
-      - name: Verify the badge against the published DID document
+      - name: Verify the badge back to the root
         run: |
-          python - <<'PY'
-          import json, sys
-          from vouch import Verifier
-          cred = open("credential.json").read()
-          doc = json.load(open("website/public/contributors/did.json"))
-          pub = json.dumps(doc["verificationMethod"][0]["publicKeyJwk"])
-          ok, _ = Verifier.verify(cred, public_key=pub)
-          print("Badge self-verify against published DID:", ok)
-          if not ok:
-              print("::error::Minted badge does not verify against the published contributor DID."
-                    " Check that VOUCH_PRIVATE_KEY and VOUCH_DID hold the contributor issuer key.")
-              sys.exit(1)
-          PY
+          # Offline, against the DID documents in this commit, with
+          # did:web:vouch-protocol.com as the only trusted starting point.
+          if ! python scripts/verify_root_chain.py --badge credential.json; then
+            echo "::error::The minted badge does not verify back to the root. Check that VOUCH_PRIVATE_KEY and VOUCH_DID hold the contributor issuer key and that contributors/delegation.json names it."
+            exit 1
+          fi
 
       - name: Publish the certificate and list the contributor
         env:

@@ -72,11 +72,11 @@ def build_did_document(public_key_jwk: str) -> dict:
 def sign_delegation(root_private_key: str, root_did: str) -> dict:
     """Return a root -> adopter-authority delegation credential."""
     signer = Signer(private_key=root_private_key, did=root_did)
-    # The grant covers what the adopter issuer signs: "attest" badges (and
-    # further delegation) under the adopters resource, with no target, since
-    # each badge's own target (adopter:<slug>) narrows the open dimension.
+    # The grant covers what the adopter issuer signs: "attest" badges under
+    # the adopters resource, and nothing more, with no target, since each
+    # badge's own target (adopter:<slug>) narrows the open dimension.
     intent = {
-        "action": ["delegate", "attest"],
+        "action": ["attest"],
         "resource": ADOPTER_RESOURCE,
         "role": "verified-adopter-issuer",
         # The grant names who it authorizes, so the adopter issuer can sign

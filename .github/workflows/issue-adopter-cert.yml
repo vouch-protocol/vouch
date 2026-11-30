@@ -75,15 +75,8 @@ jobs:
             echo "::error::Run the 'Bootstrap adopter authority' workflow first."
             exit 1
           fi
-          PARENT=""
-          # Chain the badge to the root only when the delegation names its
-          # delegatee: an older grant without one cannot carry the badge, so
-          # the badge is issued on its own until the grant is re-minted.
-          if [ -f adopters/delegation.json ] && python -c 'import json,sys; i=json.load(open(sys.argv[1])).get("credentialSubject",{}).get("intent",{}); sys.exit(0 if isinstance(i,dict) and i.get("delegatee") else 1)' adopters/delegation.json; then
-            PARENT="--parent adopters/delegation.json"
-          elif [ -f adopters/delegation.json ]; then
-            echo "::warning::adopters/delegation.json names no delegatee; issuing the badge without the root chain."
-          fi
+          # The certificate is signed under the root's grant, so it verifies
+          # back to did:web:vouch-protocol.com.
           python scripts/mint_adopter_credential.py \
             --slug "$SLUG" \
             --name "$NAME" \
@@ -91,24 +84,17 @@ jobs:
             --focus "$FOCUS" \
             --live-surface "$LIVE_SURFACE" \
             --discussion "$DISCUSSION" \
-            $PARENT \
+            --parent adopters/delegation.json \
             --out credential.json
 
-      - name: Verify the certificate against the published DID document
+      - name: Verify the certificate back to the root
         run: |
-          python - <<'PY'
-          import json, sys
-          from vouch import Verifier
-          cred = open("credential.json").read()
-          doc = json.load(open("website/public/adopters/did.json"))
-          pub = json.dumps(doc["verificationMethod"][0]["publicKeyJwk"])
-          ok, _ = Verifier.verify(cred, public_key=pub)
-          print("Certificate self-verify against published DID:", ok)
-          if not ok:
-              print("::error::Minted certificate does not verify against the published adopter DID."
-                    " Check that ADOPTER_PRIVATE_KEY and ADOPTER_DID hold the adopter issuer key.")
-              sys.exit(1)
-          PY
+          # Offline, against the DID documents in this commit, with
+          # did:web:vouch-protocol.com as the only trusted starting point.
+          if ! python scripts/verify_root_chain.py --badge credential.json; then
+            echo "::error::The minted certificate does not verify back to the root. Check that VOUCH_ADOPTER_PRIVATE_KEY and VOUCH_ADOPTER_DID hold the adopter issuer key and that adopters/delegation.json names it."
+            exit 1
+          fi
 
       - name: Publish the certificate and list the adopter
         env:

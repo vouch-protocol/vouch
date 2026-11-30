@@ -144,7 +144,7 @@ def test_a_real_badge_under_the_reminted_grant_verifies_to_the_root(tmp_path, mo
     grant = json.loads((tmp_path / "delegation.json").read_text())
     intent = grant["credentialSubject"]["intent"]
     assert intent["delegatee"] == issuer_did
-    assert intent["action"] == ["delegate", "attest"] and "target" not in intent
+    assert intent["action"] == ["attest"] and "target" not in intent
 
     spec = importlib.util.spec_from_file_location(
         "mint_contributor_credential", ROOT / "scripts" / "mint_contributor_credential.py"
