@@ -962,4 +962,20 @@ describe('Python-exact helpers', () => {
     const set = { ...grant, proof: [{ cryptosuite: 'mldsa44-jcs-2024', proofValue: 'z' }, grant.proof] };
     expect(chainLinks([set], ci())[0].parentProofValue).toBe('\u{1F600}'.repeat(64));
   });
+
+  test('a proof set without an eddsa-jcs-2022 member binds the first string proof value', () => {
+    for (const first of [5, 1.5, true, ['x'], { v: 'x' }, '']) {
+      const grant = {
+        issuer: 'did:web:root.example',
+        validFrom: '2026-11-10T00:00:00Z',
+        validUntil: '2026-11-11T00:00:00Z',
+        credentialSubject: { intent: gi('did:web:a.example') },
+        proof: [
+          { cryptosuite: 'other-a', proofValue: first },
+          { cryptosuite: 'other-b', proofValue: 'second' },
+        ],
+      };
+      expect(chainLinks([grant], ci())[0].parentProofValue).toBe('second');
+    }
+  });
 });

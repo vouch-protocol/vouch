@@ -415,7 +415,7 @@ function intentOf(grant: unknown): Obj {
 /**
  * The proof value a delegation link binds to its grant: the grant's own
  * proofValue, or for a proof set its eddsa-jcs-2022 member's, falling back to
- * the first member that has one. Empty when there is none.
+ * the first member whose proofValue is a non-empty string. Empty when there is none.
  */
 function proofBinding(grant: Obj): string {
   const proof = grant.proof;
@@ -427,7 +427,7 @@ function proofBinding(grant: Obj): string {
     }
     for (const entry of proof) {
       const o = asObj(entry);
-      if (o && pyTruthy(o.proofValue)) return text(o.proofValue);
+      if (o && typeof o.proofValue === 'string' && o.proofValue) return o.proofValue;
     }
     return '';
   }
