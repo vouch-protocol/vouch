@@ -9,7 +9,7 @@ outcome.
 ## Install
 
 ```bash
-pip install "vouch-protocol==3.0.0"
+pip install "vouch-protocol==3.1.0"
 ```
 
 Then, from a checkout of this repository:
