@@ -973,6 +973,10 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -1007,6 +1011,8 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_fn_func_ed25519_verify(`publicKey`: RustBuffer.ByValue,`message`: RustBuffer.ByValue,`signature`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun uniffi_vouch_core_uniffi_fn_func_encode_ed25519_multikey(`publicKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_fleet_revocation_candidates(`credentials`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_generate_ed25519(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1236,6 +1242,8 @@ internal interface UniffiLib : Library {
     ): Byte
     fun uniffi_vouch_core_uniffi_fn_func_verify_composite(`credentialJson`: RustBuffer.ByValue,`ed25519Public`: RustBuffer.ByValue,`mldsaPublic`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    fun uniffi_vouch_core_uniffi_fn_func_verify_delegated_chain(`credentials`: RustBuffer.ByValue,`trustedRoots`: RustBuffer.ByValue,`options`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_verify_dual(`credentialJson`: RustBuffer.ByValue,`ed25519Public`: RustBuffer.ByValue,`mldsaPublic`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun uniffi_vouch_core_uniffi_fn_func_verify_proof(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1381,6 +1389,8 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_checksum_func_ed25519_verify(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_encode_ed25519_multikey(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_fleet_revocation_candidates(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_generate_ed25519(
     ): Short
@@ -1610,6 +1620,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_verify_composite(
     ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_verify_delegated_chain(
+    ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_verify_dual(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_verify_proof(
@@ -1669,6 +1681,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_encode_ed25519_multikey() != 17041.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_fleet_revocation_candidates() != 23281.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_generate_ed25519() != 21605.toShort()) {
@@ -2013,6 +2028,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_composite() != 16114.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_delegated_chain() != 52418.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_dual() != 159.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2318,6 +2336,102 @@ public object FfiConverterTypeEd25519KeyPair: FfiConverterRustBuffer<Ed25519KeyP
             FfiConverterByteArray.write(value.`publicKey`, buf)
             FfiConverterString.write(value.`multikey`, buf)
             FfiConverterString.write(value.`didKey`, buf)
+    }
+}
+
+
+
+data class FleetOptions (
+    var `nowIso`: kotlin.String, 
+    var `clockSkewSeconds`: kotlin.Long, 
+    var `revoked`: List<kotlin.String>, 
+    var `requireAction`: kotlin.String?, 
+    var `requireTarget`: kotlin.String?, 
+    var `requireResource`: kotlin.String?, 
+    var `checkStatus`: kotlin.Boolean, 
+    var `statusListsJson`: kotlin.String?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFleetOptions: FfiConverterRustBuffer<FleetOptions> {
+    override fun read(buf: ByteBuffer): FleetOptions {
+        return FleetOptions(
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FleetOptions) = (
+            FfiConverterString.allocationSize(value.`nowIso`) +
+            FfiConverterLong.allocationSize(value.`clockSkewSeconds`) +
+            FfiConverterSequenceString.allocationSize(value.`revoked`) +
+            FfiConverterOptionalString.allocationSize(value.`requireAction`) +
+            FfiConverterOptionalString.allocationSize(value.`requireTarget`) +
+            FfiConverterOptionalString.allocationSize(value.`requireResource`) +
+            FfiConverterBoolean.allocationSize(value.`checkStatus`) +
+            FfiConverterOptionalString.allocationSize(value.`statusListsJson`)
+    )
+
+    override fun write(value: FleetOptions, buf: ByteBuffer) {
+            FfiConverterString.write(value.`nowIso`, buf)
+            FfiConverterLong.write(value.`clockSkewSeconds`, buf)
+            FfiConverterSequenceString.write(value.`revoked`, buf)
+            FfiConverterOptionalString.write(value.`requireAction`, buf)
+            FfiConverterOptionalString.write(value.`requireTarget`, buf)
+            FfiConverterOptionalString.write(value.`requireResource`, buf)
+            FfiConverterBoolean.write(value.`checkStatus`, buf)
+            FfiConverterOptionalString.write(value.`statusListsJson`, buf)
+    }
+}
+
+
+
+data class FleetResult (
+    var `ok`: kotlin.Boolean, 
+    var `reason`: kotlin.String?, 
+    var `leafJson`: kotlin.String?, 
+    var `rootDid`: kotlin.String?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFleetResult: FfiConverterRustBuffer<FleetResult> {
+    override fun read(buf: ByteBuffer): FleetResult {
+        return FleetResult(
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FleetResult) = (
+            FfiConverterBoolean.allocationSize(value.`ok`) +
+            FfiConverterOptionalString.allocationSize(value.`reason`) +
+            FfiConverterOptionalString.allocationSize(value.`leafJson`) +
+            FfiConverterOptionalString.allocationSize(value.`rootDid`)
+    )
+
+    override fun write(value: FleetResult, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`ok`, buf)
+            FfiConverterOptionalString.write(value.`reason`, buf)
+            FfiConverterOptionalString.write(value.`leafJson`, buf)
+            FfiConverterOptionalString.write(value.`rootDid`, buf)
     }
 }
 
@@ -2696,6 +2810,15 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_encode_ed25519_multikey(
         FfiConverterByteArray.lower(`publicKey`),_status)
+}
+    )
+    }
+    
+ fun `fleetRevocationCandidates`(`credentials`: List<kotlin.String>): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_fleet_revocation_candidates(
+        FfiConverterSequenceString.lower(`credentials`),_status)
 }
     )
     }
@@ -3830,6 +3953,16 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_verify_composite(
         FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`ed25519Public`),FfiConverterByteArray.lower(`mldsaPublic`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `verifyDelegatedChain`(`credentials`: List<kotlin.String>, `trustedRoots`: Map<kotlin.String, kotlin.ByteArray>, `options`: FleetOptions): FleetResult {
+            return FfiConverterTypeFleetResult.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_verify_delegated_chain(
+        FfiConverterSequenceString.lower(`credentials`),FfiConverterMapStringByteArray.lower(`trustedRoots`),FfiConverterTypeFleetOptions.lower(`options`),_status)
 }
     )
     }

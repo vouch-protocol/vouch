@@ -67,6 +67,14 @@ namespace vouch_core {
     // (each its JSON text): "null", or {"index", "code", "reason"} for the
     // first credential whose parentGrantDigest does not bind it.
     string presented_chain_problem(sequence<string> credentials);
+    // A fleet chain (credentials presented one by one, root first, each its
+    // JSON text), checked as the reference vouch.fleet.verify_delegated_chain
+    // checks it. trusted_roots maps each root DID to its Ed25519 key.
+    [Throws=CoreError]
+    FleetResult verify_delegated_chain(sequence<string> credentials, record<string, bytes> trusted_roots, FleetOptions options);
+    // The identifiers the fleet revocation check asks about, for callers that
+    // decide revocation with a callback.
+    sequence<string> fleet_revocation_candidates(sequence<string> credentials);
 
     // Delegation: build a link and validate a chain's time-bound rule.
     [Throws=CoreError]
@@ -355,6 +363,24 @@ dictionary MlDsaKeyPair {
 dictionary DecodedKey {
     string algorithm;
     bytes raw_key;
+};
+
+dictionary FleetOptions {
+    string now_iso;
+    i64 clock_skew_seconds;
+    sequence<string> revoked;
+    string? require_action;
+    string? require_target;
+    string? require_resource;
+    boolean check_status;
+    string? status_lists_json;
+};
+
+dictionary FleetResult {
+    boolean ok;
+    string? reason;
+    string? leaf_json;
+    string? root_did;
 };
 
 dictionary VerifyResult {

@@ -58,18 +58,25 @@ public enum VouchFleet {
 
     /// Verifies a delegation chain from a trusted root down to a leaf action.
     /// credentials is ordered root-first: [rootGrant, ...intermediateGrants,
-    /// leafAction]. Every credential's Data Integrity proof and validity
-    /// window are checked, each step must be authorized by the step before it
-    /// (the child's issuer is the parent's delegatee), the resource may only
-    /// narrow, and the validity windows must nest. trustedRoots maps an
-    /// accepted root issuer DID to its public key; the first credential's
-    /// issuer MUST appear there. Before any credential is verified, every
-    /// sub-grant must be bound to the credential before it: credential 0
-    /// carries no `parentGrantDigest`, and a later credential that carries one
-    /// carries the digest of the credential before it
-    /// (``Vouch/presentedChainProblem(_:)``). The refusal is
-    /// "credential {i}: delegation_parent_mismatch", or
-    /// "credential {i}: malformed_delegation" for a digest that is not a string.
+    /// leafAction]. The check is the Rust core's, the same as the reference
+    /// `vouch.fleet.verify_delegated_chain`, with its refusal texts: every
+    /// sub-grant is bound to the credential before it (`parentGrantDigest`);
+    /// every credential verifies (proof, window, and any embedded delegation
+    /// chain, which must start at one of trustedRoots), and its status when it
+    /// carries one; each step is authorized by the step before it (the child's
+    /// issuer is the parent's delegatee); no step is broader than the effective
+    /// capability above it on action, target, resource, rate or policy
+    /// (omitted dimensions are inherited); validity windows nest; and the leaf
+    /// meets requireAction / requireTarget / requireResource exactly.
+    /// trustedRoots maps an accepted root issuer DID to its public key; the
+    /// first credential's issuer MUST appear there, and its keys resolve later
+    /// issuers before a did:key is decoded. revoked is asked about every
+    /// issuer, credential id and delegatee in the chain. A credential (or an
+    /// embedded grant) that carries `credentialStatus` is checked against
+    /// statusListsJson (statusListCredential URL to the list fetched from it);
+    /// with no lists it is refused, as the reference refuses it offline, and
+    /// checkStatus false skips the status check. Replay protection is the
+    /// caller's: mark the returned leaf in your replay store.
     public static func verifyDelegatedChain(
         _ credentials: [String],
         trustedRoots: [String: Data],
@@ -77,112 +84,37 @@ public enum VouchFleet {
         clockSkewSeconds: Int64 = defaultClockSkewSeconds,
         requireAction: String? = nil,
         requireTarget: String? = nil,
-        requireResource: String? = nil
+        requireResource: String? = nil,
+        checkStatus: Bool = true,
+        statusListsJson: String? = nil
     ) -> ChainResult {
-        guard !credentials.isEmpty else { return .fail("empty chain") }
-        // Sub-grants name the credential above them by digest: checked from the
-        // credentials alone, before any key is looked up.
-        let unbound = Vouch.presentedChainProblem(credentials)
-        if unbound != "null" {
-            let verdict = (try? JSONSerialization.jsonObject(with: Data(unbound.utf8))) as? [String: Any]
-            return .fail(verdict?["reason"] as? String ?? unbound)
+        // The core takes revoked identifiers as a list: ask the callback about
+        // every identifier the check looks at.
+        let revokedIds = revoked.map { isRevoked in
+            VouchCore.fleetRevocationCandidates(credentials: credentials).filter(isRevoked)
+        } ?? []
+        let options = FleetOptions(
+            nowIso: VouchAgent.iso(Date()),
+            clockSkewSeconds: clockSkewSeconds,
+            revoked: revokedIds,
+            requireAction: requireAction,
+            requireTarget: requireTarget,
+            requireResource: requireResource,
+            checkStatus: checkStatus,
+            statusListsJson: statusListsJson
+        )
+        let result: FleetResult
+        do {
+            result = try VouchCore.verifyDelegatedChain(
+                credentials: credentials, trustedRoots: trustedRoots, options: options)
+        } catch {
+            return .fail("\(error)")
         }
-        let isRevoked: RevocationCheck = revoked ?? { _ in false }
-
-        var passports: [VouchCredentials.Credential] = []
-        for (index, credentialJson) in credentials.enumerated() {
-            let passport = VouchCredentials.Credential(credentialJson)
-            guard let issuer = passport.issuer, !issuer.isEmpty else {
-                return .fail("credential \(index) has no issuer")
-            }
-
-            var key = trustedRoots[issuer]
-            if index == 0 && key == nil {
-                return .fail("root issuer \"\(issuer)\" is not in trusted roots")
-            }
-            if key == nil {
-                key = VouchAgent.publicKeyForIssuer(issuer)
-            }
-            guard let publicKey = key else {
-                return .fail("credential \(index) issuer \"\(issuer)\" key could not be resolved")
-            }
-
-            // An embedded delegation chain starts at the fleet's root, so the
-            // fleet's trusted roots are its trusted starting points, and their
-            // keys resolve its grants.
-            guard let result = try? Vouch.verifyWithRootKeys(
-                credentialJson, publicKey: publicKey, now: VouchAgent.iso(Date()),
-                clockSkewSeconds: clockSkewSeconds, rootKeys: trustedRoots
-            ), result.valid else {
-                return .fail("credential \(index) failed verification")
-            }
-
-            if isRevoked(issuer) {
-                return .fail("credential \(index) issuer \"\(issuer)\" is revoked")
-            }
-            if let id = passport.id, !id.isEmpty, isRevoked(id) {
-                return .fail("credential \(index) (\(id)) is revoked")
-            }
-            passports.append(passport)
+        let leaf = result.leafJson == nil ? nil : credentials.last.map { VouchCredentials.Credential($0) }
+        if result.ok, let leaf = leaf {
+            return .success(leaf: leaf, rootDid: result.rootDid ?? "")
         }
-
-        for i in 0..<(passports.count - 1) {
-            let parent = passports[i]
-            let child = passports[i + 1]
-
-            guard let delegatee = parent.delegatee, !delegatee.isEmpty else {
-                return .fail("link \(i) (grant by \"\(parent.issuer ?? "")\") names no delegatee")
-            }
-            if isRevoked(delegatee) {
-                return .fail("link \(i): delegatee \"\(delegatee)\" is revoked")
-            }
-            if delegatee != child.issuer {
-                return .fail("link \(i): child issuer \"\(child.issuer ?? "")\" is not the delegatee \"\(delegatee)\" the parent authorized")
-            }
-
-            if let parentResource = parent.resource, let childResource = child.resource,
-               !isSubResource(childResource, parentResource) {
-                return .fail("link \(i): resource \"\(childResource)\" is not within the granted \"\(parentResource)\"")
-            }
-
-            if !windowWithin(child, parent) {
-                return .fail("link \(i): child validity is outside the grant window")
-            }
-        }
-
-        let leaf = passports[passports.count - 1]
-        if let requireAction = requireAction, requireAction != leaf.action {
-            return .fail("leaf intent.action != \"\(requireAction)\"", leaf: leaf)
-        }
-        if let requireTarget = requireTarget, requireTarget != leaf.target {
-            return .fail("leaf intent.target != \"\(requireTarget)\"", leaf: leaf)
-        }
-        if let requireResource = requireResource, requireResource != leaf.resource {
-            return .fail("leaf intent.resource != \"\(requireResource)\"", leaf: leaf)
-        }
-
-        return .success(leaf: leaf, rootDid: passports[0].issuer ?? "")
-    }
-
-    private static func isSubResource(_ child: String, _ parent: String) -> Bool {
-        if child == parent { return true }
-        let trimmed = parent.hasSuffix("/") ? String(parent.dropLast()) : parent
-        return child.hasPrefix(trimmed + "/")
-    }
-
-    private static func windowWithin(_ child: VouchCredentials.Credential, _ parent: VouchCredentials.Credential) -> Bool {
-        guard let cFrom = child.validFrom.flatMap(parseISO8601),
-              let cUntil = child.validUntil.flatMap(parseISO8601),
-              let pFrom = parent.validFrom.flatMap(parseISO8601),
-              let pUntil = parent.validUntil.flatMap(parseISO8601)
-        else { return false }
-        return cFrom >= pFrom && cUntil <= pUntil
-    }
-
-    private static func parseISO8601(_ s: String) -> Date? {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        return f.date(from: s)
+        return .fail(result.reason ?? "", leaf: leaf)
     }
 
     /// A small in-memory record of a root's enrolled and revoked devices.

@@ -676,6 +676,202 @@ public func FfiConverterTypeEd25519KeyPair_lower(_ value: Ed25519KeyPair) -> Rus
 }
 
 
+public struct FleetOptions {
+    public var nowIso: String
+    public var clockSkewSeconds: Int64
+    public var revoked: [String]
+    public var requireAction: String?
+    public var requireTarget: String?
+    public var requireResource: String?
+    public var checkStatus: Bool
+    public var statusListsJson: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(nowIso: String, clockSkewSeconds: Int64, revoked: [String], requireAction: String?, requireTarget: String?, requireResource: String?, checkStatus: Bool, statusListsJson: String?) {
+        self.nowIso = nowIso
+        self.clockSkewSeconds = clockSkewSeconds
+        self.revoked = revoked
+        self.requireAction = requireAction
+        self.requireTarget = requireTarget
+        self.requireResource = requireResource
+        self.checkStatus = checkStatus
+        self.statusListsJson = statusListsJson
+    }
+}
+
+
+
+extension FleetOptions: Equatable, Hashable {
+    public static func ==(lhs: FleetOptions, rhs: FleetOptions) -> Bool {
+        if lhs.nowIso != rhs.nowIso {
+            return false
+        }
+        if lhs.clockSkewSeconds != rhs.clockSkewSeconds {
+            return false
+        }
+        if lhs.revoked != rhs.revoked {
+            return false
+        }
+        if lhs.requireAction != rhs.requireAction {
+            return false
+        }
+        if lhs.requireTarget != rhs.requireTarget {
+            return false
+        }
+        if lhs.requireResource != rhs.requireResource {
+            return false
+        }
+        if lhs.checkStatus != rhs.checkStatus {
+            return false
+        }
+        if lhs.statusListsJson != rhs.statusListsJson {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(nowIso)
+        hasher.combine(clockSkewSeconds)
+        hasher.combine(revoked)
+        hasher.combine(requireAction)
+        hasher.combine(requireTarget)
+        hasher.combine(requireResource)
+        hasher.combine(checkStatus)
+        hasher.combine(statusListsJson)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFleetOptions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FleetOptions {
+        return
+            try FleetOptions(
+                nowIso: FfiConverterString.read(from: &buf), 
+                clockSkewSeconds: FfiConverterInt64.read(from: &buf), 
+                revoked: FfiConverterSequenceString.read(from: &buf), 
+                requireAction: FfiConverterOptionString.read(from: &buf), 
+                requireTarget: FfiConverterOptionString.read(from: &buf), 
+                requireResource: FfiConverterOptionString.read(from: &buf), 
+                checkStatus: FfiConverterBool.read(from: &buf), 
+                statusListsJson: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FleetOptions, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.nowIso, into: &buf)
+        FfiConverterInt64.write(value.clockSkewSeconds, into: &buf)
+        FfiConverterSequenceString.write(value.revoked, into: &buf)
+        FfiConverterOptionString.write(value.requireAction, into: &buf)
+        FfiConverterOptionString.write(value.requireTarget, into: &buf)
+        FfiConverterOptionString.write(value.requireResource, into: &buf)
+        FfiConverterBool.write(value.checkStatus, into: &buf)
+        FfiConverterOptionString.write(value.statusListsJson, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFleetOptions_lift(_ buf: RustBuffer) throws -> FleetOptions {
+    return try FfiConverterTypeFleetOptions.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFleetOptions_lower(_ value: FleetOptions) -> RustBuffer {
+    return FfiConverterTypeFleetOptions.lower(value)
+}
+
+
+public struct FleetResult {
+    public var ok: Bool
+    public var reason: String?
+    public var leafJson: String?
+    public var rootDid: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(ok: Bool, reason: String?, leafJson: String?, rootDid: String?) {
+        self.ok = ok
+        self.reason = reason
+        self.leafJson = leafJson
+        self.rootDid = rootDid
+    }
+}
+
+
+
+extension FleetResult: Equatable, Hashable {
+    public static func ==(lhs: FleetResult, rhs: FleetResult) -> Bool {
+        if lhs.ok != rhs.ok {
+            return false
+        }
+        if lhs.reason != rhs.reason {
+            return false
+        }
+        if lhs.leafJson != rhs.leafJson {
+            return false
+        }
+        if lhs.rootDid != rhs.rootDid {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(ok)
+        hasher.combine(reason)
+        hasher.combine(leafJson)
+        hasher.combine(rootDid)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFleetResult: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FleetResult {
+        return
+            try FleetResult(
+                ok: FfiConverterBool.read(from: &buf), 
+                reason: FfiConverterOptionString.read(from: &buf), 
+                leafJson: FfiConverterOptionString.read(from: &buf), 
+                rootDid: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FleetResult, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.ok, into: &buf)
+        FfiConverterOptionString.write(value.reason, into: &buf)
+        FfiConverterOptionString.write(value.leafJson, into: &buf)
+        FfiConverterOptionString.write(value.rootDid, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFleetResult_lift(_ buf: RustBuffer) throws -> FleetResult {
+    return try FfiConverterTypeFleetResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFleetResult_lower(_ value: FleetResult) -> RustBuffer {
+    return FfiConverterTypeFleetResult.lower(value)
+}
+
+
 public struct MlDsaKeyPair {
     public var secretKey: Data
     public var publicKey: Data
@@ -1091,6 +1287,13 @@ public func encodeEd25519Multikey(publicKey: Data)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_encode_ed25519_multikey(
         FfiConverterData.lower(publicKey),$0
+    )
+})
+}
+public func fleetRevocationCandidates(credentials: [String]) -> [String] {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+    uniffi_vouch_core_uniffi_fn_func_fleet_revocation_candidates(
+        FfiConverterSequenceString.lower(credentials),$0
     )
 })
 }
@@ -2028,6 +2231,15 @@ public func verifyComposite(credentialJson: String, ed25519Public: Data, mldsaPu
     )
 })
 }
+public func verifyDelegatedChain(credentials: [String], trustedRoots: [String: Data], options: FleetOptions)throws  -> FleetResult {
+    return try  FfiConverterTypeFleetResult.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_verify_delegated_chain(
+        FfiConverterSequenceString.lower(credentials),
+        FfiConverterDictionaryStringData.lower(trustedRoots),
+        FfiConverterTypeFleetOptions.lower(options),$0
+    )
+})
+}
 public func verifyDual(credentialJson: String, ed25519Public: Data, mldsaPublic: Data)throws  -> Bool {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_dual(
@@ -2138,6 +2350,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_encode_ed25519_multikey() != 17041) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_fleet_revocation_candidates() != 23281) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_generate_ed25519() != 21605) {
@@ -2480,6 +2695,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_verify_composite() != 16114) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_delegated_chain() != 52418) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_verify_dual() != 159) {

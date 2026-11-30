@@ -413,7 +413,7 @@ fn issuer_value(grant: &Value) -> Option<&Value> {
 }
 
 /// Python truthiness of a JSON value (absent and null are false).
-fn truthy(v: Option<&Value>) -> bool {
+pub(crate) fn truthy(v: Option<&Value>) -> bool {
     match v {
         None | Some(Value::Null) => false,
         Some(Value::Bool(b)) => *b,
@@ -426,7 +426,7 @@ fn truthy(v: Option<&Value>) -> bool {
 
 /// Python's `repr` of a JSON value, for refusal text that quotes a value the
 /// way the reference does (`'did:web:a'`, `None`).
-fn py_repr(v: Option<&Value>) -> String {
+pub(crate) fn py_repr(v: Option<&Value>) -> String {
     match v {
         None | Some(Value::Null) => "None".into(),
         Some(Value::Bool(true)) => "True".into(),
@@ -450,7 +450,7 @@ fn py_repr(v: Option<&Value>) -> String {
 /// Python's `repr` of a string: single quotes unless the string holds a single
 /// quote and no double quote; backslash, the quote and control characters
 /// escaped.
-fn py_repr_str(s: &str) -> String {
+pub(crate) fn py_repr_str(s: &str) -> String {
     let quote = if s.contains('\'') && !s.contains('"') {
         '"'
     } else {

@@ -6,10 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
@@ -179,6 +181,79 @@ class VouchFleetTest {
                 assertFalse(VouchFleet.verifyDelegatedChain(creds, new HashMap<>()).ok, name);
             }
         }
+    }
+
+    /** A credential signed by who, with extra intent members (raw JSON) appended. */
+    private static String signWith(VouchAgent who, String action, String target, String resource,
+            String delegatee, int validSeconds, String extraIntent) {
+        Instant now = Instant.now();
+        String validFrom = VouchAgent.iso(now);
+        String unsigned = VouchCredentials.build(who.did(), action, target, resource, delegatee,
+                validFrom, VouchAgent.iso(now.plusSeconds(validSeconds)), "urn:uuid:" + UUID.randomUUID());
+        if (extraIntent != null) {
+            unsigned = unsigned.substring(0, unsigned.length() - 3) + "," + extraIntent + "}}}";
+        }
+        return Vouch.sign(unsigned, who.seedB64(), who.did() + "#key-1", validFrom);
+    }
+
+    @Test
+    void widerStepsAreRefusedWithTheReferenceText() {
+        VouchAgent root = VouchAgent.create("root.example");
+        VouchAgent device = VouchAgent.create(null);
+        VouchAgent impostor = VouchAgent.create(null);
+        String rate = "\"rate\":{\"limit\":10,\"window\":\"PT1H\"}";
+        String grant = signWith(root, "read", "calendar", "https://x/a", device.did(), 3600, rate);
+        Map<String, String> roots = trustedRoot(root);
+        String[][] cases = {
+            {signWith(device, "write", "calendar", "https://x/a", null, 60, null),
+                "link 0: action 'write' is not within the granted 'read'"},
+            {signWith(device, "read", "mail", "https://x/a", null, 60, null),
+                "link 0: target 'mail' is not within the granted 'calendar'"},
+            {signWith(device, "read", "calendar", "https://x/b", null, 60, null),
+                "link 0: resource 'https://x/b' is not within the granted 'https://x/a'"},
+            {signWith(device, "read", "calendar", "https://x/a", null, 60, "\"rate\":{\"limit\":100,\"window\":\"PT1H\"}"),
+                "link 0: rate {'limit': 100, 'window': 'PT1H'} is not within the granted {'limit': 10, 'window': 'PT1H'}"},
+            {signWith(impostor, "read", "calendar", "https://x/a", null, 60, null),
+                "link 0: child issuer '" + impostor.did() + "' is not the delegatee '" + device.did() + "' the parent authorized"},
+            {signWith(device, "read", "calendar", "https://x/a", null, 7200, null),
+                "link 0: child validity is outside the grant window"},
+        };
+        for (String[] c : cases) {
+            VouchFleet.ChainResult r = VouchFleet.verifyDelegatedChain(List.of(grant, c[0]), roots);
+            assertFalse(r.ok, c[1]);
+            assertEquals(c[1], r.reason);
+        }
+        String good = signWith(device, "read", "calendar", "https://x/a/1", null, 60, null);
+        assertTrue(VouchFleet.verifyDelegatedChain(List.of(grant, good), roots).ok);
+        // A revoked device, asked through the callback.
+        VouchFleet.ChainResult revoked = VouchFleet.verifyDelegatedChain(
+                List.of(grant, good), roots, id -> id.equals(device.did()), 30, null, null, null);
+        assertEquals("credential 1 issuer '" + device.did() + "' is revoked", revoked.reason);
+        // Leaf policy: the leaf comes back with the refusal.
+        VouchFleet.ChainResult policy = VouchFleet.verifyDelegatedChain(
+                List.of(grant, good), roots, null, 30, "write", null, null);
+        assertEquals("leaf intent.action != 'write'", policy.reason);
+        assertEquals("https://x/a/1", policy.leaf.resource());
+        // The root must be trusted, by its exact DID.
+        assertEquals("root issuer 'did:web:root.example' is not in trusted_roots",
+                VouchFleet.verifyDelegatedChain(List.of(grant, good), new HashMap<>()).reason);
+    }
+
+    @Test
+    void credentialFieldsComeFromTheParsedDocument() {
+        // A credential whose key order puts its subject (and a nested issuer)
+        // before its own issuer still reads its own fields.
+        String json = "{\"credentialSubject\":{\"delegationChain\":[{\"issuer\":\"did:web:link\","
+                + "\"intent\":{\"resource\":\"https://link\"}}],\"intent\":{\"action\":\"read\","
+                + "\"resource\":\"https://own\"}},\"issuer\":\"did:web:own\",\"id\":\"urn:uuid:1\"}";
+        VouchCredentials.Credential c = new VouchCredentials.Credential(json);
+        assertEquals("did:web:own", c.issuer());
+        assertEquals("https://own", c.resource());
+        assertEquals("read", c.action());
+        assertEquals("urn:uuid:1", c.id());
+        assertEquals(null, c.delegatee());
+        assertEquals("did:web:a", new VouchCredentials.Credential("{\"issuer\":{\"id\":\"did:web:a\"}}").issuer());
+        assertEquals(null, new VouchCredentials.Credential("not json").issuer());
     }
 
     /** Signs a device action credential chained under grant, mirroring EnrollDevice's grant shape. */

@@ -4,8 +4,6 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Ergonomic developer-experience layer over {@link Vouch}.
@@ -98,7 +96,7 @@ public final class VouchAgent {
      * issuer. Returns true only when the proof and the validity window are valid.
      */
     public boolean verify(String credentialJson) {
-        String issuer = jsonString(credentialJson, "issuer");
+        String issuer = new VouchCredentials.Credential(credentialJson).issuer();
         String pub = did.equals(issuer) ? publicB64 : publicKeyForIssuer(issuer);
         if (pub == null) {
             return false;
@@ -135,14 +133,13 @@ public final class VouchAgent {
         return instant.truncatedTo(ChronoUnit.SECONDS).toString().replace("Z", "") + "Z";
     }
 
-    /** Read a top-level-ish string field from a JSON document. */
+    /** Read a top-level string field from a JSON document. */
     static String jsonString(String json, String key) {
-        Matcher m = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\"([^\"]*)\"")
-                .matcher(json);
-        if (!m.find()) {
+        String value = JsonReader.string(JsonReader.object(json), key);
+        if (value == null) {
             throw new VouchAgentException("field not found: " + key);
         }
-        return m.group(1);
+        return value;
     }
 
     /** Thrown when the ergonomic layer cannot parse or build a value. */

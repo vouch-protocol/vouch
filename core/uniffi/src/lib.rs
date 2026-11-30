@@ -321,6 +321,119 @@ pub fn presented_chain_problem(credentials: Vec<String>) -> String {
     }
 }
 
+/// Options for [`verify_delegated_chain`] (see `vouch_core::fleet::FleetOptions`).
+pub struct FleetOptions {
+    pub now_iso: String,
+    pub clock_skew_seconds: i64,
+    pub revoked: Vec<String>,
+    pub require_action: Option<String>,
+    pub require_target: Option<String>,
+    pub require_resource: Option<String>,
+    pub check_status: bool,
+    pub status_lists_json: Option<String>,
+}
+
+/// The outcome of [`verify_delegated_chain`]: `leaf_json` is the leaf
+/// credential (on success, and when only the leaf policy failed).
+pub struct FleetResult {
+    pub ok: bool,
+    pub reason: Option<String>,
+    pub leaf_json: Option<String>,
+    pub root_did: Option<String>,
+}
+
+/// The shared body of the fleet entry points: caller mistakes (a clock skew
+/// outside 0..120, a malformed now, status lists that are not a JSON object)
+/// are errors; everything about the credentials is a verdict.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fleet_verify(
+    credentials: &[String],
+    trusted_roots: &BTreeMap<String, Vec<u8>>,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    revoked: &[String],
+    require: [Option<&str>; 3],
+    check_status: bool,
+    status_lists: Option<&serde_json::Map<String, Value>>,
+) -> Result<vouch_core::fleet::FleetResult, CoreError> {
+    vouch_core::time::check_clock_skew(clock_skew_seconds)?;
+    vouch_core::time::parse_protocol_time_ns(now_iso)?;
+    let parsed: Vec<Value> = credentials
+        .iter()
+        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .collect();
+    Ok(vouch_core::fleet::verify_delegated_chain(
+        &parsed,
+        &vouch_core::fleet::FleetOptions {
+            trusted_roots,
+            revoked,
+            now_iso,
+            clock_skew_seconds,
+            require_action: require[0],
+            require_target: require[1],
+            require_resource: require[2],
+            check_status,
+            status_lists,
+        },
+    ))
+}
+
+/// Verify a fleet chain: credentials presented one by one (each its JSON
+/// text), root grant first, leaf action last, mirroring the reference
+/// `vouch.fleet.verify_delegated_chain`. `trusted_roots` maps each accepted
+/// root DID to its Ed25519 key; `options.revoked` lists revoked identifiers
+/// (device DIDs, credential ids). The core keeps no replay state: mark the
+/// returned leaf in your replay store.
+pub fn verify_delegated_chain(
+    credentials: Vec<String>,
+    trusted_roots: HashMap<String, Vec<u8>>,
+    options: FleetOptions,
+) -> Result<FleetResult, CoreError> {
+    let roots: BTreeMap<String, Vec<u8>> = trusted_roots.into_iter().collect();
+    let lists = match &options.status_lists_json {
+        None => None,
+        Some(s) => match parse(s)? {
+            Value::Object(m) => Some(m),
+            _ => {
+                return Err(CoreError::Core(
+                    "status_lists_json must be a JSON object".into(),
+                ))
+            }
+        },
+    };
+    let r = fleet_verify(
+        &credentials,
+        &roots,
+        &options.now_iso,
+        options.clock_skew_seconds,
+        &options.revoked,
+        [
+            options.require_action.as_deref(),
+            options.require_target.as_deref(),
+            options.require_resource.as_deref(),
+        ],
+        options.check_status,
+        lists.as_ref(),
+    )?;
+    Ok(FleetResult {
+        ok: r.ok,
+        reason: r.reason,
+        leaf_json: r.leaf.map(|l| l.to_string()),
+        root_did: r.root_did,
+    })
+}
+
+/// Every identifier the fleet revocation check asks about (each credential's
+/// issuer and id, then each delegatee). A caller with a revocation callback
+/// passes the ones it reports as revoked to [`verify_delegated_chain`].
+pub fn fleet_revocation_candidates(credentials: Vec<String>) -> Vec<String> {
+    let parsed: Vec<Value> = credentials
+        .iter()
+        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .collect();
+    vouch_core::fleet::revocation_candidates(&parsed)
+}
+
 pub fn verify_chain_time_bound(
     chain_json: String,
     now_iso: String,

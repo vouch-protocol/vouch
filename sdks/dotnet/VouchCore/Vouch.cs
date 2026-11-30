@@ -35,6 +35,8 @@ public static class Vouch
     [DllImport(Lib)] private static extern IntPtr vouch_replay_key([MarshalAs(UnmanagedType.LPUTF8Str)] string issuer, [MarshalAs(UnmanagedType.LPUTF8Str)] string proofValue, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_grant_digest([MarshalAs(UnmanagedType.LPUTF8Str)] string grantJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_presented_chain_problem([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_verify_delegated_chain([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialsJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string trustedRootsJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string optionsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_fleet_revocation_candidates([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialsJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_with_keys([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string edPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? mldsaPubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, long skew, [MarshalAs(UnmanagedType.LPUTF8Str)] string rootsJson, int requirePq, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_with_roots([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string pubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, long skew, [MarshalAs(UnmanagedType.LPUTF8Str)] string rootsJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_with_root_keys([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string pubB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, long skew, [MarshalAs(UnmanagedType.LPUTF8Str)] string rootKeysJson, out IntPtr err);
@@ -110,6 +112,14 @@ public static class Vouch
     /// <summary>The binding rule for credentials presented one by one, root first (a fleet chain): "null" when credential 0 carries no parentGrantDigest and every later one that carries one carries the digest of the credential before it, else JSON {index, code, reason} for the first credential that breaks it. Run it before any credential is verified.</summary>
     public static string PresentedChainProblem(IReadOnlyList<string> credentials)
         => Take(vouch_presented_chain_problem(JsonSerializer.Serialize(credentials), out var err), err);
+
+    /// <summary>The fleet verifier (credentials presented one by one, root first): trustedRoots maps each root DID to its base64 Ed25519 key, and optionsJson is {"nowIso", "clockSkewSeconds", "revoked", "requireAction", "requireTarget", "requireResource", "checkStatus", "statusLists"} (nowIso required). Returns JSON {ok, reason, leaf, rootDid}. VouchFleet.VerifyDelegatedChain is the idiomatic entry point.</summary>
+    public static string VerifyDelegatedChain(IReadOnlyList<string> credentials, IReadOnlyDictionary<string, string> trustedRoots, string optionsJson)
+        => Take(vouch_verify_delegated_chain(JsonSerializer.Serialize(credentials), JsonSerializer.Serialize(trustedRoots), optionsJson, out var err), err);
+
+    /// <summary>Every identifier the fleet revocation check asks about (each credential's issuer and id, then each delegatee).</summary>
+    public static IReadOnlyList<string> FleetRevocationCandidates(IReadOnlyList<string> credentials)
+        => JsonSerializer.Deserialize<List<string>>(Take(vouch_fleet_revocation_candidates(JsonSerializer.Serialize(credentials), out var err), err))!;
 
     /// <summary>Verify every proof shape: one eddsa-jcs-2022 proof, a proof set (Ed25519 and ML-DSA-44) or the earlier composite proof (pass the ML-DSA-44 key for the last two; a supplied key means post-quantum is required). requirePostQuantum also requires it of every grant. Status and replay are the caller's.</summary>
     public static string VerifyWithKeys(string credentialJson, string ed25519PublicB64, string? mldsaPublicB64, string nowIso, string rootsJson = "[]", bool requirePostQuantum = false, long clockSkewSeconds = 30)

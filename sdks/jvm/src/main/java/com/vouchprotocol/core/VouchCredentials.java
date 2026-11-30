@@ -1,7 +1,7 @@
 package com.vouchprotocol.core;
 
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Builds the unsigned Vouch Credential body in-language and reads it back.
@@ -121,12 +121,17 @@ public final class VouchCredentials {
      */
     public static final class Credential {
         private final String json;
+        private final Map<String, Object> root;
 
         public Credential(String credentialJson) {
             if (credentialJson == null || credentialJson.isEmpty()) {
                 throw new VouchAgent.VouchAgentException("credential JSON is empty");
             }
             this.json = credentialJson;
+            // Fields come from the parsed document, never from the text: a
+            // credential that carries a delegation chain nests other
+            // credentials, so the first "issuer" in the text need not be its own.
+            this.root = JsonReader.object(credentialJson);
         }
 
         public String action() {
@@ -146,20 +151,28 @@ public final class VouchCredentials {
             return intentField("delegatee");
         }
 
+        /** The issuer DID: the issuer string, the first of an issuer list, or an issuer object's id. */
         public String issuer() {
-            return optional("issuer");
+            Object issuer = root.get("issuer");
+            if (issuer instanceof List) {
+                List<?> items = (List<?>) issuer;
+                issuer = items.isEmpty() ? null : items.get(0);
+            } else if (issuer instanceof Map) {
+                issuer = JsonReader.member(issuer, "id");
+            }
+            return issuer instanceof String ? (String) issuer : null;
         }
 
         public String id() {
-            return optional("id");
+            return JsonReader.string(root, "id");
         }
 
         public String validFrom() {
-            return optional("validFrom");
+            return JsonReader.string(root, "validFrom");
         }
 
         public String validUntil() {
-            return optional("validUntil");
+            return JsonReader.string(root, "validUntil");
         }
 
         public String toJson() {
@@ -167,15 +180,8 @@ public final class VouchCredentials {
         }
 
         private String intentField(String key) {
-            int idx = json.indexOf("\"intent\"");
-            String scope = idx >= 0 ? json.substring(idx) : json;
-            Matcher m = Pattern.compile("\"" + key + "\"\\s*:\\s*\"([^\"]*)\"").matcher(scope);
-            return m.find() ? m.group(1) : null;
-        }
-
-        private String optional(String key) {
-            Matcher m = Pattern.compile("\"" + key + "\"\\s*:\\s*\"([^\"]*)\"").matcher(json);
-            return m.find() ? m.group(1) : null;
+            Object intent = JsonReader.member(root.get("credentialSubject"), "intent");
+            return JsonReader.string(intent, key);
         }
     }
 }

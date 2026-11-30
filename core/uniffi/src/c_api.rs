@@ -312,6 +312,110 @@ pub extern "C" fn vouch_verify_with_keys(
     })
 }
 
+/// Verify a fleet chain the way the reference vouch.fleet.verify_delegated_chain
+/// does: credentials presented one by one, root grant first, leaf action last.
+/// credentials_json is a JSON array of strings, each one credential's JSON
+/// text. trusted_roots_json is a JSON object of root DID to base64 Ed25519
+/// key: the first issuer must be there, its DIDs are the trusted starting
+/// points of any embedded chain, and its keys resolve later issuers and grants
+/// before a did:key is decoded. options_json is a JSON object:
+/// {"nowIso": (required), "clockSkewSeconds": 0..120 (default 30),
+/// "revoked": [revoked device DIDs and credential ids], "requireAction",
+/// "requireTarget", "requireResource": exact leaf intent fields,
+/// "checkStatus": true (default), "statusLists": {statusListCredential URL:
+/// the list fetched from it}}; an option that is present must be well formed.
+/// Returns JSON {"ok", "reason", "leaf", "rootDid"}. The core keeps no replay
+/// state: mark the returned leaf in your replay store.
+#[no_mangle]
+pub extern "C" fn vouch_verify_delegated_chain(
+    credentials_json: *const c_char,
+    trusted_roots_json: *const c_char,
+    options_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let creds: Vec<String> = serde_json::from_str(&cstr_in(credentials_json)?)
+            .map_err(|_| "credentials_json must be a JSON array of strings".to_string())?;
+        let given: BTreeMap<String, String> = serde_json::from_str(&cstr_in(trusted_roots_json)?)
+            .map_err(|_| {
+            "trusted_roots_json must be a JSON object of root DID to base64 key".to_string()
+        })?;
+        let mut roots = BTreeMap::new();
+        for (did, b64key) in given {
+            roots.insert(did, unb64(&b64key)?);
+        }
+        let opts: serde_json::Value = serde_json::from_str(&cstr_in(options_json)?)
+            .map_err(|_| "options_json must be a JSON object".to_string())?;
+        let opts = opts
+            .as_object()
+            .ok_or_else(|| "options_json must be a JSON object".to_string())?;
+        let text = |k: &str| -> Result<Option<String>, String> {
+            match opts.get(k) {
+                None => Ok(None),
+                Some(serde_json::Value::String(s)) => Ok(Some(s.clone())),
+                Some(_) => Err(format!("options.{k} must be a string")),
+            }
+        };
+        let now = text("nowIso")?.ok_or_else(|| "options.nowIso is required".to_string())?;
+        let skew = match opts.get("clockSkewSeconds") {
+            None => 30,
+            Some(v) => v
+                .as_i64()
+                .ok_or_else(|| "options.clockSkewSeconds must be an integer".to_string())?,
+        };
+        let revoked: Vec<String> = match opts.get("revoked") {
+            None => Vec::new(),
+            Some(v) => serde_json::from_value(v.clone())
+                .map_err(|_| "options.revoked must be a list of strings".to_string())?,
+        };
+        let check_status = match opts.get("checkStatus") {
+            None => true,
+            Some(v) => v
+                .as_bool()
+                .ok_or_else(|| "options.checkStatus must be true or false".to_string())?,
+        };
+        let lists = match opts.get("statusLists") {
+            None => None,
+            Some(serde_json::Value::Object(m)) => Some(m),
+            Some(_) => return Err("options.statusLists must be a JSON object".to_string()),
+        };
+        let (action, target, resource) = (
+            text("requireAction")?,
+            text("requireTarget")?,
+            text("requireResource")?,
+        );
+        let r = core::fleet_verify(
+            &creds,
+            &roots,
+            &now,
+            skew,
+            &revoked,
+            [action.as_deref(), target.as_deref(), resource.as_deref()],
+            check_status,
+            lists,
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(r.to_json().to_string())
+    })
+}
+
+/// The identifiers the fleet revocation check asks about (each credential's
+/// issuer and id, then each delegatee), as a JSON array of strings, for a
+/// caller that decides revocation with a callback: pass the ones it reports
+/// as revoked in vouch_verify_delegated_chain's options.revoked.
+/// credentials_json is a JSON array of credential JSON texts.
+#[no_mangle]
+pub extern "C" fn vouch_fleet_revocation_candidates(
+    credentials_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let creds: Vec<String> = serde_json::from_str(&cstr_in(credentials_json)?)
+            .map_err(|_| "credentials_json must be a JSON array of strings".to_string())?;
+        Ok(serde_json::json!(core::fleet_revocation_candidates(creds)).to_string())
+    })
+}
+
 /// vouch_verify_with_roots the way a fleet verifier checks each presented
 /// credential: root_keys_json is the fleet's trusted roots, a JSON object of
 /// root DID to its base64 Ed25519 public key, for example
@@ -1234,5 +1338,152 @@ mod tests {
         let bad = verify_root_keys(&leaf, &device_key, &wrong).unwrap();
         assert_eq!(bad["valid"], Value::Bool(false));
         assert_eq!(bad["chainReason"], "delegation_signature_invalid");
+    }
+
+    /// Call a three-argument C function and take its result or error.
+    fn call3(
+        f: extern "C" fn(
+            *const c_char,
+            *const c_char,
+            *const c_char,
+            *mut *mut c_char,
+        ) -> *mut c_char,
+        a: &str,
+        b: &str,
+        c: &str,
+    ) -> Result<String, String> {
+        let (a, b, c) = (
+            CString::new(a).unwrap(),
+            CString::new(b).unwrap(),
+            CString::new(c).unwrap(),
+        );
+        let mut err: *mut c_char = ptr::null_mut();
+        let out = f(a.as_ptr(), b.as_ptr(), c.as_ptr(), &mut err);
+        let take = |p: *mut c_char| {
+            let s = unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_owned();
+            vouch_string_free(p);
+            s
+        };
+        if out.is_null() {
+            Err(take(err))
+        } else {
+            Ok(take(out))
+        }
+    }
+
+    #[test]
+    fn fleet_chains_through_the_c_abi_match_the_shared_cases() {
+        let v = flat();
+        let opts = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z"}).to_string();
+        for case in v["fleet"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let texts: Vec<String> = case["credentials"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c.to_string())
+                .collect();
+            let creds = serde_json::to_string(&texts).unwrap();
+            let mut roots = serde_json::Map::new();
+            for did in case["trustedRoots"].as_object().unwrap().keys() {
+                roots.insert(did.clone(), Value::String(did_key_b64(did)));
+            }
+            let roots = Value::Object(roots).to_string();
+            let got: Value = serde_json::from_str(
+                &call3(vouch_verify_delegated_chain, &creds, &roots, &opts).unwrap(),
+            )
+            .unwrap();
+            match case["expected"].as_str() {
+                Some(code) => {
+                    assert_eq!(got["ok"], Value::Bool(false), "{name}");
+                    assert_eq!(
+                        got["reason"].as_str().unwrap(),
+                        format!("credential {}: {code}", case["index"]),
+                        "{name}"
+                    );
+                }
+                None => {
+                    assert_eq!(got["ok"], Value::Bool(true), "{name}: {got}");
+                    assert_eq!(
+                        &got["leaf"],
+                        case["credentials"].as_array().unwrap().last().unwrap()
+                    );
+                    assert_eq!(got["rootDid"], case["credentials"][0]["issuer"]);
+                    // A revoked device, and a leaf policy the leaf does not meet.
+                    let device = case["credentials"][1]["issuer"].as_str().unwrap();
+                    let revoked = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z",
+                        "revoked": [device]})
+                    .to_string();
+                    let r: Value = serde_json::from_str(
+                        &call3(vouch_verify_delegated_chain, &creds, &roots, &revoked).unwrap(),
+                    )
+                    .unwrap();
+                    assert_eq!(
+                        r["reason"].as_str().unwrap(),
+                        format!("credential 1 issuer '{device}' is revoked")
+                    );
+                    let policy = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z",
+                        "requireAction": "write"})
+                    .to_string();
+                    let r: Value = serde_json::from_str(
+                        &call3(vouch_verify_delegated_chain, &creds, &roots, &policy).unwrap(),
+                    )
+                    .unwrap();
+                    assert_eq!(r["reason"], "leaf intent.action != 'write'");
+                    assert!(r["leaf"].is_object());
+                    let ids: Vec<String> = serde_json::from_str(
+                        &call(vouch_fleet_revocation_candidates, &creds).unwrap(),
+                    )
+                    .unwrap();
+                    assert!(ids.contains(&device.to_string()));
+                }
+            }
+        }
+        // Caller mistakes are errors, not verdicts.
+        let creds = "[\"{}\"]";
+        for bad in [
+            "{}",
+            "[]",
+            "{\"nowIso\": 5}",
+            "{\"nowIso\": \"yesterday\"}",
+            "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"clockSkewSeconds\": 121}",
+            "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"revoked\": \"did:web:a\"}",
+            "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"checkStatus\": \"no\"}",
+            "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"requireAction\": null}",
+            "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"statusLists\": []}",
+        ] {
+            assert!(
+                call3(vouch_verify_delegated_chain, creds, "{}", bad).is_err(),
+                "{bad}"
+            );
+        }
+        assert!(call3(
+            vouch_verify_delegated_chain,
+            "[{}]",
+            "{}",
+            "{\"nowIso\": \"2026-11-10T12:00:00Z\"}"
+        )
+        .is_err());
+        assert!(call3(
+            vouch_verify_delegated_chain,
+            creds,
+            "{\"did:web:a\": \"!\"}",
+            "{\"nowIso\": \"2026-11-10T12:00:00Z\"}"
+        )
+        .is_err());
+        let empty: Value = serde_json::from_str(
+            &call3(
+                vouch_verify_delegated_chain,
+                "[]",
+                "{}",
+                "{\"nowIso\": \"2026-11-10T12:00:00Z\"}",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            empty,
+            serde_json::json!({"ok": false, "reason": "empty chain", "leaf": null, "rootDid": null})
+        );
     }
 }

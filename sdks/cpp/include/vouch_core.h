@@ -104,6 +104,36 @@ char *vouch_verify_with_keys(const char *credential_json,
                              char **err_out);
 
 /**
+ * Verify a fleet chain the way the reference vouch.fleet.verify_delegated_chain
+ * does: credentials presented one by one, root grant first, leaf action last.
+ * credentials_json is a JSON array of strings, each one credential's JSON
+ * text. trusted_roots_json is a JSON object of root DID to base64 Ed25519
+ * key: the first issuer must be there, its DIDs are the trusted starting
+ * points of any embedded chain, and its keys resolve later issuers and grants
+ * before a did:key is decoded. options_json is a JSON object:
+ * {"nowIso": (required), "clockSkewSeconds": 0..120 (default 30),
+ * "revoked": [revoked device DIDs and credential ids], "requireAction",
+ * "requireTarget", "requireResource": exact leaf intent fields,
+ * "checkStatus": true (default), "statusLists": {statusListCredential URL:
+ * the list fetched from it}}; an option that is present must be well formed.
+ * Returns JSON {"ok", "reason", "leaf", "rootDid"}. The core keeps no replay
+ * state: mark the returned leaf in your replay store.
+ */
+char *vouch_verify_delegated_chain(const char *credentials_json,
+                                   const char *trusted_roots_json,
+                                   const char *options_json,
+                                   char **err_out);
+
+/**
+ * The identifiers the fleet revocation check asks about (each credential's
+ * issuer and id, then each delegatee), as a JSON array of strings, for a
+ * caller that decides revocation with a callback: pass the ones it reports
+ * as revoked in vouch_verify_delegated_chain's options.revoked.
+ * credentials_json is a JSON array of credential JSON texts.
+ */
+char *vouch_fleet_revocation_candidates(const char *credentials_json, char **err_out);
+
+/**
  * vouch_verify_with_roots the way a fleet verifier checks each presented
  * credential: root_keys_json is the fleet's trusted roots, a JSON object of
  * root DID to its base64 Ed25519 public key, for example

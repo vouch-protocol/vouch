@@ -334,6 +334,18 @@ int main(int argc, char **argv) {
     vouch_string_free(bound);
     vouch_string_free(err);
     err = NULL;
+    /* The fleet verifier: an empty chain is refused, and options need nowIso. */
+    char *fleet = vouch_verify_delegated_chain("[]", "{}", "{\"nowIso\":\"2026-11-10T12:00:00Z\"}", &err);
+    ok("fleet verifier refuses an empty chain",
+       fleet && strstr(fleet, "\"reason\":\"empty chain\"") && strstr(fleet, "\"ok\":false"));
+    vouch_string_free(fleet);
+    vouch_string_free(err);
+    err = NULL;
+    char *no_now = vouch_verify_delegated_chain("[]", "{}", "{}", &err);
+    ok("fleet verifier needs nowIso", no_now == NULL && err != NULL);
+    vouch_string_free(err);
+    err = NULL;
+
     vouch_string_free(got_digest);
     free(root_grant);
     free(want_digest);

@@ -14,6 +14,7 @@ use vouch_core::attenuation;
 use vouch_core::credentials::{self, BuildCredentialOptions};
 use vouch_core::data_integrity::BuildProofOptions;
 use vouch_core::delegation::{self, verify_delegation_chain, REASON_TRUSTED_ROOTS_REQUIRED};
+use vouch_core::fleet;
 use vouch_core::grant_chain::{
     chain_capability, chain_links, check_grant_chain, grant_chain, grant_digest, is_grant_intent,
     presented_chain_problem,
@@ -91,8 +92,8 @@ fn flat_chain_verdicts_match_reference() {
 
 #[test]
 fn presented_chains_match_reference() {
-    // The core has no fleet verifier; the presented-chain binding rule it
-    // would run first is checked against every fleet case.
+    // The fleet section end to end: the presented-chain binding rule alone,
+    // then the whole fleet verifier with the case's trusted roots.
     let v = vector();
     let fleet = v["fleet"].as_array().unwrap();
     assert!(fleet.len() >= 5);
@@ -104,6 +105,60 @@ fn presented_chains_match_reference() {
             .as_str()
             .map(|code| (case["index"].as_u64().unwrap() as usize, code));
         assert_eq!(got, expected, "fleet {name}");
+
+        let mut roots = BTreeMap::new();
+        for (did, mk) in case["trustedRoots"].as_object().unwrap() {
+            roots.insert(
+                did.clone(),
+                multikey::decode(mk.as_str().unwrap()).unwrap().raw_key,
+            );
+        }
+        let result = fleet::verify_delegated_chain(
+            creds,
+            &fleet::FleetOptions {
+                trusted_roots: &roots,
+                revoked: &[],
+                now_iso: "2026-11-10T12:00:00Z",
+                clock_skew_seconds: 30,
+                require_action: None,
+                require_target: None,
+                require_resource: None,
+                check_status: true,
+                status_lists: None,
+            },
+        );
+        match expected {
+            Some((i, code)) => {
+                assert!(!result.ok, "fleet {name}");
+                assert_eq!(
+                    result.reason,
+                    Some(format!("credential {i}: {code}")),
+                    "fleet {name}"
+                );
+            }
+            None => {
+                assert!(result.ok, "fleet {name}: {:?}", result.reason);
+                assert_eq!(result.leaf.as_ref(), creds.last(), "fleet {name}");
+                assert_eq!(result.root_did.as_deref(), creds[0]["issuer"].as_str());
+                // Without its roots, a fleet's root is not trusted.
+                let none = BTreeMap::new();
+                let refused = fleet::verify_delegated_chain(
+                    creds,
+                    &fleet::FleetOptions {
+                        trusted_roots: &none,
+                        revoked: &[],
+                        now_iso: "2026-11-10T12:00:00Z",
+                        clock_skew_seconds: 30,
+                        require_action: None,
+                        require_target: None,
+                        require_resource: None,
+                        check_status: true,
+                        status_lists: None,
+                    },
+                );
+                assert!(!refused.ok, "fleet {name} without roots");
+            }
+        }
     }
 }
 
