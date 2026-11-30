@@ -614,6 +614,18 @@ mod tests {
                 "link 0: rate {'limit': 100, 'window': 'PT1H'} is not within the granted {'limit': 10, 'window': 'PT1H'}",
             ),
             (
+                // A float is quoted the way Python's repr writes it.
+                leaf_by(
+                    &f,
+                    &f.device,
+                    "read",
+                    "calendar",
+                    "https://cal.example/team",
+                    json!({"rate": {"limit": 2.5e-05, "window": "PT1H"}}),
+                ),
+                "link 0: rate {'limit': 2.5e-05, 'window': 'PT1H'} is not within the granted {'limit': 10, 'window': 'PT1H'}",
+            ),
+            (
                 leaf_by(&f, &f.device, "read", "calendar", "https://cal.example/team", json!({"rate": null})),
                 "link 0: rate None is not within the granted {'limit': 10, 'window': 'PT1H'}",
             ),
@@ -641,6 +653,60 @@ mod tests {
             reason(check(&[f.grant.clone(), both_actions], &roots, &[])),
             "link 0: action ['read', 'delete'] is not within the granted 'read'"
         );
+    }
+
+    #[test]
+    fn the_issuer_is_a_string_the_first_of_a_list_or_an_object_id() {
+        // The reference's _issuer_of, shape by shape.
+        for (issuer, expected) in [
+            (json!("did:web:a"), Some("did:web:a")),
+            (json!(["did:web:a", "did:web:b"]), Some("did:web:a")),
+            (json!({"id": "did:web:a", "name": "x"}), Some("did:web:a")),
+            (json!([]), None),
+            (json!([{"id": "did:web:a"}]), None),
+            (json!([""]), None),
+            (json!([["did:web:a"]]), None),
+            (json!([5]), None),
+            (json!({"id": 5}), None),
+            (json!({"id": ""}), None),
+            (json!({"id": ["did:web:a"]}), None),
+            (json!({}), None),
+            (json!(""), None),
+            (json!(5), None),
+            (json!(true), None),
+            (Value::Null, None),
+        ] {
+            let cred = json!({ "issuer": issuer });
+            assert_eq!(issuer_of(&cred).as_deref(), expected, "{issuer}");
+        }
+        assert_eq!(issuer_of(&json!({})), None);
+        // Anything that is no issuer is refused by name, wherever it sits.
+        let f = fleet();
+        let roots = roots(&[&f.root]);
+        let good = leaf_by(
+            &f,
+            &f.device,
+            "read",
+            "calendar",
+            "https://cal.example/team",
+            json!({}),
+        );
+        for issuer in [json!(5), json!({"id": 5}), json!([]), json!({}), json!("")] {
+            let mut grant = f.grant.clone();
+            grant["issuer"] = issuer.clone();
+            assert_eq!(
+                reason(check(&[grant, good.clone()], &roots, &[])),
+                "credential 0 has no issuer",
+                "{issuer}"
+            );
+            let mut leaf = good.clone();
+            leaf["issuer"] = issuer.clone();
+            assert_eq!(
+                reason(check(&[f.grant.clone(), leaf], &roots, &[])),
+                "credential 1 has no issuer",
+                "{issuer}"
+            );
+        }
     }
 
     #[test]

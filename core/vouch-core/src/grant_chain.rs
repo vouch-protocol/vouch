@@ -458,10 +458,15 @@ fn link_for(grant: &Value, intent: &Value) -> Result<Value, GrantChainError> {
 /// Every link is a copy: the result shares no value with `grants`, `intent`
 /// or the links a nested grant embeds.
 ///
-/// Errors: a grant carries no intent object, the grants before an older
-/// nested grant are not the ones it embeds, or a link it embeds names another
-/// issuer or subject than its grant.
+/// Errors: a grant is not an object or carries no intent object
+/// ("Delegation refused: the parent grant carries no intent object", checked
+/// for every grant first), the grants before an older nested grant are not
+/// the ones it embeds, or a link it embeds names another issuer or subject
+/// than its grant.
 pub fn chain_links(grants: &[Value], intent: &Value) -> Result<Vec<Value>, GrantChainError> {
+    for grant in grants {
+        intent_of(grant)?;
+    }
     let mut links: Vec<Value> = Vec::new();
     let mut start = 0;
     for j in (0..grants.len()).rev() {
@@ -542,13 +547,17 @@ pub(crate) fn truthy(v: Option<&Value>) -> bool {
 }
 
 /// Python's `repr` of a JSON value, for refusal text that quotes a value the
-/// way the reference does (`'did:web:a'`, `None`).
+/// way the reference does (`'did:web:a'`, `None`, `1e-05`).
 pub(crate) fn py_repr(v: Option<&Value>) -> String {
     match v {
         None | Some(Value::Null) => "None".into(),
         Some(Value::Bool(true)) => "True".into(),
         Some(Value::Bool(false)) => "False".into(),
-        Some(Value::Number(n)) => n.to_string(),
+        // An integer is written as its digits, a float the way Python does.
+        Some(Value::Number(n)) => match n.as_f64() {
+            Some(f) if n.is_f64() => py_repr_float(f),
+            _ => n.to_string(),
+        },
         Some(Value::String(s)) => py_repr_str(s),
         Some(Value::Array(a)) => {
             let items: Vec<String> = a.iter().map(|x| py_repr(Some(x))).collect();
@@ -562,6 +571,74 @@ pub(crate) fn py_repr(v: Option<&Value>) -> String {
             format!("{{{}}}", items.join(", "))
         }
     }
+}
+
+/// The shortest digits that read back as `f` (finite, not negative) and where
+/// the decimal point goes: `f` is 0.DIGITS times 10 to the power of the
+/// second value. Zero is ("0", 1).
+///
+/// The digits come from ECMAScript's number to string (ryu-js), which picks
+/// the closest of the shortest candidates and, on an exact tie, the even last
+/// digit, the same as Python's `repr`. (Rust's own `{:e}` breaks a tie
+/// upward, so 588197768793114.25 would end in 3 instead of Python's 2.)
+fn shortest_digits(f: f64) -> (String, i32) {
+    let mut buf = ryu_js::Buffer::new();
+    let text = buf.format(f);
+    let (number, exp) = match text.split_once('e') {
+        Some((n, e)) => (n, e.parse::<i32>().unwrap_or(0)),
+        None => (text, 0),
+    };
+    let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
+    let all = format!("{whole}{fraction}");
+    let significant = all.trim_start_matches('0');
+    let point = whole.len() as i32 + exp - (all.len() - significant.len()) as i32;
+    let significant = significant.trim_end_matches('0');
+    if significant.is_empty() {
+        return ("0".into(), 1);
+    }
+    (significant.to_string(), point)
+}
+
+/// Python's `repr` of a float. The digits are the shortest that read back as
+/// the same value ([`shortest_digits`]). With the value written as 0.DIGITS
+/// times 10 to the power `point`, a `point` from -3 to 16 is written out in
+/// full (`0.0001`, `1.5`, `1234.0`, a whole number keeping its `.0`); anything
+/// else is written with an exponent that has a sign and at least two digits
+/// (`1e-05`, `1e+16`, `1.5e+300`). The sign of `-0.0` is kept. A JSON number
+/// is never infinite or NaN, but they are written as Python writes them too.
+pub(crate) fn py_repr_float(f: f64) -> String {
+    if f.is_nan() {
+        return "nan".into();
+    }
+    if f.is_infinite() {
+        return if f > 0.0 { "inf" } else { "-inf" }.into();
+    }
+    let sign = if f.is_sign_negative() { "-" } else { "" };
+    let (digits, point) = shortest_digits(f.abs());
+    let exp = point - 1;
+    if point <= -4 || point > 16 {
+        let (first, rest) = digits.split_at(1);
+        let fraction = if rest.is_empty() {
+            String::new()
+        } else {
+            format!(".{rest}")
+        };
+        let exp_sign = if exp < 0 { '-' } else { '+' };
+        return format!(
+            "{sign}{first}{fraction}e{exp_sign}{:02}",
+            exp.unsigned_abs()
+        );
+    }
+    let len = digits.len() as i32;
+    let body = if point <= 0 {
+        format!("0.{}{digits}", "0".repeat(point.unsigned_abs() as usize))
+    } else if point >= len {
+        format!("{digits}{}.0", "0".repeat((point - len) as usize))
+    } else {
+        let (whole, fraction) = digits.split_at(point as usize);
+        format!("{whole}.{fraction}")
+    };
+    format!("{sign}{body}")
 }
 
 /// Python's `repr` of a string: single quotes unless the string holds a single
@@ -602,16 +679,21 @@ pub(crate) fn py_repr_str(s: &str) -> String {
 ///
 /// The rules, in order (first failure wins):
 ///
-/// - each grant is a signed credential with an intent, issued by a DID string
-///   (an issuer object's string `id` counts, and the link carries the string);
+/// - each grant is an object whose subject carries an intent object
+///   ("Delegation refused: the parent grant carries no intent object"), is
+///   signed, and is issued by a DID string (an issuer object's string `id`
+///   counts, and the link carries the string);
 /// - each grant's delegatee is the next grant's issuer;
 /// - a link copied from an older nested grant names that grant's issuer and
 ///   delegatee ([`chain_links`]);
 /// - every grant is bound to the grant before it ([`chain_binding_problem`]);
-/// - with two grants or more, no grant is broader than the grants before it on
-///   any dimension, time included ([`attenuation::first_broader_step`] over
-///   the grants), so a window clamped to the last grant sits inside every
-///   grant above it.
+/// - with two grants or more: the first grant writes down every dimension in
+///   a form that can be compared, time included ("Delegation refused: grant 1
+///   of the grant chain has a malformed '{dimension}'",
+///   [`attenuation::malformed_dimension`]), and no grant is broader than the
+///   grants before it on any dimension, time included
+///   ([`attenuation::first_broader_step`] over the grants), so a window
+///   clamped to the last grant sits inside every grant above it.
 ///
 /// Who the last delegatee is, and whether `intent` stays inside the chain, are
 /// the signer's checks. No signature is checked here: the verifier checks
@@ -674,6 +756,14 @@ pub fn check_grant_chain(grants: &[Value], intent: &Value) -> Result<Vec<Value>,
             .iter()
             .map(|g| delegation::capability_view(g, true))
             .collect();
+        // A malformed bound on the first grant is named as such: nothing in
+        // the chain can be shown to sit inside it.
+        if let Some(dimension) = attenuation::malformed_dimension(&views[0]) {
+            return Err(refused(format!(
+                "Delegation refused: grant 1 of the grant chain has a malformed {}",
+                py_repr_str(dimension.as_str())
+            )));
+        }
         if let Err(dimension) = attenuation::first_broader_step(&views) {
             return Err(refused(format!(
                 "Delegation refused: a grant in the grant chain is broader than the grant before \
@@ -707,7 +797,8 @@ pub fn chain_capability(grants: &[Value], include_time: bool) -> Result<Value, G
 ///
 /// `parent` is what `grant` was signed under: a root grant, an older grant
 /// that embeds its chain, or a grant chain. The delegatee signs with the
-/// result as its parent.
+/// result as its parent. Every grant in the result is a copy, so it shares
+/// nothing with `parent` or `grant`.
 ///
 /// Errors: `grant` is not an object, names no delegatee, is not issued by the
 /// delegatee of the last parent grant, or is not bound to it, or the chain
@@ -1427,6 +1518,95 @@ mod tests {
     }
 
     #[test]
+    fn a_malformed_first_grant_is_named_as_malformed() {
+        let leaf = json!({"action": "read", "target": "t", "resource": "https://x/a"});
+        for (dimension, value) in [
+            ("rate", json!("lots")),
+            ("policy", json!(["not", "an", "object"])),
+            ("action", json!(7)),
+            ("target", json!([1])),
+            ("resource", json!(7)),
+            ("time", json!("soon")),
+        ] {
+            let mut g1 = grant("did:web:root", "did:web:a", json!({}));
+            if dimension == "time" {
+                g1["validUntil"] = value;
+            } else {
+                g1["credentialSubject"]["intent"][dimension] = value;
+            }
+            let g2 = grant(
+                "did:web:a",
+                "did:web:b",
+                json!({ "parentGrantDigest": grant_digest(&g1).unwrap() }),
+            );
+            let message = format!(
+                "Delegation refused: grant 1 of the grant chain has a malformed '{dimension}'"
+            );
+            assert_eq!(
+                check_grant_chain(&[g1.clone(), g2.clone()], &leaf)
+                    .unwrap_err()
+                    .0,
+                message
+            );
+            // The same for the grant chain handed on with it.
+            assert_eq!(grant_chain(&g1, &g2).unwrap_err().0, message);
+            // A single grant has no grant before it: the signer checks it.
+            assert!(check_grant_chain(&[g1], &leaf).is_ok(), "{dimension}");
+        }
+        // A malformed later grant is still a broader one.
+        let g = flat3();
+        let mut g2 = g[1].clone();
+        g2["credentialSubject"]["intent"]["rate"] = json!("lots");
+        assert_eq!(
+            check_grant_chain(&[g[0].clone(), g2], &leaf).unwrap_err().0,
+            format!("{BROADER}'rate'")
+        );
+    }
+
+    #[test]
+    fn the_helpers_refuse_a_grant_that_is_not_an_object() {
+        let g = flat3();
+        let leaf = json!({"action": "read", "target": "t", "resource": "https://x/a"});
+        let no_intent = "Delegation refused: the parent grant carries no intent object";
+        let mut no_subject = g[1].clone();
+        no_subject["credentialSubject"] = json!("subject");
+        let mut no_intent_member = g[1].clone();
+        no_intent_member["credentialSubject"]
+            .as_object_mut()
+            .unwrap()
+            .remove("intent");
+        // An older nested grant after a bad one: every grant's intent is read
+        // before any embedded chain is compared.
+        let nested_after = nested("did:web:a", "did:web:b", &g[0]);
+        for bad in [
+            json!("x"),
+            Value::Null,
+            json!(5),
+            json!(["nested"]),
+            no_subject,
+            no_intent_member,
+        ] {
+            for grants in [
+                vec![bad.clone()],
+                vec![g[0].clone(), bad.clone()],
+                vec![bad.clone(), g[0].clone()],
+                vec![bad.clone(), nested_after.clone()],
+            ] {
+                assert_eq!(
+                    check_grant_chain(&grants, &leaf).unwrap_err().0,
+                    no_intent,
+                    "{bad}"
+                );
+                assert_eq!(
+                    chain_links(&grants, &leaf).unwrap_err().0,
+                    no_intent,
+                    "{bad}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_nested_grant_whose_embedded_link_lies_is_refused() {
         let g = flat3();
         let leaf = json!({"action": "read", "target": "t", "resource": "https://x/a"});
@@ -1591,5 +1771,61 @@ mod tests {
             py_repr(Some(&json!({"k\u{0}": ["\u{2066}"]}))),
             "{'k\\x00': ['\\u2066']}"
         );
+    }
+
+    #[test]
+    fn python_repr_of_numbers() {
+        // Each JSON text read the way a verifier reads it, then written the
+        // way Python's repr writes json.loads(text) (CPython 3.12).
+        for (text, expected) in [
+            ("0.0", "0.0"),
+            ("-0.0", "-0.0"),
+            ("1.0", "1.0"),
+            ("-1.5", "-1.5"),
+            ("0.1", "0.1"),
+            ("0.30000000000000004", "0.30000000000000004"),
+            ("100.0", "100.0"),
+            ("1e2", "100.0"),
+            ("0.0001", "0.0001"),
+            ("0.00001", "1e-05"),
+            ("1e-5", "1e-05"),
+            ("0.000123", "0.000123"),
+            ("9.999e-5", "9.999e-05"),
+            ("1e-7", "1e-07"),
+            ("123.456", "123.456"),
+            ("9999999999999998.0", "9999999999999998.0"),
+            ("1e16", "1e+16"),
+            ("12345678901234567.0", "1.2345678901234568e+16"),
+            ("1e21", "1e+21"),
+            ("1e22", "1e+22"),
+            ("1.5e300", "1.5e+300"),
+            ("1.7976931348623157e308", "1.7976931348623157e+308"),
+            ("5e-324", "5e-324"),
+            ("2.2250738585072014e-308", "2.2250738585072014e-308"),
+            // An exact tie between two shortest forms goes to the even digit.
+            ("588197768793114.25", "588197768793114.2"),
+            ("-164193784243384.125", "-164193784243384.12"),
+            ("6.02214076e23", "6.02214076e+23"),
+            ("-2.5e-10", "-2.5e-10"),
+            ("4.35", "4.35"),
+            ("1e100", "1e+100"),
+            ("1E-100", "1e-100"),
+            ("123e-20", "1.23e-18"),
+            ("5", "5"),
+            ("-7", "-7"),
+            ("0", "0"),
+            ("18446744073709551615", "18446744073709551615"),
+            ("-9223372036854775808", "-9223372036854775808"),
+            (
+                "{\"maxSpend\": 1e-05, \"ratio\": [0.5, 1e16, 2]}",
+                "{'maxSpend': 1e-05, 'ratio': [0.5, 1e+16, 2]}",
+            ),
+        ] {
+            let value: Value = serde_json::from_str(text).unwrap();
+            assert_eq!(py_repr(Some(&value)), expected, "{text}");
+        }
+        assert_eq!(py_repr_float(f64::INFINITY), "inf");
+        assert_eq!(py_repr_float(f64::NEG_INFINITY), "-inf");
+        assert_eq!(py_repr_float(f64::NAN), "nan");
     }
 }

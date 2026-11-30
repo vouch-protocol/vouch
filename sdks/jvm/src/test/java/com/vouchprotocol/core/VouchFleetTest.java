@@ -152,7 +152,7 @@ class VouchFleetTest {
         Map<String, Object> vec = Json.parseObject(
                 Files.readString(Path.of("../../test-vectors/delegation-chain/flat.json")));
         List<Object> fleet = (List<Object>) vec.get("fleet");
-        assertTrue(fleet.size() >= 11);
+        assertTrue(fleet.size() >= 12);
         for (Object o : fleet) {
             Map<String, Object> c = (Map<String, Object>) o;
             String name = (String) c.get("name");
@@ -191,6 +191,15 @@ class VouchFleetTest {
                 assertEquals("null", Vouch.presentedChainProblem(creds), name);
                 assertTrue(result.ok, name + ": " + result.reason);
                 assertTrue(roots.containsKey(result.rootDid), name);
+                // The root's issuer is read as a string, the first of a list,
+                // or an issuer object's id.
+                Object rootIssuer = ((Map<String, Object>) Json.parse(creds.get(0))).get("issuer");
+                if (rootIssuer instanceof List) {
+                    rootIssuer = ((List<Object>) rootIssuer).get(0);
+                } else if (rootIssuer instanceof Map) {
+                    rootIssuer = ((Map<String, Object>) rootIssuer).get("id");
+                }
+                assertEquals(rootIssuer, result.rootDid, name);
                 Map<String, Object> leaf = (Map<String, Object>) Json.parse(creds.get(creds.size() - 1));
                 assertEquals(leaf.get("issuer"), result.leaf.issuer(), name);
                 // Without the roots the root is not trusted.

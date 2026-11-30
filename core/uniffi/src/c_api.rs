@@ -1324,6 +1324,16 @@ mod tests {
         b64(&vouch_core::keys::did_key_to_ed25519(did).unwrap())
     }
 
+    /// The issuer a fleet reads: the `issuer` string, the first entry of an
+    /// issuer list, or an issuer object's `id`.
+    fn fleet_issuer(cred: &Value) -> &str {
+        match &cred["issuer"] {
+            Value::Array(items) => items[0].as_str().unwrap(),
+            Value::Object(o) => o["id"].as_str().unwrap(),
+            other => other.as_str().unwrap(),
+        }
+    }
+
     #[test]
     fn root_keys_verify_every_presented_credential_of_a_fleet_chain() {
         // The shared fleet chains that are bound: every credential verifies with
@@ -1339,7 +1349,7 @@ mod tests {
             }
             let roots = Value::Object(roots);
             for (i, cred) in case["credentials"].as_array().unwrap().iter().enumerate() {
-                let key = did_key_b64(cred["issuer"].as_str().unwrap());
+                let key = did_key_b64(fleet_issuer(cred));
                 let got = verify_root_keys(cred, &key, &roots).unwrap();
                 assert_eq!(
                     got["valid"],
@@ -1453,6 +1463,7 @@ mod tests {
     #[test]
     fn fleet_chains_through_the_c_abi_match_the_shared_cases() {
         let v = flat();
+        assert!(v["fleet"].as_array().unwrap().len() >= 12);
         let opts = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z"}).to_string();
         for case in v["fleet"].as_array().unwrap() {
             let name = case["name"].as_str().unwrap();
@@ -1516,7 +1527,11 @@ mod tests {
                         &got["leaf"],
                         case["credentials"].as_array().unwrap().last().unwrap()
                     );
-                    assert_eq!(got["rootDid"], case["credentials"][0]["issuer"]);
+                    assert_eq!(
+                        got["rootDid"].as_str(),
+                        Some(fleet_issuer(&case["credentials"][0])),
+                        "{name}"
+                    );
                     // A revoked device, and a leaf policy the leaf does not meet.
                     let device = case["credentials"][1]["issuer"].as_str().unwrap();
                     let revoked = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z",

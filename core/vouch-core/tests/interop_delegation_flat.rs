@@ -32,6 +32,16 @@ fn vector() -> Value {
         .expect("parse flat vector")
 }
 
+/// The issuer a fleet reads: the `issuer` string, the first entry of an
+/// issuer list, or an issuer object's `id`.
+fn fleet_issuer(cred: &Value) -> Option<&str> {
+    match &cred["issuer"] {
+        Value::Array(items) => items.first().and_then(Value::as_str),
+        Value::Object(o) => o.get("id").and_then(Value::as_str),
+        other => other.as_str(),
+    }
+}
+
 fn strings(v: &Value) -> Vec<String> {
     v.as_array()
         .expect("a list of strings")
@@ -143,7 +153,7 @@ fn presented_chains_match_reference() {
     // then the whole fleet verifier with the case's trusted roots.
     let v = vector();
     let fleet = v["fleet"].as_array().unwrap();
-    assert!(fleet.len() >= 11);
+    assert!(fleet.len() >= 12);
     let fleet_with = |creds: &[Value], roots: &BTreeMap<String, Vec<u8>>| {
         fleet::verify_delegated_chain(
             creds,
@@ -232,7 +242,12 @@ fn presented_chains_match_reference() {
             None => {
                 assert!(result.ok, "fleet {name}: {:?}", result.reason);
                 assert_eq!(result.leaf.as_ref(), creds.last(), "fleet {name}");
-                assert_eq!(result.root_did.as_deref(), creds[0]["issuer"].as_str());
+                assert_eq!(
+                    result.root_did.as_deref(),
+                    fleet_issuer(&creds[0]),
+                    "fleet {name}"
+                );
+                assert!(roots.contains_key(result.root_did.as_deref().unwrap()));
                 // Without its roots, a fleet's root is not trusted.
                 let none = BTreeMap::new();
                 let refused = fleet::verify_delegated_chain(
