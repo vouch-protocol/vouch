@@ -145,12 +145,14 @@ class VouchFleetTest {
     @Test
     @SuppressWarnings("unchecked")
     void subGrantsMustNameTheCredentialBeforeThem() throws Exception {
-        // The shared fleet cases: credential 0 may not carry a parentGrantDigest,
-        // and a later one that carries one must carry the digest of the one before.
+        // The shared fleet cases: credential 0 is a root grant, a later one with
+        // a parentGrantDigest carries the digest of the one before, and a later
+        // one with a delegationChain ends it at the one before. Binding fields
+        // of the wrong shape are malformed.
         Map<String, Object> vec = Json.parseObject(
                 Files.readString(Path.of("../../test-vectors/delegation-chain/flat.json")));
         List<Object> fleet = (List<Object>) vec.get("fleet");
-        assertTrue(fleet.size() >= 5);
+        assertTrue(fleet.size() >= 11);
         for (Object o : fleet) {
             Map<String, Object> c = (Map<String, Object>) o;
             String name = (String) c.get("name");
@@ -164,10 +166,24 @@ class VouchFleetTest {
             }
             VouchFleet.ChainResult result = VouchFleet.verifyDelegatedChain(creds, roots);
             Object expected = c.get("expected");
+            // A text that is not a JSON object is refused first, wherever it sits.
+            for (int i = 0; i < creds.size(); i++) {
+                for (String odd : new String[] {"null", "[]", "not json"}) {
+                    List<String> bent = new ArrayList<>(creds);
+                    bent.set(i, odd);
+                    assertEquals("credential " + i + " is not a JSON object",
+                            VouchFleet.verifyDelegatedChain(bent, new HashMap<>()).reason, name);
+                }
+            }
             if (expected instanceof String) {
                 long index = Math.round((Double) c.get("index"));
                 assertFalse(result.ok, name);
                 assertEquals("credential " + index + ": " + expected, result.reason, name);
+                Map<String, Object> problem = (Map<String, Object>) Json.parse(Vouch.presentedChainProblem(creds));
+                assertEquals(index, Math.round((Double) problem.get("index")), name);
+                assertEquals(expected, problem.get("code"), name);
+                // Refused from the fields alone: no root key is needed.
+                assertEquals(result.reason, VouchFleet.verifyDelegatedChain(creds, new HashMap<>()).reason, name);
             } else {
                 // Bound chains, flat or with an older nested sub-grant, verify
                 // end to end: each presented credential is checked with the

@@ -116,8 +116,11 @@ char *vouch_verify_with_keys(const char *credential_json,
  * "requireTarget", "requireResource": exact leaf intent fields,
  * "checkStatus": true (default), "statusLists": {statusListCredential URL:
  * the list fetched from it}}; an option that is present must be well formed.
- * Returns JSON {"ok", "reason", "leaf", "rootDid"}. The core keeps no replay
- * state: mark the returned leaf in your replay store.
+ * Returns JSON {"ok", "reason", "leaf", "rootDid"}. Before any credential is
+ * verified, a text that is not a JSON object is refused ("credential {i} is
+ * not a JSON object"), then the binding rule runs (see
+ * vouch_presented_chain_problem). The core keeps no replay state: mark the
+ * returned leaf in your replay store.
  */
 char *vouch_verify_delegated_chain(const char *credentials_json,
                                    const char *trusted_roots_json,
@@ -170,10 +173,17 @@ char *vouch_grant_digest(const char *grant_json, char **err_out);
 /**
  * The binding rule for credentials presented one by one, root first (a fleet
  * chain). credentials_json is a JSON array of strings, each one credential's
- * JSON text. Returns "null" when every sub-grant carries the digest of the
- * credential before it (and credential 0 carries none), else JSON {"index",
+ * JSON text. Returns "null" when the chain is bound, else JSON {"index",
  * "code", "reason"} for the first credential that breaks it, where reason is
- * "credential {index}: {code}". Run it before any credential is verified.
+ * "credential {index}: {code}". Per credential, in order: a text that is not
+ * a JSON object, a parentGrantDigest that is not a string, a delegationChain
+ * that is not a list, or a digest together with a non-empty delegationChain
+ * is "malformed_delegation"; credential 0 carrying a digest or a non-empty
+ * delegationChain, a later digest that is not the digest of the credential
+ * before it, or a later non-empty delegationChain whose last link's
+ * parentCredential is not JCS-equal to the credential before it is
+ * "delegation_parent_mismatch". A credential with neither binding is read as
+ * before. Run it before any credential is verified.
  */
 char *vouch_presented_chain_problem(const char *credentials_json, char **err_out);
 

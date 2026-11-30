@@ -470,7 +470,14 @@ pub fn verify_explained(
 /// cryptosuite, proofPurpose "assertionMethod", a verificationMethod of the
 /// issuer's DID). For a `did:key` issuer the Ed25519 key must be the one the DID
 /// encodes. Then the window ([`verify_temporal`]) and the delegation chain
-/// (which needs trusted roots, see [`verify_with_roots`]).
+/// (which needs trusted roots, see [`verify_with_roots`]). The chain step
+/// starts with the credential's own binding fields
+/// ([`crate::grant_chain::binding_fields_problem`]): a `parentGrantDigest`
+/// that is not a string, a `delegationChain` that is not a list, or a digest
+/// together with a non-empty `delegationChain` gives `chain_valid` false with
+/// the reason "malformed_delegation", whatever roots are named. A sub-grant (a
+/// string digest and no chain) verifies on its own; whether it was made under
+/// a trusted chain is checked with its grant chain.
 ///
 /// Supplying `mldsa44_key` means post-quantum is required for this
 /// credential: it must be 1312 bytes (else an `Err`), and a single classical
@@ -751,6 +758,83 @@ mod tests {
         assert!(verify(&signed, &pk, "2026-04-26T10:02:00Z", 30)
             .unwrap()
             .is_valid());
+    }
+
+    #[test]
+    fn own_binding_fields_are_checked_on_every_verify_path() {
+        let seed = [5u8; 32];
+        let po = BuildProofOptions::new("did:web:agent.example.com#key-1", "2026-04-26T10:00:00Z");
+        let with = |fields: Value| {
+            let mut c = build_vouch_credential(&opts()).unwrap();
+            for (k, v) in fields.as_object().unwrap() {
+                c["credentialSubject"][k] = v.clone();
+            }
+            data_integrity::sign(&c, &seed, &po).unwrap()
+        };
+        let roots = ["did:web:root.example".to_string()];
+        let with_roots = crate::delegation::ChainOptions {
+            trusted_roots: Some(&roots),
+            ..Default::default()
+        };
+        let none = crate::delegation::ChainOptions::default();
+        // (chain_valid, reason) from each verify path.
+        let every_path = |c: &Value| {
+            let mut out = Vec::new();
+            for r in [
+                verify(c, &pk(), NOW, 30).unwrap(),
+                verify_with_roots(c, &pk(), NOW, 30, &roots).unwrap(),
+            ] {
+                assert!(r.proof_valid && r.time_valid);
+                out.push((r.chain_valid, None));
+            }
+            for o in [&none, &with_roots] {
+                let (r, reason) = verify_explained(c, &pk(), NOW, 30, o).unwrap();
+                assert!(r.proof_valid && r.time_valid);
+                out.push((r.chain_valid, reason.clone()));
+                let (r, reason2) = verify_with_keys(c, &pk(), None, NOW, 30, o).unwrap();
+                assert_eq!(reason2, reason);
+                out.push((r.chain_valid, reason2));
+                out.push((
+                    reason.is_none(),
+                    crate::delegation::verify_delegation_chain_with(c, NOW, 30, o),
+                ));
+            }
+            out
+        };
+        let malformed = Some("malformed_delegation".to_string());
+        let digest = "uEiCJcGBDXiN3XLgg5yQXBbX0UV019vMoX1n9_Ttuka1VAQ";
+        for fields in [
+            json!({"parentGrantDigest": null}),
+            json!({"parentGrantDigest": 5}),
+            json!({"parentGrantDigest": ["u"]}),
+            json!({"parentGrantDigest": {}}),
+            json!({"delegationChain": null}),
+            json!({"delegationChain": {}}),
+            json!({"parentGrantDigest": digest, "delegationChain": [{"issuer": "did:web:a"}]}),
+            json!({"parentGrantDigest": null, "delegationChain": [{"issuer": "did:web:a"}]}),
+        ] {
+            for (i, (chain_valid, reason)) in
+                every_path(&with(fields.clone())).into_iter().enumerate()
+            {
+                assert!(!chain_valid, "{fields} path {i}");
+                if i >= 2 {
+                    assert_eq!(reason, malformed, "{fields} path {i}");
+                }
+            }
+        }
+        // A sub-grant on its own (a string digest, no chain) verifies, with or
+        // without roots; so does one with an empty chain.
+        for fields in [
+            json!({ "parentGrantDigest": digest }),
+            json!({"parentGrantDigest": digest, "delegationChain": []}),
+        ] {
+            for (i, (chain_valid, reason)) in
+                every_path(&with(fields.clone())).into_iter().enumerate()
+            {
+                assert!(chain_valid, "{fields} path {i}");
+                assert_eq!(reason, None, "{fields} path {i}");
+            }
+        }
     }
 
     #[test]

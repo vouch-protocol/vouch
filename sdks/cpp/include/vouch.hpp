@@ -67,17 +67,30 @@ inline std::string json_string(const std::string& json, const std::string& key) 
   return out;
 }
 
+// The body of a JSON string holding v (UTF-8): the quote and backslash
+// escaped, newline, carriage return and tab as \n, \r, \t, and every other
+// control character (below 0x20) as \u00XX, so the result is always a valid
+// JSON string body. Bytes from 0x20 up, UTF-8 included, pass through.
 inline std::string json_escape(const std::string& v) {
+  static const char* hex = "0123456789abcdef";
   std::string out;
   out.reserve(v.size() + 2);
   for (char c : v) {
+    unsigned char u = static_cast<unsigned char>(c);
     switch (c) {
       case '"': out += "\\\""; break;
       case '\\': out += "\\\\"; break;
       case '\n': out += "\\n"; break;
       case '\r': out += "\\r"; break;
       case '\t': out += "\\t"; break;
-      default: out.push_back(c);
+      default:
+        if (u < 0x20) {
+          out += "\\u00";
+          out.push_back(hex[u >> 4]);
+          out.push_back(hex[u & 0x0f]);
+        } else {
+          out.push_back(c);
+        }
     }
   }
   return out;
@@ -301,9 +314,13 @@ inline std::string grant_digest(const std::string& grant_json) {
 }
 
 // The binding rule for credentials presented one by one, root first (a fleet
-// chain): "null" when credential 0 carries no parentGrantDigest and every later
-// one that carries one carries the digest of the credential before it, else
-// JSON {"index", "code", "reason"} for the first credential that breaks it.
+// chain), each its JSON text: "null" when the chain is bound, else JSON
+// {"index", "code", "reason"} for the first credential that breaks it.
+// Credential 0 is a root grant (no parentGrantDigest, no non-empty
+// delegationChain); a later credential with a digest carries the digest of the
+// credential before it, and one with a non-empty delegationChain ends it with
+// a link whose grant is the credential before it. A text that is not a JSON
+// object, or a binding field of the wrong shape, is "malformed_delegation".
 // Run it before any credential is verified.
 inline std::string presented_chain_problem(const std::vector<std::string>& credentials) {
   std::string array = "[";

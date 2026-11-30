@@ -153,14 +153,16 @@ final class VouchFleetTests: XCTestCase {
     }
 
     func testSharedFleetChainsMatchTheReference() throws {
-        // test-vectors/delegation-chain/flat.json: bound chains (flat, or with an
-        // older nested sub-grant) verify end to end with the fleet's roots as the
-        // trusted starting points of each credential's own chain; unbound ones
-        // are refused before any credential is verified.
+        // test-vectors/delegation-chain/flat.json: bound chains (flat, or with
+        // older nested sub-grants) verify end to end with the fleet's roots as
+        // the trusted starting points of each credential's own chain; unbound
+        // ones (a digest or an embedded chain that does not end at the
+        // credential before, or binding fields of the wrong shape) are refused
+        // before any credential is verified.
         let url = Bundle.module.url(forResource: "flat", withExtension: "json")!
         let vector = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
         let fleet = vector["fleet"] as! [[String: Any]]
-        XCTAssertGreaterThanOrEqual(fleet.count, 5)
+        XCTAssertGreaterThanOrEqual(fleet.count, 11)
         for c in fleet {
             let name = c["name"] as! String
             let creds = try (c["credentials"] as! [[String: Any]]).map {
@@ -171,10 +173,27 @@ final class VouchFleetTests: XCTestCase {
                 roots[did] = VouchAgent.publicKeyForIssuer(did)
             }
             let result = VouchFleet.verifyDelegatedChain(creds, trustedRoots: roots)
+            // A text that is not a JSON object is refused first, wherever it sits.
+            for i in creds.indices {
+                for odd in ["null", "[]", "not json"] {
+                    var bent = creds
+                    bent[i] = odd
+                    XCTAssertEqual(
+                        VouchFleet.verifyDelegatedChain(bent, trustedRoots: [:]).reason,
+                        "credential \(i) is not a JSON object", name)
+                }
+            }
             if let code = c["expected"] as? String {
                 let index = (c["index"] as! NSNumber).intValue
                 XCTAssertFalse(result.ok, name)
                 XCTAssertEqual(result.reason, "credential \(index): \(code)", name)
+                let problem = try JSONSerialization.jsonObject(
+                    with: Data(Vouch.presentedChainProblem(creds).utf8)) as! [String: Any]
+                XCTAssertEqual((problem["index"] as? NSNumber)?.intValue, index, name)
+                XCTAssertEqual(problem["code"] as? String, code, name)
+                // Refused from the fields alone: no root key is needed.
+                XCTAssertEqual(
+                    VouchFleet.verifyDelegatedChain(creds, trustedRoots: [:]).reason, result.reason, name)
             } else {
                 XCTAssertEqual(Vouch.presentedChainProblem(creds), "null", name)
                 XCTAssertTrue(result.ok, "\(name): \(result.reason ?? "")")

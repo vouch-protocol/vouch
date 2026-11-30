@@ -89,8 +89,9 @@ public final class VouchFleet {
      * credentials is ordered root-first: [rootGrant, ...intermediateGrants,
      * leafAction]. The check is the Rust core's, the same as the reference
      * {@code vouch.fleet.verify_delegated_chain}, with its refusal texts: every
-     * sub-grant is bound to the credential before it (parentGrantDigest); every
-     * credential verifies (proof, window, and any embedded delegation chain,
+     * credential is a JSON object; every credential is bound to the credential
+     * before it (by its parentGrantDigest, or by the last link of the
+     * delegationChain it embeds); every credential verifies (proof, window, and any embedded delegation chain,
      * which must start at one of trustedRoots), and its status when it carries
      * one; each step is authorized by the step before it (the child's issuer is
      * the parent's delegatee); no step is broader than the effective capability

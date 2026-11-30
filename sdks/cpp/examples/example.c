@@ -345,6 +345,15 @@ int main(int argc, char **argv) {
     ok("fleet verifier needs nowIso", no_now == NULL && err != NULL);
     vouch_string_free(err);
     err = NULL;
+    /* A credential text that is not a JSON object is refused before anything
+     * else, wherever it sits. */
+    char *fleet_odd = vouch_verify_delegated_chain(
+        "[\"{}\",\"null\"]", "{}", "{\"nowIso\":\"2026-11-10T12:00:00Z\"}", &err);
+    ok("fleet verifier refuses a credential that is not a JSON object",
+       fleet_odd && strstr(fleet_odd, "\"reason\":\"credential 1 is not a JSON object\""));
+    vouch_string_free(fleet_odd);
+    vouch_string_free(err);
+    err = NULL;
 
     vouch_string_free(got_digest);
     free(root_grant);

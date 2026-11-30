@@ -16,8 +16,8 @@ use vouch_core::data_integrity::BuildProofOptions;
 use vouch_core::delegation::{self, verify_delegation_chain, REASON_TRUSTED_ROOTS_REQUIRED};
 use vouch_core::fleet;
 use vouch_core::grant_chain::{
-    chain_capability, chain_links, check_grant_chain, grant_chain, grant_digest, is_grant_intent,
-    presented_chain_problem,
+    binding_fields_problem, chain_capability, chain_links, check_grant_chain, grant_chain,
+    grant_digest, is_grant_intent, presented_chain_problem,
 };
 use vouch_core::jcs;
 use vouch_core::keys::Ed25519KeyPair;
@@ -59,7 +59,8 @@ fn grant_digests_match_reference() {
 fn flat_chain_verdicts_match_reference() {
     let v = vector();
     let cases = v["cases"].as_array().unwrap();
-    assert!(cases.len() >= 28);
+    assert!(cases.len() >= 32);
+    let mut top_level = 0;
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let now = case["now"].as_str().unwrap();
@@ -71,13 +72,28 @@ fn flat_chain_verdicts_match_reference() {
             expected,
             "case {name}"
         );
-        // With no trusted starting point named, every chain is refused.
+        // The credential's own binding fields come first: they are refused
+        // whatever roots are named. Past them, a credential with no chain
+        // needs no roots, and any chain is refused when none are named.
+        let subject = &cred["credentialSubject"];
+        let own = binding_fields_problem(subject).map(String::from);
+        let has_chain = subject["delegationChain"]
+            .as_array()
+            .is_some_and(|c| !c.is_empty());
+        let without = if own.is_some() {
+            own.clone()
+        } else if has_chain {
+            Some(REASON_TRUSTED_ROOTS_REQUIRED.to_string())
+        } else {
+            None
+        };
         let no_roots = verify_delegation_chain(cred, now, 30, &BTreeMap::new(), None);
-        assert_eq!(
-            no_roots,
-            Some(REASON_TRUSTED_ROOTS_REQUIRED.to_string()),
-            "case {name} without roots"
-        );
+        assert_eq!(no_roots, without, "case {name} without roots");
+        if name.starts_with("top_level_") {
+            top_level += 1;
+            // These cases are about the verified credential's own fields.
+            assert_eq!(own, expected, "case {name} own binding fields");
+        }
         // The full verifier agrees with the chain verdict.
         let issuer = cred["issuer"].as_str().unwrap();
         let key = multikey::decode(issuer.strip_prefix("did:key:").unwrap())
@@ -87,7 +103,38 @@ fn flat_chain_verdicts_match_reference() {
             .map(|r| r.is_valid())
             .unwrap_or(false);
         assert_eq!(valid, expected.is_none(), "case {name} full verify");
+        // The full verifier gives the binding reasons too, and refuses the
+        // credential's own binding fields with no roots named.
+        if matches!(
+            expected.as_deref(),
+            Some("delegation_parent_mismatch" | "malformed_delegation")
+        ) {
+            let opts = delegation::ChainOptions {
+                trusted_roots: Some(&roots),
+                ..Default::default()
+            };
+            let (r, reason) =
+                credentials::verify_with_keys(cred, &key, None, now, 30, &opts).unwrap();
+            assert!(!r.chain_valid, "case {name}");
+            assert_eq!(reason, expected, "case {name} full verify reason");
+        }
+        if own.is_some() {
+            let (r, reason) = credentials::verify_explained(
+                cred,
+                &key,
+                now,
+                30,
+                &delegation::ChainOptions::default(),
+            )
+            .unwrap();
+            assert!(
+                r.proof_valid && r.time_valid && !r.chain_valid,
+                "case {name}"
+            );
+            assert_eq!(reason, own, "case {name} with no roots");
+        }
     }
+    assert_eq!(top_level, 4);
 }
 
 #[test]
@@ -96,7 +143,47 @@ fn presented_chains_match_reference() {
     // then the whole fleet verifier with the case's trusted roots.
     let v = vector();
     let fleet = v["fleet"].as_array().unwrap();
-    assert!(fleet.len() >= 5);
+    assert!(fleet.len() >= 11);
+    let fleet_with = |creds: &[Value], roots: &BTreeMap<String, Vec<u8>>| {
+        fleet::verify_delegated_chain(
+            creds,
+            &fleet::FleetOptions {
+                trusted_roots: roots,
+                revoked: &[],
+                now_iso: "2026-11-10T12:00:00Z",
+                clock_skew_seconds: 30,
+                require_action: None,
+                require_target: None,
+                require_resource: None,
+                check_status: true,
+                status_lists: None,
+            },
+        )
+    };
+    for case in fleet {
+        // A credential that is not a JSON object is refused first, wherever
+        // it sits, with or without roots.
+        let creds = case["credentials"].as_array().unwrap();
+        for i in 0..creds.len() {
+            for odd in [Value::Null, json!(creds[i].to_string()), json!([creds[i]])] {
+                let mut bent = creds.clone();
+                bent[i] = odd;
+                assert_eq!(
+                    presented_chain_problem(&bent).map(|(j, _)| j <= i),
+                    Some(true),
+                    "{}",
+                    case["name"]
+                );
+                let r = fleet_with(&bent, &BTreeMap::new());
+                assert_eq!(
+                    r.reason,
+                    Some(format!("credential {i} is not a JSON object")),
+                    "{}",
+                    case["name"]
+                );
+            }
+        }
+    }
     for case in fleet {
         let name = case["name"].as_str().unwrap();
         let creds = case["credentials"].as_array().unwrap();
@@ -134,6 +221,12 @@ fn presented_chains_match_reference() {
                     result.reason,
                     Some(format!("credential {i}: {code}")),
                     "fleet {name}"
+                );
+                // Refused from the fields alone: no root key is needed.
+                assert_eq!(
+                    fleet_with(creds, &BTreeMap::new()).reason,
+                    result.reason,
+                    "fleet {name} without roots"
                 );
             }
             None => {

@@ -296,15 +296,19 @@ pub fn grant_digest(grant_json: String) -> Result<String, CoreError> {
 }
 
 /// The binding rule for credentials presented one by one, root first (a fleet
-/// chain), each given as its JSON text: credential 0 carries no
-/// `parentGrantDigest`, and a later one that carries one carries the digest of
-/// the credential before it. Returns "null" when the chain is bound, else
-/// `{"index": i, "code": c, "reason": "credential {i}: {c}"}` for the first
-/// credential that breaks it (`c` is "delegation_parent_mismatch", or
-/// "malformed_delegation" for a digest that is not a string). A fleet verifier
-/// runs it before any credential is verified. A text that is not a JSON object
-/// is skipped here, as the reference skips it; the verifier refuses it when it
-/// checks that credential.
+/// chain), each given as its JSON text (see
+/// `vouch_core::grant_chain::presented_chain_problem`): credential 0 is a root
+/// grant (no `parentGrantDigest`, no non-empty `delegationChain`); a later
+/// credential with a digest carries the digest of the credential before it;
+/// one with a non-empty `delegationChain` ends it with a link whose grant is
+/// JCS-equal to the credential before it. Returns "null" when the chain is
+/// bound, else `{"index": i, "code": c, "reason": "credential {i}: {c}"}` for
+/// the first credential that breaks it (`c` is "delegation_parent_mismatch",
+/// or "malformed_delegation" for a text that is not a JSON object, a digest
+/// that is not a string, a `delegationChain` that is not a list, or a digest
+/// together with a non-empty `delegationChain`). A fleet verifier runs it
+/// before any credential is verified, after refusing a text that is not a JSON
+/// object ("credential {i} is not a JSON object").
 pub fn presented_chain_problem(credentials: Vec<String>) -> String {
     let parsed: Vec<Value> = credentials
         .iter()
@@ -382,8 +386,9 @@ pub(crate) fn fleet_verify(
 /// text), root grant first, leaf action last, mirroring the reference
 /// `vouch.fleet.verify_delegated_chain`. `trusted_roots` maps each accepted
 /// root DID to its Ed25519 key; `options.revoked` lists revoked identifiers
-/// (device DIDs, credential ids). The core keeps no replay state: mark the
-/// returned leaf in your replay store.
+/// (device DIDs, credential ids). A text that is not a JSON object is refused
+/// before anything else ("credential {i} is not a JSON object"). The core
+/// keeps no replay state: mark the returned leaf in your replay store.
 pub fn verify_delegated_chain(
     credentials: Vec<String>,
     trusted_roots: HashMap<String, Vec<u8>>,

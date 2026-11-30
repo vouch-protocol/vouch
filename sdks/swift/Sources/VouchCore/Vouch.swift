@@ -150,10 +150,14 @@ public enum Vouch {
     }
 
     /// The binding rule for credentials presented one by one, root first (a
-    /// fleet chain): "null" when credential 0 carries no `parentGrantDigest`
-    /// and every later one that carries one carries the digest of the
-    /// credential before it, else JSON `{index, code, reason}` for the first
-    /// credential that breaks it. Run it before any credential is verified.
+    /// fleet chain): "null" when the chain is bound, else JSON
+    /// `{index, code, reason}` for the first credential that breaks it.
+    /// Credential 0 is a root grant (no `parentGrantDigest`, no non-empty
+    /// `delegationChain`); a later credential with a digest carries the digest
+    /// of the credential before it, and one with a non-empty `delegationChain`
+    /// ends it with a link whose grant is the credential before it. A text that
+    /// is not a JSON object, or a binding field of the wrong shape, is
+    /// `malformed_delegation`. Run it before any credential is verified.
     public static func presentedChainProblem(_ credentials: [String]) -> String {
         VouchCore.presentedChainProblem(credentials: credentials)
     }

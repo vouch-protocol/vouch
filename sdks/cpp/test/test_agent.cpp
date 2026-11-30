@@ -96,6 +96,47 @@ int main() {
     check(vouch::presented_chain_problem({bound, grant}).find(
               "\"reason\":\"credential 0: delegation_parent_mismatch\"") != std::string::npos,
           "first credential naming a parent refused");
+
+    // An older nested sub-grant ends its embedded chain at the credential
+    // before it; anything else is unbound.
+    std::string nested = "{\"credentialSubject\":{\"delegationChain\":[{\"parentCredential\":" +
+                         grant + "}]}}";
+    std::string elsewhere =
+        "{\"credentialSubject\":{\"delegationChain\":[{\"parentCredential\":{}}]}}";
+    check(vouch::presented_chain_problem({grant, nested}) == "null", "nested sub-grant passes");
+    check(vouch::presented_chain_problem({grant, elsewhere}).find(
+              "\"reason\":\"credential 1: delegation_parent_mismatch\"") != std::string::npos,
+          "nested sub-grant from elsewhere refused");
+    check(vouch::presented_chain_problem({nested, grant}).find(
+              "\"reason\":\"credential 0: delegation_parent_mismatch\"") != std::string::npos,
+          "nested sub-grant as credential 0 refused");
+    // A digest together with a chain, or a text that is not a JSON object.
+    std::string both = "{\"credentialSubject\":{\"parentGrantDigest\":\"" + digest +
+                       "\",\"delegationChain\":[{\"parentCredential\":" + grant + "}]}}";
+    check(vouch::presented_chain_problem({grant, both}).find(
+              "\"reason\":\"credential 1: malformed_delegation\"") != std::string::npos,
+          "digest and chain together refused");
+    check(vouch::presented_chain_problem({grant, "[]"}).find(
+              "\"reason\":\"credential 1: malformed_delegation\"") != std::string::npos,
+          "credential that is not a JSON object refused");
+  }
+
+  // json_escape: every control character becomes a JSON escape, so any text
+  // reaches the core as a well-formed JSON string.
+  {
+    std::string raw = std::string("a\x01") + "b" + '\0' + "\x1f\"\\\n\r\t\x7f" + "\xc3\xa9";
+    std::string want = std::string("a\\u0001b\\u0000\\u001f\\\"\\\\\\n\\r\\t\x7f") + "\xc3\xa9";
+    check(vouch::detail::json_escape(raw) == want, "json_escape escapes every control character");
+    std::string got;
+    bool threw = false;
+    try {
+      got = vouch::presented_chain_problem({"{}", std::string("\x01\x02 not json\x1b")});
+    } catch (const vouch::VouchError&) {
+      threw = true;
+    }
+    check(!threw && got.find("\"reason\":\"credential 1: malformed_delegation\"") !=
+                        std::string::npos,
+          "a text with control characters reaches the core intact");
   }
 
   if (failures == 0) {

@@ -324,8 +324,11 @@ pub extern "C" fn vouch_verify_with_keys(
 /// "requireTarget", "requireResource": exact leaf intent fields,
 /// "checkStatus": true (default), "statusLists": {statusListCredential URL:
 /// the list fetched from it}}; an option that is present must be well formed.
-/// Returns JSON {"ok", "reason", "leaf", "rootDid"}. The core keeps no replay
-/// state: mark the returned leaf in your replay store.
+/// Returns JSON {"ok", "reason", "leaf", "rootDid"}. Before any credential is
+/// verified, a text that is not a JSON object is refused ("credential {i} is
+/// not a JSON object"), then the binding rule runs (see
+/// vouch_presented_chain_problem). The core keeps no replay state: mark the
+/// returned leaf in your replay store.
 #[no_mangle]
 pub extern "C" fn vouch_verify_delegated_chain(
     credentials_json: *const c_char,
@@ -494,10 +497,17 @@ pub extern "C" fn vouch_grant_digest(
 
 /// The binding rule for credentials presented one by one, root first (a fleet
 /// chain). credentials_json is a JSON array of strings, each one credential's
-/// JSON text. Returns "null" when every sub-grant carries the digest of the
-/// credential before it (and credential 0 carries none), else JSON {"index",
+/// JSON text. Returns "null" when the chain is bound, else JSON {"index",
 /// "code", "reason"} for the first credential that breaks it, where reason is
-/// "credential {index}: {code}". Run it before any credential is verified.
+/// "credential {index}: {code}". Per credential, in order: a text that is not
+/// a JSON object, a parentGrantDigest that is not a string, a delegationChain
+/// that is not a list, or a digest together with a non-empty delegationChain
+/// is "malformed_delegation"; credential 0 carrying a digest or a non-empty
+/// delegationChain, a later digest that is not the digest of the credential
+/// before it, or a later non-empty delegationChain whose last link's
+/// parentCredential is not JCS-equal to the credential before it is
+/// "delegation_parent_mismatch". A credential with neither binding is read as
+/// before. Run it before any credential is verified.
 #[no_mangle]
 pub extern "C" fn vouch_presented_chain_problem(
     credentials_json: *const c_char,
@@ -1202,14 +1212,83 @@ mod tests {
                 }
             }
         }
-        // The argument is an array of credential texts; a text that is not
-        // JSON is skipped here, as a non-object is.
+        // The argument is an array of credential texts; a text that is not a
+        // JSON object (or not JSON at all) is malformed, wherever it sits.
         assert!(call(vouch_presented_chain_problem, "[{}]").is_err());
         assert!(call(vouch_presented_chain_problem, "{}").is_err());
+        for (texts, index) in [
+            ("[\"not json\", \"{}\"]", 0),
+            ("[\"{}\", \"[]\"]", 1),
+            ("[\"{}\", \"{}\", \"null\"]", 2),
+            ("[\"{}\", \"\\\"{}\\\"\"]", 1),
+        ] {
+            let got: Value =
+                serde_json::from_str(&call(vouch_presented_chain_problem, texts).unwrap()).unwrap();
+            assert_eq!(
+                got,
+                serde_json::json!({"index": index, "code": "malformed_delegation",
+                    "reason": format!("credential {index}: malformed_delegation")}),
+                "{texts}"
+            );
+        }
         assert_eq!(
-            call(vouch_presented_chain_problem, "[\"not json\", \"{}\"]").unwrap(),
+            call(vouch_presented_chain_problem, "[\"{}\", \"{}\"]").unwrap(),
             "null"
         );
+    }
+
+    #[test]
+    fn verify_with_roots_matches_the_shared_chain_cases() {
+        // Every flat case through the C ABI verifier: the chain reason is the
+        // case's code, and the credential's own binding fields (the top_level
+        // cases) are refused whatever roots are named.
+        let v = flat();
+        let run = |cred: &Value, now: &str, roots: &str| -> Value {
+            let key = did_key_b64(cred["issuer"].as_str().unwrap());
+            let args = [
+                CString::new(cred.to_string()).unwrap(),
+                CString::new(key).unwrap(),
+                CString::new(now).unwrap(),
+                CString::new(roots).unwrap(),
+            ];
+            let mut err: *mut c_char = ptr::null_mut();
+            let out = vouch_verify_with_roots(
+                args[0].as_ptr(),
+                args[1].as_ptr(),
+                args[2].as_ptr(),
+                30,
+                args[3].as_ptr(),
+                &mut err,
+            );
+            assert!(!out.is_null() && err.is_null());
+            let s = unsafe { CStr::from_ptr(out) }.to_str().unwrap().to_owned();
+            vouch_string_free(out);
+            serde_json::from_str(&s).unwrap()
+        };
+        let mut top_level = 0;
+        for case in v["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let cred = &case["credential"];
+            let now = case["now"].as_str().unwrap();
+            let got = run(cred, now, &case["trustedRoots"].to_string());
+            assert_eq!(got["chainReason"], case["expected"], "{name}");
+            assert_eq!(
+                got["valid"],
+                Value::Bool(case["expected"].is_null()),
+                "{name}"
+            );
+            if name.starts_with("top_level_") {
+                top_level += 1;
+                let bare = run(cred, now, "[]");
+                assert_eq!(
+                    bare["chainReason"], case["expected"],
+                    "{name} with no roots"
+                );
+                assert_eq!(bare["proofValid"], Value::Bool(true), "{name}");
+                assert_eq!(bare["timeValid"], Value::Bool(true), "{name}");
+            }
+        }
+        assert_eq!(top_level, 4);
     }
 
     /// vouch_verify_with_root_keys on one credential, as a verdict object.
@@ -1393,6 +1472,29 @@ mod tests {
                 &call3(vouch_verify_delegated_chain, &creds, &roots, &opts).unwrap(),
             )
             .unwrap();
+            // A text that is not a JSON object is refused first, wherever it
+            // sits, even with no roots.
+            for i in 0..texts.len() {
+                for odd in ["not json", "null", "[]", "5"] {
+                    let mut bent = texts.clone();
+                    bent[i] = odd.to_string();
+                    let r: Value = serde_json::from_str(
+                        &call3(
+                            vouch_verify_delegated_chain,
+                            &serde_json::to_string(&bent).unwrap(),
+                            "{}",
+                            &opts,
+                        )
+                        .unwrap(),
+                    )
+                    .unwrap();
+                    assert_eq!(
+                        r["reason"].as_str().unwrap(),
+                        format!("credential {i} is not a JSON object"),
+                        "{name} {i} {odd}"
+                    );
+                }
+            }
             match case["expected"].as_str() {
                 Some(code) => {
                     assert_eq!(got["ok"], Value::Bool(false), "{name}");
@@ -1401,6 +1503,12 @@ mod tests {
                         format!("credential {}: {code}", case["index"]),
                         "{name}"
                     );
+                    // Refused from the fields alone: no root key is needed.
+                    let bare: Value = serde_json::from_str(
+                        &call3(vouch_verify_delegated_chain, &creds, "{}", &opts).unwrap(),
+                    )
+                    .unwrap();
+                    assert_eq!(bare["reason"], got["reason"], "{name} without roots");
                 }
                 None => {
                     assert_eq!(got["ok"], Value::Bool(true), "{name}: {got}");

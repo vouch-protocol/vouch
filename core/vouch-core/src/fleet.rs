@@ -6,8 +6,13 @@
 //! separate credentials, `[root_grant, ...sub_grants, leaf_action]`, and checks
 //! it back to a trusted root:
 //!
-//! 1. the presented-chain binding rule
-//!    ([`crate::grant_chain::presented_chain_problem`]), before anything else;
+//! 1. before any credential is verified or any key is looked up, from the
+//!    credentials' fields alone: every credential is a JSON object (else
+//!    `"credential {i} is not a JSON object"`), then the presented-chain
+//!    binding rule ([`crate::grant_chain::presented_chain_problem`]: binding
+//!    fields of the right shape, credential 0 a root grant, and every later
+//!    credential that carries a digest or a non-empty `delegationChain` bound
+//!    to the credential before it; else `"credential {i}: {code}"`);
 //! 2. for every credential, in order: it names an issuer, the first issuer is a
 //!    trusted root, it verifies (proof, window, and any embedded delegation
 //!    chain, with the fleet's trusted roots as that chain's trusted starting
@@ -243,7 +248,12 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
     if credentials.is_empty() {
         return FleetResult::fail("empty chain".into());
     }
-    // Sub-grants name the credential above them by digest: checked from the
+    for (index, cred) in credentials.iter().enumerate() {
+        if !cred.is_object() {
+            return FleetResult::fail(format!("credential {index} is not a JSON object"));
+        }
+    }
+    // Every credential is bound to the one above it: checked from the
     // credentials alone, before any key is looked up.
     if let Some((index, code)) = grant_chain::presented_chain_problem(credentials) {
         return FleetResult::fail(format!("credential {index}: {code}"));
@@ -883,6 +893,93 @@ mod tests {
             reason(check(&[sub], &BTreeMap::new(), &[])),
             "credential 0: delegation_parent_mismatch"
         );
+    }
+
+    #[test]
+    fn shape_and_binding_come_before_any_key() {
+        let f = fleet();
+        let roots = roots(&[&f.root]);
+        let none = BTreeMap::new();
+        let good = leaf_by(
+            &f,
+            &f.device,
+            "read",
+            "calendar",
+            "https://cal.example/team",
+            json!({}),
+        );
+        // A credential that is not a JSON object, wherever it sits, and before
+        // the trust check.
+        for (position, value) in [
+            (0, json!(f.grant.to_string())),
+            (1, Value::Null),
+            (1, json!(["x"])),
+            (2, json!(7)),
+        ] {
+            let mut creds = vec![f.grant.clone(), good.clone(), good.clone()];
+            creds[position] = value;
+            for r in [&roots, &none] {
+                assert_eq!(
+                    reason(check(&creds, r, &[])),
+                    format!("credential {position} is not a JSON object")
+                );
+            }
+        }
+        // That check runs over every credential before the binding rule.
+        let named = json!({"issuer": f.device.did,
+                           "credentialSubject": {"parentGrantDigest": "uEiA"}});
+        assert_eq!(
+            reason(check(&[named, json!("x")], &roots, &[])),
+            "credential 1 is not a JSON object"
+        );
+        // An older nested sub-grant made under another root's grant: refused
+        // from its fields, with no key looked up (the roots are empty).
+        let other = sign(
+            &f.impostor,
+            intent(
+                "read",
+                "calendar",
+                "https://cal.example/team",
+                json!({"delegatee": f.device.did}),
+            ),
+            "urn:uuid:00000000-0000-4000-8000-000000000020",
+        );
+        let link = |grant: &Value| {
+            json!({"issuer": grant["issuer"], "subject": f.device.did,
+                   "parentCredential": grant})
+        };
+        let nested = json!({"issuer": f.device.did, "credentialSubject": {
+            "intent": {"action": "read", "delegatee": f.impostor.did},
+            "delegationChain": [link(&other)]}});
+        assert_eq!(
+            reason(check(
+                &[f.grant.clone(), nested.clone(), good.clone()],
+                &none,
+                &[]
+            )),
+            "credential 1: delegation_parent_mismatch"
+        );
+        // An action that embeds a chain ending somewhere else.
+        let elsewhere = json!({"issuer": f.device.did, "credentialSubject": {
+            "intent": {"action": "read"}, "delegationChain": [link(&other)]}});
+        assert_eq!(
+            reason(check(&[f.grant.clone(), elsewhere], &none, &[])),
+            "credential 1: delegation_parent_mismatch"
+        );
+        // Binding fields of the wrong shape.
+        for subject in [
+            json!({"delegationChain": null}),
+            json!({"delegationChain": {}}),
+            json!({"parentGrantDigest": null}),
+            json!({"parentGrantDigest": grant_chain::grant_digest(&f.grant).unwrap(),
+                   "delegationChain": [link(&f.grant)]}),
+        ] {
+            let sub = json!({"issuer": f.device.did, "credentialSubject": subject});
+            assert_eq!(
+                reason(check(&[f.grant.clone(), sub, good.clone()], &none, &[])),
+                "credential 1: malformed_delegation"
+            );
+        }
     }
 
     #[test]

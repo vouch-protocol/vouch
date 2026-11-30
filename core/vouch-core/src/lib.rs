@@ -22,6 +22,7 @@ pub mod keys;
 pub mod mldsa_check;
 pub mod multikey;
 pub mod pq;
+mod py_printable;
 pub mod reasoning;
 pub mod recovery;
 pub mod recovery_json;

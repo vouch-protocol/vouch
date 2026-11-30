@@ -145,9 +145,12 @@ public class VouchFleetTests
     [Fact]
     public void SubGrantsMustNameTheCredentialBeforeThem()
     {
-        // The shared fleet cases: credential 0 may not carry a parentGrantDigest,
-        // and a later one that carries one must carry the digest of the one before.
+        // The shared fleet cases: credential 0 is a root grant, a later one with
+        // a parentGrantDigest carries the digest of the one before, and a later
+        // one with a delegationChain ends it at the one before. Binding fields
+        // of the wrong shape are malformed.
         var vec = JsonDocument.Parse(File.ReadAllText("flat-delegation-vector.json")).RootElement;
+        Assert.True(vec.GetProperty("fleet").GetArrayLength() >= 11);
         foreach (var c in vec.GetProperty("fleet").EnumerateArray())
         {
             var creds = c.GetProperty("credentials").EnumerateArray().Select(x => x.GetRawText()).ToList();
@@ -159,10 +162,26 @@ public class VouchFleetTests
             string name = c.GetProperty("name").GetString()!;
             var result = VouchFleet.VerifyDelegatedChain(creds, roots);
             var expected = c.GetProperty("expected");
+            // A text that is not a JSON object is refused first, wherever it sits.
+            for (int i = 0; i < creds.Count; i++)
+            {
+                foreach (string odd in new[] { "null", "[]", "not json" })
+                {
+                    var bent = new List<string>(creds) { [i] = odd };
+                    Assert.Equal($"credential {i} is not a JSON object",
+                        VouchFleet.VerifyDelegatedChain(bent, new Dictionary<string, string>()).Reason);
+                }
+            }
             if (expected.ValueKind == JsonValueKind.String)
             {
+                int index = c.GetProperty("index").GetInt32();
                 Assert.False(result.Ok, name);
-                Assert.Equal($"credential {c.GetProperty("index").GetInt32()}: {expected.GetString()}", result.Reason);
+                Assert.Equal($"credential {index}: {expected.GetString()}", result.Reason);
+                using var problem = JsonDocument.Parse(Vouch.PresentedChainProblem(creds));
+                Assert.Equal(index, problem.RootElement.GetProperty("index").GetInt32());
+                Assert.Equal(expected.GetString(), problem.RootElement.GetProperty("code").GetString());
+                // Refused from the fields alone: no root key is needed.
+                Assert.Equal(result.Reason, VouchFleet.VerifyDelegatedChain(creds, new Dictionary<string, string>()).Reason);
             }
             else
             {

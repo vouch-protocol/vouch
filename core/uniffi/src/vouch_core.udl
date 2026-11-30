@@ -65,7 +65,9 @@ namespace vouch_core {
     string grant_digest(string grant_json);
     // The fleet binding rule over credentials presented one by one, root first
     // (each its JSON text): "null", or {"index", "code", "reason"} for the
-    // first credential whose parentGrantDigest does not bind it.
+    // first credential that is not bound to the one before it (by its
+    // parentGrantDigest, or by the last link of its delegationChain) or whose
+    // binding fields are malformed.
     string presented_chain_problem(sequence<string> credentials);
     // A fleet chain (credentials presented one by one, root first, each its
     // JSON text), checked as the reference vouch.fleet.verify_delegated_chain

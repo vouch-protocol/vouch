@@ -444,8 +444,16 @@ pub fn verify_delegation_chain(
 /// Verify a credential's embedded `delegationChain` under `opts`. Returns
 /// `None` when the chain is valid (or absent), otherwise the reason code.
 ///
-/// Order: the chain's shape (a `delegationChain` of null, `{}`, `""`, 0 or
-/// false is malformed), the size guard (1 MiB of JCS) and any explicit depth
+/// Order: first the credential's own binding fields
+/// ([`grant_chain::binding_fields_problem`]: a present `delegationChain` is a
+/// list, so null, `{}`, `""`, 0 or false is malformed; a present
+/// `parentGrantDigest` is a string; and the credential does not carry a digest
+/// together with a non-empty `delegationChain`; else "malformed_delegation").
+/// Every verify path ([`crate::credentials::verify_with_keys`] and the entry
+/// points over it) runs this, so it is the credential shape check for those
+/// fields everywhere. A sub-grant with a string digest and no chain passes
+/// here; its grant chain is checked apart. Then the size guard (1 MiB of JCS)
+/// and any explicit depth
 /// budget, the trusted roots, then a pre-filter from the link fields alone
 /// (each link's issuer is the previous link's subject, and the first issuer
 /// is a trusted root), all before any key is resolved or signature checked.
@@ -472,6 +480,12 @@ pub fn verify_delegation_chain_with(
     if !credential.is_object() {
         return malformed();
     }
+    // The credential's own binding fields: a present delegationChain must be
+    // a list and a present parentGrantDigest a string (null, {}, "", 0 or
+    // false is malformed, never absent, D29), never both a digest and a chain.
+    if let Some(reason) = grant_chain::binding_fields_problem(&credential["credentialSubject"]) {
+        return Some(reason.into());
+    }
     let chain_value = match credential
         .get("credentialSubject")
         .and_then(|s| s.get("delegationChain"))
@@ -479,7 +493,7 @@ pub fn verify_delegation_chain_with(
         None => return None,
         Some(Value::Array(a)) if a.is_empty() => return None,
         Some(v @ Value::Array(_)) => v,
-        // null is never "absent" (D29); any other shape is malformed.
+        // Refused above: a delegationChain that is not a list.
         Some(_) => return malformed(),
     };
     let chain = chain_value.as_array().expect("checked above");
