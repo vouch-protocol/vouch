@@ -838,3 +838,172 @@ func TestDeepCopyJSONSharesNothing(t *testing.T) {
 		t.Fatalf("editing the copy edited the original: %v", value)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// The grant chain helpers: grants that are not objects, malformed roots,
+// copies, and parents with no JCS form
+// ---------------------------------------------------------------------------
+
+const noIntentObject = "Delegation refused: the parent grant carries no intent object"
+
+func TestTheHelpersRefuseAGrantThatIsNotAnObject(t *testing.T) {
+	p := newFlatParties(t)
+	c := newRulesChain(t, p)
+	nested := nestedGrant(t, p.a, c.g1, grantTo(p.b.DID(), nil), 1800)
+	for name, grants := range map[string][]map[string]any{
+		"alone":        {nil},
+		"last":         {c.g1, nil},
+		"first":        {nil, c.g1},
+		"before_older": {nil, nested},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := checkGrantChain(grants, readIntent(nil))
+			wantErrExactly(t, err, noIntentObject)
+			_, err = chainLinks(grants, readIntent(nil))
+			wantErrExactly(t, err, noIntentObject)
+		})
+	}
+}
+
+func TestTheHelpersRefuseAGrantWhoseSubjectCarriesNoIntent(t *testing.T) {
+	p := newFlatParties(t)
+	c := newRulesChain(t, p)
+	noIntent := deepCopy(t, c.g2)
+	delete(noIntent["credentialSubject"].(map[string]any), "intent")
+	noSubject := deepCopy(t, c.g2)
+	noSubject["credentialSubject"] = "subject"
+	for name, bad := range map[string]map[string]any{"no_intent": noIntent, "no_subject": noSubject} {
+		t.Run(name, func(t *testing.T) {
+			_, err := checkGrantChain([]map[string]any{c.g1, bad}, readIntent(nil))
+			wantErrExactly(t, err, noIntentObject)
+			_, err = chainLinks([]map[string]any{c.g1, bad}, readIntent(nil))
+			wantErrExactly(t, err, noIntentObject)
+			_, err = GrantChain([]map[string]any{c.g1}, bad)
+			wantErrExactly(t, err, noIntentObject)
+		})
+	}
+	// The exported entry point never hands a nil grant to the helpers.
+	_, err := GrantChain([]map[string]any{c.g1}, nil)
+	wantErrExactly(t, err, "grant must be a signed grant (a dict)")
+	_, err = GrantChain([]map[string]any{nil}, c.g2)
+	wantErrExactly(t, err, "Delegation refused: every grant in the grant chain must be an object")
+}
+
+func TestAMalformedFirstGrantIsNamedAsMalformed(t *testing.T) {
+	p := newFlatParties(t)
+	editIntent := func(key string, value any) map[string]any {
+		g := mustSign(t, p.root, SignOptions{Intent: grantTo(p.a.DID(), nil), ValidSeconds: 3600})
+		return resign(t, p.root, g, func(cred, _ map[string]any) {
+			cred["credentialSubject"].(map[string]any)["intent"].(map[string]any)[key] = value
+		})
+	}
+	for _, dimension := range []string{"rate", "policy", "action", "resource", "time"} {
+		t.Run(dimension, func(t *testing.T) {
+			var g1 map[string]any
+			switch dimension {
+			case "rate":
+				g1 = rawCred(t, p.root, grantTo(p.a.DID(), map[string]any{"rate": "lots"}), 3600, nil)
+			case "policy":
+				g1 = rawCred(t, p.root, grantTo(p.a.DID(), map[string]any{"policy": []any{"not", "an", "object"}}), 3600, nil)
+			case "action":
+				g1 = editIntent("action", 7.0)
+			case "resource":
+				g1 = editIntent("resource", 7.0)
+			default:
+				g := mustSign(t, p.root, SignOptions{Intent: grantTo(p.a.DID(), nil), ValidSeconds: 3600})
+				g1 = resign(t, p.root, g, func(cred, _ map[string]any) { cred["validUntil"] = "soon" })
+			}
+			g2 := rawCred(t, p.a, grantTo(p.b.DID(), nil), 600, map[string]any{ParentGrantDigestField: mustDigest(t, g1)})
+			want := "Delegation refused: grant 1 of the grant chain has a malformed '" + dimension + "'"
+			_, err := checkGrantChain([]map[string]any{g1, g2}, readIntent(nil))
+			wantErrExactly(t, err, want)
+			for _, intent := range []map[string]any{readIntent(nil), grantTo(p.c.DID(), nil)} {
+				_, err := p.b.Sign(SignOptions{Intent: intent, ParentChain: []map[string]any{g1, g2}, ValidSeconds: 60})
+				wantErrExactly(t, err, want)
+			}
+			_, err = GrantChain([]map[string]any{g1}, g2)
+			wantErrExactly(t, err, want)
+		})
+	}
+}
+
+func TestAMalformedLaterGrantIsStillBroader(t *testing.T) {
+	p := newFlatParties(t)
+	c := newRulesChain(t, p)
+	g2 := rawCred(t, p.a, grantTo(p.b.DID(), map[string]any{"rate": "lots"}), 1800,
+		map[string]any{ParentGrantDigestField: mustDigest(t, c.g1)})
+	_, err := checkGrantChain([]map[string]any{c.g1, g2}, readIntent(nil))
+	wantErrExactly(t, err, broaderPrefix+"'rate'")
+}
+
+func TestGrantChainReturnsCopies(t *testing.T) {
+	p := newFlatParties(t)
+	c := newRulesChain(t, p)
+	given := []map[string]any{c.g1, c.g2}
+	before := jsonRoundTrip(t, map[string]any{"chain": linkList(given)})
+	handoff := mustGrantChain(t, []map[string]any{c.g1}, c.g2)
+	if !sameJCS(t, linkList(handoff), linkList(given)) {
+		t.Fatal("the copy differs from the grants")
+	}
+	if sameMap(handoff[0], c.g1) || sameMap(handoff[1], c.g2) ||
+		sameMap(handoff[1]["credentialSubject"], c.g2["credentialSubject"]) {
+		t.Fatal("the grant chain shares an object with the grants")
+	}
+	handoff[0]["credentialSubject"].(map[string]any)["intent"].(map[string]any)["action"] = "write"
+	proof, ok := handoff[1]["proof"].(map[string]any)
+	if !ok {
+		t.Fatalf("proof %T", handoff[1]["proof"])
+	}
+	proof["proofValue"] = "z"
+	if !sameJCS(t, map[string]any{"chain": linkList(given)}, before) {
+		t.Fatal("editing the grant chain edited the grants")
+	}
+
+	// A chain passed in is copied too.
+	handed := mustGrantChain(t, []map[string]any{c.g1}, c.g2)
+	sub := mustSign(t, p.b, SignOptions{Intent: grantTo(p.c.DID(), nil), ParentChain: handed, ValidSeconds: 600})
+	longer := mustGrantChain(t, handed, sub)
+	if !sameJCS(t, linkList(longer[:2]), linkList(handed)) || sameMap(longer[0], handed[0]) ||
+		sameMap(longer[1], handed[1]) || sameMap(longer[2], sub) {
+		t.Fatal("the longer chain shares an object with the chain or the grant passed in")
+	}
+}
+
+const parentNotPlain = "Delegation refused: the parent grant is not plain JSON, so it has no digest"
+
+func TestASubGrantUnderAParentWithNoJCSFormIsRefused(t *testing.T) {
+	p := newFlatParties(t)
+	c := newRulesChain(t, p)
+	// A signed grant that then had a NaN written into it: it has no JCS form,
+	// so no digest.
+	nanGrant := func(s *Signer, intent map[string]any, validSeconds int, fields map[string]any) map[string]any {
+		g := rawCred(t, s, intent, validSeconds, fields)
+		g["credentialSubject"].(map[string]any)["intent"].(map[string]any)["note"] = math.NaN()
+		return g
+	}
+	badRoot := nanGrant(p.root, grantTo(p.a.DID(), nil), 3600, nil)
+	_, err := p.a.Sign(SignOptions{Intent: grantTo(p.b.DID(), nil), ParentCredential: badRoot, ValidSeconds: 60})
+	wantErrExactly(t, err, parentNotPlain)
+	if errors.Is(err, ErrGrantDigest) {
+		t.Fatal("the refusal is a digest error")
+	}
+	_, err = p.a.SignHybrid(SignOptions{Intent: grantTo(p.b.DID(), nil), ParentCredential: badRoot, ValidSeconds: 60})
+	wantErrExactly(t, err, parentNotPlain)
+
+	// The direct parent of a grant chain.
+	badMid := nanGrant(p.a, grantTo(p.b.DID(), nil), 1800, map[string]any{ParentGrantDigestField: mustDigest(t, c.g1)})
+	_, err = p.b.Sign(SignOptions{Intent: grantTo(p.c.DID(), nil), ParentChain: []map[string]any{c.g1, badMid}, ValidSeconds: 60})
+	wantErrExactly(t, err, parentNotPlain)
+
+	// An older nested grant whose embedded grant has no JCS form.
+	nested := nestedGrant(t, p.a, c.g1, grantTo(p.b.DID(), nil), 1800)
+	links := nested["credentialSubject"].(map[string]any)["delegationChain"].([]any)
+	links[0].(map[string]any)["parentCredential"].(map[string]any)["credentialSubject"].(map[string]any)["intent"].(map[string]any)["note"] = math.Inf(1)
+	_, err = p.b.Sign(SignOptions{Intent: readIntent(nil), ParentCredential: nested, ValidSeconds: 60})
+	wantErrExactly(t, err, parentNotPlain)
+
+	// GrantDigest itself still reports the kind of error.
+	if _, err := GrantDigest(badRoot); !errors.Is(err, ErrGrantDigest) {
+		t.Fatalf("GrantDigest: %v", err)
+	}
+}

@@ -579,19 +579,8 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 			IssuerMLDSA44Key: cfg.mldsa44,
 			ClockSkewSeconds: cfg.skew,
 		}
-		if !checkCredentialStatusAt(credential, statusOpts, now).OK {
+		if !statusAccepted(credential, chainGrants, statusOpts, cfg.rootKeys, cfg.keyResolver, cfg.mldsaResolver, now) {
 			return false, nil, nil
-		}
-		for _, grant := range chainGrants {
-			if _, carries := grant["credentialStatus"]; !carries {
-				continue
-			}
-			grantOpts := statusOpts
-			grantOpts.IssuerKey = resolveChainKey(issuerOf(grant), cfg.rootKeys, cfg.keyResolver)
-			grantOpts.IssuerMLDSA44Key = resolveChainMLDSA44Key(issuerOf(grant), cfg.mldsaResolver)
-			if grantOpts.IssuerKey == nil || !checkCredentialStatusAt(grant, grantOpts, now).OK {
-				return false, nil, nil
-			}
 		}
 	}
 
@@ -642,6 +631,39 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		ParentGrantDigest: asString(subject[ParentGrantDigestField]),
 	}
 	return true, passport, nil
+}
+
+// statusAccepted runs the strict status check on a verified credential and on
+// each of its delegation grants that carries a status entry, each against a
+// list signed by that credential's own issuer: opts holds the credential
+// issuer's keys, and a grant issuer's keys come from rootKeys, keyResolver
+// (or its did:key) and mldsaResolver. It is false when any entry is revoked or
+// suspended, or its status cannot be established (with no fetcher, a status
+// entry never can).
+func statusAccepted(
+	credential map[string]any,
+	grants []map[string]any,
+	opts StatusCheckOptions,
+	rootKeys map[string]ed25519.PublicKey,
+	keyResolver KeyResolver,
+	mldsaResolver MLDSA44KeyResolver,
+	now time.Time,
+) bool {
+	if !checkCredentialStatusAt(credential, opts, now).OK {
+		return false
+	}
+	for _, grant := range grants {
+		if _, carries := grant["credentialStatus"]; !carries {
+			continue
+		}
+		grantOpts := opts
+		grantOpts.IssuerKey = resolveChainKey(issuerOf(grant), rootKeys, keyResolver)
+		grantOpts.IssuerMLDSA44Key = resolveChainMLDSA44Key(issuerOf(grant), mldsaResolver)
+		if grantOpts.IssuerKey == nil || !checkCredentialStatusAt(grant, grantOpts, now).OK {
+			return false
+		}
+	}
+	return true
 }
 
 // linksFromGrants builds the passport's chain from the signed grants, never

@@ -330,7 +330,31 @@ func (s *Signer) unsignedCredential(opts SignOptions) (map[string]any, error) {
 // grant of the chain and no digest. Either way the window is clamped to the
 // direct parent grant, which sits inside every grant above it (the chain
 // check refuses a grant that outlives, or starts before, a grant above it).
+//
+// A parent grant with no JCS form (a NaN or infinite number, text that is not
+// UTF-8, or a type JSON cannot carry) has no digest, so a sub-grant cannot
+// name it: the error is parentNotPlainJSON, which does not wrap
+// ErrGrantDigest.
 func (s *Signer) delegationFromParent(
+	grants []map[string]any,
+	intent map[string]any,
+	validFrom time.Time,
+	validSeconds int,
+) ([]map[string]any, string, time.Time, int, error) {
+	links, digest, from, seconds, err := s.delegationFromGrants(grants, intent, validFrom, validSeconds)
+	if errors.Is(err, ErrGrantDigest) {
+		err = errors.New(parentNotPlainJSON)
+	}
+	return links, digest, from, seconds, err
+}
+
+// parentNotPlainJSON is the refusal when a signer is handed a parent grant
+// that has no JCS form.
+const parentNotPlainJSON = "Delegation refused: the parent grant is not plain JSON, so it has no digest"
+
+// delegationFromGrants is delegationFromParent before a digest error is
+// named for the signer.
+func (s *Signer) delegationFromGrants(
 	grants []map[string]any,
 	intent map[string]any,
 	validFrom time.Time,

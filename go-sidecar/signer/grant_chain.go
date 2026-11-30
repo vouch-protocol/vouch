@@ -576,7 +576,16 @@ func delegationLink(grant map[string]any, intent map[string]any) (map[string]any
 //
 // Every link is a deep copy: the result shares no object with grants, intent
 // or the links a nested grant embeds.
+//
+// Every grant is checked first: a grant that is not an object (nil) or whose
+// subject carries no intent object is refused with "Delegation refused: the
+// parent grant carries no intent object".
 func chainLinks(grants []map[string]any, intent map[string]any) ([]map[string]any, error) {
+	for _, grant := range grants {
+		if _, err := intentOf(grant); err != nil {
+			return nil, err
+		}
+	}
 	var links []map[string]any
 	start := 0
 	for j := len(grants) - 1; j >= 0; j-- {
@@ -671,16 +680,21 @@ func chainIssuer(grant map[string]any) any {
 //
 // The rules, in order (first failure wins):
 //
-//   - each grant is a signed credential with an intent, issued by a DID string
-//     (an issuer object's string id counts, and the link carries the string);
+//   - each grant is an object (not nil) whose subject carries an intent
+//     object ("Delegation refused: the parent grant carries no intent
+//     object"), is signed, and is issued by a DID string (an issuer object's
+//     string id counts, and the link carries the string);
 //   - each grant's delegatee is the next grant's issuer;
 //   - a link copied from an older nested grant names that grant's issuer and
 //     delegatee (chainLinks);
 //   - every grant is bound to the grant before it (chainBindingProblem);
-//   - with two grants or more, no grant is broader than the grants before it
-//     on any dimension, time included (attenuation.FirstBroaderStep over the
-//     grants), so a window clamped to the last grant sits inside every grant
-//     above it.
+//   - with two grants or more: the first grant writes down every dimension in
+//     a form that can be compared, time included ("Delegation refused: grant
+//     1 of the grant chain has a malformed '{dimension}'",
+//     attenuation.MalformedDimension), and no grant is broader than the
+//     grants before it on any dimension, time included
+//     (attenuation.FirstBroaderStep over the grants), so a window clamped to
+//     the last grant sits inside every grant above it.
 //
 // Who the last delegatee is, and whether intent stays inside the chain, are
 // the signer's checks. No signature is checked here: the verifier checks
@@ -731,6 +745,13 @@ func checkGrantChain(grants []map[string]any, intent map[string]any) ([]map[stri
 		for i, grant := range grants {
 			views[i] = attenuation.CapabilityView(grant, true)
 		}
+		// A malformed bound on the first grant is named as such: nothing in
+		// the chain can be shown to sit inside it.
+		if dimension := attenuation.MalformedDimension(views[0]); dimension != "" {
+			return nil, fmt.Errorf(
+				"Delegation refused: grant 1 of the grant chain has a malformed %s", pyRepr(dimension),
+			)
+		}
 		if dimension := attenuation.FirstBroaderStep(views); dimension != "" {
 			return nil, fmt.Errorf(
 				"Delegation refused: a grant in the grant chain is broader than the grant before it on %s",
@@ -767,6 +788,9 @@ func chainCapability(grants []map[string]any, includeTime bool) (map[string]any,
 //	sub, _ := s.Sign(signer.SignOptions{Intent: intentFor(helperDID), ParentChain: myGrants})
 //	handoff, err := signer.GrantChain(myGrants, sub)
 //
+// The result is a deep copy: it shares no map or slice with parent or grant,
+// so changing one never changes the other.
+//
 // It refuses a grant that names no delegatee, is not issued by the delegatee
 // of the last parent grant, or is not bound to it, and a chain that breaks a
 // rule of the binding check.
@@ -789,7 +813,11 @@ func GrantChain(parent []map[string]any, grant map[string]any) ([]map[string]any
 	if _, err := checkGrantChain(full, grantIntent); err != nil {
 		return nil, err
 	}
-	return full, nil
+	out := make([]map[string]any, len(full))
+	for i, g := range full {
+		out[i], _ = deepCopyJSON(g).(map[string]any)
+	}
+	return out, nil
 }
 
 // isProofContainer reports whether a proof value is an object or a list (a
