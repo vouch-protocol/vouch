@@ -49,7 +49,12 @@ randomized).
   `digest` exactly.
 - `cases`: the `vector.json` case shape, `{name, note, now, trustedRoots,
   credential, expected}`. Evaluate `verify_delegation_chain` at `now`;
-  `expected` is null for a valid chain, otherwise the reason code.
+  `expected` is null for a valid chain, otherwise the reason code. The
+  `top_level_*` cases check the verified credential's own binding fields,
+  which the full verifiers check in their shape check too: a
+  `parentGrantDigest` that is not a string, or a digest together with a
+  non-empty `delegationChain`, is `malformed_delegation`. A sub-grant with a
+  string digest and no chain is valid on its own.
 - `generated`: `{name, note, form, links, now, trustedRoots,
   expectedChainBytes, expectedCredentialDigest, expected}`. Chains too large to
   check in (200 flat links, the nested form at 9 and 10 links). Build the chain
@@ -58,7 +63,16 @@ randomized).
 - `fleet`: `{name, note, trustedRoots, credentials, expected, index}`.
   Credentials presented one by one, root first, to the fleet verifier;
   `trustedRoots` maps a DID to its Multikey. A refusal reads
-  `credential {index}: {expected}`.
+  `credential {index}: {expected}`. Before any key is looked up, each
+  credential in order: a binding field of the wrong type, or a digest together
+  with a non-empty `delegationChain`, is `malformed_delegation`; credential 0
+  carries neither a digest nor a non-empty `delegationChain`; a later
+  credential with a digest carries the digest of the credential before it; a
+  later credential with a non-empty `delegationChain` (an older nested
+  sub-grant, or an action that embeds its chain) ends it with a link whose
+  `parentCredential` is JCS-equal to the credential before it. Anything else
+  is `delegation_parent_mismatch`; a credential with neither binding is read
+  as before.
 
 ## Vector format
 

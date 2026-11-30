@@ -1,5 +1,5 @@
 {
-  "description": "Flat delegation chains. A sub-grant names the grant it was made under in credentialSubject.parentGrantDigest: the digest of that whole grant, proof included, 'u' + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). A credential signed under a grant chain carries one delegationChain link per grant, root first. `digests`: grant_digest(grant) must equal `digest`, compared as exact strings. `cases`: the format of vector.json; evaluate verify_delegation_chain at `now` with `trustedRoots`. The binding rule runs at the end of the pre-filter, only when every link's parentCredential is an object, link by link: a parentGrantDigest that is not a string, a delegationChain that is not a list, or a digest together with a non-empty embedded chain is malformed_delegation; the first link's grant must carry neither; every later link's grant must carry the digest of the grant before it or (the older nested form) embed a chain JCS-equal to the links before it; otherwise delegation_parent_mismatch. `generated`: build the chain the `generator` entry describes for the case's `form` and `links`; the JCS length of its delegationChain must be `expectedChainBytes` and grant_digest of the credential `expectedCredentialDigest` (the flat_N_links cases are the same construction). `fleet`: credentials presented one by one, root first, to the fleet verifier with `trustedRoots` (DID to Multikey); credential 0 may not carry a parentGrantDigest, and a later one that carries one must carry the digest of the credential before it. `expected` is null when the chain verifies, otherwise the code, and the fleet refusal is 'credential {index}: {expected}'. Fleet credentials stay valid until 2126, so check them at the time of the run.",
+  "description": "Flat delegation chains. A sub-grant names the grant it was made under in credentialSubject.parentGrantDigest: the digest of that whole grant, proof included, 'u' + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). A credential signed under a grant chain carries one delegationChain link per grant, root first. `digests`: grant_digest(grant) must equal `digest`, compared as exact strings. `cases`: the format of vector.json; evaluate verify_delegation_chain at `now` with `trustedRoots`. First the verified credential's own binding fields (the full verifiers apply the same rule in their shape check): a parentGrantDigest that is not a string, a delegationChain that is not a list, or a digest together with a non-empty delegationChain is malformed_delegation; a string digest and no chain is valid by itself. The binding rule runs at the end of the pre-filter, only when every link's parentCredential is an object, link by link: a parentGrantDigest that is not a string, a delegationChain that is not a list, or a digest together with a non-empty embedded chain is malformed_delegation; the first link's grant must carry neither; every later link's grant must carry the digest of the grant before it or (the older nested form) embed a chain JCS-equal to the links before it; otherwise delegation_parent_mismatch. `generated`: build the chain the `generator` entry describes for the case's `form` and `links`; the JCS length of its delegationChain must be `expectedChainBytes` and grant_digest of the credential `expectedCredentialDigest` (the flat_N_links cases are the same construction). `fleet`: credentials presented one by one, root first, to the fleet verifier with `trustedRoots` (DID to Multikey), checked in order before any key is looked up: a parentGrantDigest that is not a string, a delegationChain that is not a list, or a digest together with a non-empty delegationChain is malformed_delegation; credential 0 may carry neither a digest nor a non-empty delegationChain; a later credential with a digest must carry the digest of the credential before it; a later credential with a non-empty delegationChain must end it with a link whose parentCredential is an object JCS-equal to the credential before it; otherwise delegation_parent_mismatch. A credential with neither is read as before. `expected` is null when the chain verifies, otherwise the code, and the fleet refusal is 'credential {index}: {expected}'. Fleet credentials stay valid until 2126, so check them at the time of the run.",
   "spec": "Specification 9.2 and 9.3 (v1.7 draft): flat delegation chains",
   "version": "1.0",
   "generator": {
@@ -5156,7 +5156,7 @@
               "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
               "subject": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
               "intent": {
-                "action": "update",
+                "action": "read",
                 "target": "calendar",
                 "resource": "https://calendar.example.com/team",
                 "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
@@ -5250,7 +5250,7 @@
           "created": "2026-11-10T00:00:00Z",
           "verificationMethod": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG#key-1",
           "proofPurpose": "assertionMethod",
-          "proofValue": "ziUxCy1thmpUV1brScAjgRqyTfADa9MB2YxKeixSw1dFyTASDGykhtiXUY7Y7dgkrBHj34U6vnogBWYextkCM2JZ"
+          "proofValue": "z52de9ozVSRz7fywHwmGpmfo37A9voa4E8s89EfFj3NERrStYFLn3QHLcmkgGPxt626ygvYT5JRfRvHXo6hh8qLgF"
         }
       },
       "expected": "delegation_signature_invalid"
@@ -5353,6 +5353,265 @@
         }
       },
       "expected": "delegation_link_unsigned"
+    },
+    {
+      "name": "top_level_sub_grant_alone",
+      "note": "a's sub-grant verified on its own: a string digest and no chain is valid by itself (whether it was made under a trusted chain is checked with its grant chain)",
+      "now": "2026-11-10T12:00:00Z",
+      "trustedRoots": [
+        "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
+      ],
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-b000-000000000002",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+        "validFrom": "2026-11-10T00:00:00Z",
+        "validUntil": "2026-11-11T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "read",
+            "target": "calendar",
+            "resource": "https://calendar.example.com/team",
+            "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
+          },
+          "parentGrantDigest": "uEiCJcGBDXiN3XLgg5yQXBbX0UV019vMoX1n9_Ttuka1VAQ"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-10T00:00:00Z",
+          "verificationMethod": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4GpJiY462HA599t66d9XB9CJJ7WakkBX41zVrnkeNNdvUxCQhxwvgVyVcHeR6V7fuvh58ZmPDjEq2sLFRxMbtTY5"
+        }
+      },
+      "expected": null
+    },
+    {
+      "name": "top_level_digest_null",
+      "note": "the verified credential's own parentGrantDigest is null: present, and not a string",
+      "now": "2026-11-10T12:00:00Z",
+      "trustedRoots": [
+        "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
+      ],
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-b000-000000000060",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+        "validFrom": "2026-11-10T00:00:00Z",
+        "validUntil": "2026-11-11T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "read",
+            "target": "calendar",
+            "resource": "https://calendar.example.com/team",
+            "delegatee": "did:key:z6MkexEywod2S3XzCDdXJFopKi6MvhQ7fNhPCLqbVionQsNX"
+          },
+          "parentGrantDigest": null
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-10T00:00:00Z",
+          "verificationMethod": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zPcqZy7T8UFaqSNQXc4FWYtKEaFBVABnYkipdPYd8bFnRGtC2s36bCNVvv978nWKeWtHjMNjLAJtqRKigJxdDgUi"
+        }
+      },
+      "expected": "malformed_delegation"
+    },
+    {
+      "name": "top_level_digest_number",
+      "note": "the verified credential's own parentGrantDigest is 5: present, and not a string",
+      "now": "2026-11-10T12:00:00Z",
+      "trustedRoots": [
+        "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
+      ],
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-b000-000000000061",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+        "validFrom": "2026-11-10T00:00:00Z",
+        "validUntil": "2026-11-11T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "read",
+            "target": "calendar",
+            "resource": "https://calendar.example.com/team",
+            "delegatee": "did:key:z6MkexEywod2S3XzCDdXJFopKi6MvhQ7fNhPCLqbVionQsNX"
+          },
+          "parentGrantDigest": 5
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-10T00:00:00Z",
+          "verificationMethod": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z39Eh8JE4NPfp8c5QkJ8aGUEc3MYgha7P9R2cjqEhraLFzhVKF9fJUV5JSkrng67DdRy26aa1udgaavKZXtreDHQ8"
+        }
+      },
+      "expected": "malformed_delegation"
+    },
+    {
+      "name": "top_level_digest_and_chain",
+      "note": "b's credential carries a delegationChain and also a parentGrantDigest (the digest of its last grant): never both",
+      "now": "2026-11-10T12:00:00Z",
+      "trustedRoots": [
+        "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
+      ],
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-b000-000000000062",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+        "validFrom": "2026-11-10T00:00:00Z",
+        "validUntil": "2026-11-11T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "read",
+            "target": "calendar",
+            "resource": "https://calendar.example.com/team"
+          },
+          "delegationChain": [
+            {
+              "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+              "subject": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+              "intent": {
+                "action": "read",
+                "target": "calendar",
+                "resource": "https://calendar.example.com/team",
+                "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
+              },
+              "validFrom": "2026-11-10T00:00:00Z",
+              "validUntil": "2026-11-11T00:00:00Z",
+              "parentProofValue": "z3axSD8xJRCtyc3BxcdzaYthAkZPtEdtnMWW1wchqv5tJdp9JHSZ3GcfTefk4PxG",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00000000-0000-4000-b000-000000000001",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                "validFrom": "2026-11-10T00:00:00Z",
+                "validUntil": "2026-11-11T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": "read",
+                    "target": "calendar",
+                    "resource": "https://calendar.example.com/team",
+                    "delegatee": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
+                  }
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-11-10T00:00:00Z",
+                  "verificationMethod": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z3axSD8xJRCtyc3BxcdzaYthAkZPtEdtnMWW1wchqv5tJdp9JHSZ3GcfTefk4PxGkMRCmjHyMA5TjsvdN7YtFuv9X"
+                }
+              }
+            },
+            {
+              "issuer": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+              "subject": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+              "intent": {
+                "action": "read",
+                "target": "calendar",
+                "resource": "https://calendar.example.com/team"
+              },
+              "validFrom": "2026-11-10T00:00:00Z",
+              "validUntil": "2026-11-11T00:00:00Z",
+              "parentProofValue": "z4GpJiY462HA599t66d9XB9CJJ7WakkBX41zVrnkeNNdvUxCQhxwvgVyVcHeR6V7",
+              "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "id": "urn:uuid:00000000-0000-4000-b000-000000000002",
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
+                "issuer": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+                "validFrom": "2026-11-10T00:00:00Z",
+                "validUntil": "2026-11-11T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": "read",
+                    "target": "calendar",
+                    "resource": "https://calendar.example.com/team",
+                    "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
+                  },
+                  "parentGrantDigest": "uEiCJcGBDXiN3XLgg5yQXBbX0UV019vMoX1n9_Ttuka1VAQ"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-11-10T00:00:00Z",
+                  "verificationMethod": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4GpJiY462HA599t66d9XB9CJJ7WakkBX41zVrnkeNNdvUxCQhxwvgVyVcHeR6V7fuvh58ZmPDjEq2sLFRxMbtTY5"
+                }
+              }
+            }
+          ],
+          "parentGrantDigest": "uEiCp4qnLMMuZaOnNiPQkP7d62xVdcjlqfkA2K0XOemu14A"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-10T00:00:00Z",
+          "verificationMethod": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zXecvuap2KMcnnuhsU3Ba4bu5xReYpBrwUykQsZvWAQw2NR1mthkife2ZuZu6iYkJcB9sWGUwkiS8BnNjfkwax2n"
+        }
+      },
+      "expected": "malformed_delegation"
     }
   ],
   "generated": [
@@ -6451,6 +6710,1066 @@
       ],
       "expected": "malformed_delegation",
       "index": 1
+    },
+    {
+      "name": "fleet_nested_sub_grant_from_another_root",
+      "note": "a holds grants from two trusted roots; its older nested sub-grant made under the second root's grant is presented after the first root's grant: the chain it embeds does not end at credential 0",
+      "trustedRoots": {
+        "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN": "z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+        "did:key:z6MkpWr7NYHEvpnKxxC1whi1HLuLMvFaFUJoZiPJpcuevAdu": "z6MkpWr7NYHEvpnKxxC1whi1HLuLMvFaFUJoZiPJpcuevAdu"
+      },
+      "credentials": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-b000-000000000044",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+          "validFrom": "2026-11-10T00:00:00Z",
+          "validUntil": "2126-11-10T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "calendar",
+              "resource": "https://calendar.example.com/team",
+              "delegatee": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-10T00:00:00Z",
+            "verificationMethod": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zP4L8AaDF97gBx4NuCiQs1AtBS9Swnp9gDcNjHepAe8ipf5vwt1kMVeHvRq1ktugV2S5zTkjqSC9D3c4rrqjSQC6"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-b000-000000000052",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+          "validFrom": "2026-11-10T00:00:00Z",
+          "validUntil": "2126-11-10T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "calendar",
+              "resource": "https://calendar.example.com/team",
+              "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
+            },
+            "delegationChain": [
+              {
+                "issuer": "did:key:z6MkpWr7NYHEvpnKxxC1whi1HLuLMvFaFUJoZiPJpcuevAdu",
+                "subject": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+                "intent": {
+                  "action": "read",
+                  "target": "calendar",
+                  "resource": "https://calendar.example.com/team",
+                  "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
+                },
+                "validFrom": "2026-11-10T00:00:00Z",
+                "validUntil": "2126-11-10T00:00:00Z",
+                "parentProofValue": "z4DogKzM7pkCHBv8ZVZD2KdwGy6j44LBn7tXSUh568bT1fSSj8JKszVVTNhxAQ1w",
+                "parentCredential": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "id": "urn:uuid:00000000-0000-4000-b000-000000000051",
+                  "type": [
+                    "VerifiableCredential",
+                    "VouchCredential"
+                  ],
+                  "issuer": "did:key:z6MkpWr7NYHEvpnKxxC1whi1HLuLMvFaFUJoZiPJpcuevAdu",
+                  "validFrom": "2026-11-10T00:00:00Z",
+                  "validUntil": "2126-11-10T00:00:00Z",
+                  "credentialSubject": {
+                    "id": "did:key:z6MkpWr7NYHEvpnKxxC1whi1HLuLMvFaFUJoZiPJpcuevAdu",
+                    "vouchVersion": "1.0",
+                    "intent": {
+                      "action": "read",
+                      "target": "calendar",
+                      "resource": "https://calendar.example.com/team",
+                      "delegatee": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
+                    }
+                  },
+                  "proof": {
+                    "type": "DataIntegrityProof",
+                    "cryptosuite": "eddsa-jcs-2022",
+                    "created": "2026-11-10T00:00:00Z",
+                    "verificationMethod": "did:key:z6MkpWr7NYHEvpnKxxC1whi1HLuLMvFaFUJoZiPJpcuevAdu#key-1",
+                    "proofPurpose": "assertionMethod",
+                    "proofValue": "z4DogKzM7pkCHBv8ZVZD2KdwGy6j44LBn7tXSUh568bT1fSSj8JKszVVTNhxAQ1w76YbxTy5kJmEd7j1uAPLUSbk5"
+                  }
+                }
+              }
+            ]
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-10T00:00:00Z",
+            "verificationMethod": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5nSjyeYyw6ceAr9fwquWZ3ZQF6GGprov799EeECm3HYj9fYtN5PcU3jHAdfTrpuLre4gdoSB63s8ZygdMaafRkXq"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-b000-000000000055",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+          "validFrom": "2026-11-10T00:00:00Z",
+          "validUntil": "2126-11-10T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "calendar",
+              "resource": "https://calendar.example.com/team"
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-10T00:00:00Z",
+            "verificationMethod": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zW9R9zSrB3wE4myUCBxDPex3vSo7tmmWPjKd6gYMvKxG68N6K2VhkQvraAevwDiBV7jseEBhxmDCPG9FWp3tJQ37"
+          }
+        }
+      ],
+      "expected": "delegation_parent_mismatch",
+      "index": 1
+    },
+    {
+      "name": "fleet_nested_sub_grant_first",
+      "note": "an older nested sub-grant is presented as credential 0, even with a trusted as a root: it embeds a chain, so it is not a root grant",
+      "trustedRoots": {
+        "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN": "z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+        "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK": "z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
+      },
+      "credentials": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-b000-000000000048",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+          "validFrom": "2026-11-10T00:00:00Z",
+          "validUntil": "2126-11-10T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "calendar",
+              "resource": "https://calendar.example.com/team",
+              "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
+            },
+            "delegationChain": [
+              {
+                "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                "subject": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+                "intent": {
+                  "action": "read",
+                  "target": "calendar",
+                  "resource": "https://calendar.example.com/team",
+                  "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
+                },
+                "validFrom": "2026-11-10T00:00:00Z",
+                "validUntil": "2126-11-10T00:00:00Z",
+                "parentProofValue": "zP4L8AaDF97gBx4NuCiQs1AtBS9Swnp9gDcNjHepAe8ipf5vwt1kMVeHvRq1ktug",
+                "parentCredential": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "id": "urn:uuid:00000000-0000-4000-b000-000000000044",
+                  "type": [
+                    "VerifiableCredential",
+                    "VouchCredential"
+                  ],
+                  "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                  "validFrom": "2026-11-10T00:00:00Z",
+                  "validUntil": "2126-11-10T00:00:00Z",
+                  "credentialSubject": {
+                    "id": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                    "vouchVersion": "1.0",
+                    "intent": {
+                      "action": "read",
+                      "target": "calendar",
+                      "resource": "https://calendar.example.com/team",
+                      "delegatee": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
+                    }
+                  },
+                  "proof": {
+                    "type": "DataIntegrityProof",
+                    "cryptosuite": "eddsa-jcs-2022",
+                    "created": "2026-11-10T00:00:00Z",
+                    "verificationMethod": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN#key-1",
+                    "proofPurpose": "assertionMethod",
+                    "proofValue": "zP4L8AaDF97gBx4NuCiQs1AtBS9Swnp9gDcNjHepAe8ipf5vwt1kMVeHvRq1ktugV2S5zTkjqSC9D3c4rrqjSQC6"
+                  }
+                }
+              }
+            ]
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-10T00:00:00Z",
+            "verificationMethod": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zAXZAK3QgTpM32jcoVSH2bZRTwBYGQKJcfyK8pvFs8dzpQNof5fQWmKkLyBrFguiMEQxAdi6E9X5N7Tkorf3XFdL"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-b000-000000000055",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+          "validFrom": "2026-11-10T00:00:00Z",
+          "validUntil": "2126-11-10T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "calendar",
+              "resource": "https://calendar.example.com/team"
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-10T00:00:00Z",
+            "verificationMethod": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zW9R9zSrB3wE4myUCBxDPex3vSo7tmmWPjKd6gYMvKxG68N6K2VhkQvraAevwDiBV7jseEBhxmDCPG9FWp3tJQ37"
+          }
+        }
+      ],
+      "expected": "delegation_parent_mismatch",
+      "index": 0
+    },
+    {
+      "name": "fleet_leaf_embeds_another_chain",
+      "note": "b's action was signed under another chain from the same root (a second grant to a and a's sub-grant under it): the last link of the chain it embeds is not credential 1",
+      "trustedRoots": {
+        "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN": "z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
+      },
+      "credentials": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-b000-000000000044",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+          "validFrom": "2026-11-10T00:00:00Z",
+          "validUntil": "2126-11-10T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "calendar",
+              "resource": "https://calendar.example.com/team",
+              "delegatee": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-10T00:00:00Z",
+            "verificationMethod": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zP4L8AaDF97gBx4NuCiQs1AtBS9Swnp9gDcNjHepAe8ipf5vwt1kMVeHvRq1ktugV2S5zTkjqSC9D3c4rrqjSQC6"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-b000-000000000046",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+          "validFrom": "2026-11-10T00:00:00Z",
+          "validUntil": "2126-11-10T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "calendar",
+              "resource": "https://calendar.example.com/team",
+              "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
+            },
+            "parentGrantDigest": "uEiDjcG63LnFzJwXwiRSCMNpO9gRUNTNJx15WHotHOp0oTg"
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-10T00:00:00Z",
+            "verificationMethod": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z58hxweuR3FhQY4WwYT4deZQ7wha73EqXKm1MJfyF5MAWJQ4YubgJbnMy2totiFDSCgVk6FJJa4HaZ7Gsoji11Biq"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-b000-000000000054",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+          "validFrom": "2026-11-10T00:00:00Z",
+          "validUntil": "2126-11-10T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "calendar",
+              "resource": "https://calendar.example.com/team"
+            },
+            "delegationChain": [
+              {
+                "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                "subject": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+                "intent": {
+                  "action": "read",
+                  "target": "calendar",
+                  "resource": "https://calendar.example.com/team",
+                  "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
+                },
+                "validFrom": "2026-11-10T00:00:00Z",
+                "validUntil": "2126-11-10T00:00:00Z",
+                "parentProofValue": "zybUWKDnJPvRAiPrdShPQ9XazHDtBstH55H5UmQzDyQBtq7HYb4JhRZT62F4dZvZ",
+                "parentCredential": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "id": "urn:uuid:00000000-0000-4000-b000-000000000045",
+                  "type": [
+                    "VerifiableCredential",
+                    "VouchCredential"
+                  ],
+                  "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                  "validFrom": "2026-11-10T00:00:00Z",
+                  "validUntil": "2126-11-10T00:00:00Z",
+                  "credentialSubject": {
+                    "id": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                    "vouchVersion": "1.0",
+                    "intent": {
+                      "action": "read",
+                      "target": "calendar",
+                      "resource": "https://calendar.example.com/team",
+                      "delegatee": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
+                    }
+                  },
+                  "proof": {
+                    "type": "DataIntegrityProof",
+                    "cryptosuite": "eddsa-jcs-2022",
+                    "created": "2026-11-10T00:00:00Z",
+                    "verificationMethod": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN#key-1",
+                    "proofPurpose": "assertionMethod",
+                    "proofValue": "zybUWKDnJPvRAiPrdShPQ9XazHDtBstH55H5UmQzDyQBtq7HYb4JhRZT62F4dZvZg8QFC8KVPHZuEmR4zFBPCQeG"
+                  }
+                }
+              },
+              {
+                "issuer": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+                "subject": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+                "intent": {
+                  "action": "read",
+                  "target": "calendar",
+                  "resource": "https://calendar.example.com/team"
+                },
+                "validFrom": "2026-11-10T00:00:00Z",
+                "validUntil": "2126-11-10T00:00:00Z",
+                "parentProofValue": "zmMhDNYfpsgGbWxU2SB9wtQ7EGeGjCRTZqYMt1QfrEj4Zk2HCMEEcXyz4unvVZsu",
+                "parentCredential": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "id": "urn:uuid:00000000-0000-4000-b000-000000000053",
+                  "type": [
+                    "VerifiableCredential",
+                    "VouchCredential"
+                  ],
+                  "issuer": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+                  "validFrom": "2026-11-10T00:00:00Z",
+                  "validUntil": "2126-11-10T00:00:00Z",
+                  "credentialSubject": {
+                    "id": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+                    "vouchVersion": "1.0",
+                    "intent": {
+                      "action": "read",
+                      "target": "calendar",
+                      "resource": "https://calendar.example.com/team",
+                      "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
+                    },
+                    "parentGrantDigest": "uEiC81sRZadDreSUVdXhHpFoj0dXnjRLIZplYyTKlY-hEvQ"
+                  },
+                  "proof": {
+                    "type": "DataIntegrityProof",
+                    "cryptosuite": "eddsa-jcs-2022",
+                    "created": "2026-11-10T00:00:00Z",
+                    "verificationMethod": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK#key-1",
+                    "proofPurpose": "assertionMethod",
+                    "proofValue": "zmMhDNYfpsgGbWxU2SB9wtQ7EGeGjCRTZqYMt1QfrEj4Zk2HCMEEcXyz4unvVZsuEGhEqSt6zHwWPzsesh5uqgw9"
+                  }
+                }
+              }
+            ]
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-10T00:00:00Z",
+            "verificationMethod": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2upsNbjEY3aUZkHy9hR9Hw7WvadsQv77pugzNvTBtDJV9waEbtgavhEsuqdB81Px1G66HqzX8PWtGVt6HJL26r1m"
+          }
+        }
+      ],
+      "expected": "delegation_parent_mismatch",
+      "index": 2
+    },
+    {
+      "name": "fleet_digest_and_chain",
+      "note": "a's sub-grant carries the digest of credential 0 and also an embedded chain: never both",
+      "trustedRoots": {
+        "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN": "z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
+      },
+      "credentials": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-b000-000000000044",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+          "validFrom": "2026-11-10T00:00:00Z",
+          "validUntil": "2126-11-10T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "calendar",
+              "resource": "https://calendar.example.com/team",
+              "delegatee": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-10T00:00:00Z",
+            "verificationMethod": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zP4L8AaDF97gBx4NuCiQs1AtBS9Swnp9gDcNjHepAe8ipf5vwt1kMVeHvRq1ktugV2S5zTkjqSC9D3c4rrqjSQC6"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-b000-000000000056",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+          "validFrom": "2026-11-10T00:00:00Z",
+          "validUntil": "2126-11-10T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "calendar",
+              "resource": "https://calendar.example.com/team",
+              "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
+            },
+            "delegationChain": [
+              {
+                "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                "subject": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+                "intent": {
+                  "action": "read",
+                  "target": "calendar",
+                  "resource": "https://calendar.example.com/team",
+                  "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
+                },
+                "validFrom": "2026-11-10T00:00:00Z",
+                "validUntil": "2126-11-10T00:00:00Z",
+                "parentProofValue": "zP4L8AaDF97gBx4NuCiQs1AtBS9Swnp9gDcNjHepAe8ipf5vwt1kMVeHvRq1ktug",
+                "parentCredential": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "id": "urn:uuid:00000000-0000-4000-b000-000000000044",
+                  "type": [
+                    "VerifiableCredential",
+                    "VouchCredential"
+                  ],
+                  "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                  "validFrom": "2026-11-10T00:00:00Z",
+                  "validUntil": "2126-11-10T00:00:00Z",
+                  "credentialSubject": {
+                    "id": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                    "vouchVersion": "1.0",
+                    "intent": {
+                      "action": "read",
+                      "target": "calendar",
+                      "resource": "https://calendar.example.com/team",
+                      "delegatee": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
+                    }
+                  },
+                  "proof": {
+                    "type": "DataIntegrityProof",
+                    "cryptosuite": "eddsa-jcs-2022",
+                    "created": "2026-11-10T00:00:00Z",
+                    "verificationMethod": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN#key-1",
+                    "proofPurpose": "assertionMethod",
+                    "proofValue": "zP4L8AaDF97gBx4NuCiQs1AtBS9Swnp9gDcNjHepAe8ipf5vwt1kMVeHvRq1ktugV2S5zTkjqSC9D3c4rrqjSQC6"
+                  }
+                }
+              }
+            ],
+            "parentGrantDigest": "uEiDjcG63LnFzJwXwiRSCMNpO9gRUNTNJx15WHotHOp0oTg"
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-10T00:00:00Z",
+            "verificationMethod": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zYi2GiuVuopzxvWt9guZKGTMgw7PZKRZ7pRKc6KndzVtDNYjtymHY2jypKhUe21fShiVzwe6WBYdinqsupASaaKw"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-b000-000000000055",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+          "validFrom": "2026-11-10T00:00:00Z",
+          "validUntil": "2126-11-10T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "calendar",
+              "resource": "https://calendar.example.com/team"
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-10T00:00:00Z",
+            "verificationMethod": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zW9R9zSrB3wE4myUCBxDPex3vSo7tmmWPjKd6gYMvKxG68N6K2VhkQvraAevwDiBV7jseEBhxmDCPG9FWp3tJQ37"
+          }
+        }
+      ],
+      "expected": "malformed_delegation",
+      "index": 1
+    },
+    {
+      "name": "fleet_chain_not_a_list",
+      "note": "a's sub-grant has delegationChain null: present, and not a list",
+      "trustedRoots": {
+        "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN": "z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
+      },
+      "credentials": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-b000-000000000044",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+          "validFrom": "2026-11-10T00:00:00Z",
+          "validUntil": "2126-11-10T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "calendar",
+              "resource": "https://calendar.example.com/team",
+              "delegatee": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-10T00:00:00Z",
+            "verificationMethod": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zP4L8AaDF97gBx4NuCiQs1AtBS9Swnp9gDcNjHepAe8ipf5vwt1kMVeHvRq1ktugV2S5zTkjqSC9D3c4rrqjSQC6"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-b000-000000000057",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+          "validFrom": "2026-11-10T00:00:00Z",
+          "validUntil": "2126-11-10T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "calendar",
+              "resource": "https://calendar.example.com/team",
+              "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
+            },
+            "delegationChain": null
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-10T00:00:00Z",
+            "verificationMethod": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5saAw6ud3uAjiWZssSngzjNZLn93mAnJFCuMZkCqMJ2qqw2z5BxUVTSeHAozugZ5gwUfTsnFTyHk2eUiaBfrBUke"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-b000-000000000055",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+          "validFrom": "2026-11-10T00:00:00Z",
+          "validUntil": "2126-11-10T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "calendar",
+              "resource": "https://calendar.example.com/team"
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-10T00:00:00Z",
+            "verificationMethod": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zW9R9zSrB3wE4myUCBxDPex3vSo7tmmWPjKd6gYMvKxG68N6K2VhkQvraAevwDiBV7jseEBhxmDCPG9FWp3tJQ37"
+          }
+        }
+      ],
+      "expected": "malformed_delegation",
+      "index": 1
+    },
+    {
+      "name": "fleet_older_nested_two_hops",
+      "note": "two older nested sub-grants: each embeds a chain whose last link carries the credential before it; c's action embeds no chain and is read as before",
+      "trustedRoots": {
+        "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN": "z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
+      },
+      "credentials": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-b000-000000000044",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+          "validFrom": "2026-11-10T00:00:00Z",
+          "validUntil": "2126-11-10T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "calendar",
+              "resource": "https://calendar.example.com/team",
+              "delegatee": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-10T00:00:00Z",
+            "verificationMethod": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zP4L8AaDF97gBx4NuCiQs1AtBS9Swnp9gDcNjHepAe8ipf5vwt1kMVeHvRq1ktugV2S5zTkjqSC9D3c4rrqjSQC6"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-b000-000000000048",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+          "validFrom": "2026-11-10T00:00:00Z",
+          "validUntil": "2126-11-10T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "calendar",
+              "resource": "https://calendar.example.com/team",
+              "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
+            },
+            "delegationChain": [
+              {
+                "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                "subject": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+                "intent": {
+                  "action": "read",
+                  "target": "calendar",
+                  "resource": "https://calendar.example.com/team",
+                  "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
+                },
+                "validFrom": "2026-11-10T00:00:00Z",
+                "validUntil": "2126-11-10T00:00:00Z",
+                "parentProofValue": "zP4L8AaDF97gBx4NuCiQs1AtBS9Swnp9gDcNjHepAe8ipf5vwt1kMVeHvRq1ktug",
+                "parentCredential": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "id": "urn:uuid:00000000-0000-4000-b000-000000000044",
+                  "type": [
+                    "VerifiableCredential",
+                    "VouchCredential"
+                  ],
+                  "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                  "validFrom": "2026-11-10T00:00:00Z",
+                  "validUntil": "2126-11-10T00:00:00Z",
+                  "credentialSubject": {
+                    "id": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                    "vouchVersion": "1.0",
+                    "intent": {
+                      "action": "read",
+                      "target": "calendar",
+                      "resource": "https://calendar.example.com/team",
+                      "delegatee": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
+                    }
+                  },
+                  "proof": {
+                    "type": "DataIntegrityProof",
+                    "cryptosuite": "eddsa-jcs-2022",
+                    "created": "2026-11-10T00:00:00Z",
+                    "verificationMethod": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN#key-1",
+                    "proofPurpose": "assertionMethod",
+                    "proofValue": "zP4L8AaDF97gBx4NuCiQs1AtBS9Swnp9gDcNjHepAe8ipf5vwt1kMVeHvRq1ktugV2S5zTkjqSC9D3c4rrqjSQC6"
+                  }
+                }
+              }
+            ]
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-10T00:00:00Z",
+            "verificationMethod": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zAXZAK3QgTpM32jcoVSH2bZRTwBYGQKJcfyK8pvFs8dzpQNof5fQWmKkLyBrFguiMEQxAdi6E9X5N7Tkorf3XFdL"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-b000-000000000058",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+          "validFrom": "2026-11-10T00:00:00Z",
+          "validUntil": "2126-11-10T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "calendar",
+              "resource": "https://calendar.example.com/team",
+              "delegatee": "did:key:z6MkexEywod2S3XzCDdXJFopKi6MvhQ7fNhPCLqbVionQsNX"
+            },
+            "delegationChain": [
+              {
+                "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                "subject": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+                "intent": {
+                  "action": "read",
+                  "target": "calendar",
+                  "resource": "https://calendar.example.com/team",
+                  "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
+                },
+                "validFrom": "2026-11-10T00:00:00Z",
+                "validUntil": "2126-11-10T00:00:00Z",
+                "parentProofValue": "zP4L8AaDF97gBx4NuCiQs1AtBS9Swnp9gDcNjHepAe8ipf5vwt1kMVeHvRq1ktug",
+                "parentCredential": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "id": "urn:uuid:00000000-0000-4000-b000-000000000044",
+                  "type": [
+                    "VerifiableCredential",
+                    "VouchCredential"
+                  ],
+                  "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                  "validFrom": "2026-11-10T00:00:00Z",
+                  "validUntil": "2126-11-10T00:00:00Z",
+                  "credentialSubject": {
+                    "id": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                    "vouchVersion": "1.0",
+                    "intent": {
+                      "action": "read",
+                      "target": "calendar",
+                      "resource": "https://calendar.example.com/team",
+                      "delegatee": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
+                    }
+                  },
+                  "proof": {
+                    "type": "DataIntegrityProof",
+                    "cryptosuite": "eddsa-jcs-2022",
+                    "created": "2026-11-10T00:00:00Z",
+                    "verificationMethod": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN#key-1",
+                    "proofPurpose": "assertionMethod",
+                    "proofValue": "zP4L8AaDF97gBx4NuCiQs1AtBS9Swnp9gDcNjHepAe8ipf5vwt1kMVeHvRq1ktugV2S5zTkjqSC9D3c4rrqjSQC6"
+                  }
+                }
+              },
+              {
+                "issuer": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+                "subject": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG",
+                "intent": {
+                  "action": "read",
+                  "target": "calendar",
+                  "resource": "https://calendar.example.com/team",
+                  "delegatee": "did:key:z6MkexEywod2S3XzCDdXJFopKi6MvhQ7fNhPCLqbVionQsNX"
+                },
+                "validFrom": "2026-11-10T00:00:00Z",
+                "validUntil": "2126-11-10T00:00:00Z",
+                "parentProofValue": "zAXZAK3QgTpM32jcoVSH2bZRTwBYGQKJcfyK8pvFs8dzpQNof5fQWmKkLyBrFgui",
+                "parentCredential": {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "id": "urn:uuid:00000000-0000-4000-b000-000000000048",
+                  "type": [
+                    "VerifiableCredential",
+                    "VouchCredential"
+                  ],
+                  "issuer": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+                  "validFrom": "2026-11-10T00:00:00Z",
+                  "validUntil": "2126-11-10T00:00:00Z",
+                  "credentialSubject": {
+                    "id": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+                    "vouchVersion": "1.0",
+                    "intent": {
+                      "action": "read",
+                      "target": "calendar",
+                      "resource": "https://calendar.example.com/team",
+                      "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
+                    },
+                    "delegationChain": [
+                      {
+                        "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                        "subject": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+                        "intent": {
+                          "action": "read",
+                          "target": "calendar",
+                          "resource": "https://calendar.example.com/team",
+                          "delegatee": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG"
+                        },
+                        "validFrom": "2026-11-10T00:00:00Z",
+                        "validUntil": "2126-11-10T00:00:00Z",
+                        "parentProofValue": "zP4L8AaDF97gBx4NuCiQs1AtBS9Swnp9gDcNjHepAe8ipf5vwt1kMVeHvRq1ktug",
+                        "parentCredential": {
+                          "@context": [
+                            "https://www.w3.org/ns/credentials/v2",
+                            "https://vouch-protocol.com/contexts/v1"
+                          ],
+                          "id": "urn:uuid:00000000-0000-4000-b000-000000000044",
+                          "type": [
+                            "VerifiableCredential",
+                            "VouchCredential"
+                          ],
+                          "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                          "validFrom": "2026-11-10T00:00:00Z",
+                          "validUntil": "2126-11-10T00:00:00Z",
+                          "credentialSubject": {
+                            "id": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
+                            "vouchVersion": "1.0",
+                            "intent": {
+                              "action": "read",
+                              "target": "calendar",
+                              "resource": "https://calendar.example.com/team",
+                              "delegatee": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
+                            }
+                          },
+                          "proof": {
+                            "type": "DataIntegrityProof",
+                            "cryptosuite": "eddsa-jcs-2022",
+                            "created": "2026-11-10T00:00:00Z",
+                            "verificationMethod": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN#key-1",
+                            "proofPurpose": "assertionMethod",
+                            "proofValue": "zP4L8AaDF97gBx4NuCiQs1AtBS9Swnp9gDcNjHepAe8ipf5vwt1kMVeHvRq1ktugV2S5zTkjqSC9D3c4rrqjSQC6"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "proof": {
+                    "type": "DataIntegrityProof",
+                    "cryptosuite": "eddsa-jcs-2022",
+                    "created": "2026-11-10T00:00:00Z",
+                    "verificationMethod": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK#key-1",
+                    "proofPurpose": "assertionMethod",
+                    "proofValue": "zAXZAK3QgTpM32jcoVSH2bZRTwBYGQKJcfyK8pvFs8dzpQNof5fQWmKkLyBrFguiMEQxAdi6E9X5N7Tkorf3XFdL"
+                  }
+                }
+              }
+            ]
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-10T00:00:00Z",
+            "verificationMethod": "did:key:z6MkoXRwascXSxVPvoZJuUte3bKzKcfzcvEKh5XhADg3zGvG#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3iyYgYk7RYf84pDx6hmUCbS7Fbs9pDJJTqcY2AtxVrebCHsRZsevsun2FmmYK88aEQBxPsVRW7whDJpDMR31xbZZ"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-b000-000000000059",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkexEywod2S3XzCDdXJFopKi6MvhQ7fNhPCLqbVionQsNX",
+          "validFrom": "2026-11-10T00:00:00Z",
+          "validUntil": "2126-11-10T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkexEywod2S3XzCDdXJFopKi6MvhQ7fNhPCLqbVionQsNX",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "calendar",
+              "resource": "https://calendar.example.com/team"
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-11-10T00:00:00Z",
+            "verificationMethod": "did:key:z6MkexEywod2S3XzCDdXJFopKi6MvhQ7fNhPCLqbVionQsNX#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2G694PGLSvBJ4djBbkCzbMXTMfeJhHTAfkZRoVESs5o2Ay5XNnsUMmiMyVDZ5hRnjYguj8LuYV7ckE8pkBxH3jVU"
+          }
+        }
+      ],
+      "expected": null,
+      "index": null
     }
   ]
 }

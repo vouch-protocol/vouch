@@ -1513,8 +1513,28 @@ def flat_vector() -> Dict[str, Any]:
         valid_seconds=FLEET_SECONDS,
     )
     f2_null = fleet_grant(a, b, subject_over={"parentGrantDigest": None})
-    keys = {root.did: root.get_public_key_multikey(), a.did: a.get_public_key_multikey()}
-    fleet = []
+    keys = {s.did: s.get_public_key_multikey() for s in (root, root2, a, b, c)}
+    fleet: List[Dict[str, Any]] = []
+
+    def fleet_case(name, creds, trusted_dids, expected, note):
+        trusted = {did: keys[did] for did in trusted_dids}
+        got = presented_chain_problem(creds)
+        result = verify_delegated_chain(creds, trusted_roots=trusted, replay_store=False)
+        if got != expected or result.ok is not (expected is None):
+            raise SystemExit(f"{name}: reference returned {got!r} / {result.reason!r}")
+        if expected is not None and result.reason != f"credential {expected[0]}: {expected[1]}":
+            raise SystemExit(f"{name}: fleet reason {result.reason!r}")
+        fleet.append(
+            {
+                "name": name,
+                "note": note,
+                "trustedRoots": trusted,
+                "credentials": creds,
+                "expected": None if expected is None else expected[1],
+                "index": None if expected is None else expected[0],
+            }
+        )
+
     for name, creds, root_did, expected, note in (
         ("fleet_valid", [f1, f2, f_leaf], root.did, None, "root grant, a's sub-grant, b's action"),
         (
@@ -1546,23 +1566,110 @@ def flat_vector() -> Dict[str, Any]:
             "parentGrantDigest is null",
         ),
     ):
-        trusted = {root_did: keys[root_did]}
-        got = presented_chain_problem(creds)
-        result = verify_delegated_chain(creds, trusted_roots=trusted, replay_store=False)
-        if got != expected or result.ok is not (expected is None):
-            raise SystemExit(f"{name}: reference returned {got!r} / {result.reason!r}")
-        if expected is not None and result.reason != f"credential {expected[0]}: {expected[1]}":
-            raise SystemExit(f"{name}: fleet reason {result.reason!r}")
-        fleet.append(
-            {
-                "name": name,
-                "note": note,
-                "trustedRoots": trusted,
-                "credentials": creds,
-                "expected": None if expected is None else expected[1],
-                "index": None if expected is None else expected[0],
-            }
+        fleet_case(name, creds, [root_did], expected, note)
+
+    # Credentials that embed a chain (an older nested sub-grant, or an action
+    # signed under a grant) must end it at the credential before them. Made
+    # after the cases above, so their ids and proofs stay as they were.
+    f1_root2 = fleet_grant(root2, a)
+    f2_nested_root2 = fleet_grant(a, b, chain=_nested_chain(a, f1_root2, _grant_intent(b.did)))
+    f2_other = _issue_under(a, _grant_intent(b.did), cid(), f1_other, valid_seconds=FLEET_SECONDS)
+    f_leaf_other = _issue_under(
+        b, _leaf_intent(), cid(), grant_chain(f1_other, f2_other), valid_seconds=FLEET_SECONDS
+    )
+    f_leaf_plain = _build(b, _leaf_intent(), cid(), valid_seconds=FLEET_SECONDS)
+    f2_both = fleet_grant(
+        a,
+        b,
+        chain=_nested_chain(a, f1, _grant_intent(b.did)),
+        subject_over={"parentGrantDigest": grant_digest(f1)},
+    )
+    f2_chain_null = fleet_grant(a, b, subject_over={"delegationChain": None})
+    f3_nested = fleet_grant(b, c, chain=_nested_chain(b, f2_nested, _grant_intent(c.did)))
+    f_leaf_c = _build(c, _leaf_intent(), cid(), valid_seconds=FLEET_SECONDS)
+    for name, creds, trusted_dids, expected, note in (
+        (
+            "fleet_nested_sub_grant_from_another_root",
+            [f1, f2_nested_root2, f_leaf_plain],
+            [root.did, root2.did],
+            (1, "delegation_parent_mismatch"),
+            "a holds grants from two trusted roots; its older nested sub-grant made under the "
+            "second root's grant is presented after the first root's grant: the chain it "
+            "embeds does not end at credential 0",
+        ),
+        (
+            "fleet_nested_sub_grant_first",
+            [f2_nested, f_leaf_plain],
+            [root.did, a.did],
+            (0, "delegation_parent_mismatch"),
+            "an older nested sub-grant is presented as credential 0, even with a trusted as a "
+            "root: it embeds a chain, so it is not a root grant",
+        ),
+        (
+            "fleet_leaf_embeds_another_chain",
+            [f1, f2, f_leaf_other],
+            [root.did],
+            (2, "delegation_parent_mismatch"),
+            "b's action was signed under another chain from the same root (a second grant to a "
+            "and a's sub-grant under it): the last link of the chain it embeds is not "
+            "credential 1",
+        ),
+        (
+            "fleet_digest_and_chain",
+            [f1, f2_both, f_leaf_plain],
+            [root.did],
+            (1, "malformed_delegation"),
+            "a's sub-grant carries the digest of credential 0 and also an embedded chain: "
+            "never both",
+        ),
+        (
+            "fleet_chain_not_a_list",
+            [f1, f2_chain_null, f_leaf_plain],
+            [root.did],
+            (1, "malformed_delegation"),
+            "a's sub-grant has delegationChain null: present, and not a list",
+        ),
+        (
+            "fleet_older_nested_two_hops",
+            [f1, f2_nested, f3_nested, f_leaf_c],
+            [root.did],
+            None,
+            "two older nested sub-grants: each embeds a chain whose last link carries the "
+            "credential before it; c's action embeds no chain and is read as before",
+        ),
+    ):
+        fleet_case(name, creds, trusted_dids, expected, note)
+
+    # The credential being verified: its own binding fields follow the same
+    # shape rule as every grant's (in the full verifiers' shape check too).
+    case(
+        "top_level_sub_grant_alone",
+        g2,
+        None,
+        "a's sub-grant verified on its own: a string digest and no chain is valid by itself "
+        "(whether it was made under a trusted chain is checked with its grant chain)",
+    )
+    for name, value in (("null", None), ("number", 5)):
+        case(
+            f"top_level_digest_{name}",
+            grant_to(b, c, subject_over={"parentGrantDigest": value}),
+            "malformed_delegation",
+            f"the verified credential's own parentGrantDigest is {json.dumps(value)}: present, "
+            "and not a string",
         )
+    case(
+        "top_level_digest_and_chain",
+        _build(
+            b,
+            _leaf_intent(),
+            cid(),
+            chain=b_links,
+            subject_over={"parentGrantDigest": grant_digest(g2)},
+        ),
+        "malformed_delegation",
+        "b's credential carries a delegationChain and also a parentGrantDigest (the digest of "
+        "its last grant): never both",
+    )
 
     return {
         "description": (
@@ -1572,7 +1679,11 @@ def flat_vector() -> Dict[str, Any]:
             "signed under a grant chain carries one delegationChain link per grant, root first. "
             "`digests`: grant_digest(grant) must equal `digest`, compared as exact strings. "
             "`cases`: the format of vector.json; evaluate verify_delegation_chain at `now` "
-            "with `trustedRoots`. The binding rule runs at the end of the pre-filter, only when "
+            "with `trustedRoots`. First the verified credential's own binding fields (the full "
+            "verifiers apply the same rule in their shape check): a parentGrantDigest that is "
+            "not a string, a delegationChain that is not a list, or a digest together with a "
+            "non-empty delegationChain is malformed_delegation; a string digest and no chain is "
+            "valid by itself. The binding rule runs at the end of the pre-filter, only when "
             "every link's parentCredential is an object, link by link: a parentGrantDigest that "
             "is not a string, a delegationChain that is not a list, or a digest together with "
             "a non-empty embedded chain is malformed_delegation; the first link's grant must "
@@ -1583,9 +1694,15 @@ def flat_vector() -> Dict[str, Any]:
             "delegationChain must be `expectedChainBytes` and grant_digest of the credential "
             "`expectedCredentialDigest` (the flat_N_links cases are the same construction). "
             "`fleet`: credentials presented one by one, root first, to the fleet verifier with "
-            "`trustedRoots` (DID to Multikey); credential 0 may not carry a parentGrantDigest, "
-            "and a later one that carries one must carry the digest of the credential before "
-            "it. `expected` is null when the chain verifies, otherwise the code, and the fleet "
+            "`trustedRoots` (DID to Multikey), checked in order before any key is looked up: "
+            "a parentGrantDigest that is not a string, a delegationChain that is not a list, "
+            "or a digest together with a non-empty delegationChain is malformed_delegation; "
+            "credential 0 may carry neither a digest nor a non-empty delegationChain; a later "
+            "credential with a digest must carry the digest of the credential before it; a "
+            "later credential with a non-empty delegationChain must end it with a link whose "
+            "parentCredential is an object JCS-equal to the credential before it; otherwise "
+            "delegation_parent_mismatch. A credential with neither is read as before. "
+            "`expected` is null when the chain verifies, otherwise the code, and the fleet "
             "refusal is 'credential {index}: {expected}'. Fleet credentials stay valid until "
             "2126, so check them at the time of the run."
         ),
