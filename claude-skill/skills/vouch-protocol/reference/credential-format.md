@@ -59,7 +59,7 @@ Data Integrity proof sibling. Human-readable; no opaque envelopes.
 | `credentialSubject.intent` | Vouch | REQUIRED. `action`, `target`, `resource` all required. `resource` is a non-empty string. |
 | `credentialSubject.reputationScore` | Vouch | Optional, [0, 100]. |
 | `credentialSubject.delegationChain` | Vouch | Optional, ordered list of delegation links, root first, one per grant in the grant chain the credential was signed under. |
-| `credentialSubject.parentGrantDigest` | Vouch | Optional, on a sub-grant (a grant whose intent names a `delegatee`): the digest of its direct parent grant, `"u"` plus the base64url (no padding) of `0x12 0x20` and the SHA-256 of the JCS form of that grant, proof included. Compared as an exact string. A grant carries this or an embedded `delegationChain`, not both. |
+| `credentialSubject.parentGrantDigest` | Vouch | Optional, on a sub-grant (a grant whose intent names a `delegatee`): the digest of its direct parent grant, `"u"` plus the base64url (no padding) of `0x12 0x20` and the SHA-256 of the JCS form of that grant, proof included. Compared as an exact string. A credential carries this or a non-empty `delegationChain`, never both, and a value that is not a string is refused as `malformed_delegation`. |
 | `credentialStatus` | VC + BitstringStatusList | Optional, for per-credential revocation. Verifiers check it by default. |
 | `proof` | Data Integrity | Sibling object with signature. |
 

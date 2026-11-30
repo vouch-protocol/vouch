@@ -57,11 +57,21 @@ A grant made by a delegatee (a sub-grant) does not copy the chain above it. It n
 
 **Grant digest.** The digest of a grant `g` is `"u" || base64url_nopad(0x12 0x20 || SHA-256(JCS(g)))`, computed over the whole grant including its `proof` (or proof set). It is a multibase (base64url, no padding) multihash (sha2-256), the same shape as `digestMultibase`. Digests are compared as exact strings: any other spelling of the same hash (another base, padding, upper case, another multihash code) does not match. A grant with no JCS form has no digest and is refused with `malformed_delegation`.
 
-**Sub-grant.** A grant signed under a parent whose intent names a `delegatee` is bare: it has no `delegationChain`. Its `credentialSubject` carries `parentGrantDigest`, the digest of the direct parent grant. Its window is clamped to the parent's, and its capability MUST NOT be broader than the effective capability of the whole parent chain (Section 9.3, step 6).
+**Sub-grant.** A grant signed under a parent whose intent names a `delegatee` is bare: it has no `delegationChain`. Its `credentialSubject` carries `parentGrantDigest`, the digest of the direct parent grant. Its window is clamped to the parent's, and its capability MUST NOT be broader than the effective capability of the whole parent chain (Section 9.3, step 6). Presented on its own, a sub-grant is a credential like any other: its signature and its validity window are checked, and the verifier reports its `parentGrantDigest` with the result. Whether it was made under a trusted chain is checked with its grant chain: by verifying a credential signed under it, or by presenting the chain as a fleet (below).
 
 **Link shape in the credential.** A credential signed under a grant chain `[G1 .. Gk]` (it names no delegatee) carries `credentialSubject.delegationChain = [L1 .. Lk]`, one link per grant, root first, in the link shape of Section 9.2. Link `Lj` has `issuer` and `subject` taken from `Gj`'s issuer and delegatee, `validFrom` and `validUntil` from `Gj`, `parentProofValue` bound to `Gj`, and `parentCredential` equal to `Gj`. Its `intent` is the intent signed at that step: `G(j+1)`'s intent, or the credential's own intent for `j = k`. The credential carries no `parentGrantDigest` of its own; its last link binds it.
 
-**Delivery.** A grant chain is a JSON array of grants, root first. A signer accepts a single grant (a root grant, or an older grant that embeds its chain) or a grant chain. A single grant that carries `parentGrantDigest` without its ancestors is refused at signing, because the signer cannot build the links without them. Before signing, the signer checks each delegatee against the next grant's issuer, each binding rule below, that the last delegatee is the signer, and that the new intent does not widen the effective capability.
+**Delivery.** A grant chain is a JSON array of grants, root first. A signer accepts a single grant (a root grant, or an older grant that embeds its chain) or a grant chain. A single grant that carries `parentGrantDigest` without its ancestors is refused at signing, because the signer cannot build the links without them. Before signing, the signer checks, in this order:
+
+- every grant is a signed credential with an intent, issued by a DID string (an issuer object's string `id` counts);
+- each grant's delegatee is the next grant's issuer;
+- a link copied from an older nested grant names that grant's issuer and delegatee;
+- every grant is bound to the grant before it, by the binding rule below;
+- with two grants or more, no grant is broader than the grants before it on any dimension, time included;
+- the last grant's delegatee is the signer;
+- the new intent does not widen the effective capability of the chain.
+
+A parent with no JCS form has no digest, and the signer refuses it.
 
 **Binding rule (verifiers).** For every embedded `delegationChain`, each link's grant MUST be bound to the grant before it. The checks are made one link at a time, root first, and the first link that fails decides the reason. For each link, in this order:
 
@@ -71,7 +81,15 @@ A grant made by a delegatee (a sub-grant) does not copy the chain above it. It n
 
 This check runs at the end of the chain pre-filter, before any key is resolved or fetched, and only when every link's `parentCredential` is an object. Otherwise the per-link loop reports `delegation_link_unsigned` as before. The cost is one JCS and one SHA-256 per link, bounded by the size guard.
 
-**Fleet.** When credentials are presented separately, root first, a credential that carries `parentGrantDigest` is checked against its neighbour before any credential is verified: the first credential MUST NOT carry one, and credential `i >= 1` MUST carry the digest of credential `i-1`. A mismatch is `delegation_parent_mismatch`, and a digest that is not a string, or a credential with no JCS form, is `malformed_delegation`. The refusal names the credential: `credential {i}: delegation_parent_mismatch` or `credential {i}: malformed_delegation`. A credential without a digest is read as before.
+**The credential's own fields.** The rule on a grant's binding fields applies to every credential a verifier reads, and to the grants inside an embedded chain. A credential's `parentGrantDigest`, if present, MUST be a string. Its `delegationChain`, if present, MUST be a list, and an empty list is no chain. It MUST NOT carry a `parentGrantDigest` together with a non-empty `delegationChain`. Any of these breaks is `malformed_delegation`. A value of the wrong type (null, an object, a number, a boolean, or a string where a list is required) is malformed, never absent.
+
+**Fleet.** When credentials are presented separately, root first, a verifier first refuses any entry that is not a JSON object (`credential {i} is not a JSON object`), over the whole list, before it looks at anything else. Then, before any credential is verified, each credential is checked against its neighbour, in this order:
+
+1. The credential's own fields, as in "The credential's own fields" above: a `parentGrantDigest` that is not a string, a `delegationChain` that is not a list, or a digest together with a non-empty `delegationChain` is `malformed_delegation`.
+2. The first credential MUST carry no `parentGrantDigest` and no non-empty `delegationChain`. If it does, the verifier reports `delegation_parent_mismatch`.
+3. Credential `i >= 1` that carries `parentGrantDigest` MUST carry the digest of credential `i-1`. One that carries a non-empty `delegationChain` instead (an older nested sub-grant, or a credential that embeds its chain) MUST end that chain with a link whose grant is JCS-equal to credential `i-1`. A mismatch is `delegation_parent_mismatch`. A credential, or that last link's grant, with no JCS form is `malformed_delegation`.
+
+The refusal names the credential: `credential {i}: delegation_parent_mismatch` or `credential {i}: malformed_delegation`. A credential with neither binding is read as before.
 
 **Older nested form.** A grant that embeds its own `delegationChain` (each link embedding its `parentCredential`) is still accepted. Its embedded chain MUST agree with the credential's chain as the binding rule above describes, so every grant is tied to its exact parent. The 1 MiB size guard and the absence of a depth limit (Section 9.4) are unchanged; the guard now limits the work a verifier does, and a flat chain of many links stays well inside it.
 

@@ -109,6 +109,7 @@ sub = vouch.delegate(
     to="did:web:sub.example.com", signer=agent_signer, parent=grant,
 )
 handoff = vouch.grant_chain(grant, sub)   # a list of grants, root first
+# On the sub-agent, with its own identity:
 sub_tools = vouch.protect([submit_claim], parent=handoff)
 ```
 
@@ -163,6 +164,13 @@ action = sub_signer.sign(
 A sub-grant handed on alone is refused at signing: "this grant names a parent
 grant; pass the whole grant chain (a list, root first)". A single root grant
 (the first grant in a chain) can still be passed alone.
+
+A sub-grant checked on its own, with `vouch verify` or `vouch.verify`, passes
+its signature and window checks, and its `parentGrantDigest` is returned in the
+passport as `parent_grant_digest` (the CLI also prints "This is a sub-grant:
+verify it with its grant chain."). Whether it was made under a trusted chain is
+checked with its grant chain: verify a credential signed under it, or present the
+chain as a fleet.
 
 From the command line, `vouch delegate` writes the grant or the chain to hand
 on. Here the sub-agent runs the first line with the chain it was handed, and
@@ -294,7 +302,12 @@ passes 1 MiB is refused before any signature is checked
   order.
 - **`delegation_parent_mismatch`**: a grant is not bound to the grant before
   it: its `parentGrantDigest` does not match, or the first grant is not a root
-  grant. Hand the delegatee the grant chain that was built with the grant.
+  grant, or an older nested grant embeds a chain that differs from the links
+  before it. Hand the delegatee the grant chain that was built with the grant.
+- **`malformed_delegation`**: a binding field has the wrong type. A
+  `parentGrantDigest` that is not a string, a `delegationChain` that is not a
+  list, a digest together with a non-empty `delegationChain`, or a grant that
+  cannot be put in JCS form.
 - **`scope_exceeds_parent:<dimension>`**: a child link tried to go beyond
   its parent on action, target, resource, time, rate, or policy.
 - **`delegation_subject_mismatch`**: the grant names a different delegate

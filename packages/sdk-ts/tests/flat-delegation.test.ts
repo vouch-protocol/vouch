@@ -300,7 +300,7 @@ describe('what the signer writes', () => {
 });
 
 // ---------------------------------------------------------------------------
-// What the signer refuses (F4)
+// What the signer refuses
 // ---------------------------------------------------------------------------
 
 describe('what the signer refuses', () => {
@@ -459,7 +459,7 @@ describe('what the signer refuses', () => {
 });
 
 // ---------------------------------------------------------------------------
-// The binding rule at verification (F5)
+// The binding rule at verification
 // ---------------------------------------------------------------------------
 
 describe('the binding rule at verification', () => {
@@ -650,7 +650,7 @@ describe('the binding rule at verification', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Fleet chains (F6)
+// Fleet chains
 // ---------------------------------------------------------------------------
 
 describe('fleet chains', () => {

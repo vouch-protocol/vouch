@@ -166,7 +166,14 @@ export async function verifyDelegationChain(
   trustedRoots: string[],
   nowIso: string,
 ): Promise<string | null> {
-  const chain = credential?.credentialSubject?.delegationChain;
+  const subject = credential?.credentialSubject;
+  const chain = subject?.delegationChain;
+  // The credential's own binding fields: a digest is a string, and a digest never
+  // comes with a non-empty delegationChain.
+  if (subject && typeof subject === 'object' && 'parentGrantDigest' in subject) {
+    if (typeof subject.parentGrantDigest !== 'string') return 'malformed_delegation';
+    if (Array.isArray(chain) && chain.length > 0) return 'malformed_delegation';
+  }
   if (!chain) return null;
   if (!Array.isArray(chain)) return 'malformed_delegation';
   const now = Date.parse(nowIso);

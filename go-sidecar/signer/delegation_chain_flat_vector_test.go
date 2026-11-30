@@ -107,7 +107,7 @@ func TestFlatVectorLayout(t *testing.T) {
 	}
 }
 
-// The cases added with the round 1 rules are in the file, with the outcomes
+// The fleet and credential binding cases are in the file, with the outcomes
 // the Python reference gives: the verified credential's own binding fields,
 // and fleet credentials that embed a chain.
 func TestFlatVectorCarriesTheRound1Cases(t *testing.T) {

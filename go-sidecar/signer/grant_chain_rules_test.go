@@ -118,7 +118,7 @@ func everyPath(t *testing.T, cred map[string]any, holder *Signer, roots []string
 }
 
 // ---------------------------------------------------------------------------
-// The verified credential's own binding fields (R1-TOP)
+// The verified credential's own binding fields
 // ---------------------------------------------------------------------------
 
 func TestACredentialWithAChainAndADigestIsMalformedEverywhere(t *testing.T) {
@@ -204,7 +204,7 @@ func TestASubGrantAloneVerifiesAndItsPassportNamesTheParent(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Fleet chains with embedded chains (R1-F6)
+// Fleet chains with embedded chains
 // ---------------------------------------------------------------------------
 
 func fleetRoots(signers ...*Signer) map[string][]byte {
@@ -518,7 +518,7 @@ func TestVerifyWithAsksForRootsBeforeAKey(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// What the signer checks before it signs under a grant chain (R1-SIGNER)
+// What the signer checks before it signs under a grant chain
 // ---------------------------------------------------------------------------
 
 const broaderPrefix = "Delegation refused: a grant in the grant chain is broader than the grant before it on "

@@ -431,7 +431,7 @@ func TestSignHybridUnderAGrantChain(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// What the signer refuses (F4)
+// What the signer refuses
 // ---------------------------------------------------------------------------
 
 func TestASubGrantAloneIsRefusedWithTheWholeChainAskedFor(t *testing.T) {
@@ -583,7 +583,7 @@ func TestBuildVouchCredentialNeverWritesBothBindings(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// The binding rule at verification (F5)
+// The binding rule at verification
 // ---------------------------------------------------------------------------
 
 func TestSplicingOneDelegateTwoRootsIsRefused(t *testing.T) {
@@ -870,7 +870,7 @@ func TestChainBindingProblemCalledDirectly(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Fleet chains (F6)
+// Fleet chains
 // ---------------------------------------------------------------------------
 
 type flatFleet struct {

@@ -389,7 +389,7 @@ Data Integrity proof sibling. Human-readable; no opaque envelopes.
 | `credentialSubject.intent` | Vouch | REQUIRED. `action`, `target`, `resource` all required. `resource` is a non-empty string. |
 | `credentialSubject.reputationScore` | Vouch | Optional, [0, 100]. |
 | `credentialSubject.delegationChain` | Vouch | Optional, ordered list of delegation links, root first, one per grant in the grant chain the credential was signed under. |
-| `credentialSubject.parentGrantDigest` | Vouch | Optional, on a sub-grant (a grant whose intent names a `delegatee`): the digest of its direct parent grant, `"u"` plus the base64url (no padding) of `0x12 0x20` and the SHA-256 of the JCS form of that grant, proof included. Compared as an exact string. A grant carries this or an embedded `delegationChain`, not both. |
+| `credentialSubject.parentGrantDigest` | Vouch | Optional, on a sub-grant (a grant whose intent names a `delegatee`): the digest of its direct parent grant, `"u"` plus the base64url (no padding) of `0x12 0x20` and the SHA-256 of the JCS form of that grant, proof included. Compared as an exact string. A credential carries this or a non-empty `delegationChain`, never both, and a value that is not a string is refused as `malformed_delegation`. |
 | `credentialStatus` | VC + BitstringStatusList | Optional, for per-credential revocation. Verifiers check it by default. |
 | `proof` | Data Integrity | Sibling object with signature. |
 
@@ -714,6 +714,7 @@ sub = vouch.delegate(
     to="did:web:sub.example.com", signer=agent_signer, parent=grant,
 )
 handoff = vouch.grant_chain(grant, sub)   # a list of grants, root first
+# On the sub-agent, with its own identity:
 sub_tools = vouch.protect([submit_claim], parent=handoff)
 ```
 
@@ -768,6 +769,13 @@ action = sub_signer.sign(
 A sub-grant handed on alone is refused at signing: "this grant names a parent
 grant; pass the whole grant chain (a list, root first)". A single root grant
 (the first grant in a chain) can still be passed alone.
+
+A sub-grant checked on its own, with `vouch verify` or `vouch.verify`, passes
+its signature and window checks, and its `parentGrantDigest` is returned in the
+passport as `parent_grant_digest` (the CLI also prints "This is a sub-grant:
+verify it with its grant chain."). Whether it was made under a trusted chain is
+checked with its grant chain: verify a credential signed under it, or present the
+chain as a fleet.
 
 From the command line, `vouch delegate` writes the grant or the chain to hand
 on. Here the sub-agent runs the first line with the chain it was handed, and
@@ -899,7 +907,12 @@ passes 1 MiB is refused before any signature is checked
   order.
 - **`delegation_parent_mismatch`**: a grant is not bound to the grant before
   it: its `parentGrantDigest` does not match, or the first grant is not a root
-  grant. Hand the delegatee the grant chain that was built with the grant.
+  grant, or an older nested grant embeds a chain that differs from the links
+  before it. Hand the delegatee the grant chain that was built with the grant.
+- **`malformed_delegation`**: a binding field has the wrong type. A
+  `parentGrantDigest` that is not a string, a `delegationChain` that is not a
+  list, a digest together with a non-empty `delegationChain`, or a grant that
+  cannot be put in JCS form.
 - **`scope_exceeds_parent:<dimension>`**: a child link tried to go beyond
   its parent on action, target, resource, time, rate, or policy.
 - **`delegation_subject_mismatch`**: the grant names a different delegate
@@ -3080,12 +3093,16 @@ assert result.ok
 `verify_delegated_chain` confirms every signature, that each step is authorized
 by the one before it (the child's issuer is the parent's delegatee), that the
 resource only narrows, and that the validity windows nest. The credentials are
-ordered root-first: `[root_grant, ...intermediate grants, leaf_action]`. A grant that passes
-on part of a device's scope names the grant above it by `parentGrantDigest`, so each
-one is presented right after the credential it was made under: the first credential
-carries no digest, and each later one carries the digest of the one before it.
-Before any credential is verified, a mismatch is refused as
-`credential {i}: delegation_parent_mismatch`.
+ordered root-first: `[root_grant, ...intermediate grants, leaf_action]`.
+A grant that passes on part of a device's scope names the grant above it by
+`parentGrantDigest`, so each one is presented right after the credential it was made under. Before any credential is verified, the
+list is checked from the credentials alone. Every entry must be a JSON object (`credential {i} is not a
+JSON object`). The first credential carries no digest and no embedded `delegationChain`. A later
+credential that carries a digest carries the digest of the one before it, and one that embeds its own
+chain (the older nested form) ends that chain with the credential before it. A mismatch is refused as
+`credential {i}: delegation_parent_mismatch`. A digest that is not a string, a chain that is not a list,
+or both together is refused as `credential {i}: malformed_delegation`. A credential with neither is read
+as before.
 
 ### Revoke a lost device
 

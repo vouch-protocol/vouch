@@ -304,7 +304,7 @@ def test_signing_under_an_older_nested_grant_copies_its_chain_verbatim(parties):
 
 
 # ---------------------------------------------------------------------------
-# What the signer refuses (F4)
+# What the signer refuses
 # ---------------------------------------------------------------------------
 
 
@@ -462,7 +462,7 @@ def _agent_like(signer: Signer):
 
 
 # ---------------------------------------------------------------------------
-# The binding rule at verification (F5)
+# The binding rule at verification
 # ---------------------------------------------------------------------------
 
 
@@ -636,7 +636,7 @@ def test_a_link_without_its_grant_still_reads_as_unsigned(parties, chain):
 
 
 # ---------------------------------------------------------------------------
-# Fleet chains (F6)
+# Fleet chains
 # ---------------------------------------------------------------------------
 
 
