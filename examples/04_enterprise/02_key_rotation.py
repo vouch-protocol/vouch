@@ -7,7 +7,8 @@ Rotate signing keys automatically for security.
 Run: python 02_key_rotation.py
 """
 
-from vouch import RotatingKeyProvider, KeyConfig, Signer, generate_identity
+import vouch
+from vouch import RotatingKeyProvider, KeyConfig, generate_identity
 
 print("🔄 Key Rotation")
 print("=" * 50)
@@ -18,7 +19,10 @@ print("=" * 50)
 
 print("\n🔑 Generating keys for rotation...")
 
-# Generate multiple keys for rotation
+# Rotation keeps one DID and swaps the key behind it. A did:key changes when
+# its key changes, so rotation uses a did:web style DID. Generating the keys
+# is local; the DID document is only needed when others resolve the DID.
+# Here we verify with the public key directly, so nothing is hosted.
 key1_identity = generate_identity(domain="agent.example.com")
 key2_identity = generate_identity(domain="agent.example.com")
 
@@ -65,8 +69,12 @@ signer = provider.get_signer()
 print(f"   Got signer for DID: {signer.get_did()}")
 
 # Sign something
-token = signer.sign({"action": "test", "data": "important"})
-print(f"   Signed token: {token[:50]}...")
+credential = signer.sign(action="rotate", target="demo", resource="https://agent.example.com/demo")
+print(f"   Signed credential id: {credential['id']}")
+
+# Verify it with the active key's public half.
+is_valid, _ = vouch.verify(credential, public_key=signer.get_public_key_jwk())
+print(f"   Verifies: {is_valid}")
 
 # =============================================================================
 # Key Management
@@ -115,8 +123,8 @@ provider = RotatingKeyProvider(
     on_rotation=on_rotation,
 )
 
-# Use with existing Signer if needed:
-signer = Signer(
+# Use with an existing Signer if needed:
+signer = vouch.Signer(
     private_key=active_key.private_key_jwk,
     did=active_key.did,
 )
@@ -127,20 +135,20 @@ signer = Signer(
 # =============================================================================
 
 print("""
-📝 KEY ROTATION BENEFITS:
+KEY ROTATION BENEFITS:
 
 Security:
-  • Limits exposure if key compromised
-  • Automatic rotation reduces risk
-  • Multiple active keys for HA
+  - Limits exposure if key compromised
+  - Automatic rotation reduces risk
+  - Multiple active keys for HA
 
 Compliance:
-  • Meet rotation requirements (SOC2, PCI)
-  • Key versioning with key_id
-  • Cryptographic key lifecycle
+  - Meet rotation requirements (SOC2, PCI)
+  - Key versioning with key_id
+  - Cryptographic key lifecycle
 
 Configuration:
-  • rotation_interval_hours: How often to rotate
-  • on_rotation: Callback when rotation occurs
-  • add_key/remove_key: Dynamic key management
+  - rotation_interval_hours: How often to rotate
+  - on_rotation: Callback when rotation occurs
+  - add_key/remove_key: Dynamic key management
 """)

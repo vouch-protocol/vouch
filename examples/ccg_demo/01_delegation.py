@@ -211,8 +211,9 @@ actual, why = verdict(hand_built(sub_agent, read_intent, chain, mutate=tamper), 
 report("f) tampered parent (alice's grant edited)", "DENIED", actual, why)
 
 # g) a grant that claims to be from Alice but was signed with Mallory's key.
-forger = Signer(private_key=keypairs["mallory"].private_key_jwk, did=alice.did)
-forged_root = forger.sign(
+#    A Signer refuses to sign as a did:key with another key, so Mallory signs
+#    the grant as herself and then rewrites it to name Alice.
+forged_root = mallory.sign(
     intent={
         "action": ["read", "update", "delete"],
         "target": "calendar",
@@ -223,6 +224,9 @@ forged_root = forger.sign(
     valid_from=T0,
     valid_seconds=3600,
 )
+forged_root["issuer"] = alice.did
+forged_root["credentialSubject"]["id"] = alice.did
+forged_root["proof"]["verificationMethod"] = root_grant["proof"]["verificationMethod"]
 forged_leaf = mallory.sign(
     intent={"action": "delete", "target": "calendar", "resource": CALENDAR},
     parent_credential=forged_root,

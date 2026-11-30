@@ -1,85 +1,82 @@
 """
-Example: Verify a Vouch Credential (v1.6+, VC + Data Integrity).
+Example: Verify a Vouch Protocol credential (a W3C VC with a Data Integrity proof).
 
-Mirrors 01a_sign.py for the verifier side. Demonstrates:
-1. Full verification with a Node-style public key (Ed25519PublicKey).
+Mirrors 01a_sign_credential.py for the verifier side. Demonstrates:
+1. Verification with the issuer's public key.
 2. Tamper detection.
-3. Extraction of the CredentialPassport (issuer, intent, validity).
-
-For the legacy v0.x JWS path, see 02_verify_token.py.
+3. Reading the CredentialPassport (issuer, intent, validity).
+4. Other key formats the same call accepts.
 """
 
-import json
+import copy
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from jwcrypto.common import base64url_decode
-
-from vouch import Signer, Verifier, generate_keypair
-
-
-def public_key_from_jwk(jwk_str: str) -> Ed25519PublicKey:
-    """Helper: extract Ed25519PublicKey from a JWK string."""
-    jwk = json.loads(jwk_str)
-    return Ed25519PublicKey.from_public_bytes(base64url_decode(jwk["x"]))
+import vouch
+from vouch import Verifier
 
 
 def main() -> None:
-    # Setup: issuer + a verifier-side copy of the issuer's public key.
-    # In production the verifier would resolve the public key via did:web
-    # (see 03_did_resolution.py).
-    keypair = generate_keypair()
-    signer = Signer(
-        private_key=keypair["private_key_jwk"],
-        did="did:web:agent.example.com",
-    )
-    public_key = public_key_from_jwk(keypair["public_key_jwk"])
+    # Setup: an issuer, and the verifier-side copy of its public key. For a
+    # did:key issuer the key is inside the DID, so a verifier needs no copy.
+    # We pass the key anyway to show offline verification with a key you hold.
+    issuer = vouch.Agent(persist=False)
+    public_key = issuer.public_key_jwk
 
-    # Issue a credential.
-    credential = signer.sign(
-        intent={
-            "action": "read_patient_record",
-            "target": "patient:12345",
-            "resource": "https://ehr.example.com/api/v1/patients/12345",
-        }
-    )
+    def issue() -> dict:
+        return issuer.sign(
+            intent={
+                "action": "read_patient_record",
+                "target": "patient:12345",
+                "resource": "https://ehr.example.com/api/v1/patients/12345",
+            },
+            reputation_score=87,
+        )
+
+    # A credential is accepted once per verifier (replay protection), so each
+    # case below verifies its own fresh credential.
 
     # ------------------------------------------------------------------
-    # Case 1: Valid credential -> verification succeeds, returns Passport.
+    # Case 1: Valid credential -> verification succeeds, returns a passport.
     # ------------------------------------------------------------------
-    is_valid, passport = Verifier.verify(credential, public_key=public_key)
+    is_valid, passport = Verifier.verify(issue(), public_key=public_key)
 
     print(f"Case 1 (untampered): valid={is_valid}")
     if passport:
-        print(f" issuer:   {passport.iss}")
-        print(f" subject:  {passport.sub}")
+        print(f" issuer:     {passport.iss}")
+        print(f" subject:    {passport.sub}")
         print(f" validUntil: {passport.valid_until}")
-        print(f" intent:   {passport.intent}")
+        print(f" intent:     {passport.intent}")
         print(f" reputation: {passport.reputation_score}")
-        print(f" chain:   {len(passport.delegation_chain)} link(s)")
+        print(f" chain:      {len(passport.delegation_chain)} link(s)")
 
     # ------------------------------------------------------------------
-    # Case 2: Tampered credential -> verification fails, no Passport.
+    # Case 2: Tampered credential -> verification fails, no passport.
     # ------------------------------------------------------------------
-    tampered = json.loads(json.dumps(credential))  # deep copy
+    tampered = copy.deepcopy(issue())
     tampered["credentialSubject"]["intent"]["resource"] = "https://attacker.example.com/api/users"
 
-    is_valid, passport = Verifier.verify(tampered, public_key=public_key)
-    print(f"\nCase 2 (tampered):  valid={is_valid}")
+    outcome = Verifier.verify(tampered, public_key=public_key)
+    print(f"\nCase 2 (tampered):  valid={outcome[0]} (reason: {outcome.reason})")
     print(
-        " The proof binds the entire credential including the resource URL."
+        " The proof binds the entire credential, including the resource URL."
         " A single-byte change anywhere in the canonical form breaks"
         " verification."
     )
 
     # ------------------------------------------------------------------
-    # Case 3: Multikey-format public key also works.
-    # The same verify() accepts: Ed25519PublicKey, a
-    # multibase-encoded Multikey string, a JWK string, or a JWK dict.
+    # Case 3: A Multikey-format public key also works.
+    # verify() accepts an Ed25519PublicKey, a multibase-encoded Multikey
+    # string, or a JWK string.
     # ------------------------------------------------------------------
-    multikey = signer.get_public_key_multikey()
-    is_valid, _ = Verifier.verify(credential, public_key=multikey)
+    multikey = issuer.signer.get_public_key_multikey()
+    is_valid, _ = Verifier.verify(issue(), public_key=multikey)
     print(f"\nCase 3 (Multikey):  valid={is_valid}")
     print(f" Multikey:  {multikey[:20]}... (z-prefixed base58btc)")
+
+    # ------------------------------------------------------------------
+    # Case 4: No key passed. A did:key issuer is verified from its DID alone.
+    # ------------------------------------------------------------------
+    is_valid, _ = vouch.verify(issue())
+    print(f"\nCase 4 (key from the did:key): valid={is_valid}")
 
 
 if __name__ == "__main__":

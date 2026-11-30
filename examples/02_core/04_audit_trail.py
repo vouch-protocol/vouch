@@ -2,148 +2,144 @@
 """
 04_audit_trail.py - Create Audit Trails with Auditor
 
-Issue verifiable credentials for agents and log actions.
+Issue a certificate for an agent and log its actions as signed credentials.
 
 Run: python 04_audit_trail.py
 """
 
-from vouch import Signer, Auditor, Verifier, generate_identity
 import json
 
-print("📋 Audit Trail with Verifiable Credentials")
+import vouch
+from vouch import Auditor
+
+print("Audit Trail with Verifiable Credentials")
 print("=" * 50)
 
 # =============================================================================
 # Setup Auditor (Certificate Authority)
 # =============================================================================
 
-# Create auditor identity (this is the authority that issues certificates)
-auditor_id = generate_identity(domain="vouch-authority.com")
+# The auditor is the authority that issues certificates. allow_key_export lets
+# us hand its key to the Auditor class. Both identities are did:key, in memory.
+auditor_identity = vouch.Agent(persist=False, allow_key_export=True)
 auditor = Auditor(
-    private_key_json=auditor_id.private_key_jwk,
-    issuer_did=auditor_id.did,
+    private_key_json=auditor_identity.private_key_jwk,
+    issuer_did=auditor_identity.did,
 )
 
-# Create an agent identity
-agent_id = generate_identity(domain="financial-agent.example.com")
-agent = Signer(private_key=agent_id.private_key_jwk, did=agent_id.did)
+# The agent whose actions we log.
+agent = vouch.Agent(persist=False)
 
 print(f"Auditor DID: {auditor.get_issuer_did()}")
-print(f"Agent DID: {agent.get_did()}")
+print(f"Agent DID:   {agent.did}")
 
 # =============================================================================
-# Issue Verifiable Credential
+# Issue a Verifiable Credential
 # =============================================================================
 
-print("\n📜 Issuing Verifiable Credential:")
+print("\nIssuing a certificate:")
 
-# Issue a vouch certificate for the agent
 cert_result = auditor.issue_vouch(
     {
-        "did": agent.get_did(),
-        "integrity_hash": "sha256:abc123def456",  # Hash of agent code/model
-        "reputation_score": 85,  # Agent's trust score
+        "did": agent.did,
+        "integrity_hash": "sha256:abc123def456",  # Hash of the agent code or model
+        "reputation_score": 85,  # The agent's trust score
     }
 )
 
 certificate = cert_result["certificate"]
-print(f"   Certificate: {certificate[:50]}...")
-print(f"   Issued by: {auditor.get_issuer_did()}")
-print(f"   For agent: {agent.get_did()}")
+print(f"   Certificate id: {certificate['id']}")
+print(f"   Issued by: {certificate['issuer']}")
+print(f"   For agent: {agent.did}")
+
+# The certificate is an ordinary credential, so anyone can verify it.
+ok, _ = vouch.verify(certificate)
+print(f"   Certificate verifies: {ok}")
 
 # =============================================================================
-# Log Actions with Signed Tokens
+# Log Actions as Signed Credentials
 # =============================================================================
 
-print("\n📝 Logging Actions (Audit Trail):")
+print("\nLogging actions (audit trail):")
 
 audit_log = []
 
-# Action 1: Query balance
-action1 = {"action": "get_balance", "account": "12345", "timestamp": "2026-01-23T10:00:00Z"}
-token1 = agent.sign(action1)
-audit_log.append({"token": token1, "metadata": {"ip": "10.0.0.1", "department": "treasury"}})
-print("   ✅ get_balance logged")
-
-# Action 2: Transfer funds
-action2 = {"action": "transfer", "from": "12345", "to": "67890", "amount": 500}
-token2 = agent.sign(action2)
-audit_log.append(
-    {"token": token2, "metadata": {"ip": "10.0.0.1", "approved_by": "manager@example.com"}}
+# Action 1: query balance
+cred1 = agent.sign(
+    action="get_balance", target="account:12345", resource="https://bank.example.com/accounts/12345"
 )
-print("   ✅ transfer logged")
+audit_log.append({"credential": cred1, "metadata": {"ip": "10.0.0.1", "department": "treasury"}})
+print("   get_balance logged")
 
-# Action 3: Generate report
-action3 = {"action": "generate_report", "type": "monthly_summary"}
-token3 = agent.sign(action3)
-audit_log.append({"token": token3, "metadata": {"ip": "10.0.0.1"}})
-print("   ✅ generate_report logged")
+# Action 2: transfer funds
+cred2 = agent.sign(
+    action="transfer", target="account:67890", resource="https://bank.example.com/transfers"
+)
+audit_log.append(
+    {"credential": cred2, "metadata": {"ip": "10.0.0.1", "approved_by": "manager@example.com"}}
+)
+print("   transfer logged")
+
+# Action 3: generate report
+cred3 = agent.sign(
+    action="generate_report",
+    target="monthly_summary",
+    resource="https://bank.example.com/reports",
+)
+audit_log.append({"credential": cred3, "metadata": {"ip": "10.0.0.1"}})
+print("   generate_report logged")
 
 # =============================================================================
-# Query Audit Log
+# Query the Audit Log
 # =============================================================================
 
-print("\n📊 Query Audit Log:")
-
+print("\nQuery the audit log:")
 print(f"\n   Total logged events: {len(audit_log)}")
 
+# Verifying marks a credential as used (replay protection), so we verify a
+# copy of the log with replay_store=False, which is right for re-reading an
+# archive.
+export_data = []
 for i, entry in enumerate(audit_log):
-    token = entry["token"]
-    metadata = entry["metadata"]
-
-    # Verify and extract payload
-    is_valid, passport = Verifier.verify(token, agent.get_public_key_jwk())
+    is_valid, passport = vouch.verify(entry["credential"], replay_store=False)
 
     if is_valid and passport:
-        action = passport.payload.get("action", "unknown")
-        print(f"   [{i + 1}] Action: {action}")
-        print(f"       Signer: {passport.iss}")
-        print(f"       IP: {metadata.get('ip', 'N/A')}")
+        print(f"   [{i + 1}] Action: {passport.action}")
+        print(f"       Signer: {passport.issuer}")
+        print(f"       IP: {entry['metadata'].get('ip', 'N/A')}")
+        export_data.append(
+            {
+                "action": passport.intent,
+                "agent_did": passport.issuer,
+                "timestamp": passport.valid_from,
+                "metadata": entry["metadata"],
+            }
+        )
 
 # =============================================================================
 # Export for Compliance
 # =============================================================================
 
-print("\n📤 Export for Compliance:")
-
-# Export as JSON (for APIs)
-export_data = []
-for entry in audit_log:
-    is_valid, passport = Verifier.verify(entry["token"], agent.get_public_key_jwk())
-    if is_valid and passport:
-        export_data.append(
-            {
-                "action": passport.payload,
-                "agent_did": passport.iss,
-                "timestamp": passport.iat,
-                "metadata": entry["metadata"],
-                "signature": entry["token"][:50] + "...",
-            }
-        )
-
+print("\nExport for compliance:")
 print(f"   Exported {len(export_data)} events as JSON")
 print(f"   Sample: {json.dumps(export_data[0], indent=2)[:200]}...")
 
-# =============================================================================
-# Summary
-# =============================================================================
-
 print("""
-📝 AUDIT TRAIL FEATURES:
+AUDIT TRAIL FEATURES:
 
-What's Logged:
-  • Full signed token (unforgeable)
-  • Agent DID (identity)
-  • Action payload
-  • Custom metadata (IP, user, etc.)
+What is logged:
+  - The full signed credential (tamper-evident)
+  - Agent DID (identity)
+  - Action, target and resource
+  - Custom metadata (IP, user, etc.)
 
-Verifiable Credentials:
-  • Auditor issues certificates for agents
-  • Includes reputation score
-  • Includes integrity hash of agent code
+Certificates:
+  - The auditor issues a certificate for an agent
+  - Includes a reputation score
+  - Includes an integrity hash of the agent code
 
 Compliance:
-  • SOC2 audit trail
-  • GDPR action logging
-  • Financial regulations
+  - SOC2 audit trail
+  - GDPR action logging
+  - Financial regulations
 """)
