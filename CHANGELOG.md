@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-11-30
+
+This release makes delegation chains flat. It ships as `vouch-protocol` 3.2.0 and `vouch-mcp` 3.2.0
+on PyPI, `@vouch-protocol-official/sdk` 4.2.0 and `@vouch-protocol-official/core-wasm` 3.2.0 on npm,
+`vouch-core` and `vouch-core-uniffi` 3.2.0 on crates.io, and the .NET package `VouchProtocol.Core`
+3.2.0. The upgrade notes are under "Upgrading" below.
+
 ### Added
 
 - Flat delegation chains. A grant made by a delegatee names its parent by a SHA-256
