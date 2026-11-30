@@ -50,12 +50,21 @@ That's it! Readers with the extension will see a ✅ badge. Readers without it c
 # Install Vouch
 pip install vouch-protocol
 
-# Initialize your identity (one-time)
-vouch init --domain example.com
+# Initialize your identity (one-time): a did:key, nothing to host
+vouch init
 
-# Sign a file
-vouch sign --file article.txt
+# Or, instead of the line above, tie it to your own domain and host the DID document it prints
+vouch init --domain example.org
+vouch did-document --out did.json
+
+# Sign a file: the credential names the file and carries its SHA-256 hash
+vouch sign --json "{\"action\":\"publish\",\"target\":\"article.txt\",\"resource\":\"sha256:$(sha256sum article.txt | cut -d' ' -f1)\"}" > article.sig.json
+
+# Anyone can check the credential, and the hash shows which text it covers
+vouch verify article.sig.json
 ```
+
+On macOS, use `shasum -a 256` where the command says `sha256sum`. To check that a copy of the file is unchanged, hash it again and compare it with the `resource` in the credential.
 
 ---
 

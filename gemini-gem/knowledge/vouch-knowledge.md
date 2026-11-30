@@ -173,14 +173,36 @@ vouch onboard --quick
 ```
 
 That writes a working identity, allow-list, verifier, and heartbeat config in one
-command. When you are ready to write code against the SDK, continue below.
+command. It writes a did.json that lists the Ed25519 key. Add `--post-quantum` to sign with both
+proofs: did.json then also lists the post-quantum key (`#key-2`), and the sidecar command it
+prints carries `--hybrid`. When you are ready to write code against the SDK, continue below.
 
 ### Python: make an agent sign every tool call (one line)
 
 ```bash
 pip install vouch-protocol
 vouch init --yes        # provisions and saves an identity, prints the next line
+vouch whoami            # prints its DID, on one line
 ```
+
+`vouch init` on its own makes a did:key. The DID carries its own public key, so
+it needs nothing hosted and anyone can verify what it signs, offline. Running it
+again keeps the same identity. `vouch init --domain agent.example.com` makes
+did:web:agent.example.com instead: verifiers read its key from the DID document
+at https://agent.example.com/.well-known/did.json, and
+`vouch did-document --out did.json` writes that file to host.
+
+Which identity is used: with one saved identity, every `vouch` command,
+`protect` and the sidecars use it. With several, name the one to use with
+`--did` or `VOUCH_DID`. With several and none named, the command refuses and
+lists them. A passphrase-locked identity opens with `VOUCH_KEY_PASSPHRASE`
+(`VOUCH_KEY_PASSWORD` means the same).
+
+When the identity cannot be used (several saved and none named, locked with no passphrase
+set, or damaged), `protect` signs nothing and logs why. `vouch.autosign.identity_problem()`
+returns that text ("no identity is saved: run `vouch init`" when there is none), or `None`
+when an identity was found, and `current_credential()` is `None` after a call that could not
+be signed.
 
 ```python
 from vouch import protect, verify, current_credential
@@ -197,10 +219,16 @@ agent_tools = protect([charge_invoice])
 ## When a tool runs, the signed credential is available without any plumbing.
 agent_tools[0]("INV-42", 99.0)
 
-## Receiving side: verify in one line (auto-resolves the issuer via did:web).
+## Receiving side: verify in one line. The issuer's key is found from its DID
+## (offline for a did:key, from its DID document for a did:web).
 ok, passport = verify(current_credential())
 assert ok
 ```
+
+A verifier accepts each credential once, so a copied credential cannot be
+replayed. Calling `verify` a second time on the same credential returns
+`(False, None)`. To check one again in a demo, pass `replay_store=False`:
+`verify(credential, replay_store=False)`.
 
 `protect` works for plain functions and for CrewAI, LangChain, AutoGen, AutoGPT,
 Vertex AI, Google, and ADK tools. See `integrations.md` for per-framework
@@ -222,8 +250,11 @@ signed = signer.sign(intent={
 })
 
 ## verify returns a (is_valid, passport) tuple.
-is_valid, passport = Verifier.verify(signed, public_key=keys.public_key_jwk)
+outcome = Verifier.verify(signed, public_key=keys.public_key_jwk)
+is_valid, passport = outcome
 assert is_valid
+## When it is not valid, outcome.reason says why, for example "this credential
+## was already used" on a second check of the same credential.
 ```
 
 ### TypeScript
@@ -232,11 +263,14 @@ assert is_valid
 npm install @vouch-protocol-official/sdk
 ```
 
+Save this as `try-vouch.mts` (or as a `.ts` file in a package whose
+`package.json` has `"type": "module"`), because it uses top-level `await`.
+
 ```ts
 import { Signer, Verifier, generateIdentity } from '@vouch-protocol-official/sdk';
 
 const keys = await generateIdentity('agent.example.com');
-const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did });
+const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
 
 // sign takes an options object whose required field is `intent`.
 const signed = await signer.sign({
@@ -291,13 +325,15 @@ Invoke-RestMethod -Method Post -Uri "http://localhost:8877/sign" -ContentType "a
 ### Hosting a did:web DID Document
 
 Publish a JSON document at `https://your-domain.example.com/.well-known/did.json`
-listing your verification methods. The SDK helper writes it for you:
+listing your verification methods. The CLI writes it for the identity you made
+with `vouch init --domain your-domain.example.com`:
 
-```python
-from vouch import publish_did_web
-
-publish_did_web(signer, output_path="public/.well-known/did.json")
+```bash
+vouch did-document --out did.json
 ```
+
+(`--post-quantum` also lists the post-quantum key. Use it only when you sign
+with both proofs, for example with `vouch sidecar --hybrid`.)
 
 Then your domain's HTTPS server (Vercel, Netlify, GitHub Pages,
 Cloudflare Workers) serves the file, and verifiers resolve it on demand.
@@ -616,6 +652,77 @@ sub-agent, sub-agent took the action." Each link narrows scope.
 - Any time the audit answer to "who said this was OK?" matters more than
   the action itself
 
+### Start here: delegation with did:key (nothing hosted)
+
+A did:key carries its own public key, so a whole chain can be issued and
+checked on machines that never talk to a server. Each party runs `vouch init`
+once, on its own machine, and sends the others its DID (`vouch whoami` prints
+it).
+
+The company (the principal) grants the agent a narrow part of what it may do:
+
+```bash
+vouch delegate --to <agent DID> --action submit_claim --target claim:HC-001 --resource orders --valid-for 8h --out grant.json
+```
+
+The agent passes a narrower part on to a worker. `--parent` is the grant the
+agent holds, and the file written is the grant chain for the worker:
+
+```bash
+vouch delegate --to <worker DID> --action submit_claim --target claim:HC-001 --resource orders/HC-001 --parent grant.json --out chain.json
+```
+
+The worker signs an action under that chain. A credential stays valid for five
+minutes unless you pass `--valid-for`:
+
+```bash
+vouch sign --json '{"action":"submit_claim","target":"claim:HC-001","resource":"orders/HC-001"}' --parent chain.json > action.json
+```
+
+The verifier names the company as the place a chain may start, once, and then
+checks:
+
+```bash
+vouch trust <company DID>
+vouch verify action.json
+```
+
+Without the `vouch trust` line the check is refused and the message says the
+chain's starting point is not trusted. A worker that tries to sign for a
+resource outside its grant (here, `orders/HC-002`) is refused while signing.
+
+The same flow in one Python file, with three in-memory identities:
+
+```python
+import vouch
+from vouch import Agent
+
+company, agent, worker = Agent(persist=False), Agent(persist=False), Agent(persist=False)
+
+grant = company.delegate(
+    action="submit_claim", target="claim:HC-001", resource="orders", to=agent.did,
+)
+sub_grant = agent.delegate(
+    action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
+    to=worker.did, parent_credential=grant,
+)
+chain = vouch.grant_chain(grant, sub_grant)   # a list of grants, root first
+
+action = worker.sign(
+    action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
+    parent_credential=chain,
+)
+ok, passport = vouch.verify(action, trusted_roots=[company.did])
+print(ok, passport.iss == worker.did)   # True True
+```
+
+A verifier accepts a credential once, so a second `vouch.verify(action, ...)`
+of the same credential returns `(False, None)`. In a demo, pass
+`replay_store=False` to check it again.
+
+The rest of this page covers the credential format, the DIDs that need a DID
+document (did:web), and every check the verifier makes.
+
 ### Structure
 
 The action credential carries an optional `delegationChain` array:
@@ -807,9 +914,9 @@ vouch verify credential.json
 `vouch.verify(action)` with no `trusted_roots` reads the same saved list
 (`~/.vouch/trusted_roots`). Services set `VOUCH_TRUSTED_ROOTS` instead, comma
 separated, which wins over the file. A credential that carries a chain and
-finds no trusted roots anywhere is refused: "the chain's starting point is not
-trusted: run `vouch trust yourcompany.com`". A credential with no chain needs
-no roots.
+finds no trusted roots anywhere is refused, and the message names the chain's
+root and the `vouch trust` command that fixes it. A credential with no chain
+needs no roots.
 
 The same idea in the other SDKs:
 
@@ -823,7 +930,48 @@ ok, passport, err := signer.VerifyWith(cred, signer.WithTrustedRoots("yourcompan
 
 Grant issuers' keys come from did:key, from their did:web DID documents, from a
 `trusted_roots` map (`{did: public key}`), or from a `key_resolver`
-(`did -> key`).
+(`did -> key`). To check a did:web chain with nothing hosted, give the
+verifier the key of every DID in the chain, the signer included:
+
+```python
+import vouch
+from vouch import Agent
+
+# Three did:web identities, checked here with nothing hosted.
+company = Agent("company.example", persist=False)
+agent = Agent("agent.example", persist=False)
+worker = Agent("worker.example", persist=False)
+
+grant = company.delegate(
+    action="submit_claim", target="claim:HC-001", resource="orders", to=agent.did,
+)
+sub_grant = agent.delegate(
+    action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
+    to=worker.did, parent_credential=grant,
+)
+action = worker.sign(
+    action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
+    parent_credential=vouch.grant_chain(grant, sub_grant),
+)
+
+# The key of every DID in the chain, the signer (worker) included.
+keys = {
+    company.did: company.public_key_jwk,
+    agent.did: agent.public_key_jwk,
+    worker.did: worker.public_key_jwk,
+}
+ok, passport = vouch.verify(
+    action,
+    trusted_roots=[company.did],   # where the chain may start
+    key_resolver=keys.get,         # did -> key
+)
+print(ok)   # True
+```
+
+The `trusted_roots` map form (`trusted_roots=keys`) works too when it lists
+every DID in the chain, the signer included. Every DID in that map is also a
+trusted starting point, so the `key_resolver` form above, with
+`trusted_roots` naming the root alone, is the narrower choice.
 
 Before any signature is checked, a chain larger than 1 MiB is refused, and the
 trusted starting points must be known. The verifier also checks that every
@@ -920,7 +1068,7 @@ passes 1 MiB is refused before any signature is checked
   a budget the caller set.
 - **`untrusted_principal`** ("the chain's starting point is not trusted"):
   the chain does not start at one of the trusted roots, or none were given.
-  Pass `trusted_roots=`, or run `vouch trust yourcompany.com`.
+  Pass `trusted_roots=`, or run `vouch trust` with the chain's root DID.
 - **`delegation_signature_invalid`**: a delegation link's signature failed
   verification. Usually a key rotation or DID Doc cache miss.
 
@@ -1242,6 +1390,77 @@ needs to anchor many agents to an authority it trusts.
 Two complementary mechanisms, used together in most production
 deployments.
 
+### Start here: revocation offline (nothing hosted)
+
+Two ways to take back what you handed out, both shown here with in-memory
+did:key identities and nothing hosted.
+
+A lost device. The root enrolls each device, and a `DeviceRegistry` remembers
+the ones you revoke. `verify_delegated_chain` then refuses every chain issued
+by or delegated to a revoked device:
+
+```python
+from vouch import Agent, DeviceRegistry, enroll_device, verify_delegated_chain
+
+root = Agent(persist=False)     # your root identity (a did:key)
+phone = Agent(persist=False)    # a device, with its own key
+registry = DeviceRegistry()
+
+grant = enroll_device(
+    root, device_did=phone.did, action="charge", target="api.bank",
+    resource="https://api.bank/invoices",
+)
+registry.enroll(phone.did, grant)
+
+def phone_charges(invoice):
+    action = phone.sign(
+        action="charge", target="api.bank",
+        resource=f"https://api.bank/invoices/{invoice}", parent_credential=grant,
+    )
+    return verify_delegated_chain(
+        [grant, action],
+        trusted_roots={root.did: root.public_key_jwk},
+        revoked=registry.is_revoked,
+    )
+
+print(phone_charges(41).ok)   # True
+registry.revoke(phone.did)    # the phone is lost
+result = phone_charges(42)
+print(result.ok, result.reason)   # False, and the reason names the revoked device
+```
+
+One credential. The issuer gives the credential a slot in a status list, and
+to revoke it, sets that slot and signs the list again. `status_fetch=` hands
+the verifier the list; here a dict stands in for the web server that serves
+it:
+
+```python
+import vouch
+from vouch import Signer, StatusList, build_status_list_entry, generate_identity
+
+issuer = Signer.from_keypair(generate_identity())   # a did:key issuer
+LIST_URL = "https://issuer.example/status/1"         # where the list would be served
+status_list = StatusList(status_list_id=LIST_URL)
+
+index = status_list.allocate_index()
+credential = issuer.sign(
+    intent={"action": "read", "target": "calendar", "resource": "calendar/alice"},
+    credential_status=build_status_list_entry(
+        status_list_credential=LIST_URL, status_list_index=index,
+    ),
+)
+
+hosted = {}   # stands in for the web server that serves the list
+hosted[LIST_URL] = issuer.sign_status_list(status_list)
+ok, _ = vouch.verify(credential, status_fetch=hosted.get, replay_store=False)
+print(ok)   # True
+
+status_list.revoke(index)
+hosted[LIST_URL] = issuer.sign_status_list(status_list)
+outcome = vouch.verify(credential, status_fetch=hosted.get, replay_store=False)
+print(outcome[0], outcome.reason)   # False revoked
+```
+
 ### DID-level revocation: kill an entire identity
 
 When a private key is compromised or an agent is decommissioned, revoke
@@ -1303,7 +1522,7 @@ from vouch import (
 )
 
 ## Load or create the status list
-store = FilesystemStatusListStore("/var/lib/vouch/status-1.json")
+store = FilesystemStatusListStore("status-1.json")  # any folder your service can write to
 try:
     status_list = store.load()
 except FileNotFoundError:
@@ -1592,15 +1811,14 @@ npx vouch-sidecar-ts --did did:web:localhost --dev     # a throwaway key for loc
 ```
 
 - By default it signs as the identity `vouch init` saved in `~/.vouch/keys`:
-  the only one there, or the one you name with `--did`. A locked identity opens
-  with `VOUCH_KEY_PASSPHRASE`, or with a passphrase prompt when it runs in a
-  terminal.
+  the only one there, or the one you name with `--did` (or `VOUCH_DID`). A
+  locked identity opens with `VOUCH_KEY_PASSPHRASE`, or with a passphrase
+  prompt when it runs in a terminal.
 - `--key <file>` uses a private Ed25519 JWK file or an identity file instead.
   A locked identity file passed with `--key` is refused: keep it in the
   keystore. `VOUCH_ED25519_SEED` (64 hex characters, with `--did`) and `--dev`
   also work. With none of these it does not start.
-- `--hybrid` needs a post-quantum key in the identity and the
-  `@noble/post-quantum` package.
+- `--hybrid` needs a post-quantum key in the identity.
 - `--kms` (a key in AWS KMS or Google Cloud KMS) is in the Python and Go
   sidecars.
 - It listens on `127.0.0.1`. To listen on another address (`--host`), set
@@ -2005,9 +2223,9 @@ Publish both keys side-by-side:
     "verificationMethod": [
         {
             "id": "did:web:agent.example.com#key-1",
-            "type": "Multikey",
+            "type": "JsonWebKey2020",
             "controller": "did:web:agent.example.com",
-            "publicKeyMultibase": "z6Mkh..."
+            "publicKeyJwk": {"kty": "OKP", "crv": "Ed25519", "x": "..."}
         },
         {
             "id": "did:web:agent.example.com#key-2",
@@ -2023,7 +2241,8 @@ Publish both keys side-by-side:
 }
 ```
 
-Multikey values are base58btc (`z`) in both cases, and the ML-DSA-44 key
+The Ed25519 key is written as a JsonWebKey2020 method with its JWK, and the
+ML-DSA-44 key as a Multikey (base58btc, `z`). The ML-DSA-44 key
 carries the registered multicodec `mldsa-44-pub` (`0x1210`), so its Multikey
 starts with `z4sd`. The SDKs sign the Ed25519 proof as `#key-1` and the
 ML-DSA-44 proof as `#key-2`. The Vouch Protocol `multikey` modules handle
@@ -2079,32 +2298,44 @@ is known (from `mldsa44_key_resolver=` or its DID document).
 #### Python
 
 ```bash
-pip install 'vouch-protocol[pq]'
+pip install vouch-protocol
 ```
 
+The post-quantum library is bundled, so there is nothing else to install.
+
 ```python
+import vouch
 from vouch import generate_identity, Signer
 
 keys = generate_identity("agent.example.com")
 signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
-signed = signer.sign_hybrid(intent={
-    "action": "submit_claim",
-    "target": "claim:HC-001",
-    "resource": "https://insurance.example.com/claims/HC-001",
-})
+signed = signer.sign_hybrid(
+    action="submit_claim",
+    target="claim:HC-001",
+    resource="https://insurance.example.com/claims/HC-001",
+)
+
+# The credential carries two proofs, so the verifier needs the ML-DSA-44 key
+# too. A did:web DID lists it in its DID document (`vouch did-document
+# --post-quantum` writes that version). For a local check, pass it:
+ok, passport = vouch.verify(
+    signed,
+    public_key=keys.public_key_jwk,
+    mldsa44_public_key=signer.public_key_mldsa44(),
+)
 ```
 
 #### TypeScript
 
 ```bash
-npm install @vouch-protocol-official/sdk @noble/post-quantum
+npm install @vouch-protocol-official/sdk
 ```
 
 ```ts
 import { Signer, generateIdentity } from '@vouch-protocol-official/sdk';
 
 const keys = await generateIdentity('agent.example.com');
-const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did });
+const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
 const signed = await signer.signHybrid({
   intent: {
     action: 'submit_claim',
@@ -2112,7 +2343,12 @@ const signed = await signer.signHybrid({
     resource: 'https://insurance.example.com/claims/HC-001',
   },
 });
+// The signer makes its ML-DSA-44 key on first use. Give the verifier its public
+// half with signer.publicKeyMLDSA44() (see the verification example above).
 ```
+
+The example uses top-level `await`: save it as a `.mts` file, or as a `.ts` file
+in a package with `"type": "module"`.
 
 #### Go
 
@@ -2130,7 +2366,12 @@ Post-quantum signing is built into the sidecar:
 .\vouch-sidecar.exe --hybrid
 ```
 
-All `/sign` requests now produce credentials carrying the proof set.
+All `/sign` requests now produce credentials carrying the proof set. A verifier
+needs the ML-DSA-44 key to check it: for a did:web identity, host the DID
+document that lists both keys (`vouch did-document --post-quantum` writes it).
+A did:key carries only the Ed25519 key, so a verifier is given the ML-DSA-44
+key directly (`mldsa44_public_key=` in Python, `mldsa44PublicKey` in
+TypeScript).
 
 The sidecar signs with the two keys saved in your identity. If the identity is
 locked with a passphrase, the sidecar opens it with `VOUCH_KEY_PASSPHRASE`, or
@@ -2145,7 +2386,7 @@ For an identity made before the second key was saved, upgrade the package
 `--did <your DID>` in place of `--domain`, for any identity). It keeps your
 existing key and adds the new one. The Python sidecar,
 `vouch sidecar --hybrid`, and the TypeScript sidecar, `vouch-sidecar-ts --hybrid`
-(it needs `@noble/post-quantum`), use the same saved keys.
+(post-quantum support is included), use the same saved keys.
 
 ### Test vector
 
@@ -2215,10 +2456,10 @@ Content-Type: application/vc+vouch
 
 ### Common errors
 
-- **`pip install vouch-protocol[pq]` fails on macOS**: the `pqcrypto`
-  dependency needs `liboqs`. `brew install liboqs` and retry.
-- **`pip install vouch-protocol[pq]` fails on Ubuntu**: needs
-  `build-essential` and `libssl-dev`. `apt install build-essential libssl-dev`.
+- **`pip install vouch-protocol` has to build `pqcrypto` from source**: the
+  package ships prebuilt wheels for mainstream platforms, so this only happens
+  on an unusual one. Install a C compiler and the Python headers (on Ubuntu,
+  `apt install build-essential python3-dev`) and retry.
 - **Verifier reads only the first proof**: `proof` is an array under this
   profile. Iterate it and match on `cryptosuite`.
 - **Verifier decodes every proof value as base58**: decode by the multibase
@@ -2794,6 +3035,8 @@ async def charge(passport=Depends(gate)):
 `VouchGate` is a thin shell over the framework-agnostic `vouch.gate.CredentialGate`,
 which any web framework can use (`public_key=`, `trusted_keys=` allowlist,
 `allow_did_resolution=`, and `require_action`/`require_target`/`require_resource`).
+For an issuer that signs with both proofs, add its ML-DSA-44 public key as
+`mldsa44_keys={did: key}`; its credentials then need the post-quantum proof too.
 
 ### Delegation: principal to agent in one line
 
@@ -4340,12 +4583,14 @@ Common errors during integration, with diagnoses and fixes.
 
 ### Installation
 
-#### `pip install vouch-protocol[pq]` fails
+#### `pip install vouch-protocol` fails while building `pqcrypto`
 
-Cause: the `pqcrypto` dependency needs C headers and a compiler.
+Cause: the post-quantum library `pqcrypto` ships prebuilt wheels for mainstream
+platforms. On an unusual one, pip builds it from source, which needs a C
+compiler and the Python headers.
 
-- macOS: `brew install liboqs` then retry
-- Ubuntu/Debian: `apt install build-essential libssl-dev` then retry
+- macOS: `xcode-select --install` then retry
+- Ubuntu/Debian: `apt install build-essential python3-dev` then retry
 - Windows: install Visual C++ Build Tools or use WSL
 
 #### `npm install @vouch-protocol-official/sdk` fails on Node 16
@@ -4397,13 +4642,17 @@ not a misconfigured roundtrip helper.
 
 ### Verification
 
-#### "no key to check the signature with"
+#### No key to check the signature with
 
 A verifier never reports a credential valid without checking its proof. It
 uses the key you pass (`public_key=` in Python, the second argument in
-TypeScript), or finds it: a did:key carries its key, and a did:web key comes
-from the issuer's DID document. When neither works, the credential is refused
-with this reason. For a did:web issuer, common causes:
+TypeScript, `--key` on the command line), or finds it: a did:key carries its
+key, and a did:web key comes from the issuer's DID document. When neither
+works, the credential is refused. The Python and TypeScript SDKs give the
+reason as "no key to check the signature with", and the `vouch verify` command
+says the same in a sentence that names the DID and the fix. For a did:web
+issuer, the fixes are to host its DID document (`vouch did-document` writes
+it), to use a did:key identity, or to pass the key. Common causes:
 
 - did:web URL doesn't resolve: check `https://{domain}/.well-known/did.json`
   returns a valid JSON document
@@ -4498,12 +4747,15 @@ Every credential the SDKs issue carries `"1.0"`.
 `intent.resource` must be a non-empty string: a URL, or a relative name such
 as `reports/q3.txt`.
 
-#### "the chain's starting point is not trusted: run `vouch trust yourcompany.com`"
+#### The chain's starting point is not trusted
 
 The credential carries a delegation chain, and no trusted roots were given.
-Pass `trusted_roots=["yourcompany.com"]`, run `vouch trust yourcompany.com`
-once, or set `VOUCH_TRUSTED_ROOTS` for a service. "it is not one of the
-trusted roots" means the chain starts somewhere else.
+The refusal names the chain's root DID and the `vouch trust` command that
+trusts it, in `vouch verify` and in the Python and TypeScript `verify`. Pass
+`trusted_roots=[<root DID>]`, run `vouch trust <root DID>` once, or set
+`VOUCH_TRUSTED_ROOTS` for a service. A refusal that adds "it is not one of
+the trusted roots" means trusted roots were given and the chain starts
+somewhere else.
 
 #### A delegation reason
 
@@ -4525,7 +4777,9 @@ A link in the chain failed verification. The reasons:
   it on action, target, resource, time, rate, or policy.
 - `delegation_issuer_key_unresolved`: the grantor's key could not be found.
   Pass `trusted_roots=` or `key_resolver=` for grantors that are not
-  `did:key`.
+  `did:key`. The `vouch verify` command says which DID it could not find a
+  key for, and the fix: host that DID's document (`vouch did-document`), use a
+  did:key identity, or pass `--key`.
 
 ### Cross-language
 
@@ -4542,8 +4796,8 @@ divergence. Common causes:
 
 #### Python signs, TypeScript can't verify
 
-Check `proof.cryptosuite`. If it's `mldsa44-jcs-2024`, ensure the TypeScript
-SDK has `@noble/post-quantum` installed.
+Check `proof.cryptosuite`. If it's `mldsa44-jcs-2024`, update the TypeScript
+SDK to 4.3.0 or later, which includes post-quantum support.
 
 #### Go signs, but the multibase prefix differs
 
@@ -4558,7 +4812,7 @@ across both.
 #### Sidecar refuses to start
 
 - Port already in use: `netstat -an | grep 8877`
-- DID not resolvable: see "no key to check the signature with" above
+- DID not resolvable: see "No key to check the signature with" above
 - Key file unreadable: check permissions and ownership
 - Identity file reported as damaged: restore the file from a backup. The
   Python, Go and TypeScript readers all refuse the same files, and the message
