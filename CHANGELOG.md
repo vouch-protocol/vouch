@@ -53,6 +53,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     digest together with a non-empty `delegationChain` is `malformed_delegation`.
   - Shared vectors: `test-vectors/delegation-chain/flat.json`.
 
+### Changed
+
+- Go: `VerifyDelegatedChain` checks each credential's status list by default, the way the
+  Python fleet does. Give it the lists with `StatusFetcher`, or turn the check off with
+  `WithoutStatusCheck`. With neither, a credential that carries `credentialStatus` is refused.
+- Every fleet verifier reads an issuer given as an object by its `id`, and the first entry of
+  an issuer list.
+- Python: `Credential.delegation_chain` and `trifecta.capabilities_from_credential` read each
+  link's values from its signed grant, so a link's `intent` is the grant's own intent.
+  `Credential.verify` takes `trusted_roots`.
+
 ### Upgrading
 
 - Delegation chains are flat. A grant handed on alone as a sub-grant is refused at
