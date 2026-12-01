@@ -1343,13 +1343,13 @@ def make_server(sidecar: Sidecar, host: str, port: int) -> ThreadingHTTPServer:
 
 
 def _port_number(text: str) -> int:
-    """argparse type for --port: a whole number from 1 to 65535."""
+    """argparse type for --port: a whole number from 0 to 65535 (0 picks a free port)."""
     try:
         port = int(text)
     except ValueError:
-        raise argparse.ArgumentTypeError(f"{text!r} is not a port number (use 1 to 65535)")
-    if not 1 <= port <= 65535:
-        raise argparse.ArgumentTypeError(f"port {port} is out of range (use 1 to 65535)")
+        raise argparse.ArgumentTypeError(f"{text!r} is not a port number (use 0 to 65535)")
+    if not 0 <= port <= 65535:
+        raise argparse.ArgumentTypeError(f"port {port} is out of range (use 0 to 65535)")
     return port
 
 
@@ -1366,7 +1366,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--host", default=env.get(HOST_ENV, DEFAULT_HOST), help="Address to listen on"
     )
     parser.add_argument(
-        "--port", type=_port_number, default=DEFAULT_PORT, help="HTTP listen port (1 to 65535)"
+        "--port",
+        type=_port_number,
+        default=DEFAULT_PORT,
+        help="HTTP listen port (0 to 65535; 0 picks a free port)",
     )
     parser.add_argument(
         "--key",

@@ -647,7 +647,7 @@ def parse(*argv):
     return parser.parse_args(list(argv))
 
 
-@pytest.mark.parametrize("bad", ["0", "65536", "189128381", "-1", "abc"])
+@pytest.mark.parametrize("bad", ["65536", "189128381", "-1", "abc", "1.5", ""])
 def test_port_outside_the_valid_range_is_refused(bad, capsys):
     with pytest.raises(SystemExit) as exc:
         parse("--port", bad)
@@ -656,6 +656,8 @@ def test_port_outside_the_valid_range_is_refused(bad, capsys):
 
 
 def test_port_in_range_is_accepted():
+    # 0 asks the system for a free port; the startup line names the real one.
+    assert parse("--port", "0").port == 0
     assert parse("--port", "1").port == 1
     assert parse("--port", "65535").port == 65535
 

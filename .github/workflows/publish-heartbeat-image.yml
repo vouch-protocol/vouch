@@ -75,10 +75,7 @@ jobs:
 
           URL = "http://127.0.0.1:8088"
           identity = generate_identity()
-          multikey = Signer(
-              private_key=identity.private_key_jwk, did="did:key:x"
-          ).get_public_key_multikey()
-          agent = Signer(private_key=identity.private_key_jwk, did="did:key:" + multikey)
+          agent = Signer(private_key=identity.private_key_jwk, did=identity.did)
           beat = HeartbeatSession(subject_did=agent.did, signer=agent).build_request().to_dict()
           request = urllib.request.Request(
               URL + "/heartbeat",
