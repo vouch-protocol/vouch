@@ -1,132 +1,135 @@
 #!/usr/bin/env python3
 """
-02_verify_token.py - Verify Incoming Tokens
+02_verify_token.py - Verify Incoming Credentials
 
-Verify Vouch tokens on your API server.
+Verify Vouch Protocol credentials on your API server.
 
 Run: python 02_verify_token.py
 """
 
-from vouch import Signer, Verifier, VerificationError, generate_identity
-import json
+import copy
 
-print("🔍 Verify Tokens")
+import vouch
+from vouch import Verifier
+
+print("Verify Credentials")
 print("=" * 50)
 
 # =============================================================================
 # Setup
 # =============================================================================
 
-# Create an identity and signer (simulating a client)
-identity = generate_identity(domain="api-client.example.com")
-signer = Signer(
-    private_key=identity.private_key_jwk,
-    did=identity.did,
-)
+# Create an identity (simulating a client) and have it sign a request.
+client = vouch.Agent(persist=False)
 
-# Sign a request (simulating incoming token)
-request_payload = {
-    "method": "POST",
-    "url": "https://api.bank.com/transfer",
-    "body": {"amount": 100},
-}
-token = signer.sign(request_payload)
+credential = client.sign(
+    action="POST",
+    target="account_456",
+    resource="https://api.bank.example.com/transfer",
+)
 
 # =============================================================================
 # Basic Verification
 # =============================================================================
 
-print("📥 Received Token:")
-print(f"   {token[:50]}...")
+print("Received credential from:")
+print(f"   {credential['issuer']}")
 
-# Verify returns (is_valid, passport) tuple
-is_valid, passport = Verifier.verify(token, signer.get_public_key_jwk())
+# A did:key issuer carries its own public key, so nothing else is needed.
+# verify returns an (is_valid, passport) pair. A credential is accepted once
+# per verifier (replay protection), so each check below uses a fresh credential
+# or a fresh verifier.
+is_valid, passport = vouch.verify(credential)
 
-print("\n🔍 Verification Result:")
+print("\nVerification Result:")
 print(f"   Valid: {is_valid}")
 if passport:
-    print(f"   Signer DID: {passport.iss}")
-    print(f"   Payload: {passport.payload}")
-    print(f"   Issued At: {passport.iat}")
-    print(f"   Expires At: {passport.exp}")
+    print(f"   Signer DID: {passport.issuer}")
+    print(f"   Action / target: {passport.action} / {passport.target}")
+    print(f"   Resource: {passport.resource}")
+    print(f"   Valid until: {passport.valid_until}")
 
 # =============================================================================
-# Instance-based Verification with Trusted Roots
+# Verify With the Key You Already Hold
 # =============================================================================
 
-print("\n🔒 Using Trusted Roots:")
+print("\nUsing a key you hold (offline):")
 
-# Create verifier with trusted DIDs
-verifier = Verifier(
-    trusted_roots={identity.did: signer.get_public_key_jwk()},
-    allow_did_resolution=False,  # Only trust explicit roots
+# If you already know the issuer's public key, pass it. This works for any
+# DID, hosted or not.
+second = client.sign(
+    action="POST", target="account_456", resource="https://api.bank.example.com/transfer"
 )
-
-# Verify using check_vouch (uses trusted roots)
-is_valid, passport = verifier.check_vouch(token)
-print(f"   Valid with trusted root: {is_valid}")
+is_valid, passport = Verifier.verify(second, public_key=client.public_key_jwk)
+print(f"   Valid with the issuer's key: {is_valid}")
 
 # =============================================================================
 # Access Control Pattern
 # =============================================================================
 
-print("\n🔒 Access Control Pattern:")
+print("\nAccess Control Pattern:")
 
 
-def verify_and_authorize(token: str, verifier: Verifier, allowed_dids: list) -> dict:
-    """Verify token and check if agent is allowed."""
-    try:
-        is_valid, passport = verifier.check_vouch(token)
+def verify_and_authorize(credential: dict, allowed_dids: list) -> dict:
+    """Verify a credential and check that the agent is on the allowlist."""
+    is_valid, passport = vouch.verify(credential)
 
-        if not is_valid or not passport:
-            return {"allowed": False, "error": "Invalid signature"}
+    if not is_valid or not passport:
+        return {"allowed": False, "error": "Invalid credential"}
 
-        if passport.iss not in allowed_dids:
-            return {"allowed": False, "error": "Agent not authorized"}
+    if passport.issuer not in allowed_dids:
+        return {"allowed": False, "error": "Agent not authorized"}
 
-        return {
-            "allowed": True,
-            "agent_did": passport.iss,
-            "action": passport.payload,
-        }
-
-    except VerificationError as e:
-        return {"allowed": False, "error": str(e)}
+    return {"allowed": True, "agent_did": passport.issuer, "action": passport.action}
 
 
-# Check authorization
-allowed_dids = [identity.did]  # Whitelist this agent
-auth_result = verify_and_authorize(token, verifier, allowed_dids)
+allowed_dids = [client.did]  # Allowlist this agent
+fresh = client.sign(
+    action="POST", target="account_456", resource="https://api.bank.example.com/transfer"
+)
+auth_result = verify_and_authorize(fresh, allowed_dids)
 
 print(f"   Allowed: {auth_result['allowed']}")
 print(f"   Agent DID: {auth_result.get('agent_did', 'N/A')}")
+
+stranger = vouch.Agent(persist=False)
+stranger_cred = stranger.sign(
+    action="POST", target="account_456", resource="https://api.bank.example.com/transfer"
+)
+print(f"   A stranger is allowed: {verify_and_authorize(stranger_cred, allowed_dids)['allowed']}")
 
 # =============================================================================
 # Handle Errors
 # =============================================================================
 
-print("\n❌ Error Handling:")
+print("\nError Handling:")
 
-# Bad token
-try:
-    is_valid, passport = Verifier.verify("invalid.token.here")
-    print(f"   Bad token valid: {is_valid}")
-except Exception as e:
-    print(f"   Bad token error: {type(e).__name__}")
+# verify never raises on bad input. It returns (False, None) and explains why
+# in `.reason`.
 
-# Tampered token
-tampered = token[:-5] + "XXXXX"
-try:
-    is_valid, passport = Verifier.verify(tampered, signer.get_public_key_jwk())
-    print(f"   Tampered token valid: {is_valid}")
-except Exception as e:
-    print(f"   Tampered token error: {type(e).__name__}")
+# Not a credential
+outcome = vouch.verify("not a credential")
+print(f"   Bad input valid: {outcome[0]} (reason: {outcome.reason})")
+
+# Tampered credential: change the resource after signing.
+tampered = copy.deepcopy(
+    client.sign(
+        action="POST", target="account_456", resource="https://api.bank.example.com/transfer"
+    )
+)
+tampered["credentialSubject"]["intent"]["resource"] = "https://attacker.example.com/transfer"
+outcome = vouch.verify(tampered)
+print(f"   Tampered credential valid: {outcome[0]} (reason: {outcome.reason})")
+
+# Replay: the same credential a second time.
+outcome = vouch.verify(credential)
+print(f"   Same credential again valid: {outcome[0]} (reason: {outcome.reason})")
 
 print("""
-✅ Verification Steps:
-   1. Parse token structure (header.payload.signature)
-   2. Verify signature with public key
-   3. Check expiry if present
-   4. (Optional) Check revocation list
-   5. (Optional) Check agent allowlist
+Verification Steps:
+   1. Parse the credential and check its shape
+   2. Find the issuer's key (did:key, did:web, or one you pass in)
+   3. Verify the Data Integrity proof
+   4. Check the validity window
+   5. Check revocation status and replay
 """)

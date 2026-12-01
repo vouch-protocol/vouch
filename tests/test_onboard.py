@@ -10,6 +10,7 @@ and anything forged, altered, or outside the allow-list has to be turned away.
 import base64
 import copy
 import json
+import re
 import types
 from pathlib import Path
 
@@ -165,9 +166,12 @@ def test_regulated_manifest_asks_verifiers_for_a_quorum_they_can_check():
 def test_every_template_placeholder_is_known():
     state = onboard.OnboardState(did=DID, public_key_jwk=generate_identity(DOMAIN).public_key_jwk)
     values = onboard._starter_values(state)
-    for templates in (onboard._TOOLWIRE_SNIPPETS, onboard._VERIFIER_SNIPPETS):
-        for lang, template in templates.items():
-            assert "@@" not in onboard._render(template, values), lang
+    for lang, template in onboard._TOOLWIRE_SNIPPETS.items():
+        assert "@@" not in onboard._render(template, values), lang
+    for lang, template in onboard._VERIFIER_SNIPPETS.items():
+        for pq_key in (None, "z" + "4" * 40):
+            filled = dict(values, **onboard._verifier_post_quantum_values(lang, pq_key))
+            assert "@@" not in onboard._render(template, filled), lang
 
     with pytest.raises(ValueError):
         onboard._render("x = @@NOT_A_VALUE@@", values)
@@ -210,6 +214,40 @@ def test_typescript_and_go_verifiers_call_the_real_sdk(workspace):
     assert "signer.VerifyWith(" in go
     assert "signer.WithPublicKey(issuerKey), signer.WithClockSkew(30)" in go
     assert "passport.Issuer != IssuerDID" in go
+
+
+@pytest.mark.parametrize("lang,ext", [("python", "py"), ("typescript", "ts"), ("go", "go")])
+def test_post_quantum_verifier_carries_the_ml_dsa_key(workspace, lang, ext):
+    pytest.importorskip("pqcrypto")
+    assert run(workspace, lang=lang, post_quantum=True) == 0
+    doc = json.loads((workspace.out / "did.json").read_text())
+    pq_key = doc["verificationMethod"][1]["publicKeyMultibase"]
+    verifier = (workspace.out / f"vouch-verifier.{ext}").read_text()
+    # The key is split over several quoted pieces; joined, it is the #key-2 key.
+    pieces = "".join(re.findall(r'"([1-9A-HJ-NP-Za-km-z]+)"', verifier))
+    assert pq_key in pieces
+    option = {
+        "python": "mldsa44_keys={ISSUER_DID: ISSUER_MLDSA44_KEY}",
+        "typescript": "{ mldsa44PublicKey: ISSUER_MLDSA44_KEY }",
+        "go": "signer.WithMLDSA44PublicKey(&issuerMLDSA44)",
+    }[lang]
+    assert option in verifier
+
+
+@pytest.mark.parametrize("lang,ext", [("python", "py"), ("typescript", "ts"), ("go", "go")])
+def test_classical_verifier_has_no_ml_dsa_key(workspace, lang, ext):
+    assert run(workspace, lang=lang) == 0
+    verifier = (workspace.out / f"vouch-verifier.{ext}").read_text()
+    assert "MLDSA44" not in verifier and "mldsa44" not in verifier
+
+
+def test_gate_refuses_an_ml_dsa_key_that_is_not_one():
+    from vouch.gate import CredentialGate
+
+    with pytest.raises(ValueError, match="not an ML-DSA-44 public key"):
+        CredentialGate(mldsa44_keys={DID: "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"})
+    with pytest.raises(ValueError, match="mldsa44_keys"):
+        CredentialGate(mldsa44_keys={"not a did": b"\x00" * 1312})
 
 
 def test_did_document_carries_the_public_key_only(workspace):

@@ -11,6 +11,77 @@ sub-agent, sub-agent took the action." Each link narrows scope.
 - Any time the audit answer to "who said this was OK?" matters more than
   the action itself
 
+## Start here: delegation with did:key (nothing hosted)
+
+A did:key carries its own public key, so a whole chain can be issued and
+checked on machines that never talk to a server. Each party runs `vouch init`
+once, on its own machine, and sends the others its DID (`vouch whoami` prints
+it).
+
+The company (the principal) grants the agent a narrow part of what it may do:
+
+```bash
+vouch delegate --to <agent DID> --action submit_claim --target claim:HC-001 --resource orders --valid-for 8h --out grant.json
+```
+
+The agent passes a narrower part on to a worker. `--parent` is the grant the
+agent holds, and the file written is the grant chain for the worker:
+
+```bash
+vouch delegate --to <worker DID> --action submit_claim --target claim:HC-001 --resource orders/HC-001 --parent grant.json --out chain.json
+```
+
+The worker signs an action under that chain. A credential stays valid for five
+minutes unless you pass `--valid-for`:
+
+```bash
+vouch sign --json '{"action":"submit_claim","target":"claim:HC-001","resource":"orders/HC-001"}' --parent chain.json > action.json
+```
+
+The verifier names the company as the place a chain may start, once, and then
+checks:
+
+```bash
+vouch trust <company DID>
+vouch verify action.json
+```
+
+Without the `vouch trust` line the check is refused and the message says the
+chain's starting point is not trusted. A worker that tries to sign for a
+resource outside its grant (here, `orders/HC-002`) is refused while signing.
+
+The same flow in one Python file, with three in-memory identities:
+
+```python
+import vouch
+from vouch import Agent
+
+company, agent, worker = Agent(persist=False), Agent(persist=False), Agent(persist=False)
+
+grant = company.delegate(
+    action="submit_claim", target="claim:HC-001", resource="orders", to=agent.did,
+)
+sub_grant = agent.delegate(
+    action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
+    to=worker.did, parent_credential=grant,
+)
+chain = vouch.grant_chain(grant, sub_grant)   # a list of grants, root first
+
+action = worker.sign(
+    action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
+    parent_credential=chain,
+)
+ok, passport = vouch.verify(action, trusted_roots=[company.did])
+print(ok, passport.iss == worker.did)   # True True
+```
+
+A verifier accepts a credential once, so a second `vouch.verify(action, ...)`
+of the same credential returns `(False, None)`. In a demo, pass
+`replay_store=False` to check it again.
+
+The rest of this page covers the credential format, the DIDs that need a DID
+document (did:web), and every check the verifier makes.
+
 ## Structure
 
 The action credential carries an optional `delegationChain` array:
@@ -202,9 +273,9 @@ vouch verify credential.json
 `vouch.verify(action)` with no `trusted_roots` reads the same saved list
 (`~/.vouch/trusted_roots`). Services set `VOUCH_TRUSTED_ROOTS` instead, comma
 separated, which wins over the file. A credential that carries a chain and
-finds no trusted roots anywhere is refused: "the chain's starting point is not
-trusted: run `vouch trust yourcompany.com`". A credential with no chain needs
-no roots.
+finds no trusted roots anywhere is refused, and the message names the chain's
+root and the `vouch trust` command that fixes it. A credential with no chain
+needs no roots.
 
 The same idea in the other SDKs:
 
@@ -218,7 +289,48 @@ ok, passport, err := signer.VerifyWith(cred, signer.WithTrustedRoots("yourcompan
 
 Grant issuers' keys come from did:key, from their did:web DID documents, from a
 `trusted_roots` map (`{did: public key}`), or from a `key_resolver`
-(`did -> key`).
+(`did -> key`). To check a did:web chain with nothing hosted, give the
+verifier the key of every DID in the chain, the signer included:
+
+```python
+import vouch
+from vouch import Agent
+
+# Three did:web identities, checked here with nothing hosted.
+company = Agent("company.example", persist=False)
+agent = Agent("agent.example", persist=False)
+worker = Agent("worker.example", persist=False)
+
+grant = company.delegate(
+    action="submit_claim", target="claim:HC-001", resource="orders", to=agent.did,
+)
+sub_grant = agent.delegate(
+    action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
+    to=worker.did, parent_credential=grant,
+)
+action = worker.sign(
+    action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
+    parent_credential=vouch.grant_chain(grant, sub_grant),
+)
+
+# The key of every DID in the chain, the signer (worker) included.
+keys = {
+    company.did: company.public_key_jwk,
+    agent.did: agent.public_key_jwk,
+    worker.did: worker.public_key_jwk,
+}
+ok, passport = vouch.verify(
+    action,
+    trusted_roots=[company.did],   # where the chain may start
+    key_resolver=keys.get,         # did -> key
+)
+print(ok)   # True
+```
+
+The `trusted_roots` map form (`trusted_roots=keys`) works too when it lists
+every DID in the chain, the signer included. Every DID in that map is also a
+trusted starting point, so the `key_resolver` form above, with
+`trusted_roots` naming the root alone, is the narrower choice.
 
 Before any signature is checked, a chain larger than 1 MiB is refused, and the
 trusted starting points must be known. The verifier also checks that every
@@ -315,7 +427,7 @@ passes 1 MiB is refused before any signature is checked
   a budget the caller set.
 - **`untrusted_principal`** ("the chain's starting point is not trusted"):
   the chain does not start at one of the trusted roots, or none were given.
-  Pass `trusted_roots=`, or run `vouch trust yourcompany.com`.
+  Pass `trusted_roots=`, or run `vouch trust` with the chain's root DID.
 - **`delegation_signature_invalid`**: a delegation link's signature failed
   verification. Usually a key rotation or DID Doc cache miss.
 

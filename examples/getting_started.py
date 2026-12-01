@@ -1,5 +1,5 @@
 """
-Vouch Protocol: Hands-On Tutorial (v1.2.0)
+Vouch Protocol: Hands-On Tutorial
 
 This script demonstrates the core lifecycle of a "Vouched" interaction:
 1. Identity Generation (The birth of an agent)
@@ -11,10 +11,8 @@ Run this script to see the protocol in action!
 """
 
 import asyncio
-import json
 import logging
 import sys
-from datetime import datetime
 
 # Setup improved logging
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -22,7 +20,8 @@ logger = logging.getLogger("tutorial")
 
 # Import the protocol
 try:
-    from vouch import Signer, Verifier, generate_identity, ReputationEngine, MemoryReputationStore
+    import vouch
+    from vouch import ReputationEngine, MemoryReputationStore
 except ImportError:
     print("❌ Vouch Protocol not found. Please install it:")
     print("   pip install vouch-protocol")
@@ -30,7 +29,7 @@ except ImportError:
 
 
 async def main():
-    print("\n🚀 Welcome to Vouch Protocol v1.2.0 Interactive Tutorial\n")
+    print("\n🚀 Welcome to the Vouch Protocol Interactive Tutorial\n")
     print("=======================================================")
 
     # ---------------------------------------------------------
@@ -39,13 +38,15 @@ async def main():
     print("\n[STEP 1] Generating Digital Identity...")
     print("---------------------------------------")
 
-    # Generate a fresh keypair
-    # In production, you would generate this once and store it securely (e.g. env vars or KMS)
-    keys = generate_identity(domain="tutorial-agent.com")
+    # Create a fresh identity. With no domain it is a did:key: the DID holds the
+    # public key, so anyone can verify it offline and nothing has to be hosted.
+    # persist=False keeps it in memory. In production you would save it once
+    # (agent.save(...)) or load it from env vars or a KMS.
+    agent = vouch.Agent(persist=False)
 
     print("✅ Identity Created!")
-    print(f"   DID (ID Card):    {keys.did}")
-    print(f"   Public Key (Face): {json.loads(keys.public_key_jwk)['x'][:10]}... (Safe to share)")
+    print(f"   DID (ID Card):    {agent.did}")
+    print(f"   Public Key (Face): {agent.public_key_jwk[:40]}... (Safe to share)")
     print("   Private Key:      [HIDDEN] (Never share this!)")
 
     # ---------------------------------------------------------
@@ -54,26 +55,28 @@ async def main():
     print("\n\n[STEP 2] Agent Actions (Signing)...")
     print("-----------------------------------")
 
-    # The agent wants to perform an action
-    action = {
-        "intent": "read_database",
-        "target": "users_table",
-        "query": "SELECT * FROM users LIMIT 5",
-        "timestamp": datetime.now().isoformat(),
-    }
-    print(f"🤖 Agent wants to: {action['intent']} on {action['target']}")
-
-    # Initialize the Signer with the private key
-    signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
+    # The agent wants to perform an action. Every credential binds the action to
+    # a target and a resource.
+    action = "read_database"
+    target = "users_table"
+    resource = "https://db.example.com/users"
+    print(f"🤖 Agent wants to: {action} on {target}")
 
     # Sign the intent
     print("✍️  Signing the intent...")
-    token = signer.sign(action)
+    credential = agent.sign(
+        {
+            "action": action,
+            "target": target,
+            "resource": resource,
+            "query": "SELECT * FROM users LIMIT 5",
+        }
+    )
 
-    print("✅ Vouch Token Generated!")
-    print(f"   Token length: {len(token)} chars")
-    print(f"   Token preview: {token[:20]}...{token[-20:]}")
-    print("   (This token is essentially a digital passport stamped with the action)")
+    print("✅ Vouch Protocol Credential Generated!")
+    print(f"   Issuer: {credential['issuer'][:30]}...")
+    print(f"   Proof:  {credential['proof']['cryptosuite']}")
+    print("   (This credential is a signed passport stamped with the action)")
 
     # ---------------------------------------------------------
     # STEP 3: VERIFICATION
@@ -81,18 +84,18 @@ async def main():
     print("\n\n[STEP 3] The Gatekeeper (Verification)...")
     print("-----------------------------------------")
 
-    print("🔒 Gatekeeper received the token. Verifying...")
+    print("🔒 Gatekeeper received the credential. Verifying...")
 
-    # The Gatekeeper needs the agent's Public Key to verify the signature.
-    # In a real scenario, it would fetch this from "https://tutorial-agent.com/.well-known/did.json"
-    # Here, we pass it directly for the demo.
-
-    is_valid, passport = Verifier.verify(token, public_key_jwk=keys.public_key_jwk)
+    # The Gatekeeper needs the agent's public key to verify the signature. A
+    # did:key carries it inside the DID, so verify finds it on its own. For a
+    # did:web identity it would fetch
+    # https://<domain>/.well-known/did.json. Here we pass the key directly.
+    is_valid, passport = vouch.verify(credential, public_key=agent.public_key_jwk)
 
     if is_valid:
         print("✅ VERIFIED! The signature is authentic.")
-        print(f"   Who signed it? {passport.sub}")
-        print(f"   What did they sign? {passport.payload}")
+        print(f"   Who signed it? {passport.issuer}")
+        print(f"   What did they sign? {passport.intent}")
         print("   Checking for tampering... None detected.")
     else:
         print("❌ Verification Failed! Do not trust this request.")
@@ -108,30 +111,30 @@ async def main():
     reputation = ReputationEngine(store=MemoryReputationStore())
 
     # Check initial score
-    score = await reputation.get_score(keys.did)
-    print(f"📊 Initial Reputation for {keys.did}:")
+    score = await reputation.get_score(agent.did)
+    print(f"📊 Initial Reputation for {agent.did}:")
     print(f"   Score: {score.score}/100")
     print(f"   Tier:  {score.tier.upper()}")
 
     print("\nCompleting successful task...")
-    await reputation.record_success(keys.did, "Successfully executed SQL query")
+    await reputation.record_success(agent.did, "Successfully executed SQL query")
 
-    score = await reputation.get_score(keys.did)
+    score = await reputation.get_score(agent.did)
     print(f"📈 Updated Score: {score.score}/100 (+1)")
 
     print("\nOops! Agent made a mistake (failed task)...")
-    await reputation.record_failure(keys.did, "Database timeout")
+    await reputation.record_failure(agent.did, "Database timeout")
 
-    score = await reputation.get_score(keys.did)
+    score = await reputation.get_score(agent.did)
     print(f"📉 Updated Score: {score.score}/100 (-2)")
 
     print("\n\n✅ TUTORIAL COMPLETE!")
     print("You have successfully:")
     print("1. Created a cryptographic identity")
-    print("2. Signed a payload (Intent + Identity)")
+    print("2. Signed an intent (action, target, resource) as a credential")
     print("3. Verified the signature")
     print("4. Tracked reputation over time")
-    print("\nNext step: Try integrating Vouch into your own agent!")
+    print("\nNext step: Try integrating Vouch Protocol into your own agent!")
 
 
 if __name__ == "__main__":

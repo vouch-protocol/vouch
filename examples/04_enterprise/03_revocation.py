@@ -7,13 +7,8 @@ Revoke compromised keys or specific tokens.
 Run: python 03_revocation.py
 """
 
-from vouch import (
-    Signer,
-    Verifier,
-    generate_identity,
-    RevocationRecord,
-    MemoryRevocationStore,
-)
+import vouch
+from vouch import RevocationRecord, MemoryRevocationStore
 import asyncio
 import time
 
@@ -30,28 +25,31 @@ async def main():
     store = MemoryRevocationStore()
 
     # Create an agent
-    agent_id = generate_identity(domain="compromised-agent.example.com")
-    agent = Signer(private_key=agent_id.private_key_jwk, did=agent_id.did)
+    # A did:key identity in memory (nothing is hosted).
+    agent = vouch.Agent(persist=False)
 
-    print(f"Agent DID: {agent.get_did()}")
+    print(f"Agent DID: {agent.did}")
 
     # =============================================================================
     # Sign Some Tokens
     # =============================================================================
 
-    print("\n📝 Signing tokens...")
+    print("\nSigning credentials...")
 
-    token1 = agent.sign({"action": "Action 1"})
-    token2 = agent.sign({"action": "Action 2"})
-    token3 = agent.sign({"action": "Action 3"})
+    def sign(name: str) -> dict:
+        return agent.sign(action=name, target="demo", resource="https://example.org/demo")
 
-    print(f"  Token 1: {token1[:40]}...")
-    print(f"  Token 2: {token2[:40]}...")
-    print(f"  Token 3: {token3[:40]}...")
+    token1 = sign("action_1")
+    token2 = sign("action_2")
+    token3 = sign("action_3")
 
-    # Verify they work
-    is_valid, passport = Verifier.verify(token1, agent.get_public_key_jwk())
-    print(f"\n  Token 1 valid: {is_valid}")
+    print(f"  Credential 1: {token1['id']}")
+    print(f"  Credential 2: {token2['id']}")
+    print(f"  Credential 3: {token3['id']}")
+
+    # Verify one while the key is still good.
+    is_valid, passport = agent.verify(token1)
+    print(f"\n  Credential 1 valid: {is_valid}")
 
     # =============================================================================
     # Revoke the Agent's Key
@@ -61,13 +59,13 @@ async def main():
 
     # Create revocation record
     record = RevocationRecord(
-        did=agent.get_did(),
+        did=agent.did,
         revoked_at=int(time.time()),
         reason="Key compromised - security incident",
     )
 
     await store.add_revocation(record)
-    print(f"   Revoked: {agent.get_did()}")
+    print(f"   Revoked: {agent.did}")
     print(f"   Reason: {record.reason}")
 
     # =============================================================================
@@ -76,11 +74,11 @@ async def main():
 
     print("\n🔍 Checking revocation status:")
 
-    is_revoked = await store.is_revoked(agent.get_did())
-    print(f"   Is {agent.get_did()} revoked? {is_revoked}")
+    is_revoked = await store.is_revoked(agent.did)
+    print(f"   Is {agent.did} revoked? {is_revoked}")
 
     # Get revocation details
-    revocation = await store.get_revocation(agent.get_did())
+    revocation = await store.get_revocation(agent.did)
     if revocation:
         print(f"   Revoked at: {revocation.revoked_at}")
         print(f"   Reason: {revocation.reason}")
@@ -91,28 +89,28 @@ async def main():
 
     print("\n🔒 Verification with revocation check:")
 
-    async def verify_with_revocation(token: str, public_key: str, store: MemoryRevocationStore):
-        """Verify token and check if the signer is revoked."""
-        # First verify the signature
-        is_valid, passport = Verifier.verify(token, public_key)
+    async def verify_with_revocation(credential: dict, store: MemoryRevocationStore):
+        """Verify a credential and check if the signer is revoked."""
+        # First verify the signature (replay_store=False so we can re-check)
+        is_valid, passport = vouch.verify(credential, replay_store=False)
 
         if not is_valid or not passport:
             return {"valid": False, "reason": "Invalid signature"}
 
         # Then check if the signer is revoked
-        is_revoked = await store.is_revoked(passport.iss)
+        is_revoked = await store.is_revoked(passport.issuer)
 
         if is_revoked:
             return {"valid": False, "reason": "Signer key has been revoked"}
 
-        return {"valid": True, "payload": passport.payload}
+        return {"valid": True, "action": passport.action}
 
-    # Try to verify tokens from revoked agent
-    result = await verify_with_revocation(token1, agent.get_public_key_jwk(), store)
-    print(f"   Token 1: {result}")
+    # Try to verify credentials from the revoked agent
+    result = await verify_with_revocation(token1, store)
+    print(f"   Credential 1: {result}")
 
-    result = await verify_with_revocation(token3, agent.get_public_key_jwk(), store)
-    print(f"   Token 3: {result}")
+    result = await verify_with_revocation(token3, store)
+    print(f"   Credential 3: {result}")
 
     # =============================================================================
     # Remove Revocation (Reinstate)
@@ -120,10 +118,10 @@ async def main():
 
     print("\n♻️ Reinstating key:")
 
-    removed = await store.remove_revocation(agent.get_did())
+    removed = await store.remove_revocation(agent.did)
     print(f"   Removed revocation: {removed}")
 
-    is_revoked = await store.is_revoked(agent.get_did())
+    is_revoked = await store.is_revoked(agent.did)
     print(f"   Is revoked after reinstatement? {is_revoked}")
 
     # =============================================================================
@@ -144,20 +142,20 @@ async def main():
         print(f"   {rev.did}: {rev.reason}")
 
     print("""
-📝 REVOCATION TYPES:
+REVOCATION TYPES:
 
 Key Revocation:
-  • Revoke all tokens from a DID
-  • Use case: Key compromised, employee terminated
+  - Revoke all credentials from a DID
+  - Use case: Key compromised, employee terminated
 
 Storage Options:
-  • MemoryRevocationStore - Dev/testing
-  • RedisRevocationStore - Production (fast lookups)
+  - MemoryRevocationStore - Dev/testing
+  - RedisRevocationStore - Production (fast lookups)
 
 Best Practices:
-  • Always check revocation on verify
-  • Include reason for audit trail
-  • Use short token expiry + revocation together
+  - Always check revocation on verify
+  - Include reason for audit trail
+  - Use short token expiry + revocation together
 """)
 
 

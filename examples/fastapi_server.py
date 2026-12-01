@@ -1,76 +1,79 @@
 """
 FastAPI Gatekeeper Example - Verify incoming agent requests.
 
-This example demonstrates how to protect API endpoints using Vouch-Token verification.
+This example demonstrates how to protect API endpoints by verifying a Vouch Protocol
+credential sent in the Vouch-Credential header.
+
+Try it:
+  1. Make a key and a signed credential (an in-memory did:key identity):
+       import json, vouch
+       agent = vouch.Agent(persist=False)
+       print("PUBKEY:", agent.public_key_jwk)
+       print("CRED:", json.dumps(agent.sign(action="read", target="inbox",
+             resource="https://example.com/api/inbox")))
+  2. export VOUCH_PUBLIC_KEY='<PUBKEY>'   (optional: a did:key issuer needs none)
+     python fastapi_server.py
+  3. curl -X POST localhost:8000/api/resource -H "Vouch-Credential: <CRED>"
 """
 
 from fastapi import FastAPI, Header, HTTPException
 from typing import Optional
 import os
 
-from vouch import Verifier
+import vouch
 
 
 app = FastAPI(
-    title="Vouch Protected API", description="Example API protected with Vouch-Token verification"
+    title="Vouch Protocol Protected API",
+    description="Example API protected with Vouch Protocol credential verification",
 )
 
-# Initialize verifier with optional trusted roots
-# In production, you would load public keys from a trusted source
+# A known public key gives offline verification. Without one, the issuer's key
+# is found from its DID: a did:key carries it, a did:web publishes it.
+# In production, you would load public keys from a trusted source.
 TRUSTED_PUBLIC_KEY = os.getenv("VOUCH_PUBLIC_KEY")
 
-verifier = Verifier(
-    trusted_roots={},
-    allow_did_resolution=True,  # Attempt to resolve DIDs from the web
-    clock_skew_seconds=60,
-)
+
+def verify_header(vouch_credential: Optional[str]):
+    """Verify the credential from the header, or raise the right HTTP error."""
+    if not vouch_credential:
+        raise HTTPException(status_code=400, detail="Missing Vouch-Credential header")
+
+    # A credential is accepted once per verifier, so a replayed one is refused.
+    is_valid, passport = vouch.verify(vouch_credential, public_key=TRUSTED_PUBLIC_KEY)
+
+    if not is_valid or not passport:
+        raise HTTPException(status_code=401, detail="Invalid or expired Vouch Protocol credential")
+    return passport
 
 
 @app.post("/api/resource")
-async def protected_resource(vouch_token: Optional[str] = Header(None, alias="Vouch-Token")):
+async def protected_resource(
+    vouch_credential: Optional[str] = Header(None, alias="Vouch-Credential"),
+):
     """
-    Protected endpoint requiring a valid Vouch-Token.
+    Protected endpoint requiring a valid Vouch Protocol credential.
 
-    The agent must include a Vouch-Token header with a valid signed JWT.
+    The agent must include a Vouch-Credential header holding the credential JSON.
     """
-    if not vouch_token:
-        raise HTTPException(status_code=400, detail="Missing Vouch-Token header")
-
-    # Verify the token
-    if TRUSTED_PUBLIC_KEY:
-        # If we have a known public key, use it
-        is_valid, passport = Verifier.verify(vouch_token, public_key_jwk=TRUSTED_PUBLIC_KEY)
-    else:
-        # Otherwise, try to resolve the DID
-        is_valid, passport = verifier.check_vouch(vouch_token)
-
-    if not is_valid or not passport:
-        raise HTTPException(status_code=401, detail="Invalid or expired Vouch-Token")
+    passport = verify_header(vouch_credential)
 
     return {
         "status": "Verified",
         "agent": passport.sub,
         "issuer": passport.iss,
-        "payload": passport.payload,
+        "intent": passport.intent,
     }
 
 
 @app.post("/agent/connect")
-async def agent_connect(vouch_token: Optional[str] = Header(None, alias="Vouch-Token")):
-    """Agent connection endpoint with reputation checking."""
-    if not vouch_token:
-        raise HTTPException(status_code=400, detail="Missing Vouch-Token header")
+async def agent_connect(
+    vouch_credential: Optional[str] = Header(None, alias="Vouch-Credential"),
+):
+    """Agent connection endpoint."""
+    passport = verify_header(vouch_credential)
 
-    is_valid, passport = (
-        Verifier.verify(vouch_token, public_key_jwk=TRUSTED_PUBLIC_KEY)
-        if TRUSTED_PUBLIC_KEY
-        else verifier.check_vouch(vouch_token)
-    )
-
-    if not is_valid or not passport:
-        raise HTTPException(status_code=401, detail="Agent Verification Failed")
-
-    return {"status": "Connected", "agent": passport.sub, "token_id": passport.jti}
+    return {"status": "Connected", "agent": passport.sub, "credential_id": passport.credential_id}
 
 
 @app.get("/health")
@@ -82,4 +85,4 @@ async def health_check():
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="127.0.0.1", port=8000)

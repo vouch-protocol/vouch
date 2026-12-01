@@ -8,9 +8,6 @@ The open standards-aligned standard for cryptographic identity and provenance of
 
 ```bash
 npm install @vouch-protocol-official/sdk
-
-# Optional: for the hybrid post-quantum profile
-npm install @noble/post-quantum
 ```
 
 ## Two surfaces in one package
@@ -22,11 +19,13 @@ This package exports two complementary APIs:
 
 ## Quick Start: Cryptographic SDK (v1.0+)
 
+This example uses top-level `await`, so save it as `try-vouch.mts`, or as `try-vouch.ts` in a package whose `package.json` has `"type": "module"`. In a CommonJS project, put the code inside an `async function main()` instead.
+
 ```typescript
 import { Signer, Verifier, generateIdentity } from '@vouch-protocol-official/sdk';
 
 // Generate a fresh agent identity
-const keys = await generateIdentity('agent.example.com');
+const keys = await generateIdentity('agent.example.org');
 
 // Issue a Verifiable Credential bound to a specific intent
 const signer = new Signer({
@@ -38,7 +37,7 @@ const credential = await signer.sign({
   intent: {
     action: 'read_database',
     target: 'users_table',
-    resource: 'https://api.example.com/v1/users',
+    resource: 'https://api.example.org/v1/users',
   },
 });
 
@@ -49,6 +48,8 @@ if (result.isValid) {
   console.log('Authorized intent:', result.passport!.intent);
 }
 ```
+
+A verifier accepts each credential once, so verifying the same credential a second time returns `isValid: false` with the reason "this credential was already used". To check one again in a demo, pass `replayStore: false` in the options: `verify(credential, key, { replayStore: false })`.
 
 ## Verifying credentials
 
@@ -107,11 +108,28 @@ if (await client.connect()) {
 The optional `hybrid-eddsa-mldsa44-jcs-2026` profile signs a credential with two separate Data Integrity proofs, an `eddsa-jcs-2022` proof (Ed25519) and an `mldsa44-jcs-2024` proof (ML-DSA-44), over the same canonical bytes. Each proof verifies on its own, and a verifier accepts the credential only when both do. Aligns with NIST CNSA 2.0 / NSM-10 migration timelines.
 
 ```typescript
-import { Signer, generateMLDSA44KeyPair } from '@vouch-protocol-official/sdk';
+import { Signer, verify, generateIdentity } from '@vouch-protocol-official/sdk';
 
-const mldsaKeys = await generateMLDSA44KeyPair();
-// ...sign and verify under the hybrid profile...
+const keys = await generateIdentity('agent.example.org');
+const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
+
+// The signer makes its ML-DSA-44 key the first time it signs under the profile.
+const credential = await signer.signHybrid({
+  intent: {
+    action: 'read_database',
+    target: 'users_table',
+    resource: 'https://api.example.org/v1/users',
+  },
+});
+
+// A did:key carries only the Ed25519 key, so hand the verifier the ML-DSA-44 key
+// too. A did:web DID lists it in its DID document, and the verifier finds it there.
+const result = await verify(credential, keys.publicKeyJwk, {
+  mldsa44PublicKey: signer.publicKeyMLDSA44(),
+});
 ```
+
+Without the ML-DSA-44 key the answer is not valid, with the reason "missing ML-DSA-44 key". Each `Signer` makes a new ML-DSA-44 key, so keep the same `Signer` (or publish its key) for as long as verifiers need to check what it signed. The Python SDK takes the same key as `mldsa44_public_key=`.
 
 See the full implementation guide at [docs/hybrid-pq-implementation-guide.md](https://github.com/vouch-protocol/vouch/blob/main/docs/hybrid-pq-implementation-guide.md).
 
@@ -164,7 +182,7 @@ npx vouch-sidecar-ts --did did:web:localhost --dev     # a throwaway key for loc
 
 ### Which key it signs with
 
-- By default, the identity `vouch init` saved in `~/.vouch/keys`: the only one there, or the one you name with `--did`.
+- By default, the identity `vouch init` saved in `~/.vouch/keys`: the only one there, or the one you name with `--did` (or `VOUCH_DID`).
 - A locked identity opens with `VOUCH_KEY_PASSPHRASE`, or with a passphrase prompt (nothing is shown as you type) when the sidecar runs in a terminal.
 - `--key <file>` uses a private Ed25519 JWK file or an identity file instead. A locked identity file passed with `--key` is refused: keep it in the keystore. The path may be a link, as in a Kubernetes Secret mount: the sidecar follows it and checks the file it points to.
 - `VOUCH_ED25519_SEED` (64 hex characters) uses a key from the environment, together with `--did`.
@@ -172,7 +190,7 @@ npx vouch-sidecar-ts --did did:web:localhost --dev     # a throwaway key for loc
 
 With none of these, the sidecar does not start. It never makes up a lasting key. A DID that is a did:key must be the did:key of the key the sidecar signs with. Secrets read from the environment are removed from it as soon as they are read.
 
-Identities in `~/.vouch/keys` are read as the Python and Go sidecars read them. One saved by an earlier release of the TypeScript store is pointed at `EncryptedFileKeyStore.migrate` instead. `VOUCH_PRIVATE_KEY` and `VOUCH_DID` (read by the Python sidecar) and `--kms` / `VOUCH_SIDECAR_KMS` (in the Python and Go sidecars) stop it with a message that says what to use here.
+Identities in `~/.vouch/keys` are read as the Python and Go sidecars read them. One saved by an earlier release of the TypeScript store is pointed at `EncryptedFileKeyStore.migrate` instead. `VOUCH_PRIVATE_KEY` (read by the Python sidecar) and `--kms` / `VOUCH_SIDECAR_KMS` (in the Python and Go sidecars) stop it with a message that says what to use here.
 
 ### Endpoints
 
@@ -214,7 +232,7 @@ Requests follow a few HTTP rules too:
 
 ### Post-quantum signing
 
-`--hybrid` signs with the identity's saved ML-DSA-44 key from its `#key-2` slot, so the same key signs on every run and the published DID document stays true. It needs the optional `@noble/post-quantum` package. With `--dev`, a post-quantum key is made for the run.
+`--hybrid` signs with the identity's saved ML-DSA-44 key from its `#key-2` slot, so the same key signs on every run and the published DID document stays true. With `--dev`, a post-quantum key is made for the run.
 
 When the identity has no saved post-quantum key, `--hybrid` does not start and `/sign/hybrid` answers `409`, and both say to run `vouch init --did <your DID> --add-post-quantum-key`, which keeps your key and adds the post-quantum one.
 

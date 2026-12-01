@@ -39,7 +39,13 @@ import os
 from contextvars import ContextVar
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from vouch.keys import IdentityDamagedError, KeyManager
+from vouch.keys import (
+    IdentityDamagedError,
+    IdentityError,
+    KeyManager,
+    WrongPasswordError,
+    passphrase_from_env,
+)
 from vouch.signer import ParentCredential, Signer
 
 logger = logging.getLogger(__name__)
@@ -54,6 +60,13 @@ _current_credential: ContextVar[Optional[Dict[str, Any]]] = ContextVar(
 # Cache the auto-resolved signer so we do not re-read keys on every call.
 _DEFAULT_SIGNER: Optional[Signer] = None
 _DEFAULT_RESOLVED = False
+# Why no signer was resolved: no identity saved, or the keystore holds
+# identities but none can be used (several and none named, a locked one with
+# no passphrase, a damaged one). None when a signer was found.
+_IDENTITY_PROBLEM: Optional[str] = None
+
+#: What identity_problem() says when no identity is saved at all.
+NO_IDENTITY_PROBLEM = "no identity is saved: run `vouch init`"
 
 # Sentinel kwargs the wrapper will populate if (and only if) the wrapped tool
 # declares them, so a tool body can opt in to seeing its own credential.
@@ -62,9 +75,31 @@ INJECT_CREDENTIAL_KW = "vouch_credential"
 
 def reset_default_signer() -> None:
     """Forget the cached auto-resolved signer (mainly for tests)."""
-    global _DEFAULT_SIGNER, _DEFAULT_RESOLVED
+    global _DEFAULT_SIGNER, _DEFAULT_RESOLVED, _IDENTITY_PROBLEM
     _DEFAULT_SIGNER = None
     _DEFAULT_RESOLVED = False
+    _IDENTITY_PROBLEM = None
+
+
+def identity_problem() -> Optional[str]:
+    """Why no identity could be used for signing, as a sentence to show the
+    person running the agent, or None.
+
+    It is set when no identity can be used: none is saved ("no identity is
+    saved: run `vouch init`"), several are saved and VOUCH_DID names none of
+    them, VOUCH_DID names one that is not saved, the identity is locked and no
+    passphrase is set, it is damaged, or VOUCH_PRIVATE_KEY and VOUCH_DID
+    cannot sign together (a did:key of a different key).
+    """
+    resolve_signer()
+    return _IDENTITY_PROBLEM
+
+
+def _refuse_identity(problem: str) -> None:
+    """Record and log why no saved identity is used."""
+    global _IDENTITY_PROBLEM
+    _IDENTITY_PROBLEM = problem
+    logger.error("Vouch autosign: %s. Tool calls are not signed until then.", problem)
 
 
 def resolve_signer(signer: Optional[Signer] = None) -> Optional[Signer]:
@@ -75,7 +110,11 @@ def resolve_signer(signer: Optional[Signer] = None) -> Optional[Signer]:
 
       1. An explicit ``signer`` argument.
       2. ``VOUCH_PRIVATE_KEY`` + ``VOUCH_DID`` environment variables.
-      3. The on-disk keystore at ``~/.vouch/keys`` (first unencrypted identity).
+      3. The on-disk keystore at ``~/.vouch/keys``: the identity ``VOUCH_DID``
+         names, else the only one saved. With several saved and no
+         ``VOUCH_DID``, none is picked (see :func:`identity_problem`). A
+         locked identity opens with ``VOUCH_KEY_PASSPHRASE`` (or
+         ``VOUCH_KEY_PASSWORD``).
       4. If ``VOUCH_AUTO_IDENTITY`` is truthy, a freshly generated ephemeral
          key (logged loudly, because ephemeral identities are not auditable
          across restarts).
@@ -95,13 +134,15 @@ def resolve_signer(signer: Optional[Signer] = None) -> Optional[Signer]:
     return _DEFAULT_SIGNER
 
 
-def _saved_post_quantum_provider(km: KeyManager, did: str) -> Callable[[], Tuple[bytes, bytes]]:
+def _saved_post_quantum_provider(
+    km: KeyManager, did: str, passphrase: Optional[str] = None
+) -> Callable[[], Tuple[bytes, bytes]]:
     """Fetch the identity's saved ML-DSA-44 key on first use, creating and
     saving it if it has none yet, so the same key signs on every run."""
 
     def provide() -> Tuple[bytes, bytes]:
         try:
-            keypair = km.ensure_post_quantum_key(did).mldsa44_keypair()
+            keypair = km.ensure_post_quantum_key(did, passphrase).mldsa44_keypair()
         except OSError as e:
             raise ValueError(
                 f"cannot save the post-quantum key for {did}: {e.strerror or e}"
@@ -143,49 +184,96 @@ def _keystore_damaged(paths: List[str]) -> bool:
 
 
 def _signer_from_keystore(km: KeyManager, paths: List[str]) -> Tuple[Optional[Signer], bool]:
-    """The first unlocked identity in the keystore, and whether a saved
-    identity is damaged. When one is, no signer is returned at all: never
-    another identity, and never a throwaway one."""
+    """The saved identity to sign as, and whether to stop looking.
+
+    That is the identity VOUCH_DID names, else the only one in the keystore.
+    When several are saved and none is named, when the named one is not saved,
+    when it is locked with no passphrase set, or when a saved identity is
+    damaged, no signer is returned and the search stops: never another
+    identity, and never a throwaway one.
+    """
+    global _IDENTITY_PROBLEM
     if _keystore_damaged(paths):
+        _IDENTITY_PROBLEM = (
+            f"an identity file in {km.key_dir} cannot be read. Restore it from a backup"
+        )
         return None, True
-    for entry in km.list_identities():
-        if entry.get("encrypted"):
-            continue
-        try:
-            kp = km.load_identity(entry["did"])
-        except IdentityDamagedError as e:
-            # Never sign as someone else, or as a throwaway identity, because a
-            # real identity is broken. Say so plainly instead.
-            logger.error(
-                "Vouch autosign: the identity in %s is damaged (%s). Restore it from a "
-                "backup; tool calls are not signed until then.",
-                entry.get("file"),
-                e,
+    saved = sorted({entry["did"] for entry in km.list_identities()})
+    wanted = os.getenv("VOUCH_DID") or None
+    if wanted and not saved:
+        # Nothing is saved at all: the usual "no identity" path applies.
+        return None, False
+    if wanted:
+        if wanted not in saved:
+            _refuse_identity(
+                f"VOUCH_DID is {wanted}, but no identity is saved for it in {km.key_dir}. "
+                "Set VOUCH_DID to a saved identity (`vouch whoami` prints it), or unset it"
             )
             return None, True
-        except Exception as e:  # pragma: no cover - defensive
-            logger.debug("Keystore lookup failed: %s", e)
-            continue
-        logger.info("Vouch autosign using keystore identity %s", kp.did)
+        did = wanted
+    elif not saved:
+        return None, False
+    elif len(saved) > 1:
+        _refuse_identity(
+            f"several identities are saved ({', '.join(saved)}): set VOUCH_DID to the one "
+            "to sign as"
+        )
+        return None, True
+    else:
+        did = saved[0]
+
+    locked = km.is_locked(did)
+    passphrase = passphrase_from_env() if locked else None
+    if locked and not passphrase:
+        _refuse_identity(
+            f"the identity {did} is locked with a passphrase: set VOUCH_KEY_PASSPHRASE to it"
+        )
+        return None, True
+    try:
+        kp = km.load_identity(did, passphrase)
+    except IdentityDamagedError as e:
+        # Never sign as someone else, or as a throwaway identity, because a
+        # real identity is broken. Say so plainly instead.
+        _refuse_identity(
+            f"the identity in {km._get_filename(did)} is damaged ({e}). Restore it from a backup"
+        )
+        return None, True
+    except WrongPasswordError:
+        _refuse_identity(f"VOUCH_KEY_PASSPHRASE is not the passphrase of {did}")
+        return None, True
+    except (IdentityError, OSError) as e:
+        _refuse_identity(f"the identity {did} cannot be read ({e})")
+        return None, True
+    try:
         signer = Signer(
             private_key=kp.private_key_jwk,
             did=kp.did,
             mldsa44_keypair=kp.mldsa44_keypair(),
-            mldsa44_provider=_saved_post_quantum_provider(km, kp.did),
+            mldsa44_provider=_saved_post_quantum_provider(km, kp.did, passphrase),
         )
-        return signer, False
-    return None, False
+    except ValueError as e:
+        # For example a did:key file whose key is not the one its DID names.
+        _refuse_identity(
+            f"the identity in {km._get_filename(did)} is damaged ({e}). Restore it from a backup"
+        )
+        return None, True
+    logger.info("Vouch autosign using keystore identity %s", kp.did)
+    return signer, False
 
 
 def _build_default_signer() -> Optional[Signer]:
+    global _IDENTITY_PROBLEM
     # 2. Environment variables (the existing convention every integration used).
     private_key = os.getenv("VOUCH_PRIVATE_KEY")
     did = os.getenv("VOUCH_DID")
     if private_key and did:
         try:
             signer = Signer(private_key=private_key, did=did)
-        except Exception as e:  # pragma: no cover - defensive
-            logger.warning("VOUCH_PRIVATE_KEY/VOUCH_DID present but unusable: %s", e)
+        except ValueError as e:
+            # Never fall back to another identity: the environment names the
+            # one to sign as (for example a did:key of a different key).
+            _refuse_identity(f"VOUCH_PRIVATE_KEY and VOUCH_DID cannot sign: {e}")
+            return None
         else:
             # The environment holds the Ed25519 key only. When the keystore
             # holds the same identity, unlocked, its saved post-quantum key is
@@ -196,8 +284,9 @@ def _build_default_signer() -> Optional[Signer]:
                 same = stored is not None and _public_x(stored) == _public_x(
                     signer.get_public_key_jwk()
                 )
-                if same and km.load_identity(did, None) is not None:
-                    signer._mldsa44_provider = _saved_post_quantum_provider(km, did)
+                passphrase = passphrase_from_env() if same and km.is_locked(did) else None
+                if same and km.load_identity(did, passphrase) is not None:
+                    signer._mldsa44_provider = _saved_post_quantum_provider(km, did, passphrase)
             except Exception as e:  # a locked or damaged keystore entry
                 logger.debug("No saved post-quantum key for %s: %s", did, e)
             if not signer.has_saved_mldsa44_key():
@@ -209,8 +298,8 @@ def _build_default_signer() -> Optional[Signer]:
                 )
             return signer
 
-    # 3. On-disk keystore - whatever `vouch init` saved, unencrypted only
-    #    (an encrypted identity needs a passphrase we cannot prompt for here).
+    # 3. On-disk keystore: whatever `vouch init` saved. A locked identity needs
+    #    its passphrase in the environment, as nobody can be asked for it here.
     try:
         km = KeyManager()
         paths = glob.glob(os.path.join(glob.escape(km.key_dir), "*.json"))
@@ -236,6 +325,7 @@ def _build_default_signer() -> Optional[Signer]:
         )
         return Signer(private_key=kp.private_key_jwk, did=kp.did)
 
+    _IDENTITY_PROBLEM = NO_IDENTITY_PROBLEM
     logger.warning(
         "Vouch autosign found no identity (no VOUCH_PRIVATE_KEY/VOUCH_DID, no "
         "keystore identity, VOUCH_AUTO_IDENTITY unset). Tool calls will run "
@@ -249,7 +339,8 @@ def _truthy(value: Optional[str]) -> bool:
 
 
 def current_credential() -> Optional[Dict[str, Any]]:
-    """The credential signed for the most recent protected call, if any."""
+    """The credential signed for the most recent protected call, or None when
+    that call could not be signed (no identity to sign as)."""
     return _current_credential.get()
 
 
@@ -295,6 +386,10 @@ def sign_intent(
     """
     resolved = resolve_signer(signer)
     if resolved is None:
+        if publish:
+            # Nothing was signed for this call, so no earlier credential is
+            # left looking like this call's.
+            _current_credential.set(None)
         return None
 
     intent: Dict[str, Any] = {
@@ -595,6 +690,7 @@ __all__ = [
     "sign_intent",
     "resolve_signer",
     "reset_default_signer",
+    "identity_problem",
     "current_credential",
     "current_token_header",
     "INJECT_CREDENTIAL_KW",

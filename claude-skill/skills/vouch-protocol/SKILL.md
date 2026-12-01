@@ -38,7 +38,9 @@ When a developer asks how to add Vouch to an agent, lead with the one-line,
 deterministic path, then show lower-level APIs only if they ask:
 
 - `vouch init --yes` once to provision an identity (resolved automatically
-  afterward, no env plumbing in agent code).
+  afterward, no env plumbing in agent code). It is a did:key, which needs
+  nothing hosted; `vouch whoami` prints its DID. `--domain` makes a did:web,
+  whose DID document `vouch did-document` prints for hosting.
 - `from vouch import protect` then `agent.tools = protect([tool_a, tool_b])` so
   every tool call is signed in Python before it runs. No prompt, no reliance on
   the model calling a signing tool.
@@ -136,21 +138,23 @@ revocation is its own check (`RevocationRegistry` with
 
 ### "How do I add post-quantum signatures?"
 
-Use the post-quantum profile. Requires the optional `pqcrypto` dep:
-
-```bash
-pip install 'vouch-protocol[pq]'
-```
-
-Then:
+Use the post-quantum profile. The post-quantum library is bundled with
+`pip install vouch-protocol`, so there is nothing else to install. Then:
 
 ```python
 signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
-signed = signer.sign_hybrid(intent={
-    "action": "submit_claim",
-    "target": "claim:HC-001",
-    "resource": "https://insurance.example.com/claims/HC-001",
-})
+signed = signer.sign_hybrid(
+    action="submit_claim",
+    target="claim:HC-001",
+    resource="https://insurance.example.com/claims/HC-001",
+)
+# The verifier needs the ML-DSA-44 key too. A did:web DID lists it in its DID
+# document (`vouch did-document --post-quantum`); for a local check, pass it.
+ok, passport = Verifier.verify(
+    signed,
+    public_key=keys.public_key_jwk,
+    mldsa44_public_key=signer.public_key_mldsa44(),
+)
 ```
 
 The `proof` becomes an array of two Data Integrity proofs over the same

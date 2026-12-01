@@ -38,7 +38,7 @@ export const ONBOARD_STEPS: OnboardStep[] = [
     short: 'Identity',
     title: 'Generate the issuer DID',
     blurb:
-      'The wizard generates an Ed25519 keypair, derives a did:web identifier from your domain, and writes a standards-aligned DID Document. You publish the document at /.well-known/did.json on the domain you chose; everything downstream resolves the issuer through that path.\n\nTRY IT LOCALLY FIRST: pass --domain localhost. The wizard still emits a valid keypair and a did.json, but you do not publish it. The signer and verifier in later steps will work end-to-end against the in-memory key, so you can prove the whole loop before owning a domain.',
+      'The wizard generates an Ed25519 keypair, derives a did:web identifier from your domain, and writes a standards-aligned DID Document. You publish the document at /.well-known/did.json on the domain you chose; everything downstream resolves the issuer through that path.\n\nTRY IT LOCALLY FIRST: pass --domain localhost. The wizard still emits a valid keypair and a did.json, but you do not publish it. The key is saved in ~/.vouch/keys, so the signer in later steps can sign as that identity, and you can try the wizard before owning a domain.\n\nPOST-QUANTUM: add --post-quantum to sign with both proofs. The did.json then also lists the post-quantum key as #key-2, and the sidecar command the wizard prints carries --hybrid. Without the flag, did.json lists the Ed25519 key only.',
     command:
       'vouch onboard --domain agent.acme.example --tier standard --lang python',
     artifact: 'did.json',

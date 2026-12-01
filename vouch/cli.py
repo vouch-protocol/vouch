@@ -11,6 +11,7 @@ import argparse
 import sys
 import json
 import os
+import re
 import logging
 import subprocess
 import webbrowser
@@ -29,13 +30,17 @@ from vouch.grant_chain import (
     SUB_GRANT_NOTE,
     is_grant_intent,
 )
-from vouch.verifier import Verifier, verify as resolve_and_verify
+from vouch.verifier import REASON_NO_KEY, verify as resolve_and_verify
 from vouch.keys import (
     MLDSA44,
+    IdentityError,
     IdentityExistsError,
     IdentityLockedError,
     KeyManager,
+    KeyPair,
+    WrongPasswordError,
     generate_identity,
+    passphrase_from_env,
 )
 import getpass
 
@@ -82,18 +87,53 @@ def setup_logging(verbose: bool = False) -> None:
     logging.basicConfig(level=level, format="%(levelname)s: %(message)s")
 
 
-def _print_agent_quickstart(keys, file=None) -> None:
-    """Print the one-liner to wire this identity into an agent.
+def _print_agent_quickstart(keys, file=None, several: bool = False) -> None:
+    """Print the lines that make an agent sign every tool call as this identity.
 
     Once an identity is saved (here) or exported, ``vouch.protect`` resolves it
-    automatically - so making an agent sign every tool call is a single line.
+    automatically. The snippet runs as printed. With ``several`` identities
+    saved, it says to name this one with VOUCH_DID first.
     """
     file = file or sys.stdout  # resolve at call time, not import time
-    print("\n🚀 You're set up. Sign every tool call with one line:\n", file=file)
-    print("    from vouch import protect", file=file)
-    print("    agent.tools = protect([your_tool, another_tool])", file=file)
+    print("\n🚀 You're set up. Sign every tool call your agent makes:\n", file=file)
+    for line in (
+        "from vouch import protect, current_credential",
+        "from vouch.autosign import identity_problem",
+        "",
+        "def search(query: str) -> str:      # one of your agent's tools",
+        '    return "results for " + query',
+        "",
+        "tools = protect([search])           # the list of tools your agent calls",
+        'tools[0]("vouch protocol")          # signed before it runs',
+        "credential = current_credential()",
+        'print(credential["issuer"] if credential else identity_problem())',
+    ):
+        print(f"    {line}" if line else "", file=file)
+    if several:
+        print(
+            f"\n   Several identities are saved, so set VOUCH_DID={keys.did} first: "
+            "protect() signs as the identity it names.",
+            file=file,
+        )
+    else:
+        print(
+            "\n   (protect() finds this identity in your keystore: no wiring needed)",
+            file=file,
+        )
+
+
+def _print_commands_for(did: str, file=None) -> None:
+    """With several identities saved, the commands that work on this one, each
+    naming it with --did."""
+    file = file or sys.stdout
     print(
-        "\n   (identity is resolved automatically from your keystore - no wiring needed)",
+        "\n   Several identities are saved, so commands name this one with --did:",
+        file=file,
+    )
+    print(f"    vouch whoami --did {did}", file=file)
+    print(f'    vouch sign --did {did} "hello"', file=file)
+    print(
+        f"    vouch delegate --did {did} --to <DID> --action <action> --resource <resource>",
         file=file,
     )
 
@@ -123,7 +163,7 @@ def _keep_existing_identity(did: str, args: argparse.Namespace) -> int:
         return 1
     print(f"An identity for {did} already exists. Its key is kept.")
     # A passphrase in the environment is for a locked identity only.
-    passphrase = (os.environ.get("VOUCH_KEY_PASSPHRASE") or None) if km.is_locked(did) else None
+    passphrase = passphrase_from_env() if km.is_locked(did) else None
     try:
         try:
             had_key = km.load_identity(did, passphrase).key_for(MLDSA44) is not None
@@ -134,7 +174,11 @@ def _keep_existing_identity(did: str, args: argparse.Namespace) -> int:
                     "VOUCH_KEY_PASSPHRASE, to add its post-quantum key."
                 )
                 return 1 if add_only else 0
-            passphrase = getpass.getpass(f"Enter passphrase for {did}: ")
+            try:
+                passphrase = getpass.getpass(f"Enter passphrase for {did}: ")
+            except (EOFError, KeyboardInterrupt):
+                print("\nCancelled.", file=sys.stderr)
+                return 1 if add_only else 0
             had_key = km.load_identity(did, passphrase).key_for(MLDSA44) is not None
         if not had_key:
             km.ensure_post_quantum_key(did, passphrase)
@@ -152,33 +196,267 @@ def _keep_existing_identity(did: str, args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_init(args: argparse.Namespace) -> int:
-    """Generate a new agent identity: an Ed25519 key and an ML-DSA-44 key."""
+def _did_web_url(did: str) -> str:
+    """Where a did:web DID document must be served, for the hint printed after
+    `vouch init --domain`."""
+    from vouch.did_web import did_web_to_url
+
     try:
-        # Build DID
-        if args.domain:
-            domain = args.domain
-        elif getattr(args, "did", None):
-            domain = ""
-        else:
-            domain = "example.com"
+        return did_web_to_url(did)
+    except ValueError:
+        return f"https://{did[len('did:web:') :]}/.well-known/did.json"
+
+
+def _print_did_web_hosting(did: str, saved: bool, file=None, several: bool = False) -> None:
+    """Say what a did:web identity needs before anyone can verify it: its DID
+    document, served at the URL the DID names."""
+    file = file or sys.stdout
+    print(
+        f"\n🌐 Before anyone can verify what {did} signs, host its DID document at:",
+        file=file,
+    )
+    print(f"    {_did_web_url(did)}", file=file)
+    if saved:
+        name = f" --did {did}" if several else ""
+        print(f"   Make the file with: vouch did-document{name} --out did.json", file=file)
+    else:
+        print(
+            "   The DID document lists the public key above under the id "
+            f"{did}#key-1. With the identity saved by `vouch init --domain`, "
+            "`vouch did-document` writes it for you.",
+            file=file,
+        )
+
+
+def _print_did_key_note(file=None) -> None:
+    """Say what a did:key identity needs: nothing hosted."""
+    file = file or sys.stdout
+    print(
+        "\nThis DID carries its own public key, so it needs nothing hosted. Anyone can "
+        "verify what it signs, offline.",
+        file=file,
+    )
+    print("   For an identity on your own domain, run: vouch init --domain your.domain", file=file)
+
+
+def _new_did_key_identity(post_quantum: bool) -> Any:
+    """A fresh did:key identity, its DID made from its Ed25519 public key the
+    same way vouch.Agent() makes it."""
+    return generate_identity(None, post_quantum=post_quantum)
+
+
+def _saved_dids(km: KeyManager, did_key_only: bool = False) -> List[str]:
+    """The DIDs saved in the keystore, sorted; only the did:key ones when
+    ``did_key_only``."""
+    dids = {entry["did"] for entry in km.list_identities()}
+    if did_key_only:
+        dids = {did for did in dids if did.startswith("did:key:")}
+    return sorted(dids)
+
+
+def _did_for_domain(domain: str) -> Tuple[Optional[str], Optional[str]]:
+    """(the did:web DID for ``vouch init --domain``, None), or (None, why the
+    domain is refused).
+
+    The domain is checked the way ``vouch trust`` checks one: a lower-case host
+    name with no scheme, no slashes and no "did:" prefix. A port goes after a
+    colon and is written the did:web way, as ``vouch trust`` writes it
+    (agent.example.org:8443 makes did:web:agent.example.org%3A8443). Path
+    segments go after further colons (agent.example.org:agents:alice), as in
+    the DID itself. localhost is refused: no verifier can fetch its DID
+    document.
+    """
+    from vouch.did_web import parse_did_web
+
+    if not domain or domain != domain.strip() or any(ch.isspace() for ch in domain):
+        return None, f"--domain {domain!r} is not a domain name: it is empty or holds spaces"
+    if domain.lower().startswith("did:"):
+        return None, (
+            "--domain takes a domain name, not a DID. For a did:key identity, run "
+            "`vouch init` without --domain"
+        )
+    if "://" in domain or "/" in domain or "\\" in domain:
+        return None, (
+            "--domain takes a domain name with no scheme or slashes, for example "
+            "agent.example.org (a path goes after colons: agent.example.org:agents:alice)"
+        )
+    host = domain.split(":", 1)[0].split("%", 1)[0]
+    if host != host.lower():
+        return None, f"--domain is written in lower case: {host.lower()}{domain[len(host) :]}"
+    if host == "localhost" or host.endswith(".localhost"):
+        return None, (
+            f"--domain {host} names this machine only, so verifiers elsewhere cannot fetch "
+            "its DID document. Use a domain you can host https://<domain>/.well-known/did.json "
+            "on, or run `vouch init` without --domain for a did:key identity, which needs "
+            "nothing hosted"
+        )
+    parts = domain.split(":")
+    if len(parts) > 1 and re.fullmatch(r"[0-9]+", parts[1]):
+        # host:8443 is a port, encoded as did:web encodes it (host%3A8443),
+        # the same DID `vouch trust host:8443` saves.
+        parts[:2] = [f"{parts[0]}%3A{parts[1]}"]
+    did = "did:web:" + ":".join(parts)
+    try:
+        parse_did_web(did)
+    except ValueError as e:
+        return None, f"--domain {domain!r} is not a domain name: {e}"
+    return did, None
+
+
+def _make_keys(did: Optional[str], post_quantum: bool) -> Tuple[KeyPair, bool]:
+    """New keys: the did:web identity ``did`` (as ``_did_for_domain`` wrote
+    it), else a did:key. The second value is True when the post-quantum key
+    was asked for but could not be made (the package for it is missing)."""
+    domain = did[len("did:web:") :] if did and did.startswith("did:web:") else None
+    try:
+        return generate_identity(domain, post_quantum=post_quantum), False
+    except ImportError:
+        return generate_identity(domain), True
+
+
+def _save_new_identity(
+    km: KeyManager, keys: KeyPair, args: argparse.Namespace, out
+) -> Tuple[bool, bool]:
+    """Save a new identity, asking for a passphrase at a terminal (unless
+    --yes). Returns (saved, locked with a passphrase); when it is not saved
+    the reason is printed.
+
+    Raises:
+      IdentityExistsError: another program saved this identity a moment ago.
+    """
+    # Non-interactive when --yes is passed or stdin is not a TTY (CI, pipes),
+    # so `vouch init` never hangs waiting for a passphrase.
+    passphrase = None
+    if not (getattr(args, "yes", False) or not sys.stdin.isatty()):
+        print("\n🔐 Secure Storage", file=out)
+        try:
+            passphrase = getpass.getpass(
+                f"Enter passphrase for {keys.did} (leave empty for no encryption): "
+            )
+            confirm = getpass.getpass("Confirm passphrase: ") if passphrase else ""
+        except (EOFError, KeyboardInterrupt):
+            print("\nCancelled: no identity was saved.", file=sys.stderr)
+            return False, False
+        if passphrase != confirm:
+            print("❌ Error: Passphrases do not match", file=sys.stderr)
+            return False, False
+    try:
+        km.create_identity(keys, passphrase or None)
+    except IdentityExistsError:
+        raise
+    except Exception as e:
+        print(f"❌ Error saving identity: {e}", file=sys.stderr)
+        return False, False
+    return True, bool(passphrase)
+
+
+def _print_env_exports(keys: KeyPair, note: str) -> None:
+    """`vouch init --env`: the identity's DID and private key as shell
+    variables on stdout, and what they are on stderr."""
+    print(f"export VOUCH_DID='{keys.did}'")
+    print(f"export VOUCH_PRIVATE_KEY='{keys.private_key_jwk}'")
+    print(note, file=sys.stderr)
+    print(f"# Public key: {keys.public_key_jwk}", file=sys.stderr)
+    if keys.did.startswith("did:web:"):
+        _print_did_web_hosting(keys.did, saved=True, file=sys.stderr)
+    else:
+        _print_did_key_note(file=sys.stderr)
+    _print_agent_quickstart(keys, file=sys.stderr)
+
+
+def _init_env(args: argparse.Namespace, did: Optional[str]) -> int:
+    """`vouch init --env`: print a saved identity's key as environment
+    variables, creating and saving the identity first when there is none.
+
+    The identity is the one --domain or --did names, else the one VOUCH_DID
+    names, else the only saved identity. It is always the saved key that is
+    printed, so a DID never ends up with a second key.
+    """
+    km = KeyManager()
+    if did is None:
+        env_did = os.environ.get("VOUCH_DID") or None
+        saved = _saved_dids(km)
+        if env_did:
+            if km.get_public_key(env_did) is None:
+                print(
+                    f"❌ Error: VOUCH_DID is {env_did}, but no identity is saved for it. Unset "
+                    "VOUCH_DID to export the saved identity, or to create one.",
+                    file=sys.stderr,
+                )
+                return 1
+            did = env_did
+        elif len(saved) == 1:
+            did = saved[0]
+        elif saved:
             print(
-                "No domain specified, using 'example.com'."
-                " Pass --domain your.domain to set a real domain.",
+                "❌ Error: several identities are saved; choose the one to export with --did:",
                 file=sys.stderr,
             )
+            for each in saved:
+                print(f"   {each}", file=sys.stderr)
+            return 1
+    elif getattr(args, "did", None) and km.get_public_key(did) is None:
+        print(f"❌ Error: no identity is saved for {did}", file=sys.stderr)
+        return 1
 
-        did = f"did:web:{domain}"
+    if did is not None and km.get_public_key(did) is not None:
+        keys = _open_saved_identity(km, did)
+        if keys is None:
+            return 1
+        _print_env_exports(
+            keys,
+            f"# Your saved identity {did}, from {km._get_filename(did)}. These variables "
+            "sign with the same key as the keystore.",
+        )
+        return 0
+    if did is not None and os.path.exists(km._get_filename(did)):
+        print(
+            f"❌ Error: {km._get_filename(did)} already holds a different or damaged identity, "
+            "so it was left as it is. Move it aside to create a new one.",
+            file=sys.stderr,
+        )
+        return 1
+
+    # Nothing saved yet: create the identity and save it, then print it.
+    keys, pq_missing = _make_keys(did, post_quantum=True)
+    locked = False
+    try:
+        saved_it, locked = _save_new_identity(km, keys, args, out=sys.stderr)
+        if not saved_it:
+            return 1
+    except IdentityExistsError:
+        # Another program created it a moment ago. Print that one instead.
+        existing = _open_saved_identity(km, keys.did)
+        if existing is None:
+            return 1
+        keys, locked = existing, km.is_locked(keys.did)
+    note = f"# New identity {keys.did}, saved to {km._get_filename(keys.did)}"
+    if not locked:
+        note += " without a passphrase"
+    if pq_missing:
+        note += "\n# " + _PQ_PACKAGE_MISSING.format(did=keys.did)
+    _print_env_exports(keys, note)
+    return 0
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    """Generate a new agent identity: an Ed25519 key and an ML-DSA-44 key.
+
+    With --domain the identity is did:web:<domain>, which needs its DID
+    document hosted. Without it the identity is a did:key, which carries its
+    own public key and needs nothing hosted. Running it again keeps the
+    identity it saved. With --env it prints the saved identity's key as
+    environment variables, creating and saving the identity first if needed.
+    """
+    try:
         add_only = getattr(args, "add_post_quantum_key", False)
         given_did = getattr(args, "did", None)
-        if given_did and args.domain:
+        if given_did and args.domain is not None:
             print("❌ Error: give either --domain or --did, not both", file=sys.stderr)
             return 1
-        if given_did and not add_only:
-            print("❌ Error: --did goes with --add-post-quantum-key", file=sys.stderr)
+        if given_did and not (add_only or args.env):
+            print("❌ Error: --did goes with --add-post-quantum-key or --env", file=sys.stderr)
             return 1
-        if given_did:
-            did = given_did
         if add_only and args.env:
             print(
                 "❌ Error: --add-post-quantum-key works on a saved identity, not --env",
@@ -186,11 +464,54 @@ def cmd_init(args: argparse.Namespace) -> int:
             )
             return 1
 
-        if not args.env:
+        # The DID: did:web for --domain, the given one for --did, and otherwise
+        # a did:key made from the new key (None until the key exists).
+        did: Optional[str] = None
+        if args.domain is not None:
+            did, problem = _did_for_domain(args.domain)
+            if problem:
+                print(f"❌ Error: {problem}", file=sys.stderr)
+                return 1
+        elif given_did:
+            did = given_did
+
+        if args.env:
+            return _init_env(args, did)
+
+        km = KeyManager()
+        if did is None:
+            # No --domain: the did:key identity already saved is kept, so a
+            # second run does not leave two identities to choose between.
+            if add_only:
+                saved = _saved_dids(km)
+                if len(saved) == 1:
+                    return _keep_existing_identity(saved[0], args)
+                if not saved:
+                    print(
+                        "❌ Error: no identity is saved yet, so there is nothing to add a key "
+                        "to. Run `vouch init` first.",
+                        file=sys.stderr,
+                    )
+                else:
+                    print(
+                        f"❌ Error: several identities are saved ({', '.join(saved)}): choose "
+                        "one with --did",
+                        file=sys.stderr,
+                    )
+                return 1
+            saved = _saved_dids(km, did_key_only=True)
+            if len(saved) == 1:
+                return _keep_existing_identity(saved[0], args)
+            if saved:
+                print("Several did:key identities are already saved, so no new one was made:")
+                for each in saved:
+                    print(f"   {each}")
+                print("Commands that sign take the one to use with --did.")
+                return 0
+        else:
             # An identity that already exists for this domain is kept. Creating
             # a new one would replace its private key. It gains a post-quantum
             # key if it has none yet.
-            km = KeyManager()
             path = km._get_filename(did)
             if km.get_public_key(did) is not None:
                 return _keep_existing_identity(did, args)
@@ -210,139 +531,192 @@ def cmd_init(args: argparse.Namespace) -> int:
                 return 1
 
         # Generate keys: the Ed25519 key and, saved beside it, the ML-DSA-44 key.
-        pq_missing = False
+        keys, pq_missing = _make_keys(did, post_quantum=True)
+        did = keys.did
+        path = km._get_filename(did)
         try:
-            keys = generate_identity(domain, post_quantum=not args.env)
-        except ImportError:
-            keys = generate_identity(domain)
-            pq_missing = True
-
-        if args.env:
-            # Output as environment variable format
-            print(f"export VOUCH_DID='{keys.did}'")
-            print(f"export VOUCH_PRIVATE_KEY='{keys.private_key_jwk}'")
-            print(f"# Public Key (for vouch.json): {keys.public_key_jwk}", file=sys.stderr)
-            _print_agent_quickstart(keys, file=sys.stderr)
-            return 0
-
-        # Non-interactive when --yes is passed or stdin is not a TTY (CI,
-        # pipes), so `vouch init` never hangs waiting for a passphrase.
-        non_interactive = args.yes or not sys.stdin.isatty()
-        if non_interactive:
-            passphrase = None
-        else:
-            print("\n🔐 Secure Storage")
-            passphrase = getpass.getpass(
-                f"Enter passphrase for {keys.did} (leave empty for no encryption): "
-            )
-            confirm = getpass.getpass("Confirm passphrase: ") if passphrase else ""
-            if passphrase != confirm:
-                print("❌ Error: Passphrases do not match", file=sys.stderr)
-                return 1
-
-        try:
-            km.create_identity(keys, passphrase if passphrase else None)
+            saved_it, locked = _save_new_identity(km, keys, args, out=sys.stdout)
         except IdentityExistsError:
             # Another program created it a moment ago. Keep that one.
             return _keep_existing_identity(did, args)
-        except Exception as e:
-            print(f"❌ Error saving identity: {e}", file=sys.stderr)
+        if not saved_it:
             return 1
 
         print("🔑 NEW AGENT IDENTITY GENERATED\n")
         print(f"DID: {keys.did}")
         print(f"✅ Identity saved to: {path}")
-        if not passphrase:
+        if not locked:
             print("⚠️  Warning: Key saved in PLAIN TEXT. Use a passphrase for security.")
         if pq_missing:
             print(_PQ_PACKAGE_MISSING.format(did=did))
 
-        print("\n--- PUBLIC KEY (Put this in vouch.json) ---")
-        print(keys.public_key_jwk)
-        _print_agent_quickstart(keys)
+        several = len(_saved_dids(km)) > 1
+        if did.startswith("did:web:"):
+            print(f"\nPublic key: {keys.public_key_jwk}")
+            _print_did_web_hosting(did, saved=True, several=several)
+        else:
+            _print_did_key_note()
+        if several:
+            _print_commands_for(did)
+        _print_agent_quickstart(keys, several=several)
         return 0
 
     except Exception as e:
-        print(f"Error generating keys: {e}", file=sys.stderr)
+        print(f"Error generating keys: {type(e).__name__}: {e}", file=sys.stderr)
         return 1
+
+
+def _saved_identity_did(
+    km: KeyManager,
+    did: Optional[str],
+    none_message: str = "Error: No identity found. Run 'vouch init' to create one.",
+) -> Optional[str]:
+    """The saved identity a command works on: ``did`` (or VOUCH_DID) when it
+    is saved, else the only identity in the keystore. None when there is none
+    to pick (the error is already printed): with several saved and none named,
+    it lists them and the flag to pass, and never picks one itself."""
+    did = did or os.environ.get("VOUCH_DID") or None
+    if did:
+        if km.get_public_key(did) is None:
+            print(f"Error: no identity is saved for {did}", file=sys.stderr)
+            return None
+        return did
+    saved = _saved_dids(km)
+    if not saved:
+        print(none_message, file=sys.stderr)
+        return None
+    if len(saved) > 1:
+        print(
+            "Error: several identities are saved; choose one with --did or VOUCH_DID:",
+            file=sys.stderr,
+        )
+        for each in saved:
+            print(f"   {each}", file=sys.stderr)
+        return None
+    return saved[0]
+
+
+def _open_saved_identity(km: KeyManager, did: str) -> Optional[KeyPair]:
+    """The saved identity for ``did``, opened. A locked one opens with
+    VOUCH_KEY_PASSPHRASE (or VOUCH_KEY_PASSWORD), else with a passphrase typed
+    at the terminal. None on error (the error is printed, never a traceback)."""
+    locked = km.is_locked(did)
+    # A passphrase in the environment is for a locked identity only.
+    passphrase = passphrase_from_env() if locked else None
+    try:
+        if locked and not passphrase:
+            if not sys.stdin.isatty():
+                print(
+                    f"Error: the identity {did} is locked with a passphrase. Set "
+                    "VOUCH_KEY_PASSPHRASE to it, or run this in a terminal to be asked for it.",
+                    file=sys.stderr,
+                )
+                return None
+            try:
+                passphrase = getpass.getpass(f"Enter passphrase for {did}: ")
+            except (EOFError, KeyboardInterrupt):
+                print("\nCancelled.", file=sys.stderr)
+                return None
+        return km.load_identity(did, passphrase or None)
+    except WrongPasswordError as e:
+        if "not locked" in str(e):
+            print(f"Error: {e}", file=sys.stderr)
+        else:
+            print(f"Error: wrong passphrase for {did}", file=sys.stderr)
+    except IdentityLockedError:
+        print(f"Error: the identity {did} is locked, and no passphrase was given", file=sys.stderr)
+    except Exception as e:
+        print(f"Error loading identity: {e}", file=sys.stderr)
+    return None
+
+
+def _warn_if_not_the_saved_key(private_key: str, did: str, source: str) -> None:
+    """Say so when a key given on the command line or in the environment is not
+    the key the keystore holds for the same DID: a verifier that uses the saved
+    key would refuse everything it signs."""
+    try:
+        saved = KeyManager().get_public_key(did)
+    except OSError:
+        return
+    if not saved:
+        return
+    try:
+        given_x = json.loads(jwk.JWK.from_json(private_key).export_public())["x"]
+        saved_x = json.loads(saved)["x"]
+    except Exception:  # an unusable key is reported when it signs
+        return
+    if given_x.rstrip("=") != saved_x.rstrip("="):
+        fix = "Leave out --key" if source == "--key" else "Unset VOUCH_PRIVATE_KEY"
+        print(
+            f"Warning: the key in {source} is not the key saved for {did} in your keystore, so "
+            f"a verifier that uses the saved key refuses what it signs. {fix} to sign with the "
+            "saved key.",
+            file=sys.stderr,
+        )
+
+
+def _own_did_key_if_different(private_key: str, did: str) -> Optional[str]:
+    """For a did:key DID that is not the did:key of ``private_key``, the
+    did:key of ``private_key``; otherwise None. An unusable key is reported
+    when it signs."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from jwcrypto.common import base64url_decode
+
+    from vouch import multikey as vouch_multikey
+
+    if not did.startswith("did:key:"):
+        return None
+    try:
+        key = jwk.JWK.from_json(private_key)
+        public = Ed25519PrivateKey.from_private_bytes(base64url_decode(key["d"])).public_key()
+    except Exception:
+        return None
+    raw = public.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    own = "did:key:" + vouch_multikey.encode_ed25519_public(raw)
+    return own if own != did else None
 
 
 def _signing_identity(args: argparse.Namespace) -> Optional[Tuple[str, str]]:
     """The (private key JWK, DID) to sign with: --key/--did, else
-    VOUCH_PRIVATE_KEY/VOUCH_DID, else an identity from the local keystore.
-    None when there is none (the error is already printed)."""
-    # Get credentials
+    VOUCH_PRIVATE_KEY/VOUCH_DID, else the saved identity that --did or
+    VOUCH_DID names, or the only one in the keystore. None when there is none
+    (the error is already printed)."""
     private_key = args.key or os.environ.get("VOUCH_PRIVATE_KEY")
-    did = args.did or os.environ.get("VOUCH_DID")
-
-    # If key/did not in args/env, try loading from keystore
-    if not private_key:
-        km = KeyManager()
-        identities = km.list_identities()
-
-        if not identities:
+    if private_key:
+        did = args.did or os.environ.get("VOUCH_DID")
+        if not did:
+            print("Error: Missing DID. Set VOUCH_DID or use --did", file=sys.stderr)
+            return None
+        key_source = "--key" if args.key else "VOUCH_PRIVATE_KEY"
+        own = _own_did_key_if_different(private_key, did)
+        if own:
+            did_source = "--did" if args.did else "VOUCH_DID"
             print(
-                "Error: No identity found. Run 'vouch init' or set VOUCH_PRIVATE_KEY",
+                f"Error: {did_source} {did} is the did:key of a different key; the key in "
+                f"{key_source} has the did:key {own}. A did:key names its own key, so "
+                "everything signed with another key fails to verify.",
                 file=sys.stderr,
             )
             return None
+        _warn_if_not_the_saved_key(private_key, did, key_source)
+        return private_key, did
 
-        # Select identity
-        selected_did = did
-        if not selected_did:
-            if len(identities) == 1:
-                selected_did = identities[0]["did"]
-            else:
-                print("Multiple identities found:")
-                for i, ident in enumerate(identities):
-                    print(f"{i + 1}. {ident['did']}")
-                try:
-                    choice = int(input("Select identity (number): ")) - 1
-                    selected_did = identities[choice]["did"]
-                except (ValueError, IndexError):
-                    print("Invalid selection", file=sys.stderr)
-                    return None
-
-        # Load identity
-        try:
-            # Check if encrypted (naive check via list, or just try loading)
-            # We'll just try loading. If it fails with password error, prompt.
-            # But load_identity throws ValueError on password fail? No, if encrypted=True and password=None, it raises ValueError.
-
-            # First, check if we need password
-            # We can't easily check without parsing JSON, but load_identity handles it.
-            # We'll assume we try with None, catch error, prompt.
-            passphrase = None
-
-            # Check if file is encrypted to prompt nicely
-            # (Optimization: We could peek at the JSON, but let's just try/except)
-
-            # Actually, KeyManager.load_identity raises ValueError("Password required") if needed.
-            try:
-                keys = km.load_identity(selected_did, None)
-            except ValueError as e:
-                if "Password required" in str(e) or "Decryption" in str(e):
-                    passphrase = getpass.getpass(f"Enter passphrase for {selected_did}: ")
-                    keys = km.load_identity(selected_did, passphrase)
-                else:
-                    raise e
-
-            private_key = keys.private_key_jwk
-            did = keys.did  # Update DID if we auto-selected
-
-        except Exception as e:
-            print(f"Error loading identity: {e}", file=sys.stderr)
-            return None
-
-    if not private_key:
-        print("Error: Missing private key. Set VOUCH_PRIVATE_KEY or use --key", file=sys.stderr)
+    try:
+        km = KeyManager()
+    except OSError as e:
+        print(f"Error: {e}", file=sys.stderr)
         return None
-
-    if not did:
-        print("Error: Missing DID. Set VOUCH_DID or use --did", file=sys.stderr)
+    did = _saved_identity_did(
+        km,
+        args.did,
+        none_message="Error: No identity found. Run 'vouch init' or set VOUCH_PRIVATE_KEY",
+    )
+    if did is None:
         return None
-
-    return private_key, did
+    keys = _open_saved_identity(km, did)
+    if keys is None:
+        return None
+    return keys.private_key_jwk, keys.did
 
 
 def cmd_sign(args: argparse.Namespace) -> int:
@@ -523,16 +897,64 @@ def _read_credential_argument(token: str) -> str:
     return text
 
 
+def _no_key_lines(did: str, signed: str, can_pass_key: bool) -> List[str]:
+    """What `vouch verify` says when no key was found for ``did``: who it is,
+    where its key is looked for, and how to fix it."""
+    lines = [f"   Reason: no key was found for {did}, which signed {signed}"]
+    if did.startswith("did:web:"):
+        lines.append(
+            f"   Its key is read from its DID document at {_did_web_url(did)}, and none could be "
+            "read there. To fix it:"
+        )
+        lines.append(
+            "     - host the DID document there: `vouch did-document --out did.json` writes it, "
+            "on the machine where that identity is saved"
+        )
+        lines.append("     - or use did:key identities, which need nothing hosted: `vouch init`")
+        if can_pass_key:
+            lines.append("     - or pass the issuer's public key with --key")
+    elif did.startswith("did:key:"):
+        lines.append("   That did:key does not hold a usable Ed25519 public key.")
+    else:
+        lines.append("   Only did:key and did:web DIDs are looked up.")
+        if can_pass_key:
+            lines.append("   Pass the issuer's public key with --key.")
+    return lines
+
+
+def _chain_issuers(credential: Any) -> List[str]:
+    """The issuers of a credential's delegation chain, root first."""
+    subject = credential.get("credentialSubject") if isinstance(credential, dict) else None
+    chain = subject.get("delegationChain") if isinstance(subject, dict) else None
+    if not isinstance(chain, list):
+        return []
+    return [
+        link["issuer"]
+        for link in chain
+        if isinstance(link, dict) and isinstance(link.get("issuer"), str)
+    ]
+
+
+def _credential_issuer(credential: Any) -> str:
+    issuer = credential.get("issuer") if isinstance(credential, dict) else None
+    if isinstance(issuer, dict):
+        issuer = issuer.get("id")
+    return issuer if isinstance(issuer, str) else "the issuer"
+
+
 def cmd_verify(args: argparse.Namespace) -> int:
-    """Verify a Vouch Credential."""
+    """Verify a Vouch Credential.
+
+    The signature is always checked. With --key that key is used for the
+    credential's issuer. Otherwise each signer's key comes from its DID
+    (did:key offline, did:web from its DID document), except a did:web
+    identity saved in the local keystore: its saved public key is used, and
+    the output says so.
+    """
     public_key = args.key or os.environ.get("VOUCH_PUBLIC_KEY")
     # --trust (repeatable); without it the verifier reads VOUCH_TRUSTED_ROOTS,
     # then the list saved with `vouch trust`.
     trusted_roots = list(args.trust) if getattr(args, "trust", None) else None
-    # Each run is its own process, so an in-memory replay store would remember
-    # nothing from one run to the next: this inspection check does not use one
-    # (and so it can also show a long-lived credential such as a certificate).
-    no_replay = {"replay_store": False}
 
     try:
         try:
@@ -541,26 +963,62 @@ def cmd_verify(args: argparse.Namespace) -> int:
             print(f"Error: credential is not valid JSON: {e}", file=sys.stderr)
             return 1
 
+        try:
+            km: Optional[KeyManager] = KeyManager()
+        except OSError:
+            km = None
+        # The did:web DIDs whose key came from the local keystore, in the order
+        # they were used, and every DID whose key was looked up.
+        from_keystore: List[str] = []
+        looked_up: List[str] = []
+
+        def keystore_key(did: Any) -> Optional[str]:
+            if not isinstance(did, str):
+                return None
+            looked_up.append(did)
+            if km is None or not did.startswith("did:web:"):
+                return None
+            key = km.get_public_key(did)
+            if key and did not in from_keystore:
+                from_keystore.append(did)
+            return key
+
+        def keystore_post_quantum_key(did: Any) -> Optional[str]:
+            if km is None or not isinstance(did, str) or not did.startswith("did:web:"):
+                return None
+            if km.get_public_key(did) is None:
+                return None
+            passphrase = passphrase_from_env() if km.is_locked(did) else None
+            try:
+                return km.post_quantum_public_key(did, passphrase)
+            except (FileNotFoundError, IdentityError):
+                return None
+
+        # Each run is its own process, so an in-memory replay store would
+        # remember nothing from one run to the next: this inspection check
+        # does not use one (and so it can also show a long-lived credential
+        # such as a certificate).
+        outcome = resolve_and_verify(
+            credential,
+            public_key=public_key or None,
+            key_resolver=keystore_key,
+            mldsa44_key_resolver=keystore_post_quantum_key,
+            trusted_roots=trusted_roots,
+            replay_store=False,
+        )
+        valid, passport = outcome
+        issuer = _credential_issuer(credential)
         if public_key:
             key_source = "the key you supplied"
-            outcome = Verifier.verify(
-                credential, public_key=public_key, trusted_roots=trusted_roots, **no_replay
-            )
+        elif issuer in from_keystore:
+            key_source = "your local keystore"
         else:
-            # No key given: the signature is still checked. Use the key of an
-            # identity held in the local keystore, otherwise resolve the
-            # issuer's key from its DID (did:key offline, did:web over HTTPS).
-            issuer = credential.get("issuer") if isinstance(credential, dict) else None
-            local_key = KeyManager().get_public_key(issuer) if isinstance(issuer, str) else None
-            if local_key:
-                key_source = "your local keystore"
-                outcome = Verifier.verify(
-                    credential, public_key=local_key, trusted_roots=trusted_roots, **no_replay
-                )
-            else:
-                key_source = "the issuer's DID"
-                outcome = resolve_and_verify(credential, trusted_roots=trusted_roots, **no_replay)
-        valid, passport = outcome
+            key_source = "the issuer's DID"
+        keystore_notes = [
+            f"   Key from your local keystore for {did}; other machines resolve it from "
+            f"{_did_web_url(did)}"
+            for did in from_keystore
+        ]
 
         if valid and passport:
             if args.json:
@@ -578,6 +1036,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     result["delegation_root"] = passport.delegation_chain[0].issuer
                 if passport.parent_grant_digest is not None:
                     result["parent_grant_digest"] = passport.parent_grant_digest
+                if from_keystore:
+                    result["keys_from_local_keystore"] = list(from_keystore)
                 print(json.dumps(result, indent=2))
             else:
                 print("✅ VALID")
@@ -587,40 +1047,52 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 if passport.delegation_chain:
                     print(f"   Chain:   starts at {passport.delegation_chain[0].issuer}")
                 print(f"   Signature checked against {key_source}")
+                for note in keystore_notes:
+                    print(note)
                 if passport.parent_grant_digest is not None:
                     # Any digest, an empty string included, makes this a
                     # sub-grant.
                     print(f"   {SUB_GRANT_NOTE}")
             return 0
-        else:
-            reason = getattr(outcome, "reason", None)
-            if args.json:
-                print(json.dumps({"valid": False}))
-            else:
-                print("❌ INVALID")
-                if reason:
-                    print(f"   Reason: {reason}")
-                if (
-                    key_source == "the issuer's DID"
-                    and reason == "no key to check the signature with"
-                ):
-                    print(
-                        "   If the issuer's key is not published at its DID yet, "
-                        "pass it with --key."
-                    )
-                if reason and reason.startswith("the chain's starting point is not trusted"):
-                    print(
-                        "   Name the starting point with --trust yourcompany.com, or save it "
-                        "once with: vouch trust yourcompany.com"
-                    )
-                if reason == REASON_PARENT_MISMATCH:
-                    print(
-                        "   A grant in the chain was not made under the grant before it: "
-                        "the chain was cut short or put together from other chains."
-                    )
-                if isinstance(credential, list):
-                    print(f"   {JSON_LIST_HINT}")
+
+        reason = getattr(outcome, "reason", None)
+        if args.json:
+            print(json.dumps({"valid": False}))
             return 1
+        print("❌ INVALID")
+        chain_issuers = _chain_issuers(credential)
+        if reason == REASON_NO_KEY:
+            lines = _no_key_lines(issuer, "this credential", can_pass_key=True)
+        elif reason == "delegation_issuer_key_unresolved":
+            # Grants are checked root first, and each one's key is looked up
+            # just before it is checked, so the last chain issuer looked up is
+            # the one with no key.
+            unresolved = next((d for d in reversed(looked_up) if d in chain_issuers), None)
+            if unresolved is None:
+                unresolved = chain_issuers[0] if chain_issuers else "a grant's issuer"
+            lines = _no_key_lines(unresolved, "a grant in the chain", can_pass_key=False)
+        elif reason and reason.startswith("the chain's starting point is not trusted"):
+            if chain_issuers:
+                root = chain_issuers[0]
+                lines = [
+                    "   Reason: the chain's starting point is not trusted: "
+                    f"run `vouch trust {root}`",
+                    f"   (or pass --trust {root} to trust it for this check only)",
+                ]
+            else:
+                lines = [f"   Reason: {reason}"]
+        else:
+            lines = [f"   Reason: {reason}"] if reason else []
+            if reason == REASON_PARENT_MISMATCH:
+                lines.append(
+                    "   A grant in the chain was not made under the grant before it: "
+                    "the chain was cut short or put together from other chains."
+                )
+        for line in lines + keystore_notes:
+            print(line)
+        if isinstance(credential, list):
+            print(f"   {JSON_LIST_HINT}")
+        return 1
 
     except Exception as e:
         print(f"Error verifying credential: {type(e).__name__}: {e}", file=sys.stderr)
@@ -670,6 +1142,106 @@ def cmd_trust(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_whoami(args: argparse.Namespace) -> int:
+    """Print the DID the CLI signs as, on one line.
+
+    That is --did or VOUCH_DID when VOUCH_PRIVATE_KEY is set, otherwise the
+    saved identity `vouch sign` and `vouch delegate` use: the one --did or
+    VOUCH_DID names, or the only one in the keystore.
+    """
+    given = getattr(args, "did", None)
+    if os.environ.get("VOUCH_PRIVATE_KEY"):
+        env_did = given or os.environ.get("VOUCH_DID")
+        if not env_did:
+            print("Error: VOUCH_PRIVATE_KEY is set but VOUCH_DID is not", file=sys.stderr)
+            return 1
+        print(env_did)
+        return 0
+    try:
+        km = KeyManager()
+    except OSError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    did = _saved_identity_did(km, given)
+    if did is None:
+        return 1
+    print(did)
+    return 0
+
+
+def cmd_did_document(args: argparse.Namespace) -> int:
+    """Print (or write) the DID document to host for a saved did:web identity.
+
+    The document lists the Ed25519 key as #key-1. With --post-quantum it also
+    lists the identity's post-quantum key as #key-2; verifiers then require a
+    post-quantum proof on everything the DID signs, so that is for an identity
+    that signs with both proofs (for example `vouch sidecar --hybrid`). A
+    did:key needs no document.
+    """
+    from vouch.onboard import _saved_post_quantum_public_key, build_did_document
+
+    try:
+        km = KeyManager()
+    except OSError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    did = _saved_identity_did(km, args.did)
+    if did is None:
+        return 1
+    if did.startswith("did:key:"):
+        print(
+            f"{did} needs no DID document: the DID itself carries its public key, so there "
+            "is nothing to host.",
+            file=sys.stderr,
+        )
+        return 0
+    if not did.startswith("did:web:"):
+        print(
+            f"Error: {did} is not a did:web DID, so it has no DID document to host", file=sys.stderr
+        )
+        return 1
+    public_key = km.get_public_key(did)
+    if public_key is None:  # pragma: no cover - checked in _saved_identity_did
+        print(f"Error: no identity is saved for {did}", file=sys.stderr)
+        return 1
+    post_quantum_key = None
+    if args.post_quantum:
+        try:
+            post_quantum_key = _saved_post_quantum_public_key(km, did)
+        except IdentityError as e:
+            print(f"Error reading the identity for {did}: {e}", file=sys.stderr)
+            return 1
+        if post_quantum_key is None:
+            if km.is_locked(did):
+                reason = "it is locked. Set VOUCH_KEY_PASSPHRASE to open it"
+            else:
+                reason = f"it has none. Add one with: vouch init --did {did} --add-post-quantum-key"
+            print(
+                f"Error: the post-quantum key of {did} cannot be listed: {reason}",
+                file=sys.stderr,
+            )
+            return 1
+    document = build_did_document(did, public_key, post_quantum_key)
+    notes = [f"Host it at: {_did_web_url(did)}"]
+    if post_quantum_key:
+        notes.append(
+            "It lists the post-quantum key (#key-2), so verifiers require a post-quantum "
+            "proof on everything this DID signs."
+        )
+
+    if args.out:
+        if not _write_json_file(document, args.out):
+            return 1
+        print(f"DID document for {did} written to: {args.out}")
+        for note in notes:
+            print(note)
+    else:
+        print(json.dumps(document, indent=2))
+        for note in notes:
+            print(note, file=sys.stderr)
+    return 0
+
+
 # ---------------------------------------------------------------------------
 # Root of Trust for Machine Identity (`vouch root ...`)
 #
@@ -682,49 +1254,28 @@ def cmd_trust(args: argparse.Namespace) -> int:
 
 
 def _load_stored_signer(target_did):
-    """Load a stored identity as a Signer, prompting for a passphrase if needed.
+    """Load a stored identity as a Signer, asking for a passphrase if needed.
 
-    Mirrors the keystore selection in ``cmd_sign``: pick ``target_did`` if
-    given, else the single stored identity, else prompt from a numbered list.
-    Returns a :class:`Signer`, or None on error (message already printed).
+    The same keystore selection as ``vouch sign``: ``target_did`` (or
+    VOUCH_DID) if given, else the only stored identity. With several stored
+    and none named it lists them and stops. Returns a :class:`Signer`, or None
+    on error (message already printed).
     """
-    km = KeyManager()
-    identities = km.list_identities()
-    if not identities:
-        print(
-            "Error: No identity found. Run 'vouch root init' to create a root first.",
-            file=sys.stderr,
-        )
-        return None
-
-    selected_did = target_did
-    if not selected_did:
-        if len(identities) == 1:
-            selected_did = identities[0]["did"]
-        else:
-            print("Multiple identities found:")
-            for i, ident in enumerate(identities):
-                print(f"{i + 1}. {ident['did']}")
-            try:
-                choice = int(input("Select identity (number): ")) - 1
-                selected_did = identities[choice]["did"]
-            except (ValueError, IndexError):
-                print("Invalid selection", file=sys.stderr)
-                return None
-
     try:
-        try:
-            keys = km.load_identity(selected_did, None)
-        except ValueError as e:
-            if "Password required" in str(e) or "Decryption" in str(e):
-                passphrase = getpass.getpass(f"Enter passphrase for {selected_did}: ")
-                keys = km.load_identity(selected_did, passphrase)
-            else:
-                raise
-    except Exception as e:
-        print(f"Error loading identity: {e}", file=sys.stderr)
+        km = KeyManager()
+    except OSError as e:
+        print(f"Error: {e}", file=sys.stderr)
         return None
-
+    did = _saved_identity_did(
+        km,
+        target_did,
+        none_message="Error: No identity found. Run 'vouch root init' to create a root first.",
+    )
+    if did is None:
+        return None
+    keys = _open_saved_identity(km, did)
+    if keys is None:
+        return None
     return Signer.from_keypair(keys)
 
 
@@ -774,10 +1325,14 @@ def cmd_root_init(args: argparse.Namespace) -> int:
         passphrase = None
     else:
         print("\nSecure storage")
-        passphrase = getpass.getpass(
-            f"Enter passphrase for {keys.did} (leave empty for no encryption): "
-        )
-        confirm = getpass.getpass("Confirm passphrase: ") if passphrase else ""
+        try:
+            passphrase = getpass.getpass(
+                f"Enter passphrase for {keys.did} (leave empty for no encryption): "
+            )
+            confirm = getpass.getpass("Confirm passphrase: ") if passphrase else ""
+        except (EOFError, KeyboardInterrupt):
+            print("\nCancelled: no root identity was saved.", file=sys.stderr)
+            return 1
         if passphrase != confirm:
             print("Error: passphrases do not match", file=sys.stderr)
             return 1
@@ -988,10 +1543,14 @@ def cmd_agent_enroll(args: argparse.Namespace) -> int:
         if non_interactive:
             passphrase = None
         else:
-            passphrase = getpass.getpass(
-                f"Enter passphrase for {agent_keys.did} (leave empty for no encryption): "
-            )
-            confirm = getpass.getpass("Confirm passphrase: ") if passphrase else ""
+            try:
+                passphrase = getpass.getpass(
+                    f"Enter passphrase for {agent_keys.did} (leave empty for no encryption): "
+                )
+                confirm = getpass.getpass("Confirm passphrase: ") if passphrase else ""
+            except (EOFError, KeyboardInterrupt):
+                print("\nCancelled: no agent identity was saved.", file=sys.stderr)
+                return 1
             if passphrase != confirm:
                 print("Error: passphrases do not match", file=sys.stderr)
                 return 1
@@ -1234,8 +1793,13 @@ def _inject_readme_badge() -> bool:
     return True
 
 
-def _upload_ssh_key(ssh_public: str) -> None:
-    """Upload SSH key to GitHub via gh CLI or browser fallback."""
+def _upload_ssh_key(ssh_public: str) -> bool:
+    """Upload SSH key to GitHub via gh CLI or browser fallback.
+
+    Returns:
+        True when the key was uploaded, False when it is left for the user to
+        add by hand.
+    """
     # Check if gh CLI is available
     try:
         subprocess.run(["gh", "--version"], capture_output=True, check=True)
@@ -1262,7 +1826,7 @@ def _upload_ssh_key(ssh_public: str) -> None:
             )
             if result.returncode == 0:
                 print("   ✅ SSH key uploaded to GitHub!")
-                return
+                return True
             else:
                 print(f"   ⚠️  gh upload failed: {result.stderr.strip()}")
         except Exception as e:
@@ -1277,6 +1841,21 @@ def _upload_ssh_key(ssh_public: str) -> None:
     webbrowser.open("https://github.com/settings/ssh/new")
     print("2. Select 'Signing Key' as the Key type")
     print("3. Paste the key above and save")
+    return False
+
+
+def _git_verified_note(uploaded: bool) -> str:
+    """What `vouch git init` says about GitHub's Verified label, which GitHub
+    shows only once the signing key is on the GitHub account."""
+    if uploaded:
+        return (
+            "   All future commits will be signed. GitHub shows them as Verified: the signing "
+            "key is on your GitHub account."
+        )
+    return (
+        "   All future commits will be signed. GitHub shows them as Verified once the signing "
+        "key above is uploaded to your GitHub account as a Signing Key."
+    )
 
 
 def cmd_git_init(args: argparse.Namespace) -> int:
@@ -1296,7 +1875,7 @@ def cmd_git_init(args: argparse.Namespace) -> int:
         print("   ✅ Git configured: commit.gpgsign=true, gpg.format=ssh")
 
         # Step 3: Upload to GitHub
-        _upload_ssh_key(ssh_public)
+        uploaded = _upload_ssh_key(ssh_public)
 
         # Step 4: Install hook (optional)
         if not args.no_trailer:
@@ -1309,7 +1888,7 @@ def cmd_git_init(args: argparse.Namespace) -> int:
 
         print("\n" + "=" * 60)
         print("✅ Vouch Git Workflow configured!")
-        print("   All future commits will be signed and show ✅ Verified on GitHub")
+        print(_git_verified_note(uploaded))
         print("=" * 60)
 
         return 0
@@ -2066,18 +2645,41 @@ def main(argv: "list[str] | None" = None) -> int:
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
     # init command
-    p_init = subparsers.add_parser("init", help="Generate a new agent identity")
-    p_init.add_argument("--domain", help="Domain for the DID (e.g., example.com)")
-    p_init.add_argument("--env", action="store_true", help="Output as environment variables")
+    p_init = subparsers.add_parser(
+        "init",
+        help="Generate a new agent identity (a did:key, or a did:web with --domain)",
+    )
+    p_init.add_argument(
+        "--domain",
+        help=(
+            "Make a did:web identity for this domain (its DID document is then hosted at "
+            "https://<domain>/.well-known/did.json). Without it the identity is a did:key, "
+            "which needs nothing hosted"
+        ),
+    )
+    p_init.add_argument(
+        "--env",
+        action="store_true",
+        help=(
+            "Print your saved identity's DID and key as environment variables (creating and "
+            "saving the identity first if there is none)"
+        ),
+    )
     p_init.add_argument(
         "--add-post-quantum-key",
         dest="add_post_quantum_key",
         action="store_true",
-        help="Add the post-quantum key to the identity already saved for --domain (or --did), and nothing else",
+        help=(
+            "Add the post-quantum key to the identity already saved for --domain (or --did, "
+            "or the only saved identity), and nothing else"
+        ),
     )
     p_init.add_argument(
         "--did",
-        help="With --add-post-quantum-key: the saved identity to add the key to, for any DID method",
+        help=(
+            "With --add-post-quantum-key: the saved identity to add the key to. With --env: "
+            "the saved identity to print. Any DID method"
+        ),
     )
     p_init.add_argument(
         "--yes",
@@ -2085,6 +2687,36 @@ def main(argv: "list[str] | None" = None) -> int:
         action="store_true",
         help="Non-interactive: save the identity without prompting for a passphrase",
     )
+
+    # whoami: the DID the CLI signs as
+    p_whoami = subparsers.add_parser(
+        "whoami", help="Print the DID of your saved identity, on one line"
+    )
+    p_whoami.add_argument(
+        "--did",
+        help="The saved identity to print, which must be saved "
+        "(default: VOUCH_DID, or the only saved identity)",
+    )
+
+    # did-document: the DID document a did:web identity hosts
+    p_did_doc = subparsers.add_parser(
+        "did-document",
+        help="Print the DID document to host for your did:web identity",
+    )
+    p_did_doc.add_argument(
+        "--did", help="The saved identity (default: VOUCH_DID, or the only saved identity)"
+    )
+    p_did_doc.add_argument(
+        "--post-quantum",
+        dest="post_quantum",
+        action="store_true",
+        help=(
+            "Also list the post-quantum key (#key-2). Verifiers then require a post-quantum "
+            "proof on everything the DID signs, so use it when you sign with both proofs "
+            "(for example vouch sidecar --hybrid)"
+        ),
+    )
+    p_did_doc.add_argument("--out", metavar="FILE", help="Write to FILE instead of printing")
 
     # sign command
     p_sign = subparsers.add_parser("sign", help="Sign a message or payload")
@@ -2580,6 +3212,15 @@ def main(argv: "list[str] | None" = None) -> int:
         action="store_true",
         help="Show what would be written without creating files",
     )
+    p_onboard.add_argument(
+        "--post-quantum",
+        dest="post_quantum",
+        action="store_true",
+        help=(
+            "Sign with both proofs: did.json lists the post-quantum key (#key-2) and the "
+            "sidecar command it prints has --hybrid"
+        ),
+    )
 
     args = parser.parse_args(argv)
 
@@ -2595,6 +3236,10 @@ def main(argv: "list[str] | None" = None) -> int:
 
     if args.command == "init":
         return cmd_init(args)
+    elif args.command == "whoami":
+        return cmd_whoami(args)
+    elif args.command == "did-document":
+        return cmd_did_document(args)
     elif args.command == "sign":
         return cmd_sign(args)
     elif args.command == "delegate":

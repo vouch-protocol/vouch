@@ -31,6 +31,7 @@ import {
   MAX_VALIDITY_ENV,
   noPostQuantumKeyMessage,
   PASSPHRASE_ENV,
+  PASSWORD_ENV,
   POST_QUANTUM_PACKAGE_MISSING,
   SEED_ENV,
   Sidecar,
@@ -66,7 +67,7 @@ Run the Vouch Protocol signing sidecar: it holds the agent's key and signs
 what the agent is about to do.
 
 options:
-  --did DID                Agent DID. Optional when the keystore holds exactly one identity
+  --did DID                Agent DID (default VOUCH_DID). Optional when the keystore holds exactly one identity
   --host HOST              Address to listen on (default ${DEFAULT_HOST}, or ${HOST_ENV})
   --port PORT              HTTP listen port (default ${DEFAULT_PORT})
   --key FILE               Path to a private Ed25519 JWK file or an identity file, in place of the keystore
@@ -79,8 +80,9 @@ options:
   -h, --help               Show this help
 
 environment:
+  VOUCH_DID                the saved identity to sign as, when --did is not given
   ${SEED_ENV}       the signing key as 64 hex characters, in place of the keystore
-  ${PASSPHRASE_ENV}     the passphrase of a locked identity
+  ${PASSPHRASE_ENV}     the passphrase of a locked identity (${PASSWORD_ENV} works too)
   ${TOKEN_ENV}      a bearer token the signing endpoints require (needed beyond 127.0.0.1)
   ${DEFAULT_VALIDITY_ENV}, ${MAX_VALIDITY_ENV}  defaults for the two validity flags
 `;
@@ -164,13 +166,14 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
   return args;
 }
 
-/** Settings of the Python sidecar's own key sources, refused here. */
+/** The Python sidecar's own key source, refused here. */
 export const PRIVATE_KEY_ENV = 'VOUCH_PRIVATE_KEY';
+/** Names the saved identity when --did is not given, as in the Python sidecar. */
 export const DID_ENV = 'VOUCH_DID';
 export const KMS_ENV = 'VOUCH_SIDECAR_KMS';
 export const PYTHON_ONLY_KEY_SETTINGS =
-  `${PRIVATE_KEY_ENV} and ${DID_ENV} are read by the Python sidecar only; ` +
-  `use --key or ${SEED_ENV} with --did here`;
+  `${PRIVATE_KEY_ENV} is read by the Python sidecar only; ` +
+  `use --key, or ${SEED_ENV} with --did, here`;
 export const KMS_ONLY_ELSEWHERE = `--kms and ${KMS_ENV} are available in the Python and Go sidecars only`;
 
 /** What `buildSidecar` needs from the outside world, so tests can supply it. */
@@ -196,9 +199,13 @@ export async function buildSidecar(args: SidecarArgs, opts: BuildOptions = {}): 
   // started later by this process inherits them.
   const seedHex = env[SEED_ENV] ?? '';
   const token = env[TOKEN_ENV] ?? '';
-  const passphrase = env[PASSPHRASE_ENV] ?? '';
-  const pythonOnly = Boolean(env[PRIVATE_KEY_ENV] || env[DID_ENV]);
-  for (const name of [SEED_ENV, TOKEN_ENV, PASSPHRASE_ENV, PRIVATE_KEY_ENV]) delete env[name];
+  // VOUCH_KEY_PASSWORD means the same as VOUCH_KEY_PASSPHRASE, which wins.
+  const passphrase = env[PASSPHRASE_ENV] || env[PASSWORD_ENV] || '';
+  const pythonOnly = Boolean(env[PRIVATE_KEY_ENV]);
+  const envDid = env[DID_ENV] ?? '';
+  for (const name of [SEED_ENV, TOKEN_ENV, PASSPHRASE_ENV, PASSWORD_ENV, PRIVATE_KEY_ENV]) {
+    delete env[name];
+  }
 
   // Settings other sidecars read are refused rather than quietly ignored.
   if (pythonOnly) throw new SidecarError(PYTHON_ONLY_KEY_SETTINGS);
@@ -208,6 +215,7 @@ export async function buildSidecar(args: SidecarArgs, opts: BuildOptions = {}): 
   const [defaultSeconds, maxSeconds] = validityWindow(args.defaultValidity, args.maxValidity);
   const identity = await resolveIdentity({
     did: args.did,
+    envDid,
     keyPath: args.key,
     seedHex,
     dev: args.dev,

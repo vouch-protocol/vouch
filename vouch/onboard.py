@@ -25,7 +25,13 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from vouch import multikey
-from vouch.keys import MLDSA44, IdentityExistsError, KeyManager, generate_identity
+from vouch.keys import (
+    MLDSA44,
+    IdentityExistsError,
+    KeyManager,
+    generate_identity,
+    passphrase_from_env,
+)
 
 # ---------------------------------------------------------------------------
 # State
@@ -108,6 +114,15 @@ class OnboardState:
     verifier_lang: Optional[str] = None
     heartbeat_quorum: int = 1
     out_dir: str = "."
+    # Asked for with --post-quantum: list the post-quantum key in did.json and
+    # start the sidecar with --hybrid.
+    post_quantum: bool = False
+    # True when did.json lists the post-quantum key (#key-2), so the sidecar
+    # command printed for it signs with both proofs (--hybrid).
+    hybrid: bool = False
+    # The ML-DSA-44 public key (a Multikey) did.json lists as #key-2, when it
+    # lists one. The generated verifier checks the post-quantum proof with it.
+    post_quantum_public_key: Optional[str] = None
     steps: Dict[str, StepRecord] = field(
         default_factory=lambda: {s: StepRecord() for s in STEP_SLUGS}
     )
@@ -284,11 +299,115 @@ def _starter_values(state: OnboardState) -> Dict[str, str]:
     public_jwk = {"kty": jwk_dict["kty"], "crv": jwk_dict["crv"], "x": jwk_dict["x"]}
     return {
         "DID": did,
+        "SIDECAR_COMMAND": _sidecar_command(state, allowlist="vouch-allowlist.json"),
         "DID_LITERAL": json.dumps(did),
         "ALLOWLIST_LITERAL": json.dumps(state.allowlist_path or "./vouch-allowlist.json"),
         "PUBLIC_KEY_JWK_LITERAL": repr(json.dumps(public_jwk, separators=(",", ":"))),
         "PUBLIC_KEY_JWK_OBJECT": json.dumps(public_jwk),
         "PUBLIC_KEY_MULTIKEY_LITERAL": json.dumps(multikey.encode_ed25519_public(raw_public)),
+    }
+
+
+def _verifier_post_quantum_key(state: OnboardState) -> Optional[str]:
+    """The ML-DSA-44 key the generated verifier checks the post-quantum proof
+    with: the one did.json lists, when the sidecar signs with both proofs.
+
+    Raises:
+      ValueError: the sidecar signs with both proofs but the key is not known
+        (the identity is locked and VOUCH_KEY_PASSPHRASE is not set).
+    """
+    if not state.hybrid:
+        return None
+    key = state.post_quantum_public_key
+    if not key and state.did:
+        key = _saved_post_quantum_public_key(KeyManager(), state.did)
+    if not key:
+        raise ValueError(
+            f"The post-quantum key of {state.did} could not be read. Set "
+            "VOUCH_KEY_PASSPHRASE and run `vouch onboard --resume` again."
+        )
+    return key
+
+
+# The gate in the generated Python verifier for an Ed25519-only issuer.
+_PY_GATE_CALL = 'VouchGate(header="Vouch-Token", trusted_keys={ISSUER_DID: ISSUER_PUBLIC_KEY})'
+
+
+def _split_literal(value: str, indent: str, width: int = 64) -> str:
+    """A long string as a run of quoted pieces, one per line."""
+    pieces = [value[i : i + width] for i in range(0, len(value), width)] or [""]
+    return f"\n{indent}".join(json.dumps(piece) for piece in pieces)
+
+
+def _verifier_post_quantum_values(lang: str, key: Optional[str]) -> Dict[str, str]:
+    """The lines a generated verifier gets when the sidecar signs with both
+    proofs: the issuer's ML-DSA-44 public key, and the option that makes the
+    verifier check the post-quantum proof with it. Empty otherwise."""
+    if lang == "python":
+        if not key:
+            return {
+                "PQ_KEY_LINES": "",
+                "GATE_CALL": _PY_GATE_CALL,
+            }
+        return {
+            "PQ_KEY_LINES": (
+                "# The issuer's post-quantum (ML-DSA-44) public key, #key-2 in did.json.\n"
+                "# Credentials must carry both proofs, and this key checks the second one.\n"
+                "ISSUER_MLDSA44_KEY = (\n"
+                f"    {_split_literal(key, '    ')}\n"
+                ")\n"
+            ),
+            "GATE_CALL": (
+                "VouchGate(\n"
+                '    header="Vouch-Token",\n'
+                "    trusted_keys={ISSUER_DID: ISSUER_PUBLIC_KEY},\n"
+                "    mldsa44_keys={ISSUER_DID: ISSUER_MLDSA44_KEY},\n"
+                ")"
+            ),
+        }
+    if lang == "typescript":
+        if not key:
+            return {"PQ_KEY_LINES": "", "PQ_VERIFY_ARG": ""}
+        return {
+            "PQ_KEY_LINES": (
+                "// The issuer's post-quantum (ML-DSA-44) public key, #key-2 in did.json.\n"
+                "// Credentials must carry both proofs, and this key checks the second one.\n"
+                "const ISSUER_MLDSA44_KEY =\n"
+                f"  {_split_literal(key, '  ').replace(chr(10), ' +' + chr(10))};\n"
+            ),
+            "PQ_VERIFY_ARG": ", { mldsa44PublicKey: ISSUER_MLDSA44_KEY }",
+        }
+    if not key:
+        return {
+            "PQ_GO_GET": "",
+            "PQ_IMPORT": "",
+            "PQ_KEY_CONST": "",
+            "PQ_KEY_LOAD": "",
+            "PQ_VERIFY_OPTION": "",
+        }
+    return {
+        "PQ_GO_GET": " github.com/cloudflare/circl",
+        "PQ_IMPORT": '\n\t"github.com/cloudflare/circl/sign/mldsa/mldsa44"',
+        "PQ_KEY_CONST": (
+            "\n\t// The issuer's post-quantum (ML-DSA-44) public key, #key-2 in did.json.\n"
+            "\t// Credentials must carry both proofs, and this key checks the second one.\n"
+            "\tIssuerMLDSA44Key = "
+            f"{_split_literal(key, chr(9) + chr(9)).replace(chr(10), ' +' + chr(10))}"
+        ),
+        "PQ_KEY_LOAD": (
+            "\tmlAlgorithm, mlRaw, err := signer.MultikeyDecode(IssuerMLDSA44Key)\n"
+            "\tif err != nil {\n"
+            '\t\treturn nil, fmt.Errorf("issuer ML-DSA-44 key: %w", err)\n'
+            "\t}\n"
+            '\tif mlAlgorithm != "ML-DSA-44" {\n'
+            '\t\treturn nil, errors.New("issuer ML-DSA-44 key must be an ML-DSA-44 key")\n'
+            "\t}\n"
+            "\tvar issuerMLDSA44 mldsa44.PublicKey\n"
+            "\tif err := issuerMLDSA44.UnmarshalBinary(mlRaw); err != nil {\n"
+            '\t\treturn nil, fmt.Errorf("issuer ML-DSA-44 key: %w", err)\n'
+            "\t}\n"
+        ),
+        "PQ_VERIFY_OPTION": "\n\t\t\tsigner.WithMLDSA44PublicKey(&issuerMLDSA44),",
     }
 
 
@@ -317,6 +436,32 @@ def _ed25519_did_document(did: str, public_key_jwk: str) -> Dict[str, Any]:
     }
 
 
+def build_did_document(
+    did: str, public_key_jwk: str, post_quantum_key: Optional[str] = None
+) -> Dict[str, Any]:
+    """The DID document to host for a did:web identity.
+
+    It lists the Ed25519 key as ``#key-1`` and, when given, the ML-DSA-44 key
+    (a Multikey) as ``#key-2``, the slots the identity file keeps them in. The
+    wizard writes this as did.json, and ``vouch did-document`` prints it.
+    """
+    did_doc = _ed25519_did_document(did, public_key_jwk)
+    if post_quantum_key:
+        # The post-quantum key sits in the "#key-2" slot beside the Ed25519 key.
+        method = f"{did}#key-2"
+        did_doc["verificationMethod"].append(
+            {
+                "id": method,
+                "type": "Multikey",
+                "controller": did,
+                "publicKeyMultibase": post_quantum_key,
+            }
+        )
+        did_doc["assertionMethod"].append(method)
+        did_doc["@context"].append("https://w3id.org/security/multikey/v1")
+    return did_doc
+
+
 # ---------------------------------------------------------------------------
 # Step implementations
 # ---------------------------------------------------------------------------
@@ -331,7 +476,7 @@ def _saved_post_quantum_public_key(km: KeyManager, did: str) -> Optional[str]:
     """
     try:
         # A passphrase in the environment is for a locked identity only.
-        passphrase = os.environ.get("VOUCH_KEY_PASSPHRASE") if km.is_locked(did) else None
+        passphrase = passphrase_from_env() if km.is_locked(did) else None
         return km.post_quantum_public_key(did, passphrase or None)
     except FileNotFoundError:
         return None
@@ -387,35 +532,46 @@ def step_identity(state: OnboardState, io: WizardIO) -> None:
                 new_post_quantum_key = None
                 io.out("  Using the identity already in your keystore for this domain")
 
-    did_doc = _ed25519_did_document(state.did, state.public_key_jwk)
-    post_quantum_key = (
+    # The post-quantum key (#key-2) is listed only when it is asked for: a
+    # DID document that lists it makes verifiers require a post-quantum proof
+    # on everything the DID signs, so the sidecar command printed for it then
+    # signs with both proofs (--hybrid). The same rule as `vouch did-document`.
+    # Reading the saved key also checks the whole identity file, so a damaged
+    # identity is reported here either way.
+    saved_post_quantum_key = (
         new_post_quantum_key
         if io.dry_run and new_post_quantum_key
         else _saved_post_quantum_public_key(km, state.did)
     )
-    if post_quantum_key:
-        # The post-quantum key sits in the "#key-2" slot beside the Ed25519 key.
-        method = f"{state.did}#key-2"
-        did_doc["verificationMethod"].append(
-            {
-                "id": method,
-                "type": "Multikey",
-                "controller": state.did,
-                "publicKeyMultibase": post_quantum_key,
-            }
-        )
-        did_doc["assertionMethod"].append(method)
-        did_doc["@context"].append("https://w3id.org/security/multikey/v1")
-    elif any(e["did"] == state.did and e.get("encrypted") for e in km.list_identities()):
-        io.out(
-            "  The post-quantum key (#key-2) is left out: the identity is locked. Set "
-            "VOUCH_KEY_PASSPHRASE and run the wizard again to list it"
-        )
+    post_quantum_key: Optional[str] = None
+    if state.post_quantum:
+        post_quantum_key = saved_post_quantum_key
+        if not post_quantum_key and any(
+            e["did"] == state.did and e.get("encrypted") for e in km.list_identities()
+        ):
+            io.out(
+                "  The post-quantum key (#key-2) is left out: the identity is locked. Set "
+                "VOUCH_KEY_PASSPHRASE and run the wizard again to list it"
+            )
+        elif not post_quantum_key:
+            io.out(
+                "  The post-quantum key (#key-2) is left out: the identity has none. Add it "
+                f"with `vouch init --did {state.did} --add-post-quantum-key` and run the "
+                "wizard again"
+            )
+    state.hybrid = bool(post_quantum_key)
+    state.post_quantum_public_key = post_quantum_key
+    did_doc = build_did_document(state.did, state.public_key_jwk, post_quantum_key)
     out_path = str(Path(state.out_dir) / "did.json")
     io.write(out_path, json.dumps(did_doc, indent=2))
 
     io.out(f"  DID:        {state.did}")
     io.out(f"  Publish at: https://{state.domain}/.well-known/did.json")
+    if state.hybrid:
+        io.out(
+            "  did.json lists the post-quantum key (#key-2), so verifiers require a "
+            "post-quantum proof: the sidecar signs with both proofs (--hybrid)"
+        )
     if created:
         io.out(
             "  Private key stored at ~/.vouch/keys/ without a passphrase. To lock it with one, "
@@ -481,7 +637,9 @@ def step_verifier(state: OnboardState, io: WizardIO) -> None:
         choices=LANG_CHOICES,
     )
     state.verifier_lang = lang
-    snippet = _render(_VERIFIER_SNIPPETS[lang], _starter_values(state))
+    values = _starter_values(state)
+    values.update(_verifier_post_quantum_values(lang, _verifier_post_quantum_key(state)))
+    snippet = _render(_VERIFIER_SNIPPETS[lang], values)
     ext = {"python": "py", "typescript": "ts", "go": "go"}[lang]
     out_path = str(Path(state.out_dir) / f"vouch-verifier.{ext}")
     io.write(out_path, snippet)
@@ -533,7 +691,7 @@ about to do. The sidecar holds the signing key. This process never sees it.
 
 Start the sidecar before the agent:
 
-    vouch sidecar --did @@DID@@ --allowlist vouch-allowlist.json
+    @@SIDECAR_COMMAND@@
 """
 import json
 from typing import Any, Callable, Dict, Optional
@@ -598,7 +756,7 @@ def vouch_tool(
  *
  * Start the sidecar before the agent:
  *
- *   vouch sidecar --did @@DID@@ --allowlist vouch-allowlist.json
+ *   @@SIDECAR_COMMAND@@
  */
 const SIDECAR_URL = "http://127.0.0.1:8877/sign";
 const ISSUER_DID = @@DID_LITERAL@@;
@@ -662,7 +820,7 @@ export function vouchTool<A extends unknown[], R>(
 //
 // Start the sidecar before the agent:
 //
-//	vouch sidecar --did @@DID@@ --allowlist vouch-allowlist.json
+//	@@SIDECAR_COMMAND@@
 package vouchwire
 
 import (
@@ -783,10 +941,10 @@ from vouch.integrations.fastapi import VouchGate
 ISSUER_DID = @@DID_LITERAL@@
 # The issuer's public key. Only credentials signed with its private half pass.
 ISSUER_PUBLIC_KEY = @@PUBLIC_KEY_JWK_LITERAL@@
-ALLOWLIST = json.loads(Path(@@ALLOWLIST_LITERAL@@).read_text())
+@@PQ_KEY_LINES@@ALLOWLIST = json.loads(Path(@@ALLOWLIST_LITERAL@@).read_text())
 ALLOWED_ACTIONS = {a["name"] for a in ALLOWLIST["actions"]}
 
-gate = VouchGate(header="Vouch-Token", trusted_keys={ISSUER_DID: ISSUER_PUBLIC_KEY})
+gate = @@GATE_CALL@@
 
 
 async def require_vouch(passport=Depends(gate)):
@@ -820,7 +978,7 @@ import { verify } from "@vouch-protocol-official/sdk";
 const ISSUER_DID = @@DID_LITERAL@@;
 // The issuer's public key. Only credentials signed with its private half pass.
 const ISSUER_PUBLIC_KEY = @@PUBLIC_KEY_JWK_OBJECT@@;
-const ALLOWLIST = JSON.parse(readFileSync(@@ALLOWLIST_LITERAL@@, "utf-8"));
+@@PQ_KEY_LINES@@const ALLOWLIST = JSON.parse(readFileSync(@@ALLOWLIST_LITERAL@@, "utf-8"));
 const ALLOWED = new Set<string>(ALLOWLIST.actions.map((a: { name: string }) => a.name));
 
 export async function vouchMiddleware(req: Request, res: Response, next: NextFunction) {
@@ -829,7 +987,7 @@ export async function vouchMiddleware(req: Request, res: Response, next: NextFun
 
   let passport;
   try {
-    const result = await verify(token, ISSUER_PUBLIC_KEY);
+    const result = await verify(token, ISSUER_PUBLIC_KEY@@PQ_VERIFY_ARG@@);
     passport = result.isValid ? result.passport : null;
   } catch {
     passport = null;
@@ -851,7 +1009,7 @@ export async function vouchMiddleware(req: Request, res: Response, next: NextFun
 // that the signed action is on your allow-list. A request that fails any check
 // never reaches your handler.
 //
-//	go get github.com/vouch-protocol/vouch/go-sidecar
+//	go get github.com/vouch-protocol/vouch/go-sidecar@@PQ_GO_GET@@
 package vouchverify
 
 import (
@@ -861,7 +1019,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-
+@@PQ_IMPORT@@
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -869,7 +1027,7 @@ const (
 	IssuerDID = @@DID_LITERAL@@
 	// The issuer's public key. Only credentials signed with its private half pass.
 	IssuerPublicKey = @@PUBLIC_KEY_MULTIKEY_LITERAL@@
-	allowlistPath   = @@ALLOWLIST_LITERAL@@
+	allowlistPath   = @@ALLOWLIST_LITERAL@@@@PQ_KEY_CONST@@
 )
 
 type passportKey struct{}
@@ -891,7 +1049,7 @@ func Middleware(next http.Handler) (http.Handler, error) {
 	if algorithm != "Ed25519" {
 		return nil, errors.New("issuer public key must be an Ed25519 key")
 	}
-	allowed, err := loadAllowed(allowlistPath)
+@@PQ_KEY_LOAD@@	allowed, err := loadAllowed(allowlistPath)
 	if err != nil {
 		return nil, err
 	}
@@ -911,7 +1069,7 @@ func Middleware(next http.Handler) (http.Handler, error) {
 		// expires, so the same credential cannot be used twice (err is
 		// signer.ErrCredentialAlreadyUsed on a second presentation).
 		ok, passport, err := signer.VerifyWith(
-			credential, signer.WithPublicKey(issuerKey), signer.WithClockSkew(30),
+			credential, signer.WithPublicKey(issuerKey), signer.WithClockSkew(30),@@PQ_VERIFY_OPTION@@
 		)
 		if err != nil || !ok || passport == nil || passport.Issuer != IssuerDID {
 			http.Error(w, "invalid Vouch-Token", http.StatusUnauthorized)
@@ -1068,14 +1226,20 @@ def _print_summary(state: OnboardState, io: WizardIO) -> None:
     io.out("  3. Wrap your tools with the tool wrapper and add the verifier to your API.")
 
 
-def _sidecar_command(state: OnboardState) -> str:
+def _sidecar_command(state: OnboardState, allowlist: Optional[str] = None) -> str:
     """The command that starts the sidecar with this run's identity and allow-list.
 
     The sidecar finds the identity's key in the keystore by its DID, so there
-    is no key to pass.
+    is no key to pass. It signs with both proofs (--hybrid) exactly when the
+    did.json this run wrote lists the post-quantum key, since verifiers then
+    require the post-quantum proof.
     """
+    did = state.did or "did:web:agent.acme.example"
+    hybrid = " --hybrid" if state.hybrid else ""
+    if allowlist is not None:
+        return f"vouch sidecar --did {did}{hybrid} --allowlist {allowlist}"
     allowlist = state.allowlist_path or "vouch-allowlist.json"
-    return f'vouch sidecar --did {state.did} --allowlist "{allowlist}"'
+    return f'vouch sidecar --did {did}{hybrid} --allowlist "{allowlist}"'
 
 
 def _ext(lang: Optional[str]) -> str:
@@ -1090,8 +1254,13 @@ def run_wizard(
     dry_run: bool = False,
     out_dir: str = ".",
     preset_answers: Optional[Dict[str, str]] = None,
+    post_quantum: bool = False,
 ) -> int:
-    """Run the onboarding wizard. Returns 0 on success."""
+    """Run the onboarding wizard. Returns 0 on success.
+
+    With ``post_quantum`` the DID document lists the identity's post-quantum
+    key and the printed sidecar command signs with both proofs.
+    """
     if reset:
         if reset_state():
             print("Removed prior onboarding state.")
@@ -1103,6 +1272,8 @@ def run_wizard(
         state = OnboardState(out_dir=out_dir)
     else:
         state.out_dir = out_dir
+    if post_quantum:
+        state.post_quantum = True
 
     io = WizardIO(
         interactive=interactive,
@@ -1171,6 +1342,7 @@ def cmd_onboard(args: argparse.Namespace) -> int:
             dry_run=getattr(args, "dry_run", False),
             out_dir=getattr(args, "out_dir", ".") or ".",
             preset_answers=preset,
+            post_quantum=bool(getattr(args, "post_quantum", False)),
         )
     except (ValueError, OSError) as e:
         print(f"Error: {e}", file=sys.stderr)

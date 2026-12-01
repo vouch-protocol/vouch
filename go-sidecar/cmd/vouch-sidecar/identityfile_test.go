@@ -187,9 +187,15 @@ func TestRequestsNoSidecarCanSignExactlyAreRefused(t *testing.T) {
 
 func TestPythonOnlyKeySettingsAreRefused(t *testing.T) {
 	home := t.TempDir()
-	out, err := runMainWithEnv(t, home, []string{"VOUCH_PRIVATE_KEY={}", "VOUCH_DID=did:web:env.example"}, "--dev", "--did", testDID)
-	if err == nil || !strings.Contains(out, "read by the Python sidecar only") {
-		t.Fatalf("must refuse to start: %v %s", err, out)
+	want := "VOUCH_PRIVATE_KEY is read by the Python sidecar only; use --key, or VOUCH_ED25519_SEED with --did, here"
+	for _, env := range [][]string{
+		{"VOUCH_PRIVATE_KEY={}"},
+		{"VOUCH_PRIVATE_KEY={}", "VOUCH_DID=did:web:env.example"},
+	} {
+		out, err := runMainWithEnv(t, home, env, "--dev", "--did", testDID)
+		if err == nil || !strings.Contains(out, want) {
+			t.Fatalf("must refuse to start (%v): %v %s", env, err, out)
+		}
 	}
 }
 

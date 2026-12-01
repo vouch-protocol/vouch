@@ -7,6 +7,9 @@ export default defineConfig({
         // explicitly from 'vitest' continue to work.
         globals: true,
         environment: 'node',
+        // Each test file runs in its own process: a file that never finishes
+        // cannot hold up a shared worker thread.
+        pool: 'forks',
         setupFiles: ['./vitest.setup.ts'],
         include: [
             'src/**/*.test.ts',

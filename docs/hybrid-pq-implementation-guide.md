@@ -55,20 +55,20 @@ the other.
 ### Python
 
 ```bash
-pip install vouch-protocol[pq]
+pip install vouch-protocol
 ```
 
-The `[pq]` extra installs `pqcrypto`, which provides ML-DSA-44 keypair
-generation, signing, and verification.
+The install includes `pqcrypto`, which provides ML-DSA-44 keypair
+generation, signing, and verification. There is nothing else to add.
 
 ### TypeScript
 
 ```bash
-npm install vouch-protocol @noble/post-quantum
+npm install @vouch-protocol-official/sdk
 ```
 
-`@noble/post-quantum` (by Paul Miller, the same author as
-`@noble/curves`) is a pure-JavaScript ML-DSA-44 implementation
+The SDK includes `@noble/post-quantum` (by Paul Miller, the same author as
+`@noble/curves`), a pure-JavaScript ML-DSA-44 implementation
 suitable for browser and Node.js.
 
 ### Go
@@ -88,24 +88,33 @@ signer = Signer(private_key=jwk_str, did="did:web:agent.example.com")
 
 # Issue under the post-quantum profile. The signer transparently generates
 # the ML-DSA-44 keypair if one is not already provisioned.
-credential = signer.sign_hybrid(intent={
-  "action": "submit_clinical_finding",
-  "target": "trial:NCT00000001",
-  "resource": "https://fda-submissions.example.com/api/findings",
-})
+credential = signer.sign_hybrid(
+  action="submit_clinical_finding",
+  target="trial:NCT00000001",
+  resource="https://fda-submissions.example.com/api/findings",
+)
 
 # credential["proof"] is an array of two Data Integrity proofs, one
 # "eddsa-jcs-2022" and one "mldsa44-jcs-2024", over the same document.
+
+# To check it, the verifier needs the ML-DSA-44 key as well as the Ed25519 key.
+# A did:web DID lists it in its DID document; for a local check, pass it:
+import vouch
+ok, passport = vouch.verify(
+  credential,
+  public_key=ed25519_public_jwk,
+  mldsa44_public_key=signer.public_key_mldsa44(),
+)
 ```
 
 ### TypeScript
 
 ```typescript
-import { Signer, generateMLDSA44KeyPair } from 'vouch-protocol';
+import { Signer, verify } from '@vouch-protocol-official/sdk';
 
-const mldsaKeys = await generateMLDSA44KeyPair();
-const signer = new Signer({ privateKey, did, mldsa44: mldsaKeys });
+const signer = new Signer({ privateKey, did });
 
+// The signer makes its ML-DSA-44 key the first time it signs under the profile.
 const credential = await signer.signHybrid({
  intent: {
   action: 'submit_clinical_finding',
@@ -113,7 +122,16 @@ const credential = await signer.signHybrid({
   resource: 'https://fda-submissions.example.com/api/findings',
  },
 });
+
+// A did:web DID lists the ML-DSA-44 key in its DID document. For a local check,
+// pass it along with the Ed25519 key:
+const result = await verify(credential, publicKey, {
+ mldsa44PublicKey: signer.publicKeyMLDSA44(),
+});
 ```
+
+The example uses top-level `await`: save it as a `.mts` file, or as a `.ts` file
+in a package with `"type": "module"`.
 
 ### Go
 

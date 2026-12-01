@@ -4,7 +4,7 @@ Audio/Voice Signing Demo with Vouch Protocol
 
 Demonstrates:
 - Audio signing with watermarking
-- Vouch Covenant (usage policies)
+- Vouch Protocol Covenant (usage policies)
 """
 
 import os
@@ -58,10 +58,10 @@ with wave.open(str(audio_path), "w") as wav_file:
 print(f"   Created: {audio_path}")
 
 # =============================================================================
-# Show Vouch Covenant policies
+# Show Vouch Protocol Covenant policies
 # =============================================================================
 
-print("\n📋 Vouch Covenant Policies Available:")
+print("\n📋 Vouch Protocol Covenant Policies Available:")
 
 no_ai = VouchCovenant.no_ai_training()
 print("\n1. no_ai_training():")
@@ -125,6 +125,7 @@ if result.success:
         print(f"   Commercial:    {'✅ ALLOW' if result.covenant.commercial_use else '❌ DENY'}")
 else:
     print(f"❌ Error: {result.error}")
+    sys.exit(1)
 
 print("""
 🎵 AUDIO SIGNING COMPLETE!

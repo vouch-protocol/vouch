@@ -35,17 +35,16 @@ Both call the same `sign_intent` core, so credentials are identical either way.
 pip install vouch-mcp          # or: uvx vouch-mcp
 ```
 
-This pulls in `vouch-protocol[mcp]`, including the official MCP SDK. For the
-post-quantum profile, install `pip install 'vouch-protocol[mcp,pq]'`.
+This pulls in `vouch-protocol[mcp]`, including the official MCP SDK. If you
+install `vouch-protocol` itself instead, add the extra: `pip install "vouch-protocol[mcp]"`.
+The post-quantum profile is bundled, so there is nothing more to install for it.
 
 ## Configure
 
-```python
-from vouch import generate_identity
-kp = generate_identity("agent.example.com")
-print(kp.did)               # did:web:agent.example.com
-print(kp.private_key_jwk)   # set as VOUCH_PRIVATE_KEY
-```
+The server signs as the identity `vouch init -y` saved in `~/.vouch/keys`
+(`vouch whoami` prints its DID), so for a local client there is nothing to set.
+To pass a key in the environment instead, `vouch init --env` prints the saved
+identity's key as `VOUCH_DID` and `VOUCH_PRIVATE_KEY`.
 
 The server only signs what its rules allow. Point `VOUCH_RULES` at a Shield
 rules file that lists this agent's DID and the actions it may take:
@@ -55,15 +54,20 @@ rules file that lists this agent's DID and the actions it may take:
   "version": 2,
   "rules": [
     {
-      "did": "did:web:agent.example.com",
-      "allow": [{"action": "read", "target": "https://api.example.com", "resource": "customer:*"}]
+      "did": "did:key:z6Mk...",
+      "allow": [{"action": "read", "target": "calendar", "resource": "https://api.example.org/calendar"}]
     }
   ],
   "deny_default": true
 }
 ```
 
-Without a rules file, `sign` refuses every intent with a structured refusal.
+Put the DID from `vouch whoami` in place of the placeholder. Without a rules
+file, `sign` refuses every intent, and its answer tells you to set
+`VOUCH_RULES` and shows a minimal rules file. When the rules file has no rules
+for the server's DID, the answer names that DID and shows the entry to add. A
+rules file written as YAML needs PyYAML (`pip install pyyaml`); JSON needs
+nothing extra.
 
 To check credentials from other issuers (`check_revocation`, and a credential
 with a delegation chain in `verify`), name the issuers you trust in
@@ -75,14 +79,13 @@ with a delegation chain in `verify`), name the issuers you trust in
 **Local (stdio)** for Claude Desktop, Cursor, and desktop agents:
 
 ```bash
-VOUCH_RULES=rules.json VOUCH_PRIVATE_KEY='...' VOUCH_DID='did:web:agent.example.com' vouch-mcp
+VOUCH_RULES=rules.json vouch-mcp
 ```
 
 **Remote (Streamable HTTP)** for hosted / networked deployments:
 
 ```bash
-VOUCH_MCP_TRANSPORT=http VOUCH_MCP_HOST=0.0.0.0 VOUCH_MCP_PORT=8080 VOUCH_RULES=rules.json \
-  VOUCH_PRIVATE_KEY='...' VOUCH_DID='did:web:agent.example.com' vouch-mcp
+VOUCH_MCP_TRANSPORT=http VOUCH_MCP_HOST=0.0.0.0 VOUCH_MCP_PORT=8080 VOUCH_RULES=rules.json vouch-mcp
 ```
 
 ```jsonc
@@ -92,8 +95,6 @@ VOUCH_MCP_TRANSPORT=http VOUCH_MCP_HOST=0.0.0.0 VOUCH_MCP_PORT=8080 VOUCH_RULES=
     "vouch": {
       "command": "vouch-mcp",
       "env": {
-        "VOUCH_DID": "did:web:agent.example.com",
-        "VOUCH_PRIVATE_KEY": "<jwk-json-string>",
         "VOUCH_RULES": "/path/to/rules.json"
       }
     }

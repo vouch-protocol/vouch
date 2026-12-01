@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-10_google_ai.py - Why Google AI Function Calls Need Vouch
+10_google_ai.py - Why Google AI Function Calls Need Vouch Protocol
 
 See what happens when Gemini function calls are unsigned vs signed.
 Then watch a replay attack get caught.
@@ -8,15 +8,16 @@ Then watch a replay attack get caught.
 Run: pip install vouch-protocol && python 10_google_ai.py
 """
 
-from vouch import Signer, Verifier, generate_identity
 import json
 
+import vouch
+
 # =============================================================================
-# PART 1: Without Vouch — Function calls have no replay protection
+# PART 1: Without Vouch Protocol - Function calls have no replay protection
 # =============================================================================
 
 print("=" * 60)
-print("PART 1: Google AI WITHOUT Vouch")
+print("PART 1: Google AI WITHOUT Vouch Protocol")
 print("=" * 60)
 
 # Gemini stock trading agent makes function calls
@@ -41,17 +42,17 @@ for call in function_calls:
 print("""
    Problem: Function calls are fire-and-forget JSON payloads.
    - get_stock_price is harmless, but place_order moves real money
-   - No unique identifier per call — the same payload could be sent twice
+   - No unique identifier per call - the same payload could be sent twice
    - If the network glitches, did the order execute once or twice?
    - A malicious actor could capture and replay the place_order call
 """)
 
 # =============================================================================
-# PART 2: The Risk — Replay attack duplicates a trade
+# PART 2: The Risk - Replay attack duplicates a trade
 # =============================================================================
 
 print("=" * 60)
-print("PART 2: The Risk — Replay Attack")
+print("PART 2: The Risk - Replay Attack")
 print("=" * 60)
 
 print("""
@@ -74,78 +75,89 @@ print(f"   Replayed call: {json.dumps(replay_call)}")
 print("\n   Without unique signatures, the brokerage can't tell original from replay.")
 
 # =============================================================================
-# PART 3: With Vouch — Each function call gets a unique signed token
+# PART 3: With Vouch Protocol - Each function call gets a unique signed credential
 # =============================================================================
 
 print(f"\n{'=' * 60}")
-print("PART 3: Google AI WITH Vouch")
+print("PART 3: Google AI WITH Vouch Protocol")
 print("=" * 60)
 
-identity = generate_identity(domain="google-ai-agent.example.com")
-signer = Signer(private_key=identity.private_key_jwk, did=identity.did)
-print(f"\n   Agent Identity: {signer.get_did()[:50]}...")
+# A did:key identity kept in memory (nothing is hosted).
+agent = vouch.Agent(persist=False)
+print(f"\n   Agent Identity: {agent.did[:50]}...")
+
+
+def sign_function_call(signer, call):
+    """Sign one function call: the function is the action, the model is the target."""
+    return signer.sign(
+        {
+            "action": call["function"],
+            "target": call["model"],
+            "resource": "https://brokerage.example.com/functions",
+            "args": call["args"],
+        }
+    )
+
 
 signed_calls = []
 print("\n   Signing all function calls:\n")
 for call in function_calls:
-    token = signer.sign(call)
-    signed_calls.append({"token": token, "function": call["function"]})
-    print(f"   {call['function']} → Token: {token[:45]}...")
+    credential = sign_function_call(agent, call)
+    signed_calls.append(credential)
+    print(f"   {call['function']} -> credential id {credential['id']}")
 
+# One verifier per service. By default a verifier remembers every credential it
+# accepts until it expires, so the same credential is never accepted twice.
 print("\n   Verify function call audit trail:\n")
-for entry in signed_calls:
-    is_valid, passport = Verifier.verify(entry["token"], signer.get_public_key_jwk())
+for credential in signed_calls[:2]:
+    is_valid, passport = vouch.verify(credential, public_key=agent.public_key_jwk)
     if is_valid and passport:
-        func = passport.payload.get("function")
-        args = passport.payload.get("args", {})
-        print(f"   ✅ {func}({json.dumps(args)}) — signed by {passport.iss[:30]}...")
+        args = passport.intent.get("args", {})
+        print(f"   OK {passport.action}({json.dumps(args)}), signed by {passport.issuer[:30]}...")
 
 # =============================================================================
-# PART 4: Try the Attack Again — Replay is detected
+# PART 4: Try the Attack Again - Replay is detected
 # =============================================================================
 
 print(f"\n{'=' * 60}")
-print("PART 4: Attack Defeated — Replay Detected")
+print("PART 4: Attack Defeated - Replay Detected")
 print("=" * 60)
 
-# Each Vouch token has a unique signature with timestamp (iat) and token ID (jti)
-order_token = signed_calls[2]["token"]
+# Each credential has a unique id and a validity window, and the signature covers both
+order = signed_calls[2]
 
-# First submission — accepted
-is_valid, passport = Verifier.verify(order_token, signer.get_public_key_jwk())
+# First submission: accepted
+is_valid, passport = vouch.verify(order, public_key=agent.public_key_jwk)
 if is_valid and passport:
-    token_id = passport.jti if hasattr(passport, "jti") else passport.iat
-    print("\n   First submission of place_order token:")
-    print("   Valid? True ✅")
-    print(f"   Token timestamp (iat): {passport.iat}")
-    print("   Brokerage records this token as PROCESSED")
+    print("\n   First submission of the place_order credential:")
+    print(f"   Valid? {is_valid}")
+    print(f"   Credential id: {passport.credential_id}")
+    print(f"   Valid until: {passport.valid_until}")
+    print("   The brokerage's verifier records this credential as USED")
 
-# Replay attempt — same token submitted again
-print("\n   Attacker replays the same token...")
-is_valid_2, passport_2 = Verifier.verify(order_token, signer.get_public_key_jwk())
-if is_valid_2 and passport_2:
-    print("   Signature valid? True (cryptographically it's the same token)")
-    print(f"   Token timestamp (iat): {passport_2.iat}")
-    print("\n   But the brokerage checks its processed-token ledger:")
-    print(f"   Token with iat={passport_2.iat} already processed!")
-    print("   ❌ REPLAY REJECTED — this exact token was already executed")
-    print("   The attacker's 9 replay attempts are all blocked.")
-    print("   Only 10 shares purchased, not 100.")
+# Replay attempt: the same credential submitted again
+print("\n   Attacker replays the same credential...")
+outcome = vouch.verify(order, public_key=agent.public_key_jwk)
+print(f"   Valid? {outcome[0]} ({outcome.reason})")
+print("   REPLAY REJECTED - this exact credential was already accepted")
+print("   The attacker's 9 replay attempts are all blocked.")
+print("   Only 10 shares purchased, not 100.")
 
-# Show that a NEW legitimate order would get a different token
-print("\n   For comparison — a new legitimate order:")
-new_token = signer.sign(function_calls[2])
-print(f"   New token: {new_token[:50]}...")
-print(f"   Old token: {order_token[:50]}...")
-print(f"   Different tokens? {new_token != order_token} — each signing produces a unique token")
+# Show that a NEW legitimate order gets a different credential
+print("\n   For comparison, a new legitimate order:")
+new_order = sign_function_call(agent, function_calls[2])
+print(f"   New credential id: {new_order['id']}")
+print(f"   Old credential id: {order['id']}")
+is_valid, _ = vouch.verify(new_order, public_key=agent.public_key_jwk)
+print(f"   Different credentials? {new_order['id'] != order['id']}, new one accepted: {is_valid}")
 
 print("""
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 TAKEAWAY: AI agents making financial function calls (trades,
 payments, bookings) are vulnerable to replay attacks.
-Without Vouch, the same call can be replayed multiple times.
-With Vouch, each call gets a unique cryptographic token with
-a timestamp. Execution layers track processed tokens and reject
-replays. Each call executes exactly once.
+Without Vouch Protocol, the same call can be replayed multiple times.
+With Vouch Protocol, each call gets a unique signed credential with
+a validity window. Verifiers remember the credentials they have
+accepted and reject replays. Each call executes exactly once.
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """)

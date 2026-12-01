@@ -209,6 +209,8 @@ async def charge(passport=Depends(gate)):
 `VouchGate` is a thin shell over the framework-agnostic `vouch.gate.CredentialGate`,
 which any web framework can use (`public_key=`, `trusted_keys=` allowlist,
 `allow_did_resolution=`, and `require_action`/`require_target`/`require_resource`).
+For an issuer that signs with both proofs, add its ML-DSA-44 public key as
+`mldsa44_keys={did: key}`; its credentials then need the post-quantum proof too.
 
 ## Delegation: principal to agent in one line
 
