@@ -66,7 +66,7 @@ import (
 // the VC + Data Integrity credential path (eddsa-jcs-2022) and the
 // hybrid post-quantum profile (hybrid-eddsa-mldsa44-jcs-2026) alongside
 // the legacy composite JWS path.
-const Version = "0.2.0"
+const Version = "0.3.0"
 
 const (
 	seedEnv            = "VOUCH_ED25519_SEED"
