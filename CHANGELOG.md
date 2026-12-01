@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-01
+
+This release makes the first run work as the docs describe, with nothing hosted. It ships as
+`vouch-protocol` 3.3.0 and `vouch-mcp` 3.3.0 on PyPI, `@vouch-protocol-official/sdk` 4.3.0 on npm,
+and the Go sidecar 0.3.0. The upgrade notes are under "Upgrading" below.
+
 ### Added
 
 - `vouch whoami` prints the DID of the saved identity on one line, ready to hand to
