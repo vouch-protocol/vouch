@@ -17,8 +17,9 @@ name: Verified Contributor credential
 #
 # Setup: repository secrets VOUCH_PRIVATE_KEY (the contributor-issuer Ed25519
 # JWK) and VOUCH_DID (did:web:vouch-protocol.com:contributors). The job is a
-# safe no-op if they are not set. If contributors/delegation.json is present,
-# the badge is chained back to the root authority automatically.
+# safe no-op if they are not set. The badge is chained back to the root
+# authority through contributors/delegation.json (re-minted with
+# scripts/remint_root_grants.py).
 #
 # Security note: uses pull_request_target with the default (base) checkout, so
 # only trusted repository code runs. The contributor's PR code is never checked
@@ -160,44 +161,30 @@ jobs:
             echo "Issuer key not configured; skipping credential minting."
             exit 0
           fi
-          PARENT=""
-          # Chain the badge to the root only when the delegation names its
-          # delegatee: an older grant without one cannot carry the badge, so
-          # the badge is issued on its own until the grant is re-minted.
-          if [ -f contributors/delegation.json ] && python -c 'import json,sys; i=json.load(open(sys.argv[1])).get("credentialSubject",{}).get("intent",{}); sys.exit(0 if isinstance(i,dict) and i.get("delegatee") else 1)' contributors/delegation.json; then
-            PARENT="--parent contributors/delegation.json"
-          elif [ -f contributors/delegation.json ]; then
-            echo "::warning::contributors/delegation.json names no delegatee; issuing the badge without the root chain."
-          fi
           CONTRIBUTION_ARGS=()
           if [ "$CONTRIBUTION_TYPE" = "design" ]; then
             CONTRIBUTION_ARGS=(--contribution-type design --contribution "$CONTRIBUTION")
           fi
+          # The badge is signed under the root's grant, so it verifies back
+          # to did:web:vouch-protocol.com.
           python scripts/mint_contributor_credential.py \
             --subject "$PR_AUTHOR" \
             --pr-url "$PR_URL" \
             --pr-number "$PR_NUMBER" \
             --repo "$REPO" \
             "${CONTRIBUTION_ARGS[@]}" \
-            $PARENT \
+            --parent contributors/delegation.json \
             --out credential.json
 
-      - name: Verify the badge against the published DID document
+      - name: Verify the badge back to the root
         if: hashFiles('credential.json') != ''
         run: |
-          python - <<'PY'
-          import json, sys
-          from vouch import Verifier
-          cred = open("credential.json").read()
-          doc = json.load(open("website/public/contributors/did.json"))
-          pub = json.dumps(doc["verificationMethod"][0]["publicKeyJwk"])
-          ok, _ = Verifier.verify(cred, public_key=pub)
-          print("Badge self-verify against published DID:", ok)
-          if not ok:
-              print("::error::Minted badge does not verify against the published contributor DID."
-                    " Check that VOUCH_PRIVATE_KEY and VOUCH_DID hold the contributor issuer key.")
-              sys.exit(1)
-          PY
+          # Offline, against the DID documents in this commit, with
+          # did:web:vouch-protocol.com as the only trusted starting point.
+          if ! python scripts/verify_root_chain.py --badge credential.json; then
+            echo "::error::The minted badge does not verify back to the root. Check that VOUCH_PRIVATE_KEY and VOUCH_DID hold the contributor issuer key and that contributors/delegation.json names it."
+            exit 1
+          fi
 
       - name: Publish the certificate and list the contributor
         if: hashFiles('credential.json') != ''

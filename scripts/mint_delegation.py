@@ -25,6 +25,10 @@ offline, next to the root's Ed25519 key). Either way the script prints the
 public Multikey and the exact entry to publish in the root's did.json as #key-2.
 
 Then commit the resulting delegation.json (e.g. to contributors/delegation.json).
+
+To re-mint all three root grants (contributor, adopter, conformance) and
+re-sign the root status list in one checked run, use
+scripts/remint_root_grants.py instead.
 """
 
 import argparse
@@ -46,12 +50,12 @@ VALID_SECONDS = 10 * 365 * 86400
 MLDSA44_SECRET_ENV = "VOUCH_MLDSA44_SECRET_KEY"
 MLDSA44_KEY_ID = "#key-2"
 
-# The grant covers what the contributor issuer signs: "attest" badges (and
-# further delegation) under the repository. It names no target, because a
-# dimension the root leaves out is unconstrained: each badge's own target
-# (github:<handle>) narrows it.
+# The grant covers what the contributor issuer signs: "attest" badges under
+# the repository, and nothing more (no workflow delegates further). It names no
+# target, because a dimension the root leaves out is unconstrained: each
+# badge's own target (github:<handle>) narrows it.
 INTENT = {
-    "action": ["delegate", "attest"],
+    "action": ["attest"],
     "resource": REPO_RESOURCE,
     "role": "verified-contributor-issuer",
     # The grant names who it authorizes, so the contributor issuer can sign

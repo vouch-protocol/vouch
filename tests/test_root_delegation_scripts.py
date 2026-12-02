@@ -60,7 +60,7 @@ def test_a_real_adopter_badge_under_the_root_grant_verifies_to_the_root(monkeypa
     grant = bootstrap.sign_delegation(root.private_key_jwk, root_did)
     intent = grant["credentialSubject"]["intent"]
     assert intent["delegatee"] == bootstrap.ADOPTER_DID
-    assert intent["action"] == ["delegate", "attest"] and "target" not in intent
+    assert intent["action"] == ["attest"] and "target" not in intent
 
     badge = badges.mint_credential(
         slug="invinoveritas",
