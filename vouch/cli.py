@@ -451,6 +451,18 @@ def _split_webvh_target(target: str) -> Tuple[str, Optional[str]]:
     return domain, (path if slash else None)
 
 
+def _same_log_url(a: str, b: str) -> bool:
+    """Whether two did:webvh log URLs name the same place (port 443 is the
+    https default, so it counts as no port)."""
+    from urllib.parse import urlsplit
+
+    def place(url: str) -> Tuple[str, int, str]:
+        parts = urlsplit(url)
+        return ((parts.hostname or "").lower(), parts.port or 443, parts.path)
+
+    return place(a) == place(b)
+
+
 def _saved_webvh_dids(km: KeyManager) -> List[str]:
     return sorted(
         ident["did"] for ident in km.list_identities() if ident["did"].startswith("did:webvh:")
@@ -497,24 +509,42 @@ def _init_webvh(args: argparse.Namespace) -> int:
         location = did_webvh._location(domain, path)
     except (TypeError, ValueError) as e:
         print(f"❌ Error: {args.webvh} is not a did:webvh location: {e}", file=sys.stderr)
+        if any(ord(c) > 127 for c in args.webvh):
+            print(
+                "   Write an internationalized domain in its A-label (xn--) form, for example "
+                "xn--mnchen-3ya.de for münchen.de",
+                file=sys.stderr,
+            )
         return 1
+    if "%" in args.webvh:
+        print(
+            "❌ Error: give --webvh the domain and path as plain text, without %XX escapes "
+            "(for example example.com:8443 or example.com/a/path)",
+            file=sys.stderr,
+        )
+        return 1
+    url = did_webvh.did_webvh_to_url(did_webvh.PREFIX + did_webvh._STAND_IN_SCID + ":" + location)
 
     km = KeyManager()
-    # One identity per location: a second log at the same URL would replace
-    # the first, so an identity already saved there is kept.
+    # One identity per log URL: a second log there would replace the first,
+    # so an identity already saved for that URL is kept.
     for existing in _saved_webvh_dids(km):
-        if existing.split(":", 3)[3] == location:
-            print(f"A did:webvh identity for {args.webvh} already exists. Its key is kept.")
+        try:
+            same = _same_log_url(did_webvh.did_webvh_to_url(existing), url)
+        except (TypeError, ValueError):
+            continue
+        if same:
+            print(
+                f"A did:webvh identity whose log goes at {did_webvh.did_webvh_to_url(existing)} "
+                "already exists. Its key is kept."
+            )
             print(f"DID: {existing}")
             _print_webvh_next_steps(existing)
             return 0
 
-    pq_missing = False
-    try:
-        keys = generate_identity(post_quantum=True)
-    except ImportError:
-        keys = generate_identity()
-        pq_missing = True
+    # Ed25519 only: the log this makes lists #key-1 alone, so an ML-DSA-44
+    # key saved now could never be checked against it.
+    keys = generate_identity()
     did, log = did_webvh.create_log(keys, domain, path)
     keys.did = did
 
@@ -532,12 +562,16 @@ def _init_webvh(args: argparse.Namespace) -> int:
             return 1
 
     log_path = _webvh_log_path(km, did)
+    wrote_log = False
     try:
         with open(log_path, "xb") as f:
+            wrote_log = True
             f.write(log)
         km.create_identity(keys, passphrase if passphrase else None)
     except Exception as e:
-        if os.path.exists(log_path) and not os.path.exists(km._get_filename(did)):
+        # Remove only the log this run wrote, and only when no identity
+        # was saved with it.
+        if wrote_log and not os.path.exists(km._get_filename(did)):
             os.remove(log_path)
         print(f"❌ Error saving identity: {e}", file=sys.stderr)
         return 1
@@ -547,8 +581,6 @@ def _init_webvh(args: argparse.Namespace) -> int:
     print(f"✅ Identity saved to: {km._get_filename(did)}")
     if not passphrase:
         print("⚠️  Warning: Key saved in PLAIN TEXT. Use a passphrase for security.")
-    if pq_missing:
-        print(_PQ_PACKAGE_MISSING.format(did=did))
     _print_webvh_next_steps(did)
     _print_agent_quickstart(keys)
     return 0
@@ -1144,7 +1176,7 @@ def _did_log_dids(body: bytes) -> List[str]:
     for line in body.splitlines():
         try:
             entry = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         state = entry.get("state") if isinstance(entry, dict) else None
         did = state.get("id") if isinstance(state, dict) else None
@@ -1279,10 +1311,26 @@ def cmd_verify(args: argparse.Namespace) -> int:
         # The DIDs whose log was read here, in the order they were used.
         logs_used: List[str] = []
 
+        def fetch_hosted(url: str) -> bytes:
+            return did_webvh._fetch_log(url, 10.0, did_webvh.WebvhLimits().max_bytes, True)
+
         def did_log_fetcher(url: str) -> bytes:
             hit = local_logs.get(url)
             if hit is None:
-                return did_webvh._fetch_log(url, 10.0, did_webvh.WebvhLimits().max_bytes, True)
+                return fetch_hosted(url)
+            if hit[2] == "your local keystore":
+                # The hosted log wins when there is one: it has any rotation
+                # or deactivation made since. The saved copy stands in only
+                # while nothing is hosted (or it cannot be reached).
+                try:
+                    return fetch_hosted(url)
+                except did_webvh.DIDWebVHError as e:
+                    if e.code not in (
+                        did_webvh.NOT_FOUND,
+                        did_webvh.FETCH_FAILED,
+                        did_webvh.TIMEOUT,
+                    ):
+                        raise
             if hit[0] not in logs_used:
                 logs_used.append(hit[0])
             return hit[1]
@@ -1426,6 +1474,11 @@ def cmd_trust(args: argparse.Namespace) -> int:
             did = roots.add_root(args.root)
             print(f"Trusted: {did}")
             print(f"   Saved in {roots.roots_file()}")
+            if not args.root.startswith("did:"):
+                print(
+                    "   A bare domain means its did:web. A did:webvh identity on that domain "
+                    "is trusted by its exact DID: vouch trust did:webvh:..."
+                )
             return 0
     except roots.TrustedRootError as e:
         print(f"Error: {e}", file=sys.stderr)

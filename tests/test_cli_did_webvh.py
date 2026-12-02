@@ -290,3 +290,38 @@ def test_vouch_verify_refuses_a_did_log_that_is_not_one(home, tmp_path):
     other.write_text('{"state": {"id": "did:web:example.com"}}\n', encoding="utf-8")
     not_a_log = _vouch(home, "verify", "cred.json", "--did-log", str(other))
     assert not_a_log.returncode == 1 and "is not a did:webvh log" in not_a_log.stderr
+
+
+def test_init_webvh_spelled_another_way_keeps_the_same_identity(home):
+    """The log URL decides the place: :443 is the https default, and %XX
+    escapes are refused, so no second identity is made for the same URL."""
+    first = _vouch(home, "init", "--webvh", "example.com", "--yes")
+    assert first.returncode == 0, first.stderr
+    for spelling in ("example.com:443", "EXAMPLE.com", "example.com/"):
+        again = _vouch(home, "init", "--webvh", spelling, "--yes")
+        assert again.returncode == 0, again.stderr
+        assert _did_of(again.stdout) == _did_of(first.stdout), spelling
+        assert "https://example.com/.well-known/did.jsonl already exists" in again.stdout
+    escaped = _vouch(home, "init", "--webvh", "exa%6Dple.com", "--yes")
+    assert escaped.returncode == 1 and "without %XX escapes" in escaped.stderr
+
+
+def test_init_webvh_saves_no_post_quantum_key_its_log_does_not_publish(home):
+    made = _vouch(home, "init", "--webvh", WEBVH_HOST, "--yes")
+    assert made.returncode == 0, made.stderr
+    saved = list((home / ".vouch" / "keys").glob("*.json"))
+    assert len(saved) == 1
+    assert "ML-DSA" not in saved[0].read_text(encoding="utf-8")
+
+
+def test_init_webvh_says_how_to_write_an_internationalized_domain(home):
+    refused = _vouch(home, "init", "--webvh", "münchen.de", "--yes")
+    assert refused.returncode == 1
+    assert "xn--mnchen-3ya.de" in refused.stderr
+
+
+def test_trust_with_a_bare_domain_says_a_did_webvh_needs_its_exact_did(home):
+    trusted = _vouch(home, "trust", "example.com")
+    assert trusted.returncode == 0, trusted.stderr
+    assert "Trusted: did:web:example.com" in trusted.stdout
+    assert "trusted by its exact DID" in trusted.stdout
