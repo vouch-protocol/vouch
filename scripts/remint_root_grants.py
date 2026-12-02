@@ -860,7 +860,12 @@ def _dry_run_tree(repo: str, folder: str) -> None:
 
 
 def _swap_root_key(folder: str, public_jwk: str) -> None:
-    """Make the copied root DID document list the throwaway key at #key-1."""
+    """Make the copied root DID document list the throwaway key at #key-1.
+
+    The copy stands for a throwaway root, so the real root's ML-DSA-44 key
+    is taken out of it too: the run then adds the throwaway ML-DSA-44 key,
+    as a first post-quantum run would.
+    """
     path = os.path.join(folder, ROOT_DID_DOCUMENT)
     document = checks.load_json(path)
     x = json.loads(public_jwk)["x"]
@@ -869,6 +874,21 @@ def _swap_root_key(folder: str, public_jwk: str) -> None:
             vm.pop("publicKeyMultibase", None)
             vm["type"] = "JsonWebKey2020"
             vm["publicKeyJwk"] = {"kty": "OKP", "crv": "Ed25519", "x": x}
+    real_pq = {vm_id for vm_id, _ in _mldsa44_methods(document)}
+    real_pq |= {"#" + vm_id.split("#", 1)[1] for vm_id in real_pq if "#" in vm_id}
+    document["verificationMethod"] = [
+        vm
+        for vm in document["verificationMethod"]
+        if not (isinstance(vm, dict) and vm.get("id") in real_pq)
+    ]
+    for relationship in (
+        "assertionMethod",
+        "authentication",
+        "capabilityInvocation",
+        "capabilityDelegation",
+    ):
+        if isinstance(document.get(relationship), list):
+            document[relationship] = [ref for ref in document[relationship] if ref not in real_pq]
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(_serialize(document))
 
