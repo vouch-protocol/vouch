@@ -495,13 +495,16 @@ def did_webvh_to_url(did: str) -> str:
 
 @dataclass(frozen=True)
 class WebvhLimits:
-    """Size and count limits for one log. Each may be lowered; none may be
-    raised past its default, except ``max_bytes``, which goes up to 5 MiB.
+    """Size and count limits for one log. Each may be lowered. ``max_bytes``
+    may be raised up to 5 MiB, and ``max_line_bytes`` may be raised too (a
+    line is never longer than the log); the others may not go past their
+    defaults. Every limit is a whole number from 1 to 2**53 - 1.
 
     Attributes:
       max_bytes: the largest log, at most 5 MiB (default 1 MiB).
       max_entries: the most entries (default and most 1000).
-      max_line_bytes: the longest line, without its newline (default 128 KiB).
+      max_line_bytes: the longest line, without its newline (default 128 KiB;
+        it may be raised).
       max_proofs: the most proofs on one entry (default and most 4).
       max_update_keys: the most keys in one ``updateKeys`` (default and
         most 32).
