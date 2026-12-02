@@ -31,6 +31,7 @@ The order of the checks, the same on every path:
 
 import json
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -80,14 +81,44 @@ DEFAULT_MAX_REPLAY_WINDOW_SECONDS = 12 * 60 * 60
 #: The refusal when the issuer's key cannot be established.
 REASON_NO_KEY = "no key to check the signature with"
 #: The refusal when a chained credential arrives and no trusted roots are known.
-REASON_UNTRUSTED_START = (
-    "the chain's starting point is not trusted: run `vouch trust yourcompany.com`"
-)
+#: A refusal names the chain's starting point in place of "<root DID>" (see
+#: untrusted_root_reason).
+REASON_UNTRUSTED_START = "the chain's starting point is not trusted: run `vouch trust <root DID>`"
 #: The refusal when the chain starts somewhere the trusted roots do not name.
 REASON_START_NOT_LISTED = (
-    "the chain's starting point is not trusted: it is not one of the trusted roots"
+    "the chain's starting point is not trusted: run `vouch trust <root DID>` "
+    "(it is not one of the trusted roots)"
 )
 REASON_BUDGET = "verifier_budget_exceeded"
+
+_ROOT_PLACEHOLDER = "<root DID>"
+# A DID shown as it is in a refusal: plain characters only, and not too long.
+_SHOWABLE_DID = re.compile(r"did:[a-z0-9]+:[A-Za-z0-9._:%-]{1,200}")
+
+
+def untrusted_root_reason(root: Optional[str], *, roots_given: bool) -> str:
+    """The refusal for a delegation chain whose starting point is not trusted.
+
+    It names the chain's starting point (the first grant's issuer) in the
+    ``vouch trust`` command that trusts it, when that is a DID made of plain
+    characters; otherwise it says ``<root DID>``.
+
+    Args:
+      root: The issuer of the chain's first link, as the credential states it.
+      roots_given: True when trusted roots were known but did not name it.
+    """
+    template = REASON_START_NOT_LISTED if roots_given else REASON_UNTRUSTED_START
+    if isinstance(root, str) and _SHOWABLE_DID.fullmatch(root):
+        return template.replace(_ROOT_PLACEHOLDER, root)
+    return template
+
+
+def _chain_root(chain: List[Any]) -> Optional[str]:
+    """The issuer the chain's first link names, when it names one."""
+    first = chain[0] if chain else None
+    root = first.get("issuer") if isinstance(first, dict) else None
+    return root if isinstance(root, str) else None
+
 
 _EDDSA = data_integrity.CRYPTOSUITE_ID
 _MLDSA = ("mldsa44-jcs-2024", "mldsa44-jcs-2026")
@@ -1433,12 +1464,14 @@ def _verify(
             except ValueError:
                 return _refuse("malformed_delegation")
             if not root_dids:
-                return _refuse(REASON_UNTRUSTED_START)
+                return _refuse(untrusted_root_reason(_chain_root(chain), roots_given=False))
             # From the link fields alone, before any key or document is
             # fetched: the chain is continuous and starts at a trusted root.
             early = _chain_prefilter(cred, chain, root_dids)
             if early is not None:
-                return _refuse(REASON_START_NOT_LISTED if early == "untrusted_principal" else early)
+                if early == "untrusted_principal":
+                    return _refuse(untrusted_root_reason(_chain_root(chain), roots_given=True))
+                return _refuse(early)
 
         # The issuer's keys.
         if explicit_key is not None:
@@ -1487,7 +1520,7 @@ def _verify(
             )
             if chain_reason is not None:
                 if chain_reason == "untrusted_principal":
-                    return _refuse(REASON_START_NOT_LISTED)
+                    return _refuse(untrusted_root_reason(_chain_root(chain), roots_given=True))
                 return _refuse(chain_reason)
     except MissingMLDSA44KeyError:
         raise

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """
-Telephony Gateway Example - PSTN Proxy Signing with Vouch.
+Telephony Gateway Example - PSTN Proxy Signing with Vouch Protocol.
 
 Demonstrates the "Proxy Signing" pattern for Voice AI applications:
 - A telephony gateway (Twilio, Vonage, etc.) receives calls from PSTN
 - The caller is authenticated via phone number (Caller ID)
-- The gateway signs the audio ON BEHALF of the verified caller
+- The gateway signs the audio ON BEHALF of the verified caller: the signed
+  credential carries a SHA-256 hash of the audio chunk, so the audio cannot be
+  swapped after signing
 - Signed audio is forwarded to the AI Agent for processing
 
 This is the "Dumb Terminal" → "Smart Gateway" → "AI Agent" architecture
@@ -19,25 +21,18 @@ Use Cases:
 Prerequisites:
     pip install vouch-protocol
 
-Environment Variables:
-    VOUCH_PRIVATE_KEY: Gateway's signing key (JWK JSON)
-    VOUCH_DID: Gateway's DID (e.g., did:vouch:gateway123)
+The gateway uses a did:key identity made on the spot, so there is nothing to
+configure or host. In production you would load a saved identity instead.
 """
 
 from __future__ import annotations
 
-import os
+import hashlib
 import time
 from dataclasses import dataclass
-from typing import Optional
+from typing import Any, Dict, Optional
 
-from vouch.audio import (
-    AudioSigner,
-    watermark_chunk,
-    verify_watermark,
-    WatermarkResult,
-)
-from vouch.signer import Signer
+import vouch
 
 
 @dataclass
@@ -53,24 +48,23 @@ class CallMetadata:
 
 @dataclass
 class SignedAudioPacket:
-    """Audio packet with Vouch credentials."""
+    """Audio packet with a Vouch Protocol credential."""
 
     audio_data: bytes
     caller_id: str
     gateway_did: str
     timestamp: float
-    vouch_signature: Optional[str] = None
-    watermarked: bool = False
+    credential: Optional[Dict[str, Any]] = None
 
 
 class TelephonyGateway:
-    """Simulated PSTN Gateway with Vouch Proxy Signing.
+    """Simulated PSTN Gateway with Vouch Protocol Proxy Signing.
 
     This gateway:
     1. Receives calls from the public telephone network
     2. Authenticates callers via phone number (Caller ID)
     3. Signs audio streams with its OWN identity
-    4. Includes the caller's phone number in the signed payload
+    4. Includes the caller's phone number and the audio hash in the signed intent
 
     The downstream AI Agent can then verify:
     - The audio came from a trusted gateway
@@ -89,29 +83,14 @@ class TelephonyGateway:
         >>> agent.process(packet)
     """
 
-    def __init__(
-        self,
-        private_key: Optional[str] = None,
-        did: Optional[str] = None,
-    ):
+    def __init__(self, agent: Optional[vouch.Agent] = None):
         """Initialize the telephony gateway.
 
         Args:
-            private_key: Gateway's signing key (JWK JSON)
-            did: Gateway's DID
+            agent: The gateway's identity. A fresh did:key identity (kept in
+                memory) is made when none is given.
         """
-        self._private_key = private_key or os.getenv("VOUCH_PRIVATE_KEY")
-        self._did = did or os.getenv("VOUCH_DID", "did:vouch:gateway")
-
-        self._signer: Optional[Signer] = None
-        self._audio_signer: Optional[AudioSigner] = None
-
-        if self._private_key and self._did:
-            try:
-                self._signer = Signer(private_key=self._private_key, did=self._did)
-                self._audio_signer = AudioSigner(self._signer)
-            except Exception as e:
-                print(f"Warning: Failed to initialize signer: {e}")
+        self._agent = agent or vouch.Agent(persist=False)
 
         # Simulated caller verification database
         self._verified_numbers: set[str] = {
@@ -119,6 +98,14 @@ class TelephonyGateway:
             "+15559876543",
             "+442071234567",
         }
+
+    @property
+    def did(self) -> str:
+        return self._agent.did
+
+    @property
+    def public_key_jwk(self) -> str:
+        return self._agent.public_key_jwk
 
     def verify_caller(self, caller_id: str) -> bool:
         """Verify if a caller ID is trusted.
@@ -143,19 +130,17 @@ class TelephonyGateway:
         self,
         audio_bytes: bytes,
         call: CallMetadata,
-        use_watermark: bool = True,
     ) -> SignedAudioPacket:
         """Process and sign an audio chunk from a phone call.
 
         This is the core "Proxy Signing" operation:
         1. Verify the caller is known/trusted
-        2. Watermark the audio with our gateway identity
-        3. Sign the payload including caller metadata
+        2. Hash the audio chunk
+        3. Sign an intent that includes the caller metadata and the hash
 
         Args:
             audio_bytes: Raw audio data from the call
             call: Metadata about the call
-            use_watermark: Whether to add watermark to audio
 
         Returns:
             SignedAudioPacket ready to forward to AI Agent
@@ -164,36 +149,26 @@ class TelephonyGateway:
         packet = SignedAudioPacket(
             audio_data=audio_bytes,
             caller_id=call.caller_id,
-            gateway_did=self._did,
+            gateway_did=self.did,
             timestamp=time.time(),
         )
 
         # Step 2: Verify caller (log but don't block for this demo)
         is_verified = self.verify_caller(call.caller_id)
 
-        # Step 3: Watermark audio
-        if use_watermark:
-            # Create signer identity that includes caller info
-            composite_id = f"{self._did}:caller:{call.caller_id}"
-            packet.audio_data = watermark_chunk(
-                audio_bytes,
-                signer_id=composite_id,
-                timestamp=int(call.timestamp),
-            )
-            packet.watermarked = True
-
-        # Step 4: Sign the metadata payload
-        if self._signer:
-            payload = {
-                "type": "proxy_audio",
-                "caller_id": call.caller_id,
+        # Step 3: Sign the intent. The action is forwarding this call's audio,
+        # the target is the caller, and the resource is the call itself. The
+        # audio hash binds the credential to exactly these bytes.
+        packet.credential = self._agent.sign(
+            {
+                "action": "forward_call_audio",
+                "target": call.caller_id,
+                "resource": f"https://gateway.example.com/calls/{call.call_sid}",
                 "caller_verified": is_verified,
-                "call_sid": call.call_sid,
-                "gateway_did": self._did,
-                "audio_size": len(packet.audio_data),
-                "timestamp": packet.timestamp,
+                "audio_sha256": hashlib.sha256(audio_bytes).hexdigest(),
+                "audio_size": len(audio_bytes),
             }
-            packet.vouch_signature = self._signer.sign(payload)
+        )
 
         return packet
 
@@ -202,10 +177,14 @@ class AIAgentReceiver:
     """Simulated AI Agent that receives audio from the gateway.
 
     Demonstrates how the AI Agent verifies:
-    1. The watermark on the audio
-    2. The Vouch signature from the gateway
-    3. The caller identity embedded in the payload
+    1. The Vouch Protocol credential from a gateway it trusts
+    2. That the audio matches the hash the gateway signed
+    3. The caller identity embedded in the intent
     """
+
+    def __init__(self, trusted_gateway_keys: Dict[str, str]):
+        """trusted_gateway_keys maps a gateway DID to its public key (JWK)."""
+        self._trusted = trusted_gateway_keys
 
     def process_audio_packet(self, packet: SignedAudioPacket) -> dict:
         """Process an audio packet from the telephony gateway.
@@ -220,16 +199,21 @@ class AIAgentReceiver:
             "caller_id": packet.caller_id,
             "gateway": packet.gateway_did,
             "audio_size": len(packet.audio_data),
-            "watermark_valid": False,
-            "signature_present": packet.vouch_signature is not None,
+            "signature_valid": False,
+            "audio_matches": False,
         }
 
-        # Verify watermark if present
-        if packet.watermarked:
-            wm_result = verify_watermark(packet.audio_data)
-            result["watermark_valid"] = wm_result.valid
-            if wm_result.valid:
-                result["watermark_signer"] = wm_result.signer_id_hash
+        key = self._trusted.get(packet.gateway_did)
+        if packet.credential is None or key is None:
+            return result
+
+        is_valid, passport = vouch.verify(packet.credential, public_key=key)
+        result["signature_valid"] = bool(is_valid)
+        if is_valid and passport:
+            signed_hash = passport.intent.get("audio_sha256")
+            actual_hash = hashlib.sha256(packet.audio_data).hexdigest()
+            result["audio_matches"] = signed_hash == actual_hash
+            result["caller_verified"] = passport.intent.get("caller_verified")
 
         return result
 
@@ -248,8 +232,8 @@ def main():
     # Initialize gateway
     gateway = TelephonyGateway()
 
-    # Initialize AI Agent receiver
-    agent = AIAgentReceiver()
+    # Initialize AI Agent receiver. It trusts this gateway's key.
+    agent = AIAgentReceiver({gateway.did: gateway.public_key_jwk})
 
     # Simulate incoming call
     call = CallMetadata(
@@ -272,8 +256,8 @@ def main():
     packet = gateway.process_audio_chunk(sample_audio, call)
 
     print(f"   Original audio size: {len(sample_audio)} bytes")
-    print(f"   Watermarked size: {len(packet.audio_data)} bytes")
-    print(f"   Has signature: {packet.vouch_signature is not None}")
+    print(f"   Signed audio size: {len(packet.audio_data)} bytes")
+    print(f"   Has credential: {packet.credential is not None}")
 
     # AI Agent receives and verifies
     print("\n3. AI Agent receiving and verifying...")
@@ -281,8 +265,9 @@ def main():
 
     print(f"   Caller ID: {result['caller_id']}")
     print(f"   Gateway: {result['gateway']}")
-    print(f"   Watermark valid: {result['watermark_valid']}")
-    print(f"   Signature present: {result['signature_present']}")
+    print(f"   Signature valid: {result['signature_valid']}")
+    print(f"   Audio matches signed hash: {result['audio_matches']}")
+    print(f"   Caller verified by gateway: {result.get('caller_verified')}")
 
     # Demonstrate with UNKNOWN caller
     print("\n4. Testing with UNKNOWN caller...")
@@ -299,17 +284,27 @@ def main():
     result2 = agent.process_audio_packet(packet2)
 
     print(f"   Caller ID: {result2['caller_id']}")
-    # Note: The signature payload includes "caller_verified": False
-    # The agent can use this to apply different trust policies
+    print(f"   Caller verified by gateway: {result2.get('caller_verified')}")
+    # The signed intent carries "caller_verified": False, so the agent can
+    # apply a different trust policy.
+
+    # Swap the audio after signing: the hash no longer matches.
+    print("\n5. Testing tampered audio...")
+    print("-" * 40)
+    packet3 = gateway.process_audio_chunk(sample_audio, call)
+    packet3.audio_data = packet3.audio_data + b"injected"
+    result3 = agent.process_audio_packet(packet3)
+    print(f"   Signature valid: {result3['signature_valid']}")
+    print(f"   Audio matches signed hash: {result3['audio_matches']}")
 
     print("\n" + "=" * 60)
     print("Example complete!")
     print("=" * 60)
     print("\nKey takeaways:")
     print("- Gateway signs on behalf of PSTN callers")
-    print("- Audio is watermarked with gateway identity")
+    print("- The signed credential carries a hash of the audio")
     print("- AI Agent can verify provenance of audio")
-    print("- Caller verification status is included in signature")
+    print("- Caller verification status is included in the signed intent")
 
 
 if __name__ == "__main__":

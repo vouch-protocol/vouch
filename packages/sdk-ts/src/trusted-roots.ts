@@ -177,6 +177,9 @@ export function defaultTrustedRoots(): string[] | null {
   return roots.length ? roots : null;
 }
 
-/** The refusal for a chained credential when nobody named a trusted root. */
+/**
+ * The refusal for a chained credential when nobody named a trusted root. A
+ * refusal names the chain's starting point in place of "<root DID>".
+ */
 export const NO_TRUSTED_ROOTS_MESSAGE =
-  "the chain's starting point is not trusted: run `vouch trust yourcompany.com`";
+  "the chain's starting point is not trusted: run `vouch trust <root DID>`";

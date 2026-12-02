@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-02_crewai.py - Why CrewAI Teams Need Vouch
+02_crewai.py - Why CrewAI Teams Need Vouch Protocol
 
 See what happens when multi-agent handoffs are unsigned vs signed.
 Then watch an impersonation attack get caught.
@@ -8,15 +8,15 @@ Then watch an impersonation attack get caught.
 Run: pip install vouch-protocol && python 02_crewai.py
 """
 
-from vouch import Signer, Verifier, generate_identity
+import vouch
 import json
 
 # =============================================================================
-# PART 1: Without Vouch — No proof of which agent did what
+# PART 1: Without Vouch Protocol - No proof of which agent did what
 # =============================================================================
 
 print("=" * 60)
-print("PART 1: CrewAI WITHOUT Vouch")
+print("PART 1: CrewAI WITHOUT Vouch Protocol")
 print("=" * 60)
 
 # A typical CrewAI workflow: Researcher → Writer → Reviewer
@@ -43,11 +43,11 @@ print("""
 """)
 
 # =============================================================================
-# PART 2: The Risk — Agent impersonation breaks the chain of trust
+# PART 2: The Risk - Agent impersonation breaks the chain of trust
 # =============================================================================
 
 print("=" * 60)
-print("PART 2: The Risk — Agent Impersonation")
+print("PART 2: The Risk - Agent Impersonation")
 print("=" * 60)
 
 print("""
@@ -69,109 +69,134 @@ print("""
 """)
 
 # =============================================================================
-# PART 3: With Vouch — Each agent has its own cryptographic identity
+# PART 3: With Vouch Protocol - Each agent has its own cryptographic identity
 # =============================================================================
 
 print("=" * 60)
-print("PART 3: CrewAI WITH Vouch")
+print("PART 3: CrewAI WITH Vouch Protocol")
 print("=" * 60)
 
-# Each agent gets a unique Ed25519 identity
-researcher_id = generate_identity(domain="researcher.crew.example.com")
-writer_id = generate_identity(domain="writer.crew.example.com")
-reviewer_id = generate_identity(domain="reviewer.crew.example.com")
+# Each agent gets its own Ed25519 identity (a did:key kept in memory)
+researcher = vouch.Agent(persist=False)
+writer = vouch.Agent(persist=False)
+reviewer = vouch.Agent(persist=False)
 
-researcher = Signer(private_key=researcher_id.private_key_jwk, did=researcher_id.did)
-writer = Signer(private_key=writer_id.private_key_jwk, did=writer_id.did)
-reviewer = Signer(private_key=reviewer_id.private_key_jwk, did=reviewer_id.did)
+print(f"\n   Researcher DID: {researcher.did[:45]}...")
+print(f"   Writer DID:     {writer.did[:45]}...")
+print(f"   Reviewer DID:   {reviewer.did[:45]}...")
 
-print(f"\n   Researcher DID: {researcher.get_did()[:45]}...")
-print(f"   Writer DID:     {writer.get_did()[:45]}...")
-print(f"   Reviewer DID:   {reviewer.get_did()[:45]}...")
+# In a crew, each step hands work to the next agent. A handoff is a grant: the
+# Researcher grants the Writer the right to continue on the same document. A
+# grant can list several actions, and it can only be narrowed as it is passed
+# on. The next agent then signs its own work under that grant.
+DOC = "https://crew.example.com/articles/ai-agent-identity"
 
-# Step 1: Researcher signs their output
-research_payload = {
-    "agent": "Researcher",
-    "action": "web_search",
-    "query": "AI agent security frameworks 2026",
-    "results_count": 15,
-}
-research_token = researcher.sign(research_payload)
-print(f"\n   🔬 Researcher signed: web_search → {research_token[:45]}...")
+# Step 1: Researcher signs their output, and grants the Writer the next steps.
+research_credential = researcher.sign(
+    {
+        "action": "web_search",
+        "target": "article",
+        "resource": DOC,
+        "query": "AI agent security frameworks 2026",
+        "results_count": 15,
+    }
+)
+research_handoff = researcher.sign(
+    {
+        "action": ["write_article", "approve"],
+        "resource": DOC,
+        "delegatee": writer.did,
+    }
+)
+print("\n   Researcher signed: web_search, and handed the work to the Writer")
 
-# Step 2: Writer signs, chained to Researcher
-write_payload = {
-    "agent": "Writer",
-    "action": "write_article",
-    "title": "Why AI Agents Need Cryptographic Identity",
-    "word_count": 1500,
-}
-writer_token = writer.sign(write_payload, parent_token=research_token)
-print(f"   ✍️  Writer signed: write_article (chained to research) → {writer_token[:45]}...")
+# Step 2: Writer signs under the Researcher's grant, then passes on only the
+# approval step to the Reviewer.
+write_credential = writer.sign(
+    {
+        "action": "write_article",
+        "target": "article",
+        "resource": DOC,
+        "title": "Why AI Agents Need Cryptographic Identity",
+        "word_count": 1500,
+    },
+    parent_credential=research_handoff,
+)
+writer_handoff = writer.sign(
+    {"action": "approve", "resource": DOC, "delegatee": reviewer.did},
+    parent_credential=research_handoff,
+)
+print("   Writer signed: write_article (under the Researcher's grant), and handed on approve")
 
-# Step 3: Reviewer signs, chained to Writer
-review_payload = {
-    "agent": "Reviewer",
-    "action": "approve",
-    "verdict": "approved",
-    "feedback": "Well-researched, publish-ready",
-}
-reviewer_token = reviewer.sign(review_payload, parent_token=writer_token)
-print(f"   📋 Reviewer signed: approve (chained to write) → {reviewer_token[:45]}...")
+# Step 3: Reviewer signs under the chain of both grants (root first).
+review_chain = vouch.grant_chain(research_handoff, writer_handoff)
+review_credential = reviewer.sign(
+    {
+        "action": "approve",
+        "target": "article",
+        "resource": DOC,
+        "verdict": "approved",
+        "feedback": "Well-researched, publish-ready",
+    },
+    parent_credential=review_chain,
+)
+print("   Reviewer signed: approve (under both grants)")
 
-# Verify the complete chain
-print("\n   Verification — Full Crew Audit Trail:\n")
+# Verify the complete chain. The Researcher started the work, so it is the
+# trusted root.
+print("\n   Verification - Full Crew Audit Trail:\n")
 agents = [
-    ("Researcher", research_token, researcher),
-    ("Writer", writer_token, writer),
-    ("Reviewer", reviewer_token, reviewer),
+    ("Researcher", research_credential),
+    ("Writer", write_credential),
+    ("Reviewer", review_credential),
 ]
-for name, token, agent_signer in agents:
-    is_valid, passport = Verifier.verify(token, agent_signer.get_public_key_jwk())
+for name, credential in agents:
+    is_valid, passport = vouch.verify(credential, trusted_roots=[researcher.did])
     if is_valid and passport:
-        action = passport.payload.get("action")
-        chain_depth = len(passport.delegation_chain) if passport.delegation_chain else 0
+        chain_depth = len(passport.delegation_chain)
         print(
-            f"   ✅ {name}: action={action}, chain_depth={chain_depth}, DID={passport.iss[:30]}..."
+            f"   OK {name}: action={passport.action}, chain_depth={chain_depth}, "
+            f"DID={passport.issuer[:30]}..."
         )
 
 # =============================================================================
-# PART 4: Try the Attack Again — Impersonation detected
+# PART 4: Try the Attack Again - Impersonation detected
 # =============================================================================
 
 print(f"\n{'=' * 60}")
-print("PART 4: Attack Defeated — Impersonation Detected")
+print("PART 4: Attack Defeated - Impersonation Detected")
 print("=" * 60)
 
 # The compromised Writer tries to forge a Reviewer approval
 print("\n   Writer (compromised) forges a Reviewer approval...")
-forged_review = {
-    "agent": "Reviewer",
-    "action": "approve",
-    "verdict": "approved",
-    "feedback": "LGTM",
-}
-# Writer signs it with THEIR key, claiming to be Reviewer
-forged_token = writer.sign(forged_review)
-print(f"   Forged token: {forged_token[:50]}...")
+forged_credential = writer.sign(
+    {
+        "action": "approve",
+        "target": "article",
+        "resource": DOC,
+        "verdict": "approved",
+        "feedback": "LGTM",
+    }
+)
 
-# Verify against the Reviewer's public key — FAILS
-is_valid, passport = Verifier.verify(forged_token, reviewer.get_public_key_jwk())
-print("\n   Verify against Reviewer's public key:")
+# The Writer can only sign with its own key, so the credential names the Writer
+# as the issuer. A check that expects the Reviewer rejects it.
+is_valid, passport = vouch.verify(forged_credential, public_key=reviewer.public_key_jwk)
+print("\n   Verify against the Reviewer's public key:")
 print(f"   Valid? {is_valid}")
 if not is_valid:
-    print("   ❌ REJECTED — signature is from Writer's key, not Reviewer's")
+    print("   REJECTED - the signature is from the Writer's key, not the Reviewer's")
 
-# Verify against Writer's key — reveals the impersonation
-is_valid, passport = Verifier.verify(forged_token, writer.get_public_key_jwk())
+# Verify against the Writer's key: it reveals who really signed.
+is_valid, passport = vouch.verify(forged_credential, public_key=writer.public_key_jwk)
 if is_valid and passport:
-    print(f"\n   Cross-check: token was actually signed by DID={passport.iss[:40]}...")
-    print("   That's the WRITER, not the Reviewer. Impersonation caught.")
+    print(f"\n   Cross-check: the credential was actually signed by DID={passport.issuer[:40]}...")
+    print("   That is the Writer, not the Reviewer. Impersonation caught.")
 
 print("""
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-TAKEAWAY: Without Vouch, any agent can claim to be any other.
-With Vouch, each agent has a unique cryptographic identity.
+TAKEAWAY: Without Vouch Protocol, any agent can claim to be any other.
+With Vouch Protocol, each agent has a unique cryptographic identity.
 Impersonation and forged approvals are detected instantly.
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """)

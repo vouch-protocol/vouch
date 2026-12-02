@@ -80,9 +80,9 @@ Publish both keys side-by-side:
     "verificationMethod": [
         {
             "id": "did:web:agent.example.com#key-1",
-            "type": "Multikey",
+            "type": "JsonWebKey2020",
             "controller": "did:web:agent.example.com",
-            "publicKeyMultibase": "z6Mkh..."
+            "publicKeyJwk": {"kty": "OKP", "crv": "Ed25519", "x": "..."}
         },
         {
             "id": "did:web:agent.example.com#key-2",
@@ -98,7 +98,8 @@ Publish both keys side-by-side:
 }
 ```
 
-Multikey values are base58btc (`z`) in both cases, and the ML-DSA-44 key
+The Ed25519 key is written as a JsonWebKey2020 method with its JWK, and the
+ML-DSA-44 key as a Multikey (base58btc, `z`). The ML-DSA-44 key
 carries the registered multicodec `mldsa-44-pub` (`0x1210`), so its Multikey
 starts with `z4sd`. The SDKs sign the Ed25519 proof as `#key-1` and the
 ML-DSA-44 proof as `#key-2`. The Vouch Protocol `multikey` modules handle
@@ -154,32 +155,44 @@ is known (from `mldsa44_key_resolver=` or its DID document).
 ### Python
 
 ```bash
-pip install 'vouch-protocol[pq]'
+pip install vouch-protocol
 ```
 
+The post-quantum library is bundled, so there is nothing else to install.
+
 ```python
+import vouch
 from vouch import generate_identity, Signer
 
 keys = generate_identity("agent.example.com")
 signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
-signed = signer.sign_hybrid(intent={
-    "action": "submit_claim",
-    "target": "claim:HC-001",
-    "resource": "https://insurance.example.com/claims/HC-001",
-})
+signed = signer.sign_hybrid(
+    action="submit_claim",
+    target="claim:HC-001",
+    resource="https://insurance.example.com/claims/HC-001",
+)
+
+# The credential carries two proofs, so the verifier needs the ML-DSA-44 key
+# too. A did:web DID lists it in its DID document (`vouch did-document
+# --post-quantum` writes that version). For a local check, pass it:
+ok, passport = vouch.verify(
+    signed,
+    public_key=keys.public_key_jwk,
+    mldsa44_public_key=signer.public_key_mldsa44(),
+)
 ```
 
 ### TypeScript
 
 ```bash
-npm install @vouch-protocol-official/sdk @noble/post-quantum
+npm install @vouch-protocol-official/sdk
 ```
 
 ```ts
 import { Signer, generateIdentity } from '@vouch-protocol-official/sdk';
 
 const keys = await generateIdentity('agent.example.com');
-const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did });
+const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
 const signed = await signer.signHybrid({
   intent: {
     action: 'submit_claim',
@@ -187,7 +200,12 @@ const signed = await signer.signHybrid({
     resource: 'https://insurance.example.com/claims/HC-001',
   },
 });
+// The signer makes its ML-DSA-44 key on first use. Give the verifier its public
+// half with signer.publicKeyMLDSA44() (see the verification example above).
 ```
+
+The example uses top-level `await`: save it as a `.mts` file, or as a `.ts` file
+in a package with `"type": "module"`.
 
 ### Go
 
@@ -205,7 +223,12 @@ Post-quantum signing is built into the sidecar:
 .\vouch-sidecar.exe --hybrid
 ```
 
-All `/sign` requests now produce credentials carrying the proof set.
+All `/sign` requests now produce credentials carrying the proof set. A verifier
+needs the ML-DSA-44 key to check it: for a did:web identity, host the DID
+document that lists both keys (`vouch did-document --post-quantum` writes it).
+A did:key carries only the Ed25519 key, so a verifier is given the ML-DSA-44
+key directly (`mldsa44_public_key=` in Python, `mldsa44PublicKey` in
+TypeScript).
 
 The sidecar signs with the two keys saved in your identity. If the identity is
 locked with a passphrase, the sidecar opens it with `VOUCH_KEY_PASSPHRASE`, or
@@ -220,7 +243,7 @@ For an identity made before the second key was saved, upgrade the package
 `--did <your DID>` in place of `--domain`, for any identity). It keeps your
 existing key and adds the new one. The Python sidecar,
 `vouch sidecar --hybrid`, and the TypeScript sidecar, `vouch-sidecar-ts --hybrid`
-(it needs `@noble/post-quantum`), use the same saved keys.
+(post-quantum support is included), use the same saved keys.
 
 ## Test vector
 
@@ -290,10 +313,10 @@ Content-Type: application/vc+vouch
 
 ## Common errors
 
-- **`pip install vouch-protocol[pq]` fails on macOS**: the `pqcrypto`
-  dependency needs `liboqs`. `brew install liboqs` and retry.
-- **`pip install vouch-protocol[pq]` fails on Ubuntu**: needs
-  `build-essential` and `libssl-dev`. `apt install build-essential libssl-dev`.
+- **`pip install vouch-protocol` has to build `pqcrypto` from source**: the
+  package ships prebuilt wheels for mainstream platforms, so this only happens
+  on an unusual one. Install a C compiler and the Python headers (on Ubuntu,
+  `apt install build-essential python3-dev`) and retry.
 - **Verifier reads only the first proof**: `proof` is an array under this
   profile. Iterate it and match on `cryptosuite`.
 - **Verifier decodes every proof value as base58**: decode by the multibase

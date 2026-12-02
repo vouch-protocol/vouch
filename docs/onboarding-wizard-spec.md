@@ -106,6 +106,7 @@ vouch onboard [--resume | --reset]
               [--lang {python,typescript,go}]
               [--dry-run]
               [--out-dir DIR]
+              [--post-quantum]
 ```
 
 Flags:
@@ -116,6 +117,11 @@ Flags:
   the website preview pane and by the smoke test.
 - `--out-dir`: directory to write `vouch-*.{json,py,ts,go,yaml}` artifacts
   (default: current directory).
+- `--post-quantum`: sign with both proofs. `did.json` also lists the identity's
+  post-quantum key as `#key-2`, the sidecar command the wizard prints carries
+  `--hybrid`, and the generated verifier carries the same ML-DSA-44 public key, so
+  it checks both proofs and refuses a credential that carries only the Ed25519
+  one. Without it, `did.json` lists the Ed25519 key only.
 
 Output style follows existing CLI conventions in `vouch/cli.py`: section
 headers with a leading emoji, then plain text. (The codebase already uses
@@ -143,7 +149,8 @@ tractable, and the exact commands to run on their own machine.
 ### 5.1 DID Document (`did.json`)
 
 Standards-aligned did:web document with a single Ed25519 verification method
-matching the generated key. The wizard prints the publish path:
+matching the generated key (`#key-1`); with `--post-quantum` it also lists the
+ML-DSA-44 key as `#key-2`. The wizard prints the publish path:
 `https://<domain>/.well-known/did.json`.
 
 ### 5.2 Allow-list

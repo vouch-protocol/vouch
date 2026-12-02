@@ -96,12 +96,44 @@ export const MAX_CHAIN_BYTES = 1024 * 1024;
 
 /** The refusal when the issuer's key cannot be established. */
 export const REASON_NO_KEY = 'no key to check the signature with';
-/** The refusal when a chained credential arrives and no trusted roots are known. */
+/**
+ * The refusal when a chained credential arrives and no trusted roots are known.
+ * A refusal names the chain's starting point in place of "<root DID>" (see
+ * {@link untrustedRootReason}).
+ */
 export const REASON_UNTRUSTED_START =
-  "the chain's starting point is not trusted: run `vouch trust yourcompany.com`";
+  "the chain's starting point is not trusted: run `vouch trust <root DID>`";
 /** The refusal when the chain starts somewhere the trusted roots do not name. */
 export const REASON_START_NOT_LISTED =
-  "the chain's starting point is not trusted: it is not one of the trusted roots";
+  "the chain's starting point is not trusted: run `vouch trust <root DID>` " +
+  '(it is not one of the trusted roots)';
+const ROOT_PLACEHOLDER = '<root DID>';
+// A DID shown as it is in a refusal: plain characters only, and not too long.
+const SHOWABLE_DID = /^did:[a-z0-9]+:[A-Za-z0-9._:%-]{1,200}$/;
+
+/**
+ * The refusal for a delegation chain whose starting point is not trusted. It
+ * names the chain's starting point (the first grant's issuer) in the
+ * `vouch trust` command that trusts it, when that is a DID made of plain
+ * characters; otherwise it says `<root DID>`.
+ *
+ * @param root the issuer of the chain's first link, as the credential states it
+ * @param rootsGiven true when trusted roots were known but did not name it
+ */
+export function untrustedRootReason(root: unknown, rootsGiven: boolean): string {
+  const template = rootsGiven ? REASON_START_NOT_LISTED : REASON_UNTRUSTED_START;
+  return typeof root === 'string' && SHOWABLE_DID.test(root)
+    ? template.replace(ROOT_PLACEHOLDER, root)
+    : template;
+}
+
+/** The issuer the chain's first link names, when it names one. */
+function chainRoot(chain: unknown[]): unknown {
+  const first = chain.length ? chain[0] : null;
+  return first && typeof first === 'object' && !Array.isArray(first)
+    ? (first as Record<string, unknown>).issuer
+    : undefined;
+}
 export const REASON_BUDGET = 'verifier_budget_exceeded';
 
 const MLDSA_SUITES = [MLDSA44_CRYPTOSUITE_ID, MLDSA44_LEGACY_CRYPTOSUITE_ID];
@@ -1083,9 +1115,11 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
       } catch {
         return refuse('malformed_delegation');
       }
-      if (!rootDids || rootDids.length === 0) return refuse(REASON_UNTRUSTED_START);
+      if (!rootDids || rootDids.length === 0) return refuse(untrustedRootReason(chainRoot(chain), false));
       const pre = chainPrefilter(chain, issuer, rootDids);
-      if (pre !== null) return refuse(pre === 'untrusted_principal' ? REASON_START_NOT_LISTED : pre);
+      if (pre !== null) {
+        return refuse(pre === 'untrusted_principal' ? untrustedRootReason(chainRoot(chain), true) : pre);
+      }
     }
 
     // The issuer's keys.
@@ -1127,7 +1161,9 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
         requirePostQuantum: requirePq,
       });
       if (chainReason !== null) {
-        return refuse(chainReason === 'untrusted_principal' ? REASON_START_NOT_LISTED : chainReason);
+        return refuse(
+          chainReason === 'untrusted_principal' ? untrustedRootReason(chainRoot(chain), true) : chainReason
+        );
       }
       grants = verified;
     }

@@ -7,11 +7,13 @@ byte-identical credentials with the Python and Go SDKs.
 
 ```bash
 npm install @vouch-protocol-official/sdk
-# Optional post-quantum:
-npm install @noble/post-quantum
+# Post-quantum (ML-DSA-44) support is included.
 ```
 
 ## Identity
+
+The examples use top-level `await`: save them as a `.mts` file, or as a `.ts`
+file in a package whose `package.json` has `"type": "module"`.
 
 ```ts
 import { Signer, generateIdentity } from '@vouch-protocol-official/sdk';
@@ -22,7 +24,7 @@ const keys = await generateIdentity('agent.example.com');
 // Sign-ready (constructor takes the private key JWK and the DID)
 const signer = new Signer({
     privateKey: keys.privateKeyJwk,
-    did: keys.did,
+    did: keys.did!,
 });
 
 // To reload an existing identity, read its stored privateKeyJwk and did
@@ -63,6 +65,13 @@ const signedHybrid = await signer.signHybrid({
 });
 // signedHybrid.proof is an array of two proofs, one 'eddsa-jcs-2022'
 // and one 'mldsa44-jcs-2024', over the same document
+
+// The verifier needs the ML-DSA-44 key too. A did:web DID lists it in its
+// DID document; for a local check, pass it.
+import { verify } from '@vouch-protocol-official/sdk';
+const checked = await verify(signedHybrid, keys.publicKeyJwk, {
+    mldsa44PublicKey: signer.publicKeyMLDSA44(),
+});
 ```
 
 ## Verification

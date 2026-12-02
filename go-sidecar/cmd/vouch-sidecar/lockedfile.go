@@ -30,6 +30,23 @@ import (
 
 const passphraseEnv = "VOUCH_KEY_PASSPHRASE"
 
+// passwordEnv is the same setting under the name vouch.Agent reads in Python.
+// passphraseEnv wins when both are set.
+const passwordEnv = "VOUCH_KEY_PASSWORD"
+
+// passphraseFromEnv is the passphrase of a locked identity set in the
+// environment: VOUCH_KEY_PASSPHRASE, else VOUCH_KEY_PASSWORD. Both are then
+// dropped from the environment, so nothing started later inherits them.
+func passphraseFromEnv() string {
+	passphrase := os.Getenv(passphraseEnv)
+	if passphrase == "" {
+		passphrase = os.Getenv(passwordEnv)
+	}
+	os.Unsetenv(passphraseEnv)
+	os.Unsetenv(passwordEnv)
+	return passphrase
+}
+
 // Limits on the scrypt settings a file may ask for, the same in every reader.
 // `vouch init` writes N=16384, r=8, p=1, which needs 16 MiB and well under a
 // second. The limits keep a crafted file to at most 256 MiB of memory

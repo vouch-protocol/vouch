@@ -26,6 +26,24 @@ from . import data_integrity, data_integrity_hybrid, multikey, vc
 ParentCredential = Union[Dict[str, Any], List[Dict[str, Any]]]
 
 
+def did_key_mismatch(did: str, public_key: Union[bytes, str]) -> Optional[str]:
+    """For a did:key DID, the refusal when ``public_key`` is not the key the
+    DID names; None when it is, or when the DID is not a did:key.
+
+    A did:key names its own key, so a credential signed with any other key
+    fails to verify everywhere. ``public_key`` is the raw 32-byte Ed25519
+    public key or its Multikey.
+    """
+    if not did.startswith("did:key:"):
+        return None
+    own = "did:key:" + (
+        public_key if isinstance(public_key, str) else multikey.encode_ed25519_public(public_key)
+    )
+    if own == did:
+        return None
+    return f"{did} is the did:key of a different key; this key's did:key is {own}"
+
+
 class Signer:
     """
     Issues Vouch Credentials using Ed25519 keys.
@@ -69,8 +87,9 @@ class Signer:
             With neither, a key is generated that lasts for this process only.
 
         Raises:
-          ValueError: If private_key or did is missing or invalid, or the
-            ML-DSA-44 key is the wrong size.
+          ValueError: If private_key or did is missing or invalid, the DID is
+            a did:key of a different key, or the ML-DSA-44 key is the wrong
+            size.
         """
         if not private_key:
             raise ValueError("Vouch Signer requires 'private_key' (JWK JSON string)")
@@ -99,6 +118,22 @@ class Signer:
                 self._raw_priv = Ed25519PrivateKey.from_private_bytes(seed)
         except Exception:  # pragma: no cover - defensive
             self._raw_priv = None
+
+        # A did:key names its own key: signing as one with another key would
+        # make every credential fail to verify.
+        if did.startswith("did:key:"):
+            from cryptography.hazmat.primitives import serialization
+            from jwcrypto.common import base64url_decode
+
+            if self._raw_priv is not None:
+                public_raw = self._raw_priv.public_key().public_bytes(
+                    serialization.Encoding.Raw, serialization.PublicFormat.Raw
+                )
+            else:
+                public_raw = base64url_decode(self._key.get("x") or "")
+            problem = did_key_mismatch(did, public_raw)
+            if problem:
+                raise ValueError(problem)
 
         # A backend-signed Signer (see from_backend) leaves these set instead of
         # holding the raw key. None here means "this Signer holds the key".
@@ -151,6 +186,9 @@ class Signer:
         self._raw_priv = None
         self._sign_func = sign
         self._public_jwk_str, self._public_multikey = _normalize_public_key(public_key)
+        problem = did_key_mismatch(did, self._public_multikey)
+        if problem:
+            raise ValueError(problem)
         return self
 
     @classmethod
@@ -173,8 +211,8 @@ class Signer:
         did = getattr(keypair, "did", None)
         if not did:
             raise ValueError(
-                "Signer.from_keypair requires a keypair with a DID; "
-                "generate it with a domain, e.g. generate_identity('agent.example')"
+                "Signer.from_keypair requires a keypair with a DID; generate_identity() "
+                "makes one (a did:key, or a did:web when given a domain)"
             )
         saved = getattr(keypair, "mldsa44_keypair", None)
         return cls(

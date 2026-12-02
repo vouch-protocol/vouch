@@ -49,9 +49,23 @@ def test_from_keypair_matches_manual_construction(keypair):
 
 
 def test_from_keypair_requires_did():
-    kp = generate_identity()  # no domain -> did is None
+    kp = generate_identity()
+    kp.did = None  # a keypair that names no DID
     with pytest.raises(ValueError):
         Signer.from_keypair(kp)
+
+
+def test_generate_identity_without_a_domain_is_a_did_key():
+    from vouch.agent import _did_key_from_pub_jwk
+
+    kp = generate_identity()
+    assert kp.did.startswith("did:key:z6Mk")
+    assert kp.did == _did_key_from_pub_jwk(kp.public_key_jwk)
+    assert generate_identity("agent.example.org").did == "did:web:agent.example.org"
+    # It signs at once, and anyone verifies it offline from the DID alone.
+    credential = Signer.from_keypair(kp).sign(intent=INTENT)
+    ok, passport = vouch.verify(credential, allow_did_resolution=False, replay_store=False)
+    assert ok and passport.iss == kp.did
 
 
 # ---------------------------------------------------------------------------

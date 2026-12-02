@@ -289,7 +289,9 @@ def test_fleet_accepts_older_nested_chains_and_mixed_chains(p, chain):
     )
     assert _fleet([g1, g2n, g3n, nested_leaf], roots).ok
     g3 = b.sign(intent=_gi(c.did), parent_credential=g2n, valid_seconds=900)
-    assert _fleet([g1, g2n, g3, leaf], roots).ok
+    # Signed after g3, so its window starts inside g3's.
+    leaf_under_g3 = c.sign(intent=_ci(), valid_seconds=300)
+    assert _fleet([g1, g2n, g3, leaf_under_g3], roots).ok
     # The same nested sub-grant one place later does not follow on.
     assert _fleet([g1, g2n, g2n, g3n, leaf], roots).reason == (
         "credential 2: delegation_parent_mismatch"

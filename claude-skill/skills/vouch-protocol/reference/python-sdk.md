@@ -6,8 +6,8 @@ Most complete surface; other languages mirror its API.
 ## Install
 
 ```bash
-pip install vouch-protocol            # core
-pip install 'vouch-protocol[pq]'      # + post-quantum profile (ML-DSA-44)
+pip install vouch-protocol            # core, with the post-quantum profile bundled
+pip install 'vouch-protocol[mcp]'     # + the MCP server (vouch-mcp)
 pip install 'vouch-protocol[server]'  # + FastAPI bridge server
 pip install 'vouch-protocol[all]'     # everything
 ```
@@ -59,13 +59,23 @@ signed = signer.sign(
 
 ```python
 signer_pq = Signer(private_key=keys.private_key_jwk, did=keys.did)
-signed_pq = signer_pq.sign_hybrid(intent={
-    "action": "submit_claim",
-    "target": "claim:HC-001",
-    "resource": "https://insurance.example.com/claims/HC-001",
-})
+signed_pq = signer_pq.sign_hybrid(
+    action="submit_claim",
+    target="claim:HC-001",
+    resource="https://insurance.example.com/claims/HC-001",
+)
 # signed_pq["proof"] is an array of two proofs, one "eddsa-jcs-2022"
 # and one "mldsa44-jcs-2024", over the same document
+
+# The post-quantum library is bundled with pip install vouch-protocol. The
+# verifier needs the ML-DSA-44 key as well as the Ed25519 key. A did:web DID
+# lists it in its DID document; for a local check, pass it.
+import vouch
+ok, passport = vouch.verify(
+    signed_pq,
+    public_key=keys.public_key_jwk,
+    mldsa44_public_key=signer_pq.public_key_mldsa44(),
+)
 ```
 
 ## Verification
@@ -205,7 +215,7 @@ from vouch import (
 )
 
 # Issuer side
-store = FilesystemStatusListStore("/var/lib/vouch/status-1.json")
+store = FilesystemStatusListStore("status-1.json")  # any folder your service can write to
 try:
     status_list = store.load()
 except FileNotFoundError:
@@ -237,11 +247,14 @@ ok, passport = vouch.verify(signed)   # refused with "revoked" once the bit is s
 `pip install vouch-protocol` installs the `vouch` command:
 
 ```
-vouch init [--domain DOMAIN]            Generate keypair + DID
+vouch init [--domain DOMAIN]            Generate keypair + DID (did:key, or did:web with --domain)
+vouch whoami                            Print the saved identity's DID
+vouch did-document [--out did.json]     Print the DID document a did:web identity hosts
 vouch sign MESSAGE                      Sign a message or payload
 vouch verify credential.json            Verify a Vouch Credential (--key, --trust)
-vouch trust yourcompany.com             Trust a starting point for delegation chains
-vouch untrust yourcompany.com           Stop trusting it (vouch trust alone lists them)
+vouch delegate --to DID ...             Grant a narrow part of what you may do (--parent passes on a grant you hold)
+vouch trust DID                         Trust a starting point for delegation chains
+vouch untrust DID                       Stop trusting it (vouch trust alone lists them)
 vouch git init                          One-command Git workflow setup
 vouch sidecar                           Run the signing sidecar
 vouch validator                         Run a heartbeat validator

@@ -116,10 +116,9 @@ class IdentityChainResult:
 def generate_did_key_identity() -> KeyPair:
     """Generate a fresh ``did:key`` identity (self-certifying, no hosting).
 
-    Unlike :func:`vouch.keys.generate_identity`, which produces a ``did:web``
-    identity tied to a domain, this embeds the public key in the identifier so
-    the key resolves offline with no network. Wrap it with
-    ``Signer.from_keypair(keys)`` to sign.
+    The identifier embeds the public key, so the key resolves offline with no
+    network. It is the same as :func:`vouch.keys.generate_identity` with no
+    domain. Wrap it with ``Signer.from_keypair(keys)`` to sign.
     """
     keys = generate_identity()
     pub = json.loads(keys.public_key_jwk)

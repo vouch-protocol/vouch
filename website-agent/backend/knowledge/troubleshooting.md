@@ -4,12 +4,14 @@ Common errors during integration, with diagnoses and fixes.
 
 ## Installation
 
-### `pip install vouch-protocol[pq]` fails
+### `pip install vouch-protocol` fails while building `pqcrypto`
 
-Cause: the `pqcrypto` dependency needs C headers and a compiler.
+Cause: the post-quantum library `pqcrypto` ships prebuilt wheels for mainstream
+platforms. On an unusual one, pip builds it from source, which needs a C
+compiler and the Python headers.
 
-- macOS: `brew install liboqs` then retry
-- Ubuntu/Debian: `apt install build-essential libssl-dev` then retry
+- macOS: `xcode-select --install` then retry
+- Ubuntu/Debian: `apt install build-essential python3-dev` then retry
 - Windows: install Visual C++ Build Tools or use WSL
 
 ### `npm install @vouch-protocol-official/sdk` fails on Node 16
@@ -61,13 +63,17 @@ not a misconfigured roundtrip helper.
 
 ## Verification
 
-### "no key to check the signature with"
+### No key to check the signature with
 
 A verifier never reports a credential valid without checking its proof. It
 uses the key you pass (`public_key=` in Python, the second argument in
-TypeScript), or finds it: a did:key carries its key, and a did:web key comes
-from the issuer's DID document. When neither works, the credential is refused
-with this reason. For a did:web issuer, common causes:
+TypeScript, `--key` on the command line), or finds it: a did:key carries its
+key, and a did:web key comes from the issuer's DID document. When neither
+works, the credential is refused. The Python and TypeScript SDKs give the
+reason as "no key to check the signature with", and the `vouch verify` command
+says the same in a sentence that names the DID and the fix. For a did:web
+issuer, the fixes are to host its DID document (`vouch did-document` writes
+it), to use a did:key identity, or to pass the key. Common causes:
 
 - did:web URL doesn't resolve: check `https://{domain}/.well-known/did.json`
   returns a valid JSON document
@@ -162,12 +168,15 @@ Every credential the SDKs issue carries `"1.0"`.
 `intent.resource` must be a non-empty string: a URL, or a relative name such
 as `reports/q3.txt`.
 
-### "the chain's starting point is not trusted: run `vouch trust yourcompany.com`"
+### The chain's starting point is not trusted
 
 The credential carries a delegation chain, and no trusted roots were given.
-Pass `trusted_roots=["yourcompany.com"]`, run `vouch trust yourcompany.com`
-once, or set `VOUCH_TRUSTED_ROOTS` for a service. "it is not one of the
-trusted roots" means the chain starts somewhere else.
+The refusal names the chain's root DID and the `vouch trust` command that
+trusts it, in `vouch verify` and in the Python and TypeScript `verify`. Pass
+`trusted_roots=[<root DID>]`, run `vouch trust <root DID>` once, or set
+`VOUCH_TRUSTED_ROOTS` for a service. A refusal that adds "it is not one of
+the trusted roots" means trusted roots were given and the chain starts
+somewhere else.
 
 ### A delegation reason
 
@@ -189,7 +198,9 @@ A link in the chain failed verification. The reasons:
   it on action, target, resource, time, rate, or policy.
 - `delegation_issuer_key_unresolved`: the grantor's key could not be found.
   Pass `trusted_roots=` or `key_resolver=` for grantors that are not
-  `did:key`.
+  `did:key`. The `vouch verify` command says which DID it could not find a
+  key for, and the fix: host that DID's document (`vouch did-document`), use a
+  did:key identity, or pass `--key`.
 
 ## Cross-language
 
@@ -206,8 +217,8 @@ divergence. Common causes:
 
 ### Python signs, TypeScript can't verify
 
-Check `proof.cryptosuite`. If it's `mldsa44-jcs-2024`, ensure the TypeScript
-SDK has `@noble/post-quantum` installed.
+Check `proof.cryptosuite`. If it's `mldsa44-jcs-2024`, update the TypeScript
+SDK to 4.3.0 or later, which includes post-quantum support.
 
 ### Go signs, but the multibase prefix differs
 
@@ -222,7 +233,7 @@ across both.
 ### Sidecar refuses to start
 
 - Port already in use: `netstat -an | grep 8877`
-- DID not resolvable: see "no key to check the signature with" above
+- DID not resolvable: see "No key to check the signature with" above
 - Key file unreadable: check permissions and ownership
 - Identity file reported as damaged: restore the file from a backup. The
   Python, Go and TypeScript readers all refuse the same files, and the message

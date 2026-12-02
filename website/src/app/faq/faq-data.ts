@@ -142,6 +142,15 @@ To get one, run \`vouch init --webvh your.domain\`, then \`vouch did-log --out d
         ],
       },
       {
+        q: 'Which kind of identity does vouch init make, and do I need to host anything?',
+        a: `\`vouch init\` on its own makes a **did:key**. The DID carries its own public key, so there is nothing to host: anyone who receives a credential from it can check the signature straight away, offline. \`vouch whoami\` prints the DID when you need to hand it to someone, for example the company that will delegate to your agent.
+
+\`vouch init --domain agent.example.com\` makes **did:web:agent.example.com** instead. A verifier reads that identity's key from its DID Document at \`https://agent.example.com/.well-known/did.json\`, so it works once you host that file. \`vouch did-document --out did.json\` writes it for you.
+
+Pick did:key to get going, or for an agent with no website. Pick did:web when you want the identity tied to a domain people already know.`,
+        helpLinks: [{ label: 'CLI reference', href: '/help/#cli-reference' }],
+      },
+      {
         q: 'What is a Verifiable Credential?',
         a: `A Verifiable Credential is a small piece of signed JSON that says "the holder of this DID claims X." For Vouch, X is something like "I, Agent A, am about to submit claim HC-001 to the insurance system at this URL."
 
@@ -1185,12 +1194,14 @@ from vouch import Signer, generate_identity
 keys = generate_identity("agent.example.com")
 signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
 
-signed = signer.sign_hybrid(intent={
-  "action": "submit_claim",
-  "target": "claim:HC-001",
-  "resource": "https://insurance.example.com/claims/HC-001",
-})
+signed = signer.sign_hybrid(
+  action="submit_claim",
+  target="claim:HC-001",
+  resource="https://insurance.example.com/claims/HC-001",
+)
 \`\`\`
+
+To check it, the verifier needs the ML-DSA-44 key as well as the Ed25519 key. A did:web DID lists it in its DID Document. For a local check, pass it: \`vouch.verify(signed, public_key=keys.public_key_jwk, mldsa44_public_key=signer.public_key_mldsa44())\`.
 
 The resulting credential's \`proof\` field is an **array** of two Data Integrity proofs: one with \`cryptosuite: "eddsa-jcs-2022"\` (the classical Ed25519 proof, proofValue in base58btc) and one with \`cryptosuite: "mldsa44-jcs-2024"\` (the post-quantum ML-DSA-44 proof, proofValue in base64url-nopad multibase). Each proof is computed over the same document with only its own proof configuration, so each one verifies on its own, and both must verify for the credential to be accepted.
 
@@ -1204,8 +1215,7 @@ Credentials issued before this alignment keep verifying: the earlier \`mldsa44-j
 
 \`\`\`python
 from vouch import Verifier
-verifier = Verifier()
-result = await verifier.verify(signed) # accepts credentials from any SDK
+ok, passport = Verifier.verify(signed) # accepts credentials from any SDK
 \`\`\`
 
 The published test vectors at [test-vectors/hybrid-eddsa-mldsa44/](https://github.com/vouch-protocol/vouch/tree/main/test-vectors/hybrid-eddsa-mldsa44) include a Python-generated signature that is exercised by both the TypeScript and Go test suites.`,
@@ -1250,12 +1260,13 @@ import vouch
 grant = vouch.delegate(action="submit_claim", target="claim:HC-001", resource="orders",
                        to=agent_did, signer=principal_signer)
 # ... the agent signs its action under the grant, then:
-ok, passport = vouch.verify(action_credential, trusted_roots=["yourcompany.com"])
+ok, passport = vouch.verify(action_credential, trusted_roots=[principal_did])
 \`\`\`
 
-\`trusted_roots\` names where a chain may start (a bare domain means its did:web; a did:webvh root is always the exact DID). You can also save it once with \`vouch trust yourcompany.com\`, or set \`VOUCH_TRUSTED_ROOTS\` for a service. A chained credential with no trusted roots is refused.
+\`trusted_roots\` names where a chain may start. With did:key identities it needs nothing hosted, so the whole chain can be issued and checked offline. Name the starting point by its DID, or by a bare domain for a did:web identity (a did:webvh root is always the exact DID). You can also save it once with \`vouch trust <principal DID>\`, or set \`VOUCH_TRUSTED_ROOTS\` for a service. A chained credential with no trusted roots is refused, and the message names the chain's root and the \`vouch trust\` command that fixes it.
 
-The verifier walks every link and checks each grant's signature, that it sits under the grant before it, that it names the next delegate, that it is current, that the chain starts at a trusted root, and that no step is broader than the one before it. If any link fails, the whole chain fails with a structured reason such as \`scope_exceeds_parent:resource\`. Grant issuers' keys come from did:key, did:web DID documents, the latest state of a did:webvh log, a \`trusted_roots\` map or \`key_resolver=\`. \`vouch.verifier.verify_delegation_chain\` runs the same check on its own.`,
+The verifier walks every link and checks each grant's signature, that it sits under the grant before it, that it names the next delegate, that it is current, that the chain starts at a trusted root, and that no step is broader than the one before it. If any link fails, the whole chain fails with a structured reason such as \`scope_exceeds_parent:resource\`. Grant issuers' keys come from did:key, did:web DID documents, a \`trusted_roots\` map or \`key_resolver=\`. \`vouch.verifier.verify_delegation_chain\` runs the same check on its own. For a did:web chain checked with nothing hosted, pass the keys yourself, for example \`key_resolver={principal_did: principal_key, agent_did: agent_key}.get\`.`,
+        helpLinks: [{ label: 'Try a chain with did:key, step by step', href: '/help/#delegation-chains' }],
         meta: 'Specification §9 Delegation Chains',
       },
       {
@@ -1384,7 +1395,7 @@ The fetcher caches each list for 5 minutes, and never past the list's own \`vali
 \`\`\`python
 from vouch import FilesystemStatusListStore
 
-store = FilesystemStatusListStore("/var/lib/vouch/status-1.json")
+store = FilesystemStatusListStore("status-1.json")  # any folder your service can write to
 
 # After every allocate / revoke, persist.
 store.save(status_list)
@@ -1450,7 +1461,9 @@ Verify on the receiving side with \`verify_tool_call\`. Identity is resolved aut
 
 **Identity and tokens**
 
-- \`vouch init\` generate an agent identity (a DID, an Ed25519 key, and an ML-DSA-44 key for post-quantum signing)
+- \`vouch init\` generate an agent identity (a DID, an Ed25519 key, and an ML-DSA-44 key for post-quantum signing). It is a did:key, which needs nothing hosted; \`--domain\` makes a did:web instead
+- \`vouch whoami\` print your saved identity's DID on one line
+- \`vouch did-document\` print the DID Document a did:web identity hosts at \`/.well-known/did.json\`
 - \`vouch sign "<message>"\` sign a message or JSON payload, prints a Vouch-Token. \`--valid-for 10m\` sets how long it stays valid
 - \`vouch verify <token>\` verify a Vouch-Token. The signature is always checked, against your keystore or the key published at the issuer's DID
 - \`vouch sidecar\` run the signing sidecar, which holds the key and signs for your agent
@@ -1585,7 +1598,7 @@ vouch_reputation_lookups     counter
 vouch_revocation_checks      counter
 \`\`\`
 
-OpenTelemetry exporters are optional via the \`[otel]\` extra.`,
+OpenTelemetry exporters are optional via the \`[tracing]\` extra.`,
         meta: 'Shipped v1.1.0',
       },
       {
@@ -1872,13 +1885,13 @@ from vouch import Signer, generate_identity
 
 keys = generate_identity("agent.example.com")
 signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
-signed = signer.sign_hybrid(intent={
-  "action": "submit_claim", "target": "claim:HC-001",
-  "resource": "https://insurance.example/claims/HC-001",
-})
+signed = signer.sign_hybrid(
+  action="submit_claim", target="claim:HC-001",
+  resource="https://insurance.example/claims/HC-001",
+)
 \`\`\`
 
-TypeScript and Go work the same way. There is a full how-to in the [Guides](/help/#hybrid-pq) with code in all three languages.
+TypeScript signs the same way with \`signer.signHybrid(...)\` (post-quantum support is included in the SDK), and the Go sidecar with \`--hybrid\`. In every language the verifier also needs the ML-DSA-44 key, from the issuer's DID Document or passed in (\`mldsa44_public_key=\` in Python, \`mldsa44PublicKey\` in TypeScript). There is a full how-to in the [Guides](/help/#hybrid-pq) with code in all three languages.
 
 The credential comes back with two Data Integrity proofs in its \`proof\` array, \`eddsa-jcs-2022\` and \`mldsa44-jcs-2024\`.`,
         helpLinks: [{ label: 'Post-quantum how-to', href: '/help/#hybrid-pq' }],

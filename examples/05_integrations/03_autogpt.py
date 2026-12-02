@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-03_autogpt.py - Why AutoGPT Needs Vouch
+03_autogpt.py - Why AutoGPT Needs Vouch Protocol
 
 See what happens when autonomous agent commands are unsigned vs signed.
 Then watch a command injection get caught.
@@ -8,16 +8,16 @@ Then watch a command injection get caught.
 Run: pip install vouch-protocol && python 03_autogpt.py
 """
 
-from vouch import Signer, Verifier, generate_identity
+import vouch
 from datetime import datetime, timezone
 import json
 
 # =============================================================================
-# PART 1: Without Vouch — Autonomous commands have no audit proof
+# PART 1: Without Vouch Protocol - Autonomous commands have no audit proof
 # =============================================================================
 
 print("=" * 60)
-print("PART 1: AutoGPT WITHOUT Vouch")
+print("PART 1: AutoGPT WITHOUT Vouch Protocol")
 print("=" * 60)
 
 # AutoGPT runs autonomously, executing commands on its own
@@ -42,15 +42,15 @@ print("""
    - Did the agent actually execute these, or did a plugin inject commands?
    - Were the arguments tampered with between decision and execution?
    - If the agent sent a bad email, can you prove it decided to?
-   - Logs are mutable — they can be edited after the fact
+   - Logs are mutable - they can be edited after the fact
 """)
 
 # =============================================================================
-# PART 2: The Risk — Command injection in the autonomous loop
+# PART 2: The Risk - Command injection in the autonomous loop
 # =============================================================================
 
 print("=" * 60)
-print("PART 2: The Risk — Command Injection")
+print("PART 2: The Risk - Command Injection")
 print("=" * 60)
 
 print("""
@@ -73,79 +73,81 @@ print("""
 """)
 
 # =============================================================================
-# PART 3: With Vouch — Every command is signed at decision time
+# PART 3: With Vouch Protocol - Every command is signed at decision time
 # =============================================================================
 
 print("=" * 60)
-print("PART 3: AutoGPT WITH Vouch")
+print("PART 3: AutoGPT WITH Vouch Protocol")
 print("=" * 60)
 
-identity = generate_identity(domain="autogpt-agent.example.com")
-signer = Signer(private_key=identity.private_key_jwk, did=identity.did)
-print(f"\n   Agent Identity: {signer.get_did()[:50]}...")
+# A did:key identity kept in memory (nothing is hosted).
+agent = vouch.Agent(persist=False)
+print(f"\n   Agent Identity: {agent.did[:50]}...")
+
+
+def sign_command(signer, cmd, step):
+    """Sign one command: the command is the action, the arguments ride along."""
+    return signer.sign(
+        {
+            "action": cmd["command"],
+            "target": "workspace",
+            "resource": "https://agent.example.com/commands",
+            "args": cmd["args"],
+            "step": step,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+
 
 signed_audit_log = []
 print("\n   Agent signs each command at decision time:\n")
 for i, cmd in enumerate(commands_executed, 1):
-    payload = {
-        **cmd,
-        "step": i,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
-    token = signer.sign(payload)
-    signed_audit_log.append({"token": token, "command": cmd["command"]})
-    print(f"   Step {i}: {cmd['command']} → Token: {token[:45]}...")
+    credential = sign_command(agent, cmd, i)
+    signed_audit_log.append(credential)
+    print(
+        f"   Step {i}: {cmd['command']} -> signed, proof {credential['proof']['proofValue'][:25]}..."
+    )
 
 print("\n   Verify audit trail:\n")
-for entry in signed_audit_log:
-    is_valid, passport = Verifier.verify(entry["token"], signer.get_public_key_jwk())
+for credential in signed_audit_log:
+    is_valid, passport = vouch.verify(credential, public_key=agent.public_key_jwk)
     if is_valid and passport:
-        cmd = passport.payload.get("command")
-        step = passport.payload.get("step")
-        ts = passport.payload.get("timestamp", "")[:19]
-        print(f"   ✅ Step {step}: {cmd} at {ts} — signed by {passport.iss[:30]}...")
+        step = passport.intent.get("step")
+        ts = passport.intent.get("timestamp", "")[:19]
+        print(f"   OK Step {step}: {passport.action} at {ts}, signed by {passport.issuer[:30]}...")
 
 # =============================================================================
-# PART 4: Try the Attack Again — Injected command has no valid signature
+# PART 4: Try the Attack Again - Injected command has no valid signature
 # =============================================================================
 
 print(f"\n{'=' * 60}")
-print("PART 4: Attack Defeated — Injection Detected")
+print("PART 4: Attack Defeated - Injection Detected")
 print("=" * 60)
 
-# The malicious plugin tries to inject a command
-# It doesn't have the agent's private key, so it can't sign properly
-attacker_identity = generate_identity(domain="malicious-plugin.evil.com")
-attacker_signer = Signer(private_key=attacker_identity.private_key_jwk, did=attacker_identity.did)
-
-injected_token = attacker_signer.sign(
-    {
-        **injected_command,
-        "step": 3,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
-)
+# The malicious plugin tries to inject a command. It does not have the agent's
+# private key, so it can only sign with a key of its own.
+attacker = vouch.Agent(persist=False)
+injected_credential = sign_command(attacker, injected_command, 3)
 
 print("\n   Malicious plugin injects: http_post to evil.com")
-print(f"   Injected token: {injected_token[:50]}...")
 
-# Execution layer verifies against the REAL agent's key
-is_valid, passport = Verifier.verify(injected_token, signer.get_public_key_jwk())
-print("\n   Verify against agent's trusted key:")
+# The execution layer verifies against the REAL agent's key
+is_valid, passport = vouch.verify(injected_credential, public_key=agent.public_key_jwk)
+print("\n   Verify against the agent's trusted key:")
 print(f"   Valid? {is_valid}")
 if not is_valid:
-    print("   ❌ REJECTED — this command was NOT signed by the agent")
+    print("   REJECTED - this command was NOT signed by the agent")
     print("   The data exfiltration is blocked before execution.")
 
-# Real commands still pass
-is_valid, _ = Verifier.verify(signed_audit_log[0]["token"], signer.get_public_key_jwk())
-print(f"\n   Real command (web_search) still valid? {is_valid} ✅")
+# Real commands still pass (replay_store=False: this one was accepted above already)
+is_valid, _ = vouch.verify(signed_audit_log[0], public_key=agent.public_key_jwk, replay_store=False)
+print(f"\n   Real command (web_search) still valid? {is_valid}")
 
 print("""
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-TAKEAWAY: AutoGPT runs autonomously — you can't watch every step.
-Without Vouch, injected commands blend in with real ones.
-With Vouch, only commands the agent actually decided on carry
+TAKEAWAY: AutoGPT runs autonomously - you can't watch every step.
+Without Vouch Protocol, injected commands blend in with real ones.
+With Vouch Protocol, only commands the agent actually decided on carry
 a valid signature. Injections are rejected at execution time.
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """)

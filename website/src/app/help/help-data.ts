@@ -51,7 +51,7 @@ pip install vouch-protocol
 
 The post-quantum profile (an \`eddsa-jcs-2022\` proof plus an \`mldsa44-jcs-2024\` proof on the same credential) is bundled by default; nothing else to install.
 
-Not ready to write code yet? Run \`vouch\` with no arguments for a short menu (sign your git commits, or create an agent identity), or run \`vouch onboard --quick\` to generate a full agent setup with recommended defaults in one command.
+Not ready to write code yet? Run \`vouch\` with no arguments for a short menu (sign your git commits, or create an agent identity), or run \`vouch onboard --quick\` to generate a full agent setup with recommended defaults in one command. Add \`--post-quantum\` to sign with both proofs: the \`did.json\` it writes then lists the post-quantum key (\`#key-2\`) and the sidecar command it prints carries \`--hybrid\`.
 
 ## Step 1 - Sign and verify locally
 
@@ -90,31 +90,65 @@ print("verified intent:", passport.intent)
 
 That round-trip is the entire credential layer: keypair, a W3C Verifiable Credential with a Data Integrity proof (\`eddsa-jcs-2022\`), and verification, all in your own process. No webserver, no public DNS, no .well-known path.
 
-A verifier never says "valid" without checking the proof. If it has no key and cannot find one, the answer is \`False\` with the reason "no key to check the signature with".
+A verifier never says "valid" without checking the proof. If it has no key and cannot find one, the answer is \`False\`. The result also carries the reason: \`outcome = Verifier.verify(signed)\`, then \`outcome.reason\` (here, "no key to check the signature with").
 
-For the post-quantum profile, swap \`sign\` for \`sign_hybrid\`. The required \`pqcrypto\` library is already bundled with \`vouch-protocol\`, so nothing else to install. Everything else stays the same.
+A verifier accepts each credential once, so a copied credential cannot be replayed. Running \`Verifier.verify\` on the same credential a second time returns \`(False, None)\` with the reason "this credential was already used". To check one credential again in a demo, pass \`replay_store=False\`.
+
+For the post-quantum profile, call \`signer.sign_hybrid(...)\` instead of \`sign\`. The \`pqcrypto\` library it needs is already bundled with \`vouch-protocol\`, so there is nothing else to install. The credential carries two proofs, so the verifier also needs the ML-DSA-44 key. For a local check, pass it along with the Ed25519 key:
+
+\`\`\`python
+signed = signer.sign_hybrid(
+    action="submit_claim",
+    target="claim:HC-001",
+    resource="https://insurance.example.com/claims/HC-001",
+)
+ok, passport = Verifier.verify(
+    signed,
+    public_key=identity.public_key_jwk,
+    mldsa44_public_key=signer.public_key_mldsa44(),
+)
+\`\`\`
+
+In production, a did:web DID lists the ML-DSA-44 key in its DID Document (\`vouch did-document --post-quantum\` writes that version), and the verifier finds it there.
 
 ## Step 2 - When you are ready to publish
 
-The local trial used \`did:web:localhost\` and an in-memory keypair. Taking an agent to production is a two-line change:
-
-1. Replace \`domain="localhost"\` with a real domain you control.
-2. Publish the DID Document at \`https://your-domain/.well-known/did.json\` so any verifier on the internet can resolve it.
-
-Then stop passing the key:
-
-\`\`\`python
-# Production: the verifier finds the key in https://your-domain/.well-known/did.json.
-ok, passport = Verifier.verify(signed)
-\`\`\`
-
-Generate the production keypair and DID Document with the CLI:
+The local trial used an in-memory keypair under a label. For production, make a saved identity on a domain you control and sign with that one. Use the CLI, because the key you sign with must be the key your DID Document lists:
 
 \`\`\`bash
 vouch init --domain agent.example.com
+vouch did-document --out did.json
 \`\`\`
 
-That writes the private key into your platform's secure key store (Keychain on macOS, DPAPI on Windows, secret-service on Linux) and emits a did.json you can publish.
+The first command saves the identity in your keystore (\`~/.vouch/keys\`) and names the address its DID Document must be served from. The second writes that DID Document, ready to publish at \`https://agent.example.com/.well-known/did.json\`. Publish it there so any verifier on the internet can resolve it.
+
+Then sign with the saved identity. \`vouch.resolve_signer()\` finds it in your keystore:
+
+\`\`\`python
+import vouch
+
+signer = vouch.resolve_signer()  # the identity \`vouch init\` saved
+
+signed = signer.sign(
+    intent={
+        "action": "submit_claim",
+        "target": "claim:HC-001",
+        "resource": "https://insurance.example.com/claims/HC-001",
+    },
+    valid_seconds=300,
+)
+\`\`\`
+
+A verifier then stops needing your key, because it finds it in the published DID Document:
+
+\`\`\`python
+from vouch.verifier import Verifier
+
+# Production: the verifier finds the key in https://agent.example.com/.well-known/did.json.
+ok, passport = Verifier.verify(signed)
+\`\`\`
+
+If you have saved more than one identity, set \`VOUCH_DID\` to the one to sign with. Without \`--domain\`, \`vouch init\` makes a \`did:key\` instead. A did:key carries its own public key, so it needs nothing hosted and anyone can verify what it signs, offline.
 
 ## What you have now
 
@@ -456,10 +490,15 @@ There is no fetch in Node, so pass the wasm bytes to \`init\`. Key generation an
 \`\`\`js
 import init, * as core from '@vouch-protocol-official/core-wasm';
 import { readFileSync } from 'fs';
+import { createRequire } from 'module';
 import { webcrypto } from 'node:crypto';
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
-await init({ module_or_path: readFileSync(new URL('@vouch-protocol-official/core-wasm/vouch_core_wasm_bg.wasm', import.meta.url)) });
+const require = createRequire(import.meta.url);
+const wasmPath = require.resolve('@vouch-protocol-official/core-wasm/vouch_core_wasm_bg.wasm');
+await init({ module_or_path: readFileSync(wasmPath) });
 \`\`\`
+
+Save it as an \`.mjs\` file, or as a \`.js\` file in a package with \`"type": "module"\`, because it uses top-level \`await\` and \`import\`.
 
 With Next.js App Router, call \`init()\` in a client component before using the API. The WASM build verifies with the exact same bytes as every other SDK.
 `,
@@ -526,13 +565,19 @@ All three are well-established DID methods. Vouch Protocol supports them nativel
 
 ## Key storage
 
-The Python SDK uses your platform's secure key store by default (Keychain on macOS, DPAPI on Windows, secretstore on Linux). For server deployments, use the cloud key helpers at \`vouch/kms.py\`:
+\`vouch init\` saves the identity as a file in \`~/.vouch/keys\`, locked with a passphrase when you give one. The \`vouch\` commands, \`protect\`, and the sidecars all read that folder. In Python, \`Agent()\` keeps a new identity in memory unless a store is set; \`agent.save()\` writes it to the same \`~/.vouch/keys\` folder, so the CLI and the sidecars find it, and \`agent.save(password=...)\` locks it. For server deployments, use the cloud key helpers at \`vouch/kms.py\`:
 
 - AWS KMS (via boto3)
 - Google Cloud KMS (via google-cloud-kms)
 - Local identity file, locked with a passphrase
 
 Azure Key Vault does not offer Ed25519 keys, so it cannot sign these credentials. See [Connecting Your KMS](/help/#kms-integration).
+
+## Which identity is used
+
+With one saved identity, every \`vouch\` command, \`protect\` and the sidecars use it. With several, name the one to use with \`--did\` or \`VOUCH_DID\`. With several and none named, the command refuses and lists them. A passphrase-locked identity opens with \`VOUCH_KEY_PASSPHRASE\` (\`VOUCH_KEY_PASSWORD\` means the same).
+
+When the identity cannot be used (several saved and none named, locked with no passphrase set, or damaged), \`protect\` signs nothing and logs why. \`vouch.autosign.identity_problem()\` returns that text ("no identity is saved: run \`vouch init\`" when there is none), or \`None\` when an identity was found, and \`current_credential()\` is \`None\` after a call that could not be signed.
 
 ## Key rotation
 
@@ -754,11 +799,7 @@ pip install vouch-protocol
 
 (\`pqcrypto\` is bundled by default. It provides ML-DSA-44 via the PQClean reference and ships prebuilt wheels for all mainstream Python + platform combinations, so no compiler is needed.)
 
-TypeScript:
-
-\`\`\`bash
-npm install @noble/post-quantum
-\`\`\`
+TypeScript: included with \`@vouch-protocol-official/sdk\`, nothing to add.
 
 Go:
 
@@ -769,23 +810,46 @@ The Cloudflare circl dependency is already transitive in the sidecar.
 Python:
 
 \`\`\`python
+import vouch
 from vouch import Signer, generate_identity
 
 keys = generate_identity("agent.example.com")
 signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
-signed = signer.sign_hybrid(intent={
-    "action": "submit_claim", "target": "claim:HC-001",
-    "resource": "https://insurance.example.com/claims/HC-001",
-})
+signed = signer.sign_hybrid(
+    action="submit_claim",
+    target="claim:HC-001",
+    resource="https://insurance.example.com/claims/HC-001",
+)
+
+# Check it. The verifier needs the ML-DSA-44 key as well as the Ed25519 key.
+# A did:web DID lists it in its DID document; for a local check, pass it.
+ok, passport = vouch.verify(
+    signed,
+    public_key=keys.public_key_jwk,
+    mldsa44_public_key=signer.public_key_mldsa44(),
+)
 \`\`\`
 
-TypeScript:
+TypeScript (save it as a \`.mts\` file, because it uses top-level \`await\`):
 
 \`\`\`ts
-import { Signer } from '@vouch-protocol-official/sdk';
+import { Signer, verify, generateIdentity } from '@vouch-protocol-official/sdk';
 
-const signer = await Signer.fromDidWithHybrid('did:web:agent.example.com');
-const signed = await signer.signHybrid(credential);
+const keys = await generateIdentity('agent.example.com');
+const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
+
+// The signer makes its ML-DSA-44 key the first time it signs under the profile.
+const signed = await signer.signHybrid({
+  intent: {
+    action: 'submit_claim',
+    target: 'claim:HC-001',
+    resource: 'https://insurance.example.com/claims/HC-001',
+  },
+});
+
+const result = await verify(signed, keys.publicKeyJwk, {
+  mldsa44PublicKey: signer.publicKeyMLDSA44(),
+});
 \`\`\`
 
 Go sidecar: pass \`--hybrid\` when starting the daemon.
@@ -839,7 +903,7 @@ An agent using the post-quantum profile publishes both keys in its DID Document:
 {
   "id": "did:web:agent.example.com",
   "verificationMethod": [
-    { "id": "...#key-1", "type": "Multikey", "publicKeyMultibase": "z6Mk..." },
+    { "id": "...#key-1", "type": "JsonWebKey2020", "publicKeyJwk": { "kty": "OKP", "crv": "Ed25519", "x": "..." } },
     { "id": "...#key-2", "type": "Multikey", "publicKeyMultibase": "z4sd..." }
   ],
   "assertionMethod": ["...#key-1", "...#key-2"]
@@ -876,6 +940,100 @@ See it in the browser: the [interactive demos](/demos/#caveats) show a delegatio
 1. Each link is a signed Vouch credential where the **issuer** is the **subject** of the previous link.
 2. No link may be broader than the previous one on action, target, resource, time, rate, or policy. You cannot delegate authority you do not have.
 3. The chain must start at a principal you trust (typically a human, or a system root). The verifier is told which ones: the trusted roots.
+
+## Try it first, with did:key (nothing hosted)
+
+A did:key carries its own public key, so a whole chain can be issued and
+checked on machines that never talk to a server. Each party runs \`vouch init\`
+once, on its own machine, and sends the others its DID (\`vouch whoami\` prints
+it).
+
+The company (the principal) grants the agent a narrow part of what it may do:
+
+\`\`\`bash
+vouch delegate --to <agent DID> --action submit_claim --target claim:HC-001 --resource orders --valid-for 8h --out grant.json
+\`\`\`
+
+The agent passes a narrower part on to a worker. \`--parent\` is the grant the
+agent holds, and the file written is the grant chain for the worker:
+
+\`\`\`bash
+vouch delegate --to <worker DID> --action submit_claim --target claim:HC-001 --resource orders/HC-001 --parent grant.json --out chain.json
+\`\`\`
+
+The worker signs an action under that chain. A credential stays valid for five
+minutes unless you pass \`--valid-for\`:
+
+\`\`\`bash
+vouch sign --json '{"action":"submit_claim","target":"claim:HC-001","resource":"orders/HC-001"}' --parent chain.json > action.json
+\`\`\`
+
+The verifier names the company as the place a chain may start, once, and then
+checks:
+
+\`\`\`bash
+vouch trust <company DID>
+vouch verify action.json
+\`\`\`
+
+Without the \`vouch trust\` line the check is refused and the message says the
+chain's starting point is not trusted. A worker that tries to sign for a
+resource outside its grant (here, \`orders/HC-002\`) is refused while signing.
+
+The same flow in one Python file, with three in-memory identities:
+
+\`\`\`python
+import vouch
+from vouch import Agent
+
+company, agent, worker = Agent(persist=False), Agent(persist=False), Agent(persist=False)
+
+grant = company.delegate(
+    action="submit_claim", target="claim:HC-001", resource="orders", to=agent.did,
+)
+sub_grant = agent.delegate(
+    action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
+    to=worker.did, parent_credential=grant,
+)
+chain = vouch.grant_chain(grant, sub_grant)   # a list of grants, root first
+
+action = worker.sign(
+    action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
+    parent_credential=chain,
+)
+ok, passport = vouch.verify(action, trusted_roots=[company.did])
+print(ok, passport.iss == worker.did)   # True True
+\`\`\`
+
+A verifier accepts a credential once, so a second \`vouch.verify(action, ...)\`
+of the same credential returns \`(False, None)\`. In a demo, pass
+\`replay_store=False\` to check it again.
+
+The same flow in TypeScript (save it as a \`.mts\` file):
+
+\`\`\`typescript
+import { Agent, grantChain, verify } from '@vouch-protocol-official/sdk';
+
+const company = await Agent.create(undefined, { persist: false });
+const agent = await Agent.create(undefined, { persist: false });
+const worker = await Agent.create(undefined, { persist: false });
+
+const grant = await company.delegate({
+  action: 'submit_claim', target: 'claim:HC-001', resource: 'orders', to: agent.did,
+});
+const subGrant = await agent.delegate({
+  action: 'submit_claim', target: 'claim:HC-001', resource: 'orders/HC-001',
+  to: worker.did, parentCredential: grant,
+});
+const action = await worker.sign({
+  intent: { action: 'submit_claim', target: 'claim:HC-001', resource: 'orders/HC-001' },
+  parentCredential: grantChain(grant, subGrant),
+});
+const result = await verify(action, undefined, { trustedRoots: [company.did] });
+console.log(result.isValid); // true
+\`\`\`
+
+The sections below cover the same ideas with did:web identities, which need a DID Document hosted.
 
 ## Build a chain in Python
 
@@ -974,9 +1132,46 @@ import vouch
 ok, passport = vouch.verify(action, trusted_roots=["principal.example.com"])
 \`\`\`
 
-Or save it once with \`vouch trust principal.example.com\`, then \`vouch.verify(action)\` and \`vouch verify credential.json\` use it. A service can set \`VOUCH_TRUSTED_ROOTS\` instead. A chained credential with no trusted roots is refused: "the chain's starting point is not trusted: run \`vouch trust yourcompany.com\`".
+Or save it once with \`vouch trust principal.example.com\`, then \`vouch.verify(action)\` and \`vouch verify credential.json\` use it. A service can set \`VOUCH_TRUSTED_ROOTS\` instead. A chained credential with no trusted roots is refused, and the message names the chain's root and the \`vouch trust\` command that fixes it.
 
-Each link carries the signed grant it came from. The verifier checks every grant's signature, that it sits under the grant before it (a mismatch is refused with \`delegation_parent_mismatch\`), that it names the next delegate, that it is current, that the chain starts at a trusted root, and that no step is broader than the one before it. There is no fixed depth limit; a chain larger than 1 MiB is refused before any signature is checked. Grant issuers' keys come from did:key, their did:web DID documents, the latest state of their did:webvh logs, a \`trusted_roots\` map, or \`key_resolver=\`.
+Each link carries the signed grant it came from. The verifier checks every grant's signature, that it sits under the grant before it (a mismatch is refused with \`delegation_parent_mismatch\`), that it names the next delegate, that it is current, that the chain starts at a trusted root, and that no step is broader than the one before it. There is no fixed depth limit; a chain larger than 1 MiB is refused before any signature is checked. Grant issuers' keys come from did:key, their did:web DID documents, the latest state of their did:webvh logs, a \`trusted_roots\` map, or \`key_resolver=\`. To check a did:web chain with nothing hosted, hand the verifier the key of every DID in the chain, the signer included:
+
+\`\`\`python
+import vouch
+from vouch import Agent
+
+# Three did:web identities, checked here with nothing hosted.
+company = Agent("company.example", persist=False)
+agent = Agent("agent.example", persist=False)
+worker = Agent("worker.example", persist=False)
+
+grant = company.delegate(
+    action="submit_claim", target="claim:HC-001", resource="orders", to=agent.did,
+)
+sub_grant = agent.delegate(
+    action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
+    to=worker.did, parent_credential=grant,
+)
+action = worker.sign(
+    action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
+    parent_credential=vouch.grant_chain(grant, sub_grant),
+)
+
+# The key of every DID in the chain, the signer (worker) included.
+keys = {
+    company.did: company.public_key_jwk,
+    agent.did: agent.public_key_jwk,
+    worker.did: worker.public_key_jwk,
+}
+ok, passport = vouch.verify(
+    action,
+    trusted_roots=[company.did],   # where the chain may start
+    key_resolver=keys.get,         # did -> key
+)
+print(ok)   # True
+\`\`\`
+
+The \`trusted_roots\` map form (\`trusted_roots=keys\`) works too when it lists every DID in the chain, the signer included. Every DID in that map is also a trusted starting point, so the \`key_resolver\` form above, with \`trusted_roots\` naming the root alone, is the narrower choice.
 `,
       },
       {
@@ -1323,7 +1518,7 @@ Three options in order of recommendation:
 
 ## Observability
 
-The sidecar emits structured JSON logs on stdout. For metrics, run it alongside the Python verifier's Prometheus exporter, or use the OpenTelemetry exporter (\`--otel-endpoint\`) for distributed tracing.
+The sidecar emits structured JSON logs on stdout. For metrics, run it alongside the Python verifier's Prometheus exporter, or, with the Go sidecar, use its OpenTelemetry exporter (\`--otel-endpoint\`) for distributed tracing.
 
 ## Scaling
 
@@ -1640,6 +1835,77 @@ DID-level revocation invalidates **all** credentials ever issued under a given D
 
 For revoking individual credentials without affecting the rest of an agent's history, use BitstringStatusList instead (see [Credential Status](#credential-status)). The two mechanisms compose: many production deployments run both.
 
+## Start here: revocation offline (nothing hosted)
+
+Two ways to take back what you handed out, both shown here with in-memory
+did:key identities and nothing hosted.
+
+A lost device. The root enrolls each device, and a \`DeviceRegistry\` remembers
+the ones you revoke. \`verify_delegated_chain\` then refuses every chain issued
+by or delegated to a revoked device:
+
+\`\`\`python
+from vouch import Agent, DeviceRegistry, enroll_device, verify_delegated_chain
+
+root = Agent(persist=False)     # your root identity (a did:key)
+phone = Agent(persist=False)    # a device, with its own key
+registry = DeviceRegistry()
+
+grant = enroll_device(
+    root, device_did=phone.did, action="charge", target="api.bank",
+    resource="https://api.bank/invoices",
+)
+registry.enroll(phone.did, grant)
+
+def phone_charges(invoice):
+    action = phone.sign(
+        action="charge", target="api.bank",
+        resource=f"https://api.bank/invoices/{invoice}", parent_credential=grant,
+    )
+    return verify_delegated_chain(
+        [grant, action],
+        trusted_roots={root.did: root.public_key_jwk},
+        revoked=registry.is_revoked,
+    )
+
+print(phone_charges(41).ok)   # True
+registry.revoke(phone.did)    # the phone is lost
+result = phone_charges(42)
+print(result.ok, result.reason)   # False, and the reason names the revoked device
+\`\`\`
+
+One credential. The issuer gives the credential a slot in a status list, and
+to revoke it, sets that slot and signs the list again. \`status_fetch=\` hands
+the verifier the list; here a dict stands in for the web server that serves
+it:
+
+\`\`\`python
+import vouch
+from vouch import Signer, StatusList, build_status_list_entry, generate_identity
+
+issuer = Signer.from_keypair(generate_identity())   # a did:key issuer
+LIST_URL = "https://issuer.example/status/1"         # where the list would be served
+status_list = StatusList(status_list_id=LIST_URL)
+
+index = status_list.allocate_index()
+credential = issuer.sign(
+    intent={"action": "read", "target": "calendar", "resource": "calendar/alice"},
+    credential_status=build_status_list_entry(
+        status_list_credential=LIST_URL, status_list_index=index,
+    ),
+)
+
+hosted = {}   # stands in for the web server that serves the list
+hosted[LIST_URL] = issuer.sign_status_list(status_list)
+ok, _ = vouch.verify(credential, status_fetch=hosted.get, replay_store=False)
+print(ok)   # True
+
+status_list.revoke(index)
+hosted[LIST_URL] = issuer.sign_status_list(status_list)
+outcome = vouch.verify(credential, status_fetch=hosted.get, replay_store=False)
+print(outcome[0], outcome.reason)   # False revoked
+\`\`\`
+
 ## Backends
 
 Memory and Redis ship today. The \`RevocationStoreInterface\` is abstract so custom backends (HTTP remote registries, distributed key-value stores) are straightforward.
@@ -1699,7 +1965,7 @@ from vouch import (
 )
 
 # Load or create the status list. Persisted state survives restarts.
-store = FilesystemStatusListStore("/var/lib/vouch/status-1.json")
+store = FilesystemStatusListStore("status-1.json")  # any folder your service can write to
 try:
   status_list = store.load()
 except FileNotFoundError:
@@ -1850,10 +2116,10 @@ Mount the exporter on \`/metrics\` of your verifier service.
 
 ## OpenTelemetry
 
-Install the OTel extra:
+Install the tracing extra:
 
 \`\`\`bash
-pip install 'vouch-protocol[otel]'
+pip install 'vouch-protocol[tracing]'
 \`\`\`
 
 Then point at your collector via \`OTEL_EXPORTER_OTLP_ENDPOINT\`. Verifier spans include credential ID, DID, and outcome.
@@ -2005,6 +2271,23 @@ rules:
 deny_default: true
 \`\`\`
 
+The same rules as JSON, which needs nothing extra to read:
+
+\`\`\`json
+{
+  "version": 2,
+  "rules": [
+    {
+      "did": "did:web:agent.example.com",
+      "allow": [{"action": "read_file", "target": "files", "resource": "reports/**"}]
+    }
+  ],
+  "deny_default": true
+}
+\`\`\`
+
+In Python, a YAML rules file needs PyYAML (\`pip install pyyaml\`); without it, Shield denies every call and says so. Save the rules as \`rules.json\` and pass that path to read JSON with no extra package. In TypeScript, \`parseRules\` reads the JSON form on its own; the YAML example below passes in the \`yaml\` package (\`npm i yaml\`) as the parser.
+
 ## Ask it
 
 \`\`\`python
@@ -2099,7 +2382,7 @@ export VOUCH_TARGET=files
 python3 server.py
 \`\`\`
 
-Without \`VOUCH_RULES\` and \`VOUCH_TRUSTED_ISSUERS\` the server refuses to start. It never starts unprotected.
+Without \`VOUCH_RULES\` and \`VOUCH_TRUSTED_ISSUERS\` the server refuses to start. It never starts unprotected. A YAML rules file needs PyYAML (\`pip install pyyaml\`), and a JSON rules file needs nothing extra.
 
 ## What you see per call
 
@@ -2153,14 +2436,38 @@ The \`vouch\` command ships with the \`vouch-protocol\` Python package. It group
 
 ### vouch init
 
-Generate a new agent identity: a DID, an Ed25519 key, and an ML-DSA-44 key for post-quantum signing. By default it prompts for a passphrase, saves the encrypted identity to your local keystore, and prints the public key to put in your vouch.json. Run it again for a domain that already has an identity and it keeps that identity's keys, adding the post-quantum key if it has none. \`--add-post-quantum-key\` does only that, and creates nothing new; pair it with \`--did <DID>\` for an identity of any DID method.
+Generate a new agent identity: a DID, an Ed25519 key, and an ML-DSA-44 key for post-quantum signing. By default it prompts for a passphrase and saves the identity to your local keystore.
 
-- \`--domain <D>\` domain to base the DID on (defaults to example.com)
-- \`--env\` print the identity as export VOUCH_DID / VOUCH_PRIVATE_KEY instead of saving to the keystore
+With no \`--domain\`, the identity is a \`did:key\`. The DID carries its own public key, so it needs nothing hosted and anyone can verify what it signs, offline. With \`--domain\`, the identity is \`did:web:<domain>\`: verifiers read its key from the DID Document at \`https://<domain>/.well-known/did.json\`, so it works once you host that file (\`vouch did-document\` prints it).
+
+Run it again and it keeps the identity it saved, adding the post-quantum key if it has none. \`--add-post-quantum-key\` does only that, and creates nothing new; pair it with \`--did <DID>\` to name the identity.
+
+\`\`\`bash
+vouch init -y                              # a did:key, nothing to host
+vouch init -y --domain agent.example.com   # did:web:agent.example.com
+\`\`\`
+
+- \`--domain <D>\` make a did:web identity for this domain instead of a did:key
+- \`--env\` print the saved identity's key as export VOUCH_DID / VOUCH_PRIVATE_KEY, for a client that cannot read the keystore. With no saved identity, it makes and saves one first, so the DID and the key always belong together
+- \`--yes\` / \`-y\` save without asking for a passphrase
+
+### vouch whoami
+
+Print the DID of your saved identity, on one line, so a script can pass it on: \`vouch delegate --to "$(vouch whoami)" ...\` on the other machine. It prints the identity \`vouch sign\` uses: the one \`VOUCH_DID\` names, or the only one in the keystore.
+
+### vouch did-document
+
+Print the DID Document to host for your did:web identity, at the address \`vouch init --domain\` names. It lists the Ed25519 key that signs.
+
+- \`--out <FILE>\` write it to a file instead of printing it
+- \`--did <DID>\` the saved identity, when you have more than one
+- \`--post-quantum\` also list the post-quantum key. Verifiers then require a post-quantum proof on everything the DID signs, so use it once you sign with both proofs (for example \`vouch sidecar --hybrid\`)
+
+A did:key needs no DID Document, so for one this says there is nothing to host.
 
 ### vouch sign "<message>"
 
-Sign a message and print a Vouch-Token. With no key flags it loads your stored identity (prompting for the passphrase if encrypted); otherwise it reads VOUCH_PRIVATE_KEY / VOUCH_DID from the environment.
+Sign a message or action and print a credential. With no key flags it loads your stored identity (prompting for the passphrase if encrypted, or reading \`VOUCH_KEY_PASSPHRASE\`); otherwise it reads VOUCH_PRIVATE_KEY / VOUCH_DID from the environment. With several saved identities, name one with \`--did\` or \`VOUCH_DID\`. To sign an action, pass \`--json\` with an \`action\`, a \`target\` and a \`resource\`. For example: \`vouch sign --json '{"action":"read","target":"calendar","resource":"calendar/alice"}'\`.
 
 - \`<message>\` the message to sign (positional)
 - \`--json\` parse the message as a JSON payload instead of wrapping it as a string
@@ -2168,14 +2475,35 @@ Sign a message and print a Vouch-Token. With no key flags it loads your stored i
 - \`--did <DID>\` agent DID
 - \`--header\` prefix the output with \`Vouch-Token: \`
 - \`--valid-for <DURATION>\` how long the credential stays valid, such as 30s, 10m or 2h (default 5m)
+- \`--parent <FILE>\` sign under a grant, or a grant chain file (a JSON list, root first). See \`vouch delegate\`
 
 ### vouch verify <token>
 
-Verify a Vouch-Token. The signature is always checked: against \`--key\` when you pass one, otherwise against the matching identity in your keystore, otherwise against the key published at the issuer's DID. A credential whose signature cannot be checked is reported invalid.
+Verify a credential, given as a file such as \`credential.json\` or as JSON. The signature is always checked: against \`--key\` when you pass one, otherwise against the key the issuer's DID carries (a did:key) or publishes (a did:web), or against a matching identity in your own keystore. When the CLI uses a key from your keystore for a did:web DID, the output says so, and other machines read that key from the DID Document. A credential whose signature cannot be checked is reported invalid, and the message names the DID and what to do: host its DID Document (\`vouch did-document\`), use a did:key, or pass \`--key\`.
 
-- \`<token>\` the token to verify (positional)
-- \`--key <JWK>\` public key as JWK JSON
+A credential that carries a delegation chain also needs to know where the chain may start. Pass \`--trust\` or save the starting point once with \`vouch trust\`; without one the check is refused, and the message names the chain's root.
+
+- \`<token>\` the credential to verify: a file or JSON (positional)
+- \`--key <JWK>\` public key as a Multikey or JWK JSON
+- \`--trust <DID or domain>\` a trusted starting point for a delegation chain (repeatable)
 - \`--json\` output as JSON
+
+### vouch delegate
+
+Give another agent's DID part of what you may do. The grant is a signed credential that names a delegate, an action (or a comma-separated list), a resource and, optionally, a target. It lasts one hour unless you pass \`--valid-for\`.
+
+With \`--parent <FILE>\` (a grant you hold, or the grant chain you were handed) it passes on a narrower part, and the output is the grant chain to hand the delegate. A grant that is broader than its parent is refused.
+
+- \`--to <DID>\` the delegate's DID (\`vouch whoami\` on their machine prints it)
+- \`--action <A>\`, \`--target <T>\`, \`--resource <R>\` what the grant covers
+- \`--parent <FILE>\` pass on part of a grant you hold
+- \`--valid-for <DURATION>\` how long the grant stays valid, such as 30m or 8h (default 1h)
+- \`--out <FILE>\` write to a file instead of printing
+- \`--did <DID>\` your DID, when you have more than one saved identity
+
+### vouch trust and vouch untrust
+
+\`vouch trust <DID>\` saves a starting point for delegation chains (a bare domain such as \`example.org\` means \`did:web:example.org\`), and \`vouch trust\` alone lists them. \`vouch untrust <DID>\` removes one. \`VOUCH_TRUSTED_ROOTS\` (comma separated) does the same for a service.
 
 ### vouch sidecar
 
@@ -2206,7 +2534,7 @@ Run one heartbeat validator as a small web service (needs \`pip install "vouch-p
 
 ### vouch git init
 
-Export your Vouch Protocol identity to an SSH signing key, configure git to sign commits (commit.gpgsign=true, gpg.format=ssh), upload the key to GitHub, and optionally install a commit-trailer hook and README badge. The hook writes the full did:key of the signing key as the \`Vouch-DID\` trailer. If you set this up with an earlier release, run \`vouch git init\` once more to switch to the did:key trailer.
+Export your Vouch Protocol identity to an SSH signing key, configure git to sign commits (commit.gpgsign=true, gpg.format=ssh), upload the key to GitHub (with the \`gh\` CLI when it is installed, otherwise it opens GitHub's key page and shows the key to paste), and optionally install a commit-trailer hook and README badge. Commits show Verified on GitHub once the key is uploaded. The hook writes the full did:key of the signing key as the \`Vouch-DID\` trailer. If you set this up with an earlier release, run \`vouch git init\` once more to switch to the did:key trailer.
 
 - \`--no-trailer\` skip the prepare-commit-msg trailer hook
 - \`--no-badge\` skip the README badge prompt

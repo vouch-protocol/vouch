@@ -14,7 +14,7 @@ AI agents accessing Hasura endpoints look like **generic API clients**. There's 
 - **What intent** does the agent have?
 - **Is this agent** authorized for this operation?
 
-Standard JWTs only prove "someone logged in" — they don't bind **intent to identity**.
+Standard JWTs only prove "someone logged in" - they don't bind **intent to identity**.
 
 ---
 
@@ -97,28 +97,34 @@ Otherwise        →  agent_minimal
 
 ## Security Features
 
-✅ **Replay Prevention** — Each token can only be used once  
-✅ **Key Revocation** — Compromised keys can be blocked  
-✅ **Delegation Chains** — Multi-agent workflows with audit trail  
-✅ **Ed25519 Signatures** — Modern, fast, secure  
+✅ **Replay Prevention** - Each token can only be used once  
+✅ **Key Revocation** - Compromised keys can be blocked  
+✅ **Delegation Chains** - Multi-agent workflows with audit trail  
+✅ **Ed25519 Signatures** - Modern, fast, secure  
 
 ---
 
-## Agent Example (LangChain)
+## Agent Example
 
 ```python
-from langchain_openai import ChatOpenAI
-from vouch import Signer
+import requests
+import json
+import vouch
 
-signer = Signer(private_key=PRIVATE_KEY, did="did:web:my-agent.com")
+agent = vouch.Agent(persist=False)  # a did:key identity, nothing to host
 
-# Sign the intent
-token = signer.sign({"action": "query_users", "query": "..."})
+# Sign the intent (every credential names an action, a target and a resource)
+credential = agent.sign({
+    "action": "query_users",
+    "target": "users",
+    "resource": "http://localhost:8080/v1/graphql",
+    "query": "...",
+})
 
 # Include in headers
 response = requests.post(
     "http://localhost:8080/v1/graphql",
-    headers={"Vouch-Token": token},
+    headers={"Vouch-Credential": json.dumps(credential)},
     json={"query": "{ users { id name } }"}
 )
 ```

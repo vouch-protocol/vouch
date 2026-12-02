@@ -106,15 +106,14 @@ npx vouch-sidecar-ts --did did:web:localhost --dev     # a throwaway key for loc
 ```
 
 - By default it signs as the identity `vouch init` saved in `~/.vouch/keys`:
-  the only one there, or the one you name with `--did`. A locked identity opens
-  with `VOUCH_KEY_PASSPHRASE`, or with a passphrase prompt when it runs in a
-  terminal.
+  the only one there, or the one you name with `--did` (or `VOUCH_DID`). A
+  locked identity opens with `VOUCH_KEY_PASSPHRASE`, or with a passphrase
+  prompt when it runs in a terminal.
 - `--key <file>` uses a private Ed25519 JWK file or an identity file instead.
   A locked identity file passed with `--key` is refused: keep it in the
   keystore. `VOUCH_ED25519_SEED` (64 hex characters, with `--did`) and `--dev`
   also work. With none of these it does not start.
-- `--hybrid` needs a post-quantum key in the identity and the
-  `@noble/post-quantum` package.
+- `--hybrid` needs a post-quantum key in the identity.
 - `--kms` (a key in AWS KMS or Google Cloud KMS) is in the Python and Go
   sidecars.
 - It listens on `127.0.0.1`. To listen on another address (`--host`), set

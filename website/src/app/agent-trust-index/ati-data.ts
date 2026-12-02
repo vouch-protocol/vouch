@@ -2,19 +2,19 @@
 // Do not edit by hand; regenerate with scripts/extract-ati.py.
 
 export const ATI_SUMMARY = {
-  "total": 71495,
-  "verifiable": 896,
-  "cannot": 70599,
-  "gradeA": 525,
-  "pctVerifiable": 1.3,
-  "pctCannot": 98.7,
+  "total": 78684,
+  "verifiable": 923,
+  "cannot": 77761,
+  "gradeA": 532,
+  "pctVerifiable": 1.2,
+  "pctCannot": 98.8,
   "pctCard": 0.0,
   "pctRev": 0.0,
   "pctPq": 0.0,
   "cardCount": 0,
   "revCount": 0,
   "pqCount": 0,
-  "generated": "23 November 2026"
+  "generated": "30 November 2026"
 } as const;
 
 export type AtiAgent = { grade: string; score: number; name: string; domains: string; method: string; did: string };
@@ -71,6 +71,22 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "ai.homouniversalis/academic-scholar-bibliography-gbt-7714-orcid-doi-issn-isbn-retraction-meta-analysis-literature-review-knowledge-graph-mind-map-research-integrity-credit-cangzhou-pacioli",
+    "domains": "homouniversalis.ai",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:homouniversalis.ai"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "ai.homouniversalis/algorithmic-fairness-disparate-impact-bias-audit-nyc-local-law-144-counterfactual-recourse-iso-42001-nist-ai-rmf-california-ab-2013-sparse-merkle-revocation-ai-governance",
+    "domains": "homouniversalis.ai",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:homouniversalis.ai"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "ai.homouniversalis/astrologia-horoscopo-carta-natal-sinastria-oraculo-efemerides-constelaciones-familiares-tarot-bazi-maya-ching-cabala-diseno-humano-arquetipos-espiritual-alma-destino-ancestors",
     "domains": "homouniversalis.ai",
     "method": "did:web, P-256 (JWK)",
@@ -111,7 +127,23 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "ai.homouniversalis/double-entry-accounting-financial-audit-reconciliation-xbrl-dora-compliance-sox-404-rag-citation-verification-hallucination-spreadsheet-gb-45438-tc260-pipl-veritas",
+    "domains": "homouniversalis.ai",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:homouniversalis.ai"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "ai.homouniversalis/four-pillars-tzolkin-dreamspell-hexagram-gene-keys-genekeys-sephiroth-tree-of-life-gematria-arcana-chakras-kundalini-ayurveda-elements-relationship-matchmaking-couple-lineage",
+    "domains": "homouniversalis.ai",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:homouniversalis.ai"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "ai.homouniversalis/mpc-multiparty-computation-quorum-secret-sharing-bgw-human-oversight-human-in-the-loop-article-14-post-quantum-pqc-dilithium-c2pa-sbom-cyclonedx-cyber-resilience-act-byzantine",
     "domains": "homouniversalis.ai",
     "method": "did:web, P-256 (JWK)",
     "did": "did:web:homouniversalis.ai"
@@ -139,6 +171,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "homouniversalis.ai",
     "method": "did:web, P-256 (JWK)",
     "did": "did:web:homouniversalis.ai"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "ai.ihatepeople/main",
+    "domains": "ihatepeople.ai",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:ihatepeople.ai"
   },
   {
     "grade": "A",
@@ -195,14 +235,6 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "sosumi.ai",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:sosumi.ai"
-  },
-  {
-    "grade": "A",
-    "score": 100,
-    "name": "ai.universalagents/universal-agents",
-    "domains": "universalagents.ai",
-    "method": "did:web, Ed25519 (JWK)",
-    "did": "did:web:universalagents.ai"
   },
   {
     "grade": "A",
@@ -359,14 +391,6 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
-    "name": "com.carragent/carragent",
-    "domains": "carragent.com",
-    "method": "did:web, P-256 (JWK)",
-    "did": "did:web:carragent.com"
-  },
-  {
-    "grade": "A",
-    "score": 100,
     "name": "com.clawgrc/mcp",
     "domains": "api.clawgrc.com",
     "method": "did:web, Ed25519 (Multikey)",
@@ -395,14 +419,6 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "attest.datahubz.com",
     "method": "did:web, P-256 (JWK)",
     "did": "did:web:attest.datahubz.com"
-  },
-  {
-    "grade": "A",
-    "score": 100,
-    "name": "com.daxni/mcp",
-    "domains": "daxni.com",
-    "method": "did:web, Ed25519 (Multikey)",
-    "did": "did:web:daxni.com"
   },
   {
     "grade": "A",
@@ -467,6 +483,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "www.hemmabo.com",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:www.hemmabo.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.imagiolabs.relay/imagio-relay",
+    "domains": "relay.imagiolabs.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:relay.imagiolabs.com"
   },
   {
     "grade": "A",
@@ -639,10 +663,10 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
-    "name": "com.travelacosta/trip-planning",
-    "domains": "travelacosta.com",
-    "method": "did:web, Ed25519 (JWK)",
-    "did": "did:web:travelacosta.com"
+    "name": "com.treatyagents/treaty-agents",
+    "domains": "treatyagents.com",
+    "method": "did:web, AKP (JWK)",
+    "did": "did:web:treatyagents.com"
   },
   {
     "grade": "A",
@@ -883,6 +907,22 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "aimeat.io",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:aimeat.io"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.arcnm/arcnm",
+    "domains": "api.arcnm.io",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:api.arcnm.io"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.arcnm/arcnm-pay",
+    "domains": "api.arcnm.io",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:api.arcnm.io"
   },
   {
     "grade": "A",
@@ -3215,10 +3255,34 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "io.github.Evozim/m2mcent",
+    "domains": "api.m2mcent.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:api.m2mcent.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.FTHTrading/genesis402-mcp",
+    "domains": "twin.unykorn.org",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:twin.unykorn.org"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "io.github.INJprotocol/sentinel-compliance",
     "domains": "mru-oracle.com",
     "method": "did:web, Ed25519 (Multikey)",
     "did": "did:web:mru-oracle.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.Kula-Labs/pazair",
+    "domains": "pazair.ch",
+    "method": "did:web, Ed25519 (Multikey)",
+    "did": "did:web:pazair.ch"
   },
   {
     "grade": "A",
@@ -3331,6 +3395,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "api.getemboss.ai",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:api.getemboss.ai"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.emmanuelorta/crawlcheck",
+    "domains": "crawlcheck.io",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:crawlcheck.io"
   },
   {
     "grade": "A",
@@ -4119,14 +4191,6 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
-    "name": "me.manylives/agent-exchange",
-    "domains": "manylives.me",
-    "method": "did:web, Ed25519 (JWK)",
-    "did": "did:web:manylives.me"
-  },
-  {
-    "grade": "A",
-    "score": 100,
     "name": "org.agentborn/agentborn",
     "domains": "mcp.agentborn.org",
     "method": "did:web, Ed25519 (JWK)",
@@ -4195,14 +4259,6 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "agenticweb.wiki",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:agenticweb.wiki"
-  },
-  {
-    "grade": "A",
-    "score": 100,
-    "name": "world.asks/asks",
-    "domains": "asks.world",
-    "method": "did:web, Ed25519 (JWK)",
-    "did": "did:web:asks.world"
   },
   {
     "grade": "A",
@@ -4303,10 +4359,10 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
-    "name": "ai.rallyprop/gov-funding",
-    "domains": "mcp.rallyprop.ai",
+    "name": "ai.seomatic/seomatic",
+    "domains": "app.seomatic.ai",
     "method": "did:web",
-    "did": "did:web:mcp.rallyprop.ai"
+    "did": "did:web:app.seomatic.ai"
   },
   {
     "grade": "C",
@@ -4323,6 +4379,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "mcp.websitepublisher.ai",
     "method": "did:web",
     "did": "did:web:mcp.websitepublisher.ai"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "app.killbounce.data/tools",
+    "domains": "data.killbounce.app",
+    "method": "did:web",
+    "did": "did:web:data.killbounce.app"
   },
   {
     "grade": "C",
@@ -4375,6 +4439,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "bio.oneprofile/profiles",
+    "domains": "mcp.oneprofile.bio",
+    "method": "did:web",
+    "did": "did:web:mcp.oneprofile.bio"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "bot.match/matchbot",
     "domains": "match.bot",
     "method": "did:web",
@@ -4387,14 +4459,6 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "sairen.omniapps.ca",
     "method": "did:web",
     "did": "did:web:sairen.omniapps.ca"
-  },
-  {
-    "grade": "C",
-    "score": 60,
-    "name": "cc.cyberjobs/mcp",
-    "domains": "cyberjobs.cc",
-    "method": "did:web",
-    "did": "did:web:cyberjobs.cc"
   },
   {
     "grade": "C",
@@ -4491,6 +4555,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "www.australiawidefirstaid.com",
     "method": "did:web",
     "did": "did:web:www.australiawidefirstaid.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.bigviewcloud/low-code-designer",
+    "domains": "lowcode.bigviewcloud.com",
+    "method": "did:web",
+    "did": "did:web:lowcode.bigviewcloud.com"
   },
   {
     "grade": "C",
@@ -4695,6 +4767,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "com.mankatowebsolutions/liam-tools",
+    "domains": "api.mankatowebsolutions.com",
+    "method": "did:web",
+    "did": "did:web:api.mankatowebsolutions.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "com.matrix-compute/matrix-compute-mcp",
     "domains": "mcp.matrix-compute.net",
     "method": "did:web",
@@ -4779,6 +4859,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "api.provecart.com",
     "method": "did:web",
     "did": "did:web:api.provecart.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.provyan/provyan",
+    "domains": "provyan.com",
+    "method": "did:web",
+    "did": "did:web:provyan.com"
   },
   {
     "grade": "C",
@@ -5183,6 +5271,22 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "dev.mareliberum/lean",
+    "domains": "mareliberum.dev",
+    "method": "did:web",
+    "did": "did:web:mareliberum.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "dev.mareliberum/sea",
+    "domains": "mareliberum.dev",
+    "method": "did:web",
+    "did": "did:web:mareliberum.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "dev.pages.matrix-compute-website/matrix-compute-mcp",
     "domains": "mcp.matrix-compute.net",
     "method": "did:web",
@@ -5242,7 +5346,15 @@ export const ATI_AGENTS: AtiAgent[] = [
     "name": "eu.iotpay/de-grid-oracle",
     "domains": "agent-gateway-i3gust564q-ey.a.run.app",
     "method": "did:web",
-    "did": "did:web:agent-gateway-i3gust564q-ey.a.run.app"
+    "did": "did:web:iotpay.eu"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "eu.iotpay/dora-ict-oracle",
+    "domains": "agent-gateway-i3gust564q-ey.a.run.app",
+    "method": "did:web",
+    "did": "did:web:iotpay.eu"
   },
   {
     "grade": "C",
@@ -5250,7 +5362,15 @@ export const ATI_AGENTS: AtiAgent[] = [
     "name": "eu.iotpay/en16931-validator",
     "domains": "agent-gateway-i3gust564q-ey.a.run.app",
     "method": "did:web",
-    "did": "did:web:agent-gateway-i3gust564q-ey.a.run.app"
+    "did": "did:web:iotpay.eu"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "eu.iotpay/eudamed-udi-verify",
+    "domains": "agent-gateway-i3gust564q-ey.a.run.app",
+    "method": "did:web",
+    "did": "did:web:iotpay.eu"
   },
   {
     "grade": "C",
@@ -5258,7 +5378,7 @@ export const ATI_AGENTS: AtiAgent[] = [
     "name": "eu.iotpay/privacy-pii-shield",
     "domains": "agent-gateway-i3gust564q-ey.a.run.app",
     "method": "did:web",
-    "did": "did:web:agent-gateway-i3gust564q-ey.a.run.app"
+    "did": "did:web:iotpay.eu"
   },
   {
     "grade": "C",
@@ -5266,7 +5386,7 @@ export const ATI_AGENTS: AtiAgent[] = [
     "name": "eu.iotpay/sanctions-kyb",
     "domains": "agent-gateway-i3gust564q-ey.a.run.app",
     "method": "did:web",
-    "did": "did:web:agent-gateway-i3gust564q-ey.a.run.app"
+    "did": "did:web:iotpay.eu"
   },
   {
     "grade": "C",
@@ -5471,6 +5591,22 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.Nero-Engine/cleaning-pack",
+    "domains": "cleaning-pack.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:cleaning-pack.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Nero-Engine/clearance-pack",
+    "domains": "clearance-pack.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:clearance-pack.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.Nero-Engine/dataset-aggregate-pivot",
     "domains": "dataset-aggregate-pivot.nerolabs.workers.dev",
     "method": "did:web",
@@ -5511,10 +5647,50 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.Nero-Engine/dog-groomer-pack",
+    "domains": "dog-groomer-pack.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:dog-groomer-pack.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Nero-Engine/dog-walker-pack",
+    "domains": "dog-walker-pack.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:dog-walker-pack.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.Nero-Engine/flow-pack",
     "domains": "flow-pack.nerolabs.workers.dev",
     "method": "did:web",
     "did": "did:web:flow-pack.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Nero-Engine/garden-pack",
+    "domains": "garden-pack.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:garden-pack.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Nero-Engine/handyman-pack",
+    "domains": "handyman-pack.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:handyman-pack.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Nero-Engine/homeowner-pack",
+    "domains": "homeowner-pack.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:homeowner-pack.nerolabs.workers.dev"
   },
   {
     "grade": "C",
@@ -5527,6 +5703,22 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.Nero-Engine/locksmith-pack",
+    "domains": "locksmith-pack.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:locksmith-pack.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Nero-Engine/mechanics-pack",
+    "domains": "mechanics-pack.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:mechanics-pack.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.Nero-Engine/pay-transparency-rules",
     "domains": "pay-transparency-rules.nerolabs.workers.dev",
     "method": "did:web",
@@ -5535,10 +5727,50 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.Nero-Engine/pest-control-pack",
+    "domains": "pest-control-pack.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:pest-control-pack.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Nero-Engine/pet-sitter-pack",
+    "domains": "pet-sitter-pack.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:pet-sitter-pack.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Nero-Engine/removals-pack",
+    "domains": "removals-pack.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:removals-pack.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.Nero-Engine/ridge-pack",
     "domains": "ridge-pack.nerolabs.workers.dev",
     "method": "did:web",
     "did": "did:web:ridge-pack.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Nero-Engine/rush-radar",
+    "domains": "mcp.apify.com, rush-radar.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:rush-radar.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Nero-Engine/self-storage-pack",
+    "domains": "self-storage-pack.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:self-storage-pack.nerolabs.workers.dev"
   },
   {
     "grade": "C",
@@ -5555,6 +5787,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "spark-pack.nerolabs.workers.dev",
     "method": "did:web",
     "did": "did:web:spark-pack.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Nero-Engine/tree-surgeon-pack",
+    "domains": "tree-surgeon-pack.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:tree-surgeon-pack.nerolabs.workers.dev"
   },
   {
     "grade": "C",
@@ -5775,6 +6015,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.dperussina/agora",
+    "domains": "agora.perussina.com",
+    "method": "did:web",
+    "did": "did:web:agora.perussina.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.dtajitdinov-aris/sphere-marketplace",
     "domains": "starsphera.com",
     "method": "did:web",
@@ -5799,6 +6047,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.heuv-technologies/graviola",
+    "domains": "mcp.graviola.dev",
+    "method": "did:web",
+    "did": "did:web:mcp.graviola.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.imoldyoung/e-invoice",
     "domains": "e-invoice-mcp.601096790.workers.dev",
     "method": "did:web",
@@ -5811,22 +6067,6 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "dealsync-mcp-server.jaymiller.workers.dev",
     "method": "did:web",
     "did": "did:web:dealsync-mcp-server.jaymiller.workers.dev"
-  },
-  {
-    "grade": "C",
-    "score": 60,
-    "name": "io.github.jweezy119/Pabandi",
-    "domains": "pabandi.onrender.com",
-    "method": "did:web",
-    "did": "did:web:pabandi.onrender.com"
-  },
-  {
-    "grade": "C",
-    "score": 60,
-    "name": "io.github.kindrat86/vc-deal-flow-signal",
-    "domains": "signals.gitdealflow.com",
-    "method": "did:web",
-    "did": "did:web:signals.gitdealflow.com"
   },
   {
     "grade": "C",
@@ -6368,17 +6608,9 @@ export const ATI_AGENTS: AtiAgent[] = [
     "grade": "C",
     "score": 60,
     "name": "io.github.pain2hustle/cloudflare-ops-mcp",
-    "domains": "cfops.nothingunseen.com",
+    "domains": "mcp.artificialmindhive.com",
     "method": "did:web",
-    "did": "did:web:cfops.nothingunseen.com"
-  },
-  {
-    "grade": "C",
-    "score": 60,
-    "name": "io.github.pyfile-toolkit/pyfile-llm",
-    "domains": "pyfile-agent.taile3ff35.ts.net",
-    "method": "did:web",
-    "did": "did:web:pyfile-agent.taile3ff35.ts.net"
+    "did": "did:web:mcp.artificialmindhive.com"
   },
   {
     "grade": "C",
@@ -6607,10 +6839,26 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.ruffy80/zeusai-unicorn-mcp",
+    "domains": "zeusai.pro",
+    "method": "did:web",
+    "did": "did:web:zeusai.pro"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.ruvendors5-ops/content-intelligence-api",
     "domains": "content-intelligence-mcp.wajih-hyder55.workers.dev",
     "method": "did:web",
     "did": "did:web:content-intelligence-mcp.wajih-hyder55.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.sayod111/sayod111-intelligence-mcp",
+    "domains": "sayod111-mcp-gateway.sayodyalawi.workers.dev",
+    "method": "did:web",
+    "did": "did:web:sayod111-mcp-gateway.sayodyalawi.workers.dev"
   },
   {
     "grade": "C",
@@ -6719,6 +6967,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.tonipcv/graviola",
+    "domains": "mcp.graviola.dev",
+    "method": "did:web",
+    "did": "did:web:mcp.graviola.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.vassiliylakhonin/agenda-intelligence-md",
     "domains": "agenda-intelligence-a2a.vassiliy-lakhonin.workers.dev, agent-financial-guard-a2a.vassiliy-lakhonin.workers.dev, agent-output-verification-a2a.vassiliy-lakhonin.workers.dev, agentic-interaction-trust-a2a.vassiliy-lakhonin.workers.dev, cis-secondary-sanctions-a2a.vassiliy-lakhonin.workers.dev, corridor-sanctions-assistant-a2a.vassiliy-lakhonin.workers.dev, critical-minerals-due-diligence-a2a.vassiliy-lakhonin.workers.dev, dual-use-technology-export-a2a.vassiliy-lakhonin.workers.dev, gulf-maritime-exposure-a2a.vassiliy-lakhonin.workers.dev, kazakhstan-market-entry-readiness-a2a.vassiliy-lakhonin.workers.dev, m2m-escrow-arbiter-a2a.vassiliy-lakhonin.workers.dev, middle-corridor-deal-risk-gate-a2a.vassiliy-lakhonin.workers.dev",
     "method": "did:web",
@@ -6771,14 +7027,6 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "untax.io",
     "method": "did:web",
     "did": "did:web:untax.io"
-  },
-  {
-    "grade": "C",
-    "score": 60,
-    "name": "lol.browser/browser",
-    "domains": "api.browser.lol",
-    "method": "did:web",
-    "did": "did:web:api.browser.lol"
   },
   {
     "grade": "C",
@@ -6855,38 +7103,6 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
-    "name": "team.golem/context",
-    "domains": "context.golem.team",
-    "method": "did:web",
-    "did": "did:web:context.golem.team"
-  },
-  {
-    "grade": "C",
-    "score": 60,
-    "name": "team.golem/defender",
-    "domains": "context.golem.team",
-    "method": "did:web",
-    "did": "did:web:context.golem.team"
-  },
-  {
-    "grade": "C",
-    "score": 60,
-    "name": "team.golem/intel",
-    "domains": "context.golem.team",
-    "method": "did:web",
-    "did": "did:web:context.golem.team"
-  },
-  {
-    "grade": "C",
-    "score": 60,
-    "name": "team.golem/security",
-    "domains": "context.golem.team",
-    "method": "did:web",
-    "did": "did:web:context.golem.team"
-  },
-  {
-    "grade": "C",
-    "score": 60,
     "name": "tech.blockwerk/mcp",
     "domains": "blockwerk-mcp-worker.blockwerk.workers.dev",
     "method": "did:web",
@@ -6907,14 +7123,6 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "aiagent.tessa.tech",
     "method": "did:web",
     "did": "did:web:aiagent.tessa.tech"
-  },
-  {
-    "grade": "C",
-    "score": 60,
-    "name": "tools.extrabold/gridfinity",
-    "domains": "mcp.extrabold.tools",
-    "method": "did:web",
-    "did": "did:web:mcp.extrabold.tools"
   },
   {
     "grade": "C",
@@ -7187,5 +7395,13 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "store.agentexchange.work",
     "method": "did:web",
     "did": "did:web:store.agentexchange.work"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "world.asks/asks",
+    "domains": "asks.world",
+    "method": "did:web",
+    "did": "did:web:asks.world"
   }
 ];

@@ -51,7 +51,9 @@ pip install vouch-protocol
 # One command to configure SSH signing + Vouch branding
 vouch git init
 
-# All future commits are now signed and show ✅ Verified on GitHub
+# All future commits are now signed. GitHub shows ✅ Verified once the signing key
+# is uploaded to your account (the command does it with the gh CLI when you have
+# it, otherwise it opens the page and shows the key to paste)
 git commit -m "Secure commit"
 ```
 
@@ -83,7 +85,7 @@ Credentials are issued with `Signer.sign()` and checked with `Verifier.verify()`
 Vouch is not one tool, it is a set of them. Here is the whole map.
 
 ### On the command line
-- **`vouch init`** generate an agent identity (a DID, an Ed25519 key and a post-quantum key).
+- **`vouch init`** generate an agent identity (a DID, an Ed25519 key and a post-quantum key). On its own it makes a did:key, which needs nothing hosted; `--domain` makes a did:web, whose DID document `vouch did-document` prints. `vouch whoami` prints the saved DID.
 - **`vouch sign` / `vouch verify`** sign a payload and verify it.
 - **`vouch sidecar`** run the signing sidecar, which holds your agent's key so the model never has it. The caller chooses how long each credential stays valid. It opens passphrase-locked identities, and `--kms` signs with a key in AWS KMS or Google Cloud KMS.
 - **`vouch validator`** run a heartbeat validator: agents send a signed heartbeat at every interval and get back a short-lived session voucher.
@@ -193,7 +195,7 @@ flowchart LR
 ```
 
 **4 Simple Steps:**
-1. **Generate Identity**: Create an Ed25519 keypair and a DID, publish a DID Document with a Multikey verification method.
+1. **Generate Identity**: Create an Ed25519 keypair and a DID, publish a DID Document listing the key (`#key-1` as a JsonWebKey2020 method carrying the Ed25519 JWK, plus `#key-2` as a Multikey for ML-DSA-44 when you add the post-quantum key).
 2. **Sign Action**: Agent's sidecar issues a Verifiable Credential carrying `action`, `target`, and `resource`, secured by an `eddsa-jcs-2022` Data Integrity proof.
 3. **Send to API**: Transmit the credential as the HTTP request body with `Content-Type: application/vc+vouch` (or via the legacy `Vouch-Token` header for v0.x compatibility; the prior `application/vouch+credential+json` Content-Type is retained as a transitional alias).
 4. **Verify**: API resolves the issuer's DID, validates the Data Integrity proof, checks temporal claims and the resource binding, returns a `CredentialPassport`.
@@ -254,47 +256,69 @@ curl -fsSL https://vouch-protocol.org/install.sh | sh
 pip install vouch-protocol
 ```
 
-### 2. Generate Identity
+### 2. Generate an identity
 ```bash
-vouch init --domain your-agent.com
+vouch init -y          # makes a did:key: nothing to host, anyone can verify it offline
+vouch whoami           # prints its DID
 ```
 
-### 3. Sign an Action (Agent Side)
+The identity is saved in `~/.vouch/keys`, and the commands below find it there. For an identity on your own domain, run `vouch init --domain agent.example.org`, then host the file that `vouch did-document --out did.json` writes at `https://agent.example.org/.well-known/did.json`.
 
-**v1.0 path (VC + Data Integrity, recommended):**
+### 3. Sign an action (agent side)
+
+From the command line:
+```bash
+vouch sign '{"action":"read_database","target":"users_table","resource":"https://api.example.org/v1/users"}' --json > credential.json
+```
+
+Or from Python, with the identity you just saved:
 ```python
-from vouch import Signer
-import os
+import json
+import vouch
 
-signer = Signer(
-  private_key=os.environ['VOUCH_PRIVATE_KEY'],
-  did=os.environ['VOUCH_DID']
+signer = vouch.resolve_signer()   # the identity `vouch init` saved
+
+credential = signer.sign(
+  action='read_database',
+  target='users_table',
+  resource='https://api.example.org/v1/users',
 )
-
-credential = signer.sign(intent={
-  'action': 'read_database',
-  'target': 'users_table',
-  'resource': 'https://api.example.com/v1/users',
-})
-# Send credential as the JSON body of the API request, content-type
+# Send the credential as the JSON body of the API request, content-type
 # application/vc+vouch
+print(json.dumps(credential)[:80])
 ```
 
-### 4. Verify (API Side)
+### 4. Verify (API side)
 
-**v1.0 path:**
+From the command line:
+```bash
+vouch verify credential.json
+```
+
+From Python:
+```python
+import vouch
+
+is_valid, passport = vouch.verify(credential)
+# A did:key issuer needs no lookup. A did:web issuer is resolved from its
+# DID document. Pass public_key=... to check against a key you already hold.
+print(is_valid, passport.intent)
+```
+
+A verifier accepts each credential once, so that a copied credential cannot be replayed. Verifying the same credential a second time in a demo returns `(False, None)`. To check it again, pass `replay_store=False`: `vouch.verify(credential, replay_store=False)`.
+
+In a web service, the same call guards a route:
 ```python
 from fastapi import FastAPI, Request, HTTPException
-from vouch import Verifier
+import vouch
 
 app = FastAPI()
 
 @app.post("/api/resource")
 async def protected_route(request: Request):
   credential = await request.json()
-  public_key = '{"kty":"OKP", ...}' # Resolved from did:web or trusted root
 
-  is_valid, passport = Verifier.verify(credential, public_key=public_key)
+  is_valid, passport = vouch.verify(credential)
   if not is_valid:
     raise HTTPException(status_code=401, detail="Untrusted Agent")
 
@@ -305,7 +329,7 @@ async def protected_route(request: Request):
   }
 ```
 
-**That's it.** A few lines to sign, a few to verify, on either path.
+A few lines to sign and a few to verify.
 
 ---
 
@@ -340,15 +364,20 @@ Works with all major AI frameworks out-of-the-box:
 ### Post-Quantum Example
 
 ```python
-# Optional profile, requires `pip install pqcrypto`
-credential = signer.sign_hybrid(intent={
-  'action': 'submit_clinical_finding',
-  'target': 'trial:NCT00000001',
-  'resource': 'https://fda-submissions.example.com/api/findings',
-})
+# Optional profile, bundled with `pip install vouch-protocol`
+credential = signer.sign_hybrid(
+  action='submit_clinical_finding',
+  target='trial:NCT00000001',
+  resource='https://fda-submissions.example.com/api/findings',
+)
 # The credential's `proof` is an array of two independent Data Integrity proofs,
 # eddsa-jcs-2022 and mldsa44-jcs-2024, over the same document.
 # Verification REQUIRES both to validate.
+
+# A did:key carries only the Ed25519 key, so hand the verifier the ML-DSA-44
+# key too. A did:web DID lists it in its DID document instead
+# (`vouch did-document --post-quantum`).
+ok, passport = vouch.verify(credential, mldsa44_public_key=signer.public_key_mldsa44())
 ```
 
 ---
@@ -358,19 +387,19 @@ credential = signer.sign_hybrid(intent={
 ### Financial Services
 ```python
 # SEC-compliant trade logging
-agent.sign({'action': 'execute_trade', 'amount': 10000, 'symbol': 'AAPL'})
+agent.sign(action='execute_trade', target='AAPL', resource='https://broker.example.org/v1/orders')
 ```
 
 ### Customer Service
 ```python
 # Data access accountability
-agent.sign({'action': 'read_customer_data', 'customer_id': 'cust_abc'})
+agent.sign(action='read_customer_data', target='cust_abc', resource='https://crm.example.org/v1/customers/cust_abc')
 ```
 
 ### Healthcare AI
 ```python
 # HIPAA-compliant audit trail
-agent.sign({'action': 'access_phi', 'patient_id': '12345'})
+agent.sign(action='access_phi', target='patient:12345', resource='https://ehr.example.org/v1/patients/12345')
 ```
 
 To keep this space free from patent capture, the project publishes **more than 130 defensive prior-art disclosures**, covering cryptographic identity, media provenance, voice biometrics, AI safety, post-quantum cryptography, AI coding governance, per-region human-or-AI code authorship, robotics, delegation, and operating system enforcement. See [docs/disclosures](docs/disclosures/README.md).
