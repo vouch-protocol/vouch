@@ -155,6 +155,8 @@ export class DidWebvhError extends Error {
   readonly code: DidWebvhErrorCode;
   readonly text: string;
   readonly entry: number | null;
+  /** For `deactivated`: the versionId of the log's last entry (the log itself verified); otherwise null. */
+  latestVersionId: string | null = null;
 
   constructor(code: DidWebvhErrorCode, text: string, entry: number | null = null, options?: { cause?: unknown }) {
     super(text, options);
@@ -1281,7 +1283,13 @@ function verifyLog(
   const index = select(verified, versionId, versionTime, versionNumber);
 
   const last = verified.after[verified.after.length - 1];
-  if (index === entries.length - 1 && last.deactivated) throw fail('deactivated', 'the DID is deactivated');
+  if (index === entries.length - 1 && last.deactivated) {
+    const error = fail('deactivated', 'the DID is deactivated');
+    // The whole log verified, so its latest version is known: a caller records
+    // it, and a log from before the deactivation is then refused.
+    error.latestVersionId = entries[entries.length - 1].versionId as string;
+    throw error;
+  }
   const selected = entries[index];
   return {
     document: selected.state as Obj,
@@ -1564,22 +1572,45 @@ export async function resolveDidWebvh(did: string, options: ResolveDidWebvhOptio
   const deadline = started + timeoutMs;
   const record = options.record;
   const seen = record ? await record.get(did) : undefined;
-  const result = verifyLog(
-    did,
-    body,
-    {
-      now: options.now,
-      versionId: options.versionId,
-      versionTime: options.versionTime,
-      versionNumber: options.versionNumber,
-      limits,
-      seenVersionId: seen ?? undefined,
-    },
-    deadline
-  );
+  let result: WebvhResolution;
+  try {
+    result = verifyLog(
+      did,
+      body,
+      {
+        now: options.now,
+        versionId: options.versionId,
+        versionTime: options.versionTime,
+        versionNumber: options.versionNumber,
+        limits,
+        seenVersionId: seen ?? undefined,
+      },
+      deadline
+    );
+  } catch (e) {
+    // A log that verifies but ends in a deactivation is recorded too, so a
+    // copy of the log from before the deactivation is refused later.
+    if (record && e instanceof DidWebvhError && e.latestVersionId !== null) {
+      await recordLatest(record, did, e.latestVersionId);
+    }
+    throw e;
+  }
   checkDeadline(deadline);
-  if (record) await record.put(did, result.latestVersionId);
+  if (record) await recordLatest(record, did, result.latestVersionId);
   return result;
+}
+
+/**
+ * Record `versionId` for `did` unless the record already holds a later
+ * version (another verifier sharing the record may have put one since this
+ * one read it).
+ */
+async function recordLatest(record: VersionRecord, did: string, versionId: string): Promise<void> {
+  const current = await record.get(did);
+  if (current !== null && current !== undefined && (versionNumberOf(current) ?? 0) > (versionNumberOf(versionId) ?? 0)) {
+    return;
+  }
+  await record.put(did, versionId);
 }
 
 /**
@@ -1713,6 +1744,7 @@ function ed25519PrivateKey(key: unknown): crypto.KeyObject {
     throw new TypeError('the key must be an Ed25519 private KeyObject or a private Ed25519 JWK');
   }
   const o = isObj(jwk) ? jwk : null;
+  if (o && (typeof o.x !== 'string' || o.x === '')) throw new RangeError('the key is not a private Ed25519 JWK');
   const d = o && typeof o.d === 'string' && /^[A-Za-z0-9_-]+$/.test(o.d) ? Buffer.from(o.d, 'base64url') : null;
   if (!o || o.kty !== 'OKP' || o.crv !== 'Ed25519' || !d || d.length !== 32) {
     throw new RangeError('the key is not a private Ed25519 JWK');

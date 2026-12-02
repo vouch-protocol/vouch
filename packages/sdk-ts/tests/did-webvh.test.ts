@@ -1368,6 +1368,37 @@ describe('fetching', () => {
     expect(record.get(log.did)).toBe(log.entries[2].versionId);
   });
 
+  it('refuses a rollback past a deactivation', async () => {
+    const log = deactivated();
+    const record = new MemoryVersionRecord();
+    let body = log.bytes();
+    const fetch = async () => body;
+    const e = await resolveDidWebvh(log.did, { now: NOW, record, fetch }).catch((x) => x);
+    expect(e.code).toBe('deactivated');
+    expect(e.latestVersionId).toBe(log.entries[log.entries.length - 1].versionId);
+    expect(record.get(log.did)).toBe(log.entries[log.entries.length - 1].versionId);
+    body = log.truncated(1);
+    await expect(resolveDidWebvh(log.did, { now: NOW, record, fetch })).rejects.toThrow('older than a version seen before');
+    expect(new DidWebvhError('notFound', 'x').latestVersionId).toBeNull();
+  });
+
+  it('does not move a shared record back', async () => {
+    const log = multi();
+    const first = log.entries[0].versionId as string;
+    const later = log.entries[2].versionId as string;
+    let reads = 0;
+    const puts: string[] = [];
+    const shared = {
+      get: () => (++reads === 1 ? first : later),
+      put: (_did: string, versionId: string) => {
+        puts.push(versionId);
+      },
+    };
+    const result = await resolveDidWebvh(log.did, { now: NOW, record: shared, fetch: async () => log.truncated(2) });
+    expect(result.latestVersionId).toBe(log.entries[1].versionId);
+    expect(puts).toEqual([]);
+  });
+
   it('takes an asynchronous version record too', async () => {
     const log = multi();
     const kept = new Map<string, string>();
@@ -1540,6 +1571,15 @@ describe('through the real fetch', () => {
 // =============================================================================
 
 describe('createDidWebvhLog', () => {
+  it('refuses a private JWK with d but no x', () => {
+    const jwk = { ...(privateKey(100).export({ format: 'jwk' }) as Obj) };
+    delete jwk.x;
+    expect(() => createDidWebvhLog(jwk, 'example.com', undefined, T0)).toThrow(RangeError);
+    expect(() => createDidWebvhLog(JSON.stringify(jwk), 'example.com', undefined, T0)).toThrow(
+      'the key is not a private Ed25519 JWK'
+    );
+  });
+
   const T0 = at(0);
 
   it('makes a DID and a one-entry log that verifies', () => {
@@ -1575,8 +1615,7 @@ describe('createDidWebvhLog', () => {
   it('is the same for every form of the key', () => {
     const expected = createDidWebvhLog(privateKey(100), 'example.com', undefined, T0);
     const jwk = privateKey(100).export({ format: 'jwk' }) as Obj;
-    const dOnly = { kty: 'OKP', crv: 'Ed25519', d: jwk.d };
-    for (const key of [JSON.stringify(jwk), jwk, dOnly]) {
+    for (const key of [JSON.stringify(jwk), jwk]) {
       expect(createDidWebvhLog(key as never, 'example.com', undefined, T0)).toEqual(expected);
     }
     const other = createDidWebvhLog(crypto.generateKeyPairSync('ed25519').privateKey, 'example.com', undefined, T0);
