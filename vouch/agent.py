@@ -24,9 +24,10 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from typing import Any, Dict, Optional, Tuple
 
-from vouch.keys import KeyPair, generate_identity
+from vouch.keys import KeyPair, generate_identity, passphrase_from_env
 from vouch.keystore import KeyStore, resolve_default_store
 from vouch.signer import ParentCredential, Signer
 from vouch.verifier import CredentialPassport, Verifier, verify
@@ -65,10 +66,9 @@ class Agent:
         password: Optional[str] = None,
         allow_key_export: bool = False,
     ) -> None:
+        # With no domain, generate_identity makes a did:key.
         keypair = generate_identity(domain=domain)
-        is_did_key = not keypair.did
-        if is_did_key:
-            keypair.did = _did_key_from_pub_jwk(keypair.public_key_jwk)
+        is_did_key = keypair.did.startswith("did:key:")
         self._keypair = keypair
         self._allow_key_export = allow_key_export
         self._store: Optional[KeyStore] = None
@@ -90,12 +90,33 @@ class Agent:
                     location,
                 )
             except Exception as e:  # never let a storage failure break minting
-                logger.warning(
-                    "vouch.Agent could not persist identity %s (%s); it is held "
-                    "in memory only. Call agent.save(...) to store it.",
-                    keypair.did,
-                    e,
+                problem: Exception = e
+                fallback = (
+                    _file_store_after_keyring_failure(resolved, password) if store is None else None
                 )
+                if fallback is not None:
+                    # The OS keyring came first but cannot be used here (for
+                    # example, no keyring service runs). With a password set,
+                    # the encrypted file store is the next choice.
+                    try:
+                        location = fallback.save(keypair)
+                        self._store = fallback
+                        logger.info(
+                            "vouch.Agent saved identity %s to %s, as the OS keyring "
+                            "cannot be used here (%s).",
+                            keypair.did,
+                            location,
+                            e,
+                        )
+                    except Exception as file_error:
+                        problem = file_error
+                if self._store is None:
+                    logger.warning(
+                        "vouch.Agent could not persist identity %s (%s); it is held "
+                        "in memory only. Call agent.save(...) to store it.",
+                        keypair.did,
+                        problem,
+                    )
         else:
             note = "did:key, " if is_did_key else ""
             logger.warning(
@@ -353,6 +374,28 @@ class Agent:
 
     def __repr__(self) -> str:
         return f"Agent(did={self.did!r})"
+
+
+def _file_store_after_keyring_failure(
+    failed: KeyStore, password: Optional[str]
+) -> Optional[KeyStore]:
+    """The encrypted file store to save to when the default OS keyring could
+    not save, or None.
+
+    It applies only when the keyring was picked by default (VOUCH_KEYSTORE does
+    not ask for it) and a password is set, as the Agent docstring promises: the
+    OS keyring, else an encrypted file when a password is set.
+    """
+    from vouch.keystore import EncryptedFileKeyStore, KeyringKeyStore
+
+    if not isinstance(failed, KeyringKeyStore):
+        return None
+    if os.getenv("VOUCH_KEYSTORE", "").strip().lower() == "keyring":
+        return None
+    password = password or passphrase_from_env()
+    if not password:
+        return None
+    return EncryptedFileKeyStore(password=password)
 
 
 def _issuer_of(credential: Any) -> Optional[str]:

@@ -73,6 +73,8 @@ export const DEFAULT_PORT = 8877;
 
 export const SEED_ENV = 'VOUCH_ED25519_SEED';
 export const PASSPHRASE_ENV = 'VOUCH_KEY_PASSPHRASE';
+/** The same setting under the name the Python Agent reads. PASSPHRASE_ENV wins when both are set. */
+export const PASSWORD_ENV = 'VOUCH_KEY_PASSWORD';
 export const TOKEN_ENV = 'VOUCH_SIDECAR_TOKEN';
 export const HOST_ENV = 'VOUCH_SIDECAR_HOST';
 export const DEFAULT_VALIDITY_ENV = 'VOUCH_SIDECAR_DEFAULT_VALIDITY';

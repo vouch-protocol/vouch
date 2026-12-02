@@ -73,11 +73,29 @@ You set identity up once with `vouch init` (or `VOUCH_PRIVATE_KEY` /
 
 1. an explicit `signer=` argument,
 2. the `VOUCH_PRIVATE_KEY` + `VOUCH_DID` environment variables,
-3. the on-disk keystore at `~/.vouch/keys` (first unencrypted identity),
+3. the on-disk keystore at `~/.vouch/keys`: the only saved identity, or the one `VOUCH_DID` names. With several saved and none named, the call is refused with a list of them,
 4. an ephemeral key, **only** if `VOUCH_AUTO_IDENTITY` is set (logged loudly).
 
 If no identity is found, calls run **unsigned** with a warning rather than
 crashing the agent - fail-open on availability, never silent on security.
+
+When an identity is saved but cannot be used (several saved and `VOUCH_DID` names
+none, a locked identity with no `VOUCH_KEY_PASSPHRASE` set, or a damaged file),
+`protect` signs nothing and logs the reason. Ask for it in code with
+`vouch.autosign.identity_problem()`, which returns the sentence to show the person
+running the agent ("no identity is saved: run `vouch init`" when there is none), or
+`None` when an identity was found:
+
+```python
+from vouch.autosign import identity_problem
+
+problem = identity_problem()
+if problem:
+    print(problem)
+```
+
+`current_credential()` is `None` after a call that could not be signed, so an
+earlier credential is never mistaken for this call's.
 
 ## Getting the signed credential
 
@@ -103,9 +121,12 @@ ok, passport = vouch.verify(cred, public_key=k)   # or offline, with a known key
 ok, passport = vouch.verify()                      # or just verify the last signed call
 ```
 
-`vouch.verify` resolves the issuer's key from trusted roots or `did:web`
-automatically; pass `public_key=` for offline verification, or `credential=None`
-to verify whatever was most recently signed in this context.
+`vouch.verify` finds the issuer's key from its DID automatically (offline for a
+`did:key`, from its DID document for a `did:web`); pass `public_key=` to check
+against a key you already hold, or `credential=None` to verify whatever was most
+recently signed in this context. A verifier accepts each credential once, so a
+second `vouch.verify` of the same credential returns `(False, None)`. In a demo,
+pass `replay_store=False` to check it again.
 
 A tool can also opt in to *seeing* its own credential by declaring a
 `vouch_credential` keyword - the wrapper injects it automatically:

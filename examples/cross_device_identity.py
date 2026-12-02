@@ -38,7 +38,7 @@ rule("1. Root identity")
 # allow_key_export=True lets us split the root for recovery later (step 5). By
 # default an Agent keeps its private key in and signs on your behalf; exporting
 # the key is an explicit, opt-in action.
-root = Agent("alice.example", allow_key_export=True)
+root = Agent(persist=False, allow_key_export=True)
 trusted_roots = {root.did: root.public_key_jwk}
 print(f"   Root DID: {root.did}")
 
@@ -46,8 +46,8 @@ print(f"   Root DID: {root.did}")
 # 2. Enroll two devices. Each mints its own key; the root delegates a scope.
 # ---------------------------------------------------------------------------
 rule("2. Enroll a phone and a laptop (each holds its own key)")
-phone = Agent()  # did:key minted on the phone
-laptop = Agent()  # did:key minted on the laptop
+phone = Agent(persist=False)  # did:key minted on the phone
+laptop = Agent(persist=False)  # did:key minted on the laptop
 registry = DeviceRegistry()
 
 phone_grant = enroll_device(
@@ -125,7 +125,7 @@ recovered_signer = Signer.from_keypair(recovered)
 print(f"   Recovered root DID matches: {recovered.did == root.did}")
 
 # The recovered root can enroll a new device, proving it is the same identity.
-new_tablet = Agent()
+new_tablet = Agent(persist=False)
 tablet_grant = enroll_device(
     recovered_signer,
     device_did=new_tablet.did,

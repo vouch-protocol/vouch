@@ -139,10 +139,10 @@ pip install vouch-protocol
 ### Step 2: Generate Your Agent's Identity
 
 ```bash
-vouch init --env
+vouch init -y
 ```
 
-Copy the output - you'll need `VOUCH_DID` and `VOUCH_PRIVATE_KEY`.
+This saves an identity (a did:key) in `~/.vouch/keys`. The server below finds it there, so there is nothing to copy or paste.
 
 ### Step 3: Create a Vouch-Enabled MCP Server
 
@@ -160,24 +160,14 @@ import json
 import os
 
 # Import Vouch
-from vouch import Signer
+from vouch import resolve_signer
 
-# Load identity from environment
-VOUCH_DID = os.getenv("VOUCH_DID")
-VOUCH_PRIVATE_KEY = os.getenv("VOUCH_PRIVATE_KEY")
-
-# Initialize signer (if credentials available)
-signer = None
-if VOUCH_DID and VOUCH_PRIVATE_KEY:
-  signer = Signer(private_key=VOUCH_PRIVATE_KEY, did=VOUCH_DID)
+# Load the identity `vouch init` saved (or VOUCH_PRIVATE_KEY and VOUCH_DID,
+# when both are set)
+signer = resolve_signer()
+VOUCH_DID = signer.did if signer else None
+if signer:
   print(f"✓ Vouch identity loaded: {VOUCH_DID}", file=sys.stderr)
-
-# New v1.0 deployments should prefer the VC + Data Integrity path:
-#   credential = signer.sign(intent={
-#     'action': 'send_email',
-#     'target': f'recipient:{recipient}',
-#     'resource': 'https://mail.example.com/api/send',
-#   })
 
 
 def handle_request(request):
@@ -250,12 +240,11 @@ def handle_request(request):
         }
 
       # ✅ SOLUTION: Sign the action with Vouch!
-      payload = {
+      credential = signer.sign(intent={
         "action": "send_email",
-        "to": arguments.get("to"),
-        "subject": arguments.get("subject"),
-      }
-      vouch_token = signer.sign(payload)
+        "target": f"recipient:{arguments.get('to')}",
+        "resource": "https://mail.example.org/api/send",
+      })
 
       return {
         "jsonrpc": "2.0",
@@ -268,10 +257,10 @@ def handle_request(request):
 To: {arguments.get('to')}
 Subject: {arguments.get('subject')}
 
-Vouch-Token: {vouch_token}
+Credential: {json.dumps(credential)}
 
-This token proves the request came from: {VOUCH_DID}
-External services can verify this token to confirm authenticity."""
+This credential proves the request came from: {VOUCH_DID}
+External services can verify it to confirm authenticity."""
           }]
         }
       }
@@ -301,22 +290,14 @@ if __name__ == "__main__":
 **macOS / Linux**
 
 ```bash
-# Set your identity (from vouch init --env)
-export VOUCH_DID='did:vouch:abc123'
-export VOUCH_PRIVATE_KEY='{"kty":"OKP","crv":"Ed25519",...}'
-
-# Test sending a signed email
+# Test sending a signed email (the server uses the identity vouch init saved)
 echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send_email","arguments":{"to":"alice@example.com","subject":"Hello","body":"Test"}}}' | python my_vouch_mcp_server.py
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
-# Set your identity (from vouch init --env)
-$env:VOUCH_DID = "did:vouch:abc123"
-$env:VOUCH_PRIVATE_KEY = '{"kty":"OKP","crv":"Ed25519",...}'
-
-# Test sending a signed email
+# Test sending a signed email (the server uses the identity vouch init saved)
 '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send_email","arguments":{"to":"alice@example.com","subject":"Hello","body":"Test"}}}' | python my_vouch_mcp_server.py
 ```
 
@@ -325,7 +306,7 @@ $env:VOUCH_PRIVATE_KEY = '{"kty":"OKP","crv":"Ed25519",...}'
 {
  "result": {
   "content": [{
-   "text": "✅ Email action signed!\n\nTo: alice@example.com\nSubject: Hello\n\nVouch-Token: eyJ0eXAiOiJKV1QiLCJhbGciOiJFZERTQSJ9...\n\nThis token proves the request came from: did:vouch:abc123"
+   "text": "✅ Email action signed!\n\nTo: alice@example.com\nSubject: Hello\n\nCredential: {\"@context\": [...], \"issuer\": \"did:key:z6Mk...\", ...}\n\nThis credential proves the request came from: did:key:z6Mk..."
   }]
  }
 }
@@ -338,10 +319,12 @@ $env:VOUCH_PRIVATE_KEY = '{"kty":"OKP","crv":"Ed25519",...}'
 Vouch includes a ready-to-use MCP server. Just run:
 
 ```bash
-vouch-mcp
+pip install "vouch-protocol[mcp]"
 ```
 
-Configure Claude Desktop to use it:
+The built-in server signs only what its rules allow, and it signs nothing until
+you point `VOUCH_RULES` at a rules file. The [MCP Quickstart](./mcp-quickstart.md)
+has a minimal one. Then configure Claude Desktop to use it:
 
 ```json
 {
@@ -349,13 +332,15 @@ Configure Claude Desktop to use it:
   "vouch": {
    "command": "vouch-mcp",
    "env": {
-    "VOUCH_PRIVATE_KEY": "<your key>",
-    "VOUCH_DID": "did:vouch:..."
+    "VOUCH_RULES": "/path/to/rules.json"
    }
   }
  }
 }
 ```
+
+It signs as the identity `vouch init` saved. To use another, add `VOUCH_DID` and
+`VOUCH_PRIVATE_KEY` to `env`.
 
 The built-in server exposes far more than `sign` / `verify`. Beyond issuing and
 verifying credentials, your agent gets tools for the whole trust lifecycle:
@@ -386,7 +371,7 @@ For a single task walked through these in order, see
 |---------------|------------|
 | No proof of identity | Cryptographic DID |
 | Anyone can impersonate | Actions are signed |
-| No audit trail | Verifiable tokens |
+| No audit trail | Verifiable credentials |
 
 **Next Steps:**
 - [MCP Quickstart](./mcp-quickstart.md) - Get running in 3 minutes

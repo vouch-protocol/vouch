@@ -2,142 +2,135 @@
 """
 03_delegation_chain.py - Agent-to-Agent Delegation
 
-Allow agents to delegate authority to sub-agents using parent tokens.
+A person gives an orchestrator some authority, the orchestrator passes a
+narrower piece of it to a worker, and the worker acts under it. Each hand-off
+is a signed "grant". The verifier walks the chain back to a root it trusts.
 
 Run: python 03_delegation_chain.py
 """
 
-from vouch import Signer, Verifier, generate_identity
-import json
+import vouch
 
-print("🔗 Delegation Chain")
+print("Delegation Chain")
 print("=" * 50)
 
 # =============================================================================
 # Scenario: Human -> Orchestrator -> Worker
 # =============================================================================
 
-# Generate identities for each actor
-human_id = generate_identity(domain="alice.example.com")
-orchestrator_id = generate_identity(domain="orchestrator.example.com")
-worker_id = generate_identity(domain="worker.example.com")
+# Three did:key identities, kept in memory. Nothing is hosted.
+human = vouch.Agent(persist=False)
+orchestrator = vouch.Agent(persist=False)
+worker = vouch.Agent(persist=False)
 
-# Create signers
-human = Signer(private_key=human_id.private_key_jwk, did=human_id.did)
-orchestrator = Signer(private_key=orchestrator_id.private_key_jwk, did=orchestrator_id.did)
-worker = Signer(private_key=worker_id.private_key_jwk, did=worker_id.did)
-
-print("👥 Chain Participants:")
-print(f"   Human: {human.get_did()}")
-print(f"   Orchestrator: {orchestrator.get_did()}")
-print(f"   Worker: {worker.get_did()}")
+print("Chain Participants:")
+print(f"   Human:        {human.did}")
+print(f"   Orchestrator: {orchestrator.did}")
+print(f"   Worker:       {worker.did}")
 
 # =============================================================================
-# Create Delegation Chain
+# Create the Delegation Chain
 # =============================================================================
 
-print("\n📝 Creating Delegation Chain:")
+print("\nCreating the delegation chain:")
 
-# Step 1: Human authorizes orchestrator
-human_auth = {
-    "action": "delegate",
-    "delegatee": orchestrator.get_did(),
-    "scope": ["database:read", "database:write"],
-    "valid_for_hours": 24,
-}
-human_token = human.sign(human_auth)
-print(f"   1. Human → Orchestrator: {human_token[:40]}...")
+# Step 1: the human grants the orchestrator authority over the whole database.
+root_grant = human.delegate(
+    action="read",
+    target="database",
+    resource="https://db.example.com/",
+    to=orchestrator.did,
+    valid_seconds=3600,
+)
+print("   1. Human -> Orchestrator: read on https://db.example.com/")
 
-# Step 2: Orchestrator sub-delegates to worker (with reduced scope)
-# Pass human's token as the parent_token for chain building
-orchestrator_auth = {
-    "action": "sub_delegate",
-    "delegatee": worker.get_did(),
-    "scope": ["database:read"],  # Worker can only read, not write
-    "valid_for_hours": 1,
-    "parent_authority": human.get_did(),
-}
-orchestrator_token = orchestrator.sign(orchestrator_auth, parent_token=human_token)
-print(f"   2. Orchestrator → Worker: {orchestrator_token[:40]}...")
+# Step 2: the orchestrator passes on a narrower piece, one table. A grant can
+# only shrink: asking for a wider resource than the parent grant is refused.
+sub_grant = orchestrator.delegate(
+    action="read",
+    target="database",
+    resource="https://db.example.com/users",
+    to=worker.did,
+    valid_seconds=600,
+    parent_credential=root_grant,
+)
+print("   2. Orchestrator -> Worker: read on https://db.example.com/users")
+
+# The worker is handed the grant chain: the grants above it, root first.
+handoff = vouch.grant_chain(root_grant, sub_grant)
 
 # =============================================================================
-# Worker Acts with Delegation Chain
+# Worker Acts Under the Delegation
 # =============================================================================
 
-print("\n⚡ Worker performs action with delegation:")
+print("\nWorker acts under the delegation:")
 
-action = {
-    "action": "database:read",
-    "query": "SELECT * FROM users WHERE active=true",
-    "authorized_by": [human.get_did(), orchestrator.get_did()],
-}
-
-# Worker signs their action with the delegation chain
-worker_token = worker.sign(action, parent_token=orchestrator_token)
-
-print(f"   Action: {action['action']}")
-print(f"   Token: {worker_token[:40]}...")
+credential = worker.sign(
+    action="read",
+    target="database",
+    resource="https://db.example.com/users",
+    parent_credential=handoff,
+)
+print("   Worker signed: read the users table")
 
 # =============================================================================
 # Verify the Chain
 # =============================================================================
 
-print("\n🔍 Verifying Token:")
+print("\nVerifying the credential:")
 
-# Verify the worker's token with their public key
-is_valid, passport = Verifier.verify(worker_token, worker.get_public_key_jwk())
+# trusted_roots names who the verifier trusts to start a chain. Here it is the
+# human. The signature of every link is checked, and the verifier checks that
+# each link only narrows the one above it.
+is_valid, passport = vouch.verify(credential, trusted_roots=[human.did])
 
 print(f"   Valid: {is_valid}")
 if passport:
-    print(f"   Actor DID: {passport.iss}")
-    print(f"   Payload: {json.dumps(passport.payload, indent=6)[:100]}...")
-
-    # Check for delegation chain in the vouch claim
-    if passport.delegation_chain:
-        print(f"   Delegation depth: {len(passport.delegation_chain)}")
-        for i, link in enumerate(passport.delegation_chain):
-            print(f"     Link {i + 1}: {link.iss} → {link.sub}")
+    print(f"   Actor DID: {passport.issuer}")
+    print(f"   Action: {passport.action} on {passport.resource}")
+    print(f"   Delegation depth: {len(passport.delegation_chain)}")
+    for i, link in enumerate(passport.delegation_chain):
+        print(f"     Link {i + 1}: {link.issuer} -> {link.subject}")
 
 # =============================================================================
-# Scope Verification Pattern
+# What the chain refuses
 # =============================================================================
 
-print("\n🔒 Scope Verification Pattern:")
+print("\nWhat the chain refuses:")
 
+# The worker was only given /users. Signing for another table is refused when
+# the worker signs.
+try:
+    worker.sign(
+        action="read",
+        target="database",
+        resource="https://db.example.com/payroll",
+        parent_credential=handoff,
+    )
+except ValueError as e:
+    print(f"   Wider resource refused: {e}")
 
-def verify_with_scope(token: str, public_key: str, required_scope: str) -> dict:
-    """Verify token and check if action is within authorized scope."""
-    is_valid, passport = Verifier.verify(token, public_key)
-
-    if not is_valid or not passport:
-        return {"allowed": False, "error": "Invalid signature"}
-
-    # Check if the action matches authorized scope
-    action = passport.payload.get("action", "")
-    authorized_by = passport.payload.get("authorized_by", [])
-
-    if action == required_scope and len(authorized_by) > 0:
-        return {"allowed": True, "action": action, "chain_length": len(authorized_by)}
-
-    return {"allowed": False, "error": "Action outside delegated scope"}
-
-
-# Verify read action (allowed)
-result = verify_with_scope(worker_token, worker.get_public_key_jwk(), "database:read")
-print(f"   Read action: {result}")
+# A root nobody trusts: the same credential with a different trusted root.
+outsider = vouch.Agent(persist=False)
+second = worker.sign(
+    action="read",
+    target="database",
+    resource="https://db.example.com/users",
+    parent_credential=handoff,
+)
+outcome = vouch.verify(second, trusted_roots=[outsider.did])
+print(f"   Untrusted root valid: {outcome[0]} (reason: {outcome.reason})")
 
 print("""
-📝 DELEGATION CHAIN BENEFITS:
+DELEGATION CHAIN BENEFITS:
 
-Chain of Authority:
-   Human → Orchestrator → Worker
-   
-Scope Limiting:
-   Each delegation can reduce scope (write → read only)
-   
+Chain of authority:
+   Human -> Orchestrator -> Worker
+
+Scope limiting:
+   Each grant can only narrow the one above it (here, all of the database
+   down to one table)
+
 Auditability:
-   Full chain of DIDs recorded in token
-   
-Parent Token:
-   Use parent_token parameter to build chains
+   Every grant in the chain is signed and travels with the credential
 """)

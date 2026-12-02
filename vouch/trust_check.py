@@ -155,7 +155,9 @@ def _check_agent_call(
       credential: the caller's Vouch credential (dict or JSON string). Its
         delegation chain, if present, is verified by `Verifier.verify`.
       public_key: the issuer's Ed25519 public key (Multikey string or key
-        object). If None, only the shape and dates are checked
+        object). If None and the issuer is a did:key, the key the DID itself
+        carries is used, offline, as `vouch.verify` does. Otherwise, with no
+        key, only the shape and dates are checked
         (`Verifier.check_structure_only`), so identity_ok is False and the
         call fails.
       revoked: whether the issuer DID is revoked. Callers that have a
@@ -200,7 +202,16 @@ def _check_agent_call(
     """
     reasons: List[str] = []
 
-    # Identity is only established when a key was supplied AND the proof
+    if public_key is None:
+        # A did:key carries its own public key, so it needs nothing supplied
+        # or fetched: the same rule as vouch.verify.
+        issuer = _claimed_issuer(credential)
+        if issuer is not None and issuer.startswith("did:key:"):
+            from .verifier import _resolve_did_key
+
+            public_key = _resolve_did_key(issuer)
+
+    # Identity is only established when a key was found AND the proof
     # verified. With no key, only the shape and dates are checked (the
     # explicitly named structure-only check), which never says who signed the
     # credential, so the call fails.

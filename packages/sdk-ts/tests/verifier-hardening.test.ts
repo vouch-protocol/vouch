@@ -32,12 +32,20 @@ import {
   REASON_NO_KEY,
   REASON_START_NOT_LISTED,
   REASON_UNTRUSTED_START,
+  untrustedRootReason,
   Verifier,
   verify,
   verifyDelegationChain,
 } from '../src/verifier';
 
 type Obj = Record<string, unknown>;
+
+/** The issuer of a chained credential's first grant: where its chain starts. */
+function chainStart(credential: unknown): string {
+  const subject = (credential as { credentialSubject: { delegationChain: { issuer: string }[] } })
+    .credentialSubject;
+  return subject.delegationChain[0].issuer;
+}
 
 const NOW = new Date('2026-06-01T00:02:00Z');
 const FROM = '2026-06-01T00:00:00Z';
@@ -552,8 +560,11 @@ describe('delegation chains: trusted starting points, budget and passport', () =
 
   it('a chained credential with no trusted roots anywhere is refused, plainly', async () => {
     const r = await Verifier.verify(valid.credential, undefined, 30, opts(valid));
-    expect(r.error).toBe(REASON_UNTRUSTED_START);
-    expect(r.error).toBe("the chain's starting point is not trusted: run `vouch trust yourcompany.com`");
+    // The refusal names the chain's own starting point and the command that trusts it.
+    const start = chainStart(valid.credential);
+    expect(start.startsWith('did:')).toBe(true);
+    expect(r.error).toBe(untrustedRootReason(start, false));
+    expect(r.error).toBe(`the chain's starting point is not trusted: run \`vouch trust ${start}\``);
     expect(await verifyDelegationChain(valid.credential, opts(valid))).toBe('untrusted_principal');
   });
 
@@ -566,17 +577,25 @@ describe('delegation chains: trusted starting points, budget and passport', () =
     fs.mkdirSync(path.join(home, '.vouch'));
     fs.writeFileSync(path.join(home, '.vouch', 'trusted_roots'), `# mine\n${root}\n`, { mode: 0o600 });
     // An empty variable replaces the saved list.
-    expect((await verify(valid.credential, undefined, opts(valid))).error).toBe(REASON_UNTRUSTED_START);
+    expect((await verify(valid.credential, undefined, opts(valid))).error).toBe(
+      untrustedRootReason(chainStart(valid.credential), false)
+    );
     delete process.env.VOUCH_TRUSTED_ROOTS;
     expect((await verify(valid.credential, undefined, opts(valid))).isValid).toBe(true);
     // A file others can change is ignored.
     fs.chmodSync(path.join(home, '.vouch', 'trusted_roots'), 0o666);
-    expect((await verify(valid.credential, undefined, opts(valid))).error).toBe(REASON_UNTRUSTED_START);
+    expect((await verify(valid.credential, undefined, opts(valid))).error).toBe(
+      untrustedRootReason(chainStart(valid.credential), false)
+    );
   });
 
   it('a chain that starts elsewhere is refused; a bare domain means its did:web', async () => {
     const r = await verify(valid.credential, undefined, { ...opts(valid), trustedRoots: ['yourcompany.com'] });
-    expect(r.error).toBe(REASON_START_NOT_LISTED);
+    expect(r.error).toBe(untrustedRootReason(chainStart(valid.credential), true));
+    expect(r.error).toBe(
+      `the chain's starting point is not trusted: run \`vouch trust ${chainStart(valid.credential)}\` ` +
+        '(it is not one of the trusted roots)'
+    );
     expect(
       await verifyDelegationChain(valid.credential, { ...opts(valid), trustedRoots: ['did:web:yourcompany.com'] })
     ).toBe('untrusted_principal');
@@ -717,5 +736,22 @@ describe('Agent.load checks the DID and key belong together', () => {
     expect(() => Agent.load(aJwk, aDid, { publicKeyJwk: b.jwk })).toThrow(/does not belong/);
     expect(() => Agent.load(aJwk, 'not-a-did')).toThrow();
     expect(Agent.load(aJwk, 'did:web:agent.example').did).toBe('did:web:agent.example');
+  });
+});
+
+describe('the untrusted-root refusal names a plain DID only', () => {
+  it('names the chain start, and nothing else a credential states', () => {
+    const did = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK';
+    expect(untrustedRootReason(did, false)).toBe(
+      `the chain's starting point is not trusted: run \`vouch trust ${did}\``
+    );
+    expect(untrustedRootReason('did:web:example.org%3A8443:team', true)).toBe(
+      "the chain's starting point is not trusted: run `vouch trust did:web:example.org%3A8443:team` " +
+        '(it is not one of the trusted roots)'
+    );
+    for (const odd of [undefined, null, '', 'did:web:a\nrun rm -rf', 'did:web:' + 'a'.repeat(300), 'not-a-did', 7]) {
+      expect(untrustedRootReason(odd, false)).toBe(REASON_UNTRUSTED_START);
+      expect(untrustedRootReason(odd, true)).toBe(REASON_START_NOT_LISTED);
+    }
   });
 });

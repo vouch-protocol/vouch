@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-09_google_adk.py - Why Google ADK Agents Need Vouch
+09_google_adk.py - Why Google ADK Agents Need Vouch Protocol
 
 See what happens when ADK tool calls are unsigned vs signed.
 Then watch an unauthorized tool escalation get caught.
@@ -8,15 +8,16 @@ Then watch an unauthorized tool escalation get caught.
 Run: pip install vouch-protocol && python 09_google_adk.py
 """
 
-from vouch import Signer, Verifier, generate_identity
 import json
 
+import vouch
+
 # =============================================================================
-# PART 1: Without Vouch — Agent tool calls have no authorization proof
+# PART 1: Without Vouch Protocol - Agent tool calls have no authorization proof
 # =============================================================================
 
 print("=" * 60)
-print("PART 1: Google ADK WITHOUT Vouch")
+print("PART 1: Google ADK WITHOUT Vouch Protocol")
 print("=" * 60)
 
 # A banking agent built with Google ADK
@@ -42,16 +43,16 @@ print("""
    Problem: The agent has access to sensitive banking tools.
    - No proof the agent was authorized for each specific tool call
    - A prompt injection could make the agent call tools it shouldn't
-   - transfer_funds is high-risk — but looks the same as check_balance in logs
+   - transfer_funds is high-risk - but looks the same as check_balance in logs
    - No binding between user request and agent action
 """)
 
 # =============================================================================
-# PART 2: The Risk — Prompt injection escalates tool access
+# PART 2: The Risk - Prompt injection escalates tool access
 # =============================================================================
 
 print("=" * 60)
-print("PART 2: The Risk — Prompt Injection Tool Escalation")
+print("PART 2: The Risk - Prompt Injection Tool Escalation")
 print("=" * 60)
 
 print("""
@@ -77,78 +78,90 @@ print("""
 """)
 
 # =============================================================================
-# PART 3: With Vouch — Every tool call is signed with agent identity
+# PART 3: With Vouch Protocol - Every tool call is signed with agent identity
 # =============================================================================
 
 print("=" * 60)
-print("PART 3: Google ADK WITH Vouch")
+print("PART 3: Google ADK WITH Vouch Protocol")
 print("=" * 60)
 
-identity = generate_identity(domain="adk-banking-agent.example.com")
-signer = Signer(private_key=identity.private_key_jwk, did=identity.did)
-print(f"\n   Agent Identity: {signer.get_did()[:50]}...")
+# A did:key identity kept in memory (nothing is hosted).
+agent = vouch.Agent(persist=False)
+print(f"\n   Agent Identity: {agent.did[:50]}...")
+
+
+def sign_tool_call(signer, call):
+    """Sign one tool call: the tool is the action, the agent name is the target."""
+    return signer.sign(
+        {
+            "action": call["tool"],
+            "target": call["agent"],
+            "resource": "https://adk.example.com/tools",
+            "args": call["args"],
+        }
+    )
+
 
 signed_calls = []
 print("\n   Signing all tool calls:\n")
 for call in tool_calls:
-    token = signer.sign(call)
-    signed_calls.append({"token": token, "tool": call["tool"]})
-    print(f"   {call['tool']} → Token: {token[:45]}...")
+    credential = sign_tool_call(agent, call)
+    signed_calls.append(credential)
+    print(f"   {call['tool']} -> signed, proof {credential['proof']['proofValue'][:25]}...")
 
 print("\n   Verify agent action audit trail:\n")
-for entry in signed_calls:
-    is_valid, passport = Verifier.verify(entry["token"], signer.get_public_key_jwk())
+for credential in signed_calls:
+    is_valid, passport = vouch.verify(credential, public_key=agent.public_key_jwk)
     if is_valid and passport:
-        tool = passport.payload.get("tool")
-        agent = passport.payload.get("agent")
-        print(f"   ✅ {agent} → {tool} — signed by {passport.iss[:30]}...")
+        print(f"   OK {passport.target} -> {passport.action}, signed by {passport.issuer[:30]}...")
 
 # =============================================================================
-# PART 4: Try the Attack Again — Unauthorized escalation is caught
+# PART 4: Try the Attack Again - Unauthorized escalation is caught
 # =============================================================================
 
 print(f"\n{'=' * 60}")
-print("PART 4: Attack Defeated — Escalation Detected")
+print("PART 4: Attack Defeated - Escalation Detected")
 print("=" * 60)
 
-# With Vouch, the execution layer can enforce policy:
-# "transfer_funds over $1000 requires a separate authorization token"
+# With Vouch Protocol, the execution layer can enforce policy:
+# "transfer_funds over $1000 requires a separate authorization"
 
 # The agent signs the escalated transfer
-escalated_token = signer.sign(escalated_call)
-is_valid, passport = Verifier.verify(escalated_token, signer.get_public_key_jwk())
+escalated = sign_tool_call(agent, escalated_call)
+is_valid, passport = vouch.verify(escalated, public_key=agent.public_key_jwk)
 
 if is_valid and passport:
-    amount = passport.payload["args"]["amount"]
-    tool = passport.payload["tool"]
-    to_account = passport.payload["args"]["to_account"]
-    print(f"\n   Agent signed: {tool} → ${amount} to {to_account}")
+    amount = passport.intent["args"]["amount"]
+    tool = passport.action
+    to_account = passport.intent["args"]["to_account"]
+    print(f"\n   Agent signed: {tool} -> ${amount} to {to_account}")
     print("\n   Execution layer policy check:")
     print(f"   - Tool: {tool}")
     print(f"   - Amount: ${amount} (threshold: $1000)")
     print(f"   - Recipient: {to_account} (not in approved list)")
 
     if amount > 1000:
-        print("\n   ❌ POLICY VIOLATION — transfer over $1000 requires human approval")
-        print("   The signed token PROVES the agent made this call (not a forgery)")
-        print("   but policy enforcement blocks it. The token becomes evidence")
+        print("\n   POLICY VIOLATION - transfer over $1000 requires human approval")
+        print("   The signed credential PROVES the agent made this call (not a forgery)")
+        print("   but policy enforcement blocks it. The credential becomes evidence")
         print("   for investigating the prompt injection.")
 
-# Show the legitimate $100 transfer still works
-legit_token = signed_calls[1]["token"]
-is_valid, passport = Verifier.verify(legit_token, signer.get_public_key_jwk())
+# Show the legitimate $100 transfer still works (replay_store=False: accepted above)
+is_valid, passport = vouch.verify(
+    signed_calls[1], public_key=agent.public_key_jwk, replay_store=False
+)
 if is_valid and passport:
-    amount = passport.payload["args"]["amount"]
-    print(f"\n   Legitimate transfer (${amount}) still valid? True ✅")
-    print("   Under threshold, approved recipient — executes normally.")
+    amount = passport.intent["args"]["amount"]
+    print(f"\n   Legitimate transfer (${amount}) still valid? {is_valid}")
+    print("   Under threshold, approved recipient: executes normally.")
 
 print("""
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 TAKEAWAY: ADK agents have access to sensitive tools. Prompt
 injection can trick them into unauthorized actions.
-Without Vouch, you can't distinguish legitimate from injected calls.
-With Vouch, every call is signed — creating cryptographic evidence.
-Execution policies can inspect signed tokens to enforce limits,
+Without Vouch Protocol, you can't distinguish legitimate from injected calls.
+With Vouch Protocol, every call is signed - creating cryptographic evidence.
+Execution policies can inspect signed credentials to enforce limits,
 block suspicious actions, and generate forensic audit trails.
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """)

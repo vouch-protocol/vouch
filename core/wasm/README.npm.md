@@ -61,6 +61,10 @@ Two Node-specific notes:
    await init({ module_or_path: readFileSync(wasmPath) });
    ```
 
+   Save it as an `.mjs` file, or as a `.js` file in a package whose
+   `package.json` has `"type": "module"`, since it uses `import` and top-level
+   `await`.
+
 2. Key generation and ML-DSA signing need a CSPRNG. Browsers expose it natively;
    under Node ESM you must make Web Crypto global before calling those functions
    (verification and deterministic signing do not need this):

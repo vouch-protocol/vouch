@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-01_hello_world.py - Your First Vouch Credential
+01_hello_world.py - Your First Vouch Protocol Credential
 
 The simplest possible example of Vouch Protocol v1.0: sign an action as a W3C
 Verifiable Credential with a Data Integrity proof (eddsa-jcs-2022), then verify
@@ -12,9 +12,11 @@ Run: python 01_hello_world.py
 import vouch
 
 # An Agent bundles a fresh identity with its signer, so there is one object to
-# pass around. The intent binds the action to a concrete resource; every Vouch
-# credential requires action, target, and resource.
-agent = vouch.Agent("example.com")
+# pass around. With no domain the identity is a did:key, so nothing needs to be
+# hosted, and persist=False keeps it in memory. The intent binds the action to a
+# concrete resource; every Vouch Protocol credential requires action, target,
+# and resource.
+agent = vouch.Agent(persist=False)
 print(f"🔑 Generated identity with DID: {agent.did}")
 
 signed = agent.sign(

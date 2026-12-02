@@ -7,6 +7,121 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-01
+
+This release makes the first run work as the docs describe, with nothing hosted. It ships as
+`vouch-protocol` 3.3.0 and `vouch-mcp` 3.3.0 on PyPI, `@vouch-protocol-official/sdk` 4.3.0 on npm,
+and the Go sidecar 0.3.0. The upgrade notes are under "Upgrading" below.
+
+### Added
+
+- `vouch whoami` prints the DID of the saved identity on one line, ready to hand to
+  `vouch delegate --to` on another machine. `vouch whoami --did <DID>` checks that identity is
+  saved and prints it.
+- `vouch did-document` prints the DID document a did:web identity hosts at
+  `https://<domain>/.well-known/did.json`, or writes it with `--out did.json`. It lists the
+  Ed25519 signing key, and `--post-quantum` adds the post-quantum key for an identity that
+  signs with both proofs.
+- `vouch.autosign.identity_problem()` returns the reason `protect()` and `autosign()` could not
+  find an identity to sign as (none saved: "no identity is saved: run `vouch init`", several
+  saved and none named, a locked identity with no passphrase set, a damaged identity file, a
+  did:key in `VOUCH_DID` that is not the key in `VOUCH_PRIVATE_KEY`), or `None` when an
+  identity was found.
+- `vouch onboard --post-quantum` lists the identity's post-quantum key (`#key-2`) in the
+  `did.json` it writes, the sidecar commands it prints then carry `--hybrid`, and the
+  verifier it generates (Python, TypeScript or Go) carries the same ML-DSA-44 public key and
+  checks both proofs.
+- `CredentialGate` and `VouchGate` take `mldsa44_keys={did: ML-DSA-44 public key}` for
+  issuers that sign with both proofs. A credential from a listed issuer must carry the
+  post-quantum proof, and it is checked with that key.
+- `examples/run_all.sh` runs every Python example with a time limit and a temporary home
+  folder, and `.github/workflows/examples.yml` runs it in CI. The few examples that need a
+  server or network are skipped by name, each with its reason, and still checked for syntax.
+  An example that stops only because an optional module is not installed is reported as
+  skipped with the module's name; `VOUCH_EXAMPLES_STRICT=1` (set in CI) counts it as a failure.
+
+### Changed
+
+- TypeScript SDK: post-quantum support is included. `@noble/post-quantum` is now a regular
+  dependency, so hybrid credentials sign and verify with no extra install, and a chain
+  whose issuer publishes an ML-DSA-44 key verifies out of the box.
+- `vouch init` without `--domain` makes a did:key identity, its DID made from the key the
+  same way `vouch.Agent()` makes it. The DID carries its own public key, so what it signs
+  verifies offline with nothing hosted, and a fresh `vouch init` goes straight on to
+  `vouch sign`, `vouch delegate`, `vouch verify` and the sidecar. Running it again keeps the
+  saved identity. `vouch init --domain example.org` makes `did:web:example.org` as before,
+  and now says where its DID document is served and how to make it.
+- `vouch init --add-post-quantum-key` with no `--did` adds the key to the only saved identity.
+- `vouch.Agent()` with a password (or `VOUCH_KEY_PASSWORD`) saves its identity to the
+  encrypted file store in `~/.vouch/keys` when the OS keyring is not usable, as its docstring
+  describes, so the CLI and the sidecars find it.
+- `vouch verify` reads the key of a did:web identity saved in your local keystore, for the
+  credential's issuer and for the issuers of its grants, and says so: "Key from your local
+  keystore for <DID>; other machines resolve it from <URL>". When no key can be found, the
+  refusal names the DID and the fix: host the DID document (`vouch did-document`), use a
+  did:key identity, or pass `--key`. A grant chain that ends at a root you have not trusted
+  names that root: run `vouch trust <root DID>`.
+- The untrusted-root refusal of `vouch.verify` and the TypeScript `verify` names the chain's
+  root DID: "the chain's starting point is not trusted: run `vouch trust <root DID>`", with
+  "(it is not one of the trusted roots)" added when trusted roots were given. The reason codes
+  are unchanged, and `untrusted_root_reason()` / `untrustedRootReason()` build the text.
+- `vouch init --env` prints the saved identity's key as environment variables, creating and
+  saving an identity first when there is none. It never makes a second key for a DID.
+- `vouch sign` and `vouch delegate` warn when the key from the environment or `--key` differs
+  from the key saved for the same DID.
+- With several saved identities, every command (CLI, `protect()`, `autosign()` and the
+  sidecars) asks for `--did` or `VOUCH_DID` and lists the identities, with no menu and no
+  traceback. `VOUCH_KEY_PASSPHRASE` and `VOUCH_KEY_PASSWORD` are both read everywhere, and
+  `VOUCH_KEY_PASSPHRASE` wins when both are set.
+- The Go and TypeScript sidecars read `VOUCH_DID` to name the saved identity (and the DID of
+  `VOUCH_ED25519_SEED`) when `--did` is not given, as the Python sidecar does. `VOUCH_PRIVATE_KEY`
+  is read by the Python sidecar only, and the other two refuse it with a message that says what
+  to use instead.
+- `vouch init --domain` checks the domain the way `vouch trust` does (a lower-case host, with
+  optional path segments, no scheme and no `did:`) and says what is wrong. A port is written the
+  did:web way: `--domain agent.example.org:8443` makes `did:web:agent.example.org%3A8443`, the
+  DID `vouch trust agent.example.org:8443` saves. `localhost` (and any `*.localhost` name) is
+  refused, since verifiers elsewhere cannot fetch its DID document.
+- `protect()` and `autosign()` sign nothing and log the reason when the saved identity is
+  ambiguous, locked or damaged. `current_credential()` is `None` after a call that could not
+  be signed.
+- The MCP `sign` tool, when a call is refused for lack of rules, answers with a `fix` that
+  names `VOUCH_RULES` and gives a minimal JSON rules file. A YAML rules file without PyYAML
+  says "YAML rules need PyYAML: pip install pyyaml". A rules file with no rules for the server's
+  DID gives a `fix` that names that DID and the entry to add.
+- `vouch onboard` writes a `did.json` that lists the Ed25519 key (`#key-1`) only, and its
+  sidecar commands match. The post-quantum key (`#key-2`) is listed with `--post-quantum`.
+- `Signer` and `Signer.from_backend`, `resolve_signer()` (and so `protect()`), `vouch sign` and
+  `vouch delegate` refuse a did:key DID with a key that is not the one it names, and say which
+  did:key the key has: "<DID> is the did:key of a different key; this key's did:key is <DID>".
+  `resolve_signer()` then signs nothing and never falls back to a saved identity.
+- `vouch init` prints a `protect()` example that runs as printed. With several identities saved,
+  it names the new one with `--did` in the commands it suggests, and says to set `VOUCH_DID` for
+  `protect()`.
+- `generate_identity()` with no domain returns a did:key identity.
+- `trust_check` reads the key of a did:key issuer from the DID, offline, as `vouch.verify` does.
+- `vouch git init` says commits show Verified on GitHub once the signing key is uploaded there.
+
+### Upgrading
+
+- `vouch init` without `--domain` now makes a did:key identity. Pass `--domain example.org`
+  for a did:web identity. Identities already saved keep their DIDs.
+- `vouch onboard` lists the post-quantum key (`#key-2`) in `did.json` only with
+  `--post-quantum`. Add the flag to keep listing it, and start the sidecar with `--hybrid`
+  (the printed command has it).
+- `protect()` and `autosign()` sign nothing when the saved identity is ambiguous (several
+  saved and `VOUCH_DID` unset) or locked (no `VOUCH_KEY_PASSPHRASE`). Set `VOUCH_DID` or the
+  passphrase, and check `vouch.autosign.identity_problem()` to see why a call went unsigned.
+- `generate_identity()` with no domain returns a did:key identity. Pass the domain to get a
+  did:web identity as before.
+- A `Signer` for a did:key DID needs that DID's own key. Code that built one with another key
+  gets a `ValueError`; to make a forged credential for a test, sign with the other key's own DID
+  and edit the result.
+- `REASON_UNTRUSTED_START` and `REASON_START_NOT_LISTED` (Python and TypeScript) read
+  "<root DID>" where a refusal names the chain's root. Compare against
+  `untrusted_root_reason(root, roots_given=...)` (`untrustedRootReason(root, rootsGiven)` in
+  TypeScript), or check that the reason starts with "the chain's starting point is not trusted".
+
 ## [3.2.0] - 2026-11-30
 
 This release makes delegation chains flat. It ships as `vouch-protocol` 3.2.0 and `vouch-mcp` 3.2.0

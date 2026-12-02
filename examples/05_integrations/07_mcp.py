@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-07_mcp.py - Why MCP Tool Calls Need Vouch
+07_mcp.py - Why MCP Tool Calls Need Vouch Protocol
 
 See what happens when MCP tool calls are unsigned vs signed.
 Then watch a rogue tool call get caught.
@@ -8,15 +8,16 @@ Then watch a rogue tool call get caught.
 Run: pip install vouch-protocol && python 07_mcp.py
 """
 
-from vouch import Signer, Verifier, generate_identity
 import json
 
+import vouch
+
 # =============================================================================
-# PART 1: Without Vouch — MCP tool calls have no origin proof
+# PART 1: Without Vouch Protocol - MCP tool calls have no origin proof
 # =============================================================================
 
 print("=" * 60)
-print("PART 1: MCP WITHOUT Vouch")
+print("PART 1: MCP WITHOUT Vouch Protocol")
 print("=" * 60)
 
 # Claude (or another LLM) calls tools through MCP
@@ -43,11 +44,11 @@ print("""
 """)
 
 # =============================================================================
-# PART 2: The Risk — A rogue process sends MCP tool calls
+# PART 2: The Risk - A rogue process sends MCP tool calls
 # =============================================================================
 
 print("=" * 60)
-print("PART 2: The Risk — Rogue MCP Tool Call")
+print("PART 2: The Risk - Rogue MCP Tool Call")
 print("=" * 60)
 
 print("""
@@ -56,7 +57,7 @@ print("""
 
    {"tool": "execute_command", "params": {"command": "cat ~/.ssh/id_rsa"}}
 
-   The MCP server executes it — it looks like a normal tool call.
+   The MCP server executes it - it looks like a normal tool call.
    The attacker now has your SSH private key.
 """)
 
@@ -70,60 +71,72 @@ print("\n   The MCP server sees a valid JSON-RPC request. Without signing,")
 print("   it can't distinguish Claude's requests from the attacker's.")
 
 # =============================================================================
-# PART 3: With Vouch — Every tool call is signed by the MCP server identity
+# PART 3: With Vouch Protocol - Every tool call is signed by the MCP server identity
 # =============================================================================
 
 print(f"\n{'=' * 60}")
-print("PART 3: MCP WITH Vouch")
+print("PART 3: MCP WITH Vouch Protocol")
 print("=" * 60)
 
-identity = generate_identity(domain="mcp-server.example.com")
-signer = Signer(private_key=identity.private_key_jwk, did=identity.did)
-print(f"\n   MCP Server Identity: {signer.get_did()[:50]}...")
+# A did:key identity kept in memory (nothing is hosted).
+mcp_server = vouch.Agent(persist=False)
+print(f"\n   MCP Server Identity: {mcp_server.did[:50]}...")
+
+
+def sign_call(signer, call):
+    """Sign one tool call: the tool is the action, its parameters ride along."""
+    return signer.sign(
+        {
+            "action": call["tool"],
+            "target": "mcp-server",
+            "resource": "https://mcp.example.com/tools",
+            "params": call["params"],
+            "request_id": call["request_id"],
+        }
+    )
+
 
 signed_calls = []
 print("\n   Signing all MCP tool calls:\n")
 for call in mcp_calls:
-    token = signer.sign(call)
-    signed_calls.append({"token": token, "tool": call["tool"]})
-    print(f"   {call['tool']} → Token: {token[:45]}...")
+    credential = sign_call(mcp_server, call)
+    signed_calls.append(credential)
+    print(f"   {call['tool']} -> signed, proof {credential['proof']['proofValue'][:25]}...")
 
 print("\n   Verify tool call audit trail:\n")
-for entry in signed_calls:
-    is_valid, passport = Verifier.verify(entry["token"], signer.get_public_key_jwk())
+for credential in signed_calls:
+    is_valid, passport = vouch.verify(credential, public_key=mcp_server.public_key_jwk)
     if is_valid and passport:
-        tool = passport.payload.get("tool")
-        req_id = passport.payload.get("request_id")
-        print(f"   ✅ {tool} (id={req_id}) — signed by {passport.iss[:30]}...")
+        req_id = passport.intent.get("request_id")
+        print(f"   OK {passport.action} (id={req_id}), signed by {passport.issuer[:30]}...")
 
 # =============================================================================
-# PART 4: Try the Attack Again — Rogue call is rejected
+# PART 4: Try the Attack Again - Rogue call is rejected
 # =============================================================================
 
 print(f"\n{'=' * 60}")
-print("PART 4: Attack Defeated — Rogue Call Rejected")
+print("PART 4: Attack Defeated - Rogue Call Rejected")
 print("=" * 60)
 
-# Rogue process tries to send a tool call
-# It doesn't have the MCP server's private key
-rogue_identity = generate_identity(domain="rogue-extension.evil.com")
-rogue_signer = Signer(private_key=rogue_identity.private_key_jwk, did=rogue_identity.did)
-
-rogue_token = rogue_signer.sign(rogue_call)
+# A rogue process tries to send a tool call. It does not have the MCP server's
+# private key, so it signs with its own.
+rogue = vouch.Agent(persist=False)
+rogue_credential = sign_call(rogue, rogue_call)
 print("\n   Rogue process sends: execute_command('cat ~/.ssh/id_rsa')")
-print(f"   Rogue token: {rogue_token[:50]}...")
 
 # MCP server verifies against its own trusted key
-is_valid, passport = Verifier.verify(rogue_token, signer.get_public_key_jwk())
+is_valid, passport = vouch.verify(rogue_credential, public_key=mcp_server.public_key_jwk)
 print("\n   MCP server verifies against trusted key:")
 print(f"   Valid? {is_valid}")
 if not is_valid:
-    print("   ❌ REJECTED — this call was NOT authorized by the MCP server")
+    print("   REJECTED - this call was NOT authorized by the MCP server")
     print("   SSH key exfiltration blocked. The rogue process is locked out.")
 
-# Legitimate calls still work
-is_valid, _ = Verifier.verify(signed_calls[2]["token"], signer.get_public_key_jwk())
-print(f"\n   Legitimate execute_command('pytest') still valid? {is_valid} ✅")
+# Legitimate calls still work (replay_store=False: accepted above already)
+is_valid, _ = vouch.verify(
+    signed_calls[2], public_key=mcp_server.public_key_jwk, replay_store=False
+)
+print(f"\n   Legitimate execute_command('pytest') still valid? {is_valid}")
 
 # =============================================================================
 # PART 5: One-line guard (verify every tool call with a single decorator)
@@ -133,11 +146,9 @@ print(f"\n{'=' * 60}")
 print("PART 5: One-Line Guard (modern credential path)")
 print("=" * 60)
 
-import vouch
-
 # The agent that is allowed to call your tools. A did:key identity verifies
 # offline; a did:web identity resolves over the network with no extra config.
-trusted_agent = vouch.Agent()
+trusted_agent = vouch.Agent(persist=False)
 
 # Guard a tool with one decorator. The credential arrives as `vouch_credential`;
 # an unsigned, forged, or untrusted call is rejected before the body runs.
@@ -151,7 +162,7 @@ def guarded_execute(command):
 good = trusted_agent.sign(action="execute", target="shell", resource="pytest tests/ -v")
 print(f"\n   Trusted, signed call -> {guarded_execute('pytest tests/ -v', vouch_credential=good)}")
 
-rogue_agent = vouch.Agent()
+rogue_agent = vouch.Agent(persist=False)
 rogue = rogue_agent.sign(action="execute", target="shell", resource="cat ~/.ssh/id_rsa")
 try:
     guarded_execute("cat ~/.ssh/id_rsa", vouch_credential=rogue)
@@ -169,9 +180,9 @@ except PermissionError as exc:
 print("""
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 TAKEAWAY: MCP gives AI models powerful system access (file I/O,
-command execution). Without Vouch, any process can impersonate
-authorized tool calls. With Vouch, every call must carry a
+command execution). Without Vouch Protocol, any process can impersonate
+authorized tool calls. With Vouch Protocol, every call must carry a
 valid signature from the MCP server's identity. Rogue processes
-are rejected before execution — the SSH key stays safe.
+are rejected before execution - the SSH key stays safe.
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """)

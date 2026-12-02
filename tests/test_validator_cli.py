@@ -60,7 +60,7 @@ def did_key_agent():
     """An agent whose DID is a did:key of its own key."""
     identity = generate_identity()
     multikey = Signer(
-        private_key=identity.private_key_jwk, did="did:key:x"
+        private_key=identity.private_key_jwk, did=identity.did
     ).get_public_key_multikey()
     return Signer(private_key=identity.private_key_jwk, did="did:key:" + multikey)
 

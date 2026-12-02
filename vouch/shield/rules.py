@@ -388,8 +388,7 @@ def _parse_document(text: str, path: Path) -> Tuple[Any, Optional[str]]:
             import yaml
         except ImportError:
             return None, (
-                f"{path}: YAML rules need PyYAML. Install it with "
-                "'pip install pyyaml', or write the rules as JSON."
+                f"{path}: YAML rules need PyYAML: pip install pyyaml (or write the rules as JSON)"
             )
         try:
             return yaml.safe_load(text), None

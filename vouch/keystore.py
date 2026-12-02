@@ -25,7 +25,7 @@ import logging
 import os
 from typing import List, Optional, Protocol, runtime_checkable
 
-from vouch.keys import KeyManager, KeyPair
+from vouch.keys import KeyManager, KeyPair, passphrase_from_env
 
 logger = logging.getLogger(__name__)
 
@@ -182,13 +182,13 @@ def resolve_default_store(password: Optional[str] = None) -> Optional[KeyStore]:
     Order:
       1. ``VOUCH_KEYSTORE`` = ``memory`` | ``keyring`` | ``file`` (explicit).
       2. The OS keyring, if the ``keyring`` package is installed.
-      3. The encrypted file store, if a password is available (argument or
-         ``VOUCH_KEY_PASSWORD``).
+      3. The encrypted file store, if a password is available (argument,
+         ``VOUCH_KEY_PASSPHRASE`` or ``VOUCH_KEY_PASSWORD``).
       4. ``None`` (no secure persistence available; the caller should keep the
          identity in memory and tell the user).
     """
     choice = os.getenv("VOUCH_KEYSTORE", "").strip().lower()
-    password = password or os.getenv("VOUCH_KEY_PASSWORD")
+    password = password or passphrase_from_env()
 
     if choice == "memory":
         return MemoryKeyStore()

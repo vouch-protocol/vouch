@@ -62,11 +62,11 @@ export default function OnboardPage() {
           <div className="grid md:grid-cols-2 gap-x-12 gap-y-6 max-w-prose-wide">
             <Artifact
               name="did.json"
-              body="Standards-aligned did:web document with an Ed25519 verification method. Commit to your domain at /.well-known/did.json."
+              body="Standards-aligned did:web document with an Ed25519 verification method (and the post-quantum key with --post-quantum). Commit to your domain at /.well-known/did.json."
             />
             <Artifact
               name="~/.vouch/onboarding.json"
-              body="Persisted wizard state so you can resume across sessions and machines. Encrypted private key sits next to it in ~/.vouch/keys/."
+              body="Persisted wizard state so you can resume across sessions and machines. The private key sits next to it in ~/.vouch/keys/."
             />
             <Artifact
               name="vouch-allowlist.json"
