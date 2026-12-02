@@ -137,6 +137,9 @@ pub struct DidWebvhError {
     pub text: &'static str,
     /// The 1-based log line, or None.
     pub entry: Option<usize>,
+    /// For `deactivated`, the versionId of the log's last entry (the log
+    /// itself verified), so a caller can record it; otherwise None.
+    pub latest_version_id: Option<String>,
 }
 
 impl DidWebvhError {
@@ -145,6 +148,7 @@ impl DidWebvhError {
             code,
             text,
             entry: None,
+            latest_version_id: None,
         }
     }
 
@@ -153,10 +157,12 @@ impl DidWebvhError {
             code,
             text,
             entry: Some(entry),
+            latest_version_id: None,
         }
     }
 
-    /// `{"code": ..., "text": ..., "entry": n or null}`.
+    /// `{"code": ..., "text": ..., "entry": n or null}`. The JSON stays the
+    /// shape the shared vectors fix; `latest_version_id` is on the type only.
     pub fn to_json(&self) -> Value {
         json!({"code": self.code, "text": self.text, "entry": self.entry})
     }
@@ -2185,7 +2191,13 @@ fn resolve_version(
     let last_index = verified.entries.len() - 1;
     let last = &verified.after[last_index];
     if index == last_index && last.deactivated {
-        return Err(DidWebvhError::new(DEACTIVATED, "the DID is deactivated"));
+        // The whole log verified, so its latest version is known: a caller
+        // records it, and a log from before the deactivation is then refused.
+        let mut error = DidWebvhError::new(DEACTIVATED, "the DID is deactivated");
+        error.latest_version_id = verified.entries[last_index]["versionId"]
+            .as_str()
+            .map(str::to_string);
+        return Err(error);
     }
     let selected = &verified.entries[index];
     let first = &verified.entries[0];
