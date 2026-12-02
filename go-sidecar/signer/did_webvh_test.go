@@ -951,3 +951,68 @@ func TestDIDWebVHMultihash(t *testing.T) {
 		t.Fatal("multihash")
 	}
 }
+
+// A log that ends in a deactivation is refused, but its last version is
+// still recorded: the log from before the deactivation is refused after.
+func TestResolveDIDWebVHRemembersADeactivation(t *testing.T) {
+	k1 := newWebvhTestKey(t, 1)
+	l := newWebvhLog(t, map[string]any{"updateKeys": []any{k1.mk}}, webvhDocument(webvhTestDIDTemplate, k1.mk, ""), "2025-01-01T00:00:00Z", k1)
+	before := l.bytes()
+	l.add(map[string]any{"deactivated": true, "updateKeys": []any{}}, webvhDocument("{DID}", k1.mk, ""), "2025-01-02T00:00:00Z", k1)
+	serve := l.bytes()
+	fetch := func(string) ([]byte, error) { return serve, nil }
+	record, _ := NewMemoryVersionRecord(0)
+	_, err := ResolveDIDWebVH(l.did, fetch, record, webvhNow(t), DIDWebVHOptions{})
+	wantWebvhError(t, err, DIDWebVHDeactivated, "the DID is deactivated", 0)
+	var refused *DIDWebVHError
+	if !errors.As(err, &refused) || refused.LatestVersionID != l.prevID {
+		t.Fatalf("latest version %+v, want %q", refused, l.prevID)
+	}
+	if v, _ := record.Get(l.did); v != l.prevID {
+		t.Fatalf("record %q, want %q", v, l.prevID)
+	}
+	serve = before
+	_, err = ResolveDIDWebVH(l.did, fetch, record, webvhNow(t), DIDWebVHOptions{})
+	wantWebvhError(t, err, DIDWebVHInvalidDID, "the DID log is older than a version seen before", 0)
+	if webvhFail(DIDWebVHNotFound, "x", 0).LatestVersionID != "" {
+		t.Fatal("other refusals carry no version")
+	}
+}
+
+type sharedWebvhRecord struct {
+	first, later string
+	reads        int
+	puts         []string
+}
+
+func (r *sharedWebvhRecord) Get(string) (string, bool) {
+	r.reads++
+	if r.reads == 1 {
+		return r.first, true
+	}
+	return r.later, true
+}
+
+func (r *sharedWebvhRecord) Put(_, versionID string) error {
+	r.puts = append(r.puts, versionID)
+	return nil
+}
+
+// Two verifiers share a record: this one read version 1, the other put
+// version 3 before this one finished with a version 2 log. Version 3 stays.
+func TestResolveDIDWebVHNeverMovesASharedRecordBack(t *testing.T) {
+	k1 := newWebvhTestKey(t, 1)
+	l := newWebvhLog(t, map[string]any{"updateKeys": []any{k1.mk}}, webvhDocument(webvhTestDIDTemplate, k1.mk, ""), "2025-01-01T00:00:00Z", k1)
+	first := l.prevID
+	l.add(map[string]any{}, webvhDocument("{DID}", k1.mk, ""), "2025-01-02T00:00:00Z", k1)
+	two := l.bytes()
+	l.add(map[string]any{}, webvhDocument("{DID}", k1.mk, ""), "2025-01-03T00:00:00Z", k1)
+	shared := &sharedWebvhRecord{first: first, later: l.prevID}
+	result, err := ResolveDIDWebVH(l.did, func(string) ([]byte, error) { return two, nil }, shared, webvhNow(t), DIDWebVHOptions{})
+	if err != nil || result.VersionNumber != 2 {
+		t.Fatalf("%+v %v", result, err)
+	}
+	if len(shared.puts) != 0 {
+		t.Fatalf("the shared record was put %v", shared.puts)
+	}
+}

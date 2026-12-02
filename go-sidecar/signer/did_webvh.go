@@ -143,6 +143,9 @@ type DIDWebVHError struct {
 	Code  string
 	Text  string
 	Entry int
+	// LatestVersionID is, for deactivated, the versionId of the log's last
+	// entry (the log itself verified); otherwise empty.
+	LatestVersionID string
 }
 
 func (e *DIDWebVHError) Error() string { return e.Text }
@@ -1526,7 +1529,11 @@ func verifyWebvhLog(did string, log []byte, now time.Time, opts DIDWebVHOptions,
 
 	last := after[len(after)-1]
 	if index == len(entries)-1 && last.deactivated {
-		return nil, webvhFail(DIDWebVHDeactivated, "the DID is deactivated", 0)
+		// The whole log verified, so its latest version is known: a caller
+		// records it, and a log from before the deactivation is then refused.
+		deactivated := webvhFail(DIDWebVHDeactivated, "the DID is deactivated", 0)
+		deactivated.LatestVersionID = entries[len(entries)-1].versionID
+		return nil, deactivated
 	}
 	selected := entries[index]
 	watchers := make([]string, len(last.watchers))
@@ -1897,17 +1904,35 @@ func ResolveDIDWebVH(did string, fetch DIDLogFetcher, record DIDWebVHVersionReco
 	}
 	result, err := verifyWebvhLog(did, body, now, opts, deadline)
 	if err != nil {
+		// A log that verifies but ends in a deactivation is recorded too, so
+		// a copy of the log from before the deactivation is refused later.
+		var refused *DIDWebVHError
+		if record != nil && errors.As(err, &refused) && refused.LatestVersionID != "" {
+			if putErr := recordWebvhLatest(record, did, refused.LatestVersionID); putErr != nil {
+				return nil, putErr
+			}
+		}
 		return nil, err
 	}
 	if err := checkWebvhDeadline(deadline); err != nil {
 		return nil, err
 	}
 	if record != nil {
-		if err := record.Put(did, result.LatestVersionID); err != nil {
+		if err := recordWebvhLatest(record, did, result.LatestVersionID); err != nil {
 			return nil, err
 		}
 	}
 	return result, nil
+}
+
+// recordWebvhLatest records versionID for did unless the record already holds
+// a later version (another verifier sharing the record may have put one since
+// this one read it).
+func recordWebvhLatest(record DIDWebVHVersionRecord, did, versionID string) error {
+	if current, ok := record.Get(did); ok && webvhVersionNumberOf(current) > webvhVersionNumberOf(versionID) {
+		return nil
+	}
+	return record.Put(did, versionID)
 }
 
 // resolveWebvhForVerifier returns the latest state of a did:webvh DID for
