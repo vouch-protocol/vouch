@@ -215,3 +215,78 @@ def test_did_log_refuses_a_saved_log_that_was_changed(home):
     saved.unlink()
     missing = _vouch(home, "did-log")
     assert missing.returncode == 1 and "no DID log is saved" in missing.stderr
+
+
+# ---------------------------------------------------------------------------
+# `vouch verify` and did:webvh: the saved log, --did-log, and the refusals.
+# The domain is .invalid, so a log that is not read here is never found.
+# ---------------------------------------------------------------------------
+
+WEBVH_HOST = "agent.invalid"
+WEBVH_URL = f"https://{WEBVH_HOST}/.well-known/did.jsonl"
+
+
+def _signed_by_new_webvh(home: Path):
+    made = _vouch(home, "init", "--webvh", WEBVH_HOST, "--yes")
+    assert made.returncode == 0, made.stderr
+    did = _did_of(made.stdout)
+    signed = _vouch(home, "sign", "read")
+    assert signed.returncode == 0, signed.stderr
+    (home / "cred.json").write_text(signed.stdout, encoding="utf-8")
+    return did
+
+
+def test_vouch_verify_reads_the_log_saved_beside_the_identity(home):
+    did = _signed_by_new_webvh(home)
+    checked = _vouch(home, "verify", "cred.json")
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+    assert "✅ VALID" in checked.stdout
+    assert (
+        f"DID log for {did} read from your local keystore; other machines fetch it from {WEBVH_URL}"
+        in checked.stdout
+    )
+
+
+def test_vouch_verify_elsewhere_says_where_the_log_goes_and_takes_a_log_file(home, tmp_path):
+    did = _signed_by_new_webvh(home)
+    assert _vouch(home, "did-log", "--out", "did.jsonl").returncode == 0
+    other = tmp_path / "other"
+    other.mkdir()
+    credential = str(home / "cred.json")
+
+    refused = _vouch(other, "verify", credential)
+    assert refused.returncode == 1
+    assert f"no key was found for {did}" in refused.stdout
+    assert f"Its key is read from its DID log at {WEBVH_URL}" in refused.stdout
+    assert "--did-log did.jsonl" in refused.stdout
+    assert "Only did:key" not in refused.stdout
+
+    log_file = str(home / "did.jsonl")
+    checked = _vouch(other, "verify", credential, "--did-log", log_file)
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+    assert f"DID log for {did} read from {log_file}" in checked.stdout
+
+
+def test_vouch_verify_says_why_a_given_log_does_not_verify(home, tmp_path):
+    did = _signed_by_new_webvh(home)
+    assert _vouch(home, "did-log", "--out", "did.jsonl").returncode == 0
+    entry = json.loads((home / "did.jsonl").read_text(encoding="utf-8"))
+    entry["versionTime"] = "2020-01-01T00:00:00Z"
+    edited = tmp_path / "edited.jsonl"
+    edited.write_text(json.dumps(entry) + "\n", encoding="utf-8")
+    other = tmp_path / "other"
+    other.mkdir()
+
+    refused = _vouch(other, "verify", str(home / "cred.json"), "--did-log", str(edited))
+    assert refused.returncode == 1
+    assert f"The DID log for {did} from {edited} does not verify:" in refused.stdout
+
+
+def test_vouch_verify_refuses_a_did_log_that_is_not_one(home, tmp_path):
+    _signed_by_new_webvh(home)
+    missing = _vouch(home, "verify", "cred.json", "--did-log", str(tmp_path / "missing.jsonl"))
+    assert missing.returncode == 1 and "cannot use --did-log" in missing.stderr
+    other = tmp_path / "other.jsonl"
+    other.write_text('{"state": {"id": "did:web:example.com"}}\n', encoding="utf-8")
+    not_a_log = _vouch(home, "verify", "cred.json", "--did-log", str(other))
+    assert not_a_log.returncode == 1 and "is not a did:webvh log" in not_a_log.stderr

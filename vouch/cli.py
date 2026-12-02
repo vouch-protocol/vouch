@@ -1109,13 +1109,64 @@ def _no_key_lines(did: str, signed: str, can_pass_key: bool) -> List[str]:
         lines.append("     - or use did:key identities, which need nothing hosted: `vouch init`")
         if can_pass_key:
             lines.append("     - or pass the issuer's public key with --key")
+    elif did.startswith("did:webvh:"):
+        from vouch import did_webvh
+
+        try:
+            url = did_webvh.did_webvh_to_url(did)
+        except (TypeError, ValueError):
+            url = None
+        where = f"its DID log at {url}" if url else "its DID log"
+        lines.append(f"   Its key is read from {where}, and none could be read there. To fix it:")
+        lines.append(
+            "     - host the log there: `vouch did-log --out did.jsonl` writes it, on the "
+            "machine where that identity is saved"
+        )
+        lines.append("     - or give this check the log file: --did-log did.jsonl")
+        if can_pass_key:
+            lines.append("     - or pass the issuer's public key with --key")
     elif did.startswith("did:key:"):
         lines.append("   That did:key does not hold a usable Ed25519 public key.")
     else:
-        lines.append("   Only did:key and did:web DIDs are looked up.")
+        lines.append("   Only did:key, did:web and did:webvh DIDs are looked up.")
         if can_pass_key:
             lines.append("   Pass the issuer's public key with --key.")
     return lines
+
+
+def _did_log_dids(body: bytes) -> List[str]:
+    """The did:webvh DIDs a DID log names (the ``id`` of each entry's
+    state), in order and without repeats. Lines that are not entries are
+    skipped: the log itself is checked when it is used."""
+    from vouch import did_webvh
+
+    dids: List[str] = []
+    for line in body.splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        state = entry.get("state") if isinstance(entry, dict) else None
+        did = state.get("id") if isinstance(state, dict) else None
+        if did_webvh.is_did_webvh(did) and did not in dids:
+            dids.append(did)
+    return dids
+
+
+def _read_did_log(path: str) -> bytes:
+    """A did:webvh log file, at most the hard byte cap.
+
+    Raises:
+      OSError: it cannot be read.
+      ValueError: it is larger than the cap.
+    """
+    from vouch import did_webvh
+
+    with open(path, "rb") as f:
+        body = f.read(did_webvh.HARD_MAX_BYTES + 1)
+    if len(body) > did_webvh.HARD_MAX_BYTES:
+        raise ValueError("it is larger than a DID log may be (5 MiB)")
+    return body
 
 
 def _chain_issuers(credential: Any) -> List[str]:
@@ -1143,9 +1194,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     The signature is always checked. With --key that key is used for the
     credential's issuer. Otherwise each signer's key comes from its DID
-    (did:key offline, did:web from its DID document), except a did:web
-    identity saved in the local keystore: its saved public key is used, and
-    the output says so.
+    (did:key offline, did:web from its DID document, did:webvh from its
+    DID log), except a did:web identity saved in the local keystore: its
+    saved public key is used, and the output says so. A did:webvh log is
+    read from a --did-log file, or from beside a did:webvh identity saved by
+    `vouch init --webvh`, before it is fetched; the log is checked either
+    way, and the output says where it came from.
     """
     public_key = args.key or os.environ.get("VOUCH_PUBLIC_KEY")
     # --trust (repeatable); without it the verifier reads VOUCH_TRUSTED_ROOTS,
@@ -1190,6 +1244,49 @@ def cmd_verify(args: argparse.Namespace) -> int:
             except (FileNotFoundError, IdentityError):
                 return None
 
+        # did:webvh logs this check reads here instead of fetching them: each
+        # --did-log file, then the log `vouch init --webvh` saved beside a
+        # did:webvh identity in the local keystore. url -> (DID, log, where).
+        from vouch import did_webvh
+
+        local_logs: Dict[str, Tuple[str, bytes, str]] = {}
+        for path in getattr(args, "did_log", None) or []:
+            try:
+                body = _read_did_log(path)
+            except (OSError, ValueError) as e:
+                print(f"Error: cannot use --did-log {path}: {e}", file=sys.stderr)
+                return 1
+            dids = _did_log_dids(body)
+            if not dids:
+                print(
+                    f"Error: --did-log {path} is not a did:webvh log (no entry names a "
+                    "did:webvh DID)",
+                    file=sys.stderr,
+                )
+                return 1
+            for did in dids:
+                local_logs[did_webvh.did_webvh_to_url(did)] = (did, body, path)
+        if km is not None:
+            for did in _saved_webvh_dids(km):
+                url = did_webvh.did_webvh_to_url(did)
+                if url in local_logs:
+                    continue
+                try:
+                    body = _read_did_log(_webvh_log_path(km, did))
+                except (OSError, ValueError):
+                    continue
+                local_logs[url] = (did, body, "your local keystore")
+        # The DIDs whose log was read here, in the order they were used.
+        logs_used: List[str] = []
+
+        def did_log_fetcher(url: str) -> bytes:
+            hit = local_logs.get(url)
+            if hit is None:
+                return did_webvh._fetch_log(url, 10.0, did_webvh.WebvhLimits().max_bytes, True)
+            if hit[0] not in logs_used:
+                logs_used.append(hit[0])
+            return hit[1]
+
         # Each run is its own process, so an in-memory replay store would
         # remember nothing from one run to the next: this inspection check
         # does not use one (and so it can also show a long-lived credential
@@ -1201,6 +1298,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
             mldsa44_key_resolver=keystore_post_quantum_key,
             trusted_roots=trusted_roots,
             replay_store=False,
+            did_log_fetcher=did_log_fetcher if local_logs else None,
         )
         valid, passport = outcome
         issuer = _credential_issuer(credential)
@@ -1215,6 +1313,22 @@ def cmd_verify(args: argparse.Namespace) -> int:
             f"{_did_web_url(did)}"
             for did in from_keystore
         ]
+        by_did = {entry[0]: entry for entry in local_logs.values()}
+        for did in logs_used:
+            _, body, where = by_did[did]
+            url = did_webvh.did_webvh_to_url(did)
+            if valid:
+                keystore_notes.append(
+                    f"   DID log for {did} read from {where}; other machines fetch it from {url}"
+                )
+                continue
+            # Say exactly why a local log was not good enough.
+            try:
+                did_webvh.verify_did_webvh_log(did, body)
+            except Exception as e:  # noqa: BLE001 - shown to the user as the reason
+                keystore_notes.append(f"   The DID log for {did} from {where} does not verify: {e}")
+            else:
+                keystore_notes.append(f"   DID log for {did} read from {where}")
 
         if valid and passport:
             if args.json:
@@ -2998,6 +3112,15 @@ def main(argv: "list[str] | None" = None) -> int:
         help=(
             "A trusted starting point for a delegation chain (repeatable). Without it, "
             "VOUCH_TRUSTED_ROOTS or the list saved with 'vouch trust' is used"
+        ),
+    )
+    p_verify.add_argument(
+        "--did-log",
+        action="append",
+        metavar="FILE",
+        help=(
+            "A did:webvh log file (did.jsonl) to read instead of fetching it, for example "
+            "before it is hosted (repeatable). The log is still checked"
         ),
     )
     p_verify.add_argument("--json", action="store_true", help="Output as JSON")
