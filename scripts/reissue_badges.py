@@ -53,7 +53,7 @@ _ADOPTER_INPUTS = (
 )
 
 # How long to wait for a dispatched run to show up, and how often to look.
-FIND_RUN_SECONDS = 120
+FIND_RUN_SECONDS = 600
 POLL_SECONDS = 4
 
 Runner = Callable[[Sequence[str]], Tuple[int, str]]
@@ -123,47 +123,53 @@ def _parse_time(value: str) -> Optional[datetime]:
         return None
 
 
+def _list_runs(job: Job, runner: Runner) -> Optional[list]:
+    """The workflow's latest dispatched runs, or None when gh cannot say."""
+    code, out = runner(
+        [
+            "gh",
+            "run",
+            "list",
+            "--workflow",
+            job.workflow,
+            "--event",
+            "workflow_dispatch",
+            "--limit",
+            "20",
+            "--json",
+            "databaseId,createdAt",
+        ]
+    )
+    if code != 0:
+        return None
+    try:
+        runs = json.loads(out or "[]")
+    except ValueError:
+        return None
+    return [r for r in runs if isinstance(r, dict) and "databaseId" in r]
+
+
+def known_runs(job: Job, runner: Runner) -> set:
+    """The ids of the workflow's dispatched runs that exist before a dispatch."""
+    return {str(r["databaseId"]) for r in (_list_runs(job, runner) or [])}
+
+
 def find_run(
     job: Job,
-    since: datetime,
+    known: set,
     runner: Runner,
     sleep: Callable[[float], None] = time.sleep,
     timeout: float = FIND_RUN_SECONDS,
 ) -> Optional[str]:
     """The id of the run the dispatch started: the newest dispatched run of
-    the workflow created at or after ``since``."""
+    the workflow whose id was not there before the dispatch. Ids, not
+    times, so a local clock that differs from GitHub's cannot hide it."""
     waited = 0.0
     while waited <= timeout:
-        code, out = runner(
-            [
-                "gh",
-                "run",
-                "list",
-                "--workflow",
-                job.workflow,
-                "--event",
-                "workflow_dispatch",
-                "--limit",
-                "10",
-                "--json",
-                "databaseId,createdAt",
-            ]
-        )
-        if code == 0:
-            try:
-                runs = json.loads(out or "[]")
-            except ValueError:
-                runs = []
-            fresh = [
-                r
-                for r in runs
-                if isinstance(r, dict)
-                and (_parse_time(r.get("createdAt", "")) or since - timedelta(days=1))
-                >= since - timedelta(seconds=5)
-            ]
-            if fresh:
-                newest = max(fresh, key=lambda r: r.get("createdAt", ""))
-                return str(newest["databaseId"])
+        fresh = [r for r in (_list_runs(job, runner) or []) if str(r["databaseId"]) not in known]
+        if fresh:
+            newest = max(fresh, key=lambda r: (r.get("createdAt", ""), int(r["databaseId"])))
+            return str(newest["databaseId"])
         sleep(POLL_SECONDS)
         waited += POLL_SECONDS
     return None
@@ -178,11 +184,11 @@ def run_all(
 ) -> int:
     for number, job in enumerate(jobs, 1):
         print(f"[{number}/{len(jobs)}] {job.label}: {job.workflow}")
-        since = clock().replace(microsecond=0)
+        known = known_runs(job, runner)
         code, _ = runner(job.dispatch(ref))
         if code != 0:
             return _stop(jobs, number, "the dispatch failed")
-        run_id = find_run(job, since, runner, sleep)
+        run_id = find_run(job, known, runner, sleep)
         if run_id is None:
             return _stop(jobs, number, "the run did not show up")
         code, _ = runner(["gh", "run", "watch", run_id, "--exit-status", "--interval", "10"])
