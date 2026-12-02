@@ -407,8 +407,8 @@ mod credentials_with_a_log {
         let log = c["log"].as_str().unwrap();
         let last: Value = serde_json::from_str(log.trim_end().lines().last().unwrap()).unwrap();
         let now = vouch_core::time::parse_protocol_time_ns("2026-11-30T00:00:00Z").unwrap();
-        let err = did_webvh::verify_log(did, log.as_bytes(), now, &VerifyOptions::new())
-            .unwrap_err();
+        let err =
+            did_webvh::verify_log(did, log.as_bytes(), now, &VerifyOptions::new()).unwrap_err();
         assert_eq!(err.code, did_webvh::DEACTIVATED);
         assert_eq!(err.latest_version_id.as_deref(), last["versionId"].as_str());
         // Other refusals carry none, and the JSON shape is unchanged.
