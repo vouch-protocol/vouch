@@ -231,7 +231,11 @@ public class VouchTests
         return (kp.RootElement.GetProperty("seed_b64").GetString()!, kp.RootElement.GetProperty("public_b64").GetString()!);
     }
 
-    private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    // The shared vectors hold cases nested past System.Text.Json's default
+    // depth of 64 on purpose (the depth limit is one of the things tested).
+    private static readonly JsonDocumentOptions VectorReading = new() { MaxDepth = 256 };
+
+    private static JsonElement Parse(string json) => JsonDocument.Parse(json, VectorReading).RootElement.Clone();
 
     [Fact]
     public void VerifyWithRootsNamesTheChainsStartingPoint()
