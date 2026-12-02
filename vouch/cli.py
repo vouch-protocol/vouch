@@ -2857,8 +2857,8 @@ def main(argv: "list[str] | None" = None) -> int:
         "--webvh",
         metavar="DOMAIN",
         help=(
-            "Make a did:webvh identity hosted on DOMAIN (example.com, example.com:8443 or "
-            "example.com/a/path); `vouch did-log` writes the log to host"
+            "Make a did:webvh identity hosted on DOMAIN (yourdomain.com, yourdomain.com:8443 or "
+            "yourdomain.com/a/path); `vouch did-log` writes the log to host"
         ),
     )
     p_init.add_argument(

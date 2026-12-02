@@ -2185,7 +2185,9 @@ def test_create_log_refuses_bad_arguments():
 
     from vouch import Signer
 
-    broken = Signer.from_backend(did="did:key:x", public_key=mk(100), sign=lambda data: b"short")
+    broken = Signer.from_backend(
+        did="did:web:example.com", public_key=mk(100), sign=lambda data: b"short"
+    )
     with pytest.raises(ValueError, match="no Ed25519 signature"):
         did_webvh.create_log(broken, "example.com", now=T0)
 
