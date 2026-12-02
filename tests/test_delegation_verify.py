@@ -543,17 +543,20 @@ def test_a_chain_with_no_trusted_roots_anywhere_is_refused(parties, chain, monke
     assert verify_delegation_chain(leaf) == "untrusted_principal"
     outcome = Verifier.verify(leaf, public_key=_key(parties["b"]))
     assert outcome == (False, None)
+    # The reason names the chain's own starting point and the command that trusts it.
+    root_did = parties["root"].did
     assert outcome.reason == (
-        "the chain's starting point is not trusted: run `vouch trust yourcompany.com`"
+        f"the chain's starting point is not trusted: run `vouch trust {root_did}`"
     )
     # Named, it verifies; named wrongly, the reason says so.
-    assert Verifier.verify(
-        leaf, public_key=_key(parties["b"]), trusted_roots=[parties["root"].did]
-    )[0]
+    assert Verifier.verify(leaf, public_key=_key(parties["b"]), trusted_roots=[root_did])[0]
     wrong = Verifier.verify(
         leaf, public_key=_key(parties["b"]), trusted_roots=[parties["mallory"].did]
     )
-    assert wrong.reason.startswith("the chain's starting point is not trusted")
+    assert wrong.reason == (
+        f"the chain's starting point is not trusted: run `vouch trust {root_did}` "
+        "(it is not one of the trusted roots)"
+    )
 
 
 def test_a_chain_takes_its_roots_from_the_environment(parties, chain, monkeypatch):

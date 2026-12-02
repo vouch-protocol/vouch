@@ -52,13 +52,14 @@ type identity struct {
 // keyOptions is everything that can say which identity to use.
 type keyOptions struct {
 	did         string    // --did; may be empty when the key source names the DID
+	envDID      string    // VOUCH_DID: the identity to use when --did is not given
 	keyPath     string    // --key
 	seedHex     string    // VOUCH_ED25519_SEED
 	dev         bool      // --dev
 	keystoreDir string    // where `vouch init` saves identities; "" when unknown
 	random      io.Reader // source of the --dev key
 
-	// passphrase is VOUCH_KEY_PASSPHRASE. It opens a locked identity in the
+	// passphrase is VOUCH_KEY_PASSPHRASE (or VOUCH_KEY_PASSWORD). It opens a locked identity in the
 	// keystore. When it is set, an unlocked file is refused, so a locked file
 	// swapped for an unlocked one is noticed instead of used.
 	passphrase string
@@ -115,7 +116,8 @@ func resolveIdentityKey(o keyOptions) (identity, error) {
 		return identity{did: did, seed: seed, source: keyFromFile, mldsa44: pq, fileNamesIdentity: fileDID != ""}, nil
 
 	case o.seedHex != "":
-		if o.did == "" {
+		did := chosenDID(o)
+		if did == "" {
 			return identity{}, fmt.Errorf("--did is required with %s", seedEnv)
 		}
 		// The decode error is not wrapped: it would echo part of the secret.
@@ -123,7 +125,7 @@ func resolveIdentityKey(o keyOptions) (identity, error) {
 		if err != nil || len(seed) != ed25519.SeedSize {
 			return identity{}, fmt.Errorf("%s must be %d hex characters", seedEnv, ed25519.SeedSize*2)
 		}
-		return identity{did: o.did, seed: seed, source: keyFromEnv}, nil
+		return identity{did: did, seed: seed, source: keyFromEnv}, nil
 
 	case o.dev:
 		if o.did == "" {
@@ -136,8 +138,18 @@ func resolveIdentityKey(o keyOptions) (identity, error) {
 		return identity{did: o.did, seed: seed, source: keyEphemeral}, nil
 
 	default:
-		return identityFromKeystore(o.keystoreDir, o.did, o.passphrase, o.askPassphrase)
+		return identityFromKeystore(o.keystoreDir, chosenDID(o), o.passphrase, o.askPassphrase)
 	}
+}
+
+// chosenDID is --did, or VOUCH_DID when --did is not given. As in the Python
+// sidecar, it names the saved identity and the DID of VOUCH_ED25519_SEED; a
+// --key file and --dev take the DID from --did only.
+func chosenDID(o keyOptions) string {
+	if o.did != "" {
+		return o.did
+	}
+	return o.envDID
 }
 
 // reconcileDID settles the DID when both the command line and the key file may
@@ -294,7 +306,7 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 func noKeyError(did string) error {
 	if did == "" {
 		return errors.New(
-			"no signing key found: create an identity with `vouch init --domain <your domain>`, " +
+			"no signing key found: create an identity with `vouch init`, " +
 				"or pass --key <file>. For local testing, --did did:web:localhost --dev uses a throwaway key",
 		)
 	}

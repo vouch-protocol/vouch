@@ -3,6 +3,77 @@
 Two complementary mechanisms, used together in most production
 deployments.
 
+## Start here: revocation offline (nothing hosted)
+
+Two ways to take back what you handed out, both shown here with in-memory
+did:key identities and nothing hosted.
+
+A lost device. The root enrolls each device, and a `DeviceRegistry` remembers
+the ones you revoke. `verify_delegated_chain` then refuses every chain issued
+by or delegated to a revoked device:
+
+```python
+from vouch import Agent, DeviceRegistry, enroll_device, verify_delegated_chain
+
+root = Agent(persist=False)     # your root identity (a did:key)
+phone = Agent(persist=False)    # a device, with its own key
+registry = DeviceRegistry()
+
+grant = enroll_device(
+    root, device_did=phone.did, action="charge", target="api.bank",
+    resource="https://api.bank/invoices",
+)
+registry.enroll(phone.did, grant)
+
+def phone_charges(invoice):
+    action = phone.sign(
+        action="charge", target="api.bank",
+        resource=f"https://api.bank/invoices/{invoice}", parent_credential=grant,
+    )
+    return verify_delegated_chain(
+        [grant, action],
+        trusted_roots={root.did: root.public_key_jwk},
+        revoked=registry.is_revoked,
+    )
+
+print(phone_charges(41).ok)   # True
+registry.revoke(phone.did)    # the phone is lost
+result = phone_charges(42)
+print(result.ok, result.reason)   # False, and the reason names the revoked device
+```
+
+One credential. The issuer gives the credential a slot in a status list, and
+to revoke it, sets that slot and signs the list again. `status_fetch=` hands
+the verifier the list; here a dict stands in for the web server that serves
+it:
+
+```python
+import vouch
+from vouch import Signer, StatusList, build_status_list_entry, generate_identity
+
+issuer = Signer.from_keypair(generate_identity())   # a did:key issuer
+LIST_URL = "https://issuer.example/status/1"         # where the list would be served
+status_list = StatusList(status_list_id=LIST_URL)
+
+index = status_list.allocate_index()
+credential = issuer.sign(
+    intent={"action": "read", "target": "calendar", "resource": "calendar/alice"},
+    credential_status=build_status_list_entry(
+        status_list_credential=LIST_URL, status_list_index=index,
+    ),
+)
+
+hosted = {}   # stands in for the web server that serves the list
+hosted[LIST_URL] = issuer.sign_status_list(status_list)
+ok, _ = vouch.verify(credential, status_fetch=hosted.get, replay_store=False)
+print(ok)   # True
+
+status_list.revoke(index)
+hosted[LIST_URL] = issuer.sign_status_list(status_list)
+outcome = vouch.verify(credential, status_fetch=hosted.get, replay_store=False)
+print(outcome[0], outcome.reason)   # False revoked
+```
+
 ## DID-level revocation: kill an entire identity
 
 When a private key is compromised or an agent is decommissioned, revoke
@@ -64,7 +135,7 @@ from vouch import (
 )
 
 # Load or create the status list
-store = FilesystemStatusListStore("/var/lib/vouch/status-1.json")
+store = FilesystemStatusListStore("status-1.json")  # any folder your service can write to
 try:
     status_list = store.load()
 except FileNotFoundError:

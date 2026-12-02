@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-06_streamlit.py - Why Streamlit AI Dashboards Need Vouch
+06_streamlit.py - Why Streamlit AI Dashboards Need Vouch Protocol
 
 See what happens when AI dashboard actions are unsigned vs signed.
 Then watch a falsified AI response get caught.
@@ -8,15 +8,17 @@ Then watch a falsified AI response get caught.
 Run: pip install vouch-protocol && python 06_streamlit.py
 """
 
-from vouch import Signer, Verifier, generate_identity
+import copy
 import json
 
+import vouch
+
 # =============================================================================
-# PART 1: Without Vouch — Dashboard actions have no verifiable record
+# PART 1: Without Vouch Protocol - Dashboard actions have no verifiable record
 # =============================================================================
 
 print("=" * 60)
-print("PART 1: Streamlit Dashboard WITHOUT Vouch")
+print("PART 1: Streamlit Dashboard WITHOUT Vouch Protocol")
 print("=" * 60)
 
 # A typical AI-powered dashboard session
@@ -38,23 +40,23 @@ for entry in session_log:
 print("""
    Problem: The session log is just an array of dicts.
    - If the AI said "$12.5M" but someone later claims it said "$20M", who's right?
-   - The export could be modified after download — no integrity proof
-   - Session logs are mutable — anyone with DB access can edit them
+   - The export could be modified after download - no integrity proof
+   - Session logs are mutable - anyone with DB access can edit them
    - For regulated industries (finance, healthcare), this is a compliance gap
 """)
 
 # =============================================================================
-# PART 2: The Risk — AI response is falsified after the fact
+# PART 2: The Risk - AI response is falsified after the fact
 # =============================================================================
 
 print("=" * 60)
-print("PART 2: The Risk — Falsified AI Response")
+print("PART 2: The Risk - Falsified AI Response")
 print("=" * 60)
 
 print("""
    Scenario: The AI forecast said "$12.5M". A trader makes decisions
    based on this. The trade goes wrong. The trader edits the session
-   log to make it look like the AI said "$20M" — shifting blame to
+   log to make it look like the AI said "$20M" - shifting blame to
    the AI system.
 
    Original log entry:
@@ -72,97 +74,103 @@ print("\n   Both are plain JSON. In a dispute, there's no way to prove")
 print("   which version is authentic. The AI can't defend itself.")
 
 # =============================================================================
-# PART 3: With Vouch — Every dashboard action is signed
+# PART 3: With Vouch Protocol - Every dashboard action is signed
 # =============================================================================
 
 print(f"\n{'=' * 60}")
-print("PART 3: Streamlit Dashboard WITH Vouch")
+print("PART 3: Streamlit Dashboard WITH Vouch Protocol")
 print("=" * 60)
 
-identity = generate_identity(domain="streamlit-dashboard.example.com")
-signer = Signer(private_key=identity.private_key_jwk, did=identity.did)
-print(f"\n   Dashboard Identity: {signer.get_did()[:50]}...")
+# A did:key identity kept in memory (nothing is hosted).
+dashboard = vouch.Agent(persist=False)
+print(f"\n   Dashboard Identity: {dashboard.did[:50]}...")
+
+SESSION = "https://dashboard.example.com/sessions/q3-forecast"
+
+
+def sign_action(signer, action, target, **details):
+    """Sign one dashboard action: what happened, to what, with its details."""
+    return signer.sign({"action": action, "target": target, "resource": SESSION, **details})
+
 
 audit_log = []
 print("\n   Signing all session actions:\n")
 
 # Sign user query
-query_payload = {
-    "action": "query",
-    "user": "alice@corp.com",
-    "input": "What's our Q3 revenue forecast?",
-}
-query_token = signer.sign(query_payload)
-audit_log.append(("User Query", query_token))
-print(f"   [Query] → Token: {query_token[:45]}...")
+query_credential = sign_action(
+    dashboard,
+    "query",
+    "alice@corp.com",
+    input="What's our Q3 revenue forecast?",
+)
+audit_log.append(("User Query", query_credential))
+print("   [Query] signed")
 
 # Sign AI response
-response_payload = {
-    "action": "ai_response",
-    "model": "gpt-4",
-    "output": "Q3 forecast: $12.5M based on pipeline",
-    "confidence": 0.87,
-}
-response_token = signer.sign(response_payload)
-audit_log.append(("AI Response", response_token))
-print(f"   [AI Response] → Token: {response_token[:45]}...")
+response_credential = sign_action(
+    dashboard,
+    "ai_response",
+    "gpt-4",
+    output="Q3 forecast: $12.5M based on pipeline",
+    confidence=0.87,
+)
+audit_log.append(("AI Response", response_credential))
+print("   [AI Response] signed")
 
 # Sign data export
-export_payload = {"action": "export", "user": "alice@corp.com", "format": "csv", "rows": 1250}
-export_token = signer.sign(export_payload)
-audit_log.append(("Data Export", export_token))
-print(f"   [Export] → Token: {export_token[:45]}...")
+export_credential = sign_action(dashboard, "export", "alice@corp.com", format="csv", rows=1250)
+audit_log.append(("Data Export", export_credential))
+print("   [Export] signed")
 
 print("\n   Verify session audit log:\n")
-for label, token in audit_log:
-    is_valid, passport = Verifier.verify(token, signer.get_public_key_jwk())
+for label, credential in audit_log:
+    is_valid, passport = vouch.verify(credential, public_key=dashboard.public_key_jwk)
     if is_valid and passport:
-        action = passport.payload.get("action")
-        print(f"   ✅ {label}: action={action} | DID={passport.iss[:30]}...")
+        print(f"   OK {label}: action={passport.action} | DID={passport.issuer[:30]}...")
 
 # =============================================================================
-# PART 4: Try the Attack Again — Falsified response is caught
+# PART 4: Try the Attack Again - Falsified response is caught
 # =============================================================================
 
 print(f"\n{'=' * 60}")
-print("PART 4: Attack Defeated — Falsification Detected")
+print("PART 4: Attack Defeated - Falsification Detected")
 print("=" * 60)
 
-# The signed AI response token contains the ORIGINAL output
-is_valid, passport = Verifier.verify(response_token, signer.get_public_key_jwk())
+# The signed AI response contains the ORIGINAL output
+# (replay_store=False: it was accepted above already)
+is_valid, passport = vouch.verify(
+    response_credential, public_key=dashboard.public_key_jwk, replay_store=False
+)
 if is_valid and passport:
-    signed_output = passport.payload.get("output")
+    signed_output = passport.intent.get("output")
     print(f'\n   Signed AI response: "{signed_output}"')
     print('   Trader claims AI said: "Q3 forecast: $20M based on pipeline"')
     print("\n   The cryptographic record proves the AI said $12.5M, not $20M.")
-    print("   The token is immutable — it can't be edited without invalidating")
-    print("   the signature. The trader's falsification attempt fails.")
 
-# Can the trader forge a new token with $20M?
-attacker_identity = generate_identity(domain="trader-laptop.local")
-attacker_signer = Signer(private_key=attacker_identity.private_key_jwk, did=attacker_identity.did)
+# The trader edits the signed record to say $20M. The signature no longer fits.
+edited = copy.deepcopy(response_credential)
+edited["credentialSubject"]["intent"]["output"] = "Q3 forecast: $20M based on pipeline"
+outcome = vouch.verify(edited, public_key=dashboard.public_key_jwk, replay_store=False)
+print(f"\n   Edited record still valid? {outcome[0]} ({outcome.reason})")
+print("   The credential cannot be edited without invalidating the signature.")
 
-forged_token = attacker_signer.sign(
-    {
-        "action": "ai_response",
-        "model": "gpt-4",
-        "output": "Q3 forecast: $20M based on pipeline",
-    }
-)
+# Can the trader forge a new credential with $20M?
+trader = vouch.Agent(persist=False)
+forged = sign_action(trader, "ai_response", "gpt-4", output="Q3 forecast: $20M based on pipeline")
 
-print("\n   Trader forges a new token with $20M...")
-is_valid, _ = Verifier.verify(forged_token, signer.get_public_key_jwk())
+print("\n   Trader forges a new credential with $20M...")
+is_valid, _ = vouch.verify(forged, public_key=dashboard.public_key_jwk)
 print(f"   Valid against dashboard's trusted key? {is_valid}")
 if not is_valid:
-    print("   ❌ REJECTED — not signed by the dashboard's identity")
+    print("   REJECTED - not signed by the dashboard's identity")
     print("   The original $12.5M response stands as the authentic record.")
 
 print("""
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 TAKEAWAY: AI dashboards generate advice that drives decisions.
-Without Vouch, session logs can be edited to shift blame.
-With Vouch, every query, response, and export carries an
+Without Vouch Protocol, session logs can be edited to shift blame.
+With Vouch Protocol, every query, response, and export carries an
 immutable cryptographic signature. What the AI actually said
-is provable — protecting both users and the AI system.
+is provable - protecting both users and the AI system.
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """)

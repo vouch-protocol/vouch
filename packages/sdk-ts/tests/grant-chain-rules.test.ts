@@ -309,7 +309,9 @@ describe('fleet chains with embedded chains', () => {
     result = await fleet([g1, g2n, g3n, nestedLeaf], trusted);
     expect(result.ok, result.reason).toBe(true);
     const g3 = (await sign(p.b, gi(p.c.did), { parentCredential: g2n, validSeconds: 900 })) as unknown as Obj;
-    result = await fleet([g1, g2n, g3, leaf], trusted);
+    // Signed after g3, so its window starts inside g3's.
+    const leafUnderG3 = await sign(p.c, ci(), { validSeconds: 300 });
+    result = await fleet([g1, g2n, g3, leafUnderG3], trusted);
     expect(result.ok, result.reason).toBe(true);
     // The same nested sub-grant one place later does not follow on.
     expect((await fleet([g1, g2n, g2n, g3n, leaf], trusted)).reason).toBe(

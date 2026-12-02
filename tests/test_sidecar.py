@@ -46,6 +46,7 @@ def temp_keystore(tmp_path, monkeypatch):
         sidecar.PRIVATE_KEY_ENV,
         sidecar.DID_ENV,
         sidecar.PASSPHRASE_ENV,
+        sidecar.PASSWORD_ENV,
         sidecar.TOKEN_ENV,
         sidecar.HOST_ENV,
         sidecar.DEFAULT_VALIDITY_ENV,
@@ -646,6 +647,21 @@ def parse(*argv):
     return parser.parse_args(list(argv))
 
 
+@pytest.mark.parametrize("bad", ["65536", "189128381", "-1", "abc", "1.5", ""])
+def test_port_outside_the_valid_range_is_refused(bad, capsys):
+    with pytest.raises(SystemExit) as exc:
+        parse("--port", bad)
+    assert exc.value.code == 2
+    assert "port" in capsys.readouterr().err
+
+
+def test_port_in_range_is_accepted():
+    # 0 asks the system for a free port; the startup line names the real one.
+    assert parse("--port", "0").port == 0
+    assert parse("--port", "1").port == 1
+    assert parse("--port", "65535").port == 65535
+
+
 def test_build_sidecar_from_flags(temp_keystore, tmp_path, monkeypatch):
     stored()
     allowlist = tmp_path / "vouch-allowlist.json"
@@ -1006,7 +1022,7 @@ def test_did_key_of_another_key_is_refused_for_local_keys(temp_keystore):
     other = (
         "did:key:"
         + vouch.Signer(
-            private_key=generate_identity().private_key_jwk, did="did:key:x"
+            private_key=generate_identity().private_key_jwk, did="did:web:placeholder.example"
         ).get_public_key_multikey()
     )
     with pytest.raises(SidecarError, match="different key"):

@@ -24,6 +24,7 @@ import {
   REASON_KEY_NOT_DID_KEY,
   REASON_NO_KEY,
   REASON_START_NOT_LISTED,
+  untrustedRootReason,
   Verifier,
   verify,
   verifyDelegationChain,
@@ -183,7 +184,10 @@ describe('D30 the chain is pre-checked before anything is fetched', () => {
       },
     };
     const r = await Verifier.verify(c, undefined, 30, { ...base, ...spy, allowDidResolution: true, trustedRoots: ['did:web:other.example'] });
-    expect(r.error).toBe(REASON_START_NOT_LISTED);
+    expect(r.error).toBe(untrustedRootReason(root.didKey, true));
+    expect(r.error).toBe(
+      `the chain's starting point is not trusted: run \`vouch trust ${root.didKey}\` (it is not one of the trusted roots)`
+    );
     const broken = JSON.parse(JSON.stringify(c));
     broken.credentialSubject.delegationChain[0].subject = 'did:key:someone-else';
     const r2 = await Verifier.verify(sign(broken, leaf), undefined, 30, { ...base, ...spy, trustedRoots: [root.didKey] });

@@ -39,7 +39,7 @@ import {
 } from './data-integrity';
 import type { DataIntegrityProof } from './data-integrity';
 
-// @noble/post-quantum is an OPTIONAL peer dependency. It is loaded lazily on
+// @noble/post-quantum is a dependency of this package. It is loaded lazily on
 // first use (not at module load) so that importing the SDK never requires it
 // to be installed, and so the package imports cleanly under ESM. We pin to
 // ^0.4 because that line ships a CJS build resolvable via `createRequire`.

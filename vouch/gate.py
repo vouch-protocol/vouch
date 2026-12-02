@@ -17,7 +17,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Union
 
-from vouch.verifier import CredentialPassport, MissingMLDSA44KeyError, Verifier
+from vouch.trusted_roots import TrustedRootError, normalize_root
+from vouch.verifier import (
+    CredentialPassport,
+    MissingMLDSA44KeyError,
+    Verifier,
+    _coerce_mldsa44_public_key,
+    _issuer_did,
+    _parse_credential,
+)
 
 
 @dataclass
@@ -48,6 +56,10 @@ class CredentialGate:
       * otherwise the issuer's key is resolved automatically from ``did:web``
         (set ``allow_did_resolution=False`` to forbid network resolution).
 
+    For an issuer that signs with both proofs (Ed25519 and ML-DSA-44), give
+    its ML-DSA-44 key in ``mldsa44_keys=``: its credentials must then carry
+    the post-quantum proof too.
+
     Optional intent policy - reject a credential whose intent does not match:
 
       * ``require_action`` / ``require_target`` / ``require_resource`` - exact
@@ -66,6 +78,7 @@ class CredentialGate:
         check_status: bool = True,
         trusted_roots: Optional[Any] = None,
         replay_store: Optional[Any] = None,
+        mldsa44_keys: Optional[Dict[str, Union[bytes, str]]] = None,
     ) -> None:
         """
         Args:
@@ -86,6 +99,14 @@ class CredentialGate:
             (valid 12 hours or less) it accepts until it expires, so the same credential can never be used twice (an
             in-memory store of its own by default). If you run more than one
             server, give them one shared store; False turns it off.
+          mldsa44_keys: ``{did: ML-DSA-44 public key}`` (a Multikey or the
+            1312 raw bytes), offline, for issuers that sign with both proofs.
+            A credential from an issuer listed here must carry the
+            post-quantum proof, and it is checked with this key.
+
+        Raises:
+          ValueError: an entry of ``mldsa44_keys`` is not a DID (or domain)
+            with an ML-DSA-44 public key.
         """
         self._public_key = public_key
         self._allow_did_resolution = allow_did_resolution
@@ -94,6 +115,18 @@ class CredentialGate:
         self._require_resource = require_resource
         self._check_status = check_status
         self._trusted_roots = trusted_roots
+        self._mldsa44_keys: Dict[str, Union[bytes, str]] = {}
+        for did, key in (mldsa44_keys or {}).items():
+            try:
+                name = normalize_root(did)
+            except TrustedRootError as e:
+                raise ValueError(f"mldsa44_keys: {e}") from None
+            if _coerce_mldsa44_public_key(key) is None:
+                raise ValueError(
+                    f"mldsa44_keys: the key for {name} is not an ML-DSA-44 public key "
+                    "(a Multikey or 1312 raw bytes)"
+                )
+            self._mldsa44_keys[name] = key
 
         if trusted_keys:
             # An offline allowlist: only these issuers, with these keys.
@@ -116,11 +149,23 @@ class CredentialGate:
         if not credential:
             return GateResult(ok=False, reason="missing credential")
 
+        # The ML-DSA-44 key of an issuer that signs with both proofs; with it
+        # given, a credential without the post-quantum proof is refused.
+        mldsa44_key = None
+        if self._mldsa44_keys:
+            try:
+                parsed = _parse_credential(credential)
+            except Exception:  # defensive: an unreadable body is refused below
+                parsed = None
+            issuer = _issuer_did(parsed) if parsed is not None else None
+            mldsa44_key = self._mldsa44_keys.get(issuer) if issuer else None
+
         try:
             outcome = self._verifier._check(
                 credential,
                 public_key=self._public_key,
                 trusted_roots=self._trusted_roots,
+                mldsa44_public_key=mldsa44_key,
             )
         except MissingMLDSA44KeyError:
             return GateResult(ok=False, reason="no ML-DSA-44 key to check the post-quantum proof")

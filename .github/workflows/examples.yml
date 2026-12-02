@@ -1,0 +1,45 @@
+name: Examples
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'examples/**'
+      - 'vouch/**'
+      - 'pyproject.toml'
+      - '.github/workflows/examples.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'examples/**'
+      - 'vouch/**'
+      - 'pyproject.toml'
+      - '.github/workflows/examples.yml'
+
+jobs:
+  examples:
+    name: Run every example (Python 3.12)
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up Python 3.12
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.12'
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        # media: image and QR examples. numpy and scipy: the audio example.
+        # requests: the Hasura example.
+        pip install -e ".[media]" numpy scipy requests
+
+    - name: Run every example
+      # Fails the job if any example fails or runs past its 60 second limit.
+      # The skip list, with the reason for each entry, is in examples/run_all.sh.
+      # Strict: an example that is missing a module fails here too, since every
+      # optional package the examples use is installed above.
+      env:
+        VOUCH_EXAMPLES_STRICT: '1'
+      run: bash examples/run_all.sh

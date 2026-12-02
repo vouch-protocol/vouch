@@ -42,6 +42,9 @@ Tools:
     reputation         Compute an agent's reputation score from its outcomes.
     attribute          Attribute authorship from a signed attribution manifest.
 
+The sign tool signs only what the Shield rules file (VOUCH_RULES) allows. With
+no rules file it signs nothing, and its reply says how to add one.
+
 Run (stdio, for Claude Desktop / Cursor):
     VOUCH_PRIVATE_KEY=... VOUCH_DID=... vouch-mcp
 
@@ -86,7 +89,12 @@ except ImportError:
             f"(import error: {exc})"
         )
 
-from vouch.autosign import resolve_signer, sign_intent
+from vouch.autosign import (
+    NO_IDENTITY_PROBLEM,
+    identity_problem,
+    resolve_signer,
+    sign_intent,
+)
 
 _HOST = os.getenv("VOUCH_MCP_HOST", "127.0.0.1")
 _PORT = int(os.getenv("VOUCH_MCP_PORT", "8080"))
@@ -101,6 +109,69 @@ _aat_gate_cache: dict = {}
 # Shield rules. Without a rules file Shield holds no authority and denies all.
 _RULES_PATH = os.getenv("VOUCH_RULES")
 _shield_cache: dict = {}
+
+_NO_IDENTITY = (
+    "Error: no Vouch identity configured. Set VOUCH_PRIVATE_KEY and VOUCH_DID, or run 'vouch init'."
+)
+
+
+def _no_identity_message() -> str:
+    """Why this server has no identity to sign with, and what to do. With
+    nothing saved at all, the answer also names the environment settings an
+    MCP client can pass instead."""
+    problem = identity_problem()
+    if problem and problem != NO_IDENTITY_PROBLEM:
+        return f"Error: {problem}."
+    return _NO_IDENTITY
+
+
+def _rules_example(did: str, action: str, target: str, resource: str) -> str:
+    """A minimal rules file that allows exactly this one action, as JSON."""
+    return json.dumps(
+        {
+            "version": 2,
+            "deny_default": True,
+            "rules": [
+                {
+                    "did": did,
+                    "allow": [{"action": action, "target": target, "resource": resource}],
+                }
+            ],
+        },
+        separators=(",", ":"),
+    )
+
+
+def _rules_fix(
+    decision, did: str, action: str, target: str, resource: str, *, own_did: bool = False
+) -> Optional[str]:
+    """What to do about a refusal that comes from the rules setup rather than
+    the rules themselves, or None.
+
+    With no rules file the server signs nothing (deny by default), so the fix
+    names VOUCH_RULES and gives a minimal file for this action. A rules file
+    that could not be loaded gives its cause, for example that YAML rules need
+    PyYAML. With ``own_did`` (the sign tool), a rules file with no rules for
+    the DID this server signs as names that DID and the entry to add.
+    """
+    from vouch.shield.rules import REASON_MALFORMED_RULES, REASON_UNKNOWN_DID
+
+    if not _RULES_PATH:
+        return (
+            "no rules file is set, so this server signs nothing: set VOUCH_RULES to a rules "
+            "file; minimal JSON example: " + _rules_example(did, action, target, resource)
+        )
+    if decision.reason == REASON_MALFORMED_RULES:
+        cause = _shield().rules.malformed_reason
+        if cause:
+            return cause
+    if decision.reason == REASON_UNKNOWN_DID and own_did:
+        return (
+            f"the rules file ({_RULES_PATH}) has no rules for {did}, the DID this server "
+            "signs as: add an entry for it; minimal JSON example: "
+            + _rules_example(did, action, target, resource)
+        )
+    return None
 
 
 def _shield():
@@ -212,15 +283,16 @@ def sign(
         valid_seconds: How long the credential stays valid, in seconds.
             Leave it out for the default of five minutes.
 
+    Signing needs a rules file (VOUCH_RULES) that allows the action. Without
+    one every request is refused, and the refusal carries a "fix" with a
+    minimal rules file for the action asked for.
+
     Returns:
         A compact JSON Vouch Credential to attach as a 'Vouch-Credential' header.
     """
     signer = resolve_signer()
     if signer is None:
-        return (
-            "Error: no Vouch identity configured. Set VOUCH_PRIVATE_KEY and "
-            "VOUCH_DID, or run 'vouch init'."
-        )
+        return _no_identity_message()
     resolved_resource = resource or target
     if valid_seconds is not None and (
         isinstance(valid_seconds, bool) or not isinstance(valid_seconds, int) or valid_seconds < 1
@@ -235,16 +307,19 @@ def sign(
         signer.get_did(), action=action, target=target, resource=resolved_resource
     )
     if not decision.allow:
-        return json.dumps(
-            {
-                "error": "refused",
-                "reason": decision.reason,
-                "action": action,
-                "target": target,
-                "resource": resolved_resource,
-            },
-            separators=(",", ":"),
+        refusal = {
+            "error": "refused",
+            "reason": decision.reason,
+            "action": action,
+            "target": target,
+            "resource": resolved_resource,
+        }
+        fix = _rules_fix(
+            decision, signer.get_did(), action, target, resolved_resource, own_did=True
         )
+        if fix:
+            refusal["fix"] = fix
+        return json.dumps(refusal, separators=(",", ":"))
 
     intent = {"action": action, "target": target, "resource": resolved_resource}
     try:
@@ -385,10 +460,7 @@ def create_session(
     """
     signer = resolve_signer()
     if signer is None:
-        return (
-            "Error: no Vouch identity configured. Set VOUCH_PRIVATE_KEY and "
-            "VOUCH_DID, or run 'vouch init'."
-        )
+        return _no_identity_message()
     try:
         from vouch import data_integrity
         from vouch.vc import build_session_voucher
@@ -476,7 +548,7 @@ def get_identity() -> str:
     """Return this agent's DID (Decentralized Identifier)."""
     signer = resolve_signer()
     if signer is None:
-        return "No Vouch identity configured. Set VOUCH_DID or run 'vouch init'."
+        return _no_identity_message()
     return f"Agent DID: {signer.did}"
 
 
@@ -850,10 +922,7 @@ def delegate(
     """
     signer = resolve_signer()
     if signer is None:
-        return (
-            "Error: no Vouch identity configured. Set VOUCH_PRIVATE_KEY and "
-            "VOUCH_DID, or run 'vouch init'."
-        )
+        return _no_identity_message()
     try:
         from vouch import delegate as _delegate
         from vouch import grant_chain as _grant_chain
@@ -920,6 +989,9 @@ def check_action(
     decision = _shield().check(did, action=action, target=target, resource=resource)
     if decision.allow:
         return f"ALLOW: {action} on {resource} (rule {decision.rule_id})."
+    fix = _rules_fix(decision, did, action, target, resource)
+    if fix:
+        return f"DENY: {decision.reason}. {fix[0].upper()}{fix[1:]}"
     return f"DENY: {decision.reason}"
 
 
@@ -1100,10 +1172,7 @@ def disclose_ai_origin(content_hash: str, content_ref: Optional[str] = None) -> 
     """
     signer = resolve_signer()
     if signer is None:
-        return (
-            "Error: no Vouch identity configured. Set VOUCH_PRIVATE_KEY and "
-            "VOUCH_DID, or run 'vouch init'."
-        )
+        return _no_identity_message()
     try:
         credential = sign_intent(
             "disclose",
@@ -1154,10 +1223,7 @@ def create_authority_state(
     """
     signer = resolve_signer()
     if signer is None:
-        return (
-            "Error: no Vouch identity configured. Set VOUCH_PRIVATE_KEY and "
-            "VOUCH_DID, or run 'vouch init'."
-        )
+        return _no_identity_message()
     try:
         from vouch.authority_state import sign_authority_state
 

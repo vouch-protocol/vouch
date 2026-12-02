@@ -842,8 +842,10 @@ def test_wizard_reports_a_damaged_identity(temp_keystore, tmp_path, capsys):
 
 @pytest.mark.parametrize("password", [None, PASSWORD])
 def test_wizard_publishes_the_saved_post_quantum_key(
-    temp_keystore, tmp_path, monkeypatch, password
+    temp_keystore, tmp_path, monkeypatch, capsys, password
 ):
+    """With --post-quantum, did.json lists #key-2 and the sidecar command it
+    prints signs with both proofs, so the two agree."""
     from vouch import onboard
 
     monkeypatch.setattr(onboard, "STATE_PATH", tmp_path / "state.json")
@@ -854,7 +856,11 @@ def test_wizard_publishes_the_saved_post_quantum_key(
     out = tmp_path / "out"
     out.mkdir()
     args = types.SimpleNamespace(
-        quick=True, domain="agent.example.com", non_interactive=True, out_dir=str(out)
+        quick=True,
+        domain="agent.example.com",
+        non_interactive=True,
+        out_dir=str(out),
+        post_quantum=True,
     )
 
     assert onboard.cmd_onboard(args) == 0
@@ -864,6 +870,11 @@ def test_wizard_publishes_the_saved_post_quantum_key(
     second = [m for m in doc["verificationMethod"] if m["id"] == f"{DID}#key-2"]
     assert second and second[0]["publicKeyMultibase"] == pq(keys).public_key
     assert f"{DID}#key-2" in doc["assertionMethod"]
+    printed = capsys.readouterr().out
+    assert f"vouch sidecar --did {DID} --hybrid --allowlist" in printed
+    assert (
+        f"vouch sidecar --did {DID} --hybrid --allowlist" in (out / "vouch-toolwire.py").read_text()
+    )
 
 
 def test_autosign_stops_on_a_damaged_identity(temp_keystore, monkeypatch, caplog):
@@ -931,16 +942,37 @@ def test_a_two_key_identity_loads_without_the_post_quantum_package(km, monkeypat
 # ---------------------------------------------------------------------------
 
 
-def _quick_onboard(tmp_path, monkeypatch):
+def _quick_onboard(tmp_path, monkeypatch, post_quantum=True):
     from vouch import onboard
 
     monkeypatch.setattr(onboard, "STATE_PATH", tmp_path / "state.json")
     out = tmp_path / "out"
     out.mkdir(exist_ok=True)
     args = types.SimpleNamespace(
-        quick=True, domain="agent.example.com", non_interactive=True, out_dir=str(out)
+        quick=True,
+        domain="agent.example.com",
+        non_interactive=True,
+        out_dir=str(out),
+        post_quantum=post_quantum,
     )
     return onboard.cmd_onboard(args), out
+
+
+def test_wizard_did_json_and_sidecar_command_agree_without_post_quantum(
+    temp_keystore, tmp_path, monkeypatch, capsys
+):
+    """By default did.json lists #key-1 only and the sidecar command signs
+    Ed25519 proofs only: a did.json with #key-2 would make verifiers refuse
+    every credential that sidecar signs."""
+    KeyManager().save_identity(generate_identity("agent.example.com", post_quantum=True))
+    rc, out = _quick_onboard(tmp_path, monkeypatch, post_quantum=False)
+    assert rc == 0
+    with open(out / "did.json") as f:
+        ids = [m["id"] for m in json.load(f)["verificationMethod"]]
+    assert ids == [f"{DID}#key-1"]
+    printed = capsys.readouterr().out
+    assert f"vouch sidecar --did {DID} --allowlist" in printed and "--hybrid" not in printed
+    assert "--hybrid" not in (out / "vouch-toolwire.py").read_text()
 
 
 def test_wizard_leaves_out_an_unchecked_key_of_a_locked_identity(

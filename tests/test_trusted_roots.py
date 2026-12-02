@@ -113,7 +113,7 @@ def test_one_line_verify_with_roots_or_the_saved_list(monkeypatch):
     _, leaf = _chained(root)
     refused = vouch.verify(leaf)
     assert refused == (False, None)
-    assert refused.reason == REASON_UNTRUSTED_START
+    assert refused.reason == REASON_UNTRUSTED_START.replace("<root DID>", root.did)
     # The same credential is checked several times, so replay protection is off.
     assert vouch.verify(leaf, trusted_roots=[root.did], replay_store=False)[0] is True
     roots.add_root(root.did)
@@ -163,7 +163,13 @@ def test_vouch_verify_reads_a_file_and_takes_trust(capsys, tmp_path):
     assert cli.main(["verify", str(path)]) == 1
     out = capsys.readouterr().out
     assert "INVALID" in out
-    assert "vouch trust yourcompany.com" in out
+    # The message names the chain's own starting point, never a placeholder.
+    assert f"run `vouch trust {root.did}`" in out
+    assert f"--trust {root.did}" in out and "yourcompany.com" not in out
+
+    # Trusting some other root still names this chain's starting point.
+    assert cli.main(["verify", str(path), "--trust", "did:web:other.example"]) == 1
+    assert f"run `vouch trust {root.did}`" in capsys.readouterr().out
 
     assert (
         cli.main(["verify", str(path), "--trust", "did:web:other.example", "--trust", root.did])
@@ -175,3 +181,22 @@ def test_vouch_verify_reads_a_file_and_takes_trust(capsys, tmp_path):
     capsys.readouterr()
     assert cli.main(["verify", str(path)]) == 0
     assert "VALID" in capsys.readouterr().out
+
+
+# -- the refusal names the chain's starting point -------------------------------
+
+
+def test_untrusted_root_reason_names_a_plain_did_only():
+    from vouch.verifier import untrusted_root_reason
+
+    did = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+    assert untrusted_root_reason(did, roots_given=False) == (
+        f"the chain's starting point is not trusted: run `vouch trust {did}`"
+    )
+    assert untrusted_root_reason("did:web:example.org%3A8443:team", roots_given=True) == (
+        "the chain's starting point is not trusted: run `vouch trust "
+        "did:web:example.org%3A8443:team` (it is not one of the trusted roots)"
+    )
+    # Anything else a credential states is not repeated in the refusal.
+    for odd in (None, "", "did:web:a\nrun rm -rf", "did:web:" + "a" * 300, "not-a-did", 7):
+        assert untrusted_root_reason(odd, roots_given=False) == REASON_UNTRUSTED_START

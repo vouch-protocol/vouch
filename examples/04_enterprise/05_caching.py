@@ -7,7 +7,8 @@ Cache public keys and verification results for performance.
 Run: python 05_caching.py
 """
 
-from vouch import Signer, Verifier, generate_identity, MemoryCache
+import vouch
+from vouch import MemoryCache
 import asyncio
 import time
 
@@ -26,10 +27,10 @@ async def main():
     cache = MemoryCache(max_size=1000, default_ttl=300)
 
     # Create an agent
-    agent_id = generate_identity(domain="api-client.example.com")
-    agent = Signer(private_key=agent_id.private_key_jwk, did=agent_id.did)
+    # A did:key identity in memory (nothing is hosted).
+    agent = vouch.Agent(persist=False)
 
-    print(f"Agent DID: {agent.get_did()}")
+    print(f"Agent DID: {agent.did}")
     print("Cache config: max_size=1000, default_ttl=300s")
 
     # =============================================================================
@@ -40,14 +41,14 @@ async def main():
 
     # Store public key in cache
     await cache.set(
-        key=f"pubkey:{agent.get_did()}",
-        value=agent.get_public_key_jwk(),
+        key=f"pubkey:{agent.did}",
+        value=agent.public_key_jwk,
         ttl=3600,  # 1 hour
     )
-    print(f"   ✅ Cached public key for {agent.get_did()}")
+    print(f"   ✅ Cached public key for {agent.did}")
 
     # Retrieve from cache
-    cached_key = await cache.get(f"pubkey:{agent.get_did()}")
+    cached_key = await cache.get(f"pubkey:{agent.did}")
     if cached_key:
         print(f"   📤 Retrieved from cache: {cached_key[:40]}...")
 
@@ -57,8 +58,8 @@ async def main():
 
     print("\n🔍 Verification with cache:")
 
-    async def verify_with_cache(token: str, did: str, cache: MemoryCache):
-        """Verify token using cached public key."""
+    async def verify_with_cache(credential: dict, did: str, cache: MemoryCache):
+        """Verify a credential using a cached public key."""
 
         # Try to get public key from cache
         cache_key = f"pubkey:{did}"
@@ -72,13 +73,13 @@ async def main():
             return {"valid": False, "error": "Key not in cache"}
 
         # Verify with cached key
-        is_valid, passport = Verifier.verify(token, public_key)
+        is_valid, passport = vouch.verify(credential, public_key=public_key)
 
         return {"valid": is_valid, "passport": passport}
 
     # Sign and verify with cache
-    token = agent.sign({"action": "test"})
-    result = await verify_with_cache(token, agent.get_did(), cache)
+    credential = agent.sign(action="test", target="demo", resource="https://example.org/demo")
+    result = await verify_with_cache(credential, agent.did, cache)
     print(f"   Result: valid={result.get('valid')}")
 
     # =============================================================================
@@ -100,11 +101,11 @@ async def main():
     print("\n🔧 Cache operations:")
 
     # Check existence
-    exists = await cache.exists(f"pubkey:{agent.get_did()}")
+    exists = await cache.exists(f"pubkey:{agent.did}")
     print(f"   Key exists: {exists}")
 
     # Delete
-    deleted = await cache.delete(f"pubkey:{agent.get_did()}")
+    deleted = await cache.delete(f"pubkey:{agent.did}")
     print(f"   Key deleted: {deleted}")
 
     # Clear all
@@ -115,22 +116,22 @@ async def main():
     print(f"   Entries after clear: {stats.get('size', 0)}")
 
     print("""
-📝 CACHING BENEFITS:
+CACHING BENEFITS:
 
 Performance:
-   • Avoid repeated DID resolution
-   • Sub-millisecond key lookups
-   • Reduce external API calls
+   - Avoid repeated DID resolution
+   - Sub-millisecond key lookups
+   - Reduce external API calls
 
 Cache Options:
-   • MemoryCache - Single instance, LRU eviction
-   • RedisCache - Distributed across instances
-   • TieredCache - L1 memory + L2 Redis
+   - MemoryCache - Single instance, LRU eviction
+   - RedisCache - Distributed across instances
+   - TieredCache - L1 memory + L2 Redis
 
 Best Practices:
-   • Cache public keys (they don't change often)
-   • Use appropriate TTL (e.g., 1 hour)
-   • Invalidate on key rotation
+   - Cache public keys (they don't change often)
+   - Use appropriate TTL (e.g., 1 hour)
+   - Invalidate on key rotation
 """)
 
 

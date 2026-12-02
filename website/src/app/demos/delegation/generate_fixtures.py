@@ -209,9 +209,10 @@ add(
     tamper={"action": ["read", "update", "delete"]},
 )
 
-# g) a grant that claims to be Alice's but is signed with Mallory's key.
-forger = Signer(private_key=keypairs["mallory"].private_key_jwk, did=alice.did)
-forged_root = forger.sign(
+# g) a grant that claims to be Alice's but is signed with Mallory's key. A
+# Signer refuses to sign as a did:key with another key, so Mallory signs the
+# grant as herself and then rewrites it to name Alice.
+forged_root = mallory.sign(
     intent={
         "action": ["read", "update", "delete"],
         "target": "calendar",
@@ -222,6 +223,9 @@ forged_root = forger.sign(
     valid_from=T0,
     valid_seconds=3600,
 )
+forged_root["issuer"] = alice.did
+forged_root["credentialSubject"]["id"] = alice.did
+forged_root["proof"]["verificationMethod"] = root_grant["proof"]["verificationMethod"]
 forged_leaf = mallory.sign(
     intent={"action": "delete", "target": "calendar", "resource": CALENDAR},
     parent_credential=forged_root,
