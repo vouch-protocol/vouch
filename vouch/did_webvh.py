@@ -208,6 +208,8 @@ class DIDWebVHError(ValueError):
         ``fetchFailed``).
       text: the fixed text, also the exception's ``str``.
       entry: the 1-based log line the problem is in, or None.
+      latest_version_id: for ``deactivated``, the versionId of the log's
+        last entry (the log itself verified); otherwise None.
     """
 
     def __init__(self, code: str, text: str, entry: Optional[int] = None) -> None:
@@ -215,6 +217,7 @@ class DIDWebVHError(ValueError):
         self.code = code
         self.text = text
         self.entry = entry
+        self.latest_version_id: Optional[str] = None
 
 
 def _fail(code: str, text: str, entry: Optional[int] = None) -> DIDWebVHError:
@@ -1308,7 +1311,11 @@ def _verify_log(
 
     last = verified.after[-1]
     if index == len(entries) - 1 and last["deactivated"]:
-        raise _fail(DEACTIVATED, "the DID is deactivated")
+        error = _fail(DEACTIVATED, "the DID is deactivated")
+        # The whole log verified, so its latest version is known: a caller
+        # records it, and a log from before the deactivation is then refused.
+        error.latest_version_id = entries[-1]["versionId"]
+        raise error
     selected = entries[index]
     metadata = {
         "versionId": selected["versionId"],
@@ -1561,23 +1568,41 @@ def _finish(
     limits: WebvhLimits,
 ) -> WebvhResolution:
     """Verify fetched bytes against the record, inside the deadline, and
-    record the log's latest version once it verifies."""
+    record the log's latest version once it verifies. A log that verifies
+    but ends in a deactivation is recorded too, before it is refused, so a
+    copy of the log from before the deactivation is refused later."""
     seen = record.get(did) if record is not None else None
-    result = _verify_log(
-        did,
-        body,
-        now=now,
-        version_id=version_id,
-        version_time=version_time,
-        version_number=version_number,
-        limits=limits,
-        seen_version_id=seen,
-        deadline=deadline,
-    )
+    try:
+        result = _verify_log(
+            did,
+            body,
+            now=now,
+            version_id=version_id,
+            version_time=version_time,
+            version_number=version_number,
+            limits=limits,
+            seen_version_id=seen,
+            deadline=deadline,
+        )
+    except DIDWebVHError as e:
+        if record is not None and e.latest_version_id is not None:
+            _record_latest(record, did, e.latest_version_id)
+        raise
     _check_deadline(deadline)
     if record is not None:
-        record.put(did, result.latest_version_id)
+        _record_latest(record, did, result.latest_version_id)
     return result
+
+
+def _record_latest(record: Any, did: str, version_id: str) -> None:
+    """Record ``version_id`` for ``did`` unless the record already holds a
+    later version (another verifier sharing the record may have put one
+    since this one read it). A shared record should also make its own
+    ``put`` keep the higher version, as :class:`MemoryVersionRecord` does."""
+    current = record.get(did)
+    if current is not None and (_version_number(current) or 0) > (_version_number(version_id) or 0):
+        return
+    record.put(did, version_id)
 
 
 def resolve_did_webvh_sync(

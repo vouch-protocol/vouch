@@ -1647,6 +1647,49 @@ def test_the_version_record_refuses_a_rollback(monkeypatch):
     assert record.get(log.did) == log.entries[2]["versionId"]
 
 
+def test_a_rollback_past_a_deactivation_is_refused(monkeypatch):
+    """A log that ends in a deactivation is refused, but its last version is
+    still recorded: the log from before the deactivation is refused after."""
+    log = gen.deactivated()
+    record = did_webvh.MemoryVersionRecord()
+    _serve(monkeypatch, log.bytes())
+    with pytest.raises(DIDWebVHError) as caught:
+        did_webvh.resolve_did_webvh_sync(log.did, now=NOW, record=record)
+    assert caught.value.code == "deactivated"
+    assert caught.value.latest_version_id == log.entries[-1]["versionId"]
+    assert record.get(log.did) == log.entries[-1]["versionId"]
+    _serve(monkeypatch, log.truncated(1))
+    with pytest.raises(DIDWebVHError, match="older than a version seen before"):
+        did_webvh.resolve_did_webvh_sync(log.did, now=NOW, record=record)
+    # Other refusals carry no version.
+    assert DIDWebVHError("notFound", "x").latest_version_id is None
+
+
+def test_a_record_that_moved_on_meanwhile_is_not_moved_back(monkeypatch):
+    """Two verifiers share a record: this one read version 1, the other put
+    version 3 before this one finished with a version 2 log. Version 3 stays."""
+    log = gen.multi()
+    first, later = log.entries[0]["versionId"], log.entries[2]["versionId"]
+
+    class Shared:
+        def __init__(self):
+            self.reads = 0
+            self.puts = []
+
+        def get(self, did):
+            self.reads += 1
+            return first if self.reads == 1 else later
+
+        def put(self, did, version_id):
+            self.puts.append(version_id)
+
+    shared = Shared()
+    _serve(monkeypatch, log.truncated(2))
+    result = did_webvh.resolve_did_webvh_sync(log.did, now=NOW, record=shared)
+    assert result.latest_version_id == log.entries[1]["versionId"]
+    assert shared.puts == []
+
+
 def test_resolve_has_one_deadline_for_fetching_and_verifying(monkeypatch):
     log = gen.basic()
     _serve(monkeypatch, log.bytes())

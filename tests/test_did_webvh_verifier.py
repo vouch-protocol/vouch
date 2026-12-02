@@ -307,7 +307,11 @@ def test_the_status_list_key_resolver_reads_the_log(served):
     assert default_key_resolver(gone.did, gone.did + "#key-1") is not None
     did_webvh._STATES.clear()
     assert default_key_resolver(gone.did, gone.did + "#key-1") is None
-    assert did_webvh.DEFAULT_RECORD.get(log.did) == log.entries[0]["versionId"]
+    # The deactivation is recorded, so the log from before it is refused now.
+    assert did_webvh.DEFAULT_RECORD.get(log.did) == gone.entries[-1]["versionId"]
+    served(log)
+    did_webvh._STATES.clear()
+    assert default_key_resolver(log.did, log.did + "#key-1") is None
 
 
 def test_revocation_asks_the_domain_that_hosts_the_did():
