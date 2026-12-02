@@ -130,6 +130,21 @@ jobs:
       - name: Run the domain worker tests
         run: node --test com-domain-worker/test/
 
+  revocation-registry-worker:
+    name: Revocation registry worker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+      - name: Install, test and smoke-test the registry worker
+        working-directory: revocation-registry-worker
+        run: |
+          npm ci --no-audit --no-fund
+          node --test test/
+          node smoke.mjs
+
   wasm:
     name: WASM core
     runs-on: ubuntu-latest

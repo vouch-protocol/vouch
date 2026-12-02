@@ -1,0 +1,39 @@
+name: Revocation registry live check
+
+# Checks the test revocation registry at revocation.vouch-protocol.com once a
+# week and on demand: the issuer key against the one pinned in
+# revocation-registry-worker/expected-key.json, the ready-made samples, the
+# DID-level revocation list, and a live credential that is minted, verified,
+# revoked and verified again. It runs on a schedule only, never on pull
+# requests, so it never holds up a merge.
+
+on:
+  schedule:
+    - cron: "37 5 * * 3" # Wednesdays 05:37 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: revocation-registry-live
+  cancel-in-progress: true
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install Vouch Protocol
+        run: pip install -e .
+
+      - name: Check the live registry
+        run: python scripts/revocation_registry_check.py

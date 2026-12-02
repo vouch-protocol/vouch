@@ -1391,6 +1391,25 @@ The fetcher caches each list for 5 minutes, and never past the list's own \`vali
         meta: 'Shipped on main, in next release',
       },
       {
+        q: 'Is there a live place where I can try revocation?',
+        a: `Yes. Vouch Protocol runs a test revocation registry at [revocation.vouch-protocol.com](https://revocation.vouch-protocol.com). It is a test registry: its lists cover only the test identities on that host and never any real credential.
+
+It has two ready-made credentials, one good and one revoked, so you can watch a verifier tell them apart:
+
+\`\`\`bash
+curl -sO https://revocation.vouch-protocol.com/samples/credential-revoked.json
+vouch verify credential-revoked.json   # INVALID, reason: revoked
+\`\`\`
+
+You can also mint a 72-hour credential of your own with \`POST /api/credentials\`, revoke it with the token that comes back, and see the verifier refuse it a moment later. Three test agents show DID-level revocation: one is on the list, one is scheduled for 2030, and one is clear.
+
+Since anyone can mint a credential its issuer signs, never trust that host, or any DID on it, by domain. No org or domain trust rule should cover vouch-protocol.com subdomains.
+
+The hands-on walk-through is \`examples/04_enterprise/04_revocation_registry.py\`. It runs against the live host, or with \`--offline\` against a stand-in on your own machine.`,
+        helpLinks: [{ label: 'Try revocation for real', href: '/help/#try-revocation' }],
+        meta: 'Unreleased - revocation-registry-worker/',
+      },
+      {
         q: 'How do I avoid re-using a credential index after a restart?',
         a: `Use the persistence API. \`to_state_dict()\` returns a JSON-serializable dict containing the encoded bitstring **and** the allocation cursor (\`next_index\`), which is NOT recoverable from the encoded list alone:
 

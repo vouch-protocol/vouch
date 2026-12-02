@@ -28,10 +28,11 @@ authority. It mirrors the verified-contributor badge exactly:
    this resolves at `https://vouch-protocol.com/conformance/did.json`, which is
    how anyone re-verifies a badge.
 
-4. **Create the root delegation** `conformance/delegation.json`: sign a
-   delegation from the project root authority to the conformance issuer DID, the
-   same step you ran for `contributors/delegation.json`. With it present, every
-   minted badge chains back to root.
+4. **Create the root delegation** `conformance/delegation.json`: the root
+   signs it, together with the contributor and adopter grants, with
+   `python scripts/remint_root_grants.py` (see `scripts/README.md`). It names
+   the conformance issuer DID as its delegatee, so every minted badge chains
+   back to root.
 
 5. **Post-quantum (recommended): make the badge hybrid.** Generate a persistent
    ML-DSA-44 issuer keypair, keeping the secret AND public from the SAME run

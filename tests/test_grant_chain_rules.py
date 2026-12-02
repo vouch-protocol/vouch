@@ -781,10 +781,10 @@ def test_grant_chain_returns_copies(p, chain):
     assert out[0] == embedded and out[0] is not embedded and out[1] is not nested
 
 
-def _nan_grant(signer: Signer, intent: dict, **subject) -> dict:
+def _nan_grant(signer: Signer, intent: dict, *, valid_seconds: int = 3600, **subject) -> dict:
     """A signed grant that then had a NaN written into it: it has no JCS
     form, so no digest (a signer handed it as JSON text could get one)."""
-    grant = _raw(signer, intent, **subject)
+    grant = _raw(signer, intent, valid_seconds=valid_seconds, **subject)
     grant["credentialSubject"]["intent"]["note"] = float("nan")
     return grant
 
@@ -803,7 +803,10 @@ def test_a_sub_grant_under_a_parent_with_no_jcs_form_is_refused(p, chain):
     assert str(e.value) == PLAIN_JSON
     assert not isinstance(e.value, GrantDigestError)
     # The direct parent of a grant chain.
-    bad_mid = _nan_grant(a, _gi(b.did), parentGrantDigest=grant_digest(chain["g1"]))
+    # Made after g1, so its window is shorter to stay inside g1's.
+    bad_mid = _nan_grant(
+        a, _gi(b.did), valid_seconds=1800, parentGrantDigest=grant_digest(chain["g1"])
+    )
     with pytest.raises(ValueError) as e:
         b.sign(intent=_gi(c.did), parent_credential=[chain["g1"], bad_mid], valid_seconds=60)
     assert str(e.value) == PLAIN_JSON

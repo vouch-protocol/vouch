@@ -1,0 +1,28 @@
+name = "vouch-revocation-registry"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+# Served only on its custom domain: no workers.dev address and no preview URLs.
+workers_dev = false
+preview_urls = false
+
+# Served on its own host, so its .well-known/did-revocations.json answers only
+# for the test identities here.
+routes = [
+  { pattern = "revocation.vouch-protocol.com", custom_domain = true }
+]
+
+# The registry's state: one object per week for the live status list, and one
+# per client (an IPv4 address or an IPv6 /64) for the hourly rate limits.
+[[durable_objects.bindings]]
+name = "REGISTRY"
+class_name = "RevocationRegistry"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RevocationRegistry"]
+
+# Public issuer identity (not secret). The seed every key is derived from is
+# set separately as a secret (see README):
+#   openssl rand -base64 32 | wrangler secret put REVOCATION_SEED_B64
+[vars]
+ISSUER_DID = "did:web:revocation.vouch-protocol.com"

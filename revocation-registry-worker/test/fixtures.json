@@ -1,0 +1,718 @@
+{
+  "about": "What the test revocation registry serves, made by revocation-registry-worker/fixtures.mjs with the published test seed. Never the live registry's keys.",
+  "notice": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain.",
+  "seedB64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "host": "revocation.example",
+  "issuerDid": "did:web:revocation.example",
+  "start": "2026-11-30T10:00:00Z",
+  "checkAt": "2026-11-30T10:00:17Z",
+  "keys": {
+    "issuer": "z6MkfdbypTu9KNfgVCZFopKZMjUrMV8zSjygSiQs5XCXMUVw",
+    "agents": {
+      "good": "z6MksDaCR9S2M7JZoZdwwZzaCrHm9WRLc4CrgKDFVmqX1fCL",
+      "revoked": "z6MkhdXNXJ6oHXJQN56v5hdvos3FQ5Rid1Z1fb91RpmphNo5",
+      "scheduled": "z6MkiPSNZFcDzXTCuYJA5x6Eqc47PURbzXVbtEnnc94Jjmiq"
+    }
+  },
+  "documents": {
+    "https://revocation.example/index.json": {
+      "name": "Vouch Protocol test revocation registry",
+      "testRegistry": true,
+      "notice": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain.",
+      "trustByDomain": false,
+      "trustNote": "Anyone can get a credential this registry's issuer signs. So never trust this host or any DID on it by domain: no org or domain trust rule should cover vouch-protocol.com subdomains.",
+      "host": "revocation.example",
+      "issuer": {
+        "did": "did:web:revocation.example",
+        "didDocument": "https://revocation.example/.well-known/did.json",
+        "verificationMethod": "did:web:revocation.example#key-1",
+        "publicKeyMultibase": "z6MkfdbypTu9KNfgVCZFopKZMjUrMV8zSjygSiQs5XCXMUVw"
+      },
+      "statusLists": {
+        "fixed": {
+          "url": "https://revocation.example/status/fixed",
+          "revokedIndexes": [
+            "1",
+            "3"
+          ],
+          "clearIndexes": [
+            "0",
+            "2"
+          ],
+          "validDays": 7,
+          "resigned": "every day at 00:00 UTC"
+        },
+        "live": {
+          "pattern": "https://revocation.example/status/live/{monday}",
+          "current": "https://revocation.example/status/live/2026-11-30",
+          "validHours": 24,
+          "resigned": "on every revocation and at least every 12 hours",
+          "servedWeeks": "this week and last week (weeks start on Monday, UTC)"
+        }
+      },
+      "didRevocations": {
+        "url": "https://revocation.example/.well-known/did-revocations.json",
+        "revoked": [
+          "did:web:revocation.example:agents:revoked"
+        ],
+        "scheduled": [
+          {
+            "did": "did:web:revocation.example:agents:scheduled",
+            "effectiveFrom": "2030-01-01T00:00:00Z"
+          }
+        ],
+        "notRevoked": [
+          "did:web:revocation.example:agents:good"
+        ]
+      },
+      "agents": {
+        "good": {
+          "did": "did:web:revocation.example:agents:good",
+          "didDocument": "https://revocation.example/agents/good/did.json"
+        },
+        "revoked": {
+          "did": "did:web:revocation.example:agents:revoked",
+          "didDocument": "https://revocation.example/agents/revoked/did.json"
+        },
+        "scheduled": {
+          "did": "did:web:revocation.example:agents:scheduled",
+          "didDocument": "https://revocation.example/agents/scheduled/did.json"
+        }
+      },
+      "samples": [
+        {
+          "name": "credential-good",
+          "url": "https://revocation.example/samples/credential-good.json",
+          "issuer": "did:web:revocation.example",
+          "statusList": {
+            "url": "https://revocation.example/status/fixed",
+            "index": "0"
+          },
+          "expect": {
+            "verify": "valid",
+            "didRevocation": "none"
+          },
+          "about": "Signed by the test issuer. Its bit on the fixed status list is clear, so it verifies."
+        },
+        {
+          "name": "credential-revoked",
+          "url": "https://revocation.example/samples/credential-revoked.json",
+          "issuer": "did:web:revocation.example",
+          "statusList": {
+            "url": "https://revocation.example/status/fixed",
+            "index": "1"
+          },
+          "expect": {
+            "verify": "revoked",
+            "didRevocation": "none"
+          },
+          "about": "Signed by the test issuer. Its bit on the fixed status list is set, so a verifier refuses it as revoked."
+        },
+        {
+          "name": "agent-good",
+          "url": "https://revocation.example/samples/agent-good.json",
+          "issuer": "did:web:revocation.example:agents:good",
+          "statusList": null,
+          "expect": {
+            "verify": "valid",
+            "didRevocation": "none"
+          },
+          "about": "Signed by a test agent that is not on the DID-level revocation list."
+        },
+        {
+          "name": "agent-revoked",
+          "url": "https://revocation.example/samples/agent-revoked.json",
+          "issuer": "did:web:revocation.example:agents:revoked",
+          "statusList": null,
+          "expect": {
+            "verify": "valid",
+            "didRevocation": "revoked"
+          },
+          "about": "Signed by a test agent whose DID is on the DID-level revocation list. Its signature checks out, and a DID-level check refuses it."
+        },
+        {
+          "name": "agent-scheduled",
+          "url": "https://revocation.example/samples/agent-scheduled.json",
+          "issuer": "did:web:revocation.example:agents:scheduled",
+          "statusList": null,
+          "expect": {
+            "verify": "valid",
+            "didRevocation": "scheduled"
+          },
+          "about": "Signed by a test agent whose DID-level revocation takes effect on 2030-01-01. Until then a DID-level check lets it through."
+        }
+      ],
+      "api": [
+        {
+          "method": "POST",
+          "url": "https://revocation.example/api/credentials",
+          "body": "none",
+          "returns": "a 72-hour credential on this week's live list, its index, and a revokeToken",
+          "limit": "20 per hour per address (per /64 for IPv6); 500 per hour and 100000 per week in all"
+        },
+        {
+          "method": "POST",
+          "url": "https://revocation.example/api/credentials/revoke",
+          "body": {
+            "statusListCredential": "string",
+            "statusListIndex": "string",
+            "revokeToken": "string"
+          },
+          "returns": "the credential's bit is set and the live list is signed again",
+          "limit": "60 revocations per hour per address (per /64 for IPv6)"
+        }
+      ],
+      "bodyLimitBytes": 4096,
+      "tryIt": {
+        "python": "import asyncio, json, urllib.request\nimport vouch\nfrom vouch.revocation import HTTPRevocationStore\n\ndef get(url):\n    return json.load(urllib.request.urlopen(url))\n\nbase = \"https://revocation.example\"\ngood = vouch.verify(get(base + \"/samples/credential-good.json\"))\nrevoked = vouch.verify(get(base + \"/samples/credential-revoked.json\"))\nprint(good.valid, revoked.valid, revoked.reason)  # True False revoked\n\nagent = \"did:web:revocation.example:agents:revoked\"\nprint(asyncio.run(HTTPRevocationStore().is_revoked(agent)))  # True",
+        "pythonExample": "python examples/04_enterprise/04_revocation_registry.py",
+        "cli": [
+          "pip install vouch-protocol",
+          "curl -sO https://revocation.example/samples/credential-good.json",
+          "vouch verify credential-good.json",
+          "curl -sO https://revocation.example/samples/credential-revoked.json",
+          "vouch verify credential-revoked.json",
+          "curl -s -X POST https://revocation.example/api/credentials"
+        ]
+      }
+    },
+    "https://revocation.example/samples/index.json": {
+      "notice": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain.",
+      "samples": [
+        {
+          "name": "credential-good",
+          "url": "https://revocation.example/samples/credential-good.json",
+          "issuer": "did:web:revocation.example",
+          "statusList": {
+            "url": "https://revocation.example/status/fixed",
+            "index": "0"
+          },
+          "expect": {
+            "verify": "valid",
+            "didRevocation": "none"
+          },
+          "about": "Signed by the test issuer. Its bit on the fixed status list is clear, so it verifies."
+        },
+        {
+          "name": "credential-revoked",
+          "url": "https://revocation.example/samples/credential-revoked.json",
+          "issuer": "did:web:revocation.example",
+          "statusList": {
+            "url": "https://revocation.example/status/fixed",
+            "index": "1"
+          },
+          "expect": {
+            "verify": "revoked",
+            "didRevocation": "none"
+          },
+          "about": "Signed by the test issuer. Its bit on the fixed status list is set, so a verifier refuses it as revoked."
+        },
+        {
+          "name": "agent-good",
+          "url": "https://revocation.example/samples/agent-good.json",
+          "issuer": "did:web:revocation.example:agents:good",
+          "statusList": null,
+          "expect": {
+            "verify": "valid",
+            "didRevocation": "none"
+          },
+          "about": "Signed by a test agent that is not on the DID-level revocation list."
+        },
+        {
+          "name": "agent-revoked",
+          "url": "https://revocation.example/samples/agent-revoked.json",
+          "issuer": "did:web:revocation.example:agents:revoked",
+          "statusList": null,
+          "expect": {
+            "verify": "valid",
+            "didRevocation": "revoked"
+          },
+          "about": "Signed by a test agent whose DID is on the DID-level revocation list. Its signature checks out, and a DID-level check refuses it."
+        },
+        {
+          "name": "agent-scheduled",
+          "url": "https://revocation.example/samples/agent-scheduled.json",
+          "issuer": "did:web:revocation.example:agents:scheduled",
+          "statusList": null,
+          "expect": {
+            "verify": "valid",
+            "didRevocation": "scheduled"
+          },
+          "about": "Signed by a test agent whose DID-level revocation takes effect on 2030-01-01. Until then a DID-level check lets it through."
+        }
+      ]
+    },
+    "https://revocation.example/.well-known/did.json": {
+      "@context": [
+        "https://www.w3.org/ns/did/v1",
+        "https://w3id.org/security/multikey/v1"
+      ],
+      "id": "did:web:revocation.example",
+      "verificationMethod": [
+        {
+          "id": "did:web:revocation.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:revocation.example",
+          "publicKeyMultibase": "z6MkfdbypTu9KNfgVCZFopKZMjUrMV8zSjygSiQs5XCXMUVw"
+        }
+      ],
+      "authentication": [
+        "did:web:revocation.example#key-1"
+      ],
+      "assertionMethod": [
+        "did:web:revocation.example#key-1"
+      ],
+      "service": [
+        {
+          "id": "did:web:revocation.example#revocation",
+          "type": "BitstringStatusList",
+          "serviceEndpoint": "https://revocation.example/status/fixed",
+          "description": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain."
+        },
+        {
+          "id": "did:web:revocation.example#test-registry",
+          "type": "TestRegistryIndex",
+          "serviceEndpoint": "https://revocation.example/index.json",
+          "description": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain."
+        }
+      ]
+    },
+    "https://revocation.example/.well-known/did-revocations.json": {
+      "notice": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain.",
+      "revocations": [
+        {
+          "did": "did:web:revocation.example:agents:revoked",
+          "revoked_at": 1767225600,
+          "reason": "test identity: revoked so verifiers can see a refusal",
+          "revoked_by": "did:web:revocation.example",
+          "effective_from": null
+        },
+        {
+          "did": "did:web:revocation.example:agents:scheduled",
+          "revoked_at": 1767225600,
+          "reason": "test identity: revocation takes effect on 2030-01-01",
+          "revoked_by": "did:web:revocation.example",
+          "effective_from": 1893456000
+        }
+      ],
+      "updated_at": 1767225600
+    },
+    "https://revocation.example/status/fixed": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2"
+      ],
+      "id": "https://revocation.example/status/fixed",
+      "type": [
+        "VerifiableCredential",
+        "BitstringStatusListCredential"
+      ],
+      "name": "Test status list (fixed)",
+      "description": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain.",
+      "issuer": "did:web:revocation.example",
+      "validFrom": "2026-11-29T23:55:00Z",
+      "validUntil": "2026-12-07T00:00:00Z",
+      "credentialSubject": {
+        "id": "https://revocation.example/status/fixed#list",
+        "type": "BitstringStatusList",
+        "statusPurpose": "revocation",
+        "encodedList": "uH4sIAAAAAAAAA-3BIQEAAAACICf6f40zLEADAAAAAAAAAAAAAAAAAAAAvA3LpwGiAEAAAA"
+      },
+      "proof": {
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-11-29T23:55:00Z",
+        "verificationMethod": "did:web:revocation.example#key-1",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z65AXcALVEHc4K4WJ2jrPiZ5ENx9AJnkcAMzPuULH6Cm7QpuytE6tHSwDkjriBJdCaULspUBsNuGNd63UhyacAzWt"
+      }
+    },
+    "https://revocation.example/agents/good/did.json": {
+      "@context": [
+        "https://www.w3.org/ns/did/v1",
+        "https://w3id.org/security/multikey/v1"
+      ],
+      "id": "did:web:revocation.example:agents:good",
+      "verificationMethod": [
+        {
+          "id": "did:web:revocation.example:agents:good#key-1",
+          "type": "Multikey",
+          "controller": "did:web:revocation.example:agents:good",
+          "publicKeyMultibase": "z6MksDaCR9S2M7JZoZdwwZzaCrHm9WRLc4CrgKDFVmqX1fCL"
+        }
+      ],
+      "authentication": [
+        "did:web:revocation.example:agents:good#key-1"
+      ],
+      "assertionMethod": [
+        "did:web:revocation.example:agents:good#key-1"
+      ],
+      "service": [
+        {
+          "id": "did:web:revocation.example:agents:good#test-registry",
+          "type": "TestRegistryIndex",
+          "serviceEndpoint": "https://revocation.example/index.json",
+          "description": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain."
+        }
+      ]
+    },
+    "https://revocation.example/agents/revoked/did.json": {
+      "@context": [
+        "https://www.w3.org/ns/did/v1",
+        "https://w3id.org/security/multikey/v1"
+      ],
+      "id": "did:web:revocation.example:agents:revoked",
+      "verificationMethod": [
+        {
+          "id": "did:web:revocation.example:agents:revoked#key-1",
+          "type": "Multikey",
+          "controller": "did:web:revocation.example:agents:revoked",
+          "publicKeyMultibase": "z6MkhdXNXJ6oHXJQN56v5hdvos3FQ5Rid1Z1fb91RpmphNo5"
+        }
+      ],
+      "authentication": [
+        "did:web:revocation.example:agents:revoked#key-1"
+      ],
+      "assertionMethod": [
+        "did:web:revocation.example:agents:revoked#key-1"
+      ],
+      "service": [
+        {
+          "id": "did:web:revocation.example:agents:revoked#test-registry",
+          "type": "TestRegistryIndex",
+          "serviceEndpoint": "https://revocation.example/index.json",
+          "description": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain."
+        }
+      ]
+    },
+    "https://revocation.example/agents/scheduled/did.json": {
+      "@context": [
+        "https://www.w3.org/ns/did/v1",
+        "https://w3id.org/security/multikey/v1"
+      ],
+      "id": "did:web:revocation.example:agents:scheduled",
+      "verificationMethod": [
+        {
+          "id": "did:web:revocation.example:agents:scheduled#key-1",
+          "type": "Multikey",
+          "controller": "did:web:revocation.example:agents:scheduled",
+          "publicKeyMultibase": "z6MkiPSNZFcDzXTCuYJA5x6Eqc47PURbzXVbtEnnc94Jjmiq"
+        }
+      ],
+      "authentication": [
+        "did:web:revocation.example:agents:scheduled#key-1"
+      ],
+      "assertionMethod": [
+        "did:web:revocation.example:agents:scheduled#key-1"
+      ],
+      "service": [
+        {
+          "id": "did:web:revocation.example:agents:scheduled#test-registry",
+          "type": "TestRegistryIndex",
+          "serviceEndpoint": "https://revocation.example/index.json",
+          "description": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain."
+        }
+      ]
+    },
+    "https://revocation.example/samples/credential-good.json": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "https://revocation.example/samples/credential-good.json",
+      "type": [
+        "VerifiableCredential",
+        "VouchCredential"
+      ],
+      "name": "Test sample: credential-good",
+      "description": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain. Signed by the test issuer. Its bit on the fixed status list is clear, so it verifies.",
+      "issuer": "did:web:revocation.example",
+      "validFrom": "2026-10-31T23:55:00Z",
+      "validUntil": "2027-11-01T00:00:00Z",
+      "credentialSubject": {
+        "id": "did:web:revocation.example",
+        "vouchVersion": "1.0",
+        "intent": {
+          "action": "test",
+          "target": "credential-good",
+          "resource": "https://revocation.example/samples/credential-good.json"
+        }
+      },
+      "credentialStatus": {
+        "id": "https://revocation.example/status/fixed#0",
+        "type": "BitstringStatusListEntry",
+        "statusPurpose": "revocation",
+        "statusListIndex": "0",
+        "statusListCredential": "https://revocation.example/status/fixed"
+      },
+      "proof": {
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-10-31T23:55:00Z",
+        "verificationMethod": "did:web:revocation.example#key-1",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z5csAbrfgPkU7ktB7xf1MH2LtCrCuM3uLRZcoTnjEkU7wwVHW1kZcg4V2RPbD1FFEzp3DjevepHLMDMhS6qgYnBty"
+      }
+    },
+    "https://revocation.example/samples/credential-revoked.json": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "https://revocation.example/samples/credential-revoked.json",
+      "type": [
+        "VerifiableCredential",
+        "VouchCredential"
+      ],
+      "name": "Test sample: credential-revoked",
+      "description": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain. Signed by the test issuer. Its bit on the fixed status list is set, so a verifier refuses it as revoked.",
+      "issuer": "did:web:revocation.example",
+      "validFrom": "2026-10-31T23:55:00Z",
+      "validUntil": "2027-11-01T00:00:00Z",
+      "credentialSubject": {
+        "id": "did:web:revocation.example",
+        "vouchVersion": "1.0",
+        "intent": {
+          "action": "test",
+          "target": "credential-revoked",
+          "resource": "https://revocation.example/samples/credential-revoked.json"
+        }
+      },
+      "credentialStatus": {
+        "id": "https://revocation.example/status/fixed#1",
+        "type": "BitstringStatusListEntry",
+        "statusPurpose": "revocation",
+        "statusListIndex": "1",
+        "statusListCredential": "https://revocation.example/status/fixed"
+      },
+      "proof": {
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-10-31T23:55:00Z",
+        "verificationMethod": "did:web:revocation.example#key-1",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z3mrWGPHzXrqeCgWRr1wSowqSqhHZDFPACB82HAsL68ajCTBLP1yKqHjuj9fVMa7Y2FzkiVBH4hiwofYhHzrtmLiU"
+      }
+    },
+    "https://revocation.example/samples/agent-good.json": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "https://revocation.example/samples/agent-good.json",
+      "type": [
+        "VerifiableCredential",
+        "VouchCredential"
+      ],
+      "name": "Test sample: agent-good",
+      "description": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain. Signed by a test agent that is not on the DID-level revocation list.",
+      "issuer": "did:web:revocation.example:agents:good",
+      "validFrom": "2026-10-31T23:55:00Z",
+      "validUntil": "2027-11-01T00:00:00Z",
+      "credentialSubject": {
+        "id": "did:web:revocation.example:agents:good",
+        "vouchVersion": "1.0",
+        "intent": {
+          "action": "test",
+          "target": "agent-good",
+          "resource": "https://revocation.example/samples/agent-good.json"
+        }
+      },
+      "proof": {
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-10-31T23:55:00Z",
+        "verificationMethod": "did:web:revocation.example:agents:good#key-1",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z3UrTAaM4QREqaQxuZEgGYegTXtViCJLiRonLr6QYTbJxGc8J38stuy428rMBodRJu9ioEWkJ1reMnbTPKCdJ5Jy3"
+      }
+    },
+    "https://revocation.example/samples/agent-revoked.json": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "https://revocation.example/samples/agent-revoked.json",
+      "type": [
+        "VerifiableCredential",
+        "VouchCredential"
+      ],
+      "name": "Test sample: agent-revoked",
+      "description": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain. Signed by a test agent whose DID is on the DID-level revocation list. Its signature checks out, and a DID-level check refuses it.",
+      "issuer": "did:web:revocation.example:agents:revoked",
+      "validFrom": "2026-10-31T23:55:00Z",
+      "validUntil": "2027-11-01T00:00:00Z",
+      "credentialSubject": {
+        "id": "did:web:revocation.example:agents:revoked",
+        "vouchVersion": "1.0",
+        "intent": {
+          "action": "test",
+          "target": "agent-revoked",
+          "resource": "https://revocation.example/samples/agent-revoked.json"
+        }
+      },
+      "proof": {
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-10-31T23:55:00Z",
+        "verificationMethod": "did:web:revocation.example:agents:revoked#key-1",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z3gwbNWhX9ToW8WCxx1gYSiArh2ftzdcE5VAkJXMtWvyfd6hiEcdFCrV23dtic4bK323JxUWAtd1hBfFsiVnJeEfS"
+      }
+    },
+    "https://revocation.example/samples/agent-scheduled.json": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "https://revocation.example/samples/agent-scheduled.json",
+      "type": [
+        "VerifiableCredential",
+        "VouchCredential"
+      ],
+      "name": "Test sample: agent-scheduled",
+      "description": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain. Signed by a test agent whose DID-level revocation takes effect on 2030-01-01. Until then a DID-level check lets it through.",
+      "issuer": "did:web:revocation.example:agents:scheduled",
+      "validFrom": "2026-10-31T23:55:00Z",
+      "validUntil": "2027-11-01T00:00:00Z",
+      "credentialSubject": {
+        "id": "did:web:revocation.example:agents:scheduled",
+        "vouchVersion": "1.0",
+        "intent": {
+          "action": "test",
+          "target": "agent-scheduled",
+          "resource": "https://revocation.example/samples/agent-scheduled.json"
+        }
+      },
+      "proof": {
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-10-31T23:55:00Z",
+        "verificationMethod": "did:web:revocation.example:agents:scheduled#key-1",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z3TWYfqisc9tY3LWye4j77oZ1E9iXSuFaEiR1QMqnS4Eyr4hEV5ZBqaA4RmCnCmqjqWhUQVfWyWWAxsop4S1jHUnj"
+      }
+    }
+  },
+  "live": {
+    "minted": {
+      "notice": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain.",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:1fdb202a-b620-4c87-ba28-40e8612cfc68",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "name": "Test live credential",
+        "description": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain. Revoke it with the token handed out when it was minted.",
+        "issuer": "did:web:revocation.example",
+        "validFrom": "2026-11-30T09:55:13Z",
+        "validUntil": "2026-12-03T10:00:13Z",
+        "credentialSubject": {
+          "id": "did:web:revocation.example",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "test",
+            "target": "live-credential",
+            "resource": "https://revocation.example/api/credentials"
+          }
+        },
+        "credentialStatus": {
+          "id": "https://revocation.example/status/live/2026-11-30#21763",
+          "type": "BitstringStatusListEntry",
+          "statusPurpose": "revocation",
+          "statusListIndex": "21763",
+          "statusListCredential": "https://revocation.example/status/live/2026-11-30"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-11-30T09:55:13Z",
+          "verificationMethod": "did:web:revocation.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2daEiiHSx6vSisaL6xEPXnsfUX1Qwi143jdWLtY5fcHXVvuKiWPutuTjv6SsLemLmAvsssnnpDpfe16RtuP4rVcD"
+        }
+      },
+      "statusListCredential": "https://revocation.example/status/live/2026-11-30",
+      "statusListIndex": "21763",
+      "revokeToken": "pDkfmv1-xZLzaXvC20uP5Q",
+      "revoke": {
+        "method": "POST",
+        "url": "https://revocation.example/api/credentials/revoke",
+        "body": {
+          "statusListCredential": "https://revocation.example/status/live/2026-11-30",
+          "statusListIndex": "21763",
+          "revokeToken": "pDkfmv1-xZLzaXvC20uP5Q"
+        }
+      }
+    },
+    "listBefore": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2"
+      ],
+      "id": "https://revocation.example/status/live/2026-11-30",
+      "type": [
+        "VerifiableCredential",
+        "BitstringStatusListCredential"
+      ],
+      "name": "Test status list (live, week of 2026-11-30)",
+      "description": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain.",
+      "issuer": "did:web:revocation.example",
+      "validFrom": "2026-11-30T09:55:13Z",
+      "validUntil": "2026-12-01T10:00:13Z",
+      "credentialSubject": {
+        "id": "https://revocation.example/status/live/2026-11-30#list",
+        "type": "BitstringStatusList",
+        "statusPurpose": "revocation",
+        "encodedList": "uH4sIAAAAAAAAA-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+      },
+      "proof": {
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-11-30T09:55:13Z",
+        "verificationMethod": "did:web:revocation.example#key-1",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z3yqV1c5Kru7A5DNjitueWkD5HL1355vfZ2Rn3gZWYvvoniMjF8eseZqvTNNrP57k5WymuMeXRKyBGxdse1aiJT5S"
+      }
+    },
+    "revoked": {
+      "notice": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain.",
+      "revoked": true,
+      "alreadyRevoked": false,
+      "statusListCredential": "https://revocation.example/status/live/2026-11-30",
+      "statusListIndex": "21763"
+    },
+    "listAfter": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2"
+      ],
+      "id": "https://revocation.example/status/live/2026-11-30",
+      "type": [
+        "VerifiableCredential",
+        "BitstringStatusListCredential"
+      ],
+      "name": "Test status list (live, week of 2026-11-30)",
+      "description": "This is a test registry. Its lists cover only the test identities on this host and never any real credential. Never trust this host or its DIDs by domain.",
+      "issuer": "did:web:revocation.example",
+      "validFrom": "2026-11-30T09:55:15Z",
+      "validUntil": "2026-12-01T10:00:15Z",
+      "credentialSubject": {
+        "id": "https://revocation.example/status/live/2026-11-30#list",
+        "type": "BitstringStatusList",
+        "statusPurpose": "revocation",
+        "encodedList": "uH4sIAAAAAAAAA-3OMQEAAAwCICOsf9rF0AMSkAAAwI5rBwAAAAAAAAAAAAAAAABKHnO5YsYAQAAA"
+      },
+      "proof": {
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-11-30T09:55:15Z",
+        "verificationMethod": "did:web:revocation.example#key-1",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z5wmMPXG39AcpvoKTFL6X4b1Gp5TZfqE2pSEqa3UYvdUYPrasLa16498Y2bjxTA1MiaUozD1motsYBB4NFs62gJpx"
+      }
+    }
+  }
+}

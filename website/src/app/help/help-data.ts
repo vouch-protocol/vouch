@@ -2189,6 +2189,91 @@ A verifier that runs both consults the DID registry first (cheap), then the stat
 `,
       },
       {
+        id: 'try-revocation',
+        title: 'Try revocation for real',
+        summary: 'A live test registry: a good credential, a revoked one, test agents on a DID-level list, and an API to mint and revoke your own credential.',
+        body: `
+## What it is
+
+Vouch Protocol runs a test revocation registry at [revocation.vouch-protocol.com](https://revocation.vouch-protocol.com). It is a test registry: its lists cover only the test identities on that host and never any real credential.
+
+Anyone can get a credential its issuer signs. So never trust that host, or any DID on it, by domain: no org or domain trust rule should cover vouch-protocol.com subdomains. Trust a key you have pinned, never a host name.
+
+Reading about revocation only goes so far. Here you can fetch a credential that is revoked, run your own verifier on it, and watch it refuse. Then mint a credential of your own, revoke it, and check it again.
+
+The front page lists everything on the host, and [/index.json](https://revocation.vouch-protocol.com/index.json) is the same list for programs.
+
+## Try it from the command line
+
+\`\`\`bash
+pip install vouch-protocol
+curl -sO https://revocation.vouch-protocol.com/samples/credential-good.json
+vouch verify credential-good.json
+curl -sO https://revocation.vouch-protocol.com/samples/credential-revoked.json
+vouch verify credential-revoked.json
+\`\`\`
+
+The first \`vouch verify\` prints VALID. The second prints INVALID with the reason \`revoked\`. Both checks are real: the verifier fetches the issuer's DID document, fetches the status list, checks its signature, and reads the bit.
+
+## Try it in Python
+
+\`\`\`python
+import asyncio, json, urllib.request
+import vouch
+from vouch.revocation import HTTPRevocationStore
+
+def get(url):
+    return json.load(urllib.request.urlopen(url))
+
+base = "https://revocation.vouch-protocol.com"
+good = vouch.verify(get(base + "/samples/credential-good.json"))
+revoked = vouch.verify(get(base + "/samples/credential-revoked.json"))
+print(good.valid, revoked.valid, revoked.reason)  # True False revoked
+
+agent = "did:web:revocation.vouch-protocol.com:agents:revoked"
+print(asyncio.run(HTTPRevocationStore().is_revoked(agent)))  # True
+\`\`\`
+
+For the full walk-through, run \`python examples/04_enterprise/04_revocation_registry.py\` from the repository. It verifies the samples, checks the test agents, then mints a live credential, verifies it, revokes it, and verifies it again. Add \`--offline\` and the same steps run against a stand-in on your own machine.
+
+## Mint and revoke your own
+
+\`POST /api/credentials\` returns a credential valid for 72 hours, the index it holds on this week's live status list, and a \`revokeToken\`. The answer also carries a \`revoke\` object with the URL and body to send back:
+
+\`\`\`bash
+curl -s -X POST https://revocation.vouch-protocol.com/api/credentials
+\`\`\`
+
+Post that body to \`/api/credentials/revoke\` and the registry sets the bit and signs the list again at once. Verify the credential again and it comes back \`revoked\`. The token is shown only once, and the registry keeps only its hash, so only you can revoke your credential.
+
+## Test agents and the DID-level list
+
+DID-level revocation switches off a whole identity. The host publishes its list at \`/.well-known/did-revocations.json\`, and three test agents sign the samples \`agent-good\`, \`agent-revoked\` and \`agent-scheduled\`:
+
+| Agent | On the DID-level list |
+|---|---|
+| \`did:web:revocation.vouch-protocol.com:agents:good\` | No |
+| \`did:web:revocation.vouch-protocol.com:agents:revoked\` | Yes, revoked now |
+| \`did:web:revocation.vouch-protocol.com:agents:scheduled\` | Yes, from 2030-01-01 |
+
+Each agent's credential has a good signature. The DID-level check is what tells them apart.
+
+These three are the only agents on the host. Their keys come from the registry's own secret, and nobody can add one.
+
+## What is on the host
+
+| Path | What it is |
+|---|---|
+| \`/.well-known/did.json\` | The test issuer, \`did:web:revocation.vouch-protocol.com\` |
+| \`/status/fixed\` | Fixed status list: indexes 1 and 3 revoked, 0 and 2 clear, valid 7 days |
+| \`/status/live/<Monday>\` | This week's live list, signed again on every revocation, valid 24 hours |
+| \`/.well-known/did-revocations.json\` | The DID-level revocation list |
+| \`/samples/index.json\` | The ready-made samples and what a verifier should see for each |
+
+Each address may mint 20 credentials and make 60 revocations an hour, and a whole IPv6 /64 counts as one address. Across everyone, at most 500 credentials are minted an hour. Bodies are at most 4 KiB.
+`,
+      },
+      {
         id: 'metrics-and-observability',
         title: 'Metrics & Observability',
         summary: 'What Vouch emits to Prometheus and OpenTelemetry, plus what is worth alerting on.',

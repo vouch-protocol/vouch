@@ -1,0 +1,9 @@
+node_modules/
+.wrangler/
+dist/
+# Local secrets for `wrangler dev` (the seed); never committed.
+.dev.vars
+.dev.vars.*
+
+# The lockfile pins what is deployed (npm ci in CI and in the deploy steps).
+!package-lock.json

@@ -11,9 +11,9 @@ name: Verified Conformance credential
 # Setup (see conformance/README.md): add repository secrets
 # VOUCH_CONFORMANCE_PRIVATE_KEY (the conformance issuer Ed25519 JWK) and
 # VOUCH_CONFORMANCE_DID (did:web:vouch-protocol.com:conformance), and publish the
-# issuer public key at website/public/conformance/did.json. If
-# conformance/delegation.json is present, the badge is chained to the root
-# authority automatically. The job is a safe no-op if the secrets are not set.
+# issuer public key at website/public/conformance/did.json. The badge is chained
+# to the root authority through conformance/delegation.json (re-minted with
+# scripts/remint_root_grants.py). The job is a safe no-op if the secrets are not set.
 
 on:
   workflow_dispatch:
@@ -63,43 +63,24 @@ jobs:
             echo "Conformance issuer key not configured; skipping minting."
             exit 0
           fi
-          PARENT=""
-          if [ -f conformance/delegation.json ]; then
-            PARENT="--parent conformance/delegation.json"
-          fi
+          # The badge is signed under the root's grant, so it verifies back
+          # to did:web:vouch-protocol.com.
           python scripts/mint_conformance_credential.py \
             --subject "$REPO" --commit "$SHA" \
             --profile core --level "$LEVEL" \
-            $PARENT --out credential.json
+            --parent conformance/delegation.json --out credential.json
 
-      - name: Verify the badge against the published DID document
+      - name: Verify the badge back to the root
         if: steps.test.outputs.level != '' && hashFiles('credential.json') != ''
         run: |
-          python - <<'PY'
-          import json
-          import sys
-
-          from vouch import Verifier, data_integrity_hybrid, multikey
-          from vouch.verifier import _coerce_ed25519_public_key
-
-          cred = json.load(open("credential.json"))
-          doc = json.load(open("website/public/conformance/did.json"))
-          ed_jwk = json.dumps(doc["verificationMethod"][0]["publicKeyJwk"])
-          suite = cred.get("proof", {}).get("cryptosuite", "")
-          if suite.startswith("hybrid"):
-              ed_pub = _coerce_ed25519_public_key(ed_jwk)
-              _, ml_pub = multikey.decode(doc["verificationMethod"][1]["publicKeyMultibase"])
-              ok = data_integrity_hybrid.verify_hybrid_proof(
-                  cred, ed25519_public_key=ed_pub, mldsa44_public_key=ml_pub
-              )
-          else:
-              ok, _ = Verifier.verify(json.dumps(cred), public_key=ed_jwk)
-          print(f"Badge self-verify ({suite}) against published DID:", ok)
-          if not ok:
-              print("::error::Minted conformance badge does not verify against the published DID."
-                    " Check the issuer keys and the DID document match.")
-              sys.exit(1)
-          PY
+          # Offline, against the DID documents in this commit, with
+          # did:web:vouch-protocol.com as the only trusted starting point. The
+          # conformance DID document lists a post-quantum key, so the badge
+          # must carry the post-quantum proof as well.
+          if ! python scripts/verify_root_chain.py --badge credential.json; then
+            echo "::error::The minted conformance badge does not verify back to the root. Check the issuer keys (both of them) match website/public/conformance/did.json."
+            exit 1
+          fi
 
       - name: Summary
         if: steps.test.outputs.level != '' && hashFiles('credential.json') != ''
