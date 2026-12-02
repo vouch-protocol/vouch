@@ -47,8 +47,8 @@ For every entry, and a failure in any entry refuses the whole log (even when you
 - Pre-rotation, key rotation and updates.
 - The latest state as the DID document, with metadata: `versionId`, `versionTime`, `created`, `updated`, `scid`, `portable`, `deactivated`, `ttl`, `witness`, `watchers`.
 - Resolver options that pick one version: `versionId`, `versionTime` or `versionNumber`. Credential verification always uses the latest entry.
-- A record of the highest version seen per DID, so a log served later with fewer entries, or a different history, is refused. The Python verifiers keep one for the whole program by default.
-- Creating a DID: the first log entry for an Ed25519 key, in Python (`did_webvh.create_log`) and on the command line (`vouch init --webvh`). Later entries are made with the DIF did:webvh tools listed at https://didwebvh.info.
+- A record of the highest version seen per DID, so a log served later with fewer entries, or a different history, is refused. When a verifier sees a log that ends in a deactivation, it records that version too, so the copy of the log from before the deactivation is refused afterwards. The Python verifiers keep one for the whole program by default.
+- Creating a DID: the first log entry for an Ed25519 key, in Python (`did_webvh.create_log`) and on the command line (`vouch init --webvh`). The log lists `#key-1` only. A post-quantum key is added with a later log entry, which other did:webvh tools can write (https://didwebvh.info).
 
 ## Refusals (the rules)
 
@@ -57,9 +57,9 @@ For every entry, and a failure in any entry refuses the whole log (even when you
 - Any method other than `did:webvh:1.0`: `unsupported` for a version-shaped value (`did:webvh:0.5`, `did:webvh:2.0`), `invalidDid` otherwise.
 - A domain whose `%XX` escapes decode to non-ASCII text (an internationalized name in its U-label form): `unsupported` (write the `xn--` form). Raw non-ASCII characters in the DID, a single-label domain, an IP address in any form or `localhost`: `invalidDid`.
 - A DID URL (a path, query or fragment after the DID): `unsupported`. Resolution returns the DID document; it does not dereference DID URLs or add implicit services.
-- A deactivated DID, when the latest entry is selected: `deactivated`. An earlier version can be queried and its metadata says `deactivated: true`.
+- A deactivated DID, when the latest entry is selected: `deactivated`. An earlier version can be queried and its metadata says `deactivated: true`. The verifier records the deactivating version first, so an older copy of the log (from before the deactivation) is refused later.
 - Log proofs of any other cryptosuite, and ML-DSA keys in `updateKeys`.
-- A log over the limits (`tooLarge`): 1 MiB by default and never more than 5 MiB, 1000 entries, 128 KiB per line, 4 proofs per entry, 32 `updateKeys`, 32 `nextKeyHashes`. A caller may lower any limit; the entry, proof and key counts cannot be raised.
+- A log over the limits (`tooLarge`): 1 MiB by default, 1000 entries, 128 KiB per line, 4 proofs per entry, 32 `updateKeys`, 32 `nextKeyHashes`. Every limit is a whole number from 1 to 2^53 - 1. A caller may lower any limit. `max_bytes` may be raised up to 5 MiB, and `max_line_bytes` may be raised too (a line is never longer than the log). The entry, proof and key counts cannot go past their defaults.
 
 `did-witness.json` is never fetched and watchers are never contacted. A did:webvh DID is never treated as the did:web DID at the same location. Fetching follows the same rules as did:web: HTTPS only, no redirects, public addresses only, a size cap and one deadline, which also covers checking the entries.
 
@@ -72,14 +72,16 @@ The selected (latest) state is the DID document, under the same rules as did:web
 - Post-quantum downgrade rule: when the selected state lists an ML-DSA-44 key under `assertionMethod`, the post-quantum proof is required on the credential and is checked with that key, so it cannot be dropped.
 - The issuer DID and the proof's `verificationMethod` carry no query and no path.
 
-Where it works: `vouch.verify`, `Verifier`, `AsyncVerifier`, delegation chain issuers, status list and revocation checks, the Hasura webhook and the robotics handshake in Python; `verify`, `Verifier`, status lists, trusted roots and the robotics handshake in TypeScript; `VerifyWith`, delegation chains, trusted roots and the robotics handshake in Go.
+Where it works: `vouch.verify`, `Verifier`, `AsyncVerifier`, delegation chain issuers, status list and revocation checks and the Hasura webhook in Python; `verify`, `Verifier`, status lists and trusted roots in TypeScript; `VerifyWith`, delegation chains and trusted roots in Go. The robotics handshake reads the did:webvh domain for its domain trust policy. It does not fetch the log.
+
+On the command line, `vouch verify cred.json` checks a did:webvh credential too. On the machine that made the identity with `vouch init --webvh`, it uses the hosted log when it can fetch one, and the log saved beside the identity when nothing is hosted yet. It says which one it used. `vouch verify cred.json --did-log did.jsonl` checks against a log file that is not hosted yet (repeat the option for more than one log). When no log can be read, the refusal names the URL the log must be hosted at and the ways to fix it. When a log file does not verify, it says why.
 
 In Python, `vouch.verify`, `Verifier`, `AsyncVerifier` and `verify_delegation_chain` take two options for did:webvh:
 
-- `did_webvh_record=`: the record of the highest version seen. By default the process-wide `did_webvh.DEFAULT_RECORD`; pass your own (anything with `get` and `put`, for example a store shared by several servers) or `False` for none. Trusted roots are pinned in it, so they are never forgotten.
+- `did_webvh_record=`: the record of the highest version seen. By default the process-wide `did_webvh.DEFAULT_RECORD`; pass your own (anything with `get` and `put`, for example a store shared by several servers) or `False` for none. Trusted roots are pinned in it, so they are never forgotten. A record you write yourself and share between servers must keep the higher version when `put` is called (compare, then set), as `MemoryVersionRecord` does. The library also reads the record again just before it puts, and never moves it back.
 - `did_log_fetcher=`: a function `url -> bytes` that hands over the log instead of fetching it over HTTPS (a local copy, your own cache). The log is checked in full either way.
 
-A state fetched over HTTPS is reused for up to five minutes, or less when the log's `ttl` asks (`ttl` 0: never).
+A state fetched over HTTPS is reused for up to five minutes, or less when the log's `ttl` asks (`ttl` 0: never). It is reused only while the record has seen nothing newer. A log that comes from your own `did_log_fetcher` is checked in full every time. `AsyncVerifier` resolves did:webvh the same way as `Verifier`.
 
 ## Issue as a did:webvh DID
 
@@ -90,9 +92,31 @@ vouch init --webvh example.com
 vouch did-log --out did.jsonl
 ```
 
-`vouch init --webvh` makes a new key and a did:webvh DID for it, saves both like `vouch init` does, and prints the address to serve the log from (`https://example.com/.well-known/did.jsonl`). `vouch did-log` writes the log (`--did` picks one identity when several are saved; without `--out` it prints the log). Upload `did.jsonl` to that address; `vouch sign` then signs as the new DID (add `--did` when you keep more than one identity). `--webvh example.com:8443` adds a port, and `--webvh example.com/agents/billing` serves the log from `https://example.com/agents/billing/did.jsonl`. Running it again for the same place keeps the identity already there.
+`vouch init --webvh` makes a new Ed25519 key and a did:webvh DID for it, saves both like `vouch init` does, and prints the address to serve the log from (`https://example.com/.well-known/did.jsonl`). `vouch did-log` writes the log (`--did` picks one identity when several are saved; without `--out` it prints the log). Upload `did.jsonl` to that address; `vouch sign` then signs as the new DID (add `--did` when you keep more than one identity).
 
-In Python:
+The log lists `#key-1` only. It has no post-quantum key, because adding one takes a later log entry, which other did:webvh tools can write (https://didwebvh.info).
+
+A port or a path goes after the domain. The port is written `%3A` inside the DID, and a path becomes extra `:` parts:
+
+| Command | DID (the part after `did:webvh:` is the SCID, different for every key) | Log address |
+| --- | --- | --- |
+| `vouch init --webvh example.com:8443/agents` | `did:webvh:QmYinDC2yVSPhH5TJgEJBmn4eH1tMaMHjBZGvifxUV3Xjr:example.com%3A8443:agents` | `https://example.com:8443/agents/did.jsonl` |
+| `vouch init --webvh example.com/agents/billing` | `did:webvh:QmbYhi9bksfi2ynH7B4jSnT8YC9mj1RnHNcPPAwTMY4qDV:example.com:agents:billing` | `https://example.com/agents/billing/did.jsonl` |
+
+Running `vouch init --webvh` again for the same log address keeps the existing identity and prints the log address, however the domain is spelled (`example.com`, `EXAMPLE.com`, `example.com:443`, `example.com/`). Write `--webvh` as plain text: `%XX` escapes are refused. An internationalized domain gets a hint to write it in its A-label (`xn--`) form, for example `xn--mnchen-3ya.de`.
+
+### Test before you host
+
+The log is fetched over HTTPS only, and `localhost` is not a did:webvh location, so a local web server cannot stand in for the real address. Hand the verifier the log file instead.
+
+On the command line, `--did-log` reads a log file that is not hosted yet:
+
+```bash
+vouch sign hello > cred.json
+vouch verify cred.json --did-log did.jsonl
+```
+
+In Python, `did_log_fetcher=` is a function that takes the URL and returns the log bytes. This example makes an identity, saves its log to a file, and verifies a credential against that file:
 
 ```python
 import vouch
@@ -101,17 +125,42 @@ from vouch import Signer, did_webvh
 keys = vouch.generate_identity()
 did, log = did_webvh.create_log(keys, "example.com")
 keys.did = did
-print(did)                               # did:webvh:Qm...:example.com
-print(did_webvh.did_webvh_to_url(did))   # https://example.com/.well-known/did.jsonl
+with open("did.jsonl", "wb") as f:       # the file you would host
+    f.write(log)
 
 signer = Signer.from_keypair(keys)
-credential = signer.sign(
-    intent={"action": "read", "target": "ledger", "resource": "https://bank.example.com/ledger"}
-)
+intent = {"action": "read", "target": "ledger", "resource": "https://bank.example.com/ledger"}
 
-# Until did.jsonl is online, hand the log to the verifier yourself.
-ok, passport = vouch.verify(credential, did_log_fetcher=lambda url: log)
-print(ok, passport.iss == did)           # True True
+def read_local_log(url):
+    print("asked for", url)
+    with open("did.jsonl", "rb") as f:
+        return f.read()
+
+credential = signer.sign(intent=intent)
+ok, passport = vouch.verify(credential, did_log_fetcher=read_local_log)
+print(ok, passport.iss == did)
+
+# A credential can be used once, so a second check of the same one is refused.
+ok, passport = vouch.verify(credential, did_log_fetcher=read_local_log)
+print(ok)
+
+# For repeated checks while testing, turn replay protection off.
+for _ in range(2):
+    ok, passport = vouch.verify(credential, did_log_fetcher=read_local_log, replay_store=False)
+    print(ok)
+```
+
+It prints this:
+
+```
+asked for https://example.com/.well-known/did.jsonl
+True True
+asked for https://example.com/.well-known/did.jsonl
+False
+asked for https://example.com/.well-known/did.jsonl
+True
+asked for https://example.com/.well-known/did.jsonl
+True
 ```
 
 `create_log(key, domain, path=None, now=None)` takes an Ed25519 private key, a `Signer`, a key pair or a private JWK, and returns `(did, log_bytes)`. The log has one entry: `updateKeys` is the key (it signs the next entry), `portable` is false, and the DID document lists the same key as `#key-1` under `assertionMethod`. To add entries later (a new key, pre-rotation, deactivation), use the DIF did:webvh tools listed at https://didwebvh.info and sign with the key in `updateKeys`.
@@ -124,7 +173,7 @@ A did:webvh trusted root is the exact DID, SCID included:
 vouch trust did:webvh:QmXhVjFG6EBTosDastaaHMRypm2qSv4SMGctADsx878Yux:example.com
 ```
 
-A bare domain always means its did:web, never a did:webvh DID, and a root with a query, path or fragment is refused.
+A bare domain always means its did:web, never a did:webvh DID: `vouch trust example.com` saves `did:web:example.com` and says that a did:webvh issuer is trusted by its exact DID. A root with a query, path or fragment is refused.
 
 ## Error codes
 
@@ -145,38 +194,51 @@ When a log has several problems, the first check that fails decides the error, a
 ## Python
 
 ```python
+from datetime import datetime, timezone
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from vouch import did_webvh
 
-did = "did:webvh:QmcVV8gJhTXGJBjbTmpfeuUS1GrHyUr8ntX7u4kePMGiFy:example.com"
-log = open("test-vectors/did-webvh/example.jsonl", "rb").read()
+# Make a one-entry log to work with (a fixed key and time, so the output is the same every run).
+key = Ed25519PrivateKey.from_private_bytes((1).to_bytes(32, "big"))
+did, log = did_webvh.create_log(key, "example.com", now=datetime(2026, 11, 30, tzinfo=timezone.utc))
+print(did)
 
 # Offline: you hand over the bytes, nothing is fetched.
 result = did_webvh.verify_did_webvh_log(did, log)
-print(result.document.id == did)         # True
-print(result.metadata["versionId"])      # 1-QmUni12HE8NGkk9eSmijWiRnJKQqRh7A3mCQQanpKCa6hq
-print(result.document.raw["assertionMethod"])  # ['did:webvh:Qm...:example.com#key-1']
+print(result.document.id == did)
+print(result.metadata["versionId"])
+print(result.document.raw["assertionMethod"])
 
 # A log that does not belong to this DID is refused with a stable code.
 try:
     did_webvh.verify_did_webvh_log(did, log.replace(b"example.com", b"example.org"))
 except did_webvh.DIDWebVHError as err:
-    print(err.code, "-", err.text)       # invalidDid - the SCID is not the hash of the first entry
-```
+    print(err.code, "-", err.text)
 
-`test-vectors/did-webvh/example.jsonl` is a log with one entry that lists its key under `assertionMethod`; run the snippets from a checkout of the repository.
-
-`did_webvh.resolve_did_webvh_sync(did, record=RECORD)` (or the async `resolve_did_webvh`) fetches the log over HTTPS and checks it against the record of the highest version seen. Make the record once and pass the same one every time:
-
-```python
 RECORD = did_webvh.MemoryVersionRecord()  # make it once, keep it for good
-
 result = did_webvh.resolve_did_webvh_sync(did, record=RECORD, fetch=lambda url: log)
-print(RECORD.get(did))                   # 1-QmUni12HE8NGkk9eSmijWiRnJKQqRh7A3mCQQanpKCa6hq
+print(RECORD.get(did))
 ```
+
+The snippet makes its own log, so it runs anywhere `vouch-protocol` is installed. Because the key and the time are fixed, it prints the same lines every run:
+
+```
+did:webvh:QmNU5r3GMZvrtMR1MPGfKppWawc4FioihhShG747UxEYSY:example.com
+True
+1-QmSuf1zPUyNToDs1TVDuaFJoYhZqp6LUZYMJbVCRXihcVK
+['did:webvh:QmNU5r3GMZvrtMR1MPGfKppWawc4FioihhShG747UxEYSY:example.com#key-1']
+invalidDid - the SCID is not the hash of the first entry
+1-QmSuf1zPUyNToDs1TVDuaFJoYhZqp6LUZYMJbVCRXihcVK
+```
+
+`did_webvh.resolve_did_webvh_sync(did, record=RECORD)` (or the async `resolve_did_webvh`) fetches the log over HTTPS and checks it against the record of the highest version seen. Make the record once and pass the same one every time (the last lines of the snippet above do this).
 
 `fetch=` hands over the log (a plain function, or an `async` one for `resolve_did_webvh`); leave it out to fetch over HTTPS. `WebvhLimits` sets the limits. Other names: `parse_did_webvh`, `did_webvh_to_url`, `is_did_webvh`, `create_log`, `DEFAULT_RECORD`.
 
 ## TypeScript
+
+The TypeScript and Go snippets read `test-vectors/did-webvh/example.jsonl`, which is in a source checkout of the repository (`git clone https://github.com/vouch-protocol/vouch`), not in the npm or Go packages. To use a log of your own, write it with `vouch did-log --out did.jsonl` and use that DID.
 
 ```typescript
 import { readFileSync } from 'node:fs';
@@ -263,5 +325,5 @@ The Rust core (`vouch_core::did_webvh`) never fetches: you fetch `did.jsonl` and
 - did:webvh is optional. did:key and did:web stay fully supported.
 - Never say a did:webvh DID is the same as the did:web DID at the same domain. They are different identifiers.
 - Vouch Protocol resolves `did:webvh:1.0` logs without witnesses, for DIDs that stay at one location. For anything else, say what is supported and point to the DIF did:webvh tools at https://didwebvh.info.
-- To create a did:webvh DID, point to `vouch init --webvh` or `did_webvh.create_log`. For updates and key rotation, point to the DIF did:webvh tools.
+- To create a did:webvh DID, point to `vouch init --webvh` or `did_webvh.create_log`. To test before the log is hosted, point to `vouch verify cred.json --did-log did.jsonl` or `did_log_fetcher=`. For updates and key rotation, point to the DIF did:webvh tools.
 - Where to read more: Section 6.1.3 of the v1.7 draft specification in `docs/specs/`, and `test-vectors/did-webvh/README.md`.

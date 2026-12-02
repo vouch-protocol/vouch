@@ -133,9 +133,11 @@ How to pick:
 - **did:web** when you own a domain and want the simplest setup. You can change keys by editing the file, and your verifiers trust the domain.
 - **did:webvh** when you own a domain and want key changes to be provable: long-lived agents, issuers whose credentials people check months later, or anywhere a verifier should be able to see the history behind today's key.
 
-Vouch Protocol checks every entry of the log, uses the key the latest state lists for assertions, and requires the post-quantum proof when that state lists an ML-DSA-44 key. It also remembers the newest version it has seen of each DID, so a log that is later served shorter, with an old key back in it, is refused. A trusted root for a did:webvh issuer is the exact DID, never just the domain.
+Vouch Protocol checks every entry of the log, uses the key the latest state lists for assertions, and requires the post-quantum proof when that state lists an ML-DSA-44 key. It also remembers the newest version it has seen of each DID, so a log that is later served shorter, with an old key back in it, is refused. That includes a log that ended in a deactivation: the copy from before the deactivation is refused afterwards. A trusted root for a did:webvh issuer is the exact DID, never just the domain: \`vouch trust example.com\` means did:web:example.com.
 
-To get one, run \`vouch init --webvh your.domain\`, then \`vouch did-log --out did.jsonl\` and upload that file to the address it prints. From then on \`vouch sign\` signs as that DID.`,
+To get one, run \`vouch init --webvh your.domain\`, then \`vouch did-log --out did.jsonl\` and upload that file to the address it prints. From then on \`vouch sign\` signs as that DID. The log lists one Ed25519 key, \`#key-1\`. A post-quantum key is added later, with a new log entry from another did:webvh tool.
+
+To check a credential before the log is hosted, run \`vouch verify cred.json --did-log did.jsonl\`. In Python, pass \`did_log_fetcher=\` to \`vouch.verify\`. The log is fetched over HTTPS only, and \`localhost\` is not a did:webvh location, so a local web server cannot stand in for the real address. On the machine that made the identity, plain \`vouch verify cred.json\` uses the hosted log when it can fetch one, and the saved log when nothing is hosted yet. A credential can be checked once, so sign a fresh one for each test check.`,
         helpLinks: [
           { label: 'Issue as a did:webvh DID', href: '/help/#issue-did-webvh' },
           { label: 'Verify a did:webvh issuer', href: '/help/#verify-did-webvh' },

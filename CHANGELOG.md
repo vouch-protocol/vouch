@@ -27,8 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Python: `vouch.did_webvh` (`parse_did_webvh`, `did_webvh_to_url`, `verify_did_webvh_log`,
     `resolve_did_webvh`, `resolve_did_webvh_sync`, `create_log`, `WebvhLimits`,
     `MemoryVersionRecord`, `DEFAULT_RECORD`, `DIDWebVHError`). `Verifier`, `AsyncVerifier`,
-    `vouch.verify`, delegation chains, status list and revocation checks, the Hasura webhook
-    and the robotics handshake resolve `did:webvh` issuers. The verifiers keep a record of
+    `vouch.verify`, delegation chains, status list and revocation checks and the Hasura webhook
+    resolve `did:webvh` issuers. The robotics handshake reads the `did:webvh` domain for its
+    domain trust policy; it does not fetch the log. The verifiers keep a record of
     the highest version seen per DID by default (`did_webvh_record=` for your own, or `False`
     for none; trusted roots are always kept), take `did_log_fetcher=` to hand over the log,
     and reuse a checked state for up to five minutes or the log's `ttl`.
@@ -42,11 +43,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - TypeScript: `parseDidWebvh`, `didWebvhToUrl`, `isDidWebvh`, `verifyDidWebvhLog`,
     `resolveDidWebvh`, `resolveDidWebvhDocument`, `webvhLimits`, `MemoryVersionRecord` and
     `DidWebvhError`. `verify` and `Verifier` take `fetchDidLog` for the log fetcher; status
-    lists, trusted roots and the robotics handshake resolve `did:webvh` issuers.
+    lists and trusted roots resolve `did:webvh` issuers.
   - Go: `ParseDIDWebVH`, `DIDWebVHLogURL`, `VerifyDIDWebVHLog` (offline) and
     `ResolveDIDWebVH`. `VerifyWith` takes `WithDIDLogFetcher` and `WithDIDWebVHVersionRecord`;
-    nothing is fetched unless a fetcher is given. Delegation chains, trusted roots and the
-    robotics handshake resolve `did:webvh` issuers.
+    nothing is fetched unless a fetcher is given. Delegation chains and trusted roots resolve
+    `did:webvh` issuers.
   - Rust core: `vouch_core::did_webvh` (`parse`, `log_url`, `verify_log`, and JSON-in,
     JSON-out helpers). The core never fetches; the caller hands it the log.
   - Bindings: C ABI `vouch_parse_did_webvh`, `vouch_verify_did_webvh_log` and
@@ -56,7 +57,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `verifyWithDidWebvhLog`; Swift `parseDidWebvh`, `verifyDidWebvhLog` and
     `verifyWithDidWebvhLog`; C++ `parse_did_webvh`, `verify_did_webvh_log` and
     `verify_with_did_webvh_log`.
+  - Command line: `vouch verify` checks `did:webvh` credentials. On the machine that made the
+    identity with `vouch init --webvh`, it uses the hosted log when it can fetch one and the
+    log saved beside the identity when nothing is hosted yet, and it says which it used.
+    `vouch verify cred.json --did-log did.jsonl` (repeatable) checks against a log file that
+    is not hosted yet. When no log can be read, the message names the URL the log must be
+    hosted at and the ways to fix it. When a log file does not verify, it says why.
+  - `vouch trust example.com` says that a `did:webvh` issuer is trusted by its exact DID.
   - Spec: a `did:webvh` section in the v1.7 draft specification (Section 6.1.3).
+
+### Changed
+
+- `vouch init --webvh` makes an Ed25519 identity whose log lists `#key-1` only. A
+  post-quantum key is added with a later log entry, which other did:webvh tools can write.
+  Running it again for the same log URL, however it is spelled (`example.com`, `EXAMPLE.com`,
+  `example.com:443`, `example.com/`), keeps the existing identity and prints the log URL.
+  `%XX` escapes in `--webvh` are refused, and a non-ASCII domain gets a hint to write it in its
+  A-label (`xn--`) form.
+- A verifier that sees a `did:webvh` log ending in a deactivation records that version, so the
+  copy of the log from before the deactivation is refused afterwards. A record object you
+  supply and share between servers keeps the higher version on `put` (compare, then set), and
+  the library re-reads the record just before it puts and never moves it back.
+- `AsyncVerifier` resolves `did:webvh` the same way as the synchronous verifier: a state is
+  kept only while the record has seen nothing newer, and logs from your own fetcher are
+  checked every time.
+- `WebvhLimits`: every limit is a whole number from 1 to 2**53 - 1. `max_bytes` may go up to
+  5 MiB, `max_line_bytes` may be raised too (a line is never longer than the log), and the
+  other limits cannot go past their defaults.
 
 ### Upgrading
 

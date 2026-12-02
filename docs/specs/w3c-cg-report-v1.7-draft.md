@@ -81,15 +81,15 @@ The selected state is the DID document for credential verification, under the sa
 
 ### 6.1.3.6 Highest Version Seen
 
-A log served later with fewer entries (rolled back) or with a different entry at a known version (forked) is a way to bring back a key the DID's controller has since replaced, or to drop an ML-DSA-44 key the post-quantum rule depends on. A verifier SHOULD record the latest `versionId` it has verified for each DID and refuse a log that no longer contains it. The reference resolvers take a record and a `seenVersionId` input, and the Python reference verifiers keep one record per process by default. A record that has to forget DIDs to stay within its size forgets the one used least recently first, and never forgets a `did:webvh` trusted root.
+A log served later with fewer entries (rolled back) or with a different entry at a known version (forked) is a way to bring back a key the DID's controller has since replaced, or to drop an ML-DSA-44 key the post-quantum rule depends on. A verifier SHOULD record the latest `versionId` it has verified for each DID and refuse a log that no longer contains it. When a log verifies and ends in a deactivation, the verifier records that latest `versionId` before it refuses the DID as deactivated, so a copy of the log from before the deactivation is refused afterwards and a deactivated DID does not come back. The reference resolvers take a record and a `seenVersionId` input, and the Python reference verifiers keep one record per process by default. A record shared between verifiers MUST keep the higher version when a version is put (compare, then set), and a verifier SHOULD read the record again just before it puts and never move it back. A record that has to forget DIDs to stay within its size forgets the one used least recently first, and never forgets a `did:webvh` trusted root.
 
-A verifier MAY keep a verified state and reuse it, for no longer than the log's `ttl` (the Python reference verifiers keep it at most 300 seconds). A `ttl` of 0 means the state is not kept. A kept state is used only while the record has seen no newer version of the DID.
+A verifier MAY keep a verified state and reuse it, for no longer than the log's `ttl` (the Python reference verifiers keep it at most 300 seconds). A `ttl` of 0 means the state is not kept. A kept state is used only while the record has seen no newer version of the DID, and a log handed over by the caller's own fetcher is checked in full every time. The asynchronous verifier follows the same rules as the synchronous one.
 
 ### 6.1.3.7 Trusted Roots, Limits and Error Codes
 
 **Trusted roots.** A `did:webvh` trusted root is the exact DID, SCID included. A bare domain never stands for a `did:webvh` DID, and a root is never widened to the domain or to the `did:web` DID there. A root with a query, path or fragment is refused.
 
-**Limits.** The reference verifiers default to 1 MiB for the log, 1000 entries, 128 KiB per line, 4 proofs per entry, 32 `updateKeys` and 32 `nextKeyHashes`. Callers MAY set lower limits. Only the log size may be raised, and never past 5 MiB; the entry, proof and key counts are also the most a caller may allow.
+**Limits.** The reference verifiers default to 1 MiB for the log, 1000 entries, 128 KiB per line, 4 proofs per entry, 32 `updateKeys` and 32 `nextKeyHashes`. Every limit is a whole number from 1 to 2^53 - 1. Callers MAY set lower limits. The log size may be raised, and never past 5 MiB. The line size may be raised too (a line is never longer than the log). The entry, proof and key counts are the most a caller may allow.
 
 **Error codes.** Every refusal carries one of these codes, a fixed text, and (when the problem is in one entry) the 1-based line number:
 
