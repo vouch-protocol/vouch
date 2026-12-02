@@ -800,8 +800,14 @@ describe('the grant chain helpers', () => {
    * A signed grant that then had a value with no JCS form written into it: it
    * has no digest (a signer handed it as JSON text could get one).
    */
-  async function unplainGrant(signer: Party, intent: Obj, subject: Obj, value: unknown): Promise<Obj> {
-    const grant = await raw(signer, intent, subject);
+  async function unplainGrant(
+    signer: Party,
+    intent: Obj,
+    subject: Obj,
+    value: unknown,
+    validSeconds = 3600
+  ): Promise<Obj> {
+    const grant = await raw(signer, intent, subject, validSeconds);
     (subjectOf(grant).intent as Obj).note = value;
     return grant;
   }
@@ -820,7 +826,8 @@ describe('the grant chain helpers', () => {
       expect(e).not.toBeInstanceOf(GrantDigestError);
       expect(e.cause).toBeUndefined();
       // The direct parent of a grant chain.
-      const badMid = await unplainGrant(p.a, gi(p.b.did), { parentGrantDigest: grantDigest(g1) }, value);
+      // Made after g1, so its window is shorter to stay inside g1's.
+      const badMid = await unplainGrant(p.a, gi(p.b.did), { parentGrantDigest: grantDigest(g1) }, value, 1800);
       await expect(
         sign(p.b, gi(p.c.did), { parentCredential: [g1, badMid], validSeconds: 60 })
       ).rejects.toThrow(new Error(PLAIN_JSON));
