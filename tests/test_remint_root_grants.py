@@ -682,7 +682,8 @@ def test_reissue_runs_one_at_a_time_and_stops_at_the_first_failure(capsys):
     gh = FakeGh(clock)
     assert reissue.run_all(jobs, "main", runner=gh, sleep=lambda s: None, clock=clock) == 0
     order = [c[2] for c in gh.calls]
-    assert order == ["run", "list", "watch"] * len(jobs)
+    # List the runs there are, dispatch, find the new run by id, watch it.
+    assert order == ["list", "run", "list", "watch"] * len(jobs)
     watched = [c[3] for c in gh.calls if c[:3] == ["gh", "run", "watch"]]
     assert watched == [str(1000 + n) for n in range(1, len(jobs) + 1)]
 
