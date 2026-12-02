@@ -269,7 +269,10 @@ def test_a_did_webvh_issuer_can_be_pinned_by_a_trusted_root_key(served):
 # -- the async verifier ---------------------------------------------------------
 
 
-def test_the_async_verifier_resolves_and_caches_by_ttl(served):
+def test_the_async_verifier_resolves_and_keeps_the_state_by_ttl(served):
+    """The async verifier resolves did:webvh through vouch.did_webvh, which
+    keeps the checked state by the log's ttl and only while the version
+    record has seen nothing newer; its own document cache never holds it."""
     from vouch.async_verifier import AsyncVerifier
     from vouch.cache import MemoryCache
 
@@ -282,12 +285,13 @@ def test_the_async_verifier_resolves_and_caches_by_ttl(served):
 
     ok, _ = asyncio.run(run(_signer(log.did).sign(intent=INTENT)))
     assert ok is True
-    assert asyncio.run(cache.get("vouch:did-document:" + log.did)) is not None
+    assert asyncio.run(cache.get("vouch:did-document:" + log.did)) is None
+    assert did_webvh._STATES.get(log.did) is not None
 
     uncached = served(gen.basic("no-cache.example.com", ttl=0))
     ok, _ = asyncio.run(run(_signer(uncached.did).sign(intent=INTENT)))
     assert ok is True
-    assert asyncio.run(cache.get("vouch:did-document:" + uncached.did)) is None
+    assert did_webvh._STATES.get(uncached.did) is None
 
 
 # -- status lists, revocation, Hasura, robotics ---------------------------------

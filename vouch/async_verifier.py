@@ -330,6 +330,19 @@ class AsyncVerifier:
             return fetch
 
         def load(did: str, timeout: float) -> Any:
+            budget = min(timeout, self._http_timeout)
+            if did.startswith(did_webvh.PREFIX):
+                # Not kept in this verifier's cache: vouch.did_webvh keeps a
+                # state fetched over HTTPS only while the version record has
+                # seen nothing newer (and no longer than the log's ttl), and
+                # checks a log from the caller's fetcher every time.
+                self._stats["did_resolutions"] += 1
+                return did_webvh._resolve_for_verifier(
+                    did,
+                    timeout=budget,
+                    record=self._sync._webvh_record_for(),
+                    fetch=log_fetcher(budget),
+                ).document
             key = "vouch:did-document:" + did
             try:
                 cached = run(self._cache.get(key), timeout)
@@ -339,21 +352,8 @@ class AsyncVerifier:
                 self._stats["cache_hits"] += 1
                 return did_web.DIDDocument.from_json(json.loads(cached))
             self._stats["did_resolutions"] += 1
-            budget = min(timeout, self._http_timeout)
             keep_for = 300
-            if did.startswith(did_webvh.PREFIX):
-                # The latest state of the verified log, kept no longer than
-                # the DID's own ttl asks (0 means not at all).
-                resolution = did_webvh._resolve_for_verifier(
-                    did,
-                    timeout=budget,
-                    record=self._sync._webvh_record_for(),
-                    fetch=log_fetcher(budget),
-                )
-                document = resolution.document
-                keep_for = min(keep_for, int(resolution.metadata["ttl"]))
-            else:
-                document = did_web.resolve_did_web_sync(did, timeout=budget)
+            document = did_web.resolve_did_web_sync(did, timeout=budget)
             if keep_for > 0:
                 try:
                     run(self._cache.set(key, json.dumps(document.raw), keep_for), timeout)
