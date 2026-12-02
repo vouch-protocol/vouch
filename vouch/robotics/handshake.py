@@ -38,8 +38,9 @@ class HandshakeError(Exception):
 @dataclass
 class TrustPolicy:
     """
-    Cross-domain trust policy. A peer is trusted when its did:web domain is in
-    `trusted_domains`, or when `accept_unknown` is set (open cooperation).
+    Cross-domain trust policy. A peer is trusted when its did:web or did:webvh
+    domain is in `trusted_domains`, or when `accept_unknown` is set (open
+    cooperation).
     """
 
     trusted_domains: Set[str] = field(default_factory=set)
@@ -62,6 +63,18 @@ class BoundedSession:
 
 
 def _did_web_domain(did: str) -> Optional[str]:
+    """The domain a did:web or did:webvh DID names, or None. Each prefix
+    keeps its trailing colon, so a did:webvh DID never reads as did:web. A
+    did:webvh DID is parsed strictly; one that does not parse has no domain."""
+    if not isinstance(did, str):
+        return None
+    if did.startswith("did:webvh:"):
+        from vouch import did_webvh
+
+        try:
+            return did_webvh.parse_did_webvh(did).host
+        except did_webvh.DIDWebVHError:
+            return None
     if did.startswith("did:web:"):
         return did[len("did:web:") :].split(":")[0]
     return None

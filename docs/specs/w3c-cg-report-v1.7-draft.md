@@ -1,10 +1,111 @@
-# Vouch Protocol CG Report, v1.7 DRAFT, Section 9 (Delegation) and related conformance
+# Vouch Protocol CG Report, v1.7 DRAFT, Section 6.1.3 (did:webvh), Section 9 (Delegation) and related conformance
 
 **Status:** v1.7 WORKING DRAFT. NOT published. NOT for the current CCG review.
 **Baseline:** v1.6.2 (`docs/specs/w3c-cg-report.md`) remains the version under CCG review and MUST NOT be edited for this change. This document holds the v1.7 replacement text for the affected sections only; every other section of v1.6.2 is inherited unchanged.
-**Change:** CH-001 (delegation redesign: replace the fixed depth limit with a non-expansion rule).
+**Change:** CH-001 (delegation redesign: replace the fixed depth limit with a non-expansion rule), and the `did:webvh` DID method as an optional issuer DID method (Section 6.1.3).
 **Review status:** the core non-expansion rule, the verifier cost budgets, and the three edge policies (acceptable narrowing, chain termination, and revocation cascade) are settled following review by Alan Karp and Manu Sporny on PR #42.
 **Style:** RFC 2119 keywords. W3C and ZCAP references are permitted in this specification (it is a standards document); this allowance does not extend to the public FAQ, Help, and KB.
+
+---
+
+## 6.1.3 did:webvh (v1.7 addition)
+
+This section adds a DID method to Section 6.1. Support for `did:webvh` is OPTIONAL. A verifier that does not support it treats a `did:webvh` issuer as one it cannot resolve.
+
+The `did:webvh` method, version 1.0, is specified by the Decentralized Identity Foundation: [did:webvh v1.0](https://identity.foundation/didwebvh/v1.0/). It is `did:web` with one added part, the SCID, and a DID document that is a verifiable log of its own changes. This section states how Vouch Protocol applies that specification. Where the two differ, the rules here are the rules a Vouch Protocol verifier follows.
+
+### 6.1.3.1 Format and Location
+
+- **Format**: `did:webvh:<scid>:<domain>[%3A<port>](:<path-segment>)*`.
+- **SCID**: exactly 46 base58btc characters, a SHA-256 multihash of the log's opening entry (with every occurrence of the SCID replaced by the text `{SCID}`, canonicalized with JCS). The DID therefore commits to where its history starts.
+- **Domain**: two or more ASCII labels, each 1 to 63 letters, digits or hyphens (an internationalized domain is written in its `xn--` form). The last label MUST NOT be all digits or a hexadecimal number. IP addresses in any form and `localhost` are refused. A port is 1 to 65535 with no leading zero.
+- **Path segments**: percent-decoded once; a segment MUST NOT be empty, be `.` or `..`, or contain `/`, `\`, a NUL or leading or trailing whitespace.
+- **Log location**: `https://<domain>[:<port>]/<segment>/.../did.jsonl`, or `https://<domain>[:<port>]/.well-known/did.jsonl` when there is no path. Each segment is re-encoded per RFC 3986.
+- **Fetching**: the log is fetched once, over HTTPS, without following redirects, with the address, size and deadline rules of Section 8.3 step 2. One deadline covers the fetch and the checks, and the verifier checks it again before each entry, so a large log cannot run past it. `did-witness.json` is never fetched and watchers are never contacted.
+
+### 6.1.3.2 Scope
+
+A verifier that supports `did:webvh` MUST support:
+
+- Logs whose `parameters.method` is exactly `did:webvh:1.0`, with SHA-256 multihashes and log proofs of cryptosuite `eddsa-jcs-2022`.
+- The full DID syntax above.
+- Verification of every entry: SCID, entry hash, version numbering, `versionTime` order, parameters, the keys allowed to sign each entry, pre-rotation (`nextKeyHashes`), and each `state.id`.
+- The latest entry's `state` as the DID document, with the log's metadata (`versionId`, `versionTime`, `created`, `updated`, `scid`, `portable`, `deactivated`, `ttl`, `witness`, `watchers`).
+- Resolver options that select one version by `versionId`, `versionTime` or `versionNumber`. Credential verification always uses the latest entry.
+
+### 6.1.3.3 Log Verification
+
+The verifier reads the whole log before it trusts any entry, and a failure anywhere refuses the whole log, even when the caller asked for an earlier version. The checks run in the order below, and the first one that fails decides the error code and text. This is the order of the reference module (`vouch/did_webvh.py`), and the shared vectors (`test-vectors/did-webvh/vector.json`) pin the result of every multi-fault case.
+
+1. **The bytes and the lines.** The log is within the size limit, does not start with a byte order mark, and is UTF-8. It is split on `\n` (one final newline is allowed) into at least one and at most `maxEntries` lines. Then each line, in order:
+   1. it is not blank, it is at most `maxLineBytes` long, it does not end with `\r` (no CRLF), it is one JSON object, it nests at most 64 levels, it repeats no member name, it holds no number outside plus or minus (2^53 - 1), and it holds no lone surrogate;
+   2. it has exactly the members `versionId`, `versionTime`, `parameters`, `state` and `proof`, with `versionId` and `versionTime` strings and `parameters` and `state` objects;
+   3. `proof` is a non-empty list of at most `maxProofs` objects.
+
+   Every line is read this way before any entry is verified.
+2. **Each entry, in order.**
+   1. No entry follows a deactivated one, or one that emptied `updateKeys` while pre-rotation is off.
+   2. `versionId` is `<n>-<entryHash>`: one dash, `n` written without leading zeros and counting up from 1 by one, and an entry hash that is a SHA-256 multihash.
+   3. `versionTime` is a valid time, in UTC (`Z` or `+00:00`), later than the previous entry's, and at most 300 seconds ahead of the verifier's clock.
+   4. The parameters: no member did:webvh v1.0 does not define, then no `null`, then entry 1 sets `method`, `scid` and `updateKeys`, then each parameter in this order: `method` (`did:webvh:1.0`, never downgraded), `scid` (entry 1 only), `updateKeys` (Ed25519 Multikeys, at most `maxUpdateKeys`, no duplicates), `nextKeyHashes` (at most `maxNextKeyHashes`, no duplicates), `witness` (empty), `watchers`, `portable` (`true` in entry 1 only), `deactivated`, `ttl` (a whole number from 0 to 2^31).
+   5. Pre-rotation: when the previous entry left `nextKeyHashes` non-empty, this entry lists `updateKeys`, every one of them hashes into the previous `nextKeyHashes`, and it gives a new `nextKeyHashes` (an empty list switches pre-rotation off).
+   6. For entry 1, the SCID: `parameters.scid` is the DID's SCID, and the SCID is the hash of the entry with the SCID written as `{SCID}`.
+   7. The entry hash: the base58btc multihash of the JCS form of the entry without its proof, with `versionId` set to the previous entry's full `versionId` (to the SCID for entry 1).
+   8. Every proof, in order: only the members `type`, `cryptosuite`, `verificationMethod`, `created`, `proofPurpose` and `proofValue`, all but `created` present; `type` `DataIntegrityProof`; cryptosuite `eddsa-jcs-2022`; `proofPurpose` `assertionMethod`; a valid `created` when present; a `verificationMethod` of the form `did:key:<multikey>#<multikey>` with an Ed25519 key; that key, exactly as written, among the `updateKeys` in force (the entry's own for entry 1 and under pre-rotation, otherwise the previous entry's); and a strict Ed25519 signature over the SHA-256 hash of the JCS proof options followed by the SHA-256 hash of the JCS entry without its proof.
+   9. `state.id` is a bare `did:webvh` DID with the log's SCID, and it is entry 1's `state.id`. A change is `invalidDid` when the DID is not portable and `unsupported` when it is.
+3. **The log as a whole.** Some entry's `state.id` is the DID being resolved; the version seen before (Section 6.1.3.6) is still in the log; the version query, if any, names an entry; and last, the selected entry is not the deactivated latest one.
+
+### 6.1.3.4 Refusals
+
+A verifier MUST refuse the following, each with a fixed error code (Section 6.1.3.7):
+
+- A non-empty `witness` parameter (`unsupported`).
+- A `state.id` that changes: `invalidDid` when the DID is not portable, `unsupported` when it is portable (moving a DID). A first entry with `portable: true` is accepted while the DID stays where it is.
+- Any `method` other than `did:webvh:1.0` (`unsupported` for a version-shaped value such as `did:webvh:0.5` or `did:webvh:2.0`, `invalidDid` otherwise).
+- A domain whose `%XX` escapes decode to non-ASCII text, that is an internationalized domain in its U-label form (`unsupported`; write the `xn--` form). Raw non-ASCII characters in the DID, a single-label domain, an IP address or `localhost` are `invalidDid`.
+- A DID URL, that is a DID followed by a path, query or fragment (`unsupported`). Resolution returns the DID document and does not dereference DID URLs or add implicit services.
+- A deactivated DID, when the latest entry is the selected one (`deactivated`). An earlier version can be queried, and its metadata then says `deactivated: true`.
+- A log proof of any cryptosuite other than `eddsa-jcs-2022`, and ML-DSA keys in `updateKeys`.
+- A log that is larger than the verifier's limits (`tooLarge`).
+
+A `did:webvh` DID is never treated as the `did:web` DID at the same location, and the two prefixes (`did:web:` and `did:webvh:`) are always compared with their trailing colon.
+
+### 6.1.3.5 Using the Selected State
+
+The selected state is the DID document for credential verification, under the same rules as Section 8.3 for `did:web`:
+
+- The state's `id` MUST be the DID exactly.
+- The verification method the credential's proof names MUST have the DID as its `controller` and MUST be listed in `assertionMethod`. Keys in `updateKeys` are for signing log entries only and are never credential keys unless the state lists them under `assertionMethod`.
+- **Post-quantum downgrade rule.** When the selected state lists an ML-DSA-44 key under `assertionMethod`, the verifier MUST require the post-quantum proof on the credential (Section 13.2) and check it with that key, so the proof cannot be dropped. The rule is evaluated on the selected state, which is why a verifier that must not accept an older, pre-ML-DSA state keeps the highest version seen (Section 6.1.3.6).
+- The issuer DID and the proof's `verificationMethod` MUST NOT carry a query or a path beyond the fragment.
+
+### 6.1.3.6 Highest Version Seen
+
+A log served later with fewer entries (rolled back) or with a different entry at a known version (forked) is a way to bring back a key the DID's controller has since replaced, or to drop an ML-DSA-44 key the post-quantum rule depends on. A verifier SHOULD record the latest `versionId` it has verified for each DID and refuse a log that no longer contains it. When a log verifies and ends in a deactivation, the verifier records that latest `versionId` before it refuses the DID as deactivated, so a copy of the log from before the deactivation is refused afterwards and a deactivated DID does not come back. The reference resolvers take a record and a `seenVersionId` input, and the Python reference verifiers keep one record per process by default. A record shared between verifiers MUST keep the higher version when a version is put (compare, then set), and a verifier SHOULD read the record again just before it puts and never move it back. A record that has to forget DIDs to stay within its size forgets the one used least recently first, and never forgets a `did:webvh` trusted root.
+
+A verifier MAY keep a verified state and reuse it, for no longer than the log's `ttl` (the Python reference verifiers keep it at most 300 seconds). A `ttl` of 0 means the state is not kept. A kept state is used only while the record has seen no newer version of the DID, and a log handed over by the caller's own fetcher is checked in full every time. The asynchronous verifier follows the same rules as the synchronous one.
+
+### 6.1.3.7 Trusted Roots, Limits and Error Codes
+
+**Trusted roots.** A `did:webvh` trusted root is the exact DID, SCID included. A bare domain never stands for a `did:webvh` DID, and a root is never widened to the domain or to the `did:web` DID there. A root with a query, path or fragment is refused.
+
+**Limits.** The reference verifiers default to 1 MiB for the log, 1000 entries, 128 KiB per line, 4 proofs per entry, 32 `updateKeys` and 32 `nextKeyHashes`. Every limit is a whole number from 1 to 2^53 - 1. Callers MAY set lower limits. The log size may be raised, and never past 5 MiB. The line size may be raised too (a line is never longer than the log). The entry, proof and key counts are the most a caller may allow.
+
+**Error codes.** Every refusal carries one of these codes, a fixed text, and (when the problem is in one entry) the 1-based line number:
+
+| Code | Meaning |
+| --- | --- |
+| `invalidDid` | The DID or its log is not valid. |
+| `notFound` | There is no log, or no version matches the query. |
+| `unsupported` | The DID uses something outside the scope of Section 6.1.3.2. |
+| `deactivated` | The selected version is the deactivated one. |
+| `tooLarge` | A size or count limit was exceeded. |
+| `timeout` | Resolution took longer than the deadline. |
+| `fetchFailed` | The log could not be fetched. |
+
+When a log has several problems, the first check that fails decides the error, and every implementation runs the checks in the order of Section 6.1.3.3. The shared vectors are at `test-vectors/did-webvh/vector.json`, and the Python, TypeScript, Go and Rust implementations each run them, matching the code, the text and the entry number of every case.
+
+**Creating a DID.** The Python reference also creates a new `did:webvh` DID for an Ed25519 key (`vouch.did_webvh.create_log`, and `vouch init --webvh` on the command line): one log entry whose `updateKeys` is that key, with `portable: false`, and a state that lists the same key as `<did>#key-1` under `assertionMethod`. The `create` cases in the shared vectors fix its output byte for byte. Later entries (new keys, pre-rotation, deactivation) are made with the Decentralized Identity Foundation's `did:webvh` tools.
 
 ---
 

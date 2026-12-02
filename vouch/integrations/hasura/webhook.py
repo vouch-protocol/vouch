@@ -370,12 +370,16 @@ class HasuraAuthWebhook:
         if issuer in config.did_roles:
             return config.did_roles[issuer]
 
-        # 2. Check organization mapping (the did:web host, label by label)
-        if issuer.startswith("did:web:"):
-            from vouch import did_web
+        # 2. Check organization mapping (the did:web or did:webvh host, label
+        # by label). Each prefix keeps its trailing colon.
+        if issuer.startswith("did:web:") or issuer.startswith("did:webvh:"):
+            from vouch import did_web, did_webvh
 
             try:
-                host = did_web.parse_did_web(issuer)[0].lower()
+                if issuer.startswith("did:webvh:"):
+                    host = did_webvh.parse_did_webvh(issuer).host
+                else:
+                    host = did_web.parse_did_web(issuer)[0].lower()
             except ValueError:
                 host = ""
             for org, role in config.org_roles.items():

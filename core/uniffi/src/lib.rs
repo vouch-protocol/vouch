@@ -230,7 +230,9 @@ pub fn verify_with_roots(
 /// embedded delegation chain must begin from, and its keys resolve chain
 /// grants whose issuer is not a `did:key` (a `did:key` issuer resolves from
 /// the DID itself, and a key given for one must be that key). Status and
-/// replay are the caller's, as for [`verify`].
+/// replay are the caller's, as for [`verify`]. Every key here also makes its
+/// DID a trusted root: to give keys for grant issuers that are not trusted
+/// roots, use [`verify_credential_request`] (`grantKeys`).
 pub fn verify_with_root_keys(
     credential_json: String,
     public_key: Vec<u8>,
@@ -293,6 +295,59 @@ pub fn replay_key(issuer: String, proof_value: String) -> Result<String, CoreErr
 pub fn grant_digest(grant_json: String) -> Result<String, CoreError> {
     vouch_core::grant_chain::grant_digest(&parse(&grant_json)?)
         .map_err(|e| CoreError::Core(e.to_string()))
+}
+
+/// A did:webvh DID split into its parts (DIF did:webvh v1.0), as JSON:
+/// `{"scid", "host", "port", "path", "url"}`, where `url` is the HTTPS URL
+/// of its log (`did.jsonl`), or `{"error": {"code", "text"}}` for a refused
+/// DID. The core never fetches: the caller fetches the log from `url`.
+pub fn parse_did_webvh(did: String) -> String {
+    vouch_core::did_webvh::parse_json(&did).to_string()
+}
+
+/// Verify a did:webvh log the caller fetched and resolve one version of it,
+/// offline. The request is JSON `{"did", "log" or "logB64", "now",
+/// "options"}`: `log` is the log as text (`logB64` its bytes in base64),
+/// `now` a protocol time, and `options` (optional) at most one of
+/// `versionId`, `versionTime` and `versionNumber`, plus `seenVersionId` and
+/// `limits`. Returns JSON `{"document", "metadata", "versionNumber",
+/// "latestVersionId"}`, or `{"error": {"code", "text", "entry"}}` when the
+/// DID or the log is refused. Errors on a malformed request.
+pub fn verify_did_webvh_log(request_json: String) -> Result<String, CoreError> {
+    Ok(vouch_core::did_webvh::verify_log_json(&parse(&request_json)?)?.to_string())
+}
+
+/// Verify a credential whose issuer is a did:webvh DID, with the issuer's log
+/// (fetched by the caller): the issuer's key comes from the latest verified
+/// state, listed in its assertionMethod, and a state that lists an ML-DSA-44
+/// assertion key requires the post-quantum proof. The request is JSON
+/// `{"credential", "issuerLog" or "issuerLogB64", "seenVersionId"}` plus the
+/// members every verify request shares (see `verify_credential_request`).
+/// Every log is checked against the system clock (or `logNow`), never against
+/// the credential's `now`. Returns JSON `{"proofValid", "timeValid",
+/// "chainValid", "valid", "chainReason", "issuerVersionId", "issuerLogError",
+/// "grantVersionIds", "grantLogErrors"}`: remember `issuerVersionId` and each
+/// of `grantVersionIds` as the version seen for that DID. Errors on a
+/// malformed request or an issuer that is not a did:webvh DID.
+pub fn verify_with_did_webvh_log(request_json: String) -> Result<String, CoreError> {
+    Ok(vouch_core::did_webvh::verify_credential_json(&parse(&request_json)?)?.to_string())
+}
+
+/// Verify a credential with the issuer's keys the caller holds, as one JSON
+/// request that keeps the delegation chain's grant keys apart from its
+/// trusted roots: `{"credential", "publicKey" (base64 Ed25519),
+/// "mldsa44PublicKey" (optional; giving it requires the post-quantum proof),
+/// "now", "clockSkewSeconds", "trustedRoots", "requirePostQuantum",
+/// "grantKeys", "grantMldsa44Keys", "grantLogs" or "grantLogsB64",
+/// "grantSeenVersionIds", "limits", "logNow"}`. A key in `grantKeys` (DID to
+/// base64 Ed25519 key) resolves a grant signature and never makes its DID a
+/// trusted root. A did:webvh grant issuer with no key there takes its keys
+/// from its log in `grantLogs` (DID to `did.jsonl` text, fetched by the
+/// caller), checked against the system clock (or `logNow`). Returns JSON
+/// `{"proofValid", "timeValid", "chainValid", "valid", "chainReason",
+/// "grantVersionIds", "grantLogErrors"}`. Errors on a malformed request.
+pub fn verify_credential_request(request_json: String) -> Result<String, CoreError> {
+    Ok(credentials::verify_request_json(&parse(&request_json)?)?.to_string())
 }
 
 /// The binding rule for credentials presented one by one, root first (a fleet

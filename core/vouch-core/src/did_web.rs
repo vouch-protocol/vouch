@@ -21,7 +21,7 @@ fn bad(msg: &str) -> CoreError {
 
 /// One LDH label: 1 to 63 ASCII letters, digits or hyphens, with no leading or
 /// trailing hyphen (punycode "xn--" labels are LDH).
-fn is_ldh_label(label: &str) -> bool {
+pub(crate) fn is_ldh_label(label: &str) -> bool {
     let b = label.as_bytes();
     !b.is_empty()
         && b.len() <= 63
@@ -50,7 +50,7 @@ fn c_number(part: &str) -> Option<u64> {
 
 /// True when `host` is an IPv4 address in any form `inet_aton` accepts
 /// ("127.0.0.1", "127.1", "0x7f000001", "017700000001", ...).
-fn is_inet_aton_address(host: &str) -> bool {
+pub(crate) fn is_inet_aton_address(host: &str) -> bool {
     let parts: Vec<&str> = host.split('.').collect();
     if parts.is_empty() || parts.len() > 4 {
         return false;
@@ -202,6 +202,11 @@ pub fn normalize_root(value: &str) -> Result<String> {
         if value.starts_with("did:web:") {
             parse_did_web(value)?;
         }
+        if value.starts_with(crate::did_webvh::PREFIX) {
+            // A did:webvh root is that exact DID: its SCID pins one log, so
+            // it is never widened to the domain or to the did:web DID there.
+            crate::did_webvh::parse(value).map_err(|e| bad(e.text))?;
+        }
         return Ok(value.to_string());
     }
     let did = format!("did:web:{}", value.replace(':', "%3A"));
@@ -251,6 +256,19 @@ mod tests {
             ("did:web:example.com:us%20ers", None),
             ("0x7f000001", None),
             ("did:web:例え.jp", None),
+            (
+                "did:webvh:QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ:example.com",
+                Some("did:webvh:QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ:example.com"),
+            ),
+            ("did:webvh:{SCID}:example.com", None),
+            (
+                "did:webvh:QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ:127.0.0.1",
+                None,
+            ),
+            (
+                "did:webvh:QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ:example.com#key-1",
+                None,
+            ),
         ] {
             assert_eq!(normalize_root(root).ok().as_deref(), want, "{root:?}");
         }

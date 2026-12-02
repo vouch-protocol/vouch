@@ -113,10 +113,35 @@ It is not affiliated with or endorsed by any employer.`,
         q: 'What is a DID, in plain English?',
         a: `A DID (Decentralized Identifier) is a username your agent gives itself, backed by a cryptographic key only your agent holds. No registrar, no central authority can take it away.
 
-Think of it like a passport you issue to yourself, where the passport's authenticity is proven by math, not by a government stamp. Vouch uses two flavours:
+Think of it like a passport you issue to yourself, where the passport's authenticity is proven by math, not by a government stamp. Vouch Protocol works with three kinds:
 
 - **did:web** looks like \`did:web:agent.example.com\` and points to a small JSON file on your domain. Use this when you own a domain.
-- **did:key** looks like \`did:key:z6Mk...\` and the public key is baked into the identifier itself. Use this for quick experiments or self-contained agents that don't need a website.`,
+- **did:key** looks like \`did:key:z6Mk...\` and the public key is baked into the identifier itself. Use this for quick experiments or self-contained agents that don't need a website.
+- **did:webvh** looks like \`did:webvh:Qm...:agent.example.com\` and points to a signed history of the identity's keys on your domain. Use this when you own a domain and want every key change to be provable. \`vouch init --webvh agent.example.com\` makes one.`,
+      },
+      {
+        q: 'What is did:webvh and when should I use it?',
+        a: `did:webvh is did:web with a verifiable history of key changes. It looks like \`did:webvh:QmXhVjFG6EBTosDastaaHMRypm2qSv4SMGctADsx878Yux:example.com\`. The long middle part is a fingerprint of the identity's very first entry, so the name itself commits to where its history starts.
+
+With did:web, your domain serves one JSON file, and whatever that file says today is the truth. If someone changes it, a verifier has no way to tell. With did:webvh, your domain serves a log: one signed entry per change, each one chained to the one before by a hash. A verifier reads the whole log, checks every signature and every hash, and uses the latest entry as the DID document. Swap a key without the previous key's say-so and the log stops verifying.
+
+You host nothing beyond that one file, \`did.jsonl\`, at \`https://example.com/.well-known/did.jsonl\` (or under a path for a path-based DID). No ledger, no registry.
+
+How to pick:
+
+- **did:key** for quick experiments and short-lived agents. The key is the identity, so a new key means a new identity.
+- **did:web** when you own a domain and want the simplest setup. You can change keys by editing the file, and your verifiers trust the domain.
+- **did:webvh** when you own a domain and want key changes to be provable: long-lived agents, issuers whose credentials people check months later, or anywhere a verifier should be able to see the history behind today's key.
+
+Vouch Protocol checks every entry of the log, uses the key the latest state lists for assertions, and requires the post-quantum proof when that state lists an ML-DSA-44 key. It also remembers the newest version it has seen of each DID, so a log that is later served shorter, with an old key back in it, is refused. That includes a log that ended in a deactivation: the copy from before the deactivation is refused afterwards. A trusted root for a did:webvh issuer is the exact DID, never just the domain: \`vouch trust example.com\` means did:web:example.com.
+
+To get one, run \`vouch init --webvh your.domain\`, then \`vouch did-log --out did.jsonl\` and upload that file to the address it prints. From then on \`vouch sign\` signs as that DID. The log lists one Ed25519 key, \`#key-1\`. A post-quantum key is added later, with a new log entry from another did:webvh tool.
+
+To check a credential before the log is hosted, run \`vouch verify cred.json --did-log did.jsonl\`. In Python, pass \`did_log_fetcher=\` to \`vouch.verify\`. The log is fetched over HTTPS only, and \`localhost\` is not a did:webvh location, so a local web server cannot stand in for the real address. On the machine that made the identity, plain \`vouch verify cred.json\` uses the hosted log when it can fetch one, and the saved log when nothing is hosted yet. A credential can be checked once, so sign a fresh one for each test check.`,
+        helpLinks: [
+          { label: 'Issue as a did:webvh DID', href: '/help/#issue-did-webvh' },
+          { label: 'Verify a did:webvh issuer', href: '/help/#verify-did-webvh' },
+        ],
       },
       {
         q: 'Which kind of identity does vouch init make, and do I need to host anything?',
@@ -1240,7 +1265,7 @@ grant = vouch.delegate(action="submit_claim", target="claim:HC-001", resource="o
 ok, passport = vouch.verify(action_credential, trusted_roots=[principal_did])
 \`\`\`
 
-\`trusted_roots\` names where a chain may start. With did:key identities it needs nothing hosted, so the whole chain can be issued and checked offline. Name the starting point by its DID, or by a bare domain for a did:web identity. You can also save it once with \`vouch trust <principal DID>\`, or set \`VOUCH_TRUSTED_ROOTS\` for a service. A chained credential with no trusted roots is refused, and the message names the chain's root and the \`vouch trust\` command that fixes it.
+\`trusted_roots\` names where a chain may start. With did:key identities it needs nothing hosted, so the whole chain can be issued and checked offline. Name the starting point by its DID, or by a bare domain for a did:web identity (a did:webvh root is always the exact DID). You can also save it once with \`vouch trust <principal DID>\`, or set \`VOUCH_TRUSTED_ROOTS\` for a service. A chained credential with no trusted roots is refused, and the message names the chain's root and the \`vouch trust\` command that fixes it.
 
 The verifier walks every link and checks each grant's signature, that it sits under the grant before it, that it names the next delegate, that it is current, that the chain starts at a trusted root, and that no step is broader than the one before it. If any link fails, the whole chain fails with a structured reason such as \`scope_exceeds_parent:resource\`. Grant issuers' keys come from did:key, did:web DID documents, a \`trusted_roots\` map or \`key_resolver=\`. \`vouch.verifier.verify_delegation_chain\` runs the same check on its own. For a did:web chain checked with nothing hosted, pass the keys yourself, for example \`key_resolver={principal_did: principal_key, agent_did: agent_key}.get\`.`,
         helpLinks: [{ label: 'Try a chain with did:key, step by step', href: '/help/#delegation-chains' }],

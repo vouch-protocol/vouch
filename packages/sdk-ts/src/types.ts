@@ -3,6 +3,7 @@
  */
 
 import type { VouchCredential, Intent, DelegationLink } from './vc';
+import type { DidLogFetcher, VersionRecord } from './did-webvh';
 
 export type { VouchCredential, Intent, DelegationLink };
 
@@ -110,6 +111,18 @@ export interface VerifierConfig {
   trustedRoots?: Record<string, string | JWKKey>;
   /** Clock skew tolerance in seconds (default: 30) */
   clockSkewSeconds?: number;
+  /**
+   * The record of the highest version seen of each did:webvh issuer, so a log
+   * served later rolled back or forked is refused: by default the
+   * process-wide `DEFAULT_WEBVH_RECORD`, or your own (anything with `get` and
+   * `put`), or `false` for none.
+   */
+  didWebvhRecord?: VersionRecord | boolean | null;
+  /**
+   * Optional `url -> bytes` that gets did:webvh logs instead of the built-in
+   * HTTPS fetch. The log is checked in full either way.
+   */
+  fetchDidLog?: DidLogFetcher;
 }
 
 /**

@@ -255,7 +255,7 @@ vouch sign --json '{"action":"submit_claim","target":"claim:HC-001","resource":"
 ## Verification
 
 A chain has to start somewhere you trust, so you name that starting point.
-A bare domain means its did:web:
+A bare domain means its did:web, and a did:webvh root is always the exact DID, SCID included:
 
 ```python
 import vouch
@@ -287,8 +287,8 @@ const result = await verify(credential, key, { trustedRoots: ['yourcompany.com']
 ok, passport, err := signer.VerifyWith(cred, signer.WithTrustedRoots("yourcompany.com"))
 ```
 
-Grant issuers' keys come from did:key, from their did:web DID documents, from a
-`trusted_roots` map (`{did: public key}`), or from a `key_resolver`
+Grant issuers' keys come from did:key, from their did:web DID documents, from
+the latest state of their did:webvh logs, from a `trusted_roots` map (`{did: public key}`), or from a `key_resolver`
 (`did -> key`). To check a did:web chain with nothing hosted, give the
 verifier the key of every DID in the chain, the signer included:
 

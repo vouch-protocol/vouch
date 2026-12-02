@@ -502,6 +502,32 @@ pub fn verify_with_keys(
             });
         }
     }
+    // A supplied ML-DSA-44 key means post-quantum is required.
+    verify_with_selected_keys(
+        credential,
+        Some(ed25519_key),
+        mldsa44_key,
+        mldsa44_key.is_some(),
+        now_iso,
+        clock_skew_seconds,
+        opts,
+    )
+}
+
+/// The verifier behind [`verify_with_keys`] and
+/// [`verify_with_did_webvh_log`], once the issuer's keys are chosen: with no
+/// Ed25519 key the proof is not valid, and `issuer_requires_pq` refuses a
+/// single classical proof.
+fn verify_with_selected_keys(
+    credential: &Value,
+    ed25519_key: Option<&[u8]>,
+    mldsa44_key: Option<&[u8]>,
+    issuer_requires_pq: bool,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    opts: &crate::delegation::ChainOptions,
+) -> Result<(VerifyResult, Option<String>)> {
+    check_clock_skew(clock_skew_seconds)?;
     if let Some(roots) = opts.trusted_roots {
         for r in roots {
             crate::did_web::normalize_root(r)?;
@@ -525,9 +551,22 @@ pub fn verify_with_keys(
             for m in &members {
                 fields_ok = fields_ok && proof_fields_ok(m, issuer)?;
             }
-            fields_ok
-                && key_matches_issuer(issuer, ed25519_key)
-                && proof_shape_verifies(credential, proof, ed25519_key, mldsa44_key, opts)?
+            match ed25519_key {
+                Some(ed) => {
+                    fields_ok
+                        && key_matches_issuer(issuer, ed)
+                        && proof_shape_verifies(
+                            credential,
+                            proof,
+                            ed,
+                            mldsa44_key,
+                            issuer_requires_pq,
+                            opts,
+                        )?
+                }
+                // No key for the issuer: nothing to check the signature with.
+                None => false,
+            }
         }
         // No issuer DID to bind the proof to, or no proof.
         _ => false,
@@ -549,12 +588,252 @@ pub fn verify_with_keys(
     ))
 }
 
+/// The outcome of [`verify_with_did_webvh_log`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DidWebvhVerifyOutcome {
+    /// The verdict, as [`verify_with_keys`] gives it.
+    pub result: VerifyResult,
+    /// Why the delegation chain was refused, when it was.
+    pub chain_reason: Option<String>,
+    /// The issuer's log: its latest versionId (remember it as the version
+    /// seen for this DID), or why it was refused (then the proof is not
+    /// valid).
+    pub log: std::result::Result<String, crate::did_webvh::DidWebvhError>,
+    /// The logs of the grant issuers the delegation chain needed, by DID, as
+    /// [`crate::did_webvh::LogSet::outcomes`] reports them (the issuer's own
+    /// log is in `log`).
+    pub grant_logs: std::collections::BTreeMap<
+        String,
+        std::result::Result<String, crate::did_webvh::DidWebvhError>,
+    >,
+}
+
+/// The verificationMethods a credential's (or a grant's) proof names for its
+/// Ed25519 key and its ML-DSA-44 key (none for a single classical proof).
+pub(crate) fn proof_methods(credential: &Value) -> (Option<String>, Option<String>) {
+    let suite = |p: &Value| {
+        p.get("cryptosuite")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    };
+    let vm = |p: &Value| {
+        p.get("verificationMethod")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    };
+    let is_mldsa = |s: &str| {
+        s == crate::hybrid::MLDSA44_CRYPTOSUITE_ID
+            || s == crate::hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID
+    };
+    match credential.get("proof") {
+        Some(p @ Value::Object(_)) => match suite(p).as_deref() {
+            Some(crate::hybrid::EDDSA_CRYPTOSUITE_ID) => (vm(p), None),
+            Some(crate::hybrid::HYBRID_COMPOSITE_CRYPTOSUITE_ID) => {
+                // The composite convention: the ML-DSA-44 key sits at #key-2
+                // of the same DID.
+                let ed = vm(p);
+                let ml = ed.as_deref().map(|v| match v.strip_suffix("#key-1") {
+                    Some(base) => format!("{base}#key-2"),
+                    None => match v.split_once('#') {
+                        Some((base, _)) => format!("{base}#key-2"),
+                        None => format!("{v}#key-2"),
+                    },
+                });
+                (ed, ml)
+            }
+            _ => (None, None),
+        },
+        Some(Value::Array(items)) => {
+            let ed = items
+                .iter()
+                .find(|p| suite(p).as_deref() == Some(crate::hybrid::EDDSA_CRYPTOSUITE_ID))
+                .and_then(vm);
+            let ml = items
+                .iter()
+                .find(|p| suite(p).as_deref().is_some_and(is_mldsa))
+                .and_then(vm);
+            (ed, ml)
+        }
+        _ => (None, None),
+    }
+}
+
+/// Verify a credential whose issuer is a did:webvh DID, with the did:webvh
+/// logs the caller fetched: the core keeps no state and never fetches, so the
+/// caller fetches each log from [`crate::did_webvh::log_url`], puts it in
+/// `logs` with the latest versionId it saw before for that DID, and
+/// remembers the versions the outcome reports.
+///
+/// The issuer's log must be in `logs` (else an `Err`). It is verified in full
+/// ([`crate::did_webvh::verify_log`], always the latest entry) against the
+/// set's clock, which is the system clock unless the caller fixed it
+/// ([`crate::did_webvh::LogClock`]): the credential's `now_iso` decides its
+/// own validity window, never whether a log entry is dated in the future.
+/// The issuer's keys come from the latest state with the rules of
+/// [`crate::did_document::assertion_key`]: the state's id is exactly the
+/// issuer, and the key the proof names is the issuer's own, listed in
+/// assertionMethod. When the state lists an ML-DSA-44 key for assertions,
+/// the post-quantum proof is required, so it cannot be dropped from a
+/// credential. A refused or deactivated log gives no key, so the proof is not
+/// valid.
+///
+/// The delegation chain's did:webvh grant issuers resolve the same way from
+/// `logs` (see [`crate::delegation::ChainOptions::grant_logs`]; the set given
+/// here is used in place of `opts.grant_logs`). Everything else is as
+/// [`verify_with_keys`].
+///
+/// Errors (as for [`verify_with_keys`]) on a malformed request, when the
+/// credential's issuer is not a did:webvh DID, and when `logs` holds no log
+/// for it.
+pub fn verify_with_did_webvh_log(
+    credential: &Value,
+    logs: &crate::did_webvh::LogSet,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    opts: &crate::delegation::ChainOptions,
+) -> Result<DidWebvhVerifyOutcome> {
+    check_clock_skew(clock_skew_seconds)?;
+    parse_protocol_time_ns(now_iso)?;
+    let issuer = issuer_did(credential)
+        .filter(|i| crate::did_webvh::is_did_webvh(i))
+        .ok_or_else(|| {
+            CoreError::InvalidDid("the credential's issuer is not a did:webvh DID".into())
+        })?
+        .to_string();
+    let resolved = logs
+        .resolve(&issuer)
+        .ok_or_else(|| CoreError::Json("there is no log for the credential's issuer".into()))?;
+    let keys = match &resolved {
+        Ok(resolution) => {
+            let (ed_vm, ml_vm) = proof_methods(credential);
+            crate::did_document::proof_keys(
+                &resolution.document,
+                &issuer,
+                ed_vm.as_deref(),
+                ml_vm.as_deref(),
+            )
+        }
+        Err(_) => crate::did_document::ProofKeys::default(),
+    };
+    let chain = crate::delegation::ChainOptions {
+        grant_logs: Some(logs),
+        ..*opts
+    };
+    let (result, chain_reason) = verify_with_selected_keys(
+        credential,
+        keys.ed25519.as_deref(),
+        keys.mldsa44.as_deref(),
+        keys.requires_post_quantum,
+        now_iso,
+        clock_skew_seconds,
+        &chain,
+    )?;
+    let mut grant_logs = logs.outcomes();
+    grant_logs.remove(&issuer);
+    Ok(DidWebvhVerifyOutcome {
+        result,
+        chain_reason,
+        log: resolved.map(|r| r.latest_version_id),
+        grant_logs,
+    })
+}
+
+/// [`verify_request_json_with_clock`], with did:webvh logs checked against
+/// the system clock.
+pub fn verify_request_json(request: &Value) -> Result<Value> {
+    verify_request_json_with_clock(request, crate::did_webvh::LogClock::System)
+}
+
+/// [`verify_with_keys`] as one JSON request, for a credential whose issuer's
+/// keys the caller already holds, with the delegation chain's grant keys kept
+/// apart from its trusted roots and the did:webvh logs of grant issuers.
+///
+/// The request is `{"credential", "publicKey", "mldsa44PublicKey"}` plus the
+/// chain and log members every verify request shares (`now`,
+/// `clockSkewSeconds`, `trustedRoots`, `requirePostQuantum`, `grantKeys`,
+/// `grantMldsa44Keys`, `grantLogs`, `grantLogsB64`, `grantSeenVersionIds`,
+/// `limits`, `logNow`; see [`crate::did_webvh::verify_credential_json`]):
+///
+/// - `credential`: the credential, a JSON object;
+/// - `publicKey`: the issuer's Ed25519 key (base64, 32 bytes);
+/// - `mldsa44PublicKey` (optional): the issuer's ML-DSA-44 key (base64,
+///   1312 bytes). Giving it requires the post-quantum proof on this
+///   credential, as for [`verify_with_keys`].
+///
+/// A key in `grantKeys` resolves a grant's signature only: unlike the root
+/// keys of the fleet entry points, it never makes its DID a trusted root. A
+/// did:webvh grant issuer with no key there takes its keys from its log in
+/// `grantLogs` (see [`crate::delegation::ChainOptions::grant_logs`]), checked
+/// against `logNow` when the request gives one, else against `clock`.
+///
+/// Returns `{"proofValid", "timeValid", "chainValid", "valid",
+/// "chainReason", "grantVersionIds", "grantLogErrors"}`: the last two give,
+/// by DID, the latest versionId of each grant issuer's log the chain needed
+/// (remember it as the version seen) or why it was refused. Errors on a
+/// malformed request.
+pub fn verify_request_json_with_clock(
+    request: &Value,
+    clock: crate::did_webvh::LogClock,
+) -> Result<Value> {
+    use crate::did_webvh::{base64_decode, grant_log_json, read_chain_request, request_object};
+
+    let mut allowed = vec!["credential", "publicKey", "mldsa44PublicKey"];
+    allowed.extend(crate::did_webvh::CHAIN_REQUEST_MEMBERS);
+    let obj = request_object(request, &allowed)?;
+    let credential = obj
+        .get("credential")
+        .filter(|c| c.is_object())
+        .ok_or_else(|| CoreError::Json("credential must be a JSON object".into()))?;
+    let public_key = obj
+        .get("publicKey")
+        .and_then(Value::as_str)
+        .ok_or_else(|| CoreError::Json("publicKey must be a base64 Ed25519 key".into()))?;
+    let public_key = base64_decode(public_key, "publicKey")?;
+    let mldsa44_key = match obj.get("mldsa44PublicKey") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(b64)) => Some(base64_decode(b64, "mldsa44PublicKey")?),
+        Some(_) => {
+            return Err(CoreError::Json(
+                "mldsa44PublicKey must be a base64 ML-DSA-44 key".into(),
+            ))
+        }
+    };
+    let request = read_chain_request(obj, clock)?;
+    let chain = crate::delegation::ChainOptions {
+        trusted_roots: request.roots.as_deref(),
+        grant_keys: request.grant_keys.as_ref(),
+        mldsa_keys: request.grant_mldsa_keys.as_ref(),
+        require_pq: request.require_pq,
+        grant_logs: Some(&request.logs),
+        ..Default::default()
+    };
+    let (r, chain_reason) = verify_with_keys(
+        credential,
+        &public_key,
+        mldsa44_key.as_deref(),
+        &request.now,
+        request.skew,
+        &chain,
+    )?;
+    let (grant_versions, grant_errors) = grant_log_json(&request.logs.outcomes());
+    Ok(serde_json::json!({
+        "proofValid": r.proof_valid,
+        "timeValid": r.time_valid,
+        "chainValid": r.chain_valid,
+        "valid": r.is_valid(),
+        "chainReason": chain_reason,
+        "grantVersionIds": grant_versions,
+        "grantLogErrors": grant_errors,
+    }))
+}
+
 /// Verify the credential's proof by its shape (see [`verify_with_keys`]).
 fn proof_shape_verifies(
     credential: &Value,
     proof: &Value,
     ed25519_key: &[u8],
     mldsa44_key: Option<&[u8]>,
+    issuer_requires_pq: bool,
     opts: &crate::delegation::ChainOptions,
 ) -> Result<bool> {
     let suite = |p: &Value| {
@@ -566,8 +845,7 @@ fn proof_shape_verifies(
     match proof {
         Value::Object(_) => match suite(proof).as_str() {
             crate::hybrid::EDDSA_CRYPTOSUITE_ID => {
-                // A supplied ML-DSA-44 key means post-quantum is required.
-                if opts.require_pq || mldsa44_key.is_some() {
+                if opts.require_pq || issuer_requires_pq {
                     return Ok(false);
                 }
                 data_integrity::verify_proof(credential, ed25519_key)

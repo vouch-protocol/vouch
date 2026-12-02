@@ -95,6 +95,9 @@ type chainConfig struct {
 	// requirePQ: every grant must carry a post-quantum proof (a proof set, or
 	// the earlier composite proof) and its ML-DSA-44 key must be known.
 	requirePQ bool
+	// documents resolves did:webvh grant issuers through the caller's DID log
+	// fetcher (nil: no DID documents are read).
+	documents *didDocumentSource
 }
 
 const (
@@ -341,11 +344,13 @@ func verifyGrant(grant map[string]any, issuer string, cfg chainConfig) string {
 	if !proofsWellFormed(grant, issuer, cfg.now, cfg.skew) {
 		return reasonSignatureInvalid
 	}
-	key := resolveChainKey(issuer, cfg.rootKeys, cfg.keyResolver)
+	key, mlKey, publishesMLDSA44 := grantIssuerKeys(grant, issuer, cfg)
 	if key == nil {
 		return reasonKeyUnresolved
 	}
-	mlKey := resolveChainMLDSA44Key(issuer, cfg.mldsaResolver)
+	// An issuer whose DID document publishes an ML-DSA-44 assertion key
+	// requires the post-quantum proof on its grants, as the profile does.
+	requirePQ := cfg.requirePQ || publishesMLDSA44
 
 	switch p := grant["proof"].(type) {
 	case map[string]any:
@@ -359,7 +364,7 @@ func verifyGrant(grant map[string]any, issuer string, cfg chainConfig) string {
 			}
 			return ""
 		}
-		if cfg.requirePQ {
+		if requirePQ {
 			return reasonSignatureInvalid
 		}
 		ok, err := VerifyDataIntegrityProof(grant, key)
@@ -368,7 +373,7 @@ func verifyGrant(grant map[string]any, issuer string, cfg chainConfig) string {
 		}
 		return ""
 	default:
-		if !cfg.requirePQ && mlKey == nil {
+		if !requirePQ && mlKey == nil {
 			// A classical verifier checks the classical member of the set.
 			if !verifyGrantProof(grant, issuer, key) {
 				return reasonSignatureInvalid
@@ -392,11 +397,20 @@ func verifyGrant(grant map[string]any, issuer string, cfg chainConfig) string {
 // another source (D31). For a did:key issuer, the DID must decode and any
 // supplied key must be the key it encodes.
 func resolveChainKey(did string, rootKeys map[string]ed25519.PublicKey, resolver KeyResolver) ed25519.PublicKey {
+	k, _ := resolveChainKeyAnswered(did, rootKeys, resolver)
+	return k
+}
+
+// resolveChainKeyAnswered is resolveChainKey that also reports whether the
+// answer is final: a caller's source answered for did (rootKeys, or the
+// resolver returning a key), or did is a did:key. A DID with a final answer is
+// never looked up in its DID document, even when the answer is unusable.
+func resolveChainKeyAnswered(did string, rootKeys map[string]ed25519.PublicKey, resolver KeyResolver) (ed25519.PublicKey, bool) {
 	var didKey ed25519.PublicKey
 	if IsDIDKey(did) {
 		k, err := Ed25519FromDIDKey(did)
 		if err != nil {
-			return nil
+			return nil, true
 		}
 		didKey = k
 	}
@@ -410,14 +424,35 @@ func resolveChainKey(did string, rootKeys map[string]ed25519.PublicKey, resolver
 		return k
 	}
 	if k, ok := rootKeys[did]; ok {
-		return usable(k)
+		return usable(k), true
 	}
 	if resolver != nil {
 		if k, err := resolver(did); err == nil && k != nil {
-			return usable(k)
+			return usable(k), true
 		}
 	}
-	return didKey
+	return didKey, didKey != nil
+}
+
+// grantIssuerKeys returns a grant issuer's keys for the grant's proofs, and
+// whether the post-quantum proof is required of it: the caller's sources
+// first (supplied keys, the key resolver, the did:key itself, and the
+// ML-DSA-44 resolver), then, for a did:webvh issuer no caller source answered
+// for, the latest state of its verified DID log. From that document come the
+// assertionMethod keys the grant's proofs name, and the rule that an issuer
+// publishing an ML-DSA-44 assertion key needs the post-quantum proof.
+func grantIssuerKeys(grant map[string]any, issuer string, cfg chainConfig) (ed25519.PublicKey, *mldsa44.PublicKey, bool) {
+	key, final := resolveChainKeyAnswered(issuer, cfg.rootKeys, cfg.keyResolver)
+	mlKey := resolveChainMLDSA44Key(issuer, cfg.mldsaResolver)
+	if key != nil || final || !cfg.documents.resolves(issuer) {
+		return key, mlKey, false
+	}
+	edVM, mlVM := proofMethods(grant)
+	found := cfg.documents.keys(issuer, edVM, mlVM, mlKey == nil)
+	if mlKey == nil {
+		mlKey = found.mldsa44
+	}
+	return found.ed25519, mlKey, found.publishesMLDSA44
 }
 
 func resolveChainMLDSA44Key(did string, resolver MLDSA44KeyResolver) *mldsa44.PublicKey {

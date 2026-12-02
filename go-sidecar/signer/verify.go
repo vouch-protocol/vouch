@@ -142,7 +142,33 @@ type verifyConfig struct {
 	expectedResource string
 	hasExpected      bool
 	statusFetch      StatusListFetcher
+	didLogFetch      DIDLogFetcher
+	webvhRecord      DIDWebVHVersionRecord
+	noWebvhRecord    bool
+	webvhCache       *DIDWebVHStateCache
 	err              error
+}
+
+// webvhRecordInUse returns the did:webvh version record this verification
+// uses: the caller's, else DefaultDIDWebVHVersionRecord, or nil after
+// WithoutDIDWebVHVersionRecord. Every did:webvh trusted root is pinned in a
+// record that can pin.
+func (c *verifyConfig) webvhRecordInUse() DIDWebVHVersionRecord {
+	if c.noWebvhRecord {
+		return nil
+	}
+	var record DIDWebVHVersionRecord = DefaultDIDWebVHVersionRecord()
+	if !isNilValue(c.webvhRecord) {
+		record = c.webvhRecord
+	}
+	if pinner, ok := record.(DIDWebVHVersionPinner); ok {
+		for _, root := range c.trustedRoots {
+			if IsDIDWebVH(root) {
+				pinner.Pin(root)
+			}
+		}
+	}
+	return record
 }
 
 // addRoot records a trusted root, accepting a bare domain for its did:web.
@@ -269,11 +295,15 @@ func WithReplayStore(store ReplayStore) VerifyOption {
 }
 
 // isNilStore reports whether store is nil or a typed nil pointer.
-func isNilStore(store ReplayStore) bool {
-	if store == nil {
+func isNilStore(store ReplayStore) bool { return isNilValue(store) }
+
+// isNilValue reports whether x is nil or an interface holding a typed nil
+// (a nil pointer, map, func, slice or channel).
+func isNilValue(x any) bool {
+	if x == nil {
 		return true
 	}
-	v := reflect.ValueOf(store)
+	v := reflect.ValueOf(x)
 	switch v.Kind() {
 	case reflect.Ptr, reflect.Map, reflect.Func, reflect.Interface, reflect.Slice, reflect.Chan:
 		return v.IsNil()
@@ -315,6 +345,62 @@ func WithMaxReplayWindow(d time.Duration) VerifyOption {
 // it, or call CheckCredentialStatus itself, for credentials that carry status.
 func WithStatusFetcher(fetch StatusListFetcher) VerifyOption {
 	return func(c *verifyConfig) { c.statusFetch = fetch }
+}
+
+// WithDIDLogFetcher resolves did:webvh issuers through fetch, which returns
+// the bytes of the log at the URL DIDWebVHLogURL names. Without it nothing is
+// fetched and a did:webvh issuer needs a key from the other options.
+//
+// The credential issuer's key, and each delegation grant issuer's, comes from
+// the latest state of the DID's verified log (ResolveDIDWebVH, checked against
+// the current time) when no other option supplies it: the key the proof names
+// must be one the document lists in assertionMethod, controlled by the DID.
+// When that document lists an ML-DSA-44 assertion key, the post-quantum proof
+// is required and checked with that key, so it cannot be dropped. A log that
+// fails to resolve, or a key the document does not list, makes the credential
+// invalid ((false, nil, nil)). The credential's validity window is checked
+// before the issuer's log is fetched.
+//
+// Each log is checked against the version record
+// (DefaultDIDWebVHVersionRecord unless WithDIDWebVHVersionRecord or
+// WithoutDIDWebVHVersionRecord says otherwise), so a log served later rolled
+// back or forked is refused. Every log the fetcher returns is checked in full
+// unless WithDIDWebVHStateCache is given.
+func WithDIDLogFetcher(fetch DIDLogFetcher) VerifyOption {
+	return func(c *verifyConfig) { c.didLogFetch = fetch }
+}
+
+// WithDIDWebVHVersionRecord gives did:webvh resolution the caller's record of
+// the highest version seen per DID in place of DefaultDIDWebVHVersionRecord
+// (a shared store, for several servers): a log that no longer holds the
+// version seen before (served truncated, or forked) is refused, and each
+// log's latest version is recorded once it verifies. A record that has a
+// Pin method (DIDWebVHVersionPinner) has every did:webvh trusted root pinned.
+// A nil record (or a typed nil) means the default record.
+func WithDIDWebVHVersionRecord(record DIDWebVHVersionRecord) VerifyOption {
+	return func(c *verifyConfig) {
+		c.webvhRecord = record
+		c.noWebvhRecord = false
+	}
+}
+
+// WithoutDIDWebVHVersionRecord resolves did:webvh logs with no record of the
+// versions seen before, so a log served rolled back or forked is not noticed.
+// Meant for tests and one-off checks.
+func WithoutDIDWebVHVersionRecord() VerifyOption {
+	return func(c *verifyConfig) {
+		c.webvhRecord = nil
+		c.noWebvhRecord = true
+	}
+}
+
+// WithDIDWebVHStateCache lets did:webvh resolution reuse verified states from
+// cache (see DIDWebVHStateCache): a state is kept for at most five minutes,
+// never longer than the log's ttl, and only while the version record has seen
+// nothing newer. Use one cache per fetcher. Without it, every log the fetcher
+// returns is checked in full.
+func WithDIDWebVHStateCache(cache *DIDWebVHStateCache) VerifyOption {
+	return func(c *verifyConfig) { c.webvhCache = cache }
 }
 
 // WithExpectedResource refuses a credential whose intent.resource is not
@@ -413,6 +499,19 @@ func verifyCredential(
 	return verifyCredentialCfg(credential, cfg)
 }
 
+// credentialWindow returns the credential's validFrom and validUntil, read at
+// full precision, and whether now is inside that window (with the skew). A
+// window that is not two valid times, or ends before it starts, is not.
+func credentialWindow(credential map[string]any, now time.Time, skew int64) (time.Time, time.Time, bool) {
+	validFrom, vfErr := parseISO8601Any(credential["validFrom"])
+	validUntil, vuErr := parseISO8601Any(credential["validUntil"])
+	if vfErr != nil || vuErr != nil {
+		return time.Time{}, time.Time{}, false
+	}
+	ok := timefmt.WindowState(now, &validFrom, &validUntil, skew) == timefmt.WindowOK
+	return validFrom, validUntil, ok
+}
+
 func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *CredentialPassport, error) {
 	if cfg.err != nil {
 		return false, nil, cfg.err
@@ -489,12 +588,39 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 
 	// The key that checks the proof (D1, D31): the supplied key, else the
 	// caller's key sources (trusted root keys, chain keys, the key resolver),
-	// else the did:key itself.
+	// else the did:key itself, else (with WithDIDLogFetcher) a did:webvh
+	// issuer's DID document.
+	var documents *didDocumentSource
+	if cfg.didLogFetch != nil {
+		documents = newDIDDocumentSource(cfg.didLogFetch, cfg.webvhRecordInUse(), cfg.webvhCache)
+	}
+	mlKey := cfg.mldsa44
+	fromDocument, publishesMLDSA44 := false, false
 	if publicKey == nil {
-		if k := resolveChainKey(issuer, cfg.rootKeys, cfg.keyResolver); k != nil {
+		k, final := resolveChainKeyAnswered(issuer, cfg.rootKeys, cfg.keyResolver)
+		switch {
+		case k != nil:
 			publicKey = k
-		} else if IsDIDKey(issuer) {
+		case IsDIDKey(issuer):
 			return false, nil, nil // a supplied key was not the did:key's own
+		case !final && documents.resolves(issuer):
+			// The proofs and the validity window are checked before anything
+			// is fetched.
+			if !proofsWellFormed(credential, issuer, now, cfg.skew) {
+				return false, nil, nil
+			}
+			if _, _, ok := credentialWindow(credential, now, cfg.skew); !ok {
+				return false, nil, nil
+			}
+			edVM, mlVM := proofMethods(credential)
+			found := documents.keys(issuer, edVM, mlVM, mlKey == nil)
+			if found.ed25519 == nil {
+				return false, nil, nil // the document lists no such key for assertions
+			}
+			publicKey, fromDocument, publishesMLDSA44 = found.ed25519, true, found.publishesMLDSA44
+			if mlKey == nil {
+				mlKey = found.mldsa44
+			}
 		}
 	}
 	if publicKey == nil {
@@ -506,9 +632,9 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		return false, nil, nil
 	}
 
-	proofOK, err := VerifyProof(credential, publicKey, cfg.mldsa44)
+	proofOK, err := VerifyProof(credential, publicKey, mlKey)
 	if err != nil {
-		if errors.Is(err, ErrMissingMLDSA44Key) {
+		if errors.Is(err, ErrMissingMLDSA44Key) && !fromDocument {
 			return false, nil, err
 		}
 		return false, nil, nil //nolint:nilerr // malformed proof is "invalid", not a caller error
@@ -516,17 +642,15 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if !proofOK {
 		return false, nil, nil
 	}
-	if (cfg.requirePQ || cfg.mldsa44 != nil) && !carriesPostQuantumProof(credential["proof"]) {
+	// A DID document that publishes an ML-DSA-44 assertion key requires the
+	// post-quantum proof, so it cannot be stripped from the credential.
+	if (cfg.requirePQ || cfg.mldsa44 != nil || publishesMLDSA44) && !carriesPostQuantumProof(credential["proof"]) {
 		return false, nil, nil
 	}
 
 	// Validity window at full precision; an inverted window is refused.
-	validFrom, vfErr := parseISO8601Any(credential["validFrom"])
-	validUntil, vuErr := parseISO8601Any(credential["validUntil"])
-	if vfErr != nil || vuErr != nil {
-		return false, nil, nil
-	}
-	if timefmt.WindowState(now, &validFrom, &validUntil, cfg.skew) != timefmt.WindowOK {
+	validFrom, validUntil, windowOK := credentialWindow(credential, now, cfg.skew)
+	if !windowOK {
 		return false, nil, nil
 	}
 
@@ -552,16 +676,17 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	// and non-expansion on every dimension.
 	var chain []DelegationLink
 	var chainGrants []map[string]any
+	chainCfg := chainConfig{
+		now:           now,
+		skew:          cfg.skew,
+		rootKeys:      cfg.rootKeys,
+		rootDIDs:      cfg.trustedRoots,
+		keyResolver:   cfg.keyResolver,
+		mldsaResolver: cfg.mldsaResolver,
+		requirePQ:     cfg.requirePQ,
+		documents:     documents,
+	}
 	if chainPresent {
-		chainCfg := chainConfig{
-			now:           now,
-			skew:          cfg.skew,
-			rootKeys:      cfg.rootKeys,
-			rootDIDs:      cfg.trustedRoots,
-			keyResolver:   cfg.keyResolver,
-			mldsaResolver: cfg.mldsaResolver,
-			requirePQ:     cfg.requirePQ,
-		}
 		// The link-field pre-filter ran above, before any key was looked up.
 		reason, grants := checkChainGrants(credential, prefiltered, chainCfg)
 		if reason != "" {
@@ -576,10 +701,14 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		statusOpts := StatusCheckOptions{
 			Fetch:            cfg.statusFetch,
 			IssuerKey:        publicKey,
-			IssuerMLDSA44Key: cfg.mldsa44,
+			IssuerMLDSA44Key: mlKey,
 			ClockSkewSeconds: cfg.skew,
 		}
-		if !statusAccepted(credential, chainGrants, statusOpts, cfg.rootKeys, cfg.keyResolver, cfg.mldsaResolver, now) {
+		grantKeys := func(grant map[string]any) (ed25519.PublicKey, *mldsa44.PublicKey) {
+			ed, ml, _ := grantIssuerKeys(grant, issuerOf(grant), chainCfg)
+			return ed, ml
+		}
+		if !statusAcceptedWith(credential, chainGrants, statusOpts, grantKeys, now) {
 			return false, nil, nil
 		}
 	}
@@ -649,6 +778,23 @@ func statusAccepted(
 	mldsaResolver MLDSA44KeyResolver,
 	now time.Time,
 ) bool {
+	grantKeys := func(grant map[string]any) (ed25519.PublicKey, *mldsa44.PublicKey) {
+		issuer := issuerOf(grant)
+		return resolveChainKey(issuer, rootKeys, keyResolver), resolveChainMLDSA44Key(issuer, mldsaResolver)
+	}
+	return statusAcceptedWith(credential, grants, opts, grantKeys, now)
+}
+
+// statusAcceptedWith is statusAccepted with grantKeys giving each grant
+// issuer's keys, from the same sources as the grant's own proof (VerifyWith
+// adds a did:webvh issuer's DID document to them).
+func statusAcceptedWith(
+	credential map[string]any,
+	grants []map[string]any,
+	opts StatusCheckOptions,
+	grantKeys func(grant map[string]any) (ed25519.PublicKey, *mldsa44.PublicKey),
+	now time.Time,
+) bool {
 	if !checkCredentialStatusAt(credential, opts, now).OK {
 		return false
 	}
@@ -657,8 +803,7 @@ func statusAccepted(
 			continue
 		}
 		grantOpts := opts
-		grantOpts.IssuerKey = resolveChainKey(issuerOf(grant), rootKeys, keyResolver)
-		grantOpts.IssuerMLDSA44Key = resolveChainMLDSA44Key(issuerOf(grant), mldsaResolver)
+		grantOpts.IssuerKey, grantOpts.IssuerMLDSA44Key = grantKeys(grant)
 		if grantOpts.IssuerKey == nil || !checkCredentialStatusAt(grant, grantOpts, now).OK {
 			return false
 		}

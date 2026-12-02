@@ -719,8 +719,8 @@ pub const HELLO: &str = "handshake_hello";
 pub const ACCEPT: &str = "handshake_accept";
 pub const CONFIRM: &str = "handshake_confirm";
 
-/// Decides whether a peer DID is trusted: its did:web domain must be allowed, or
-/// `accept_unknown` is set.
+/// Decides whether a peer DID is trusted: its did:web or did:webvh domain must
+/// be allowed, or `accept_unknown` is set.
 #[derive(Debug, Clone, Default)]
 pub struct TrustPolicy {
     pub trusted_domains: HashSet<String>,
@@ -740,7 +740,7 @@ impl TrustPolicy {
             return true;
         }
         match did_web_domain(did) {
-            Some(d) => self.trusted_domains.contains(d),
+            Some(d) => self.trusted_domains.contains(&d),
             None => false,
         }
     }
@@ -757,13 +757,20 @@ pub struct BoundedSession {
     pub valid_until: Option<String>,
 }
 
-fn did_web_domain(did: &str) -> Option<&str> {
+/// The domain a did:web or did:webvh DID names, or None. Each prefix keeps its
+/// trailing colon, so a did:webvh DID never reads as did:web. A did:webvh DID
+/// is parsed strictly ([`crate::did_webvh::parse`]) and gives its host
+/// (percent-decoded and lower-cased); one that does not parse has no domain.
+fn did_web_domain(did: &str) -> Option<String> {
+    if crate::did_webvh::is_did_webvh(did) {
+        return crate::did_webvh::parse(did).ok().map(|parsed| parsed.host);
+    }
     let rest = did.strip_prefix("did:web:")?;
     let domain = rest.split(':').next().unwrap_or("");
     if domain.is_empty() {
         None
     } else {
-        Some(domain)
+        Some(domain.to_string())
     }
 }
 
@@ -5638,12 +5645,30 @@ mod tests {
 
     #[test]
     fn did_web_domain_parsing() {
-        assert_eq!(did_web_domain("did:web:example.com"), Some("example.com"));
+        let domain = |did: &str| did_web_domain(did);
         assert_eq!(
-            did_web_domain("did:web:robot.example.com:agent"),
+            domain("did:web:example.com").as_deref(),
+            Some("example.com")
+        );
+        assert_eq!(
+            domain("did:web:robot.example.com:agent").as_deref(),
             Some("robot.example.com")
         );
-        assert_eq!(did_web_domain("did:key:z6Mk"), None);
+        assert_eq!(domain("did:key:z6Mk"), None);
+        // A did:webvh DID gives its parsed host, never read as did:web.
+        let scid = "QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ";
+        assert_eq!(
+            domain(&format!("did:webvh:{scid}:Robot.Example.com%3A8443:agents")).as_deref(),
+            Some("robot.example.com")
+        );
+        // One that does not parse has no domain.
+        assert_eq!(domain("did:webvh:{SCID}:robot.example.com"), None);
+        assert_eq!(domain(&format!("did:webvh:{scid}:127.0.0.1")), None);
+        assert_eq!(domain("did:webvhx:robot.example.com"), None);
+        let policy = TrustPolicy::new(["robot.example.com".to_string()], false);
+        assert!(policy.is_trusted(&format!("did:webvh:{scid}:robot.example.com")));
+        assert!(!policy.is_trusted(&format!("did:webvh:{scid}:other.example.com")));
+        assert!(!policy.is_trusted("did:webvh:{SCID}:robot.example.com"));
     }
 
     #[test]

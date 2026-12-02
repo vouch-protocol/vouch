@@ -313,6 +313,63 @@ inline std::string grant_digest(const std::string& grant_json) {
   return detail::take(vouch_grant_digest(grant_json.c_str(), &err), err);
 }
 
+// did:webvh (DIF did:webvh v1.0), offline: the core never fetches. Returns
+// JSON {"scid", "host", "port", "path", "url"}, where url is the HTTPS URL of
+// the DID's log (did.jsonl), or {"error": {"code", "text"}} for a refused DID.
+inline std::string parse_did_webvh(const std::string& did) {
+  char* err = nullptr;
+  return detail::take(vouch_parse_did_webvh(did.c_str(), &err), err);
+}
+
+// Verify a did:webvh log the caller fetched and resolve one version of it.
+// request_json is {"did", "log" or "logB64", "now", "options"} (options: at
+// most one of versionId, versionTime and versionNumber, plus seenVersionId and
+// limits). Returns JSON {"document", "metadata", "versionNumber",
+// "latestVersionId"}, or {"error": {"code", "text", "entry"}} when the DID or
+// the log is refused. Throws VouchError on a malformed request.
+inline std::string verify_did_webvh_log(const std::string& request_json) {
+  char* err = nullptr;
+  return detail::take(vouch_verify_did_webvh_log(request_json.c_str(), &err), err);
+}
+
+// The same request built from its parts: the log as text and the time.
+inline std::string verify_did_webvh_log(const std::string& did, const std::string& log,
+                                        const std::string& now_iso) {
+  return verify_did_webvh_log("{\"did\":\"" + detail::json_escape(did) + "\",\"log\":\"" +
+                              detail::json_escape(log) + "\",\"now\":\"" +
+                              detail::json_escape(now_iso) + "\"}");
+}
+
+// Verify a credential whose issuer is a did:webvh DID, with the issuer's log
+// (fetched by the caller): the key comes from the latest verified state, listed
+// in its assertionMethod, and a state that lists an ML-DSA-44 assertion key
+// requires the post-quantum proof. request_json is {"credential", "issuerLog"
+// or "issuerLogB64", "seenVersionId"} plus the members of
+// verify_credential_request. Every log is checked against the system clock (or
+// "logNow"), never against the credential's now. Returns JSON {"proofValid",
+// "timeValid", "chainValid", "valid", "chainReason", "issuerVersionId",
+// "issuerLogError", "grantVersionIds", "grantLogErrors"}.
+inline std::string verify_with_did_webvh_log(const std::string& request_json) {
+  char* err = nullptr;
+  return detail::take(vouch_verify_with_did_webvh_log(request_json.c_str(), &err), err);
+}
+
+// Verify a credential with the issuer's keys you hold, as one JSON request
+// that keeps a delegation chain's grant keys apart from its trusted roots.
+// request_json is {"credential", "publicKey" (base64 Ed25519),
+// "mldsa44PublicKey" (optional), "now", "clockSkewSeconds", "trustedRoots",
+// "requirePostQuantum", "grantKeys" (DID to base64 key: resolves a grant
+// signature, never makes a trusted root), "grantMldsa44Keys", "grantLogs" or
+// "grantLogsB64" (DID to a did:webvh grant issuer's did.jsonl, which you
+// fetched), "grantSeenVersionIds", "limits", "logNow"}. Returns JSON
+// {"proofValid", "timeValid", "chainValid", "valid", "chainReason",
+// "grantVersionIds", "grantLogErrors"}. Throws VouchError on a malformed
+// request.
+inline std::string verify_credential_request(const std::string& request_json) {
+  char* err = nullptr;
+  return detail::take(vouch_verify_credential_request(request_json.c_str(), &err), err);
+}
+
 // The binding rule for credentials presented one by one, root first (a fleet
 // chain), each its JSON text: "null" when the chain is bound, else JSON
 // {"index", "code", "reason"} for the first credential that breaks it.

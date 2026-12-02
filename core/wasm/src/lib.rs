@@ -26,6 +26,29 @@ fn b64d(s: &str) -> Result<Vec<u8>, JsError> {
 fn b64e(b: &[u8]) -> String {
     STANDARD.encode(b)
 }
+// The JavaScript clock. A browser gives WebAssembly no system clock, so the
+// did:webvh logs a credential verification uses are checked against Date.now(),
+// as the reference checks them against the time now (never the credential's).
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = Date, js_name = now)]
+    fn date_now() -> f64;
+}
+
+/// The clock did:webvh logs are checked against: Date.now() in WebAssembly,
+/// the system clock in a native build of this crate.
+fn log_clock() -> vouch_core::did_webvh::LogClock {
+    #[cfg(target_arch = "wasm32")]
+    {
+        vouch_core::did_webvh::LogClock::At((date_now() as i128) * 1_000_000)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        vouch_core::did_webvh::LogClock::System
+    }
+}
+
 fn parse(s: &str) -> Result<Value, JsError> {
     serde_json::from_str(s).map_err(|e| JsError::new(&format!("json: {e}")))
 }
@@ -307,6 +330,65 @@ pub fn replay_key(issuer: &str, proof_value: &str) -> Result<String, JsError> {
 #[wasm_bindgen(js_name = grantDigest)]
 pub fn grant_digest(grant_json: &str) -> Result<String, JsError> {
     vouch_core::grant_chain::grant_digest(&parse(grant_json)?).map_err(jerr)
+}
+
+/// A did:webvh DID (DIF did:webvh v1.0) split into its parts. Returns a JSON
+/// string {"scid", "host", "port", "path", "url"}, where url is the HTTPS URL
+/// of the DID's log (did.jsonl), or {"error": {"code", "text"}} for a refused
+/// DID. The core never fetches: the caller fetches the log from url.
+#[wasm_bindgen(js_name = parseDidWebvh)]
+pub fn parse_did_webvh(did: &str) -> String {
+    vouch_core::did_webvh::parse_json(did).to_string()
+}
+
+/// Verify a did:webvh log the caller fetched and resolve one version of it,
+/// offline. request_json is {"did", "log" or "logB64", "now", "options"}
+/// (options: at most one of versionId, versionTime and versionNumber, plus
+/// seenVersionId and limits). Returns a JSON string {"document", "metadata",
+/// "versionNumber", "latestVersionId"}, or {"error": {"code", "text",
+/// "entry"}} when the DID or the log is refused. Throws on a malformed
+/// request.
+#[wasm_bindgen(js_name = verifyDidWebvhLog)]
+pub fn verify_did_webvh_log(request_json: &str) -> Result<String, JsError> {
+    vouch_core::did_webvh::verify_log_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// Verify a credential whose issuer is a did:webvh DID, with the issuer's log
+/// (fetched by the caller): the key comes from the latest verified state,
+/// listed in its assertionMethod, and a state that lists an ML-DSA-44
+/// assertion key requires the post-quantum proof. request_json is
+/// {"credential", "issuerLog" or "issuerLogB64", "seenVersionId"} plus the
+/// members of verifyCredentialRequest. Every log is checked against
+/// Date.now() (or logNow), never against the credential's now. Returns a JSON
+/// string {"proofValid", "timeValid", "chainValid", "valid", "chainReason",
+/// "issuerVersionId", "issuerLogError", "grantVersionIds",
+/// "grantLogErrors"}. Throws on a malformed request.
+#[wasm_bindgen(js_name = verifyWithDidWebvhLog)]
+pub fn verify_with_did_webvh_log(request_json: &str) -> Result<String, JsError> {
+    vouch_core::did_webvh::verify_credential_json_with_clock(&parse(request_json)?, log_clock())
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// Verify a credential with the issuer's keys the caller holds, as one JSON
+/// request that keeps a delegation chain's grant keys apart from its trusted
+/// roots. request_json is {"credential", "publicKey" (base64 Ed25519),
+/// "mldsa44PublicKey" (optional; giving it requires the post-quantum proof),
+/// "now", "clockSkewSeconds", "trustedRoots", "requirePostQuantum",
+/// "grantKeys" (DID to base64 key: resolves a grant signature, never makes a
+/// trusted root), "grantMldsa44Keys", "grantLogs" or "grantLogsB64" (DID to a
+/// did:webvh grant issuer's did.jsonl, fetched by the caller),
+/// "grantSeenVersionIds", "limits", "logNow"}. Logs are checked against
+/// Date.now() unless logNow is given. Returns a JSON string {"proofValid",
+/// "timeValid", "chainValid", "valid", "chainReason", "grantVersionIds",
+/// "grantLogErrors"}. Throws on a malformed request.
+#[wasm_bindgen(js_name = verifyCredentialRequest)]
+pub fn verify_credential_request(request_json: &str) -> Result<String, JsError> {
+    credentials::verify_request_json_with_clock(&parse(request_json)?, log_clock())
+        .map(|v| v.to_string())
+        .map_err(jerr)
 }
 
 /// Build a delegation link. Pass null/undefined for the optional validFrom,

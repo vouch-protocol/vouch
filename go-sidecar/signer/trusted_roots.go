@@ -45,6 +45,13 @@ func NormalizeTrustedRoot(value string) (string, error) {
 				return "", fmt.Errorf("%w: %v", ErrTrustedRoot, err)
 			}
 		}
+		// A did:webvh root is that exact DID: its SCID pins one log, so it is
+		// never widened to the domain or to the did:web DID there.
+		if IsDIDWebVH(value) {
+			if _, err := ParseDIDWebVH(value); err != nil {
+				return "", fmt.Errorf("%w: %v", ErrTrustedRoot, err)
+			}
+		}
 		return value, nil
 	}
 	// Every colon becomes %3A, as did:web writes the colon before a port; a

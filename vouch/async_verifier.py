@@ -9,6 +9,7 @@ adds replay tracking through an async replay store.
 import asyncio
 import concurrent.futures
 import functools
+import inspect
 import json
 import logging
 import threading
@@ -34,7 +35,7 @@ from vouch.verifier import (
 )
 from vouch.cache import CacheInterface, MemoryCache
 from vouch.nonce import NonceStoreError
-from vouch import did_web
+from vouch import did_web, did_webvh
 
 
 logger = logging.getLogger(__name__)
@@ -64,8 +65,8 @@ class AsyncVerifier:
 
     Every check of :class:`~vouch.verifier.Verifier` applies: the proof is
     always checked (with no key given, the issuer's key is found from its
-    did:key or its did:web document), the delegation chain needs trusted
-    roots, and credentialStatus is checked by default.
+    did:key, its did:web document or its did:webvh log), the delegation chain
+    needs trusted roots, and credentialStatus is checked by default.
 
     Replay: Vouch Protocol remembers every short-lived credential (valid 12
     hours or less) it accepts until it expires, so the same credential can never be used twice. Each
@@ -108,6 +109,8 @@ class AsyncVerifier:
         max_replay_window: Union[int, float] = DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
         fetch_budget_seconds: float = DEFAULT_FETCH_BUDGET_SECONDS,
         max_workers: int = 8,
+        did_webvh_record: Optional[Any] = None,
+        did_log_fetcher: Optional[Callable[[str], Any]] = None,
     ):
         """
         Initialize the async verifier.
@@ -119,7 +122,8 @@ class AsyncVerifier:
           nonce_tracker: Replay store. By default an in-memory store of this
             verifier's own; a shared store for several servers; False to turn
             replay protection off.
-          allow_did_resolution: If True, fetch did:web documents for keys.
+          allow_did_resolution: If True, fetch did:web documents and did:webvh
+            logs for keys.
             With False nothing is fetched at all, status lists included.
           clock_skew_seconds: Allowed clock drift, 0 to 120 seconds.
           http_timeout: The most seconds one DID document fetch may take.
@@ -132,9 +136,17 @@ class AsyncVerifier:
             are not remembered.
           fetch_budget_seconds: The most time one verification spends fetching.
           max_workers: Worker threads of this verifier's own pool.
+          did_webvh_record: The record of the highest version seen of each
+            did:webvh issuer, so a log served later rolled back or forked is
+            refused: by default ``vouch.did_webvh.DEFAULT_RECORD``, or your
+            own (anything with ``get`` and ``put``), or False for none.
+          did_log_fetcher: Optional ``url -> bytes`` (a plain or an ``async``
+            function) that gets did:webvh logs instead of the built-in HTTPS
+            fetch. The log is checked in full either way.
 
         Raises:
           ValueError: the clock skew is outside 0 to 120 seconds.
+          TypeError: ``did_webvh_record`` or ``did_log_fetcher`` is not usable.
         """
         from vouch.nonce import MemoryNonceTracker
 
@@ -147,6 +159,8 @@ class AsyncVerifier:
             require_post_quantum=require_post_quantum,
             replay_store=False,
             fetch_budget_seconds=fetch_budget_seconds,
+            did_webvh_record=did_webvh_record,
+            did_log_fetcher=did_log_fetcher,
         )
         self._trusted_roots: Dict[str, jwk.JWK] = self._sync._trusted_roots
         self._cache = cache or MemoryCache()
@@ -285,12 +299,50 @@ class AsyncVerifier:
     def _document_loader(self, loop: asyncio.AbstractEventLoop) -> Callable[[str, float], Any]:
         """Load a DID document from this verifier's cache, else fetch it
         (within ``timeout``) and keep it for five minutes. Runs on a worker
-        thread; the cache is asked on the event loop."""
+        thread; the cache is asked on the event loop.
+
+        A did:webvh log is checked against this verifier's version record and
+        fetched with its ``did_log_fetcher`` when it has one (an ``async``
+        fetcher runs on the event loop)."""
 
         def run(coro: Any, timeout: float) -> Any:
             return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=max(timeout, 0.1))
 
+        async def awaited(answer: Any) -> Any:
+            return await answer
+
+        def log_fetcher(timeout: float) -> Optional[Callable[[str], Any]]:
+            fetcher = self._sync._did_log_fetcher
+            if fetcher is None:
+                return None
+
+            def fetch(url: str) -> Any:
+                answer = fetcher(url)
+                if inspect.isawaitable(answer):
+                    try:
+                        answer = run(awaited(answer), timeout)
+                    except concurrent.futures.TimeoutError:
+                        raise did_webvh.DIDWebVHError(
+                            did_webvh.TIMEOUT, "fetching the DID log took too long"
+                        ) from None
+                return answer
+
+            return fetch
+
         def load(did: str, timeout: float) -> Any:
+            budget = min(timeout, self._http_timeout)
+            if did.startswith(did_webvh.PREFIX):
+                # Not kept in this verifier's cache: vouch.did_webvh keeps a
+                # state fetched over HTTPS only while the version record has
+                # seen nothing newer (and no longer than the log's ttl), and
+                # checks a log from the caller's fetcher every time.
+                self._stats["did_resolutions"] += 1
+                return did_webvh._resolve_for_verifier(
+                    did,
+                    timeout=budget,
+                    record=self._sync._webvh_record_for(),
+                    fetch=log_fetcher(budget),
+                ).document
             key = "vouch:did-document:" + did
             try:
                 cached = run(self._cache.get(key), timeout)
@@ -300,11 +352,13 @@ class AsyncVerifier:
                 self._stats["cache_hits"] += 1
                 return did_web.DIDDocument.from_json(json.loads(cached))
             self._stats["did_resolutions"] += 1
-            document = did_web.resolve_did_web_sync(did, timeout=min(timeout, self._http_timeout))
-            try:
-                run(self._cache.set(key, json.dumps(document.raw), 300), timeout)
-            except Exception:  # noqa: BLE001 - not caching is not a failure
-                pass
+            keep_for = 300
+            document = did_web.resolve_did_web_sync(did, timeout=budget)
+            if keep_for > 0:
+                try:
+                    run(self._cache.set(key, json.dumps(document.raw), keep_for), timeout)
+                except Exception:  # noqa: BLE001 - not caching is not a failure
+                    pass
             return document
 
         return load
@@ -365,8 +419,9 @@ class AsyncVerifier:
         replay settings, and its trusted roots as the chain's starting points
         (unless `trusted_roots` is given).
 
-        With no `public_key`, the issuer's key is found from its did:key or
-        its did:web document; when it cannot be, the answer is "not valid".
+        With no `public_key`, the issuer's key is found from its did:key, its
+        did:web document or the latest state of its did:webvh log; when it
+        cannot be, the answer is "not valid".
         """
 
         def call(loader: Callable[[str, float], Any]) -> VerifyOutcome:
@@ -404,7 +459,8 @@ class AsyncVerifier:
         """
         Async equivalent of `Verifier.check_vouch_credential`: the issuer's
         key comes from this verifier's trusted roots, did:key, or the did:web
-        document (the key the proof names, listed under assertionMethod),
+        document or did:webvh log's latest state (the key the proof names,
+        listed under assertionMethod),
         including the ML-DSA-44 key of a post-quantum proof. Delegation chains
         use `key_resolver` and `trusted_roots` exactly as the sync verifier
         does. Replay is tracked as described on the class.

@@ -97,8 +97,8 @@ else:
 What a "valid" answer means:
 
 - The proof was checked. With no `public_key`, the verifier finds the key from
-  the issuer's did:key or did:web. With no key at all, it refuses: "no key to
-  check the signature with".
+  the issuer's did:key, did:web or did:webvh. With no key at all, it refuses:
+  "no key to check the signature with".
 - Every proof is made for `assertionMethod` by a verification method of the
   issuer's own DID, `vouchVersion` is supported, `intent.resource` is a
   non-empty string, and the validity window holds (clock skew 0 to 120

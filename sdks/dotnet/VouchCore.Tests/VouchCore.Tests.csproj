@@ -43,6 +43,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>flat-delegation-vector.json</Link>
     </None>
+    <None Include="../../../test-vectors/did-webvh/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>did-webvh-vector.json</Link>
+    </None>
   </ItemGroup>
 
 </Project>

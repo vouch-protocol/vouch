@@ -106,8 +106,51 @@ export {
   ed25519KeyFromDocument,
   mldsa44KeyFromDocument,
   publishesMlDsa44Key,
+  assertionKey,
   DidResolutionError,
 } from './did-resolve';
+export type { KeyAlgorithm } from './did-resolve';
+// did:webvh v1.0: the DID, offline log verification, and resolution over the
+// careful fetcher.
+export {
+  parseDidWebvh,
+  didWebvhToUrl,
+  isDidWebvh,
+  verifyDidWebvhLog,
+  resolveDidWebvh,
+  resolveDidWebvhDocument,
+  createDidWebvhLog,
+  webvhLimits,
+  MemoryVersionRecord,
+  DEFAULT_WEBVH_RECORD,
+  DidWebvhError,
+  DEFAULT_WEBVH_LIMITS,
+  DID_WEBVH_ERROR_CODES,
+  DID_WEBVH_PREFIX,
+  DID_WEBVH_METHOD,
+  DID_WEBVH_ACCEPT,
+  DID_WEBVH_HARD_MAX_BYTES,
+  DID_WEBVH_HARD_MAX_ENTRIES,
+  DID_WEBVH_HARD_MAX_PROOFS,
+  DID_WEBVH_HARD_MAX_UPDATE_KEYS,
+  DID_WEBVH_HARD_MAX_NEXT_KEY_HASHES,
+  DID_WEBVH_MAX_CACHE_SECONDS,
+  DID_WEBVH_MAX_DEPTH,
+  DID_WEBVH_MAX_FUTURE_SECONDS,
+} from './did-webvh';
+export type {
+  DidWebvhParts,
+  DidWebvhErrorCode,
+  DidLogFetcher,
+  WebvhLimits,
+  WebvhMetadata,
+  WebvhResolution,
+  VerifyDidWebvhLogOptions,
+  ResolveDidWebvhOptions,
+  VersionRecord,
+  CreatedDidWebvh,
+  DidWebvhCreateKey,
+} from './did-webvh';
 export { safeFetchJson, safeFetchBytes, SafeFetchError } from './safe-fetch';
 export type { JsonFetcher, SafeFetchOptions } from './safe-fetch';
 export { isWeakEd25519Point, isStrictEd25519Signature } from './ed25519-strict';

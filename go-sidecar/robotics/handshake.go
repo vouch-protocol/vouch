@@ -39,7 +39,8 @@ func handshakeErr(format string, a ...any) error {
 }
 
 // TrustPolicy decides whether a peer DID is trusted. A peer is trusted when its
-// did:web domain is in TrustedDomains, or when AcceptUnknown is set.
+// did:web or did:webvh domain is in TrustedDomains, or when AcceptUnknown is
+// set.
 type TrustPolicy struct {
 	TrustedDomains map[string]bool
 	AcceptUnknown  bool
@@ -73,7 +74,17 @@ type BoundedSession struct {
 	ValidUntil string
 }
 
+// didWebDomain returns the domain a did:web or did:webvh DID names. Each
+// prefix keeps its trailing colon, so a did:webvh DID never reads as did:web.
+// A did:webvh DID is parsed strictly; one that does not parse has no domain.
 func didWebDomain(did string) (string, bool) {
+	if signer.IsDIDWebVH(did) {
+		parsed, err := signer.ParseDIDWebVH(did)
+		if err != nil {
+			return "", false
+		}
+		return parsed.Host, true
+	}
 	const prefix = "did:web:"
 	if !strings.HasPrefix(did, prefix) {
 		return "", false

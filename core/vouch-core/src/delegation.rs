@@ -194,6 +194,48 @@ fn resolve_chain_key(did: &str, root_keys: &BTreeMap<String, Vec<u8>>) -> Option
     }
 }
 
+/// The keys a grant's signature is checked with.
+struct GrantIssuerKeys {
+    ed25519: Vec<u8>,
+    mldsa44: Option<Vec<u8>>,
+    /// The issuer's verified did:webvh state publishes an ML-DSA-44
+    /// assertion key, so the post-quantum proof is required on its grant.
+    requires_post_quantum: bool,
+}
+
+/// A grant issuer's keys, in the reference's order: the caller's key for the
+/// DID (`grant_keys`) or its did:key first; else, for a did:webvh issuer
+/// whose log the caller gave (`opts.grant_logs`), the keys the latest
+/// verified state lists for the verificationMethods the grant's proof names.
+/// An ML-DSA-44 key the caller gave (`opts.mldsa_keys`) comes before the
+/// state's. None when no Ed25519 key is found.
+fn grant_issuer_keys(
+    issuer: &str,
+    grant: &Value,
+    grant_keys: &BTreeMap<String, Vec<u8>>,
+    opts: &ChainOptions,
+) -> Option<GrantIssuerKeys> {
+    let given_mldsa = opts.mldsa_keys.and_then(|m| m.get(issuer)).cloned();
+    if let Some(ed25519) = resolve_chain_key(issuer, grant_keys) {
+        return Some(GrantIssuerKeys {
+            ed25519,
+            mldsa44: given_mldsa,
+            requires_post_quantum: false,
+        });
+    }
+    if grant_keys.contains_key(issuer) || !crate::did_webvh::is_did_webvh(issuer) {
+        return None;
+    }
+    let state = opts.grant_logs?.resolve(issuer)?.ok()?.document;
+    let (ed_vm, ml_vm) = crate::credentials::proof_methods(grant);
+    let keys = crate::did_document::proof_keys(&state, issuer, ed_vm.as_deref(), ml_vm.as_deref());
+    Some(GrantIssuerKeys {
+        ed25519: keys.ed25519?,
+        mldsa44: given_mldsa.or(keys.mldsa44),
+        requires_post_quantum: keys.requires_post_quantum,
+    })
+}
+
 /// The proof value a link binds to its parent: the eddsa-jcs-2022 member of a
 /// proof set, else the first proof value, else a single proof's value.
 pub(crate) fn parent_proof_binding_value(grant: &Value) -> String {
@@ -404,12 +446,22 @@ pub struct ChainOptions<'a> {
     /// ([`root_did`]).
     pub trusted_roots: Option<&'a [String]>,
     /// Ed25519 keys for grant issuers that are not `did:key` (a `did:key`
-    /// issuer always resolves offline from the DID itself).
+    /// issuer always resolves offline from the DID itself). A key here only
+    /// resolves a grant's signature: it never makes its DID a trusted root.
     pub grant_keys: Option<&'a BTreeMap<String, Vec<u8>>>,
     /// ML-DSA-44 public keys by grant issuer DID. A grant whose issuer has a
     /// key here has its ML-DSA-44 member checked (and the earlier composite
     /// proof accepted).
     pub mldsa_keys: Option<&'a BTreeMap<String, Vec<u8>>>,
+    /// did:webvh logs of grant issuers, fetched by the caller. A did:webvh
+    /// grant issuer with no key in `grant_keys` takes its keys from the
+    /// latest verified state of its log here, with the rules of
+    /// [`crate::did_document::assertion_key`] for the verificationMethods the
+    /// grant's proof names; a state that publishes an ML-DSA-44 assertion key
+    /// requires the post-quantum proof on that grant. A log that is missing,
+    /// refused or deactivated gives no key ("delegation_issuer_key_unresolved").
+    /// The log is verified only when the chain check reaches a grant it signs.
+    pub grant_logs: Option<&'a crate::did_webvh::LogSet>,
     /// Require the post-quantum profile on every grant: each must carry a
     /// valid dual proof (Ed25519 and ML-DSA-44), with its ML-DSA-44 key known.
     pub require_pq: bool,
@@ -576,21 +628,17 @@ pub fn verify_delegation_chain_with(
         if !grant_proof_well_formed(grant, link_issuer, now, skew) {
             return Some("delegation_signature_invalid".into());
         }
-        let Some(key) = resolve_chain_key(link_issuer, grant_keys) else {
+        let Some(keys) = grant_issuer_keys(link_issuer, grant, grant_keys, opts) else {
             return Some("delegation_issuer_key_unresolved".into());
         };
         // With post-quantum required and no ML-DSA-44 key known, the grant's
         // proof cannot meet it: verify_grant_proof refuses it.
-        let mldsa_key = opts
-            .mldsa_keys
-            .and_then(|m| m.get(link_issuer))
-            .map(|k| k.as_slice());
         if !verify_grant_proof(
             grant,
             link_issuer,
-            &key,
-            mldsa_key,
-            opts.require_pq,
+            &keys.ed25519,
+            keys.mldsa44.as_deref(),
+            opts.require_pq || keys.requires_post_quantum,
             now,
             skew,
         ) {

@@ -32,6 +32,10 @@ public final class Vouch {
         Pointer vouch_verify_status(String csJson, String slJson, PointerByReference err);
         Pointer vouch_replay_key(String issuer, String proofValue, PointerByReference err);
         Pointer vouch_grant_digest(String grantJson, PointerByReference err);
+        Pointer vouch_parse_did_webvh(String did, PointerByReference err);
+        Pointer vouch_verify_did_webvh_log(String requestJson, PointerByReference err);
+        Pointer vouch_verify_with_did_webvh_log(String requestJson, PointerByReference err);
+        Pointer vouch_verify_credential_request(String requestJson, PointerByReference err);
         Pointer vouch_presented_chain_problem(String credentialsJson, PointerByReference err);
         Pointer vouch_verify_delegated_chain(String credentialsJson, String trustedRootsJson, String optionsJson, PointerByReference err);
         Pointer vouch_fleet_revocation_candidates(String credentialsJson, PointerByReference err);
@@ -132,6 +136,30 @@ public final class Vouch {
         return take(LIB.vouch_grant_digest(grantJson, err), err);
     }
 
+    /** A did:webvh DID (DIF did:webvh v1.0) split into its parts: JSON {"scid", "host", "port", "path", "url"}, where url is the HTTPS URL of the DID's log (did.jsonl), or {"error": {"code", "text"}} for a refused DID. The core never fetches: fetch the log from url (https only, no redirects, a size cap). */
+    public static String parseDidWebvh(String did) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_parse_did_webvh(did, err), err);
+    }
+
+    /** Verify a did:webvh log you fetched and resolve one version of it, offline. The request is JSON {"did", "log" or "logB64", "now", "options"} (options: at most one of versionId, versionTime and versionNumber, plus seenVersionId and limits). Returns JSON {"document", "metadata", "versionNumber", "latestVersionId"}, or {"error": {"code", "text", "entry"}} when the DID or the log is refused. Throws on a malformed request. */
+    public static String verifyDidWebvhLog(String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_verify_did_webvh_log(requestJson, err), err);
+    }
+
+    /** Verify a credential whose issuer is a did:webvh DID, with the issuer's log (which you fetched): the key comes from the latest verified state, listed in its assertionMethod, and a state that lists an ML-DSA-44 assertion key requires the post-quantum proof. The request is JSON {"credential", "issuerLog" or "issuerLogB64", "seenVersionId"} plus the members of {@link #verifyCredentialRequest}. Every log is checked against the system clock (or "logNow"), never against the credential's now. Returns JSON {"proofValid", "timeValid", "chainValid", "valid", "chainReason", "issuerVersionId", "issuerLogError", "grantVersionIds", "grantLogErrors"}; remember issuerVersionId, and each DID in grantVersionIds, as the version seen for that DID. */
+    public static String verifyWithDidWebvhLog(String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_verify_with_did_webvh_log(requestJson, err), err);
+    }
+
+    /** Verify a credential with the issuer's keys you hold, as one JSON request that keeps a delegation chain's grant keys apart from its trusted roots: {"credential", "publicKey" (base64 Ed25519), "mldsa44PublicKey" (optional; giving it requires the post-quantum proof), "now", "clockSkewSeconds", "trustedRoots", "requirePostQuantum", "grantKeys" (DID to base64 key: resolves a grant signature, never makes a trusted root), "grantMldsa44Keys", "grantLogs" or "grantLogsB64" (DID to a did:webvh grant issuer's did.jsonl, which you fetched), "grantSeenVersionIds", "limits", "logNow"}. Returns JSON {"proofValid", "timeValid", "chainValid", "valid", "chainReason", "grantVersionIds", "grantLogErrors"}. Throws on a malformed request. */
+    public static String verifyCredentialRequest(String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_verify_credential_request(requestJson, err), err);
+    }
+
     /** The binding rule for credentials presented one by one, root first (a fleet chain): "null" when the chain is bound, else JSON {index, code, reason} for the first credential that breaks it. Credential 0 is a root grant (no parentGrantDigest, no non-empty delegationChain); a later credential with a digest carries the digest of the credential before it, and one with a non-empty delegationChain ends it with a link whose grant is the credential before it. A text that is not a JSON object, or a binding field of the wrong shape, is malformed_delegation. Run it before any credential is verified. */
     public static String presentedChainProblem(java.util.List<String> credentials) {
         PointerByReference err = new PointerByReference();
@@ -189,7 +217,7 @@ public final class Vouch {
         return take(LIB.vouch_verify_with_roots(credentialJson, publicB64, nowIso, clockSkewSeconds, rootsJson, err), err);
     }
 
-    /** verifyWithRoots the way a fleet verifier checks each presented credential: rootKeys is the fleet's trusted roots, root DID to base64 Ed25519 key. Its DIDs are the trusted starting points an embedded delegation chain must begin from, and its keys resolve chain grants whose issuer is not a did:key. Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. */
+    /** verifyWithRoots the way a fleet verifier checks each presented credential: rootKeys is the fleet's trusted roots, root DID to base64 Ed25519 key. Its DIDs are the trusted starting points an embedded delegation chain must begin from, and its keys resolve chain grants whose issuer is not a did:key. Every key here also makes its DID a trusted root: for grant issuers that are not trusted roots, use {@link #verifyCredentialRequest} ("grantKeys"). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. */
     public static String verifyWithRootKeys(String credentialJson, String publicB64, String nowIso, long clockSkewSeconds, java.util.Map<String, String> rootKeys) {
         StringBuilder object = new StringBuilder("{");
         for (java.util.Map.Entry<String, String> e : rootKeys.entrySet()) {

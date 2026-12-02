@@ -80,7 +80,7 @@ const checked = await verify(signedHybrid, keys.publicKeyJwk, {
 import { Verifier } from '@vouch-protocol-official/sdk';
 
 // verify returns { isValid, passport, error }. Pass the issuer's public key,
-// or leave it out to find the key from the issuer's did:key or did:web.
+// or leave it out to find the key from the issuer's did:key, did:web or did:webvh.
 const result = await Verifier.verify(signed, keys.publicKeyJwk);
 
 if (result.isValid) {

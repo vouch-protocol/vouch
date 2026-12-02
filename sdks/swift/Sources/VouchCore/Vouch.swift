@@ -92,7 +92,9 @@ public enum Vouch {
     /// credential: `rootKeys` is the fleet's trusted roots, root DID to its
     /// Ed25519 public key. Its DIDs are the trusted starting points an embedded
     /// delegation chain must begin from, and its keys resolve chain grants
-    /// whose issuer is not a did:key.
+    /// whose issuer is not a did:key. Every key here also makes its DID a
+    /// trusted root: for grant issuers that are not trusted roots, use
+    /// `verifyCredentialRequest` (`grantKeys`).
     public static func verifyWithRootKeys(
         _ credentialJson: String,
         publicKey: Data,
@@ -147,6 +149,54 @@ public enum Vouch {
     /// `credentialSubject.parentGrantDigest`; digests compare as exact strings.
     public static func grantDigest(_ grantJson: String) throws -> String {
         try VouchCore.grantDigest(grantJson: grantJson)
+    }
+
+    /// A did:webvh DID (DIF did:webvh v1.0) split into its parts: JSON
+    /// `{"scid", "host", "port", "path", "url"}`, where `url` is the HTTPS
+    /// URL of the DID's log (`did.jsonl`), or `{"error": {"code", "text"}}`
+    /// for a refused DID. The core never fetches: fetch the log from `url`.
+    public static func parseDidWebvh(_ did: String) -> String {
+        VouchCore.parseDidWebvh(did: did)
+    }
+
+    /// Verify a did:webvh log you fetched and resolve one version of it,
+    /// offline. The request is JSON `{"did", "log" or "logB64", "now",
+    /// "options"}` (options: at most one of `versionId`, `versionTime` and
+    /// `versionNumber`, plus `seenVersionId` and `limits`). Returns JSON
+    /// `{"document", "metadata", "versionNumber", "latestVersionId"}`, or
+    /// `{"error": {"code", "text", "entry"}}` when the DID or the log is
+    /// refused. Throws on a malformed request.
+    public static func verifyDidWebvhLog(_ requestJson: String) throws -> String {
+        try VouchCore.verifyDidWebvhLog(requestJson: requestJson)
+    }
+
+    /// Verify a credential whose issuer is a did:webvh DID, with the
+    /// issuer's log (which you fetched): the key comes from the latest
+    /// verified state, listed in its `assertionMethod`, and a state that
+    /// lists an ML-DSA-44 assertion key requires the post-quantum proof. The
+    /// request is JSON `{"credential", "issuerLog" or "issuerLogB64",
+    /// "seenVersionId"}` plus the members of `verifyCredentialRequest`. Every
+    /// log is checked against the system clock (or `logNow`), never against
+    /// the credential's `now`. Returns JSON `{"proofValid", "timeValid",
+    /// "chainValid", "valid", "chainReason", "issuerVersionId",
+    /// "issuerLogError", "grantVersionIds", "grantLogErrors"}`.
+    public static func verifyWithDidWebvhLog(_ requestJson: String) throws -> String {
+        try VouchCore.verifyWithDidWebvhLog(requestJson: requestJson)
+    }
+
+    /// Verify a credential with the issuer's keys you hold, as one JSON
+    /// request that keeps a delegation chain's grant keys apart from its
+    /// trusted roots: `{"credential", "publicKey"` (base64 Ed25519),
+    /// `"mldsa44PublicKey"` (optional; giving it requires the post-quantum
+    /// proof), `"now", "clockSkewSeconds", "trustedRoots",
+    /// "requirePostQuantum", "grantKeys"` (DID to base64 key: resolves a
+    /// grant signature, never makes a trusted root), `"grantMldsa44Keys",
+    /// "grantLogs" or "grantLogsB64"` (DID to a did:webvh grant issuer's
+    /// `did.jsonl`, which you fetched), `"grantSeenVersionIds", "limits",
+    /// "logNow"}`. Returns JSON `{"proofValid", "timeValid", "chainValid",
+    /// "valid", "chainReason", "grantVersionIds", "grantLogErrors"}`.
+    public static func verifyCredentialRequest(_ requestJson: String) throws -> String {
+        try VouchCore.verifyCredentialRequest(requestJson: requestJson)
     }
 
     /// The binding rule for credentials presented one by one, root first (a

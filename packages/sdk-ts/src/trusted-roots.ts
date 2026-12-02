@@ -13,7 +13,9 @@
  *    `~/.vouch/trusted_roots`, one per line. Browsers have no saved list.
  *
  * A bare domain is short for its did:web identifier: `yourcompany.com` means
- * `did:web:yourcompany.com`. Full DIDs (`did:web:...`, `did:key:...`) work too.
+ * `did:web:yourcompany.com`. Full DIDs (`did:web:...`, `did:key:...`,
+ * `did:webvh:...`) work too. A did:webvh root is always the exact DID, SCID
+ * included; a domain never stands for one.
  */
 
 import * as fs from 'fs';
@@ -21,6 +23,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { parseDidWeb } from './did-resolve';
+import { DidWebvhError, parseDidWebvh } from './did-webvh';
 
 export const TRUSTED_ROOTS_ENV_VAR = 'VOUCH_TRUSTED_ROOTS';
 export const TRUSTED_ROOTS_FILE_NAME = 'trusted_roots';
@@ -57,6 +60,16 @@ export function normalizeRoot(value: unknown): string {
         parseDidWeb(value);
       } catch (e) {
         throw new TrustedRootError((e as Error).message);
+      }
+    }
+    if (value.startsWith('did:webvh:')) {
+      // A did:webvh root is that exact DID: its SCID pins one log, so it is
+      // never widened to the domain or to the did:web DID there.
+      try {
+        parseDidWebvh(value);
+      } catch (e) {
+        if (e instanceof DidWebvhError) throw new TrustedRootError(e.message);
+        throw e;
       }
     }
     return value;

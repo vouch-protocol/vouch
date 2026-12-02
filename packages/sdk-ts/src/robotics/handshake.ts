@@ -12,6 +12,7 @@
 import * as crypto from 'crypto';
 
 import { verifyProof } from '../data-integrity';
+import { DidWebvhError, parseDidWebvh } from '../did-webvh';
 import type { Signer } from '../signer';
 
 export const HELLO = 'handshake_hello';
@@ -20,7 +21,7 @@ export const CONFIRM = 'handshake_confirm';
 
 export class HandshakeError extends Error {}
 
-/** A peer is trusted when its did:web domain is allowed, or when open. */
+/** A peer is trusted when its did:web or did:webvh domain is allowed, or when open. */
 export class TrustPolicy {
   trustedDomains: Set<string>;
   acceptUnknown: boolean;
@@ -46,7 +47,21 @@ export interface BoundedSession {
   validUntil?: string;
 }
 
+/**
+ * The domain a did:web or did:webvh DID names, or undefined. Each prefix keeps
+ * its trailing colon, so a did:webvh DID never reads as did:web. A did:webvh
+ * DID is parsed strictly; one that does not parse has no domain.
+ */
 function didWebDomain(did: string): string | undefined {
+  if (typeof did !== 'string') return undefined;
+  if (did.startsWith('did:webvh:')) {
+    try {
+      return parseDidWebvh(did).host;
+    } catch (e) {
+      if (e instanceof DidWebvhError) return undefined;
+      throw e;
+    }
+  }
   if (did.startsWith('did:web:')) return did.slice('did:web:'.length).split(':')[0];
   return undefined;
 }
