@@ -1,0 +1,9 @@
+{
+  "name": "vouch-revocation-registry-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@vouch-protocol-official/core-wasm": "^3.2.0"
+  }
+}

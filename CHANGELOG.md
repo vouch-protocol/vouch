@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A test revocation registry at `https://revocation.vouch-protocol.com`, so anyone can try
+  revocation against a live host. It is a test registry: its lists cover only the test
+  identities on that host and never any real credential. Anyone can mint a credential its
+  issuer signs, so the host and its DIDs must never be trusted by domain: no org or domain
+  trust rule should cover `vouch-protocol.com` subdomains.
+  - Ready-made samples with known outcomes: `credential-good` and `credential-revoked` on a fixed
+    status list (indexes 1 and 3 revoked, valid 7 days and signed again daily), and three test
+    agents on a DID-level list at `/.well-known/did-revocations.json` (one revoked, one revoked
+    from 2030-01-01, one clear). These three are the only agents on the host.
+  - A live API: `POST /api/credentials` mints a 72-hour credential on the week's live status list
+    and returns a revoke token, and `POST /api/credentials/revoke` sets its bit and signs the list
+    again at once. Each address may make 20 mints and 60 revocations an hour (an IPv6 /64 counts
+    as one address), counted atomically in a Durable Object, and at most 500 credentials are
+    minted an hour across everyone.
+  - An index for people at `/` and for programs at `/index.json`.
+  - The registry is a Cloudflare Worker with a Durable Object (`revocation-registry-worker/`).
+    Every key is derived from one Worker secret, the canonical core (WASM) signs every document,
+    and every status list is read back with the core's `checkCredentialStatus` before it is
+    served. Each signed list keeps the key that signed it, so after the secret is rotated the
+    next request gets a list signed with the new key. Lists and samples start 5 minutes early,
+    for verifiers whose clocks run a little behind.
+  - A hands-on walk-through, `examples/04_enterprise/04_revocation_registry.py`: verify the
+    samples, check the test agents, then mint, verify, revoke and verify a live credential. With
+    `--offline` it runs against an in-process stand-in. It never follows a redirect, and if the
+    host cannot be reached it says so in one line and suggests `--offline`.
+  - A weekly live check (`.github/workflows/revocation-registry-live.yml`,
+    `scripts/revocation_registry_check.py`) that pins the registry's key.
+
 ## [3.3.0] - 2026-12-01
 
 This release makes the first run work as the docs describe, with nothing hosted. It ships as
