@@ -2246,3 +2246,23 @@ def test_create_log_uses_whole_seconds_of_the_current_time():
     stamped = datetime(2026, 3, 4, 5, 6, 7, 890000, tzinfo=timezone(timedelta(hours=5)))
     _, log = did_webvh.create_log(_seed_key(), "example.com", now=stamped)
     assert json.loads(log)["versionTime"] == "2026-03-04T00:06:07Z"
+
+
+def test_create_log_writes_a_four_digit_year():
+    """Year 1 is written 0001, as every port writes it, and the log verifies."""
+    did, log = did_webvh.create_log(
+        _seed_key(), "example.com", now=datetime(1, 1, 1, tzinfo=timezone.utc)
+    )
+    assert json.loads(log)["versionTime"] == "0001-01-01T00:00:00Z"
+    assert did_webvh.verify_did_webvh_log(did, log).version_number == 1
+
+
+@pytest.mark.parametrize("value", [2**53, 2**63, 10**30])
+def test_a_limit_past_what_every_port_can_hold_is_refused(value):
+    with pytest.raises(ValueError, match="positive whole number"):
+        did_webvh.WebvhLimits(max_line_bytes=value)
+
+
+def test_the_line_limit_may_be_raised_up_to_the_log_size():
+    limits = did_webvh.WebvhLimits(max_line_bytes=did_webvh.HARD_MAX_BYTES)
+    assert limits.max_line_bytes == did_webvh.HARD_MAX_BYTES

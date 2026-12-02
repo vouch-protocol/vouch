@@ -526,7 +526,8 @@ class WebvhLimits:
             "max_next_key_hashes",
         ):
             value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            # Within +-(2**53 - 1), as every port can hold it exactly.
+            if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 2**53 - 1:
                 raise ValueError(f"{name} must be a positive whole number")
         if self.max_bytes > HARD_MAX_BYTES:
             raise ValueError(f"max_bytes may be at most {HARD_MAX_BYTES} (5 MiB)")
@@ -1952,7 +1953,11 @@ def create_log(
     location = _location(domain, path)
     update_key, sign = _signing_key(private_key_or_signer)
     moment = timefmt.resolve_now(now).astimezone(timezone.utc).replace(microsecond=0)
-    version_time = moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+    # Four-digit years always: strftime writes year 1 as "1" on some systems.
+    version_time = (
+        f"{moment.year:04d}-{moment.month:02d}-{moment.day:02d}T"
+        f"{moment.hour:02d}:{moment.minute:02d}:{moment.second:02d}Z"
+    )
 
     template = f"{PREFIX}{SCID_PLACEHOLDER}:{location}"
     scid = _jcs_hash(_first_entry(template, SCID_PLACEHOLDER, update_key, version_time))
