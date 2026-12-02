@@ -12,11 +12,12 @@ The conformance issuer key is read from the environment:
   VOUCH_CONFORMANCE_DID          Issuer DID, e.g. did:web:vouch-protocol.com:conformance
 
 For a post-quantum (L3-grade) badge, also set the persistent ML-DSA-44 issuer
-key. When both are present the badge carries a proof set: an eddsa-jcs-2022
-proof and an mldsa44-jcs-2024 proof in the credential's proof array. Otherwise
-it carries the single classical eddsa-jcs-2022 proof:
+secret key. The badge then carries a proof set: an eddsa-jcs-2022 proof and an
+mldsa44-jcs-2024 proof in the credential's proof array. Otherwise it carries
+the single classical eddsa-jcs-2022 proof. The public key is worked out from
+the secret and must match the one website/public/conformance/did.json lists at
+#key-2:
   VOUCH_CONFORMANCE_MLDSA_SECRET  base64 of the ML-DSA-44 secret key
-  MLDSA_PUBLIC_MULTIKEY           the ML-DSA-44 public key as a z-multikey
 
 Example:
   export VOUCH_CONFORMANCE_DID='did:web:vouch-protocol.com:conformance'
@@ -94,6 +95,36 @@ def mint_credential(
     )
 
 
+# The conformance issuer's published DID document, and its ML-DSA-44 key id.
+DID_DOCUMENT = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "website",
+    "public",
+    "conformance",
+    "did.json",
+)
+MLDSA_KEY_ID = "did:web:vouch-protocol.com:conformance#key-2"
+
+
+def published_mldsa_key(path: "str | None" = None) -> "bytes | None":
+    """The ML-DSA-44 public key the conformance DID document lists at #key-2
+    (``path``, default :data:`DID_DOCUMENT`), or None when the document is not
+    there or lists none."""
+    try:
+        with open(path or DID_DOCUMENT, encoding="utf-8") as handle:
+            document = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    for method in document.get("verificationMethod") or []:
+        if isinstance(method, dict) and method.get("id") in (MLDSA_KEY_ID, "#key-2"):
+            value = method.get("publicKeyMultibase")
+            if isinstance(value, str):
+                algorithm, raw = multikey.decode(value)
+                if algorithm == "ML-DSA-44":
+                    return raw
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Mint a Vouch Verified Conformant credential",
@@ -128,15 +159,31 @@ def main(argv: list[str] | None = None) -> int:
         print("The core profile requires --level L1, L2, or L3.", file=sys.stderr)
         return 1
 
-    # Optional post-quantum hybrid signing: both the secret and the published
-    # public multikey must be present.
+    # Optional post-quantum hybrid signing. The public key is worked out from
+    # the secret, and it must be the key the conformance DID document
+    # publishes at #key-2, so a badge never names a key verifiers cannot find.
     mldsa_secret = None
     mldsa_public = None
     sec_b64 = os.getenv("VOUCH_CONFORMANCE_MLDSA_SECRET")
-    pub_multikey = os.getenv("MLDSA_PUBLIC_MULTIKEY")
-    if sec_b64 and pub_multikey:
-        mldsa_secret = base64.b64decode(sec_b64)
-        _, mldsa_public = multikey.decode(pub_multikey)
+    if sec_b64:
+        from vouch.mldsa_check import mldsa44_public_from_secret
+
+        try:
+            mldsa_secret = base64.b64decode(sec_b64, validate=True)
+        except ValueError:
+            mldsa_secret = None
+        mldsa_public = mldsa44_public_from_secret(mldsa_secret) if mldsa_secret else None
+        if mldsa_public is None:
+            print("VOUCH_CONFORMANCE_MLDSA_SECRET is not an ML-DSA-44 secret key.", file=sys.stderr)
+            return 1
+        published = published_mldsa_key()
+        if published is not None and published != mldsa_public:
+            print(
+                "VOUCH_CONFORMANCE_MLDSA_SECRET does not match the ML-DSA-44 key the "
+                f"conformance DID document publishes at {MLDSA_KEY_ID}.",
+                file=sys.stderr,
+            )
+            return 1
 
     parent_credential = None
     if args.parent and os.path.exists(args.parent):
@@ -163,7 +210,9 @@ def main(argv: list[str] | None = None) -> int:
         with open(args.out, "w", encoding="utf-8") as handle:
             handle.write(text)
         label = "robotics" if args.profile == "robotics" else args.level
-        suite = credential.get("proof", {}).get("cryptosuite", "")
+        proof = credential.get("proof", {})
+        proofs = proof if isinstance(proof, list) else [proof]
+        suite = " + ".join(str(p.get("cryptosuite", "")) for p in proofs if isinstance(p, dict))
         print(
             f"Wrote {label} conformance credential ({suite}) for {args.subject} to {args.out}",
             file=sys.stderr,

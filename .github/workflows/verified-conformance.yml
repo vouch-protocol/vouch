@@ -54,7 +54,6 @@ jobs:
           VOUCH_CONFORMANCE_PRIVATE_KEY: ${{ secrets.VOUCH_CONFORMANCE_PRIVATE_KEY }}
           VOUCH_CONFORMANCE_DID: ${{ secrets.VOUCH_CONFORMANCE_DID }}
           VOUCH_CONFORMANCE_MLDSA_SECRET: ${{ secrets.VOUCH_CONFORMANCE_MLDSA_SECRET }}
-          MLDSA_PUBLIC_MULTIKEY: ${{ secrets.MLDSA_PUBLIC_MULTIKEY }}
           LEVEL: ${{ steps.test.outputs.level }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
