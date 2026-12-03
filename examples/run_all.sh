@@ -9,7 +9,7 @@
 # limit in seconds (default 60).
 #
 # The examples in SKIP are not run. Each one is listed with the reason, and is
-# still checked for syntax errors.
+# still checked for syntax errors. An entry ending in "/" covers a whole folder.
 #
 # An example that stops only because an optional module is not installed (one
 # outside the base install, such as PIL or numpy) is reported as skipped, with
@@ -29,17 +29,21 @@ SKIP=(
   "fastapi_credential_gate.py|starts a web server that runs until it is stopped"
   "fastapi_server.py|starts a web server that runs until it is stopped"
   "langchain_agent.py|needs langchain and an OpenAI API key"
+  "langgraph_mcp/|the LangGraph and MCP demo, run in its own CI step with its own requirements"
   "mcp_server/server.py|MCP server that serves until it is stopped, needs the optional mcp package"
   "mcp_server_sqlite/server.py|MCP server that serves until it is stopped, needs the optional mcp package"
 )
 
 skip_reason() {
-  local rel="$1" entry
+  local rel="$1" entry path
   for entry in "${SKIP[@]}"; do
-    if [ "${entry%%|*}" = "$rel" ]; then
-      printf '%s' "${entry#*|}"
-      return 0
-    fi
+    path="${entry%%|*}"
+    case "$path" in
+      */) [ "${rel#"$path"}" != "$rel" ] || continue ;;
+      *) [ "$path" = "$rel" ] || continue ;;
+    esac
+    printf '%s' "${entry#*|}"
+    return 0
   done
   return 1
 }

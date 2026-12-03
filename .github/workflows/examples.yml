@@ -43,3 +43,12 @@ jobs:
       env:
         VOUCH_EXAMPLES_STRICT: '1'
       run: bash examples/run_all.sh
+
+    - name: Run the LangGraph and MCP demo
+      # This demo needs LangGraph and the MCP adapters, so it runs here with
+      # its own requirements, after the other examples ran on the base install.
+      working-directory: examples/langgraph_mcp
+      run: |
+        pip install -r requirements.txt
+        python run_demo.py
+        python -m pytest -q test_demo.py

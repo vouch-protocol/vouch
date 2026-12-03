@@ -1,0 +1,49 @@
+$ python run_demo.py
+Vouch Protocol: a LangGraph agent calling an MCP server, with a credential on every call
+
+Demo folder: /tmp/vouch-langgraph-mcp-c5nyelt0
+  company  did:key:z6MkegaB...GumFTC  (the calendar server trusts it)
+  agent    did:key:z6MkuT5w...b3nVQ4
+  grant    the company lets the agent read_events on calendar/work, until 2026-12-02T23:07:35Z
+  model    scripted stand-in (no API key needed)
+
+The agent loaded the calendar tools: read_events, add_event.
+Each call it makes is signed by its own key, carries the company's grant,
+and travels in the MCP request's _meta. The model never sees the credential.
+
+You: What is on my work calendar? Then add Team lunch Thu 12:30 to it, and show me my personal calendar too.
+[1] The model calls read_events(calendar='work')
+    calendar server: ALLOW
+      Events on the work calendar:
+      Thu 03 Dec 09:30  Team standup
+      Fri 04 Dec 14:00  Roadmap sync
+      Mon 07 Dec 11:00  1:1 with Priya
+      Tue 08 Dec 16:00  Quarterly planning
+[2] The model calls add_event(calendar='work', title='Team lunch Thu 12:30')
+    calendar server: DENY   outside the grant: it covers read_events, not add_event
+[3] The model calls read_events(calendar='personal')
+    calendar server: DENY   outside the grant: it covers calendar/work, not calendar/personal
+Agent: Here is your work calendar. I could not add the team lunch or read your personal calendar: the calendar server refused both, because my grant covers reading the work calendar only.
+
+[4] Someone copies the first call that worked off the wire and sends it again,
+    credential and all: read_events(calendar='work')
+    calendar server: DENY   credential already used
+
+The company revokes the agent's grant: it sets the grant's bit on its
+revocation list, signs the list again and publishes it.
+
+You: Check my work calendar again, please.
+[5] The model calls read_events(calendar='work')
+    calendar server: DENY   grant revoked
+Agent: The calendar server refused: my grant has been revoked, so I can no longer read your work calendar.
+
+The calendar server's own log (server/calendar.log):
+  19:07:36  ALLOW  read_events  calendar/work      signed by did:key:z6MkuT...b3nVQ4 under the grant
+  19:07:36  DENY   add_event    calendar/work      outside the grant: it covers read_events, not add_event
+  19:07:36  DENY   read_events  calendar/personal  outside the grant: it covers calendar/work, not calendar/personal
+  19:07:36  DENY   read_events  calendar/work      credential already used
+  19:07:36  DENY   read_events  calendar/work      grant revoked
+
+Done: 1 ALLOW, 4 DENY, as expected.
+$ echo $?
+0
