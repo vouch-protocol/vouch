@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vouch-protocol"
-version = "3.3.0"
+version = "4.0.0"
 description = "The Identity & Reputation Standard for AI Agents"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -28,77 +28,95 @@ keywords = ["ai", "agents", "identity", "cryptography", "did", "verifiable-crede
 
 dependencies = [
     "jwcrypto>=1.5.0",
-    "python-dateutil",
     "cryptography",
-    "pydantic>=2.0.0",
     "httpx>=0.24.0",
     # Post-quantum profile (Specification 13.2): a Data Integrity proof set,
     # an `eddsa-jcs-2022` proof plus an `mldsa44-jcs-2024` proof on the same
-    # credential. Bundled by default: pqcrypto ships
-    # prebuilt wheels for all mainstream platforms (~80 KB, no compiler needed)
-    # and the PQ story is core to Vouch, so we do not gate it behind an extra.
-    # 0.4.x and 1.0.x are both supported: they differ in the ML-DSA-44 entry
-    # point names and in how verify() reports a verdict, and
-    # vouch/data_integrity_hybrid.py handles both. The major version is capped
-    # so a future release cannot change those contracts underneath a verifier.
+    # credential. Bundled by default: pqcrypto ships prebuilt wheels for all
+    # mainstream platforms (~80 KB, no compiler needed). 0.4.x and 1.0.x are
+    # both supported: they differ in the ML-DSA-44 entry point names and in
+    # how verify() reports a verdict, and vouch/crypto/data_integrity_hybrid.py
+    # handles both. The major version is capped so a future release cannot
+    # change those contracts underneath a verifier.
     "pqcrypto>=0.4.0,<2.0.0",
 ]
 
+# Every profile, server, guard adapter and framework integration has an extra
+# of the same name. The Vouch Protocol code ships in the wheel either way; the
+# extra adds what it needs from outside. A profile that needs nothing from
+# outside still has an (empty) extra, so every install line has one shape.
 [project.optional-dependencies]
-# Framework integrations
-langchain = ["langchain>=0.1.0"]
-crewai = ["crewai>=0.1.0"]
-langgraph = ["langgraph>=0.1.0"]
-goose = ["pyyaml>=6.0"]
-autogen = ["pyautogen>=0.2.0"]
-# mcp 1.2 is the first release with the FastMCP high-level API; the server
-# also supports mcp 2.x (the 2026-07-28 stateless protocol revision).
-mcp = ["mcp>=1.2.0"]
-vertex = ["google-cloud-aiplatform>=1.0.0"]
-streamlit = ["streamlit>=1.0.0"]
+# Profiles (vouch.profiles.*)
+robotics = []
+pacing = []
+budgets = []
+reasoning = []
+reputation = []
+reputation-kafka = ["kafka-python>=2.0.0"]
+media = [
+    "Pillow>=10.0.0",
+    "base58>=2.1.0",
+    "qrcode>=7.4.0",
+    # Tested from 0.27.1 through 0.39. The cap keeps an untested release
+    # from changing the reader's behaviour underneath a verifier.
+    "c2pa-python>=0.27.1,<0.40",
+]
+# UDNA (Universal DID-Native Addressing) identity-first transport. The
+# distribution `sirraya-udna-sdk` imports as `udna_sdk`.
+transport = ["sirraya-udna-sdk>=1.0.3"]
 
-# Server dependencies
-server = [
+# Guard adapters (vouch.guard.*)
+a2a = []
+# mcp 1.2 is the first release with the FastMCP high-level API; mcp 2.x (the
+# 2026-07-28 stateless protocol revision) works too.
+mcp = ["mcp>=1.2.0"]
+fastapi = ["fastapi>=0.100.0"]
+hasura = ["flask>=2.0.0"]
+
+# Servers (vouch.servers.*)
+sidecar = []
+mcp-signer = ["mcp>=1.2.0"]
+validator = ["fastapi>=0.100.0", "uvicorn>=0.23.0"]
+media-server = [
     "fastapi>=0.100.0",
     "uvicorn>=0.23.0",
+    "pydantic>=2.0.0",
+    "vouch-protocol[media]",
 ]
 
-# Enterprise features (caching, metrics, rate limiting)
-enterprise = [
-    "redis>=5.0.0",
-    "prometheus-client>=0.17.0",
-]
+# Policy files written in YAML
+yaml = ["pyyaml>=6.0"]
 
-# Cloud KMS integrations: Ed25519 keys in AWS KMS or Google Cloud KMS.
-# (Azure Key Vault has no Ed25519 keys, so it has no extra.)
-aws = ["boto3>=1.40.0"]
-gcp = ["google-cloud-kms>=3.0.0"]
-
-# The post-quantum profile is bundled by default (see required
-# `dependencies` above). The `pq` extra is retained as a no-op alias so
-# `pip install 'vouch-protocol[pq]'` keeps working for anyone who already
-# wrote that into a Dockerfile or requirements.txt.
-pq = []
-
-# UDNA (Universal DID-Native Addressing) identity-first transport.
-# Distribution `sirraya-udna-sdk` imports as the `udna_sdk` package.
-# Optional: when absent, the hybrid transport stack degrades to HTTP fallback.
-udna = ["sirraya-udna-sdk>=1.0.3"]
-
-# OpenTelemetry tracing
+# Tools and operations
+redis = ["redis>=5.0.0"]
+metrics = ["prometheus-client>=0.17.0"]
 tracing = [
     "opentelemetry-api>=1.20.0",
     "opentelemetry-sdk>=1.20.0",
     "opentelemetry-instrumentation-httpx>=0.40b0",
 ]
+# Cloud KMS: Ed25519 keys in AWS KMS or Google Cloud KMS. (Azure Key Vault
+# has no Ed25519 keys, so it has no extra.)
+aws = ["boto3>=1.40.0"]
+gcp = ["google-cloud-kms>=3.0.0"]
 
-# Media signing (images, C2PA)
-media = [
-    "Pillow>=10.0.0",
-    "base58>=2.1.0",
-    "qrcode>=7.4.0",
-    "c2pa-python>=0.5.0",
-]
+# Framework integrations (vouch.integrations.*). These replace the separate
+# vouch-langchain, vouch-langgraph, vouch-crewai, vouch-goose, vouch-a2a,
+# vouch-openai, vouch-mlflow and vouch-safetensors packages. ADK, MLflow,
+# safetensors and n8n integrations import nothing from outside, so their
+# extras are empty: the framework is whatever version you already run.
+langchain = ["langchain>=1.0"]
+langgraph = ["langgraph>=1.0", "langchain>=1.0"]
+crewai = ["crewai>=1.0"]
+autogen = ["pyautogen>=0.2.0"]
+adk = []
+vertex = ["google-cloud-aiplatform>=1.0.0"]
+openai = ["openai>=1.0.0"]
+goose = ["pyyaml>=6.0", "mcp>=1.2.0"]
+mlflow = []
+safetensors = []
+n8n = []
+streamlit = ["streamlit>=1.0.0"]
 
 # Real vision-language-action model (OpenVLA, open weights) for
 # examples/robotics_openvla_gated_loop.py. Heavy: torch plus a ~16 GB 7B
@@ -125,15 +143,13 @@ dev = [
     "black>=23.0.0",
     "mypy>=1.0.0",
     "ruff>=0.1.0",
-    "Pillow>=10.0.0",
-    "base58>=2.1.0",
-    "qrcode>=7.4.0",
-    "c2pa-python>=0.5.0",
+    "pydantic>=2.0.0",
+    "vouch-protocol[media,yaml,fastapi,validator]",
 ]
 
-# All optional dependencies
+# Every extra above except openvla and dev
 all = [
-    "vouch-protocol[langchain,crewai,langgraph,goose,autogen,mcp,vertex,streamlit,server,enterprise,tracing,dev]"
+    "vouch-protocol[robotics,pacing,budgets,reasoning,reputation,reputation-kafka,media,transport,a2a,mcp,fastapi,hasura,sidecar,mcp-signer,validator,media-server,yaml,redis,metrics,tracing,aws,gcp,langchain,langgraph,crewai,autogen,adk,vertex,openai,goose,mlflow,safetensors,n8n,streamlit]"
 ]
 
 [project.urls]
@@ -143,13 +159,23 @@ all = [
 
 [project.scripts]
 vouch = "vouch.cli:main"
-vouch-mcp = "vouch.integrations.mcp.server:main"
-vouch-bridge = "vouch.bridge.server:main"
+vouch-mcp-signer = "vouch.servers.mcp_signer:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["vouch*"]
 exclude = ["vouch.pro", "vouch.pro.*"]
+
+[tool.setuptools.package-data]
+# The policy JSON Schema, the packaged conformance vectors, the Claude Code
+# hook settings and the media server's Dockerfile ship inside the wheel.
+vouch = [
+    "policy/vouch-policy-1.json",
+    "tools/conformance_jcs_vectors.json",
+    "integrations/claude_code/*.json",
+    "integrations/claude_code/*.md",
+    "servers/media/Dockerfile",
+]
 
 [tool.black]
 line-length = 100
@@ -160,7 +186,7 @@ line-length = 100
 
 [tool.ruff.lint]
 # Focus on real bugs and security issues for now
-select = ["E", "F", "B", "A"]
+select = ["E", "F", "B", "A", "TID251"]
 ignore = [
     "E501",   # Line too long (handled by formatter)
     "E402",   # Module level import not at top (examples use late imports for pedagogy)
@@ -168,6 +194,96 @@ ignore = [
     "W293",   # Whitespace in blank lines (cosmetic)
     "B904",   # Exception chaining (fix later)
 ]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# Module paths removed in release 4.0 (no shims): a stale import fails lint.
+"vouch.async_verifier".msg = "removed in release 4.0: use vouch.Verifier.averify"
+"vouch.attenuation".msg = "moved to vouch.delegation.attenuation in release 4.0"
+"vouch.attribution".msg = "moved to vouch.profiles.media.attribution in release 4.0"
+"vouch.attribution_cli".msg = "moved to vouch.profiles.media.attribution_cli in release 4.0"
+"vouch.audio".msg = "moved to vouch.profiles.media.audio in release 4.0"
+"vouch.audit_trail".msg = "moved to vouch.accountability.audit_trail in release 4.0"
+"vouch.auditor".msg = "moved to vouch.profiles.reputation.auditor in release 4.0"
+"vouch.authority_state".msg = "moved to vouch.status.authority in release 4.0"
+"vouch.behavioral_attestation".msg = "moved to vouch.heartbeat.behavioral in release 4.0"
+"vouch.bridge".msg = "moved to vouch.servers.media in release 4.0"
+"vouch.budget".msg = "moved to vouch.profiles.budgets in release 4.0"
+"vouch.cache".msg = "moved to vouch.tools.cache in release 4.0"
+"vouch.canary".msg = "moved to vouch.heartbeat.canary in release 4.0"
+"vouch.caveats".msg = "moved to vouch.profiles.reasoning.caveats in release 4.0"
+"vouch.config".msg = "moved to vouch.profiles.media.config in release 4.0"
+"vouch.conformance".msg = "moved to vouch.tools.conformance in release 4.0"
+"vouch.data_integrity".msg = "moved to vouch.crypto.data_integrity in release 4.0"
+"vouch.data_integrity_hybrid".msg = "moved to vouch.crypto.data_integrity_hybrid in release 4.0"
+"vouch.deliberation".msg = "moved to vouch.profiles.reasoning.deliberation in release 4.0"
+"vouch.did_web".msg = "moved to vouch.did.web in release 4.0"
+"vouch.did_webvh".msg = "moved to vouch.did.webvh in release 4.0"
+"vouch.ed25519_check".msg = "moved to vouch.crypto.ed25519_check in release 4.0"
+"vouch.fence".msg = "moved to vouch.tools.fence in release 4.0"
+"vouch.fleet".msg = "moved to vouch.identity.fleet in release 4.0"
+"vouch.flight_recorder".msg = "moved to vouch.accountability.flight_recorder in release 4.0"
+"vouch.gate".msg = "removed in release 4.0: use vouch.guard"
+"vouch.grade".msg = "moved to vouch.profiles.reputation.grade in release 4.0"
+"vouch.integrations.fastapi".msg = "moved to vouch.guard.fastapi"
+"vouch.integrations.hasura".msg = "moved to vouch.guard.hasura"
+"vouch.integrations.mcp".msg = "moved to vouch.servers.mcp_signer in release 4.0"
+"vouch.integrations.mcp.server".msg = "moved to vouch.servers.mcp_signer in release 4.0"
+"vouch.intent_recheck".msg = "moved to vouch.heartbeat.intent in release 4.0"
+"vouch.jcs".msg = "moved to vouch.crypto.jcs in release 4.0"
+"vouch.key_source".msg = "moved to vouch.keys.source in release 4.0"
+"vouch.keyfile".msg = "moved to vouch.keys.keyfile in release 4.0"
+"vouch.keystore".msg = "moved to vouch.keys.store in release 4.0"
+"vouch.kms".msg = "moved to vouch.keys.kms in release 4.0"
+"vouch.lineage".msg = "moved to vouch.heartbeat.lineage in release 4.0"
+"vouch.liveness_conformance".msg = "moved to vouch.heartbeat.conformance in release 4.0"
+"vouch.mcp".msg = "removed in release 4.0: use vouch.guard.mcp"
+"vouch.mcp_guard".msg = "removed in release 4.0: use vouch.guard"
+"vouch.media".msg = "moved to vouch.profiles.media in release 4.0"
+"vouch.merkle".msg = "moved to vouch.crypto.merkle in release 4.0"
+"vouch.metrics".msg = "moved to vouch.tools.metrics in release 4.0"
+"vouch.mldsa_check".msg = "moved to vouch.crypto.mldsa_check in release 4.0"
+"vouch.multikey".msg = "moved to vouch.crypto.multikey in release 4.0"
+"vouch.nesting".msg = "moved to vouch._limits in release 4.0"
+"vouch.nonce".msg = "moved to vouch.replay in release 4.0"
+"vouch.onboard".msg = "moved to vouch.tools.onboard in release 4.0"
+"vouch.pacing".msg = "moved to vouch.profiles.pacing in release 4.0"
+"vouch.proof_of_integration".msg = "moved to vouch.tools.proof_of_integration in release 4.0"
+"vouch.provenance".msg = "moved to vouch.profiles.media.provenance in release 4.0"
+"vouch.quorum".msg = "moved to vouch.heartbeat.quorum in release 4.0"
+"vouch.ratelimit".msg = "moved to vouch.tools.ratelimit in release 4.0"
+"vouch.reasoning".msg = "moved to vouch.profiles.reasoning in release 4.0"
+"vouch.receipts".msg = "moved to vouch.profiles.reputation.receipts in release 4.0"
+"vouch.recovery".msg = "moved to vouch.identity.recovery in release 4.0"
+"vouch.registry".msg = "moved to vouch.tools.key_registry in release 4.0"
+"vouch.replica".msg = "moved to vouch.delegation.replica in release 4.0"
+"vouch.reputation".msg = "moved to vouch.profiles.reputation.engine in release 4.0"
+"vouch.reputation_aggregate".msg = "moved to vouch.profiles.reputation.aggregate in release 4.0"
+"vouch.reputation_disputes".msg = "moved to vouch.profiles.reputation.disputes in release 4.0"
+"vouch.reputation_ledger".msg = "moved to vouch.profiles.reputation.ledger in release 4.0"
+"vouch.reputation_policy".msg = "moved to vouch.profiles.reputation.policy in release 4.0"
+"vouch.reputation_portability".msg = "moved to vouch.profiles.reputation.portability in release 4.0"
+"vouch.revocation".msg = "moved to vouch.status.registry in release 4.0"
+"vouch.robotics".msg = "moved to vouch.profiles.robotics in release 4.0"
+"vouch.root_of_trust".msg = "moved to vouch.identity.root_of_trust in release 4.0"
+"vouch.scan".msg = "moved to vouch.tools.scan in release 4.0"
+"vouch.seal".msg = "removed in release 4.0: use vouch.integrations.streamlit.seal"
+"vouch.shield".msg = "removed in release 4.0: use vouch.policy.rules and vouch.guard"
+"vouch.sidecar".msg = "removed in release 4.0: the sidecar is the Go binary (vouch.servers.sidecar)"
+"vouch.ssrf".msg = "moved to vouch.net.ssrf in release 4.0"
+"vouch.status_list".msg = "moved to vouch.status.list in release 4.0"
+"vouch.status_list_fetcher".msg = "moved to vouch.net.fetch in release 4.0"
+"vouch.threshold".msg = "moved to vouch.identity.threshold in release 4.0"
+"vouch.tool_registry".msg = "moved to vouch.tools.tool_registry in release 4.0"
+"vouch.transparency".msg = "moved to vouch.accountability.transparency in release 4.0"
+"vouch.transport".msg = "moved to vouch.profiles.transport in release 4.0"
+"vouch.transport.did_key".msg = "moved to vouch.did.key in release 4.0"
+"vouch.trifecta".msg = "moved to vouch.tools.trifecta in release 4.0"
+"vouch.trust_check".msg = "removed in release 4.0: use vouch.guard"
+"vouch.trust_entropy".msg = "split into vouch.heartbeat.trust and vouch.heartbeat.voucher in release 4.0"
+"vouch.validator_flags".msg = "moved to vouch.servers.validator.flags in release 4.0"
+"vouch.validator_server".msg = "moved to vouch.servers.validator.server in release 4.0"
+"vouch.vc".msg = "moved to vouch.credential in release 4.0"
+"vouch.verification".msg = "moved to vouch.tools.git_verify in release 4.0"
 
 [tool.mypy]
 python_version = "3.9"

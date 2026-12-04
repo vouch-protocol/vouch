@@ -7,116 +7,333 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-04
+
+Release 4.0 is a simplification. The protocol is the same, and there are fewer ways to do each thing: one guard engine behind every receiving side, one policy file for every service, one signing sidecar, one key variable, and one package with extras. `import vouch` now gives 42 names and loads in a few milliseconds, and everything else lives at its full module path under `vouch.crypto`, `vouch.did`, `vouch.keys`, `vouch.identity`, `vouch.delegation`, `vouch.status`, `vouch.heartbeat`, `vouch.accountability`, `vouch.profiles`, `vouch.servers`, `vouch.tools` and `vouch.integrations`. This release also carries the hardening of heartbeats, accountability, robotics, media and the guards. Nothing is kept as a shim, so read "Upgrading to 4.0" below before you update. The Python package is 4.0.0, the TypeScript SDK is 5.0.0, and `@vouch-protocol-official/mcp-guard` is 4.0.0 and needs the 5.0 SDK. The Rust crates, `@vouch-protocol-official/core-wasm`, the NuGet and JVM packages and `vouch-mcp-signer` are 4.0.0, the Go sidecar is 0.4.0, and the heartbeat validator image is `ghcr.io/vouch-protocol/heartbeat:4.0.0`.
+
 ### Added
 
-- A test revocation registry at `https://revocation.vouch-protocol.com`, so anyone can try
-  revocation against a live host. It is a test registry: its lists cover only the test
-  identities on that host and never any real credential. Anyone can mint a credential its
-  issuer signs, so the host and its DIDs must never be trusted by domain: no org or domain
-  trust rule should cover `vouch-protocol.com` subdomains.
-  - Ready-made samples with known outcomes: `credential-good` and `credential-revoked` on a fixed
-    status list (indexes 1 and 3 revoked, valid 7 days and signed again daily), and three test
-    agents on a DID-level list at `/.well-known/did-revocations.json` (one revoked, one revoked
-    from 2030-01-01, one clear). These three are the only agents on the host.
-  - A live API: `POST /api/credentials` mints a 72-hour credential on the week's live status list
-    and returns a revoke token, and `POST /api/credentials/revoke` sets its bit and signs the list
-    again at once. Each address may make 20 mints and 60 revocations an hour (an IPv6 /64 counts
-    as one address), counted atomically in a Durable Object, and at most 500 credentials are
-    minted an hour across everyone.
-  - An index for people at `/` and for programs at `/index.json`.
-  - The registry is a Cloudflare Worker with a Durable Object (`revocation-registry-worker/`).
-    Every key is derived from one Worker secret, the canonical core (WASM) signs every document,
-    and every status list is read back with the core's `checkCredentialStatus` before it is
-    served. Each signed list keeps the key that signed it, so after the secret is rotated the
-    next request gets a list signed with the new key. Lists and samples start 5 minutes early,
-    for verifiers whose clocks run a little behind.
-  - A hands-on walk-through, `examples/04_enterprise/04_revocation_registry.py`: verify the
-    samples, check the test agents, then mint, verify, revoke and verify a live credential. With
-    `--offline` it runs against an in-process stand-in. It never follows a redirect, and if the
-    host cannot be reached it says so in one line and suggests `--offline`.
-  - A weekly live check (`.github/workflows/revocation-registry-live.yml`,
-    `scripts/revocation_registry_check.py`) that pins the registry's key.
-- `did:webvh` v1.0 ([DIF specification](https://identity.foundation/didwebvh/v1.0/)). A
-  `did:webvh` DID is a `did:web` DID plus a verifiable history of its key changes: the DID
-  document is a signed, hash-chained log (`did.jsonl`), and the latest entry's `state` is the
-  DID document. Every language reads the log the same way, checks every entry, and refuses
-  the whole log when any entry is invalid. Supported: `did:webvh:1.0` logs with
-  `eddsa-jcs-2022` log proofs, the full DID syntax (ASCII domains, a port, path segments),
-  pre-rotation, version queries by `versionId`, `versionTime` or `versionNumber`, and a
-  record of the highest version seen per DID, so a log served later rolled back or forked is
-  refused. Credentials from a `did:webvh` issuer verify with the key the latest state lists
-  under `assertionMethod`; a state that lists an ML-DSA-44 assertion key makes the
-  post-quantum proof required. A `did:webvh` trusted root
-  is the exact DID. Refusals carry a stable code (`invalidDid`, `notFound`, `unsupported`,
-  `deactivated`, `tooLarge`, `timeout`, `fetchFailed`) and a fixed text, and the log line
-  number when one entry is at fault. Shared vectors: `test-vectors/did-webvh/vector.json`
-  (parse, URL and log cases) with the DIF test suite logs under `test-vectors/did-webvh/suite/`.
-  - Python: `vouch.did_webvh` (`parse_did_webvh`, `did_webvh_to_url`, `verify_did_webvh_log`,
-    `resolve_did_webvh`, `resolve_did_webvh_sync`, `create_log`, `WebvhLimits`,
-    `MemoryVersionRecord`, `DEFAULT_RECORD`, `DIDWebVHError`). `Verifier`, `AsyncVerifier`,
-    `vouch.verify`, delegation chains, status list and revocation checks and the Hasura webhook
-    resolve `did:webvh` issuers. The robotics handshake reads the `did:webvh` domain for its
-    domain trust policy; it does not fetch the log. The verifiers keep a record of
-    the highest version seen per DID by default (`did_webvh_record=` for your own, or `False`
-    for none; trusted roots are always kept), take `did_log_fetcher=` to hand over the log,
-    and reuse a checked state for up to five minutes or the log's `ttl`.
-    `resolve_did_webvh(_sync)` take `fetch=`. `vouch trust` and `trusted_roots` accept a
-    `did:webvh` DID.
-  - Creating a `did:webvh` DID: `did_webvh.create_log(key, domain, path=None, now=None)`
-    writes the first log entry for an Ed25519 key, and `vouch init --webvh DOMAIN` makes a
-    new identity with it; `vouch did-log` writes the `did.jsonl` to host. Shared `create`
-    vectors and an example log (`test-vectors/did-webvh/example.jsonl`) fix the output byte
-    for byte.
-  - TypeScript: `parseDidWebvh`, `didWebvhToUrl`, `isDidWebvh`, `verifyDidWebvhLog`,
-    `resolveDidWebvh`, `resolveDidWebvhDocument`, `webvhLimits`, `MemoryVersionRecord` and
-    `DidWebvhError`. `verify` and `Verifier` take `fetchDidLog` for the log fetcher; status
-    lists and trusted roots resolve `did:webvh` issuers.
-  - Go: `ParseDIDWebVH`, `DIDWebVHLogURL`, `VerifyDIDWebVHLog` (offline) and
-    `ResolveDIDWebVH`. `VerifyWith` takes `WithDIDLogFetcher` and `WithDIDWebVHVersionRecord`;
-    nothing is fetched unless a fetcher is given. Delegation chains and trusted roots resolve
-    `did:webvh` issuers.
-  - Rust core: `vouch_core::did_webvh` (`parse`, `log_url`, `verify_log`, and JSON-in,
-    JSON-out helpers). The core never fetches; the caller hands it the log.
-  - Bindings: C ABI `vouch_parse_did_webvh`, `vouch_verify_did_webvh_log` and
-    `vouch_verify_with_did_webvh_log`; WASM `parseDidWebvh`, `verifyDidWebvhLog` and
-    `verifyWithDidWebvhLog`; .NET `ParseDidWebvh`, `VerifyDidWebvhLog` and
-    `VerifyWithDidWebvhLog`; JVM `parseDidWebvh`, `verifyDidWebvhLog` and
-    `verifyWithDidWebvhLog`; Swift `parseDidWebvh`, `verifyDidWebvhLog` and
-    `verifyWithDidWebvhLog`; C++ `parse_did_webvh`, `verify_did_webvh_log` and
-    `verify_with_did_webvh_log`.
-  - Command line: `vouch verify` checks `did:webvh` credentials. On the machine that made the
-    identity with `vouch init --webvh`, it uses the hosted log when it can fetch one and the
-    log saved beside the identity when nothing is hosted yet, and it says which it used.
-    `vouch verify cred.json --did-log did.jsonl` (repeatable) checks against a log file that
-    is not hosted yet. When no log can be read, the message names the URL the log must be
-    hosted at and the ways to fix it. When a log file does not verify, it says why.
-  - `vouch trust example.com` says that a `did:webvh` issuer is trusted by its exact DID.
-  - Spec: a `did:webvh` section in the v1.7 draft specification (Section 6.1.3).
+#### Guards and the policy file
+
+- One guard engine, `vouch.guard.Guard(policy).check(credential, call)`. It decides every call, and these adapters are thin layers over it: `vouch.guard.require` and `require_all` for plain functions, `vouch.guard.mcp` (`FastMCP`, `guard_server`), `vouch.guard.fastapi` (`RouteGuard`), `vouch.guard.hasura` (`HasuraWebhook`), `vouch.guard.a2a` (`check_agent_card`) and `vouch.guard.openai` (`check_tool_call`). TypeScript gets the same engine in the SDK (`Guard`, `checkRequest`, `requireGuard`, `requireAll`), and `@vouch-protocol-official/mcp-guard` is its adapter for MCP servers.
+- One policy file, `vouch-policy.json` (JSON everywhere, YAML also in Python and TypeScript), read by every guard, the MCP signer server, the validator and the sidecar. Its sections are `target`, `trust`, `credential`, `checks`, `rules`, `freshness`, `network`, `heartbeat` and `signing`. A JSON Schema ships in the package and at `schemas/vouch-policy-1.json`.
+- Rules take `"*"` DID blocks, `"*"` action and target, and a consequence tier per rule.
+- `vouch policy check [file]` prints every problem in a policy, one line each, naming the file and the place in it. A policy that loads gets one line, `the policy loads: <path>`, and `--show` also prints the policy as it was read. `vouch policy init [file]` writes a starter. `vouch trust` and `vouch untrust` write `trust.roots` in `$VOUCH_DIR/policy.json`, the personal policy that only the command-line tools read.
+- `vouch.verify(credential, policy=...)` applies a policy's trust, credential, checks and network sections, and `vouch verify --policy` does the same on the command line.
+- `VOUCH_KEY` is the one place the environment names a signing key: a key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral` and `ephemeral:<domain>` for a throwaway development key (`vouch sign` says when it signs with one). `VOUCH_KEY_PASSPHRASE` unlocks an encrypted key file.
+- `vouch init` also writes the new identity as a key file in `$VOUCH_DIR/keyfiles` and prints its path, so `VOUCH_KEY=<that file>` works straight away. An identity locked with a passphrase gets none.
+- `vouch media sign` signs as the saved identity, the way the other commands do. With no identity saved and no `VOUCH_KEY`, it says plainly that it signs with a throwaway identity.
+- A removed setting such as `VOUCH_TRUSTED_ROOTS` or `VOUCH_PUBLIC_KEY` stops `vouch verify`, naming what replaces it. A missing extra names the extra to install, such as `pip install "vouch-protocol[media]"` or `"vouch-protocol[yaml]"`.
+- `vouch.resolve_did(did)` resolves did:key (offline), did:web and did:webvh.
+- `vouch.exceptions` holds `VouchError`, `PolicyError` and `Refused` (a `PermissionError` that carries the decision).
+- `vouch.verify`, `Verifier.verify` and `Verifier.check_vouch_credential` accept a credential with no chain from a trusted root only, when the caller names trusted roots (the new reason is `delegation_chain_required`). `Verifier.averify` and `Verifier(...).acheck_vouch_credential` are the async forms.
+- With trusted roots set, an agent that acts under a grant from a root is accepted within its grant (`trust.acceptDelegates`, on by default when roots are set).
+- A did:webvh section, `vouch init --webvh`, `vouch did-log`, and `vouch verify --did-log` (see "Identity" below).
+
+#### Heartbeats, sessions and authority
+
+- Session chains. Each new session names the one it follows (`predecessor`, `genesis` for the first). A validator keeps a chain per agent, a newer session supersedes the head, and two sessions that follow the same session prove a copied key: the validator freezes that key and shows a proof anyone can check (`vouch.heartbeat.lineage.verify_equivocation_proof`). `--session-lineage` is `off`, `report` (default) or `enforce`.
+- An agent keeps its chain on disk with `AgentLineageStore`, and a new agent identity gets its lineage file when it is made, so its first session starts at `genesis` with a known history. `vouch init` and `vouch agent enroll` do this. Running copies of one agent use replica identities (`vouch.delegation.replica`), so each has its own chain under one grant.
+- Authority state by reference. A heartbeat signs the digest of the authority state it carries. The validator records the state's digest, epoch, status and issuer in the voucher only from a state it verified under a trusted authority, and verifiers check the attached state themselves. `verify_authority_state` binds a state to its issuer's key (`trusted_authorities=`, `issuer_did=`).
+- Validator: a refused heartbeat gets a 4xx answer with the reasons in the body, heartbeats may name their validator in a signed `audience`, `POST /reset` and `reset_session` clear a lapsed or broken session, `POST /authority-state` pushes a state, `GET /equivocations/{did}` and `GET /lineage/{did}` show the chain, and a validator locks its data directory and answers `revoked_not_saved` when a revocation could not be saved. It reads what it accepts from `heartbeat.validator` in the policy.
+- Quorum mode: validators run apart under different operators and issue the same voucher, and a verifier counts the signed copies as one quorum (`heartbeat.validator.quorumMembers`, `verify_session_voucher_quorum`, `heartbeat.trustedValidators` and `heartbeat.quorum` for the guard).
+- `HeartbeatSession.retry_request()` resends the last heartbeat with a fresh time, so a lost send leaves the canary chain intact. Heartbeats repeat the canary reveals of the beats just before them (`earlier_reveals`, 2 by default), so a validator that missed beats still checks the chain. `HeartbeatScheduler` takes one answer per validator, learns its validator's DID, reports a broken chain (`HeartbeatChainBroken`) or a missed quorum (`HeartbeatQuorumNotMet`), and keeps the latest voucher.
+- A guard checks live trust by tier (`freshness`): a session voucher, a trust threshold and authority freshness, with equivocation proofs refusing a copied key on every tier.
+
+#### Identity
+
+- `did:webvh` v1.0 in every language: parse, resolve, verify a log, create a log, pre-rotation, version queries, and a record of the highest version seen per DID so a rolled-back log is refused. `vouch init --webvh DOMAIN` makes an identity with a log, `vouch did-log` writes the `did.jsonl` to host, and `vouch verify cred.json --did-log did.jsonl` checks against a log that is not hosted yet. Shared vectors live in `test-vectors/did-webvh/`.
+- One key file format, Multikey: a JSON object with `id` and a `verificationMethod` list of Multikey entries with `secretKeyMultibase`. `vouch keys convert` turns an older key (a JWK, an identity file, a keystore identity, or the old signing daemon's keyring key) into it, once.
+
+#### Signing sidecar
+
+- The sidecar signs under a grant the way the SDK does. `POST /sign` takes the grant, or the grant chain (root first), as `parentCredential` (or `parent_credential`), builds the delegation links itself after the SDK's own check, and refuses anything outside the grant with the SDK's reason. A request with an unknown field is a 400 that names it.
+- `vouch.delegation_links`, `delegationLinks` (TypeScript) and `signer.DelegationLinks` (Go) give a keyless agent the same links and checks.
+- Desktop options, set in the policy: `signing.consent` (`never`, `first-use`, `always`) asks the person before signing, `network.allowedOrigins` lets listed browser origins call it (every browser request needs the token), and `POST /sign/content` signs a page's content for the browser extension. `--key keyring:<did>` reads a key saved in the operating system's keyring.
+- The sidecar also answers `network.allowedHosts`, and reads `VOUCH_SIDECAR_PORT`.
+- `vouch sidecar` and the TypeScript launcher (`vouch-sidecar-ts`) find the Go binary and run it with the flags given. `vouch.servers.sidecar.SidecarClient` and the TypeScript `SidecarClient` ask a running sidecar to sign.
+
+#### Media
+
+- C2PA with trust anchors: `MediaVerifier(trust_anchors=...)`, `vouch media verify --c2pa --trust-anchors FILE`, and `vouch media sign --c2pa --save-test-ca FILE` for local testing. Nothing is trusted by default, and a manifest from a certificate that chains to no trusted authority is refused.
+- C2PA identity version 2: the identity covers the DID, display name, email, tier, dates, what the image shows, the signing certificate, the title and the claim generator, so an identity copied into another manifest reads as unverified. Results carry `title`, `identity_version` and `unverified_fields`.
+- `vouch media verify IMAGE --min-version {3.0,3.1,3.2}` for native records (3.2 accepts only records that cover the whole file).
+- `vouch media serve` runs the media server. It reads `VOUCH_MEDIA_HOST`, `VOUCH_MEDIA_PORT` and `VOUCH_MEDIA_TOKEN`, the key from `VOUCH_KEY`, and `network.allowedOrigins` and `network.allowedHosts` from the policy.
+- Media signing accepts a PEM certificate chain with text around the certificates in any language.
+
+#### Accountability, profiles and tools
+
+- Accountability: `verify_commitment_reasons` and `verify_attestation_reasons` return the reasons a check fails. Audit trails verify a reopened file and continue from its head, show `signed_head` and `verify_against_head`, and `truncate_torn_tail(path)` removes a partly written last line on request.
+- Pacing Profile: `TrustedLog`, `log_evidence`, `scan_evidence`, `proven_positions`, sampled restraint with a verifier seed committed in the log (`new_sample_seed`, `seed_commitment`, `sample_seed_for`), and `RestraintPolicy` limits. Docs: `docs/pacing-profile.md`.
+- Budgets: payment checks take `scope=`, credentials list the scopes they grant, and `verify_mandate_within_budget` takes `agent_did=`.
+- Robotics: the verifiers share one issuer-binding rule in every language, with shared binding vectors (`test-vectors/robotics/binding_vector.json`, 101 cases) and a trust-policy vector. Python takes pins such as `issuer_did=`, `robot_did=` and `trusted_issuers=`, Rust takes `Keys::Pinned`, Go `PinnedDID`, TypeScript `pinned`. The black box has a format 1.1 with an authenticated header (1.0 still opens). Docs: `docs/robotics.md`.
+- Rust core: `decision::fetch_plan` (C ABI `vouch_verify_inputs_needed`, WASM `verifyInputsNeeded`) names what a host must fetch in two phases, documents then status lists, and stops at the first refusal.
+- A test revocation registry at `https://revocation.vouch-protocol.com` with ready-made samples, a live API to mint and revoke test credentials, and `examples/04_enterprise/04_revocation_registry.py`. It is a test registry, and its lists cover only test identities.
+- MCP signer: every tool that signs checks the policy's rules for the server's own DID, `verify` takes `expected_action`, `expected_target` and `expected_resource`, and the server takes `--policy`, `--allow-caller-time`, `--traceback`, `--aat-chain`, `--aat-holder-key` and `--aat-root-key`. It keeps its last authority epochs in `$VOUCH_DIR/mcp`.
+- Framework signers: `SignEachCall` for `langchain-mcp-adapters`, async tools and graph nodes, `on_signed=` hooks and `resource="invoices/{invoice_id}"` templates, all under `vouch.sign_tools` (`vouch.signed` for one function). `vouch.current_credential()` holds the credential right after a tool call.
+- The browser extension shows "Unknown signer" for a key you have not trusted and talks to the sidecar at `http://127.0.0.1:8877`.
 
 ### Changed
 
-- `vouch init --webvh` makes an Ed25519 identity whose log lists `#key-1` only. A
-  post-quantum key is added with a later log entry, which other did:webvh tools can write.
-  Running it again for the same log URL, however it is spelled (`example.com`, `EXAMPLE.com`,
-  `example.com:443`, `example.com/`), keeps the existing identity and prints the log URL.
-  `%XX` escapes in `--webvh` are refused, and a non-ASCII domain gets a hint to write it in its
-  A-label (`xn--`) form.
-- A verifier that sees a `did:webvh` log ending in a deactivation records that version, so the
-  copy of the log from before the deactivation is refused afterwards. A record object you
-  supply and share between servers keeps the higher version on `put` (compare, then set), and
-  the library re-reads the record just before it puts and never moves it back.
-- `AsyncVerifier` resolves `did:webvh` the same way as the synchronous verifier: a state is
-  kept only while the record has seen nothing newer, and logs from your own fetcher are
-  checked every time.
-- `WebvhLimits`: every limit is a whole number from 1 to 2**53 - 1. `max_bytes` may go up to
-  5 MiB, `max_line_bytes` may be raised too (a line is never longer than the log), and the
-  other limits cannot go past their defaults.
+- Every guard applies the same defaults: a credential lives at most 1 hour (`credential.maxLifetime`, at most 12 hours), the action, target and resource are always compared exactly, a credential is accepted once, and rules are always required. A credential is marked used only after every other check passed, in one atomic step, and no refusal uses a credential up.
+- One replay store per process by default, shared by every guard, adapter and `vouch.verify`, unless a store is passed. `VOUCH_REPLAY_STORE=redis://...` shares it across replicas, and a store that cannot answer refuses the call.
+- HTTP guards read only the `Vouch-Credential` header. The resource is `METHOD <url>` with an upper-case method, and POST, PUT and PATCH bodies (and a DELETE with a body) are bound by default (`POST <url>#sha256:<hex>`; `bind_body=False` gives `METHOD <url>`, see `vouch.guard.http_resource`), a credential over `credential.maxBytes` is a 413, and refusals map to 401, 403 and 503. `vouch.autosign.current_token_header()` returns `Vouch-Credential`.
+- Protected MCP servers read the credential from the request's `_meta` under `com.vouch-protocol/credential`, so the model never sees it. The `credential` argument stays as a fallback, and `_meta` wins.
+- A trusted root may sign a call itself. `checks.chain: "auto"` with roots set requires a chain except from a root, and `"required"` requires it of a root too.
+- A policy that does not load stops the component, with every problem listed. The sidecar refuses to start without rules for its own DID unless `signing.allowAnyAction` is set. The validator's `requireAudience` is on by default.
+- Signing refuses a lifetime of zero or less, or one that is not a whole number of seconds, for every signed object in Python and TypeScript. Go refuses a negative lifetime, and zero still means the default. Rust refused it already. A sidecar request with `validSeconds` set to anything but a whole number above zero is a 400, and leaving it out means the default.
+- The post-quantum profile is a dual proof: two separate Data Integrity proofs, `eddsa-jcs-2022` and `mldsa44-jcs-2024`, over one credential. The earlier composite proof (`hybrid-eddsa-mldsa44-jcs-2026`) is refused in every language.
+- Verifiers check a delegation chain from the trusted root down before they look up the issuer's key, in Python, TypeScript, Go and the Rust core. A credential whose chain and own proof are both broken reports the chain's reason.
+- A credential verifier given no key source trusts a did:key issuer only when you pin it or name it in a trusted set (robotics verifiers follow the same rule).
+- A handshake trust policy that names a domain trusts that domain only. Name the path to trust a DID under it (`partner.example.com:path`).
+- Go: an identity chain's `ClockSkewSeconds` is `*int64` (nil is the 30 second default, `signer.ClockSkew(0)` is exactly zero), and the required action must be named. `EvaluateAuthorityFreshness` takes the status as `*string` and returns an error, Rust returns a `Result`, and TypeScript throws a `RangeError` on an epoch outside 0 to 2^53 - 1.
+- The C ABI's black-box head, perception segment and robot credential checks take the moment to check at (`now_iso`, NULL for the host clock), like the Swift binding. .NET, JVM and C++ expose it.
+- Robotics in the Rust core takes `now` as a required string, and the wrappers default to the host clock. Robotics JSON inputs over 1 MiB, or with a list over 10,000 items, are refused.
+- The Rust core's `verify_with_keys` and `verify_explained` read the same trusted keys as Python (`trustedKeys` is JWK text, and `requireTrustedIssuer` replaces `allowedIssuers`), and a verifier's `now` is truncated to microseconds.
+- Heartbeats: a lapsed or broken session is kept until it is reset. A second, different heartbeat for the interval accepted last breaks the chain, an out-of-order heartbeat is refused as `stale_interval_index` only, and quorum members refuse a heartbeat dated more than 2 seconds ahead of their clock or more than 15 seconds before it. A voucher never carries an agent-reported epoch, and a lone `authorityEpoch` counts as no epoch.
+- Budgets: amounts are exact decimals above zero, every payment names its currency, `check_and_record` checks and records under one lock, and names with invisible characters are refused. Reputation: `evaluate_reputation(value, policy, subject=...)` judges one subject, and the ledger counts each signed receipt once. Rate limits: the memory limiter is a sliding window, and the Redis limiter denies when Redis cannot be reached.
+- Pacing: records are identified by their content, ordering-dependent checks need a trusted log (or `allow_asserted_ordering=True`), and a sampled restraint attestation needs a verifier-supplied seed committed before the period.
+- Audit trails read the file again before each append, refuse a file that was cut short, rewritten or forked, and write new files owner-only with a lock.
+- Model credentials (`model:safetensors:v2` and MLflow `model:v2`) are bound to the whole file or file tree, and verifying one needs `expected_issuer=`, `public_key=` or trusted roots.
+- The MCP signer server takes an issuer's key from the issuer: a did:key carries it, a trusted did:web issuer's comes from its DID document, and its own DID uses its own key.
+- `vouch onboard` writes `vouch-policy.json` and starts the sidecar with `--policy`. The generated verifiers read the policy's rules.
+- AI-session attribution keys live in `$VOUCH_DIR/attribution`.
+- `vouch.protect` and every framework adapter's `protect` are now `sign_tools`, so the sending side has one verb. `vouch.resolve_default_store` is `vouch.open_keystore`.
+- Required dependencies are `jwcrypto`, `cryptography`, `httpx` and `pqcrypto`. `python-dateutil` and `pydantic` are no longer required. Console scripts are `vouch` and `vouch-mcp-signer`.
 
-### Upgrading
+### Removed
 
-- A `did:webvh` issuer that could not be resolved before now resolves, wherever DID
-  resolution is on. A `did:webvh` trusted root is the exact DID, never a domain.
-- The Go verifier fetches no log unless you pass `WithDIDLogFetcher`.
+- Every module path that moved (see the table in "Upgrading to 4.0"), and 223 names from the top of `vouch`. Each is still reachable at its module path. No shim is left behind, so an old import fails with `ModuleNotFoundError`.
+- Python entry points: `require_signed`, `guard_tools`, `guard_mcp`, `CredentialGate`, `GateResult`, `vouch.mcp`, `vouch.gate`, `vouch.mcp_guard`, `vouch.trust_check` (`verify_agent_call`), `vouch.shield`, the FastAPI `VouchGate`, the Hasura `HasuraAuthWebhook`, `verify_tool_call` and `verify_agent_card`.
+- TypeScript entry points: `requireSigned`, `guardTools`, `guardMcp`, `ToolGuard`, `GuardConfig`, `protect` in `@vouch-protocol-official/mcp`, and `src/shield.ts`.
+- `vouch.async_verifier` (`AsyncVerifier`, `VerificationResult`) and `vouch.seal`.
+- The Python sidecar and the TypeScript sidecar server. The Go sidecar is the one sidecar. The signing daemon (`vouch-bridge`, `packages/bridge`) and the `vouch-sdk` package (`packages/sdk-py`) are folded into it.
+- The sidecar flags `--allowlist`, `--default-validity`, `--max-validity`, `--hybrid`, `--consent` and `--allow-origin`, and the validator flags `--agent`, `--accept-any-did-key`, `--interval`, `--max-missed`, `--voucher-validity`, `--require-audience`, `--quorum-validator` and `--allowed-host`. Their settings live in the policy file.
+- Settings: `VOUCH_TRUSTED_ISSUERS`, `VOUCH_TRUSTED_ROOTS`, `VOUCH_TRUSTED_ROOT`, `VOUCH_RULES`, `VOUCH_TARGET`, `VOUCH_REQUIRE_CHAIN`, `VOUCH_MAX_CREDENTIAL_SECONDS`, `VOUCH_CHECK_REVOCATION`, `VOUCH_AUTHORITY_EPOCH_MAX_STEP`, `VOUCH_MCP_STATE_DIR`, `VOUCH_AAT_CHAIN`, `VOUCH_AAT_HOLDER_KEY`, `VOUCH_AAT_ROOT_KEY`, `VOUCH_PUBLIC_KEY`, `VOUCH_PRIVATE_KEY`, `VOUCH_ED25519_SEED`, `VOUCH_PRIVATE_SEED`, `VOUCH_KEYSTORE`, `VOUCH_SIDECAR_KMS`, `VOUCH_AUTO_IDENTITY`, `VOUCH_AUTO_IDENTITY_DOMAIN`, `VOUCH_KEY_PASSWORD` and the rest listed in the settings table below. A removed name that is still set stops the start, by name, with its replacement.
+- The saved trusted-roots list `~/.vouch/trusted_roots`. Library verifiers read only the roots they are given.
+- The extras `server`, `enterprise`, `pq` and `udna`, and the console scripts `vouch-mcp` and `vouch-media-bridge`.
+
+### Security-relevant behaviour
+
+- A credential must name exactly the call it is presented for, and it is accepted once. It is used up only after every other check passed.
+- With no key source, a did:key issuer is trusted only when the caller pins it or lists it. A credential signed by a freshly made did:key and given no key source is refused.
+- Delegation is checked from the trusted root down before an issuer's key is looked up, and a DID that no trusted party named is never fetched.
+- A trusted root, a delegation chain and an issuer list are compared exactly. A domain a policy names covers that domain only, and a did:webvh root is the exact DID.
+- A credential's lifetime is capped on every guard, and signing refuses a lifetime of zero or less.
+- A refusal always carries a fixed reason. The log line shows a digest of the call's arguments, never the arguments.
+- A policy file that other users can change is refused, and so are unknown keys, duplicate keys and numbers that are not numbers.
+- Removed settings fail loudly. VOUCH_KEY and the replay store address never reach a fenced agent.
+- The sidecar signs only what the policy's rules allow for its own DID, refuses a request with a field it does not know, and, when browser origins are allowed, needs its token on every browser request. The consent question names the origin the browser sent.
+- A session chain makes a copied key visible: two sessions that follow the same session freeze the key and show a proof anyone can check. Only a key rotation clears the freeze.
+- Authority state reaches a verifier only from an authority it trusts. A state that does not verify under that authority's key, or whose digest the voucher does not carry, counts as no state.
+- A C2PA manifest is valid only when the reader says Valid or Trusted with no failures, and only certificate authorities you give it are trusted. Only a manifest embedded in the file is read.
+- The robotics verifiers share one set of rules for who is trusted, which moment to check at, and what a malformed field means: a malformed field refuses, and never counts as absent.
+
+### Upgrading to 4.0
+
+Update the main package first (`pip install -U vouch-protocol`, then the extras you use), then work through the tables.
+
+#### Install: packages and extras
+
+| Before | Now |
+|---|---|
+| `vouch-langchain`, `vouch-langgraph`, `vouch-crewai`, `vouch-goose`, `vouch-a2a`, `vouch-openai`, `vouch-mlflow`, `vouch-safetensors` (PyPI) | `pip install "vouch-protocol[langchain]"` (and `langgraph`, `crewai`, `goose`, `a2a`, `openai`, `mlflow`, `safetensors`). Each old package has a last release with no code, and importing it raises an `ImportError` that names the new import path |
+| `vouch-mcp` (PyPI), the `vouch-mcp` command | `vouch-mcp-signer`, or `pip install "vouch-protocol[mcp-signer]"`. The command is `vouch-mcp-signer` or `vouch mcp-signer`. `vouch-mcp` is a last release with no code |
+| `@vouch-protocol-official/mcp` (npm) | `@vouch-protocol-official/mcp-guard`, with `@vouch-protocol-official/sdk` 5.0 or newer as a normal dependency |
+| `vouch-bridge` (`packages/bridge`), `vouch-sdk` (`packages/sdk-py`, `VouchClient`) | The Go sidecar. `vouch sidecar` runs it, and `vouch.servers.sidecar.SidecarClient` asks it to sign |
+| `vouch-media-bridge`, `vouch.bridge` | `vouch media serve` (`pip install "vouch-protocol[media-server]"`), `vouch.servers.media` |
+| `pip install "vouch-protocol[server]"` | `[fastapi]`, `[hasura]`, `[validator]` or `[media-server]`, by what you run |
+| `[enterprise]` | `[redis]` and `[metrics]` |
+| `[pq]` | Nothing. The post-quantum profile is in the base package |
+| `[udna]` | `[transport]` |
+| The Python sidecar (`vouch sidecar` as a Python program), the TypeScript sidecar server | `vouch sidecar` and `vouch-sidecar-ts` start the Go binary: `go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest`, the container image `ghcr.io/vouch-protocol/sidecar`, or `VOUCH_SIDECAR_BIN` |
+
+Extras now: `mcp`, `fastapi`, `hasura` (guards), `mcp-signer`, `validator`, `sidecar`, `media`, `media-server`, `robotics`, `pacing`, `budgets`, `reasoning`, `reputation`, `reputation-kafka`, `transport`, `langchain`, `langgraph`, `crewai`, `autogen`, `openai`, `a2a`, `goose`, `adk`, `vertex`, `streamlit`, `n8n`, `mlflow`, `safetensors`, `yaml`, `redis`, `metrics`, `tracing`, `aws`, `gcp`, `openvla`, `dev` and `all`.
+
+#### Guards and checks (Python)
+
+| Removed | Use instead |
+|---|---|
+| `vouch.require_signed`, `vouch.mcp_guard.require_signed` | `vouch.guard.require(guard, action=, resource=)` |
+| `vouch.guard_tools` | `vouch.guard.require_all(guard, functions)` |
+| `vouch.guard_mcp` | `vouch.guard.mcp.guard_server(server, guard=)` |
+| `credential argument` names `vouch_credential`, `PASSPORT_INJECT_ARG`, `inject_passport`, `pass_credential`, `on_reject` | The `credential` keyword, `vouch.guard.current_passport()`, and a refusal always raises `Refused` |
+| `vouch.CredentialGate`, `GateResult`, `vouch.gate.*` | `vouch.guard.Guard`, `Decision`. Busy limits and the DID document cache are inside the engine |
+| `vouch.mcp.FastMCP`, `MCPServer` | `vouch.guard.mcp.FastMCP`, `MCPServer` (`policy=` or `guard=`) |
+| `vouch.mcp.protect` | `vouch.guard.mcp.guard_server` |
+| `vouch.mcp.build_guard`, `ToolGuard`, `GuardConfig`, `GuardConfig.from_env` | `Guard(load_policy())` and `vouch.policy.Policy` |
+| `vouch.mcp.Refusal`, `VouchMcpConfigError` | `Decision` (`Decision.refusal(name)`), `vouch.exceptions.PolicyError` |
+| `vouch.mcp.compute_resource`, `request_meta_credential` | `vouch.guard.call_resource`, `vouch.guard.mcp.request_meta_credential` |
+| `vouch.mcp.CREDENTIAL_ARG`, `CREDENTIAL_META_KEY`, `DEFAULT_MAX_CREDENTIAL_SECONDS` | `vouch.guard.CREDENTIAL_ARG`, `CREDENTIAL_META_KEY`, `vouch.policy.DEFAULT_MAX_LIFETIME` |
+| `vouch.integrations.fastapi.VouchGate` | `vouch.guard.fastapi.RouteGuard` |
+| `HasuraAuthWebhook`, `RoleMappingConfig`, `create_webhook_handler`, `VOUCH_TRUSTED_DIDS` | `vouch.guard.hasura.HasuraWebhook(guard, resource=)`, `RoleMapping`, `create_webhook_app`. Pinned keys are Multikeys in `trust.keys`, and DID revocation is `Guard(..., revocation_registry=)` |
+| `vouch.integrations.openai.verify_tool_call` | `vouch.guard.openai.check_tool_call(guard, tool_call, credential)` |
+| `vouch.integrations.a2a.verify_agent_card` | `vouch.guard.a2a.check_agent_card(guard, card, single_use=False)` |
+| `vouch.trust_check` (`verify_agent_call`, `TrustVerdict`, `DEFAULT_TRUST_THRESHOLDS`) | Guard step 8: `policy.freshness`, `heartbeat.trustedValidators` and `heartbeat.quorum`, and `AuthorityFacts` from an `authority_source` |
+| `vouch.shield.Shield`, `ShieldConfig`, `InterceptResult` | `vouch.guard.Guard` |
+| `vouch.shield.rules` (`Decision`) | `vouch.policy.rules` (`RuleDecision`) |
+| `vouch.shield.trust_registry` | `trust` in the policy. Blocking a DID is revocation |
+| `vouch.shield.flight_recorder` | `vouch.accountability.flight_recorder` |
+| `AsyncVerifier`, `VerificationResult` | `Verifier.averify(...)` and `Verifier(...).acheck_vouch_credential(...)` |
+| `vouch.seal` | `vouch.integrations.streamlit.seal` |
+| `vouch.protect`, and each adapter's `protect` | `vouch.sign_tools` (the adapter's `sign_tools`) |
+| `vouch.resolve_default_store` | `vouch.open_keystore` |
+
+A guard now needs a policy: `Guard(vouch.load_policy())` reads `./vouch-policy.json` or the file `VOUCH_POLICY` names. `Hasura` and the other adapters take the guard.
+
+#### Guards and checks (TypeScript)
+
+| Removed | Use instead |
+|---|---|
+| `requireSigned`, `RequireSignedOptions`, `DEFAULT_CREDENTIAL_ARG` | `requireGuard(guard, handler, {action, resource})` |
+| `guardTools` | `requireAll(guard, handlers)` |
+| `guardMcp` | `guardServer(server, {guard})` from `@vouch-protocol-official/mcp-guard` |
+| `src/shield.ts` (`Decision`) | `RuleDecision`, `ANY`, `TIERS`, `loadPolicyRules` in the policy module (`loadRules` and `parseRules` read v2 rules files) |
+| `ToolGuard`, `GuardConfig`, `GuardOptions`, `guardConfigFrom`, `checkGuardConfig`, `computeResource`, `loadRulesFromFile`, `VouchMcpConfigError`, `Refusal` | `Guard`, `Policy`, `policyFromObject`, `loadPolicy`, `callResource`, `PolicyError`, `Decision` |
+| `protect` in the MCP package | `guardServer` |
+| `VouchRefusedError.refusal` | `.decision` and `.tool` |
+| `defaultTrustedRoots`, `savedTrustedRoots`, `envTrustedRoots`, `trustedRootsFile`, `TRUSTED_ROOTS_ENV_VAR` | `trust.roots` in the policy |
+| `VOUCH_KEYSTORE`, `VOUCH_KEY_PASSWORD` in the keystore | `VOUCH_KEY=ephemeral`, `VOUCH_KEY_PASSPHRASE` |
+
+#### Settings, flags and files
+
+| Removed | Use instead |
+|---|---|
+| `VOUCH_TRUSTED_ISSUERS`, `VOUCH_TRUSTED_ROOTS`, `VOUCH_TRUSTED_ROOT`, `~/.vouch/trusted_roots` | `trust.issuers`, `trust.roots` (and `--root` or the personal policy for the command line) |
+| `VOUCH_RULES`, `rules.yaml` | `rules` in the policy |
+| `VOUCH_TARGET` | `target` in the policy |
+| `VOUCH_REQUIRE_CHAIN` | `checks.chain` (`"auto"`, `"required"`) |
+| `VOUCH_CHECK_REVOCATION` | `checks.revocation` |
+| `VOUCH_MAX_CREDENTIAL_SECONDS` | `credential.maxLifetime` (guards), `signing.maxValidity` (signers) |
+| `VOUCH_AUTHORITY_EPOCH_MAX_STEP` | `freshness.authorityEpochMaxStep` |
+| `VOUCH_MCP_STATE_DIR` | `$VOUCH_DIR/mcp` |
+| `VOUCH_MCP_ALLOW_CALLER_TIME`, `VOUCH_MCP_TRACEBACK` | `--allow-caller-time`, `--traceback` |
+| `VOUCH_AAT_CHAIN`, `VOUCH_AAT_HOLDER_KEY`, `VOUCH_AAT_ROOT_KEY` | `--aat-chain`, `--aat-holder-key`, `--aat-root-key` |
+| `VOUCH_PUBLIC_KEY` (`vouch verify`) | `--key`, or `trust.keys` |
+| `VOUCH_PRIVATE_KEY`, `VOUCH_ED25519_SEED`, `VOUCH_PRIVATE_SEED` | `VOUCH_KEY` |
+| `VOUCH_KEYSTORE` | `VOUCH_KEY=keyring:<did>`, or leave `VOUCH_KEY` unset to use `$VOUCH_DIR/keys` |
+| `VOUCH_SIDECAR_KMS` | `VOUCH_KEY=kms:aws:<key>` or `kms:gcp:<key version>`. The sidecar's `--kms aws:<key>` flag is kept, and does the same as `--key kms:aws:<key>` |
+| `VOUCH_AUTO_IDENTITY`, `VOUCH_AUTO_IDENTITY_DOMAIN` | `VOUCH_KEY=ephemeral` or `ephemeral:<domain>` (explicit, no longer a silent fallback) |
+| `VOUCH_KEY_PASSWORD` | `VOUCH_KEY_PASSPHRASE` |
+| `VOUCH_SIDECAR_DEFAULT_VALIDITY`, `VOUCH_SIDECAR_MAX_VALIDITY`, `--default-validity`, `--max-validity` | `signing.defaultValidity`, `signing.maxValidity` |
+| `VOUCH_CONSENT_MODE`, `--consent` | `signing.consent` |
+| `--hybrid` | `signing.hybrid` |
+| `--allow-origin` | `network.allowedOrigins` |
+| `--allowlist`, `vouch-allowlist.json` | `rules` in the policy (`vouch onboard` writes them) |
+| `VOUCH_VALIDATOR_AGENTS`, `--agent` | `heartbeat.validator.agents` |
+| `VOUCH_VALIDATOR_ACCEPT_ANY_DID_KEY`, `--accept-any-did-key` | `heartbeat.validator.acceptAnyDidKey` |
+| `--interval`, `--max-missed`, `--voucher-validity` | `heartbeat.validator.interval`, `maxMissed`, `voucherValidity` |
+| `VOUCH_VALIDATOR_REQUIRE_AUDIENCE`, `--require-audience` | `heartbeat.validator.requireAudience` (on by default) |
+| `VOUCH_VALIDATOR_QUORUM`, `--quorum-validator` | `heartbeat.validator.quorumMembers` (every member, this validator included) |
+| `VOUCH_VALIDATOR_ALLOWED_HOSTS`, `--allowed-host` | `network.allowedHosts` |
+| `VOUCH_VALIDATOR_TRUSTED_AUTHORITIES`, `VOUCH_VALIDATOR_SESSION_LINEAGE` | `--trusted-authority`, `--session-lineage` |
+| `VOUCH_DISPLAY_NAME`, `VOUCH_EMAIL` (`vouch media sign`) | `--name`, `--email` |
+| `VOUCH_MEDIA_BRIDGE_HOST`, `_PORT`, `_SECRET` and `VOUCH_BRIDGE_SECRET` | `VOUCH_MEDIA_HOST`, `VOUCH_MEDIA_PORT`, `VOUCH_MEDIA_TOKEN` |
+| `VOUCH_MEDIA_BRIDGE_KEYS_FILE`, `_DEFAULT_DID`, `_DEFAULT_DISPLAY_NAME` | `VOUCH_KEY` and `VOUCH_DID` (one identity), a display name per request |
+| `VOUCH_MEDIA_BRIDGE_MAX_BODY_BYTES`, `_TRUST_ANCHORS`, `_TOKEN_FILE` | `--max-body-bytes`, `--trust-anchors`, and `$VOUCH_DIR/media-token` |
+| `VOUCH_BRIDGE_TOKEN`, `VOUCH_BRIDGE_ALLOWED_ORIGINS`, `VOUCH_BRIDGE_PORT` | `VOUCH_SIDECAR_TOKEN`, `network.allowedOrigins`, `VOUCH_SIDECAR_PORT` |
+| `VOUCH_SHORTLINK_DOMAIN`, `VOUCH_VERIFY_DOMAIN`, `VOUCH_VERIFY_PATH`, `VOUCH_API_DOMAIN` | Constants |
+| `VOUCH_ATTRIBUTION_KEY_DIR` | `$VOUCH_DIR/attribution`. Keys left in `~/.vouch/attribution-keys` are no longer read |
+| `examples/*/vouch-policy.yaml`, `rules.yaml` | `vouch-policy.json` |
+
+What the environment still names: `VOUCH_POLICY`, `VOUCH_KEY`, `VOUCH_KEY_PASSPHRASE`, `VOUCH_DID`, `VOUCH_DIR`, `VOUCH_REPLAY_STORE`, `VOUCH_SIDECAR_HOST`, `VOUCH_SIDECAR_PORT`, `VOUCH_SIDECAR_TOKEN`, `VOUCH_MCP_TRANSPORT`, `VOUCH_MCP_HOST`, `VOUCH_MCP_PORT`, `VOUCH_VALIDATOR_HOST`, `VOUCH_VALIDATOR_PORT`, `VOUCH_VALIDATOR_REVOKE_TOKEN`, `VOUCH_VALIDATOR_DATA_DIR`, `VOUCH_MEDIA_HOST`, `VOUCH_MEDIA_PORT`, `VOUCH_MEDIA_TOKEN`, `VOUCH_ATTRIBUTION_SESSION` and `VOUCH_AI_MODEL`.
+
+To move a key file: `vouch keys convert <file> --out <new file>`, or `--from-keystore <did>`, `--from-keyring <did>`, `--from-bridge-keyring` with `--to-keyring`. The sidecar's `--key <file>` reads only the Multikey key file, and `--key` wins over `VOUCH_KEY`.
+
+#### Where each module is now
+
+| Old | New |
+|---|---|
+| `vouch.jcs`, `multikey`, `data_integrity`, `data_integrity_hybrid`, `ed25519_check`, `mldsa_check`, `merkle` | `vouch.crypto.<same>` |
+| `vouch.did_web`, `did_webvh`, `transport.did_key` | `vouch.did.web`, `vouch.did.webvh`, `vouch.did.key` |
+| `vouch.ssrf`, `status_list_fetcher` | `vouch.net.ssrf`, `vouch.net.fetch` |
+| `vouch.keystore`, `kms`, `keyfile`, `key_source` | `vouch.keys.store`, `vouch.keys.kms`, `vouch.keys.keyfile`, `vouch.keys.source` |
+| `vouch.root_of_trust`, `recovery`, `fleet`, `threshold` | `vouch.identity.<same>` |
+| `vouch.vc` | `vouch.credential` |
+| `vouch.nonce`, `nesting` | `vouch.replay`, `vouch._limits` |
+| `vouch.grant_chain`, `attenuation`, `replica` | `vouch.delegation.grants`, `vouch.delegation.attenuation`, `vouch.delegation.replica` |
+| `vouch.status_list`, `revocation`, `authority_state` | `vouch.status.list`, `vouch.status.registry`, `vouch.status.authority` |
+| `vouch.heartbeat` (the module) | `vouch.heartbeat.session`, `.scheduler`, `.validator` |
+| `vouch.trust_entropy` | `vouch.heartbeat.trust` (decay, thresholds), `vouch.heartbeat.voucher` (voucher and quorum checks) |
+| `vouch.canary`, `quorum`, `lineage` | `vouch.heartbeat.canary`, `.quorum`, `.lineage` |
+| `vouch.behavioral_attestation`, `liveness_conformance`, `intent_recheck` | `vouch.heartbeat.behavioral`, `.conformance`, `.intent` |
+| `vouch.accountability` (the module) | `vouch.accountability.outcomes` |
+| `vouch.audit_trail`, `transparency`, `flight_recorder` | `vouch.accountability.<same>` |
+| `vouch.robotics`, `pacing` | `vouch.profiles.robotics`, `vouch.profiles.pacing` |
+| `vouch.budget` | `vouch.profiles.budgets` |
+| `vouch.reputation`, `reputation_aggregate`, `_disputes`, `_ledger`, `_policy`, `_portability` | `vouch.profiles.reputation.engine`, `.aggregate`, `.disputes`, `.ledger`, `.policy`, `.portability` |
+| `vouch.grade`, `receipts`, `auditor` | `vouch.profiles.reputation.<same>` |
+| `vouch.media`, `audio`, `attribution`, `attribution_cli`, `provenance`, `config` | `vouch.profiles.media`, `.audio`, `.attribution`, `.attribution_cli`, `.provenance`, `.config` |
+| `vouch.transport` | `vouch.profiles.transport` |
+| `vouch.reasoning`, `deliberation`, `caveats` | `vouch.profiles.reasoning`, `.deliberation`, `.caveats` |
+| `vouch.bridge` | `vouch.servers.media` |
+| `vouch.validator_server`, `validator_flags` | `vouch.servers.validator.server`, `.flags` |
+| `vouch.integrations.mcp` and `.server` | `vouch.servers.mcp_signer` |
+| `vouch.fence`, `scan`, `trifecta`, `tool_registry`, `proof_of_integration`, `onboard`, `conformance`, `cache`, `ratelimit`, `metrics` | `vouch.tools.<same>` |
+| `vouch.verification`, `registry` | `vouch.tools.git_verify`, `vouch.tools.key_registry` |
+| `vouch.cli` | `vouch.cli` (a package, and `python -m vouch.cli` works) |
+| `vouch.integrations.claude-code` (data folder) | `vouch.integrations.claude_code` |
+
+#### Names no longer at the top of `vouch`
+
+`import vouch` gives exactly these 42 names: `__version__`, `Agent`, `KeyPair`, `generate_identity`, `KeyStore`, `open_keystore`, `resolve_did`, `Signer`, `sign`, `sign_intent`, `signed`, `sign_tools`, `current_credential`, `Verifier`, `verify`, `Passport`, `VerifyOutcome`, `delegate`, `grant_chain`, `grant_digest`, `StatusList`, `build_status_list_credential`, `verify_status`, `RevocationRegistry`, `Guard`, `Call`, `Decision`, `Policy`, `load_policy`, `HeartbeatSession`, `HeartbeatScheduler`, `HeartbeatValidator`, `verify_session_voucher`, `evaluate_trust`, `AuditTrail`, `commit_outcome`, `verify_commitment`, `attest_outcome`, `verify_attestation`, `VouchError`, `VerificationError` and `PolicyError`. Every other name that used to be there is imported from its module:
+
+| Import from | Names |
+|---|---|
+| `vouch.accountability.outcomes` | `AccountabilityError`, `OUTCOME_COMMITMENT_TYPE`, `PRECEDENCE_EXISTENCE`, `PRECEDENCE_PRE_OUTCOME`, `accountability_pointer`, `claims_precedence`, `commitment_digest`, `timestamp_anchor` |
+| `vouch.accountability.transparency` | `SIGNED_TREE_HEAD_TYPE`, `TransparencyError`, `TransparencyLog`, `check_consistency`, `check_inclusion`, `consistency_proof`, `entry_digest`, `inclusion_proof`, `merkle_tree_hash`, `sign_tree_head`, `verify_consistency`, `verify_tree_head` |
+| `vouch.autosign` | `SigningRefusedError`, `current_token_header`, `resolve_signer` |
+| `vouch.credential` | `Credential` |
+| `vouch.crypto.merkle` | `verify_inclusion` |
+| `vouch.delegation.grants` | `GrantDigestError`, `delegation_links` |
+| `vouch.exceptions` | `Refused` |
+| `vouch.heartbeat.conformance` | `CONFORMANCE_RECEIPT_TYPE`, `LivenessError`, `build_conformance_receipt`, `consumable_trust`, `last_conformant`, `revocation_entry`, `should_revoke`, `verify_conformance_receipt` |
+| `vouch.identity.fleet` | `DeviceRegistry`, `FleetResult`, `enroll_device`, `verify_delegated_chain` |
+| `vouch.identity.recovery` | `combine_shares`, `recover_identity`, `split_identity`, `split_secret` |
+| `vouch.identity.root_of_trust` | `IdentityChainResult`, `build_agent_identity`, `build_identity_bundle`, `build_recognized_issuer`, `build_root_of_trust`, `generate_did_key_identity`, `verify_bundle`, `verify_identity_chain` |
+| `vouch.identity.threshold` | `GenerateKeyResult`, `GroupPublicKey`, `KeyShare`, `ThresholdError`, `ThresholdSigner` |
+| `vouch.keys.kms` | `AWSKMSProvider`, `AzureKeyVaultProvider`, `CloudKMSProvider`, `GCPKMSProvider`, `KeyConfig`, `RotatingKeyProvider` |
+| `vouch.keys.store` | `EncryptedFileKeyStore`, `KeyringKeyStore`, `MemoryKeyStore` (and `open_keystore`, which replaces `resolve_default_store`) |
+| `vouch.net.fetch` | `StatusListFetchError`, `StatusListFetcher` |
+| `vouch.profiles.media.audio` | `AudioSigner`, `SignedAudioResult` |
+| `vouch.profiles.media.provenance` | `PROVENANCE_TYPE`, `ProvenanceError`, `check_replay`, `context_root`, `output_digest`, `sign_inference_provenance`, `verify_context`, `verify_inference_provenance`, `weights_hash` |
+| `vouch.profiles.reasoning` | `LocalEscrow`, `REASONED_ACTION_TYPE`, `ReasonedActionError`, `artifact_digest`, `build_escrow_receipt`, `build_justification`, `check_reasoned_action`, `evidence_anchor`, `justification_digest`, `sign_reasoned_action`, `verify_escrow_receipt`, `verify_justification`, `verify_reasoned_action` |
+| `vouch.profiles.reasoning.caveats` | `CAPABILITY_TYPE`, `CaveatError`, `allowlist`, `build_capability`, `caveat`, `chain_caveats`, `evaluate_caveat`, `flag_true`, `incident_gate`, `rate_limit`, `running_total_ceiling`, `time_window`, `value_ceiling`, `verify_capability` |
+| `vouch.profiles.reasoning.deliberation` | `CLASS_IRREVERSIBLE_DESTRUCTIVE`, `CLASS_IRREVERSIBLE_EXTERNAL`, `CLASS_IRREVERSIBLE_FINANCIAL`, `CLASS_REVERSIBLE`, `CLASS_REVERSIBLE_COSTLY`, `DeliberationError`, `EXECUTE_TYPE`, `INTENT_TYPE`, `VETO_TYPE`, `check_execution`, `commit_intent`, `execute`, `verify_execution`, `verify_intent`, `veto_intent` |
+| `vouch.profiles.reputation.aggregate` | `AGGREGATION_VERSION`, `aggregate`, `aggregate_receipts` |
+| `vouch.profiles.reputation.auditor` | `Auditor` |
+| `vouch.profiles.reputation.disputes` | `DISPUTE_RESOLUTION_TYPE`, `DISPUTE_TYPE`, `build_dispute`, `build_dispute_resolution`, `verify_dispute`, `verify_dispute_resolution` |
+| `vouch.profiles.reputation.engine` | `KafkaReputationConsumer`, `KafkaReputationStore`, `MemoryReputationStore`, `RedisReputationStore`, `ReputationEngine`, `ReputationEvent`, `ReputationScore` |
+| `vouch.profiles.reputation.ledger` | `LedgerError`, `REPUTATION_CREDENTIAL_TYPE`, `ReputationLedger`, `build_reputation_credential`, `verify_reputation_credential` |
+| `vouch.profiles.reputation.policy` | `ReputationDecision`, `ReputationPolicy`, `evaluate_reputation`, `policy_for_stakes`, `reputation_pointer` |
+| `vouch.profiles.reputation.portability` | `REPUTATION_PROOF_TYPE`, `build_reputation_proof`, `verify_reputation_proof` |
+| `vouch.profiles.reputation.receipts` | `OUTCOME_ATTESTATION_TYPE`, `ReceiptError`, `Signal`, `build_penalty_receipt`, `build_state_receipt`, `normalize_receipt`, `receipt_subject`, `verify_penalty_receipt`, `verify_state_receipt` |
+| `vouch.replay` | `MemoryNonceTracker`, `NonceTrackerInterface`, `RedisNonceTracker` |
+| `vouch.status.authority` | `AUTHORITY_FRESHNESS_POLICY`, `AUTHORITY_STATE_TYPE`, `AuthorityFreshnessVerdict`, `AuthorityStateError`, `AuthorityStatePassport`, `DEFAULT_COSIGN_MAX_AGE_SECONDS`, `FreshnessRule`, `LIVE_COSIGN_TYPE`, `LiveCosignResult`, `STATUS_ACTIVE`, `STATUS_EXPOSURE_BREACHED`, `STATUS_INCIDENT`, `VALID_AUTHORITY_STATUSES`, `build_authority_state`, `build_live_authority_cosign`, `cosign_signing_input`, `evaluate_authority_freshness`, `read_authority_epoch`, `sign_authority_state`, `verify_authority_state`, `verify_live_authority_cosign` |
+| `vouch.status.list` | `CONSEQUENCE_CRITICAL`, `CONSEQUENCE_ROUTINE`, `CONSEQUENCE_SENSITIVE`, `DEFAULT_STALENESS_BUDGETS`, `FilesystemStatusListStore`, `FreshnessVerdict`, `STATUS_REVOKED`, `STATUS_SUSPENDED`, `StatusListError`, `build_status_list_entry`, `evaluate_freshness` |
+| `vouch.status.registry` | `MemoryRevocationStore`, `RedisRevocationStore`, `RevocationRecord` |
+| `vouch.tools.cache` | `CacheInterface`, `MemoryCache`, `RedisCache`, `TieredCache` |
+| `vouch.tools.key_registry` | `AgentInfo`, `KeyRegistry`, `get_registry` |
+| `vouch.tools.metrics` | `VouchMetrics`, `get_metrics` |
+| `vouch.tools.proof_of_integration` | `CHALLENGE_TYPE`, `ProofOfIntegrationError`, `RESPONSE_TYPE`, `answer_integration_challenge`, `build_integration_challenge`, `proof_of_integration_block`, `verify_integration_response` |
+| `vouch.tools.ratelimit` | `CompositeRateLimiter`, `MemoryRateLimiter`, `RateLimitResult`, `RedisRateLimiter` |
+| `vouch.verifier` | `DelegationLink` |
+
+#### Behaviour you may notice
+
+- A `vouch-policy.json` is required by every guard, the MCP signer, the validator and the sidecar. `vouch policy init` writes one, and `vouch policy check` finds its problems. `vouch onboard` writes the sidecar's rules for you.
+- A guard accepts each credential once and caps its lifetime at 1 hour. Clients sign a new credential per call and keep `validSeconds` at or below the cap.
+- A call that carries its credential in a body field named `vouch_credential`, or an HTTP call that used `Vouch-Token`, sends it as the `credential` keyword, in `_meta`, or in the `Vouch-Credential` header instead. POST, PUT and PATCH credentials bind the body (and a DELETE with a body), so sign for `vouch.guard.http_resource(method, url, body)`.
+- With trusted roots set, every credential must come from a root or carry a delegation chain from one. A credential that signs for itself under no chain is refused.
+- Signers: pass a lifetime that is a whole number of seconds above zero.
+- The sidecar's `--hybrid` no longer adds a post-quantum key to an older identity. Run `vouch init --did <did> --add-post-quantum-key`, then set `signing.hybrid`.
+- A sidecar caller that sent `delegationChain` sends the grant as `parentCredential` instead. Hand-built links are never signed as sent.
+- Robotics: pass a key map, a trusted set or a pin to every verifier (a bare key still works for the did:key it encodes). Give chain verifiers their origin, `expected_robot` to lease checks, `seen_nonces` to `authorize_access`, `hello` to `verify_accept` and `accept` to `verify_confirm`, and `task_id` to custody chains.
+- Heartbeats, pacing, budgets and reputation: see "Changed". The calls that gained required arguments are `BudgetVerifier(credential, public_key=, agent_did=)`, `evaluate_reputation(..., subject=)`, `TrustedLog(public_key, log_id)`, `check_ordering(..., policy_history=, log_entries=, operator_public_keys=)` and `verify_restraint(..., sample_seed=, log=, log_entries=, device_public_keys=)`. A lapsed session is cleared with `reset_session` or `POST /reset`, and every member of a heartbeat quorum should be upgraded together.
+- Go: pass `signer.ClockSkew(n)` for a skew, name `RequiredAction`, and handle the error `EvaluateAuthorityFreshness` returns. C callers pass `now_iso` (or NULL) to the three black-box and robot credential checks. Rust callers handle the `Result` and pass `now` to the robotics verifiers.
+- Models and media: sign model files, MLflow models and native media again with this release. Earlier credentials are refused with a reason that says so, or verify with a warning (native records in format 3.0).
+- `did:webvh`: a `did:webvh` issuer that could not be resolved before now resolves wherever DID resolution is on. The Go verifier fetches no log unless you pass `WithDIDLogFetcher`.
+- Install `@vouch-protocol-official/mcp-guard` with `@vouch-protocol-official/sdk` 5.0 or newer.
 
 ## [3.3.0] - 2026-12-01
 
