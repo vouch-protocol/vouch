@@ -383,6 +383,55 @@ int main(int argc, char **argv) {
     vouch_string_free(err);
     err = NULL;
 
+    /* Authority state by reference: the content digest of the shared signed
+     * state (its proof left out) is the vector's digest, and a text that
+     * names a key twice is refused. */
+    char *auth = read_file("../../../test-vectors/authority-state/vector.json");
+    char *signed_state = auth ? find_object(auth, "signed_credential") : NULL;
+    const char *dcases = auth ? strstr(auth, "\"digest_cases\"") : NULL;
+    char *want_state_digest = dcases ? find_field(dcases, "expected_digest") : NULL;
+    char *state_digest = signed_state ? vouch_authority_state_digest(signed_state, &err) : NULL;
+    ok("authority state digest matches the shared vector",
+       state_digest && want_state_digest && strcmp(state_digest, want_state_digest) == 0);
+    vouch_string_free(err);
+    err = NULL;
+    char *doubled = vouch_authority_state_digest("{\"issuer\":\"a\",\"issuer\":\"b\"}", &err);
+    ok("authority state digest refuses a key named twice", doubled == NULL && err != NULL);
+    vouch_string_free(err);
+    err = NULL;
+    char *lone = vouch_voucher_authority("{\"credentialSubject\":{\"authorityEpoch\":42}}", &err);
+    ok("a voucher's lone authorityEpoch counts as no authority",
+       lone && strcmp(lone, "{\"authority\":null,\"problem\":null}") == 0);
+    vouch_string_free(lone);
+    vouch_string_free(err);
+    err = NULL;
+    vouch_string_free(state_digest);
+    free(want_state_digest);
+    free(signed_state);
+    free(auth);
+
+    /* Heartbeat equivocation: the first shared case is a proof, under the
+     * agent's did:key; an unusable key proves nothing. */
+    char *eq = read_file("../../../test-vectors/heartbeat-equivocation/vector.json");
+    char *agent_did = eq ? find_field(eq, "agent_did") : NULL;
+    const char *eq_cases = eq ? strstr(eq, "\"cases\"") : NULL;
+    char *eq_proof = eq_cases ? find_object(eq_cases, "proof") : NULL;
+    char *eq_ok = eq_proof && agent_did ? vouch_verify_equivocation_proof(eq_proof, agent_did, &err) : NULL;
+    ok("an equivocation proof from the shared vector holds",
+       eq_ok && strstr(eq_ok, "\"valid\":true") && strstr(eq_ok, "\"reason\":\"equivocation_proven\""));
+    vouch_string_free(eq_ok);
+    vouch_string_free(err);
+    err = NULL;
+    char *eq_bad = eq_proof ? vouch_verify_equivocation_proof(eq_proof, "not a key", &err) : NULL;
+    ok("an equivocation proof under an unusable key does not hold",
+       eq_bad && strstr(eq_bad, "\"reason\":\"proof_key_unusable\""));
+    vouch_string_free(eq_bad);
+    vouch_string_free(err);
+    err = NULL;
+    free(eq_proof);
+    free(agent_did);
+    free(eq);
+
     vouch_string_free(got_digest);
     free(root_grant);
     free(want_digest);

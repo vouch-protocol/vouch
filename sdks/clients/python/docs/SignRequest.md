@@ -7,7 +7,7 @@ Request body for POST /sign.
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **image_base64** | **str** | Base64-encoded source image | 
-**did** | **str** | DID of the signer | 
+**did** | **str** | DID of the signer (one whose key the bridge holds) | 
 **display_name** | **str** | Human-readable signer name | 
 **email** | **str** |  | [optional] 
 **credential_type** | **str** | FREE or PRO | [optional] [default to 'FREE']

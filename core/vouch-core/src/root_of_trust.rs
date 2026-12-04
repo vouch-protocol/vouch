@@ -239,6 +239,10 @@ pub fn verify_identity_chain(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> IdentityChainResult {
+    // A skew outside 0..120 is a caller error: the chain is refused.
+    if crate::time::check_clock_skew(clock_skew_seconds).is_err() {
+        return IdentityChainResult::fail("invalid_clock_skew");
+    }
     if trusted_root.is_empty() {
         return IdentityChainResult::fail("no_trusted_root");
     }
@@ -705,6 +709,26 @@ mod tests {
         assert_eq!(result.agent_did.as_deref(), Some(agent_did.as_str()));
         assert_eq!(result.issuer_did.as_deref(), Some(issuer_did.as_str()));
         assert_eq!(result.attributes, Some(agent_attributes()));
+    }
+
+    #[test]
+    fn skew_outside_zero_to_120_is_refused() {
+        let (root, recognition, identity) = build_all();
+        let root_did = did_of_seed(&ROOT_SEED).unwrap();
+        for skew in [-1, 121, 300, 1_000_000_000] {
+            let result = verify_identity_chain(
+                &identity,
+                &recognition,
+                &root_did,
+                Some(&root),
+                None,
+                ACTION_ISSUE_AGENT_IDENTITY,
+                NOW,
+                skew,
+            );
+            assert!(!result.ok, "skew {skew} must be refused");
+            assert_eq!(result.reason.as_deref(), Some("invalid_clock_skew"));
+        }
     }
 
     // (c) Adversarial: a tampered identity proof must break the chain.

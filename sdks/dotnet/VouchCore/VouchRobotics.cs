@@ -16,21 +16,207 @@ public static class VouchRobotics
 
     [DllImport(Lib)] private static extern void vouch_string_free(IntPtr s);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_mint_identity([MarshalAs(UnmanagedType.LPUTF8Str)] string robotSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
-    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_identity([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicB64, out IntPtr err);
-    [DllImport(Lib)] private static extern IntPtr vouch_robotics_check_action([MarshalAs(UnmanagedType.LPUTF8Str)] string scopeJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string actionJson, out IntPtr err);
-    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_passport([MarshalAs(UnmanagedType.LPUTF8Str)] string uri, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_identity([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_scope([MarshalAs(UnmanagedType.LPUTF8Str)] string signerSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_check_action([MarshalAs(UnmanagedType.LPUTF8Str)] string scopeCredentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string actionJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? robotDid, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_passport([MarshalAs(UnmanagedType.LPUTF8Str)] string uri, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_check_conformance([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialsJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string profileId, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_conformance_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string signerSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
-    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_conformance_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicB64, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_conformance_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_sign_pq([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string ed25519SeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string mldsaSecretB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string mldsaPublicB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string createdIso, out IntPtr err);
-    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_robot_credential([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string ed25519PublicB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? mldsa44PublicB64, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_robot_credential([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string ed25519PublicB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? mldsa44PublicB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? nowIso, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_authorize_access([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string operatorPublicB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string robotPublicB64, out IntPtr err);
-    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_fused_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? fusedOutputMb, out IntPtr err);
-    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_wear_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicB64, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_fused_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? fusedOutputMb, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_wear_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_attenuate_for_wear([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_consent_evidence([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string robotPublicB64, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_continuity_chain([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string agentPublicB64, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_handoff_chain([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_swarm_membership([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_swarm_membership([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_collective_action([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_collective_action([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_control_handoff([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_control_handoff([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_control_chain([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_controller_at([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_check_control_continuity([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_blackbox_head([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_blackbox_head([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? nowIso, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_perception_segment([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? nowIso, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_release([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_lease_chain([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_odd_credential([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_odd_credential([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_check_in_domain([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_odd_conformance([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_odd_conformance([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_human_handover([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_human_handover([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_handover_ack([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_handover_ack([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_validity_root([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_validity_witness([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_validity_witness([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_evaluate_snapshot_freshness([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_check_credential_status_signed([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_passport_summary([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_safety_evidence([MarshalAs(UnmanagedType.LPUTF8Str)] string signerSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_safety_evidence([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string robotPublicB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string entriesJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_config_hash([MarshalAs(UnmanagedType.LPUTF8Str)] string configJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_provenance([MarshalAs(UnmanagedType.LPUTF8Str)] string signerSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_provenance([MarshalAs(UnmanagedType.LPUTF8Str)] string attestationJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicKeyB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? configJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? nowIso, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_attenuates([MarshalAs(UnmanagedType.LPUTF8Str)] string parentJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string childJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_hello([MarshalAs(UnmanagedType.LPUTF8Str)] string signerSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_accept([MarshalAs(UnmanagedType.LPUTF8Str)] string signerSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string helloJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string helloPublicKeyB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string policyJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_accept([MarshalAs(UnmanagedType.LPUTF8Str)] string acceptJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string acceptPublicKeyB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string helloJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? expectedNonce, [MarshalAs(UnmanagedType.LPUTF8Str)] string? policyJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? responderDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? nowIso, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_confirm([MarshalAs(UnmanagedType.LPUTF8Str)] string signerSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string fromDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string sessionJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string created, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_confirm([MarshalAs(UnmanagedType.LPUTF8Str)] string confirmJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string confirmPublicKeyB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string acceptJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? initiatorDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? nowIso, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_genesis_prev_hash(out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_blackbox_append([MarshalAs(UnmanagedType.LPUTF8Str)] string keyB64, ulong seq, [MarshalAs(UnmanagedType.LPUTF8Str)] string eventName, [MarshalAs(UnmanagedType.LPUTF8Str)] string payloadJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string timestamp, [MarshalAs(UnmanagedType.LPUTF8Str)] string prevHash, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_blackbox_open([MarshalAs(UnmanagedType.LPUTF8Str)] string entryJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string keyB64, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_chain([MarshalAs(UnmanagedType.LPUTF8Str)] string entriesJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? genesisPrevHash, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_killswitch([MarshalAs(UnmanagedType.LPUTF8Str)] string authoritySeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_killswitch([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicKeyB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? trustedAuthoritiesJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? nowIso, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_passport([MarshalAs(UnmanagedType.LPUTF8Str)] string signerSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_encode_passport([MarshalAs(UnmanagedType.LPUTF8Str)] string passportJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_decode_passport([MarshalAs(UnmanagedType.LPUTF8Str)] string uri, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_passport_uri([MarshalAs(UnmanagedType.LPUTF8Str)] string uri, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicKeyB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_motion_digest([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_validate_motion_digest([MarshalAs(UnmanagedType.LPUTF8Str)] string digestJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_heartbeat([MarshalAs(UnmanagedType.LPUTF8Str)] string robotSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_heartbeat([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string robotPublicKeyB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? nowIso, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_is_live([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, long intervalSeconds, [MarshalAs(UnmanagedType.U1)] bool hasIntervalSeconds, long graceIntervals, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_status_entry([MarshalAs(UnmanagedType.LPUTF8Str)] string statusListCredential, long statusListIndex, [MarshalAs(UnmanagedType.LPUTF8Str)] string statusPurpose, [MarshalAs(UnmanagedType.LPUTF8Str)] string? entryId, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_attach_status([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string signerSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_check_status([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string statusListCredentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string statusPurpose, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_safety_append([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_safety_log([MarshalAs(UnmanagedType.LPUTF8Str)] string entriesJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? genesisPrevHash, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_summarize_safety([MarshalAs(UnmanagedType.LPUTF8Str)] string entriesJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? head, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_safety_record([MarshalAs(UnmanagedType.LPUTF8Str)] string signerSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_safety_record([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicKeyB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? entriesJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? nowIso, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_hash_frame([MarshalAs(UnmanagedType.LPUTF8Str)] string frameB64, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_perception_record([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_perception_log([MarshalAs(UnmanagedType.LPUTF8Str)] string entriesJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? genesisPrevHash, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_perception([MarshalAs(UnmanagedType.LPUTF8Str)] string robotSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_perception([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicKeyB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? frameMb, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? nowIso, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_lease([MarshalAs(UnmanagedType.LPUTF8Str)] string signerSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_lease([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicKeyB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? nowIso, [MarshalAs(UnmanagedType.LPUTF8Str)] string? parentScopeJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string expectedRobot, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_lease_permits([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_action_approval([MarshalAs(UnmanagedType.LPUTF8Str)] string approverSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_action_authorization([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_ownership_transfer([MarshalAs(UnmanagedType.LPUTF8Str)] string currentOwnerSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_ownership_transfer([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicKeyB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? robotDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? nowIso, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_custody_chain([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_key_rotation([MarshalAs(UnmanagedType.LPUTF8Str)] string oldKeySeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_key_rotation([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string oldPublicKeyB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? robotDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? nowIso, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_key_history([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_decommission([MarshalAs(UnmanagedType.LPUTF8Str)] string signerSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_decommission([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicKeyB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? trustedAuthoritiesJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? nowIso, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_report_digest([MarshalAs(UnmanagedType.LPUTF8Str)] string reportJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_is_pq([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_pq([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string ed25519PublicB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string mldsa44PublicB64, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_migrate_to_pq([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string ed25519SeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string mldsaSecretB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string mldsaPublicB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string created, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_embodiment([MarshalAs(UnmanagedType.LPUTF8Str)] string agentSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_embodiment([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string agentPublicKeyB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? nowIso, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_check_no_fork([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_handoff([MarshalAs(UnmanagedType.LPUTF8Str)] string receiverSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_handoff([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string receiverPublicKeyB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? nowIso, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_holder_at([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_locate_condition_change([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_access_grant([MarshalAs(UnmanagedType.LPUTF8Str)] string operatorSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_access_grant([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string operatorPublicKeyB64, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_access_request([MarshalAs(UnmanagedType.LPUTF8Str)] string robotSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_attenuates_grant([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_fusion_inputs_digest([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_hash_fused_output([MarshalAs(UnmanagedType.LPUTF8Str)] string outputB64, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_fused_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string robotSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_fusion_inputs([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_wear_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string robotSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_wear_chain([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicKeyB64, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_hash_capture([MarshalAs(UnmanagedType.LPUTF8Str)] string captureB64, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_consent_token([MarshalAs(UnmanagedType.LPUTF8Str)] string bystanderSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_consent_token([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string bystanderPublicKeyB64, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_consent_evidence([MarshalAs(UnmanagedType.LPUTF8Str)] string robotSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_passport_json([MarshalAs(UnmanagedType.LPUTF8Str)] string passportJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicKeyB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string nowIso, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_revocation_accumulator_root([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_conditional_revocation([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_revocation_renewal([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_bind_credential_to_bundle([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_custody_transfer([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_time_quality_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_autonomy_schedule([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_integrity_risk_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_freshness_token([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_geoscoped_grant([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_range_observation([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_proof_of_location([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_beam_presence([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_perception_claim([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_interaction_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_presence_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_distress_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_trust_state_update([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_key_continuity_predelegation([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_continuity_approval([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_robot_identity([MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_sparse_merkle_root([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_non_revocation_proof([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_non_revocation_proof([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_conditional_revocation([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_conditional_revocation_active([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_non_revocation([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_bundle_trust([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_custody_transfer([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_custody_chain_ok([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_time_quality_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_time_quality_permits([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_schedule_problem([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_autonomy_schedule([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_select_envelope([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_autonomy_permits([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_integrity_attestation_hash([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_integrity_risk_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_integrity_chain([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_integrity_authority_level([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_freshness_token([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_epoch_gap_budget([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_epoch_acceptable([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_nonce_acceptable([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_decay_weight([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_decay_permits([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_region_contains([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_region_attenuates([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_geoscoped_grant([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_geoscope_permits([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_range_observation([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_count_consistent([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_location_confirmed([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_kinematically_reachable([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_within_beam([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_beam_presence([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_propagate_two_body([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_reachable_two_body([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_perception_claim([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_cross_check_perception([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_interaction_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_node_standing([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_expected_range_m([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_radial_velocity_mps([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_expected_doppler_hz([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_check_presence([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_presence_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_provenance_attestation_id([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_provenance_chain([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_distress_attestation([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_is_quarantined([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_trust_state_update([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_accept_trust_state_update([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_key_continuity([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_preserves_or_narrows([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_robot_identity_chain([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_chain_against_head([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_validate_safety_summary([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
 
     private static string Take(IntPtr result, IntPtr err)
     {
@@ -51,17 +237,21 @@ public static class VouchRobotics
     public static string MintIdentity(string robotSeedB64, string paramsJson)
         => Take(vouch_robotics_mint_identity(robotSeedB64, paramsJson, out var err), err);
 
-    /// <summary>Verify a RobotIdentityCredential. Returns the credentialSubject JSON.</summary>
-    public static string VerifyIdentity(string credentialJson, string publicB64)
-        => Take(vouch_robotics_verify_identity(credentialJson, publicB64, out var err), err);
+    /// <summary>Verify a RobotIdentityCredential at the host clock. The public key is trusted for issuerDid (null only for a did:key robot). Returns the credentialSubject JSON or "null".</summary>
+    public static string VerifyIdentity(string credentialJson, string publicB64, string? issuerDid = null)
+        => Take(vouch_robotics_verify_identity(credentialJson, publicB64, issuerDid, out var err), err);
 
-    /// <summary>Check a physical action against a physical capability scope. Returns JSON {ok, reasons}.</summary>
-    public static string CheckAction(string scopeJson, string actionJson)
-        => Take(vouch_robotics_check_action(scopeJson, actionJson, out var err), err);
+    /// <summary>Build a signed PhysicalCapabilityScope credential. Returns the credential JSON.</summary>
+    public static string BuildScope(string signerSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_scope(signerSeedB64, paramsJson, out var err), err);
 
-    /// <summary>Verify a scannable robot passport URI. Returns the passport summary JSON.</summary>
-    public static string VerifyPassport(string uri, string publicB64, string nowIso)
-        => Take(vouch_robotics_verify_passport(uri, publicB64, nowIso, out var err), err);
+    /// <summary>Check a physical action against a SIGNED physical capability scope credential, verified first (bound to its issuer: publicB64 trusted for issuerDid; for robotDid when given). Returns JSON {ok, reasons}.</summary>
+    public static string CheckAction(string scopeCredentialJson, string actionJson, string publicB64, string? issuerDid = null, string? robotDid = null)
+        => Take(vouch_robotics_check_action(scopeCredentialJson, actionJson, publicB64, issuerDid, robotDid, out var err), err);
+
+    /// <summary>Verify a scannable robot passport URI at nowIso. The public key is trusted for issuerDid (null only for a did:key issuer). Returns the credentialSubject JSON or "null".</summary>
+    public static string VerifyPassport(string uri, string publicB64, string nowIso, string? issuerDid = null)
+        => Take(vouch_robotics_verify_passport(uri, publicB64, nowIso, issuerDid, out var err), err);
 
     /// <summary>Check a set of robot credentials (JSON array) against a named regulatory profile. Returns the report JSON {profileId, regime, conforms, satisfiedCount, totalCount, requirements}.</summary>
     public static string CheckConformance(string credentialsJson, string profileId)
@@ -72,28 +262,28 @@ public static class VouchRobotics
         => Take(vouch_robotics_build_conformance_attestation(signerSeedB64, paramsJson, out var err), err);
 
     /// <summary>Verify a conformance attestation and its bound report digest. Returns the credentialSubject JSON.</summary>
-    public static string VerifyConformanceAttestation(string credentialJson, string publicB64)
-        => Take(vouch_robotics_verify_conformance_attestation(credentialJson, publicB64, out var err), err);
+    public static string VerifyConformanceAttestation(string credentialJson, string publicB64, string? issuerDid = null)
+        => Take(vouch_robotics_verify_conformance_attestation(credentialJson, publicB64, issuerDid, out var err), err);
 
     /// <summary>Attach a hybrid post-quantum proof (Ed25519 + ML-DSA-44) to a robot credential. Returns the re-signed credential JSON.</summary>
     public static string SignPq(string credentialJson, string ed25519SeedB64, string mldsaSecretB64, string mldsaPublicB64, string createdIso)
         => Take(vouch_robotics_sign_pq(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64, createdIso, out var err), err);
 
-    /// <summary>Verify a robot credential carrying a classical or a hybrid proof, auto-detected. Pass the ML-DSA-44 public key (base64) for a hybrid credential, or null for a classical one.</summary>
-    public static bool VerifyRobotCredential(string credentialJson, string ed25519PublicB64, string? mldsa44PublicB64 = null)
-        => AsBool(Take(vouch_robotics_verify_robot_credential(credentialJson, ed25519PublicB64, mldsa44PublicB64, out var err), err));
+    /// <summary>Verify a robot credential carrying a classical or a hybrid proof, auto-detected. Pass the ML-DSA-44 public key (base64) for a hybrid credential, or null for a classical one. nowIso is the moment to check at (RFC 3339 UTC), or null for the host clock.</summary>
+    public static bool VerifyRobotCredential(string credentialJson, string ed25519PublicB64, string? mldsa44PublicB64 = null, string? issuerDid = null, string? nowIso = null)
+        => AsBool(Take(vouch_robotics_verify_robot_credential(credentialJson, ed25519PublicB64, mldsa44PublicB64, issuerDid, nowIso, out var err), err));
 
-    /// <summary>Authorize an infrastructure access request offline against an operator grant. paramsJson carries {grant, request, now?}. Pass the operator and robot public keys (base64). Returns JSON {ok, reasons}.</summary>
+    /// <summary>Authorize an infrastructure access request offline against an operator grant. paramsJson carries {grant, request, operatorDid?, robotDid?, seenNonces?, now?}. Pass the operator and robot public keys (base64). Returns JSON {ok, reasons, nonce}.</summary>
     public static string AuthorizeAccess(string paramsJson, string operatorPublicB64, string robotPublicB64)
         => Take(vouch_robotics_authorize_access(paramsJson, operatorPublicB64, robotPublicB64, out var err), err);
 
     /// <summary>Verify a fused-sensor provenance attestation. Pass the robot public key (base64) and, optionally, the raw fused output as multibase (or null) to reproduce its hash. Returns the credentialSubject JSON or "null".</summary>
-    public static string VerifyFusedAttestation(string credentialJson, string publicB64, string? fusedOutputMb = null)
-        => Take(vouch_robotics_verify_fused_attestation(credentialJson, publicB64, fusedOutputMb, out var err), err);
+    public static string VerifyFusedAttestation(string credentialJson, string publicB64, string? fusedOutputMb = null, string? issuerDid = null)
+        => Take(vouch_robotics_verify_fused_attestation(credentialJson, publicB64, fusedOutputMb, issuerDid, out var err), err);
 
     /// <summary>Verify a robot wear attestation. Pass the robot public key (base64). Returns the credentialSubject JSON or "null".</summary>
-    public static string VerifyWearAttestation(string credentialJson, string publicB64)
-        => Take(vouch_robotics_verify_wear_attestation(credentialJson, publicB64, out var err), err);
+    public static string VerifyWearAttestation(string credentialJson, string publicB64, string? issuerDid = null)
+        => Take(vouch_robotics_verify_wear_attestation(credentialJson, publicB64, issuerDid, out var err), err);
 
     /// <summary>Derive a physical capability scope narrowed for a wear level. paramsJson carries {scope, wearLevel}. Returns the narrowed scope JSON.</summary>
     public static string AttenuateForWear(string paramsJson)
@@ -110,4 +300,748 @@ public static class VouchRobotics
     /// <summary>Verify a physical custody handoff chain. paramsJson carries {handoffs, publicKeys, originActor?} where publicKeys maps a receiver DID to its base64url-no-pad Ed25519 public key. Returns JSON {ok, currentHolder}.</summary>
     public static string VerifyHandoffChain(string paramsJson)
         => Take(vouch_robotics_verify_handoff_chain(paramsJson, out var err), err);
+
+    // Parity: ODD, handover, validity witness, snapshot freshness, signed status.
+
+    /// <summary>Sign a black-box head. params: {robotDid, logHead, entryCount, validFrom, validUntil?}. Returns the signed credential JSON.</summary>
+    public static string BuildBlackboxHead(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_blackbox_head(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Verify a black-box log against the robot's signed head. params: {head, entries, genesisPrevHash?}. Pass the robot public key (base64), its DID (null only for a did:key robot), and the moment to check at (nowIso, RFC 3339 UTC) or null for the host clock. Returns {ok, reason}.</summary>
+    public static string VerifyBlackboxHead(string paramsJson, string publicB64, string? issuerDid = null, string? nowIso = null)
+        => Take(vouch_robotics_verify_blackbox_head(paramsJson, publicB64, issuerDid, nowIso, out var err), err);
+
+    /// <summary>Verify a perception log segment against its signed attestation. params: {entries, attestation, genesisPrevHash?}. nowIso is the moment to check at (RFC 3339 UTC), or null for the host clock. Returns {ok, reason}.</summary>
+    public static string VerifyPerceptionSegment(string paramsJson, string publicB64, string? issuerDid = null, string? nowIso = null)
+        => Take(vouch_robotics_verify_perception_segment(paramsJson, publicB64, issuerDid, nowIso, out var err), err);
+
+    /// <summary>Sign a custody release. params: {releaserDid, taskId, toActor, releasedAt}.</summary>
+    public static string BuildRelease(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_release(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Verify a lease chain root to leaf. params: {leases, publicKeys, expectedRobot, rootIssuers, now?}. Returns {ok, leaf}.</summary>
+    public static string VerifyLeaseChain(string paramsJson)
+        => Take(vouch_robotics_verify_lease_chain(paramsJson, out var err), err);
+
+    /// <summary>Sign an OperatingDomainCredential. params: {operatorDid, robotDid, domain, validFrom, validUntil?}.</summary>
+    public static string BuildOddCredential(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_odd_credential(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Verify an OperatingDomainCredential. params: {credential, publicKeys, robotDid?, trustedOperators?, now?}. Returns {ok, domain}.</summary>
+    public static string VerifyOddCredential(string paramsJson)
+        => Take(vouch_robotics_verify_odd_credential(paramsJson, out var err), err);
+
+    /// <summary>Check observed operating parameters against a domain. params: {domain, observed}. Returns {ok, reasons}.</summary>
+    public static string CheckInDomain(string paramsJson)
+        => Take(vouch_robotics_check_in_domain(paramsJson, out var err), err);
+
+    /// <summary>Sign an ODDConformanceAttestation. params: {robotDid, domain, observed, intervalIndex, validFrom, validUntil?}.</summary>
+    public static string BuildOddConformance(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_odd_conformance(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Verify an ODDConformanceAttestation against the certified domain. params: {credential, publicKeys, domain, now?}. Returns {ok, subject}.</summary>
+    public static string VerifyOddConformance(string paramsJson)
+        => Take(vouch_robotics_verify_odd_conformance(paramsJson, out var err), err);
+
+    /// <summary>Sign a HumanHandoverCredential. params: {robotDid, recipient, objectId, forceN, speedMps, scope?, validFrom, validUntil?}.</summary>
+    public static string BuildHumanHandover(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_human_handover(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Verify a HumanHandoverCredential. params: {credential, publicKeys, scope?, now?}. Returns {ok, subject}.</summary>
+    public static string VerifyHumanHandover(string paramsJson)
+        => Take(vouch_robotics_verify_human_handover(paramsJson, out var err), err);
+
+    /// <summary>Sign a HandoverAcknowledgement. params: {recipientDid, handover, validFrom}.</summary>
+    public static string BuildHandoverAck(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_handover_ack(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Verify a HandoverAcknowledgement. params: {credential, publicKeys, handover, now?}. Returns {ok, subject}.</summary>
+    public static string VerifyHandoverAck(string paramsJson)
+        => Take(vouch_robotics_verify_handover_ack(paramsJson, out var err), err);
+
+    /// <summary>Sign a PAD-120 valid-set root. params: {authorityDid, validIds, epoch, created}.</summary>
+    public static string BuildValidityRoot(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_validity_root(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Build a validity witness. params: {validIds, credentialId}.</summary>
+    public static string BuildValidityWitness(string paramsJson)
+        => Take(vouch_robotics_build_validity_witness(paramsJson, out var err), err);
+
+    /// <summary>Verify a validity witness. params: {witness, signedRoot, publicKeys, credentialId, verifierEpoch, tier?, maxEpochGap?, seenEpoch?, now?}. Returns {ok, epoch}.</summary>
+    public static string VerifyValidityWitness(string paramsJson)
+        => Take(vouch_robotics_verify_validity_witness(paramsJson, out var err), err);
+
+    /// <summary>The verified bounded-staleness gate. params: {tier, credentialStatus?, snapshot?, credentialIssuer, publicKeys, now?, budgetSeconds?, clockSkewSeconds?}. Returns the verdict.</summary>
+    public static string EvaluateSnapshotFreshness(string paramsJson)
+        => Take(vouch_robotics_evaluate_snapshot_freshness(paramsJson, out var err), err);
+
+    /// <summary>Check a robot credential's status bit in a signed list. params: {credential, statusList, statusPurpose?, publicKeys?, now?}. Returns {result}; a wrong list, issuer or signature is an error.</summary>
+    public static string CheckCredentialStatusSigned(string paramsJson)
+        => Take(vouch_robotics_check_credential_status_signed(paramsJson, out var err), err);
+
+    /// <summary>Verify a passport and return its summary with the verified issuer. params: {passport (object or URI), publicKeys, trustedIssuers?, now?}. Returns {ok, summary}.</summary>
+    public static string VerifyPassportSummary(string paramsJson)
+        => Take(vouch_robotics_verify_passport_summary(paramsJson, out var err), err);
+
+    // Swarm and teleoperation.
+
+    /// <summary>Sign a SwarmMembershipCredential. params: {coordinatorDid, swarmId, robotDid, role?, validFrom, validUntil?}.</summary>
+    public static string BuildSwarmMembership(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_swarm_membership(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Verify a SwarmMembershipCredential. params: {credential, publicKeys, swarmId?, coordinatorDid?, now?}. Returns {ok, subject}.</summary>
+    public static string VerifySwarmMembership(string paramsJson)
+        => Take(vouch_robotics_verify_swarm_membership(paramsJson, out var err), err);
+
+    /// <summary>Sign a CollectiveActionAttestation. params: {coordinatorDid, swarmId, action, participants, validFrom, validUntil?}.</summary>
+    public static string BuildCollectiveAction(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_collective_action(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Verify a CollectiveActionAttestation. params: {credential, publicKeys, memberships?, now?}. Returns {ok, unverified}.</summary>
+    public static string VerifyCollectiveAction(string paramsJson)
+        => Take(vouch_robotics_verify_collective_action(paramsJson, out var err), err);
+
+    /// <summary>Sign a ControlHandoffCredential. params: {robotDid, fromController, toController, mode, validFrom, validUntil?, prevHandoffId?, credentialId}.</summary>
+    public static string BuildControlHandoff(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_control_handoff(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Verify a ControlHandoffCredential. params: {credential, publicKeys, robotDid?, now?}. Returns {ok, subject}.</summary>
+    public static string VerifyControlHandoff(string paramsJson)
+        => Take(vouch_robotics_verify_control_handoff(paramsJson, out var err), err);
+
+    /// <summary>Verify a control handoff chain. params: {handoffs, publicKeys, robotDid, originController?, now?}. Returns {ok, currentController}.</summary>
+    public static string VerifyControlChain(string paramsJson)
+        => Take(vouch_robotics_verify_control_chain(paramsJson, out var err), err);
+
+    /// <summary>The controller in charge at a time. params: {handoffs, at}. Returns {controller}.</summary>
+    public static string ControllerAt(string paramsJson)
+        => Take(vouch_robotics_controller_at(paramsJson, out var err), err);
+
+    /// <summary>Check the control timeline is continuous. params: {handoffs}. Returns {ok, gaps, overlaps}.</summary>
+    public static string CheckControlContinuity(string paramsJson)
+        => Take(vouch_robotics_check_control_continuity(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_safety_evidence</c> over the C ABI.</summary>
+    public static string BuildSafetyEvidence(string signerSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_safety_evidence(signerSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_safety_evidence</c> over the C ABI. Pass null for issuerDid when absent.</summary>
+    public static string VerifySafetyEvidence(string credentialJson, string robotPublicB64, string entriesJson, string? issuerDid)
+        => Take(vouch_robotics_verify_safety_evidence(credentialJson, robotPublicB64, entriesJson, issuerDid, out var err), err);
+
+    /// <summary>Core <c>robotics_config_hash</c> over the C ABI.</summary>
+    public static string ConfigHash(string configJson)
+        => Take(vouch_robotics_config_hash(configJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_provenance</c> over the C ABI.</summary>
+    public static string BuildProvenance(string signerSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_provenance(signerSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_provenance</c> over the C ABI. Pass null for configJson, issuerDid, nowIso when absent.</summary>
+    public static string VerifyProvenance(string attestationJson, string publicKeyB64, string? configJson, string? issuerDid, string? nowIso)
+        => Take(vouch_robotics_verify_provenance(attestationJson, publicKeyB64, configJson, issuerDid, nowIso, out var err), err);
+
+    /// <summary>Core <c>robotics_attenuates</c> over the C ABI.</summary>
+    public static string Attenuates(string parentJson, string childJson)
+        => Take(vouch_robotics_attenuates(parentJson, childJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_hello</c> over the C ABI.</summary>
+    public static string BuildHello(string signerSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_hello(signerSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_accept</c> over the C ABI.</summary>
+    public static string BuildAccept(string signerSeedB64, string helloJson, string helloPublicKeyB64, string policyJson, string paramsJson)
+        => Take(vouch_robotics_build_accept(signerSeedB64, helloJson, helloPublicKeyB64, policyJson, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_accept</c> over the C ABI. Pass null for expectedNonce, policyJson, responderDid, nowIso when absent.</summary>
+    public static string VerifyAccept(string acceptJson, string acceptPublicKeyB64, string helloJson, string? expectedNonce, string? policyJson, string? responderDid, string? nowIso)
+        => Take(vouch_robotics_verify_accept(acceptJson, acceptPublicKeyB64, helloJson, expectedNonce, policyJson, responderDid, nowIso, out var err), err);
+
+    /// <summary>Core <c>robotics_build_confirm</c> over the C ABI.</summary>
+    public static string BuildConfirm(string signerSeedB64, string fromDid, string sessionJson, string created)
+        => Take(vouch_robotics_build_confirm(signerSeedB64, fromDid, sessionJson, created, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_confirm</c> over the C ABI. Pass null for initiatorDid, nowIso when absent.</summary>
+    public static string VerifyConfirm(string confirmJson, string confirmPublicKeyB64, string acceptJson, string? initiatorDid, string? nowIso)
+        => Take(vouch_robotics_verify_confirm(confirmJson, confirmPublicKeyB64, acceptJson, initiatorDid, nowIso, out var err), err);
+
+    /// <summary>Core <c>robotics_genesis_prev_hash</c> over the C ABI.</summary>
+    public static string GenesisPrevHash()
+        => Take(vouch_robotics_genesis_prev_hash(out var err), err);
+
+    /// <summary>Core <c>robotics_blackbox_append</c> over the C ABI.</summary>
+    public static string BlackboxAppend(string keyB64, ulong seq, string eventName, string payloadJson, string timestamp, string prevHash)
+        => Take(vouch_robotics_blackbox_append(keyB64, seq, eventName, payloadJson, timestamp, prevHash, out var err), err);
+
+    /// <summary>Core <c>robotics_blackbox_open</c> over the C ABI.</summary>
+    public static string BlackboxOpen(string entryJson, string keyB64)
+        => Take(vouch_robotics_blackbox_open(entryJson, keyB64, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_chain</c> over the C ABI. Pass null for genesisPrevHash when absent.</summary>
+    public static string VerifyChain(string entriesJson, string? genesisPrevHash)
+        => Take(vouch_robotics_verify_chain(entriesJson, genesisPrevHash, out var err), err);
+
+    /// <summary>Core <c>robotics_build_killswitch</c> over the C ABI.</summary>
+    public static string BuildKillswitch(string authoritySeedB64, string paramsJson)
+        => Take(vouch_robotics_build_killswitch(authoritySeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_killswitch</c> over the C ABI. Pass null for trustedAuthoritiesJson, issuerDid, nowIso when absent.</summary>
+    public static string VerifyKillswitch(string credentialJson, string publicKeyB64, string? trustedAuthoritiesJson, string? issuerDid, string? nowIso)
+        => Take(vouch_robotics_verify_killswitch(credentialJson, publicKeyB64, trustedAuthoritiesJson, issuerDid, nowIso, out var err), err);
+
+    /// <summary>Core <c>robotics_build_passport</c> over the C ABI.</summary>
+    public static string BuildPassport(string signerSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_passport(signerSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_encode_passport</c> over the C ABI.</summary>
+    public static string EncodePassport(string passportJson)
+        => Take(vouch_robotics_encode_passport(passportJson, out var err), err);
+
+    /// <summary>Core <c>robotics_decode_passport</c> over the C ABI.</summary>
+    public static string DecodePassport(string uri)
+        => Take(vouch_robotics_decode_passport(uri, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_passport_uri</c> over the C ABI. Pass null for issuerDid when absent.</summary>
+    public static string VerifyPassportUri(string uri, string publicKeyB64, string nowIso, string? issuerDid)
+        => Take(vouch_robotics_verify_passport_uri(uri, publicKeyB64, nowIso, issuerDid, out var err), err);
+
+    /// <summary>Core <c>robotics_motion_digest</c> over the C ABI.</summary>
+    public static string MotionDigest(string paramsJson)
+        => Take(vouch_robotics_motion_digest(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_validate_motion_digest</c> over the C ABI.</summary>
+    public static string ValidateMotionDigest(string digestJson)
+        => Take(vouch_robotics_validate_motion_digest(digestJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_heartbeat</c> over the C ABI.</summary>
+    public static string BuildHeartbeat(string robotSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_heartbeat(robotSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_heartbeat</c> over the C ABI. Pass null for issuerDid, nowIso when absent.</summary>
+    public static string VerifyHeartbeat(string credentialJson, string robotPublicKeyB64, string? issuerDid, string? nowIso)
+        => Take(vouch_robotics_verify_heartbeat(credentialJson, robotPublicKeyB64, issuerDid, nowIso, out var err), err);
+
+    /// <summary>Core <c>robotics_is_live</c> over the C ABI.</summary>
+    public static string IsLive(string credentialJson, string nowIso, long intervalSeconds, bool hasIntervalSeconds, long graceIntervals)
+        => Take(vouch_robotics_is_live(credentialJson, nowIso, intervalSeconds, hasIntervalSeconds, graceIntervals, out var err), err);
+
+    /// <summary>Core <c>robotics_build_status_entry</c> over the C ABI. Pass null for entryId when absent.</summary>
+    public static string BuildStatusEntry(string statusListCredential, long statusListIndex, string statusPurpose, string? entryId)
+        => Take(vouch_robotics_build_status_entry(statusListCredential, statusListIndex, statusPurpose, entryId, out var err), err);
+
+    /// <summary>Core <c>robotics_attach_status</c> over the C ABI.</summary>
+    public static string AttachStatus(string credentialJson, string signerSeedB64, string paramsJson)
+        => Take(vouch_robotics_attach_status(credentialJson, signerSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_check_status</c> over the C ABI.</summary>
+    public static string CheckStatus(string credentialJson, string statusListCredentialJson, string statusPurpose)
+        => Take(vouch_robotics_check_status(credentialJson, statusListCredentialJson, statusPurpose, out var err), err);
+
+    /// <summary>Core <c>robotics_safety_append</c> over the C ABI.</summary>
+    public static string SafetyAppend(string paramsJson)
+        => Take(vouch_robotics_safety_append(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_safety_log</c> over the C ABI. Pass null for genesisPrevHash when absent.</summary>
+    public static string VerifySafetyLog(string entriesJson, string? genesisPrevHash)
+        => Take(vouch_robotics_verify_safety_log(entriesJson, genesisPrevHash, out var err), err);
+
+    /// <summary>Core <c>robotics_summarize_safety</c> over the C ABI. Pass null for head when absent.</summary>
+    public static string SummarizeSafety(string entriesJson, string? head)
+        => Take(vouch_robotics_summarize_safety(entriesJson, head, out var err), err);
+
+    /// <summary>Core <c>robotics_build_safety_record</c> over the C ABI.</summary>
+    public static string BuildSafetyRecord(string signerSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_safety_record(signerSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_safety_record</c> over the C ABI. Pass null for entriesJson, issuerDid, nowIso when absent.</summary>
+    public static string VerifySafetyRecord(string credentialJson, string publicKeyB64, string? entriesJson, string? issuerDid, string? nowIso)
+        => Take(vouch_robotics_verify_safety_record(credentialJson, publicKeyB64, entriesJson, issuerDid, nowIso, out var err), err);
+
+    /// <summary>Core <c>robotics_hash_frame</c> over the C ABI.</summary>
+    public static string HashFrame(string frameB64)
+        => Take(vouch_robotics_hash_frame(frameB64, out var err), err);
+
+    /// <summary>Core <c>robotics_perception_record</c> over the C ABI.</summary>
+    public static string PerceptionRecord(string paramsJson)
+        => Take(vouch_robotics_perception_record(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_perception_log</c> over the C ABI. Pass null for genesisPrevHash when absent.</summary>
+    public static string VerifyPerceptionLog(string entriesJson, string? genesisPrevHash)
+        => Take(vouch_robotics_verify_perception_log(entriesJson, genesisPrevHash, out var err), err);
+
+    /// <summary>Core <c>robotics_build_perception</c> over the C ABI.</summary>
+    public static string BuildPerception(string robotSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_perception(robotSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_perception</c> over the C ABI. Pass null for frameMb, issuerDid, nowIso when absent.</summary>
+    public static string VerifyPerception(string credentialJson, string publicKeyB64, string? frameMb, string? issuerDid, string? nowIso)
+        => Take(vouch_robotics_verify_perception(credentialJson, publicKeyB64, frameMb, issuerDid, nowIso, out var err), err);
+
+    /// <summary>Core <c>robotics_build_lease</c> over the C ABI.</summary>
+    public static string BuildLease(string signerSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_lease(signerSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_lease</c> over the C ABI. Pass null for nowIso, parentScopeJson, issuerDid when absent.</summary>
+    public static string VerifyLease(string credentialJson, string publicKeyB64, string? nowIso, string? parentScopeJson, string? issuerDid, string expectedRobot)
+        => Take(vouch_robotics_verify_lease(credentialJson, publicKeyB64, nowIso, parentScopeJson, issuerDid, expectedRobot, out var err), err);
+
+    /// <summary>Core <c>robotics_lease_permits</c> over the C ABI.</summary>
+    public static string LeasePermits(string paramsJson)
+        => Take(vouch_robotics_lease_permits(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_action_approval</c> over the C ABI.</summary>
+    public static string BuildActionApproval(string approverSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_action_approval(approverSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_action_authorization</c> over the C ABI.</summary>
+    public static string VerifyActionAuthorization(string paramsJson)
+        => Take(vouch_robotics_verify_action_authorization(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_ownership_transfer</c> over the C ABI.</summary>
+    public static string BuildOwnershipTransfer(string currentOwnerSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_ownership_transfer(currentOwnerSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_ownership_transfer</c> over the C ABI. Pass null for issuerDid, robotDid, nowIso when absent.</summary>
+    public static string VerifyOwnershipTransfer(string credentialJson, string publicKeyB64, string? issuerDid, string? robotDid, string? nowIso)
+        => Take(vouch_robotics_verify_ownership_transfer(credentialJson, publicKeyB64, issuerDid, robotDid, nowIso, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_custody_chain</c> over the C ABI.</summary>
+    public static string VerifyCustodyChain(string paramsJson)
+        => Take(vouch_robotics_verify_custody_chain(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_key_rotation</c> over the C ABI.</summary>
+    public static string BuildKeyRotation(string oldKeySeedB64, string paramsJson)
+        => Take(vouch_robotics_build_key_rotation(oldKeySeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_key_rotation</c> over the C ABI. Pass null for robotDid, nowIso when absent.</summary>
+    public static string VerifyKeyRotation(string credentialJson, string oldPublicKeyB64, string? robotDid, string? nowIso)
+        => Take(vouch_robotics_verify_key_rotation(credentialJson, oldPublicKeyB64, robotDid, nowIso, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_key_history</c> over the C ABI.</summary>
+    public static string VerifyKeyHistory(string paramsJson)
+        => Take(vouch_robotics_verify_key_history(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_decommission</c> over the C ABI.</summary>
+    public static string BuildDecommission(string signerSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_decommission(signerSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_decommission</c> over the C ABI. Pass null for trustedAuthoritiesJson, issuerDid, nowIso when absent.</summary>
+    public static string VerifyDecommission(string credentialJson, string publicKeyB64, string? trustedAuthoritiesJson, string? issuerDid, string? nowIso)
+        => Take(vouch_robotics_verify_decommission(credentialJson, publicKeyB64, trustedAuthoritiesJson, issuerDid, nowIso, out var err), err);
+
+    /// <summary>Core <c>robotics_report_digest</c> over the C ABI.</summary>
+    public static string ReportDigest(string reportJson)
+        => Take(vouch_robotics_report_digest(reportJson, out var err), err);
+
+    /// <summary>Core <c>robotics_is_pq</c> over the C ABI.</summary>
+    public static string IsPq(string credentialJson)
+        => Take(vouch_robotics_is_pq(credentialJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_pq</c> over the C ABI.</summary>
+    public static string VerifyPq(string credentialJson, string ed25519PublicB64, string mldsa44PublicB64)
+        => Take(vouch_robotics_verify_pq(credentialJson, ed25519PublicB64, mldsa44PublicB64, out var err), err);
+
+    /// <summary>Core <c>robotics_migrate_to_pq</c> over the C ABI.</summary>
+    public static string MigrateToPq(string credentialJson, string ed25519SeedB64, string mldsaSecretB64, string mldsaPublicB64, string created)
+        => Take(vouch_robotics_migrate_to_pq(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64, created, out var err), err);
+
+    /// <summary>Core <c>robotics_build_embodiment</c> over the C ABI.</summary>
+    public static string BuildEmbodiment(string agentSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_embodiment(agentSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_embodiment</c> over the C ABI. Pass null for issuerDid, nowIso when absent.</summary>
+    public static string VerifyEmbodiment(string credentialJson, string agentPublicKeyB64, string? issuerDid, string? nowIso)
+        => Take(vouch_robotics_verify_embodiment(credentialJson, agentPublicKeyB64, issuerDid, nowIso, out var err), err);
+
+    /// <summary>Core <c>robotics_check_no_fork</c> over the C ABI.</summary>
+    public static string CheckNoFork(string paramsJson)
+        => Take(vouch_robotics_check_no_fork(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_handoff</c> over the C ABI.</summary>
+    public static string BuildHandoff(string receiverSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_handoff(receiverSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_handoff</c> over the C ABI. Pass null for issuerDid, nowIso when absent.</summary>
+    public static string VerifyHandoff(string credentialJson, string receiverPublicKeyB64, string? issuerDid, string? nowIso)
+        => Take(vouch_robotics_verify_handoff(credentialJson, receiverPublicKeyB64, issuerDid, nowIso, out var err), err);
+
+    /// <summary>Core <c>robotics_holder_at</c> over the C ABI.</summary>
+    public static string HolderAt(string paramsJson)
+        => Take(vouch_robotics_holder_at(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_locate_condition_change</c> over the C ABI.</summary>
+    public static string LocateConditionChange(string paramsJson)
+        => Take(vouch_robotics_locate_condition_change(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_access_grant</c> over the C ABI.</summary>
+    public static string BuildAccessGrant(string operatorSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_access_grant(operatorSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_access_grant</c> over the C ABI.</summary>
+    public static string VerifyAccessGrant(string credentialJson, string operatorPublicKeyB64)
+        => Take(vouch_robotics_verify_access_grant(credentialJson, operatorPublicKeyB64, out var err), err);
+
+    /// <summary>Core <c>robotics_build_access_request</c> over the C ABI.</summary>
+    public static string BuildAccessRequest(string robotSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_access_request(robotSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_attenuates_grant</c> over the C ABI.</summary>
+    public static string AttenuatesGrant(string paramsJson)
+        => Take(vouch_robotics_attenuates_grant(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_fusion_inputs_digest</c> over the C ABI.</summary>
+    public static string FusionInputsDigest(string paramsJson)
+        => Take(vouch_robotics_fusion_inputs_digest(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_hash_fused_output</c> over the C ABI.</summary>
+    public static string HashFusedOutput(string outputB64)
+        => Take(vouch_robotics_hash_fused_output(outputB64, out var err), err);
+
+    /// <summary>Core <c>robotics_build_fused_attestation</c> over the C ABI.</summary>
+    public static string BuildFusedAttestation(string robotSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_fused_attestation(robotSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_fusion_inputs</c> over the C ABI.</summary>
+    public static string VerifyFusionInputs(string paramsJson)
+        => Take(vouch_robotics_verify_fusion_inputs(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_wear_attestation</c> over the C ABI.</summary>
+    public static string BuildWearAttestation(string robotSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_wear_attestation(robotSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_wear_chain</c> over the C ABI.</summary>
+    public static string VerifyWearChain(string paramsJson, string publicKeyB64)
+        => Take(vouch_robotics_verify_wear_chain(paramsJson, publicKeyB64, out var err), err);
+
+    /// <summary>Core <c>robotics_hash_capture</c> over the C ABI.</summary>
+    public static string HashCapture(string captureB64)
+        => Take(vouch_robotics_hash_capture(captureB64, out var err), err);
+
+    /// <summary>Core <c>robotics_build_consent_token</c> over the C ABI.</summary>
+    public static string BuildConsentToken(string bystanderSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_consent_token(bystanderSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_consent_token</c> over the C ABI.</summary>
+    public static string VerifyConsentToken(string paramsJson, string bystanderPublicKeyB64)
+        => Take(vouch_robotics_verify_consent_token(paramsJson, bystanderPublicKeyB64, out var err), err);
+
+    /// <summary>Core <c>robotics_build_consent_evidence</c> over the C ABI.</summary>
+    public static string BuildConsentEvidence(string robotSeedB64, string paramsJson)
+        => Take(vouch_robotics_build_consent_evidence(robotSeedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_passport_json</c> over the C ABI. Pass null for issuerDid when absent.</summary>
+    public static string VerifyPassportJson(string passportJson, string publicKeyB64, string nowIso, string? issuerDid)
+        => Take(vouch_robotics_verify_passport_json(passportJson, publicKeyB64, nowIso, issuerDid, out var err), err);
+
+    /// <summary>Core <c>robotics_build_revocation_accumulator_root</c> over the C ABI.</summary>
+    public static string BuildRevocationAccumulatorRoot(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_revocation_accumulator_root(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_conditional_revocation</c> over the C ABI.</summary>
+    public static string BuildConditionalRevocation(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_conditional_revocation(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_revocation_renewal</c> over the C ABI.</summary>
+    public static string BuildRevocationRenewal(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_revocation_renewal(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_bind_credential_to_bundle</c> over the C ABI.</summary>
+    public static string BindCredentialToBundle(string seedB64, string paramsJson)
+        => Take(vouch_robotics_bind_credential_to_bundle(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_custody_transfer</c> over the C ABI.</summary>
+    public static string BuildCustodyTransfer(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_custody_transfer(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_time_quality_attestation</c> over the C ABI.</summary>
+    public static string BuildTimeQualityAttestation(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_time_quality_attestation(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_autonomy_schedule</c> over the C ABI.</summary>
+    public static string BuildAutonomySchedule(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_autonomy_schedule(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_integrity_risk_attestation</c> over the C ABI.</summary>
+    public static string BuildIntegrityRiskAttestation(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_integrity_risk_attestation(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_freshness_token</c> over the C ABI.</summary>
+    public static string BuildFreshnessToken(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_freshness_token(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_geoscoped_grant</c> over the C ABI.</summary>
+    public static string BuildGeoscopedGrant(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_geoscoped_grant(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_range_observation</c> over the C ABI.</summary>
+    public static string BuildRangeObservation(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_range_observation(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_proof_of_location</c> over the C ABI.</summary>
+    public static string BuildProofOfLocation(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_proof_of_location(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_beam_presence</c> over the C ABI.</summary>
+    public static string BuildBeamPresence(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_beam_presence(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_perception_claim</c> over the C ABI.</summary>
+    public static string BuildPerceptionClaim(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_perception_claim(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_interaction_attestation</c> over the C ABI.</summary>
+    public static string BuildInteractionAttestation(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_interaction_attestation(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_presence_attestation</c> over the C ABI.</summary>
+    public static string BuildPresenceAttestation(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_presence_attestation(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_distress_attestation</c> over the C ABI.</summary>
+    public static string BuildDistressAttestation(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_distress_attestation(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_trust_state_update</c> over the C ABI.</summary>
+    public static string BuildTrustStateUpdate(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_trust_state_update(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_key_continuity_predelegation</c> over the C ABI.</summary>
+    public static string BuildKeyContinuityPredelegation(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_key_continuity_predelegation(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_continuity_approval</c> over the C ABI.</summary>
+    public static string BuildContinuityApproval(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_continuity_approval(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_robot_identity</c> over the C ABI.</summary>
+    public static string BuildRobotIdentity(string seedB64, string paramsJson)
+        => Take(vouch_robotics_build_robot_identity(seedB64, paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_sparse_merkle_root</c> over the C ABI.</summary>
+    public static string SparseMerkleRoot(string paramsJson)
+        => Take(vouch_robotics_sparse_merkle_root(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_build_non_revocation_proof</c> over the C ABI.</summary>
+    public static string BuildNonRevocationProof(string paramsJson)
+        => Take(vouch_robotics_build_non_revocation_proof(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_non_revocation_proof</c> over the C ABI.</summary>
+    public static string VerifyNonRevocationProof(string paramsJson)
+        => Take(vouch_robotics_verify_non_revocation_proof(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_conditional_revocation</c> over the C ABI.</summary>
+    public static string VerifyConditionalRevocation(string paramsJson)
+        => Take(vouch_robotics_verify_conditional_revocation(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_conditional_revocation_active</c> over the C ABI.</summary>
+    public static string ConditionalRevocationActive(string paramsJson)
+        => Take(vouch_robotics_conditional_revocation_active(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_non_revocation</c> over the C ABI.</summary>
+    public static string VerifyNonRevocation(string paramsJson)
+        => Take(vouch_robotics_verify_non_revocation(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_bundle_trust</c> over the C ABI.</summary>
+    public static string VerifyBundleTrust(string paramsJson)
+        => Take(vouch_robotics_verify_bundle_trust(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_custody_transfer</c> over the C ABI.</summary>
+    public static string VerifyCustodyTransfer(string paramsJson)
+        => Take(vouch_robotics_verify_custody_transfer(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_custody_chain_ok</c> over the C ABI.</summary>
+    public static string CustodyChainOk(string paramsJson)
+        => Take(vouch_robotics_custody_chain_ok(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_time_quality_attestation</c> over the C ABI.</summary>
+    public static string VerifyTimeQualityAttestation(string paramsJson)
+        => Take(vouch_robotics_verify_time_quality_attestation(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_time_quality_permits</c> over the C ABI.</summary>
+    public static string TimeQualityPermits(string paramsJson)
+        => Take(vouch_robotics_time_quality_permits(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_schedule_problem</c> over the C ABI.</summary>
+    public static string ScheduleProblem(string paramsJson)
+        => Take(vouch_robotics_schedule_problem(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_autonomy_schedule</c> over the C ABI.</summary>
+    public static string VerifyAutonomySchedule(string paramsJson)
+        => Take(vouch_robotics_verify_autonomy_schedule(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_select_envelope</c> over the C ABI.</summary>
+    public static string SelectEnvelope(string paramsJson)
+        => Take(vouch_robotics_select_envelope(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_autonomy_permits</c> over the C ABI.</summary>
+    public static string AutonomyPermits(string paramsJson)
+        => Take(vouch_robotics_autonomy_permits(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_integrity_attestation_hash</c> over the C ABI.</summary>
+    public static string IntegrityAttestationHash(string paramsJson)
+        => Take(vouch_robotics_integrity_attestation_hash(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_integrity_risk_attestation</c> over the C ABI.</summary>
+    public static string VerifyIntegrityRiskAttestation(string paramsJson)
+        => Take(vouch_robotics_verify_integrity_risk_attestation(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_integrity_chain</c> over the C ABI.</summary>
+    public static string VerifyIntegrityChain(string paramsJson)
+        => Take(vouch_robotics_verify_integrity_chain(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_integrity_authority_level</c> over the C ABI.</summary>
+    public static string IntegrityAuthorityLevel(string paramsJson)
+        => Take(vouch_robotics_integrity_authority_level(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_freshness_token</c> over the C ABI.</summary>
+    public static string VerifyFreshnessToken(string paramsJson)
+        => Take(vouch_robotics_verify_freshness_token(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_epoch_gap_budget</c> over the C ABI.</summary>
+    public static string EpochGapBudget(string paramsJson)
+        => Take(vouch_robotics_epoch_gap_budget(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_epoch_acceptable</c> over the C ABI.</summary>
+    public static string EpochAcceptable(string paramsJson)
+        => Take(vouch_robotics_epoch_acceptable(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_nonce_acceptable</c> over the C ABI.</summary>
+    public static string NonceAcceptable(string paramsJson)
+        => Take(vouch_robotics_nonce_acceptable(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_decay_weight</c> over the C ABI.</summary>
+    public static string DecayWeight(string paramsJson)
+        => Take(vouch_robotics_decay_weight(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_decay_permits</c> over the C ABI.</summary>
+    public static string DecayPermits(string paramsJson)
+        => Take(vouch_robotics_decay_permits(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_region_contains</c> over the C ABI.</summary>
+    public static string RegionContains(string paramsJson)
+        => Take(vouch_robotics_region_contains(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_region_attenuates</c> over the C ABI.</summary>
+    public static string RegionAttenuates(string paramsJson)
+        => Take(vouch_robotics_region_attenuates(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_geoscoped_grant</c> over the C ABI.</summary>
+    public static string VerifyGeoscopedGrant(string paramsJson)
+        => Take(vouch_robotics_verify_geoscoped_grant(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_geoscope_permits</c> over the C ABI.</summary>
+    public static string GeoscopePermits(string paramsJson)
+        => Take(vouch_robotics_geoscope_permits(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_range_observation</c> over the C ABI.</summary>
+    public static string VerifyRangeObservation(string paramsJson)
+        => Take(vouch_robotics_verify_range_observation(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_count_consistent</c> over the C ABI.</summary>
+    public static string CountConsistent(string paramsJson)
+        => Take(vouch_robotics_count_consistent(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_location_confirmed</c> over the C ABI.</summary>
+    public static string LocationConfirmed(string paramsJson)
+        => Take(vouch_robotics_location_confirmed(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_kinematically_reachable</c> over the C ABI.</summary>
+    public static string KinematicallyReachable(string paramsJson)
+        => Take(vouch_robotics_kinematically_reachable(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_within_beam</c> over the C ABI.</summary>
+    public static string WithinBeam(string paramsJson)
+        => Take(vouch_robotics_within_beam(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_beam_presence</c> over the C ABI.</summary>
+    public static string VerifyBeamPresence(string paramsJson)
+        => Take(vouch_robotics_verify_beam_presence(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_propagate_two_body</c> over the C ABI.</summary>
+    public static string PropagateTwoBody(string paramsJson)
+        => Take(vouch_robotics_propagate_two_body(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_reachable_two_body</c> over the C ABI.</summary>
+    public static string ReachableTwoBody(string paramsJson)
+        => Take(vouch_robotics_reachable_two_body(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_perception_claim</c> over the C ABI.</summary>
+    public static string VerifyPerceptionClaim(string paramsJson)
+        => Take(vouch_robotics_verify_perception_claim(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_cross_check_perception</c> over the C ABI.</summary>
+    public static string CrossCheckPerception(string paramsJson)
+        => Take(vouch_robotics_cross_check_perception(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_interaction_attestation</c> over the C ABI.</summary>
+    public static string VerifyInteractionAttestation(string paramsJson)
+        => Take(vouch_robotics_verify_interaction_attestation(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_node_standing</c> over the C ABI.</summary>
+    public static string NodeStanding(string paramsJson)
+        => Take(vouch_robotics_node_standing(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_expected_range_m</c> over the C ABI.</summary>
+    public static string ExpectedRangeM(string paramsJson)
+        => Take(vouch_robotics_expected_range_m(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_radial_velocity_mps</c> over the C ABI.</summary>
+    public static string RadialVelocityMps(string paramsJson)
+        => Take(vouch_robotics_radial_velocity_mps(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_expected_doppler_hz</c> over the C ABI.</summary>
+    public static string ExpectedDopplerHz(string paramsJson)
+        => Take(vouch_robotics_expected_doppler_hz(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_check_presence</c> over the C ABI.</summary>
+    public static string CheckPresence(string paramsJson)
+        => Take(vouch_robotics_check_presence(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_presence_attestation</c> over the C ABI.</summary>
+    public static string VerifyPresenceAttestation(string paramsJson)
+        => Take(vouch_robotics_verify_presence_attestation(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_provenance_attestation_id</c> over the C ABI.</summary>
+    public static string ProvenanceAttestationId(string paramsJson)
+        => Take(vouch_robotics_provenance_attestation_id(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_provenance_chain</c> over the C ABI.</summary>
+    public static string VerifyProvenanceChain(string paramsJson)
+        => Take(vouch_robotics_verify_provenance_chain(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_distress_attestation</c> over the C ABI.</summary>
+    public static string VerifyDistressAttestation(string paramsJson)
+        => Take(vouch_robotics_verify_distress_attestation(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_is_quarantined</c> over the C ABI.</summary>
+    public static string IsQuarantined(string paramsJson)
+        => Take(vouch_robotics_is_quarantined(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_trust_state_update</c> over the C ABI.</summary>
+    public static string VerifyTrustStateUpdate(string paramsJson)
+        => Take(vouch_robotics_verify_trust_state_update(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_accept_trust_state_update</c> over the C ABI.</summary>
+    public static string AcceptTrustStateUpdate(string paramsJson)
+        => Take(vouch_robotics_accept_trust_state_update(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_key_continuity</c> over the C ABI.</summary>
+    public static string VerifyKeyContinuity(string paramsJson)
+        => Take(vouch_robotics_verify_key_continuity(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_preserves_or_narrows</c> over the C ABI.</summary>
+    public static string PreservesOrNarrows(string paramsJson)
+        => Take(vouch_robotics_preserves_or_narrows(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_robot_identity_chain</c> over the C ABI.</summary>
+    public static string VerifyRobotIdentityChain(string paramsJson)
+        => Take(vouch_robotics_verify_robot_identity_chain(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_verify_chain_against_head</c> over the C ABI.</summary>
+    public static string VerifyChainAgainstHead(string paramsJson)
+        => Take(vouch_robotics_verify_chain_against_head(paramsJson, out var err), err);
+
+    /// <summary>Core <c>robotics_validate_safety_summary</c> over the C ABI.</summary>
+    public static string ValidateSafetySummary(string paramsJson)
+        => Take(vouch_robotics_validate_safety_summary(paramsJson, out var err), err);
 }

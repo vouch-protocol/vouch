@@ -279,9 +279,23 @@ pub fn build_escrow_receipt(
 /// Ed25519 public key. The proof must be bound to the receipt's issuer
 /// (proofPurpose "assertionMethod", a verificationMethod of the escrow's DID),
 /// the subject must name the `agent` and carry the `committedDigest`, and
-/// `depositedAt` must be a protocol time. Returns `(ok, subject)`.
+/// `depositedAt` must be a protocol time. A proof that carries an `@context` is
+/// refused: an escrow never writes one, and with one the same signed receipt
+/// would have a second form with different bytes. Returns `(ok, subject)`.
 pub fn verify_escrow_receipt(receipt: &Value, escrow_public_key: &[u8]) -> (bool, Option<Value>) {
     if !type_list(receipt).iter().any(|t| t == ESCROW_RECEIPT_TYPE) {
+        return (false, None);
+    }
+    let has_context = |item: &Value| {
+        item.as_object()
+            .is_some_and(|proof| proof.contains_key("@context"))
+    };
+    let proof_carries_context = match receipt.get("proof") {
+        Some(Value::Array(items)) => items.iter().any(has_context),
+        Some(item) => has_context(item),
+        None => false,
+    };
+    if proof_carries_context {
         return (false, None);
     }
     // The receipt's proof must be the escrow's own assertion.
@@ -1241,6 +1255,23 @@ mod tests {
         .unwrap();
         let (ok, _) = verify_escrow_receipt(&receipt, &escrow_pub);
         assert!(ok);
+
+        // The same signed receipt with the document's @context copied into its
+        // proof still passes general Data Integrity verification, but an escrow
+        // never writes one, so the escrow receipt check refuses it.
+        let mut second = receipt.clone();
+        let context = second["@context"].clone();
+        second["proof"]["@context"] = context.clone();
+        assert!(data_integrity::verify_proof(&second, &escrow_pub).unwrap());
+        assert_eq!(verify_escrow_receipt(&second, &escrow_pub), (false, None));
+        let mut in_a_list = receipt.clone();
+        let mut listed = in_a_list["proof"].clone();
+        listed["@context"] = context;
+        in_a_list["proof"] = Value::Array(vec![listed]);
+        assert_eq!(
+            verify_escrow_receipt(&in_a_list, &escrow_pub),
+            (false, None)
+        );
 
         let opts = SignReasonedActionOptions {
             include_reasoning: true,

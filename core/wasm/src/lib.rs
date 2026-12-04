@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
 use vouch_core::{
-    authority_state, credentials, data_integrity, delegation, hybrid, keys, multikey, pq,
+    authority_state, credentials, data_integrity, delegation, hybrid, keys, lineage, multikey, pq,
     reasoning, robotics_json as rjson, status_list, threshold_json,
 };
 
@@ -49,6 +49,25 @@ fn log_clock() -> vouch_core::did_webvh::LogClock {
     }
 }
 
+/// The host clock as a protocol time, for robotics verifiers whose caller gives
+/// no `now`: Date.now() in WebAssembly, the system clock in a native build of
+/// this crate. The core never skips a window check for want of a clock.
+fn host_now_iso() -> String {
+    #[cfg(target_arch = "wasm32")]
+    let secs = (date_now() / 1000.0).floor() as i64;
+    #[cfg(not(target_arch = "wasm32"))]
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    vouch_core::time::epoch_seconds_to_iso(secs)
+}
+
+/// A caller's `now`, or the JavaScript clock when none is given.
+fn now_or_host(now_iso: Option<String>) -> String {
+    now_iso.unwrap_or_else(host_now_iso)
+}
+
 fn parse(s: &str) -> Result<Value, JsError> {
     serde_json::from_str(s).map_err(|e| JsError::new(&format!("json: {e}")))
 }
@@ -69,6 +88,21 @@ fn skew_arg(v: &JsValue) -> Result<i64, JsError> {
         ));
     }
     Ok(n as i64)
+}
+
+/// An authority epoch from JavaScript: a whole number from 0 to 2^53-1.
+/// Anything else (a fraction, NaN, a negative, 2^31, 2^32 + 5) is refused
+/// rather than truncated to 32 bits.
+fn epoch_arg(v: f64, name: &str) -> Result<i64, JsError> {
+    if !v.is_finite()
+        || v.fract() != 0.0
+        || !(0.0..=authority_state::MAX_AUTHORITY_EPOCH as f64).contains(&v)
+    {
+        return Err(JsError::new(&format!(
+            "{name} must be a whole number from 0 to 2^53-1"
+        )));
+    }
+    Ok(v as i64)
 }
 
 /// A flag from JavaScript: a real boolean, never a truthy or falsy value.
@@ -657,7 +691,7 @@ pub fn check_credential_status(
 pub fn build_authority_state(
     issuer_did: &str,
     credential_id: &str,
-    authority_epoch: i32,
+    authority_epoch: f64,
     status: &str,
     valid_from: &str,
     valid_until: &str,
@@ -666,7 +700,7 @@ pub fn build_authority_state(
     let opts = authority_state::BuildAuthorityStateOptions {
         issuer_did: issuer_did.to_string(),
         credential_id: credential_id.to_string(),
-        authority_epoch: authority_epoch as i64,
+        authority_epoch: epoch_arg(authority_epoch, "authorityEpoch")?,
         status: status.to_string(),
         valid_from: valid_from.to_string(),
         valid_until: valid_until.to_string(),
@@ -682,7 +716,7 @@ pub fn build_authority_state(
 pub fn sign_authority_state(
     issuer_did: &str,
     credential_id: &str,
-    authority_epoch: i32,
+    authority_epoch: f64,
     status: &str,
     valid_from: &str,
     valid_until: &str,
@@ -694,7 +728,7 @@ pub fn sign_authority_state(
     let opts = authority_state::BuildAuthorityStateOptions {
         issuer_did: issuer_did.to_string(),
         credential_id: credential_id.to_string(),
-        authority_epoch: authority_epoch as i64,
+        authority_epoch: epoch_arg(authority_epoch, "authorityEpoch")?,
         status: status.to_string(),
         valid_from: valid_from.to_string(),
         valid_until: valid_until.to_string(),
@@ -717,6 +751,7 @@ pub fn verify_authority_state(
     now_iso: &str,
     clock_skew_seconds: JsValue,
 ) -> Result<String, JsError> {
+    authority_state::check_epoch_literal(credential_json).map_err(jerr)?;
     let r = authority_state::verify(
         &parse(credential_json)?,
         &b64d(public_b64)?,
@@ -732,9 +767,11 @@ pub fn verify_authority_state(
 
 /// Read credentialSubject.authorityEpoch without verifying the proof.
 #[wasm_bindgen(js_name = readAuthorityEpoch)]
-pub fn read_authority_epoch(credential_json: &str) -> Result<i32, JsError> {
+pub fn read_authority_epoch(credential_json: &str) -> Result<f64, JsError> {
+    authority_state::check_epoch_literal(credential_json).map_err(jerr)?;
     let epoch = authority_state::read_authority_epoch(&parse(credential_json)?).map_err(jerr)?;
-    Ok(epoch as i32)
+    // 0..2^53-1, so the conversion to a JavaScript number is exact.
+    Ok(epoch as f64)
 }
 
 /// Read credentialSubject.status without verifying the proof.
@@ -749,19 +786,142 @@ pub fn read_authority_status(credential_json: &str) -> Result<String, JsError> {
 #[wasm_bindgen(js_name = evaluateAuthorityFreshness)]
 pub fn evaluate_authority_freshness(
     tier: &str,
-    voucher_epoch: Option<i32>,
-    last_seen_epoch: Option<i32>,
+    voucher_epoch: Option<f64>,
+    last_seen_epoch: Option<f64>,
     current_status: Option<String>,
     live_cosign_ok: Option<bool>,
-) -> String {
+) -> Result<String, JsError> {
+    // An epoch that is not a whole number from 0 to 2^53-1 is refused, never
+    // truncated or wrapped into a different number.
+    let voucher_epoch = voucher_epoch
+        .map(|e| epoch_arg(e, "voucherEpoch"))
+        .transpose()?;
+    let last_seen_epoch = last_seen_epoch
+        .map(|e| epoch_arg(e, "lastSeenEpoch"))
+        .transpose()?;
     let verdict = authority_state::evaluate_authority_freshness(
         tier,
-        voucher_epoch.map(|e| e as i64),
-        last_seen_epoch.map(|e| e as i64),
+        voucher_epoch,
+        last_seen_epoch,
         current_status.as_deref(),
         live_cosign_ok,
-    );
-    json!({ "allow": verdict.allow, "tier": verdict.tier, "reason": verdict.reason }).to_string()
+    )
+    .map_err(jerr)?;
+    Ok(
+        json!({ "allow": verdict.allow, "tier": verdict.tier, "reason": verdict.reason })
+            .to_string(),
+    )
+}
+
+/// Verify an AuthorityState under its own issuer's key. `trustedJson` is
+/// {DID: base64 key, or null for a did:key} or a list of did:key DIDs, or
+/// null; `publicB64` (or null) is a key taken on the caller's word, for which
+/// `issuerDid` names the issuer the state must name. With neither, only a
+/// did:key issuer verifies, under its own key. Text with a key named twice is
+/// refused. Returns {valid, passport} where passport is {issuerDid,
+/// subjectDid, authorityEpoch, status, validFrom, validUntil} or null.
+#[wasm_bindgen(js_name = verifyAuthorityStateBound)]
+pub fn verify_authority_state_bound(
+    credential_json: &str,
+    trusted_json: Option<String>,
+    public_b64: Option<String>,
+    issuer_did: Option<String>,
+    now_iso: &str,
+    clock_skew_seconds: JsValue,
+) -> Result<String, JsError> {
+    let skew = skew_arg(&clock_skew_seconds)?;
+    let trusted = match trusted_json {
+        Some(t) => Some(authority_state::trusted_authorities_from_json(&parse(&t)?).map_err(jerr)?),
+        None => None,
+    };
+    let key = public_b64.as_deref().map(b64d).transpose()?;
+    let passport = authority_state::verify_authority_state_bound_text(
+        credential_json,
+        key.as_deref(),
+        trusted.as_ref(),
+        issuer_did.as_deref(),
+        now_iso,
+        skew,
+    )
+    .map_err(jerr)?;
+    Ok(json!({
+        "valid": passport.is_some(),
+        "passport": passport.map(|p| p.to_json()),
+    })
+    .to_string())
+}
+
+/// The content digest of an AuthorityState ("u" + base64url_nopad(0x12 0x20 ||
+/// SHA-256(JCS(credential without proof)))), what a heartbeat signs as
+/// authorityStateDigest and a SessionVoucher records. Text with a key named
+/// twice is refused with an error.
+#[wasm_bindgen(js_name = authorityStateDigest)]
+pub fn authority_state_digest(credential_json: &str) -> Result<String, JsError> {
+    authority_state::authority_state_digest_text(credential_json).map_err(jerr)
+}
+
+/// Why a voucher's authority fields (authorityStateDigest, authorityEpoch,
+/// authorityStatus, authorityIssuer: all four or none) are not well formed,
+/// given its credentialSubject, or null. A lone authorityEpoch is no problem
+/// and counts as no authority.
+#[wasm_bindgen(js_name = voucherAuthorityProblem)]
+pub fn voucher_authority_problem(subject_json: &str) -> Result<Option<String>, JsError> {
+    Ok(authority_state::voucher_authority_problem(&parse(
+        subject_json,
+    )?))
+}
+
+/// A voucher's authority record {digest, epoch, status, issuer}, or null when
+/// it carries none (a lone authorityEpoch counts as none).
+#[wasm_bindgen(js_name = voucherAuthority)]
+pub fn voucher_authority(voucher_json: &str) -> Result<String, JsError> {
+    Ok(authority_state::voucher_authority_json(&parse(voucher_json)?).to_string())
+}
+
+/// Check the AuthorityState attached to a call (text, or null) against the
+/// trusted authorities and the call's voucher (or null): {ok, reason,
+/// passport}. Reasons: authority_state_missing, authority_issuer_untrusted,
+/// authority_state_digest_mismatch.
+#[wasm_bindgen(js_name = checkAttachedAuthorityState)]
+pub fn check_attached_authority_state(
+    state_json: Option<String>,
+    trusted_json: &str,
+    voucher_json: Option<String>,
+    caller: Option<String>,
+    now_iso: &str,
+    clock_skew_seconds: JsValue,
+) -> Result<String, JsError> {
+    let skew = skew_arg(&clock_skew_seconds)?;
+    let trusted =
+        authority_state::trusted_authorities_from_json(&parse(trusted_json)?).map_err(jerr)?;
+    let voucher = voucher_json.as_deref().map(parse).transpose()?;
+    let verdict = authority_state::check_attached_authority_state_text(
+        state_json.as_deref(),
+        &trusted,
+        voucher.as_ref(),
+        caller.as_deref(),
+        now_iso,
+        skew,
+    )
+    .map_err(jerr)?;
+    Ok(match verdict {
+        Ok(p) => json!({"ok": true, "reason": null, "passport": p.to_json()}),
+        Err(reason) => json!({"ok": false, "reason": reason, "passport": null}),
+    }
+    .to_string())
+}
+
+/// Check a heartbeat equivocation proof against the agent's key (a did:key
+/// DID or the raw key in base64). Returns {valid, reason}; reason is
+/// equivocation_proven or the shared refusal reason.
+#[wasm_bindgen(js_name = verifyEquivocationProof)]
+pub fn verify_equivocation_proof(proof_json: &str, public_key: &str) -> Result<String, JsError> {
+    let proof = parse(proof_json)?;
+    Ok(
+        lineage::verify_equivocation_proof_text_key(&proof, public_key)
+            .to_json()
+            .to_string(),
+    )
 }
 
 /// Library version (matches the crate version).
@@ -783,8 +943,18 @@ pub fn robotics_mint_identity(robot_seed_b64: &str, params_json: &str) -> Result
 pub fn robotics_verify_identity(
     credential_json: &str,
     robot_public_b64: &str,
+    issuer_did: Option<String>,
+    hardware_root_mb: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, JsError> {
-    rjson::verify_robot_identity(credential_json, &b64d(robot_public_b64)?).map_err(jerr)
+    rjson::verify_robot_identity(
+        credential_json,
+        &b64d(robot_public_b64)?,
+        issuer_did.as_deref(),
+        hardware_root_mb.as_deref(),
+        &now_or_host(now_iso),
+    )
+    .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsConfigHash)]
 pub fn robotics_config_hash(config_json: &str) -> Result<String, JsError> {
@@ -802,11 +972,15 @@ pub fn robotics_verify_provenance(
     attestation_json: &str,
     public_b64: &str,
     config_json: Option<String>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_provenance_attestation(
         attestation_json,
         &b64d(public_b64)?,
         config_json.as_deref(),
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
     )
     .map_err(jerr)
 }
@@ -815,8 +989,23 @@ pub fn robotics_build_scope(signer_seed_b64: &str, params_json: &str) -> Result<
     rjson::build_physical_scope_credential(&b64d(signer_seed_b64)?, params_json).map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsCheckAction)]
-pub fn robotics_check_action(scope_json: &str, action_json: &str) -> Result<String, JsError> {
-    rjson::check_physical_action(scope_json, action_json).map_err(jerr)
+pub fn robotics_check_action(
+    scope_credential_json: &str,
+    action_json: &str,
+    public_b64: &str,
+    issuer_did: Option<String>,
+    robot_did: Option<String>,
+    now_iso: Option<String>,
+) -> Result<String, JsError> {
+    rjson::check_physical_action(
+        scope_credential_json,
+        action_json,
+        &b64d(public_b64)?,
+        issuer_did.as_deref(),
+        robot_did.as_deref(),
+        &now_or_host(now_iso),
+    )
+    .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsAttenuates)]
 pub fn robotics_attenuates(parent_json: &str, child_json: &str) -> Result<bool, JsError> {
@@ -847,14 +1036,20 @@ pub fn robotics_build_accept(
 pub fn robotics_verify_accept(
     accept_json: &str,
     accept_public_b64: &str,
-    expected_nonce: &str,
+    hello_json: &str,
+    expected_nonce: Option<String>,
     policy_json: Option<String>,
+    responder_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_accept(
         accept_json,
         &b64d(accept_public_b64)?,
-        expected_nonce,
+        hello_json,
+        expected_nonce.as_deref(),
         policy_json.as_deref(),
+        responder_did.as_deref(),
+        &now_or_host(now_iso),
     )
     .map_err(jerr)
 }
@@ -871,14 +1066,16 @@ pub fn robotics_build_confirm(
 pub fn robotics_verify_confirm(
     confirm_json: &str,
     confirm_public_b64: &str,
-    session_id: &str,
-    expected_nonce: &str,
+    accept_json: &str,
+    initiator_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<bool, JsError> {
     rjson::verify_confirm(
         confirm_json,
         &b64d(confirm_public_b64)?,
-        session_id,
-        expected_nonce,
+        accept_json,
+        initiator_did.as_deref(),
+        &now_or_host(now_iso),
     )
     .map_err(jerr)
 }
@@ -928,11 +1125,15 @@ pub fn robotics_verify_killswitch(
     credential_json: &str,
     public_b64: &str,
     trusted_authorities_json: Option<String>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_killswitch_credential(
         credential_json,
         &b64d(public_b64)?,
         trusted_authorities_json.as_deref(),
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
     )
     .map_err(jerr)
 }
@@ -955,17 +1156,31 @@ pub fn robotics_decode_passport(uri: &str) -> Result<String, JsError> {
 pub fn robotics_verify_passport(
     passport_json: &str,
     public_b64: &str,
-    now_iso: &str,
+    now_iso: Option<String>,
+    issuer_did: Option<String>,
 ) -> Result<String, JsError> {
-    rjson::verify_passport(passport_json, &b64d(public_b64)?, now_iso).map_err(jerr)
+    rjson::verify_passport(
+        passport_json,
+        &b64d(public_b64)?,
+        &now_or_host(now_iso),
+        issuer_did.as_deref(),
+    )
+    .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsVerifyPassportUri)]
 pub fn robotics_verify_passport_uri(
     uri: &str,
     public_b64: &str,
-    now_iso: &str,
+    now_iso: Option<String>,
+    issuer_did: Option<String>,
 ) -> Result<String, JsError> {
-    rjson::verify_passport_uri(uri, &b64d(public_b64)?, now_iso).map_err(jerr)
+    rjson::verify_passport_uri(
+        uri,
+        &b64d(public_b64)?,
+        &now_or_host(now_iso),
+        issuer_did.as_deref(),
+    )
+    .map_err(jerr)
 }
 
 // Liveness heartbeat (Phase 5.7).
@@ -988,8 +1203,16 @@ pub fn robotics_build_heartbeat(
 pub fn robotics_verify_heartbeat(
     credential_json: &str,
     robot_public_b64: &str,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, JsError> {
-    rjson::verify_robot_heartbeat(credential_json, &b64d(robot_public_b64)?).map_err(jerr)
+    rjson::verify_robot_heartbeat(
+        credential_json,
+        &b64d(robot_public_b64)?,
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
+    )
+    .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsIsLive)]
 pub fn robotics_is_live(
@@ -1066,8 +1289,18 @@ pub fn robotics_build_safety_record(
 pub fn robotics_verify_safety_record(
     credential_json: &str,
     public_b64: &str,
+    entries_json: Option<String>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, JsError> {
-    rjson::verify_safety_record(credential_json, &b64d(public_b64)?).map_err(jerr)
+    rjson::verify_safety_record(
+        credential_json,
+        &b64d(public_b64)?,
+        entries_json.as_deref(),
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
+    )
+    .map_err(jerr)
 }
 
 // Perception provenance (Phase 5.10).
@@ -1097,10 +1330,18 @@ pub fn robotics_build_perception(
 pub fn robotics_verify_perception(
     credential_json: &str,
     public_b64: &str,
-    frame_b64: Option<String>,
+    frame_mb: Option<String>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, JsError> {
-    rjson::verify_perception_attestation(credential_json, &b64d(public_b64)?, frame_b64.as_deref())
-        .map_err(jerr)
+    rjson::verify_perception_attestation(
+        credential_json,
+        &b64d(public_b64)?,
+        frame_mb.as_deref(),
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
+    )
+    .map_err(jerr)
 }
 
 // Delegation lease (Phase 5.11).
@@ -1114,18 +1355,25 @@ pub fn robotics_verify_lease(
     public_b64: &str,
     now_iso: Option<String>,
     parent_scope_json: Option<String>,
+    issuer_did: Option<String>,
+    expected_robot: Option<String>,
 ) -> Result<String, JsError> {
+    // No `now` means the JavaScript clock; an empty or malformed `now` is an
+    // error. The lease must be for `expected_robot` (required).
+    let robot = expected_robot.ok_or_else(|| JsError::new("expected_robot is required"))?;
     rjson::verify_delegation_lease(
         credential_json,
         &b64d(public_b64)?,
-        now_iso.as_deref(),
+        &now_or_host(now_iso),
         parent_scope_json.as_deref(),
+        issuer_did.as_deref(),
+        &robot,
     )
     .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsLeasePermits)]
 pub fn robotics_lease_permits(params_json: &str) -> Result<bool, JsError> {
-    rjson::lease_permits(params_json).map_err(jerr)
+    rjson::lease_permits(params_json, &host_now_iso()).map_err(jerr)
 }
 
 // Physical quorum (Phase 5.12).
@@ -1138,7 +1386,7 @@ pub fn robotics_build_action_approval(
 }
 #[wasm_bindgen(js_name = roboticsVerifyActionAuthorization)]
 pub fn robotics_verify_action_authorization(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_action_authorization(params_json).map_err(jerr)
+    rjson::verify_action_authorization(params_json, &host_now_iso()).map_err(jerr)
 }
 
 // Robot lifecycle (Phase 5.13).
@@ -1153,12 +1401,22 @@ pub fn robotics_build_ownership_transfer(
 pub fn robotics_verify_ownership_transfer(
     credential_json: &str,
     public_b64: &str,
+    issuer_did: Option<String>,
+    robot_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, JsError> {
-    rjson::verify_ownership_transfer(credential_json, &b64d(public_b64)?).map_err(jerr)
+    rjson::verify_ownership_transfer(
+        credential_json,
+        &b64d(public_b64)?,
+        issuer_did.as_deref(),
+        robot_did.as_deref(),
+        &now_or_host(now_iso),
+    )
+    .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsVerifyCustodyChain)]
 pub fn robotics_verify_custody_chain(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_custody_chain(params_json).map_err(jerr)
+    rjson::verify_custody_chain(params_json, &host_now_iso()).map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsBuildKeyRotation)]
 pub fn robotics_build_key_rotation(
@@ -1171,12 +1429,20 @@ pub fn robotics_build_key_rotation(
 pub fn robotics_verify_key_rotation(
     credential_json: &str,
     old_public_b64: &str,
+    robot_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, JsError> {
-    rjson::verify_key_rotation(credential_json, &b64d(old_public_b64)?).map_err(jerr)
+    rjson::verify_key_rotation(
+        credential_json,
+        &b64d(old_public_b64)?,
+        robot_did.as_deref(),
+        &now_or_host(now_iso),
+    )
+    .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsVerifyKeyHistory)]
 pub fn robotics_verify_key_history(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_key_history(params_json).map_err(jerr)
+    rjson::verify_key_history(params_json, &host_now_iso()).map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsBuildDecommission)]
 pub fn robotics_build_decommission(
@@ -1190,11 +1456,15 @@ pub fn robotics_verify_decommission(
     credential_json: &str,
     public_b64: &str,
     trusted_authorities_json: Option<String>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_decommission(
         credential_json,
         &b64d(public_b64)?,
         trusted_authorities_json.as_deref(),
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
     )
     .map_err(jerr)
 }
@@ -1220,8 +1490,16 @@ pub fn robotics_build_conformance_attestation(
 pub fn robotics_verify_conformance_attestation(
     credential_json: &str,
     public_b64: &str,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, JsError> {
-    rjson::verify_conformance_attestation(credential_json, &b64d(public_b64)?).map_err(jerr)
+    rjson::verify_conformance_attestation(
+        credential_json,
+        &b64d(public_b64)?,
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
+    )
+    .map_err(jerr)
 }
 
 // --------------------------------------------------------------------------
@@ -1275,13 +1553,21 @@ pub fn robotics_verify_robot_credential(
     credential_json: &str,
     ed25519_public_b64: &str,
     mldsa44_public_b64: Option<String>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<bool, JsError> {
     let ml = match mldsa44_public_b64 {
-        Some(s) => Some(b64d(&s)?),
+        Some(b) => Some(b64d(&b)?),
         None => None,
     };
-    rjson::verify_robot_credential(credential_json, &b64d(ed25519_public_b64)?, ml.as_deref())
-        .map_err(jerr)
+    rjson::verify_robot_credential(
+        credential_json,
+        &b64d(ed25519_public_b64)?,
+        ml.as_deref(),
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
+    )
+    .map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsMigrateToPq)]
@@ -1313,15 +1599,24 @@ pub fn robotics_build_embodiment(
 pub fn robotics_verify_embodiment(
     credential_json: &str,
     agent_public_b64: &str,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, JsError> {
-    rjson::verify_embodiment(credential_json, &b64d(agent_public_b64)?).map_err(jerr)
+    rjson::verify_embodiment(
+        credential_json,
+        &b64d(agent_public_b64)?,
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
+    )
+    .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsVerifyContinuityChain)]
 pub fn robotics_verify_continuity_chain(
     params_json: &str,
     agent_public_b64: &str,
 ) -> Result<String, JsError> {
-    rjson::verify_continuity_chain(params_json, &b64d(agent_public_b64)?).map_err(jerr)
+    rjson::verify_continuity_chain(params_json, &b64d(agent_public_b64)?, &host_now_iso())
+        .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsCheckNoFork)]
 pub fn robotics_check_no_fork(params_json: &str) -> Result<String, JsError> {
@@ -1339,12 +1634,20 @@ pub fn robotics_build_handoff(
 pub fn robotics_verify_handoff(
     credential_json: &str,
     receiver_public_b64: &str,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, JsError> {
-    rjson::verify_handoff(credential_json, &b64d(receiver_public_b64)?).map_err(jerr)
+    rjson::verify_handoff(
+        credential_json,
+        &b64d(receiver_public_b64)?,
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
+    )
+    .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsVerifyHandoffChain)]
 pub fn robotics_verify_handoff_chain(params_json: &str) -> Result<String, JsError> {
-    rjson::verify_handoff_chain(params_json).map_err(jerr)
+    rjson::verify_handoff_chain(params_json, &host_now_iso()).map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsHolderAt)]
 pub fn robotics_holder_at(params_json: &str) -> Result<String, JsError> {
@@ -1367,7 +1670,12 @@ pub fn robotics_verify_access_grant(
     credential_json: &str,
     operator_public_b64: &str,
 ) -> Result<String, JsError> {
-    rjson::verify_access_grant(credential_json, &b64d(operator_public_b64)?).map_err(jerr)
+    rjson::verify_access_grant(
+        credential_json,
+        &b64d(operator_public_b64)?,
+        &host_now_iso(),
+    )
+    .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsBuildAccessRequest)]
 pub fn robotics_build_access_request(
@@ -1386,6 +1694,7 @@ pub fn robotics_authorize_access(
         params_json,
         &b64d(operator_public_b64)?,
         &b64d(robot_public_b64)?,
+        &host_now_iso(),
     )
     .map_err(jerr)
 }
@@ -1414,12 +1723,16 @@ pub fn robotics_build_fused_attestation(
 pub fn robotics_verify_fused_attestation(
     credential_json: &str,
     public_b64: &str,
-    fused_output_b64: Option<String>,
+    fused_output_mb: Option<String>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, JsError> {
     rjson::verify_fused_attestation(
         credential_json,
         &b64d(public_b64)?,
-        fused_output_b64.as_deref(),
+        fused_output_mb.as_deref(),
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
     )
     .map_err(jerr)
 }
@@ -1440,12 +1753,20 @@ pub fn robotics_build_wear_attestation(
 pub fn robotics_verify_wear_attestation(
     credential_json: &str,
     public_b64: &str,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, JsError> {
-    rjson::verify_wear_attestation(credential_json, &b64d(public_b64)?).map_err(jerr)
+    rjson::verify_wear_attestation(
+        credential_json,
+        &b64d(public_b64)?,
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
+    )
+    .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsVerifyWearChain)]
 pub fn robotics_verify_wear_chain(params_json: &str, public_b64: &str) -> Result<String, JsError> {
-    rjson::verify_wear_chain(params_json, &b64d(public_b64)?).map_err(jerr)
+    rjson::verify_wear_chain(params_json, &b64d(public_b64)?, &host_now_iso()).map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsAttenuateForWear)]
 pub fn robotics_attenuate_for_wear(params_json: &str) -> Result<String, JsError> {
@@ -1469,7 +1790,8 @@ pub fn robotics_verify_consent_token(
     params_json: &str,
     bystander_public_b64: &str,
 ) -> Result<String, JsError> {
-    rjson::verify_consent_token(params_json, &b64d(bystander_public_b64)?).map_err(jerr)
+    rjson::verify_consent_token(params_json, &b64d(bystander_public_b64)?, &host_now_iso())
+        .map_err(jerr)
 }
 #[wasm_bindgen(js_name = roboticsBuildConsentEvidence)]
 pub fn robotics_build_consent_evidence(
@@ -1483,7 +1805,8 @@ pub fn robotics_verify_consent_evidence(
     params_json: &str,
     robot_public_b64: &str,
 ) -> Result<String, JsError> {
-    rjson::verify_consent_evidence(params_json, &b64d(robot_public_b64)?).map_err(jerr)
+    rjson::verify_consent_evidence(params_json, &b64d(robot_public_b64)?, &host_now_iso())
+        .map_err(jerr)
 }
 
 #[wasm_bindgen(js_name = roboticsBuildSafetyEvidence)]
@@ -1499,9 +1822,221 @@ pub fn robotics_verify_safety_evidence(
     credential_json: &str,
     robot_public_b64: &str,
     entries_json: &str,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, JsError> {
-    rjson::verify_safety_evidence(credential_json, &b64d(robot_public_b64)?, entries_json)
-        .map_err(jerr)
+    rjson::verify_safety_evidence(
+        credential_json,
+        &b64d(robot_public_b64)?,
+        entries_json,
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
+    )
+    .map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildBlackboxHead)]
+pub fn robotics_build_blackbox_head(
+    robot_seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_blackbox_head(&b64d(robot_seed_b64)?, params_json).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyBlackboxHead)]
+pub fn robotics_verify_blackbox_head(
+    params_json: &str,
+    robot_public_b64: &str,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
+) -> Result<String, JsError> {
+    rjson::verify_blackbox_head(
+        params_json,
+        &b64d(robot_public_b64)?,
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
+    )
+    .map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyPerceptionSegment)]
+pub fn robotics_verify_perception_segment(
+    params_json: &str,
+    public_b64: &str,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
+) -> Result<String, JsError> {
+    rjson::verify_perception_segment(
+        params_json,
+        &b64d(public_b64)?,
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
+    )
+    .map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildRelease)]
+pub fn robotics_build_release(
+    releaser_seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_release(&b64d(releaser_seed_b64)?, params_json).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyLeaseChain)]
+pub fn robotics_verify_lease_chain(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_lease_chain(params_json, &host_now_iso()).map_err(jerr)
+}
+
+// --------------------------------------------------------------------------
+// Robotics parity: ODD, human handover, PAD-120 validity witness, verified
+// snapshot freshness, signed status check, passport summary. Each verify takes
+// one params object (credential(s), `publicKeys` {did: base64url key}, optional
+// `now`, else the host clock); each builder takes the signer seed (base64).
+// --------------------------------------------------------------------------
+
+#[wasm_bindgen(js_name = roboticsBuildOddCredential)]
+pub fn robotics_build_odd_credential(
+    operator_seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_odd_credential(&b64d(operator_seed_b64)?, params_json).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildOddConformance)]
+pub fn robotics_build_odd_conformance(
+    robot_seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_odd_conformance(&b64d(robot_seed_b64)?, params_json).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildHumanHandover)]
+pub fn robotics_build_human_handover(
+    robot_seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_human_handover(&b64d(robot_seed_b64)?, params_json).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildHandoverAck)]
+pub fn robotics_build_handover_ack(
+    recipient_seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_handover_ack(&b64d(recipient_seed_b64)?, params_json).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildValidityRoot)]
+pub fn robotics_build_validity_root(
+    authority_seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_validity_root(&b64d(authority_seed_b64)?, params_json).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyOddCredential)]
+pub fn robotics_verify_odd_credential(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_odd_credential(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyOddConformance)]
+pub fn robotics_verify_odd_conformance(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_odd_conformance(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyHumanHandover)]
+pub fn robotics_verify_human_handover(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_human_handover(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyHandoverAck)]
+pub fn robotics_verify_handover_ack(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_handover_ack(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyValidityWitness)]
+pub fn robotics_verify_validity_witness(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_validity_witness(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsEvaluateSnapshotFreshness)]
+pub fn robotics_evaluate_snapshot_freshness(params_json: &str) -> Result<String, JsError> {
+    rjson::evaluate_snapshot_freshness(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsCheckCredentialStatusSigned)]
+pub fn robotics_check_credential_status_signed(params_json: &str) -> Result<String, JsError> {
+    rjson::check_credential_status_signed(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyPassportSummary)]
+pub fn robotics_verify_passport_summary(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_passport_summary(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsCheckInDomain)]
+pub fn robotics_check_in_domain(params_json: &str) -> Result<String, JsError> {
+    rjson::check_in_domain(params_json).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildValidityWitness)]
+pub fn robotics_build_validity_witness(params_json: &str) -> Result<String, JsError> {
+    rjson::build_validity_witness(params_json).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildSwarmMembership)]
+pub fn robotics_build_swarm_membership(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_swarm_membership(&b64d(seed_b64)?, params_json).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifySwarmMembership)]
+pub fn robotics_verify_swarm_membership(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_swarm_membership(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildCollectiveAction)]
+pub fn robotics_build_collective_action(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_collective_action(&b64d(seed_b64)?, params_json).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyCollectiveAction)]
+pub fn robotics_verify_collective_action(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_collective_action(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildControlHandoff)]
+pub fn robotics_build_control_handoff(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_control_handoff(&b64d(seed_b64)?, params_json).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyControlHandoff)]
+pub fn robotics_verify_control_handoff(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_control_handoff(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyControlChain)]
+pub fn robotics_verify_control_chain(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_control_chain(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsControllerAt)]
+pub fn robotics_controller_at(params_json: &str) -> Result<String, JsError> {
+    rjson::controller_at(params_json).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsCheckControlContinuity)]
+pub fn robotics_check_control_continuity(params_json: &str) -> Result<String, JsError> {
+    rjson::check_control_continuity(params_json).map_err(jerr)
 }
 
 // --------------------------------------------------------------------------
@@ -1731,4 +2266,532 @@ pub fn reasoning_reseal_intent(
     )
     .map_err(jerr)?;
     Ok(cred.to_string())
+}
+
+// --------------------------------------------------------------------------
+// Disconnected edge, DTN and quorum trust (PAD-106 to PAD-124). Builders take
+// the signer seed (base64) and JSON params; checks take JSON params. Both use
+// the host clock unless the params carry `created` / `now`.
+// --------------------------------------------------------------------------
+
+#[wasm_bindgen(js_name = roboticsBuildRevocationAccumulatorRoot)]
+pub fn robotics_build_revocation_accumulator_root(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_revocation_accumulator_root(&b64d(seed_b64)?, params_json, &host_now_iso())
+        .map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildConditionalRevocation)]
+pub fn robotics_build_conditional_revocation(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_conditional_revocation(&b64d(seed_b64)?, params_json, &host_now_iso())
+        .map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildRevocationRenewal)]
+pub fn robotics_build_revocation_renewal(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_revocation_renewal(&b64d(seed_b64)?, params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBindCredentialToBundle)]
+pub fn robotics_bind_credential_to_bundle(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::bind_credential_to_bundle(&b64d(seed_b64)?, params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildCustodyTransfer)]
+pub fn robotics_build_custody_transfer(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_custody_transfer(&b64d(seed_b64)?, params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildTimeQualityAttestation)]
+pub fn robotics_build_time_quality_attestation(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_time_quality_attestation(&b64d(seed_b64)?, params_json, &host_now_iso())
+        .map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildAutonomySchedule)]
+pub fn robotics_build_autonomy_schedule(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_autonomy_schedule(&b64d(seed_b64)?, params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildIntegrityRiskAttestation)]
+pub fn robotics_build_integrity_risk_attestation(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_integrity_risk_attestation(&b64d(seed_b64)?, params_json, &host_now_iso())
+        .map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildFreshnessToken)]
+pub fn robotics_build_freshness_token(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_freshness_token(&b64d(seed_b64)?, params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildGeoscopedGrant)]
+pub fn robotics_build_geoscoped_grant(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_geoscoped_grant(&b64d(seed_b64)?, params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildRangeObservation)]
+pub fn robotics_build_range_observation(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_range_observation(&b64d(seed_b64)?, params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildProofOfLocation)]
+pub fn robotics_build_proof_of_location(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_proof_of_location(&b64d(seed_b64)?, params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildBeamPresence)]
+pub fn robotics_build_beam_presence(seed_b64: &str, params_json: &str) -> Result<String, JsError> {
+    rjson::build_beam_presence(&b64d(seed_b64)?, params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildPerceptionClaim)]
+pub fn robotics_build_perception_claim(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_perception_claim(&b64d(seed_b64)?, params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildInteractionAttestation)]
+pub fn robotics_build_interaction_attestation(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_interaction_attestation(&b64d(seed_b64)?, params_json, &host_now_iso())
+        .map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildPresenceAttestation)]
+pub fn robotics_build_presence_attestation(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_presence_attestation(&b64d(seed_b64)?, params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildDistressAttestation)]
+pub fn robotics_build_distress_attestation(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_distress_attestation(&b64d(seed_b64)?, params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildTrustStateUpdate)]
+pub fn robotics_build_trust_state_update(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_trust_state_update(&b64d(seed_b64)?, params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildKeyContinuityPredelegation)]
+pub fn robotics_build_key_continuity_predelegation(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_key_continuity_predelegation(&b64d(seed_b64)?, params_json, &host_now_iso())
+        .map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildContinuityApproval)]
+pub fn robotics_build_continuity_approval(
+    seed_b64: &str,
+    params_json: &str,
+) -> Result<String, JsError> {
+    rjson::build_continuity_approval(&b64d(seed_b64)?, params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildRobotIdentity)]
+pub fn robotics_build_robot_identity(seed_b64: &str, params_json: &str) -> Result<String, JsError> {
+    rjson::build_robot_identity(&b64d(seed_b64)?, params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsSparseMerkleRoot)]
+pub fn robotics_sparse_merkle_root(params_json: &str) -> Result<String, JsError> {
+    rjson::sparse_merkle_root(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsBuildNonRevocationProof)]
+pub fn robotics_build_non_revocation_proof(params_json: &str) -> Result<String, JsError> {
+    rjson::build_non_revocation_proof(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyNonRevocationProof)]
+pub fn robotics_verify_non_revocation_proof(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_non_revocation_proof(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyConditionalRevocation)]
+pub fn robotics_verify_conditional_revocation(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_conditional_revocation(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsConditionalRevocationActive)]
+pub fn robotics_conditional_revocation_active(params_json: &str) -> Result<String, JsError> {
+    rjson::conditional_revocation_active(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyNonRevocation)]
+pub fn robotics_verify_non_revocation(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_non_revocation(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyBundleTrust)]
+pub fn robotics_verify_bundle_trust(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_bundle_trust(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyCustodyTransfer)]
+pub fn robotics_verify_custody_transfer(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_custody_transfer(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsCustodyChainOk)]
+pub fn robotics_custody_chain_ok(params_json: &str) -> Result<String, JsError> {
+    rjson::custody_chain_ok(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyTimeQualityAttestation)]
+pub fn robotics_verify_time_quality_attestation(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_time_quality_attestation(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsTimeQualityPermits)]
+pub fn robotics_time_quality_permits(params_json: &str) -> Result<String, JsError> {
+    rjson::time_quality_permits(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsScheduleProblem)]
+pub fn robotics_schedule_problem(params_json: &str) -> Result<String, JsError> {
+    rjson::schedule_problem(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyAutonomySchedule)]
+pub fn robotics_verify_autonomy_schedule(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_autonomy_schedule(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsSelectEnvelope)]
+pub fn robotics_select_envelope(params_json: &str) -> Result<String, JsError> {
+    rjson::select_envelope(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsAutonomyPermits)]
+pub fn robotics_autonomy_permits(params_json: &str) -> Result<String, JsError> {
+    rjson::autonomy_permits(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsIntegrityAttestationHash)]
+pub fn robotics_integrity_attestation_hash(params_json: &str) -> Result<String, JsError> {
+    rjson::integrity_attestation_hash(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyIntegrityRiskAttestation)]
+pub fn robotics_verify_integrity_risk_attestation(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_integrity_risk_attestation(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyIntegrityChain)]
+pub fn robotics_verify_integrity_chain(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_integrity_chain(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsIntegrityAuthorityLevel)]
+pub fn robotics_integrity_authority_level(params_json: &str) -> Result<String, JsError> {
+    rjson::integrity_authority_level(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyFreshnessToken)]
+pub fn robotics_verify_freshness_token(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_freshness_token(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsEpochGapBudget)]
+pub fn robotics_epoch_gap_budget(params_json: &str) -> Result<String, JsError> {
+    rjson::epoch_gap_budget(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsEpochAcceptable)]
+pub fn robotics_epoch_acceptable(params_json: &str) -> Result<String, JsError> {
+    rjson::epoch_acceptable(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsNonceAcceptable)]
+pub fn robotics_nonce_acceptable(params_json: &str) -> Result<String, JsError> {
+    rjson::nonce_acceptable(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsDecayWeight)]
+pub fn robotics_decay_weight(params_json: &str) -> Result<String, JsError> {
+    rjson::decay_weight(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsDecayPermits)]
+pub fn robotics_decay_permits(params_json: &str) -> Result<String, JsError> {
+    rjson::decay_permits(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsRegionContains)]
+pub fn robotics_region_contains(params_json: &str) -> Result<String, JsError> {
+    rjson::region_contains(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsRegionAttenuates)]
+pub fn robotics_region_attenuates(params_json: &str) -> Result<String, JsError> {
+    rjson::region_attenuates(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyGeoscopedGrant)]
+pub fn robotics_verify_geoscoped_grant(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_geoscoped_grant(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsGeoscopePermits)]
+pub fn robotics_geoscope_permits(params_json: &str) -> Result<String, JsError> {
+    rjson::geoscope_permits(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyRangeObservation)]
+pub fn robotics_verify_range_observation(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_range_observation(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsCountConsistent)]
+pub fn robotics_count_consistent(params_json: &str) -> Result<String, JsError> {
+    rjson::count_consistent(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsLocationConfirmed)]
+pub fn robotics_location_confirmed(params_json: &str) -> Result<String, JsError> {
+    rjson::location_confirmed(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsKinematicallyReachable)]
+pub fn robotics_kinematically_reachable(params_json: &str) -> Result<String, JsError> {
+    rjson::kinematically_reachable(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsWithinBeam)]
+pub fn robotics_within_beam(params_json: &str) -> Result<String, JsError> {
+    rjson::within_beam(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyBeamPresence)]
+pub fn robotics_verify_beam_presence(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_beam_presence(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsPropagateTwoBody)]
+pub fn robotics_propagate_two_body(params_json: &str) -> Result<String, JsError> {
+    rjson::propagate_two_body(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsReachableTwoBody)]
+pub fn robotics_reachable_two_body(params_json: &str) -> Result<String, JsError> {
+    rjson::reachable_two_body(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyPerceptionClaim)]
+pub fn robotics_verify_perception_claim(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_perception_claim(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsCrossCheckPerception)]
+pub fn robotics_cross_check_perception(params_json: &str) -> Result<String, JsError> {
+    rjson::cross_check_perception(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyInteractionAttestation)]
+pub fn robotics_verify_interaction_attestation(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_interaction_attestation(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsNodeStanding)]
+pub fn robotics_node_standing(params_json: &str) -> Result<String, JsError> {
+    rjson::node_standing(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsExpectedRangeM)]
+pub fn robotics_expected_range_m(params_json: &str) -> Result<String, JsError> {
+    rjson::expected_range_m(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsRadialVelocityMps)]
+pub fn robotics_radial_velocity_mps(params_json: &str) -> Result<String, JsError> {
+    rjson::radial_velocity_mps(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsExpectedDopplerHz)]
+pub fn robotics_expected_doppler_hz(params_json: &str) -> Result<String, JsError> {
+    rjson::expected_doppler_hz(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsCheckPresence)]
+pub fn robotics_check_presence(params_json: &str) -> Result<String, JsError> {
+    rjson::check_presence(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyPresenceAttestation)]
+pub fn robotics_verify_presence_attestation(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_presence_attestation(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsProvenanceAttestationId)]
+pub fn robotics_provenance_attestation_id(params_json: &str) -> Result<String, JsError> {
+    rjson::provenance_attestation_id(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyProvenanceChain)]
+pub fn robotics_verify_provenance_chain(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_provenance_chain(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyDistressAttestation)]
+pub fn robotics_verify_distress_attestation(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_distress_attestation(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsIsQuarantined)]
+pub fn robotics_is_quarantined(params_json: &str) -> Result<String, JsError> {
+    rjson::is_quarantined(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyTrustStateUpdate)]
+pub fn robotics_verify_trust_state_update(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_trust_state_update(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsAcceptTrustStateUpdate)]
+pub fn robotics_accept_trust_state_update(params_json: &str) -> Result<String, JsError> {
+    rjson::accept_trust_state_update(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyKeyContinuity)]
+pub fn robotics_verify_key_continuity(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_key_continuity(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsPreservesOrNarrows)]
+pub fn robotics_preserves_or_narrows(params_json: &str) -> Result<String, JsError> {
+    rjson::preserves_or_narrows(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyRobotIdentityChain)]
+pub fn robotics_verify_robot_identity_chain(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_robot_identity_chain(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsVerifyChainAgainstHead)]
+pub fn robotics_verify_chain_against_head(params_json: &str) -> Result<String, JsError> {
+    rjson::verify_chain_against_head(params_json, &host_now_iso()).map_err(jerr)
+}
+
+#[wasm_bindgen(js_name = roboticsValidateSafetySummary)]
+pub fn robotics_validate_safety_summary(params_json: &str) -> Result<String, JsError> {
+    rjson::validate_safety_summary(params_json, &host_now_iso()).map_err(jerr)
+}
+
+// --------------------------------------------------------------------------
+// The verifier decision, issuance, replay identity and default trusted roots
+// (I/O-free: JavaScript fetches, the core decides)
+// --------------------------------------------------------------------------
+
+/// Decide whether to accept a credential, as the reference verifier decides
+/// it, with everything the caller fetched in one JSON request (see
+/// vouch_core::decision::decide_json): {"credential", "now",
+/// "clockSkewSeconds", "publicKey", "mldsa44PublicKey", "trustedKeys",
+/// "resolvedKeys", "mldsa44Keys", "documents", "didLogs", "didLogsB64",
+/// "seenVersionIds", "limits", "logNow", "trustedRoots",
+/// "requirePostQuantum", "expectedResource", "checkStatus", "statusLists",
+/// "maxDepth", "maxReplayWindowSeconds", "allowedIssuers"}. Returns a JSON
+/// string {"valid", "reason", "passport", "replay", "didLogVersions",
+/// "didLogErrors"}. did:webvh logs are checked against Date.now() unless
+/// logNow is given. Throws on a malformed request, and with a message
+/// starting "missing_mldsa44_key" when the issuer's Ed25519 key was handed
+/// over for a post-quantum proof and no ML-DSA-44 key is known.
+#[wasm_bindgen(js_name = verifyDecision)]
+pub fn verify_decision(request_json: &str) -> Result<String, JsError> {
+    vouch_core::decision::decide_json_with_clock(&parse(request_json)?, log_clock())
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// What to fetch before verifyDecision: the decision request plus "phase":
+/// "documents" (first) or "statusLists" (after the documents are in; named
+/// only once every signature verifies). A refusal means nothing is to be
+/// fetched. Returns a JSON string {"refusal", "dids", "statusLists",
+/// "truncated"}. The caller keeps its own fetch time budget, SSRF rules and
+/// response size cap.
+#[wasm_bindgen(js_name = verifyInputsNeeded)]
+pub fn verify_inputs_needed(request_json: &str) -> Result<String, JsError> {
+    vouch_core::decision::fetch_plan_json_with_clock(&parse(request_json)?, log_clock())
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// The replay key and keep-until of a credential that has verified:
+/// {"credential", "now", "clockSkewSeconds", "maxReplayWindowSeconds"} to a
+/// JSON string {"key", "expiresAt", "singleUse"}.
+#[wasm_bindgen(js_name = replayIdentity)]
+pub fn replay_identity(request_json: &str) -> Result<String, JsError> {
+    vouch_core::decision::replay_identity_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// Issue a Vouch Credential as the reference Signer does (see
+/// vouch_core::issuance::issue_json). Returns the signed credential as a
+/// JSON string; throws with the reference's refusal.
+#[wasm_bindgen(js_name = issueCredential)]
+pub fn issue_credential(request_json: &str) -> Result<String, JsError> {
+    // The core wipes its copies of the signing keys (the JavaScript string
+    // itself is the caller's).
+    vouch_core::issuance::issue_json_text(request_json.to_string())
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// The trusted roots a verifier uses when the caller names none:
+/// {"env", "saved"} (text or null) to a JSON string {"roots"}.
+#[wasm_bindgen(js_name = defaultTrustedRoots)]
+pub fn default_trusted_roots(request_json: &str) -> Result<String, JsError> {
+    vouch_core::trusted_roots::default_roots_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
 }

@@ -297,6 +297,134 @@ pub fn grant_digest(grant_json: String) -> Result<String, CoreError> {
         .map_err(|e| CoreError::Core(e.to_string()))
 }
 
+/// The fields of an authority request: (trusted authorities, nowIso, clock
+/// skew, default 30).
+#[allow(clippy::type_complexity)]
+fn authority_request(
+    request: &Value,
+) -> Result<
+    (
+        Option<std::collections::BTreeMap<String, Vec<u8>>>,
+        String,
+        i64,
+    ),
+    CoreError,
+> {
+    use vouch_core::authority_state::trusted_authorities_from_json;
+    let trusted = match request.get("trustedAuthorities") {
+        None | Some(Value::Null) => None,
+        Some(t) => Some(trusted_authorities_from_json(t)?),
+    };
+    let now = request
+        .get("nowIso")
+        .and_then(Value::as_str)
+        .ok_or_else(|| CoreError::Core("nowIso is required".into()))?
+        .to_string();
+    let skew = match request.get("clockSkewSeconds") {
+        None | Some(Value::Null) => 30,
+        Some(v) => vouch_core::time::clock_skew_from_json(v)?,
+    };
+    Ok((trusted, now, skew))
+}
+
+/// The content digest of an AuthorityState (JSON text; a key named twice is
+/// refused): "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential without
+/// proof))).
+pub fn authority_state_digest(credential_json: String) -> Result<String, CoreError> {
+    Ok(vouch_core::authority_state::authority_state_digest_text(
+        &credential_json,
+    )?)
+}
+
+/// Verify an AuthorityState (JSON text) under its own issuer's key. The
+/// request is JSON {trustedAuthorities?, publicKeyB64?, issuerDid?, nowIso,
+/// clockSkewSeconds?}. Returns JSON {valid, passport}.
+pub fn verify_authority_state_bound(
+    credential_json: String,
+    request_json: String,
+) -> Result<String, CoreError> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let request = parse(&request_json)?;
+    let (trusted, now, skew) = authority_request(&request)?;
+    let key = match request.get("publicKeyB64").and_then(Value::as_str) {
+        Some(k) => Some(
+            STANDARD
+                .decode(k)
+                .map_err(|e| CoreError::Core(format!("base64: {e}")))?,
+        ),
+        None => None,
+    };
+    let issuer = request.get("issuerDid").and_then(Value::as_str);
+    let passport = vouch_core::authority_state::verify_authority_state_bound_text(
+        &credential_json,
+        key.as_deref(),
+        trusted.as_ref(),
+        issuer,
+        &now,
+        skew,
+    )?;
+    Ok(serde_json::json!({
+        "valid": passport.is_some(),
+        "passport": passport.map(|p| p.to_json()),
+    })
+    .to_string())
+}
+
+/// A SessionVoucher's authority fields: JSON {authority, problem}.
+pub fn voucher_authority(voucher_json: String) -> Result<String, CoreError> {
+    let voucher = parse(&voucher_json)?;
+    let problem = voucher
+        .get("credentialSubject")
+        .and_then(vouch_core::authority_state::voucher_authority_problem);
+    Ok(serde_json::json!({
+        "authority": vouch_core::authority_state::voucher_authority_json(&voucher),
+        "problem": problem,
+    })
+    .to_string())
+}
+
+/// Check the AuthorityState attached to a call (JSON text, or none) against
+/// the request {trustedAuthorities, voucher?, caller?, nowIso,
+/// clockSkewSeconds?}. Returns JSON {ok, reason, passport}.
+pub fn check_attached_authority_state(
+    state_json: Option<String>,
+    request_json: String,
+) -> Result<String, CoreError> {
+    let request = parse(&request_json)?;
+    let (trusted, now, skew) = authority_request(&request)?;
+    let trusted =
+        trusted.ok_or_else(|| CoreError::Core("trustedAuthorities is required".into()))?;
+    let voucher = request.get("voucher").filter(|v| !v.is_null());
+    let caller = request.get("caller").and_then(Value::as_str);
+    let verdict = vouch_core::authority_state::check_attached_authority_state_text(
+        state_json.as_deref(),
+        &trusted,
+        voucher,
+        caller,
+        &now,
+        skew,
+    )?;
+    Ok(match verdict {
+        Ok(p) => serde_json::json!({"ok": true, "reason": null, "passport": p.to_json()}),
+        Err(reason) => serde_json::json!({"ok": false, "reason": reason, "passport": null}),
+    }
+    .to_string())
+}
+
+/// Check a heartbeat equivocation proof (JSON) against the agent's key (a
+/// did:key DID or the raw key in base64). Returns JSON {valid, reason}.
+pub fn verify_equivocation_proof(
+    proof_json: String,
+    public_key: String,
+) -> Result<String, CoreError> {
+    let proof = parse(&proof_json)?;
+    Ok(
+        vouch_core::lineage::verify_equivocation_proof_text_key(&proof, &public_key)
+            .to_json()
+            .to_string(),
+    )
+}
+
 /// A did:webvh DID split into its parts (DIF did:webvh v1.0), as JSON:
 /// `{"scid", "host", "port", "path", "url"}`, where `url` is the HTTPS URL
 /// of its log (`did.jsonl`), or `{"error": {"code", "text"}}` for a refused
@@ -734,10 +862,16 @@ pub fn robotics_mint_identity(
 pub fn robotics_verify_identity(
     credential_json: String,
     robot_public_key: Vec<u8>,
+    issuer_did: Option<String>,
+    hardware_root_mb: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, CoreError> {
     Ok(rjson::verify_robot_identity(
         &credential_json,
         &robot_public_key,
+        issuer_did.as_deref(),
+        hardware_root_mb.as_deref(),
+        &now_or_host(now_iso),
     )?)
 }
 pub fn robotics_config_hash(config_json: String) -> Result<String, CoreError> {
@@ -756,11 +890,15 @@ pub fn robotics_verify_provenance(
     attestation_json: String,
     public_key: Vec<u8>,
     config_json: Option<String>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, CoreError> {
     Ok(rjson::verify_provenance_attestation(
         &attestation_json,
         &public_key,
         config_json.as_deref(),
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
     )?)
 }
 pub fn robotics_build_scope(
@@ -772,8 +910,22 @@ pub fn robotics_build_scope(
         &params_json,
     )?)
 }
-pub fn robotics_check_action(scope_json: String, action_json: String) -> Result<String, CoreError> {
-    Ok(rjson::check_physical_action(&scope_json, &action_json)?)
+pub fn robotics_check_action(
+    scope_credential_json: String,
+    action_json: String,
+    public_key: Vec<u8>,
+    issuer_did: Option<String>,
+    robot_did: Option<String>,
+    now_iso: Option<String>,
+) -> Result<String, CoreError> {
+    Ok(rjson::check_physical_action(
+        &scope_credential_json,
+        &action_json,
+        &public_key,
+        issuer_did.as_deref(),
+        robot_did.as_deref(),
+        &now_or_host(now_iso),
+    )?)
 }
 pub fn robotics_attenuates(parent_json: String, child_json: String) -> Result<bool, CoreError> {
     Ok(rjson::attenuates(&parent_json, &child_json)?)
@@ -800,17 +952,24 @@ pub fn robotics_build_accept(
         &params_json,
     )?)
 }
+#[allow(clippy::too_many_arguments)]
 pub fn robotics_verify_accept(
     accept_json: String,
     accept_public_key: Vec<u8>,
-    expected_nonce: String,
+    hello_json: String,
+    expected_nonce: Option<String>,
     policy_json: Option<String>,
+    responder_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, CoreError> {
     Ok(rjson::verify_accept(
         &accept_json,
         &accept_public_key,
-        &expected_nonce,
+        &hello_json,
+        expected_nonce.as_deref(),
         policy_json.as_deref(),
+        responder_did.as_deref(),
+        &now_or_host(now_iso),
     )?)
 }
 pub fn robotics_build_confirm(
@@ -829,14 +988,16 @@ pub fn robotics_build_confirm(
 pub fn robotics_verify_confirm(
     confirm_json: String,
     confirm_public_key: Vec<u8>,
-    session_id: String,
-    expected_nonce: String,
+    accept_json: String,
+    initiator_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<bool, CoreError> {
     Ok(rjson::verify_confirm(
         &confirm_json,
         &confirm_public_key,
-        &session_id,
-        &expected_nonce,
+        &accept_json,
+        initiator_did.as_deref(),
+        &now_or_host(now_iso),
     )?)
 }
 pub fn robotics_genesis_prev_hash() -> String {
@@ -885,11 +1046,15 @@ pub fn robotics_verify_killswitch(
     credential_json: String,
     public_key: Vec<u8>,
     trusted_authorities_json: Option<String>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, CoreError> {
     Ok(rjson::verify_killswitch_credential(
         &credential_json,
         &public_key,
         trusted_authorities_json.as_deref(),
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
     )?)
 }
 pub fn robotics_build_passport(
@@ -908,19 +1073,27 @@ pub fn robotics_verify_passport(
     passport_json: String,
     public_key: Vec<u8>,
     now_iso: String,
+    issuer_did: Option<String>,
 ) -> Result<String, CoreError> {
     Ok(rjson::verify_passport(
         &passport_json,
         &public_key,
         &now_iso,
+        issuer_did.as_deref(),
     )?)
 }
 pub fn robotics_verify_passport_uri(
     uri: String,
     public_key: Vec<u8>,
     now_iso: String,
+    issuer_did: Option<String>,
 ) -> Result<String, CoreError> {
-    Ok(rjson::verify_passport_uri(&uri, &public_key, &now_iso)?)
+    Ok(rjson::verify_passport_uri(
+        &uri,
+        &public_key,
+        &now_iso,
+        issuer_did.as_deref(),
+    )?)
 }
 
 // Liveness heartbeat (Phase 5.7).
@@ -939,10 +1112,14 @@ pub fn robotics_build_heartbeat(
 pub fn robotics_verify_heartbeat(
     credential_json: String,
     robot_public_key: Vec<u8>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, CoreError> {
     Ok(rjson::verify_robot_heartbeat(
         &credential_json,
         &robot_public_key,
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
     )?)
 }
 pub fn robotics_is_live(
@@ -1024,8 +1201,17 @@ pub fn robotics_build_safety_record(
 pub fn robotics_verify_safety_record(
     credential_json: String,
     public_key: Vec<u8>,
+    entries_json: Option<String>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, CoreError> {
-    Ok(rjson::verify_safety_record(&credential_json, &public_key)?)
+    Ok(rjson::verify_safety_record(
+        &credential_json,
+        &public_key,
+        entries_json.as_deref(),
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
+    )?)
 }
 
 // Perception provenance (Phase 5.10).
@@ -1057,11 +1243,15 @@ pub fn robotics_verify_perception(
     credential_json: String,
     public_key: Vec<u8>,
     frame_mb: Option<String>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, CoreError> {
     Ok(rjson::verify_perception_attestation(
         &credential_json,
         &public_key,
         frame_mb.as_deref(),
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
     )?)
 }
 pub fn robotics_build_lease(
@@ -1070,21 +1260,41 @@ pub fn robotics_build_lease(
 ) -> Result<String, CoreError> {
     Ok(rjson::build_delegation_lease(&signer_seed, &params_json)?)
 }
+/// The host clock as a protocol time, for robotics verifiers whose caller gives
+/// no `now`. The core needs a clock for every window check and never skips one.
+/// A caller's `now`, or the host clock when none is given.
+fn now_or_host(now_iso: Option<String>) -> String {
+    now_iso.unwrap_or_else(host_now_iso)
+}
+
+pub(crate) fn host_now_iso() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    vouch_core::time::epoch_seconds_to_iso(secs)
+}
+
 pub fn robotics_verify_lease(
     credential_json: String,
     public_key: Vec<u8>,
     now_iso: Option<String>,
     parent_scope_json: Option<String>,
+    issuer_did: Option<String>,
+    expected_robot: String,
 ) -> Result<String, CoreError> {
+    // No `now` means the host clock; an empty or malformed `now` is an error.
     Ok(rjson::verify_delegation_lease(
         &credential_json,
         &public_key,
-        now_iso.as_deref(),
+        &now_or_host(now_iso),
         parent_scope_json.as_deref(),
+        issuer_did.as_deref(),
+        &expected_robot,
     )?)
 }
 pub fn robotics_lease_permits(params_json: String) -> Result<bool, CoreError> {
-    Ok(rjson::lease_permits(&params_json)?)
+    Ok(rjson::lease_permits(&params_json, &host_now_iso())?)
 }
 pub fn robotics_build_action_approval(
     approver_seed: Vec<u8>,
@@ -1092,8 +1302,658 @@ pub fn robotics_build_action_approval(
 ) -> Result<String, CoreError> {
     Ok(rjson::build_action_approval(&approver_seed, &params_json)?)
 }
+// ---- robotics parity -------------------------------------------------------
+
+pub fn robotics_build_blackbox_head(
+    robot_seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_blackbox_head(&robot_seed, &params_json)?)
+}
+pub fn robotics_verify_blackbox_head(
+    params_json: String,
+    robot_public_key: Vec<u8>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
+) -> Result<String, CoreError> {
+    Ok(rjson::verify_blackbox_head(
+        &params_json,
+        &robot_public_key,
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
+    )?)
+}
+pub fn robotics_verify_perception_segment(
+    params_json: String,
+    public_key: Vec<u8>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
+) -> Result<String, CoreError> {
+    Ok(rjson::verify_perception_segment(
+        &params_json,
+        &public_key,
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
+    )?)
+}
+pub fn robotics_build_release(
+    releaser_seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_release(&releaser_seed, &params_json)?)
+}
+pub fn robotics_verify_lease_chain(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_lease_chain(&params_json, &host_now_iso())?)
+}
+pub fn robotics_build_revocation_accumulator_root(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_revocation_accumulator_root(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_conditional_revocation(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_conditional_revocation(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_revocation_renewal(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_revocation_renewal(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_bind_credential_to_bundle(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::bind_credential_to_bundle(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_custody_transfer(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_custody_transfer(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_time_quality_attestation(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_time_quality_attestation(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_autonomy_schedule(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_autonomy_schedule(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_integrity_risk_attestation(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_integrity_risk_attestation(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_freshness_token(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_freshness_token(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_geoscoped_grant(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_geoscoped_grant(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_range_observation(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_range_observation(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_proof_of_location(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_proof_of_location(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_beam_presence(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_beam_presence(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_perception_claim(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_perception_claim(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_interaction_attestation(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_interaction_attestation(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_presence_attestation(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_presence_attestation(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_distress_attestation(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_distress_attestation(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_trust_state_update(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_trust_state_update(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_key_continuity_predelegation(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_key_continuity_predelegation(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_continuity_approval(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_continuity_approval(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_robot_identity(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_robot_identity(
+        &seed,
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_sparse_merkle_root(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::sparse_merkle_root(&params_json, &host_now_iso())?)
+}
+pub fn robotics_build_non_revocation_proof(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::build_non_revocation_proof(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_verify_non_revocation_proof(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_non_revocation_proof(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_verify_conditional_revocation(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_conditional_revocation(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_conditional_revocation_active(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::conditional_revocation_active(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_verify_non_revocation(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_non_revocation(&params_json, &host_now_iso())?)
+}
+pub fn robotics_verify_bundle_trust(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_bundle_trust(&params_json, &host_now_iso())?)
+}
+pub fn robotics_verify_custody_transfer(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_custody_transfer(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_custody_chain_ok(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::custody_chain_ok(&params_json, &host_now_iso())?)
+}
+pub fn robotics_verify_time_quality_attestation(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_time_quality_attestation(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_time_quality_permits(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::time_quality_permits(&params_json, &host_now_iso())?)
+}
+pub fn robotics_schedule_problem(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::schedule_problem(&params_json, &host_now_iso())?)
+}
+pub fn robotics_verify_autonomy_schedule(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_autonomy_schedule(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_select_envelope(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::select_envelope(&params_json, &host_now_iso())?)
+}
+pub fn robotics_autonomy_permits(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::autonomy_permits(&params_json, &host_now_iso())?)
+}
+pub fn robotics_integrity_attestation_hash(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::integrity_attestation_hash(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_verify_integrity_risk_attestation(
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::verify_integrity_risk_attestation(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_verify_integrity_chain(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_integrity_chain(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_integrity_authority_level(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::integrity_authority_level(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_verify_freshness_token(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_freshness_token(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_epoch_gap_budget(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::epoch_gap_budget(&params_json, &host_now_iso())?)
+}
+pub fn robotics_epoch_acceptable(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::epoch_acceptable(&params_json, &host_now_iso())?)
+}
+pub fn robotics_nonce_acceptable(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::nonce_acceptable(&params_json, &host_now_iso())?)
+}
+pub fn robotics_decay_weight(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::decay_weight(&params_json, &host_now_iso())?)
+}
+pub fn robotics_decay_permits(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::decay_permits(&params_json, &host_now_iso())?)
+}
+pub fn robotics_region_contains(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::region_contains(&params_json, &host_now_iso())?)
+}
+pub fn robotics_region_attenuates(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::region_attenuates(&params_json, &host_now_iso())?)
+}
+pub fn robotics_verify_geoscoped_grant(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_geoscoped_grant(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_geoscope_permits(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::geoscope_permits(&params_json, &host_now_iso())?)
+}
+pub fn robotics_verify_range_observation(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_range_observation(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_count_consistent(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::count_consistent(&params_json, &host_now_iso())?)
+}
+pub fn robotics_location_confirmed(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::location_confirmed(&params_json, &host_now_iso())?)
+}
+pub fn robotics_kinematically_reachable(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::kinematically_reachable(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_within_beam(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::within_beam(&params_json, &host_now_iso())?)
+}
+pub fn robotics_verify_beam_presence(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_beam_presence(&params_json, &host_now_iso())?)
+}
+pub fn robotics_propagate_two_body(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::propagate_two_body(&params_json, &host_now_iso())?)
+}
+pub fn robotics_reachable_two_body(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::reachable_two_body(&params_json, &host_now_iso())?)
+}
+pub fn robotics_verify_perception_claim(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_perception_claim(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_cross_check_perception(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::cross_check_perception(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_verify_interaction_attestation(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_interaction_attestation(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_node_standing(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::node_standing(&params_json, &host_now_iso())?)
+}
+pub fn robotics_expected_range_m(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::expected_range_m(&params_json, &host_now_iso())?)
+}
+pub fn robotics_radial_velocity_mps(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::radial_velocity_mps(&params_json, &host_now_iso())?)
+}
+pub fn robotics_expected_doppler_hz(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::expected_doppler_hz(&params_json, &host_now_iso())?)
+}
+pub fn robotics_check_presence(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::check_presence(&params_json, &host_now_iso())?)
+}
+pub fn robotics_verify_presence_attestation(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_presence_attestation(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_provenance_attestation_id(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::provenance_attestation_id(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_verify_provenance_chain(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_provenance_chain(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_verify_distress_attestation(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_distress_attestation(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_is_quarantined(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::is_quarantined(&params_json, &host_now_iso())?)
+}
+pub fn robotics_verify_trust_state_update(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_trust_state_update(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_accept_trust_state_update(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::accept_trust_state_update(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_verify_key_continuity(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_key_continuity(&params_json, &host_now_iso())?)
+}
+pub fn robotics_preserves_or_narrows(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::preserves_or_narrows(&params_json, &host_now_iso())?)
+}
+pub fn robotics_verify_robot_identity_chain(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_robot_identity_chain(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_verify_chain_against_head(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_chain_against_head(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_validate_safety_summary(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::validate_safety_summary(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_safety_evidence(
+    robot_seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_safety_evidence(&robot_seed, &params_json)?)
+}
+pub fn robotics_verify_safety_evidence(
+    credential_json: String,
+    robot_public_key: Vec<u8>,
+    entries_json: String,
+    issuer_did: Option<String>,
+) -> Result<String, CoreError> {
+    Ok(rjson::verify_safety_evidence(
+        &credential_json,
+        &robot_public_key,
+        &entries_json,
+        issuer_did.as_deref(),
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_odd_credential(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_odd_credential(&seed, &params_json)?)
+}
+pub fn robotics_build_odd_conformance(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_odd_conformance(&seed, &params_json)?)
+}
+pub fn robotics_build_human_handover(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_human_handover(&seed, &params_json)?)
+}
+pub fn robotics_build_handover_ack(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_handover_ack(&seed, &params_json)?)
+}
+pub fn robotics_build_validity_root(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_validity_root(&seed, &params_json)?)
+}
+pub fn robotics_verify_odd_credential(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_odd_credential(&params_json, &host_now_iso())?)
+}
+pub fn robotics_verify_odd_conformance(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_odd_conformance(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_verify_human_handover(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_human_handover(&params_json, &host_now_iso())?)
+}
+pub fn robotics_verify_handover_ack(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_handover_ack(&params_json, &host_now_iso())?)
+}
+pub fn robotics_verify_validity_witness(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_validity_witness(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_evaluate_snapshot_freshness(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::evaluate_snapshot_freshness(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_check_credential_status_signed(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::check_credential_status_signed(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_verify_passport_summary(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_passport_summary(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_check_in_domain(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::check_in_domain(&params_json)?)
+}
+pub fn robotics_build_validity_witness(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::build_validity_witness(&params_json)?)
+}
+pub fn robotics_build_swarm_membership(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_swarm_membership(&seed, &params_json)?)
+}
+pub fn robotics_verify_swarm_membership(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_swarm_membership(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_collective_action(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_collective_action(&seed, &params_json)?)
+}
+pub fn robotics_verify_collective_action(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_collective_action(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_build_control_handoff(
+    seed: Vec<u8>,
+    params_json: String,
+) -> Result<String, CoreError> {
+    Ok(rjson::build_control_handoff(&seed, &params_json)?)
+}
+pub fn robotics_verify_control_handoff(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_control_handoff(
+        &params_json,
+        &host_now_iso(),
+    )?)
+}
+pub fn robotics_verify_control_chain(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::verify_control_chain(&params_json, &host_now_iso())?)
+}
+pub fn robotics_controller_at(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::controller_at(&params_json)?)
+}
+pub fn robotics_check_control_continuity(params_json: String) -> Result<String, CoreError> {
+    Ok(rjson::check_control_continuity(&params_json)?)
+}
 pub fn robotics_verify_action_authorization(params_json: String) -> Result<String, CoreError> {
-    Ok(rjson::verify_action_authorization(&params_json)?)
+    Ok(rjson::verify_action_authorization(
+        &params_json,
+        &host_now_iso(),
+    )?)
 }
 pub fn robotics_build_ownership_transfer(
     current_owner_seed: Vec<u8>,
@@ -1107,14 +1967,20 @@ pub fn robotics_build_ownership_transfer(
 pub fn robotics_verify_ownership_transfer(
     credential_json: String,
     public_key: Vec<u8>,
+    issuer_did: Option<String>,
+    robot_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, CoreError> {
     Ok(rjson::verify_ownership_transfer(
         &credential_json,
         &public_key,
+        issuer_did.as_deref(),
+        robot_did.as_deref(),
+        &now_or_host(now_iso),
     )?)
 }
 pub fn robotics_verify_custody_chain(params_json: String) -> Result<String, CoreError> {
-    Ok(rjson::verify_custody_chain(&params_json)?)
+    Ok(rjson::verify_custody_chain(&params_json, &host_now_iso())?)
 }
 pub fn robotics_build_key_rotation(
     old_key_seed: Vec<u8>,
@@ -1125,14 +1991,18 @@ pub fn robotics_build_key_rotation(
 pub fn robotics_verify_key_rotation(
     credential_json: String,
     old_public_key: Vec<u8>,
+    robot_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, CoreError> {
     Ok(rjson::verify_key_rotation(
         &credential_json,
         &old_public_key,
+        robot_did.as_deref(),
+        &now_or_host(now_iso),
     )?)
 }
 pub fn robotics_verify_key_history(params_json: String) -> Result<String, CoreError> {
-    Ok(rjson::verify_key_history(&params_json)?)
+    Ok(rjson::verify_key_history(&params_json, &host_now_iso())?)
 }
 pub fn robotics_build_decommission(
     signer_seed: Vec<u8>,
@@ -1144,11 +2014,15 @@ pub fn robotics_verify_decommission(
     credential_json: String,
     public_key: Vec<u8>,
     trusted_authorities_json: Option<String>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, CoreError> {
     Ok(rjson::verify_decommission(
         &credential_json,
         &public_key,
         trusted_authorities_json.as_deref(),
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
     )?)
 }
 pub fn robotics_check_conformance(
@@ -1172,10 +2046,14 @@ pub fn robotics_build_conformance_attestation(
 pub fn robotics_verify_conformance_attestation(
     credential_json: String,
     public_key: Vec<u8>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, CoreError> {
     Ok(rjson::verify_conformance_attestation(
         &credential_json,
         &public_key,
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
     )?)
 }
 pub fn robotics_sign_pq(
@@ -1211,11 +2089,15 @@ pub fn robotics_verify_robot_credential(
     credential_json: String,
     ed25519_public: Vec<u8>,
     mldsa44_public: Option<Vec<u8>>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<bool, CoreError> {
     Ok(rjson::verify_robot_credential(
         &credential_json,
         &ed25519_public,
         mldsa44_public.as_deref(),
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
     )?)
 }
 pub fn robotics_migrate_to_pq(
@@ -1242,10 +2124,14 @@ pub fn robotics_build_embodiment(
 pub fn robotics_verify_embodiment(
     credential_json: String,
     agent_public_key: Vec<u8>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, CoreError> {
     Ok(rjson::verify_embodiment(
         &credential_json,
         &agent_public_key,
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
     )?)
 }
 pub fn robotics_verify_continuity_chain(
@@ -1255,6 +2141,7 @@ pub fn robotics_verify_continuity_chain(
     Ok(rjson::verify_continuity_chain(
         &params_json,
         &agent_public_key,
+        &host_now_iso(),
     )?)
 }
 pub fn robotics_check_no_fork(params_json: String) -> Result<String, CoreError> {
@@ -1269,14 +2156,18 @@ pub fn robotics_build_handoff(
 pub fn robotics_verify_handoff(
     credential_json: String,
     receiver_public_key: Vec<u8>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, CoreError> {
     Ok(rjson::verify_handoff(
         &credential_json,
         &receiver_public_key,
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
     )?)
 }
 pub fn robotics_verify_handoff_chain(params_json: String) -> Result<String, CoreError> {
-    Ok(rjson::verify_handoff_chain(&params_json)?)
+    Ok(rjson::verify_handoff_chain(&params_json, &host_now_iso())?)
 }
 pub fn robotics_holder_at(params_json: String) -> Result<String, CoreError> {
     Ok(rjson::holder_at(&params_json)?)
@@ -1297,6 +2188,7 @@ pub fn robotics_verify_access_grant(
     Ok(rjson::verify_access_grant(
         &credential_json,
         &operator_public_key,
+        &host_now_iso(),
     )?)
 }
 pub fn robotics_build_access_request(
@@ -1314,6 +2206,7 @@ pub fn robotics_authorize_access(
         &params_json,
         &operator_public_key,
         &robot_public_key,
+        &host_now_iso(),
     )?)
 }
 pub fn robotics_attenuates_grant(params_json: String) -> Result<String, CoreError> {
@@ -1337,11 +2230,15 @@ pub fn robotics_verify_fused_attestation(
     credential_json: String,
     public_key: Vec<u8>,
     fused_output_mb: Option<String>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, CoreError> {
     Ok(rjson::verify_fused_attestation(
         &credential_json,
         &public_key,
         fused_output_mb.as_deref(),
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
     )?)
 }
 pub fn robotics_verify_fusion_inputs(params_json: String) -> Result<String, CoreError> {
@@ -1358,17 +2255,25 @@ pub fn robotics_build_wear_attestation(
 pub fn robotics_verify_wear_attestation(
     credential_json: String,
     public_key: Vec<u8>,
+    issuer_did: Option<String>,
+    now_iso: Option<String>,
 ) -> Result<String, CoreError> {
     Ok(rjson::verify_wear_attestation(
         &credential_json,
         &public_key,
+        issuer_did.as_deref(),
+        &now_or_host(now_iso),
     )?)
 }
 pub fn robotics_verify_wear_chain(
     params_json: String,
     public_key: Vec<u8>,
 ) -> Result<String, CoreError> {
-    Ok(rjson::verify_wear_chain(&params_json, &public_key)?)
+    Ok(rjson::verify_wear_chain(
+        &params_json,
+        &public_key,
+        &host_now_iso(),
+    )?)
 }
 pub fn robotics_attenuate_for_wear(params_json: String) -> Result<String, CoreError> {
     Ok(rjson::attenuate_for_wear(&params_json)?)
@@ -1391,6 +2296,7 @@ pub fn robotics_verify_consent_token(
     Ok(rjson::verify_consent_token(
         &params_json,
         &bystander_public_key,
+        &host_now_iso(),
     )?)
 }
 pub fn robotics_build_consent_evidence(
@@ -1406,6 +2312,7 @@ pub fn robotics_verify_consent_evidence(
     Ok(rjson::verify_consent_evidence(
         &params_json,
         &robot_public_key,
+        &host_now_iso(),
     )?)
 }
 

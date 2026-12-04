@@ -151,6 +151,32 @@ fn full_verify_agrees_with_chain_verdict() {
     }
 }
 
+/// A credential whose chain and own proof are both broken is reported with
+/// the chain's reason, as the Python reference and the TypeScript SDK do.
+#[test]
+fn broken_chain_and_broken_issuer_proof_report_the_chain_reason() {
+    let case = cases()
+        .into_iter()
+        .find(|c| c["name"] == "forged_grant_signature")
+        .unwrap();
+    let mut cred = case["credential"].clone();
+    // The issuer's own proof no longer matches either.
+    cred["id"] = Value::String("urn:uuid:00000000-0000-4000-8000-0000000000ff".into());
+    let issuer = cred["issuer"].as_str().unwrap().to_string();
+    let key = multikey::decode(issuer.strip_prefix("did:key:").unwrap())
+        .unwrap()
+        .raw_key;
+    let now = case["now"].as_str().unwrap();
+    let roots = root_of(&case);
+    let opts = vouch_core::delegation::ChainOptions {
+        trusted_roots: Some(&roots),
+        ..Default::default()
+    };
+    let (r, reason) = credentials::verify_explained(&cred, &key, now, 30, &opts).unwrap();
+    assert!(!r.proof_valid && !r.chain_valid && !r.is_valid());
+    assert_eq!(reason.as_deref(), Some("delegation_signature_invalid"));
+}
+
 #[test]
 fn untrusted_root_is_refused_when_roots_are_pinned() {
     let valid = cases()
@@ -250,6 +276,14 @@ fn post_quantum_grant_cases_match_reference() {
             30,
             &opts,
         );
-        assert_eq!(got.as_deref(), case["expected"].as_str(), "case {name}");
+        // The earlier composite proof is no longer accepted anywhere (the
+        // post-quantum profile is the proof set only), so a composite grant
+        // is refused even with its ML-DSA-44 key known. Languages still on
+        // the earlier rule read the vector's own answer.
+        let expected = match name {
+            "composite_grant_ml_key_known" => Some("delegation_signature_invalid"),
+            _ => case["expected"].as_str(),
+        };
+        assert_eq!(got.as_deref(), expected, "case {name}");
     }
 }

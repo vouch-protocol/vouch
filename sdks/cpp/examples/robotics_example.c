@@ -44,9 +44,14 @@ static const char *kAssessorPubB64 = "7UkoxijRwsbq6QM4kFmVYSlZJzpcY/k2NsFGFKyHN9
 /* A different key (0x04 x 32) used only to prove a wrong key is rejected. */
 static const char *kOtherPubB64 = "T7LUicUOAmZaTdRW8bYFPLoLNRUeDVaJRq1cyfw8jSU=";
 
-static const char *kScopeJson =
-    "{\"maxForceN\":80.0,\"maxSpeedMps\":1.5,"
-    "\"maxSpeedNearHumansMps\":0.5,\"allowedZones\":[\"cell-3\"]}";
+/* The scope parameters the assessor signs into a PhysicalCapabilityScope
+ * credential; the gate only ever uses the signed, issuer-bound credential. */
+static const char *kScopeParams =
+    "{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:ar7.example.com\","
+    "\"maxForceN\":80.0,\"maxSpeedMps\":1.5,"
+    "\"maxSpeedNearHumansMps\":0.5,\"allowedZones\":[\"cell-3\"],"
+    "\"validFrom\":\"2026-01-01T00:00:00Z\"}";
+static const char *kAssessorDid = "did:web:assessor.example.com";
 
 /* ---- small helpers -------------------------------------------------------- */
 
@@ -172,7 +177,9 @@ static char *b64url_to_b64(const char *in) {
 /* Report a check_action verdict: the result JSON is {"ok":bool,"reasons":[..]}. */
 static void report_action(const char *label, const char *scope, const char *action) {
     char *err = NULL;
-    char *res = take(vouch_robotics_check_action(scope, action, &err), err, "check_action");
+    char *res = take(vouch_robotics_check_action(scope, action, kAssessorPubB64, kAssessorDid,
+                                                 "did:web:ar7.example.com", &err),
+                     err, "check_action");
     int allowed = strstr(res, "\"ok\":true") != NULL;
     char *reasons = json_value(res, "reasons");
     if (allowed) {
@@ -206,7 +213,8 @@ int main(int argc, char **argv) {
 
     err = NULL;
     char *subject =
-        take(vouch_robotics_verify_identity(identity, robot_pub, &err), err, "verify_identity");
+        take(vouch_robotics_verify_identity(identity, robot_pub, "did:web:robot.example.com", &err),
+             err, "verify_identity");
     char *make = json_value(subject, "make");
     char *model = json_value(subject, "model");
     printf("identity verifies (minted in Python): %s %s\n", unquote(make), unquote(model));
@@ -243,7 +251,8 @@ int main(int argc, char **argv) {
     free(minted_type);
 
     err = NULL;
-    char *minted_subject = vouch_robotics_verify_identity(minted, fresh_pub, &err);
+    char *minted_subject =
+        vouch_robotics_verify_identity(minted, fresh_pub, "did:web:ar7.example.com", &err);
     printf("  hardware root enforced: locally minted credential %s\n",
            rejected(minted_subject) ? "REJECTED (expected: fabricated attestation)"
                                     : "ACCEPTED (unexpected)");
@@ -257,12 +266,16 @@ int main(int argc, char **argv) {
 
     /* ---- 2. the pre-actuation scope gate --------------------------------- */
     printf("\npre-actuation scope gate:\n");
-    report_action("pick up the cup", kScopeJson,
+    err = NULL;
+    char *scope = take(vouch_robotics_build_scope(kAssessorSeedB64, kScopeParams, &err), err,
+                       "build_scope");
+    report_action("pick up the cup", scope,
                   "{\"forceN\":20.0,\"speedMps\":0.3,\"nearHumans\":true,\"zone\":\"cell-3\"}");
-    report_action("sprint to the dock", kScopeJson,
+    report_action("sprint to the dock", scope,
                   "{\"speedMps\":2.5,\"nearHumans\":true,\"zone\":\"cell-3\"}");
-    report_action("fetch from loading bay", kScopeJson,
+    report_action("fetch from loading bay", scope,
                   "{\"forceN\":15.0,\"speedMps\":0.5,\"zone\":\"loading-bay\"}");
+    vouch_string_free(scope);
 
     /* ---- 3. the evidence pack: conformance + signed attestation ----------- */
     char *creds = json_value(doc, "conformance_credentials");
@@ -303,7 +316,9 @@ int main(int argc, char **argv) {
 
     err = NULL;
     char *att_subject =
-        take(vouch_robotics_verify_conformance_attestation(attestation, kAssessorPubB64, &err), err,
+        take(vouch_robotics_verify_conformance_attestation(attestation, kAssessorPubB64,
+                                                           kAssessorDid, &err),
+             err,
              "verify_conformance_attestation");
     char *digest = json_value(att_subject, "reportDigest");
     printf("attestation verifies: true  reportDigest=%.18s...\n", unquote(digest));
@@ -311,7 +326,8 @@ int main(int argc, char **argv) {
     vouch_string_free(att_subject);
 
     err = NULL;
-    char *wrong = vouch_robotics_verify_conformance_attestation(attestation, kOtherPubB64, &err);
+    char *wrong =
+        vouch_robotics_verify_conformance_attestation(attestation, kOtherPubB64, kAssessorDid, &err);
     printf("wrong key rejected: %s\n", rejected(wrong) ? "yes" : "no (unexpected)");
     if (wrong) vouch_string_free(wrong);
     if (err) vouch_string_free(err);

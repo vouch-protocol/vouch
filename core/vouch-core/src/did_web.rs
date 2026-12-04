@@ -180,6 +180,13 @@ pub fn parse_did_web(did: &str) -> Result<DidWeb> {
     })
 }
 
+/// Python's `str.isspace`: Unicode White_Space plus the four information
+/// separators U+001C to U+001F (which Python counts as space and Rust does
+/// not).
+pub fn py_space(c: char) -> bool {
+    c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
+}
+
 /// The DID a trusted root names, exactly as the Python reference reads it:
 /// a full DID is kept as it is (a did:web must parse); a bare domain
 /// ("yourcompany.com", or "yourcompany.com:8443" with a port) becomes its
@@ -187,7 +194,7 @@ pub fn parse_did_web(did: &str) -> Result<DidWeb> {
 /// as an IP literal, a non-punycode international name, a trailing dot, a bad
 /// port, a URL or a path, is refused.
 pub fn normalize_root(value: &str) -> Result<String> {
-    if value.is_empty() || value.trim() != value {
+    if value.is_empty() || value.trim_matches(py_space) != value {
         return Err(bad("a trusted root is a DID or a domain name"));
     }
     if value.starts_with("did:") {
@@ -195,7 +202,7 @@ pub fn normalize_root(value: &str) -> Result<String> {
         let (_, method, id) = (parts.next(), parts.next(), parts.next());
         if method.is_none_or(|m| m.is_empty())
             || id.is_none_or(|i| i.is_empty())
-            || value.chars().any(char::is_whitespace)
+            || value.chars().any(py_space)
         {
             return Err(bad("not a DID"));
         }

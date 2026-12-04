@@ -3,9 +3,23 @@ import XCTest
 @testable import VouchCore
 
 final class VouchRoboticsTests: XCTestCase {
-    private let scope = """
-        {"maxForceN":80.0,"maxSpeedMps":1.5,"maxSpeedNearHumansMps":0.25,"allowedZones":["cell-3"]}
-        """
+    // A signed scope from a fixed issuer seed (0x03 x 32): the gate only ever
+    // uses a signed, issuer-bound scope credential.
+    private let issuerSeed = Data(repeating: 3, count: 32)
+    private let issuerDid = "did:web:assessor.example.com"
+    private func signedScope() throws -> String {
+        try VouchRobotics.buildScope(
+            signerSeed: issuerSeed,
+            paramsJson: """
+                {"issuerDid":"did:web:assessor.example.com","subjectDid":"did:web:r",\
+                "maxForceN":80.0,"maxSpeedMps":1.5,"maxSpeedNearHumansMps":0.25,\
+                "allowedZones":["cell-3"],"validFrom":"2026-01-01T00:00:00Z"}
+                """
+        )
+    }
+    private func issuerKey() -> Data {
+        Data(base64Encoded: "7UkoxijRwsbq6QM4kFmVYSlZJzpcY/k2NsFGFKyHN9E=")!
+    }
 
     private let conformanceCredentials = """
         [{"type":["VerifiableCredential","RobotIdentityCredential"],\
@@ -23,16 +37,20 @@ final class VouchRoboticsTests: XCTestCase {
 
     func testCheckActionAllowsWithinScope() throws {
         let report = try VouchRobotics.checkAction(
-            scopeJson: scope,
-            actionJson: "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}"
+            scopeCredentialJson: try signedScope(),
+            actionJson: "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}",
+            publicKey: issuerKey(),
+            issuerDid: issuerDid
         )
         XCTAssertTrue(report.contains("\"ok\":true"))
     }
 
     func testCheckActionRejectsOverSpeedNearHumans() throws {
         let report = try VouchRobotics.checkAction(
-            scopeJson: scope,
-            actionJson: "{\"speedMps\":1.2,\"nearHumans\":true,\"zone\":\"cell-3\"}"
+            scopeCredentialJson: try signedScope(),
+            actionJson: "{\"speedMps\":1.2,\"nearHumans\":true,\"zone\":\"cell-3\"}",
+            publicKey: issuerKey(),
+            issuerDid: issuerDid
         )
         XCTAssertTrue(report.contains("\"ok\":false"))
     }
@@ -59,7 +77,10 @@ final class VouchRoboticsTests: XCTestCase {
         let params = try jsonString([
             "grant": v["access_grant_credential"]!,
             "request": v["access_request_credential"]!,
-            "now": interopNow,
+            // The request is checked against its 60 s age limit.
+            "now": "2026-01-01T00:00:30Z",
+            "operatorDid": (v["access_grant_credential"] as! [String: Any])["issuer"]!,
+            "robotDid": (v["access_request_credential"] as! [String: Any])["issuer"]!,
         ])
         let result = try VouchRobotics.authorizeAccess(
             paramsJson: params,
@@ -73,7 +94,8 @@ final class VouchRoboticsTests: XCTestCase {
         let v = try vector()
         let subject = try VouchRobotics.verifyFusedAttestation(
             try jsonString(v["fused_perception_attestation"]!),
-            publicKey: try jwkPublicKey(v["robot_public_key_jwk"]!)
+            publicKey: try jwkPublicKey(v["robot_public_key_jwk"]!),
+            issuerDid: "did:web:robot.example.com"
         )
         XCTAssertNotEqual(subject, "null")
         XCTAssertTrue(subject.contains("occupancy-grid-v1"))
@@ -85,7 +107,8 @@ final class VouchRoboticsTests: XCTestCase {
         let latest = try jsonString(chain.last!)
         let subject = try VouchRobotics.verifyWearAttestation(
             latest,
-            publicKey: try jwkPublicKey(v["robot_public_key_jwk"]!)
+            publicKey: try jwkPublicKey(v["robot_public_key_jwk"]!),
+            issuerDid: "did:web:robot.example.com"
         )
         XCTAssertNotEqual(subject, "null")
     }
@@ -106,7 +129,15 @@ final class VouchRoboticsTests: XCTestCase {
 
     func testVerifyConsentEvidenceReturnsSubject() throws {
         let v = try vector()
-        let params = try jsonString(["evidence": v["consent_evidence_credential"]!])
+        let token = v["consent_token_credential"] as! [String: Any]
+        let bystanderX = (v["consent_bystander_key"] as! [String: Any])["x"] as! String
+        let params = try jsonString([
+            "evidence": v["consent_evidence_credential"]!,
+            "consentTokens": [token],
+            "bystanderKeys": [token["issuer"] as! String: "u" + bystanderX],
+            "robotDid": "did:web:robot.example.com",
+            "now": interopNow,
+        ])
         let subject = try VouchRobotics.verifyConsentEvidence(
             paramsJson: params,
             robotPublicKey: try jwkPublicKey(v["robot_public_key_jwk"]!)
@@ -117,7 +148,10 @@ final class VouchRoboticsTests: XCTestCase {
 
     func testVerifyContinuityChainVerifies() throws {
         let v = try vector()
-        let params = try jsonString(["embodiments": v["embodiment_chain"]!])
+        let params = try jsonString([
+            "embodiments": v["embodiment_chain"]!,
+            "agentDid": "did:web:agent.example.com",
+        ])
         let result = try VouchRobotics.verifyContinuityChain(
             paramsJson: params,
             agentPublicKey: try jwkPublicKey(v["embodiment_agent_key"]!)
@@ -138,6 +172,7 @@ final class VouchRoboticsTests: XCTestCase {
             "handoffs": v["custody_chain"]!,
             "publicKeys": publicKeys,
             "originActor": v["custody_origin_actor"]!,
+            "taskId": v["custody_task_id"]!,
         ])
         let result = try VouchRobotics.verifyHandoffChain(paramsJson: params)
         XCTAssertTrue(result.contains("\"ok\":true"))

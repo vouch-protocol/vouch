@@ -9,7 +9,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
 use std::fs;
 
-use vouch_core::authority_state::{evaluate_authority_freshness, verify};
+use vouch_core::authority_state::{check_epoch_literal, evaluate_authority_freshness, verify};
 use vouch_core::data_integrity::{build_proof, BuildProofOptions};
 
 fn vector() -> Value {
@@ -81,14 +81,19 @@ fn freshness_cases_match() {
         let last_seen_epoch = case["last_seen_epoch"].as_i64();
         let current_status = case["current_status"].as_str();
         let live_cosign_ok = case["live_cosign_ok"].as_bool();
-        let verdict = evaluate_authority_freshness(
+        let name = case["name"].as_str().unwrap();
+        let result = evaluate_authority_freshness(
             tier,
             voucher_epoch,
             last_seen_epoch,
             current_status,
             live_cosign_ok,
         );
-        let name = case["name"].as_str().unwrap();
+        if case["expected_error"].as_bool() == Some(true) {
+            assert!(result.is_err(), "{name} must be refused with an error");
+            continue;
+        }
+        let verdict = result.unwrap_or_else(|e| panic!("{name}: unexpected error {e}"));
         assert_eq!(
             verdict.allow,
             case["expected_allow"].as_bool().unwrap(),
@@ -101,4 +106,450 @@ fn freshness_cases_match() {
             );
         }
     }
+}
+
+#[test]
+fn verify_cases_match() {
+    let v = vector();
+    let pub_key = STANDARD
+        .decode(v["ed25519"]["public_key_b64"].as_str().unwrap())
+        .unwrap();
+    let group = &v["verify_cases"];
+    let now = group["now"].as_str().unwrap();
+    let skew = group["skew"].as_i64().unwrap();
+    for case in group["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let text = case["credential_text"].as_str().unwrap();
+        let cred: Value = serde_json::from_str(text).unwrap();
+        // A refusal by error counts as not valid. The text check refuses an
+        // epoch written as a float literal, which a parsed value cannot show.
+        let valid = check_epoch_literal(text)
+            .and_then(|_| verify(&cred, &pub_key, now, skew))
+            .map(|r| r.is_valid())
+            .unwrap_or(false);
+        assert_eq!(
+            valid,
+            case["expected_valid"].as_bool().unwrap(),
+            "verdict mismatch for {name}"
+        );
+    }
+}
+
+// --------------------------------------------------------------------------- //
+// Authority state by reference: issuer binding, content digest, voucher fields
+// --------------------------------------------------------------------------- //
+
+use std::collections::BTreeMap;
+
+use serde_json::json;
+use vouch_core::authority_state::{
+    authority_state_digest, authority_state_digest_text, check_attached_authority_state,
+    check_attached_authority_state_text, sign_authority_state, trusted_authority_keys,
+    verify_authority_state_bound, verify_authority_state_bound_text, voucher_authority,
+    voucher_authority_epoch, voucher_authority_problem, BuildAuthorityStateOptions,
+    AUTHORITY_ISSUER_UNTRUSTED, AUTHORITY_STATE_DIGEST_MISMATCH, AUTHORITY_STATE_MISSING,
+    STATUS_ACTIVE,
+};
+use vouch_core::keys::Ed25519KeyPair;
+
+fn trusted_from_vector(v: &Value) -> BTreeMap<String, Vec<u8>> {
+    let entries: Vec<(String, Option<Vec<u8>>)> = v["issuer_binding_cases"]["trusted_authorities"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(did, k)| {
+            (
+                did.clone(),
+                Some(STANDARD.decode(k.as_str().unwrap()).unwrap()),
+            )
+        })
+        .collect();
+    trusted_authority_keys(&entries).unwrap()
+}
+
+#[test]
+fn issuer_binding_cases_match() {
+    let v = vector();
+    let group = &v["issuer_binding_cases"];
+    let trusted = trusted_from_vector(&v);
+    let now = group["now"].as_str().unwrap();
+    let skew = group["skew"].as_i64().unwrap();
+    let cases = group["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 4);
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let text = case["credential_text"].as_str().unwrap();
+        let got = verify_authority_state_bound_text(text, None, Some(&trusted), None, now, skew)
+            .unwrap()
+            .is_some();
+        assert_eq!(
+            got,
+            case["expected_valid"].as_bool().unwrap(),
+            "verdict mismatch for {name}"
+        );
+    }
+}
+
+#[test]
+fn an_empty_trusted_authority_list_is_an_error() {
+    use vouch_core::authority_state::{
+        check_attached_authority_state_text, trusted_authorities_from_json,
+        EMPTY_TRUSTED_AUTHORITIES,
+    };
+    let v = vector();
+    let group = &v["issuer_binding_cases"];
+    let now = group["now"].as_str().unwrap();
+    let cases = group["empty_trusted_cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 2);
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        assert!(case["expected_error"].as_bool().unwrap());
+        // The bindings read the list from JSON: an error, never a verdict.
+        let err = trusted_authorities_from_json(&case["trusted_authorities"]).unwrap_err();
+        assert!(
+            err.to_string().contains(EMPTY_TRUSTED_AUTHORITIES),
+            "{name}: {err}"
+        );
+        let text = case["credential_text"].as_str().unwrap();
+        let empty = BTreeMap::new();
+        assert!(
+            verify_authority_state_bound_text(text, None, Some(&empty), None, now, 30).is_err(),
+            "{name}"
+        );
+        assert!(
+            check_attached_authority_state_text(Some(text), &empty, None, None, now, 30).is_err(),
+            "{name}"
+        );
+    }
+    assert!(trusted_authority_keys(&[]).is_err());
+}
+
+#[test]
+fn signed_by_another_trusted_authority_fails_under_the_old_key_form_too() {
+    // The old form takes the key on the caller's word; with the expected
+    // issuer named, a state signed by the second authority for the first is
+    // refused under the first authority's key.
+    let v = vector();
+    let group = &v["issuer_binding_cases"];
+    let trusted = trusted_from_vector(&v);
+    let case = group["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "signed_by_another_trusted_authority")
+        .unwrap();
+    let text = case["credential_text"].as_str().unwrap();
+    let first = &trusted["did:web:treasury.example.com"];
+    let second = &trusted["did:web:audit.example.com"];
+    let now = group["now"].as_str().unwrap();
+    let check = |key: &[u8], issuer: Option<&str>| {
+        verify_authority_state_bound_text(text, Some(key), None, issuer, now, 30)
+            .unwrap()
+            .is_some()
+    };
+    assert!(!check(first, Some("did:web:treasury.example.com")));
+    // The second key makes the signature valid, but the state names the first
+    // authority as its issuer: expecting the second authority refuses it.
+    assert!(!check(second, Some("did:web:audit.example.com")));
+}
+
+#[test]
+fn digest_cases_match() {
+    let v = vector();
+    let cases = v["digest_cases"]["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 4);
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let text = case["credential_text"].as_str().unwrap();
+        let got = authority_state_digest_text(text);
+        if case["expected_error"].as_bool() == Some(true) {
+            assert!(got.is_err(), "{name} must be refused");
+        } else {
+            assert_eq!(
+                got.unwrap(),
+                case["expected_digest"].as_str().unwrap(),
+                "digest mismatch for {name}"
+            );
+        }
+    }
+    // The digest of the parsed signed credential is the same value.
+    assert_eq!(
+        authority_state_digest(&v["signed_credential"]).unwrap(),
+        cases[0]["expected_digest"].as_str().unwrap()
+    );
+    assert!(authority_state_digest(&json!([])).is_err());
+}
+
+#[test]
+fn duplicate_keys_are_refused_at_every_depth() {
+    let v = vector();
+    let text = v["digest_cases"]["cases"][0]["credential_text"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // A key named twice inside credentialSubject, also when spelled with an
+    // escape.
+    let nested = text.replacen(
+        "\"status\":\"active\"",
+        "\"status\":\"active\",\"st\\u0061tus\":\"revoked\"",
+        1,
+    );
+    assert_ne!(nested, text);
+    assert!(authority_state_digest_text(&nested).is_err());
+    let trusted = trusted_from_vector(&v);
+    assert!(verify_authority_state_bound_text(
+        &nested,
+        None,
+        Some(&trusted),
+        None,
+        "2026-07-26T10:02:00Z",
+        30
+    )
+    .unwrap()
+    .is_none());
+    assert!(authority_state_digest_text("{\"a\":NaN}").is_err());
+}
+
+fn did_key_state(seed: [u8; 32], signer_seed: [u8; 32], subject: &str) -> (Value, String) {
+    let did = Ed25519KeyPair::from_seed(&seed).did_key();
+    let opts = BuildAuthorityStateOptions {
+        issuer_did: did.clone(),
+        credential_id: "urn:uuid:22222222-2222-4222-8222-222222222222".into(),
+        authority_epoch: 9,
+        status: STATUS_ACTIVE.into(),
+        valid_from: "2026-07-26T10:00:00Z".into(),
+        valid_until: "2026-07-26T10:05:00Z".into(),
+        subject_did: Some(subject.into()),
+    };
+    let proof_opts = BuildProofOptions::new(format!("{did}#key-1"), "2026-07-26T10:00:00Z");
+    (
+        sign_authority_state(&opts, &signer_seed, &proof_opts).unwrap(),
+        did,
+    )
+}
+
+#[test]
+fn a_did_key_state_verifies_only_under_its_own_key() {
+    let now = "2026-07-26T10:02:00Z";
+    let (own, did) = did_key_state([3u8; 32], [3u8; 32], "did:web:agent.example");
+    let (forged, _) = did_key_state([3u8; 32], [4u8; 32], "did:web:agent.example");
+    let other_key = Ed25519KeyPair::from_seed(&[4u8; 32]).public_key();
+    let own_key = Ed25519KeyPair::from_seed(&[3u8; 32]).public_key();
+    // The old verify: the key the caller passes must be the DID's own.
+    assert!(verify(&own, &own_key, now, 30).unwrap().is_valid());
+    assert!(!verify(&forged, &other_key, now, 30).unwrap().is_valid());
+    // No key at all: a did:key issuer is read from its DID.
+    let p = verify_authority_state_bound(&own, None, None, None, now, 30)
+        .unwrap()
+        .unwrap();
+    assert_eq!(p.issuer_did, did);
+    assert_eq!(p.subject_did, "did:web:agent.example");
+    assert_eq!(p.authority_epoch, 9);
+    assert!(
+        verify_authority_state_bound(&forged, Some(&other_key), None, None, now, 30)
+            .unwrap()
+            .is_none()
+    );
+    // A trusted list of did:key DIDs takes each key from its DID; another key
+    // for a did:key is refused when the list is built.
+    let trusted = trusted_authority_keys(&[(did.clone(), None)]).unwrap();
+    assert!(
+        verify_authority_state_bound(&own, None, Some(&trusted), None, now, 30)
+            .unwrap()
+            .is_some()
+    );
+    assert!(trusted_authority_keys(&[(did.clone(), Some(other_key.to_vec()))]).is_err());
+    assert!(trusted_authority_keys(&[("treasury".into(), Some(own_key.to_vec()))]).is_err());
+    assert!(trusted_authority_keys(&[("did:web:x".into(), None)]).is_err());
+    assert!(trusted_authority_keys(&[("did:web:x".into(), Some(vec![1, 2, 3]))]).is_err());
+    // An expected issuer the state does not name is refused.
+    assert!(
+        verify_authority_state_bound(&own, None, None, Some("did:web:other"), now, 30)
+            .unwrap()
+            .is_none()
+    );
+    // A did:web issuer with no key and no trusted map is refused.
+    let v = vector();
+    assert!(
+        verify_authority_state_bound(&v["signed_credential"], None, None, None, now, 30)
+            .unwrap()
+            .is_none()
+    );
+    // A bad skew is the caller's error.
+    assert!(verify_authority_state_bound(&own, None, None, None, now, 121).is_err());
+}
+
+fn voucher_with(fields: Value) -> Value {
+    let mut subject = json!({"id": "did:web:agent.example", "decayLambda": 0.001});
+    for (k, val) in fields.as_object().unwrap() {
+        subject[k] = val.clone();
+    }
+    json!({"type": ["VerifiableCredential", "SessionVoucher"], "credentialSubject": subject})
+}
+
+#[test]
+fn voucher_authority_fields_are_all_or_nothing() {
+    let full = json!({
+        "authorityStateDigest": "uEiCz45BPZlHi8r-QKCcK_ioMl9mMNbbVdY2lhmvY1s4FjA",
+        "authorityEpoch": 5,
+        "authorityStatus": "active",
+        "authorityIssuer": "did:web:treasury.example.com",
+    });
+    let v = voucher_with(full.clone());
+    assert!(voucher_authority_problem(&v["credentialSubject"]).is_none());
+    let a = voucher_authority(&v).unwrap();
+    assert_eq!(a.epoch, 5);
+    assert_eq!(a.issuer, "did:web:treasury.example.com");
+    // A lone epoch counts as none: no problem, and no epoch.
+    let lone = voucher_with(json!({"authorityEpoch": 42}));
+    assert!(voucher_authority_problem(&lone["credentialSubject"]).is_none());
+    assert!(voucher_authority(&lone).is_none());
+    assert_eq!(voucher_authority_epoch(&lone), None);
+    assert!(voucher_authority(&voucher_with(json!({}))).is_none());
+    // Any other partial set is malformed.
+    for drop in [
+        "authorityStateDigest",
+        "authorityEpoch",
+        "authorityStatus",
+        "authorityIssuer",
+    ] {
+        let mut part = full.clone();
+        part.as_object_mut().unwrap().remove(drop);
+        let pv = voucher_with(part);
+        assert_eq!(
+            voucher_authority_problem(&pv["credentialSubject"]).as_deref(),
+            Some("the authority fields must be all present or all absent"),
+            "{drop}"
+        );
+        assert!(voucher_authority(&pv).is_none());
+    }
+    for name in ["authorityStateDigest", "authorityStatus", "authorityIssuer"] {
+        for bad in [json!(""), json!(5), json!(null)] {
+            let mut part = full.clone();
+            part[name] = bad;
+            let pv = voucher_with(part);
+            assert_eq!(
+                voucher_authority_problem(&pv["credentialSubject"]),
+                Some(format!("{name} must be a non-empty string"))
+            );
+        }
+    }
+}
+
+#[test]
+fn attached_authority_state_reasons() {
+    let v = vector();
+    let trusted = trusted_from_vector(&v);
+    let now = "2026-07-26T10:02:00Z";
+    let group = &v["issuer_binding_cases"]["cases"];
+    let text_of = |name: &str| {
+        group
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == name)
+            .unwrap()["credential_text"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let good_text = text_of("own_issuer_own_key");
+    let good: Value = serde_json::from_str(&good_text).unwrap();
+    let digest = authority_state_digest(&good).unwrap();
+    let caller = "did:web:treasury.example.com";
+    let voucher = voucher_with(json!({
+        "authorityStateDigest": digest,
+        "authorityEpoch": 5,
+        "authorityStatus": "active",
+        "authorityIssuer": "did:web:treasury.example.com",
+    }));
+    let check = |state: Option<&Value>, voucher: Option<&Value>, caller: Option<&str>| {
+        check_attached_authority_state(state, &trusted, voucher, caller, now, 30).unwrap()
+    };
+    let p = check(Some(&good), Some(&voucher), Some(caller)).unwrap();
+    assert_eq!(p.authority_epoch, 5);
+    assert_eq!(p.status, "active");
+    assert_eq!(
+        check(None, Some(&voucher), Some(caller)),
+        Err(AUTHORITY_STATE_MISSING)
+    );
+    assert_eq!(
+        check(Some(&json!([])), Some(&voucher), Some(caller)),
+        Err(AUTHORITY_STATE_MISSING)
+    );
+    let rogue: Value = serde_json::from_str(&text_of("untrusted_issuer")).unwrap();
+    assert_eq!(
+        check(Some(&rogue), Some(&voucher), Some(caller)),
+        Err(AUTHORITY_ISSUER_UNTRUSTED)
+    );
+    let forged: Value =
+        serde_json::from_str(&text_of("signed_by_another_trusted_authority")).unwrap();
+    assert_eq!(
+        check(Some(&forged), Some(&voucher), Some(caller)),
+        Err(AUTHORITY_STATE_MISSING)
+    );
+    // Another subject than the caller.
+    assert_eq!(
+        check(Some(&good), Some(&voucher), Some("did:web:someone.else")),
+        Err(AUTHORITY_STATE_MISSING)
+    );
+    assert_eq!(
+        check(Some(&good), Some(&voucher), None),
+        Err(AUTHORITY_STATE_MISSING)
+    );
+    // The voucher records another digest, another issuer, a lone epoch, or
+    // nothing.
+    let mut other = voucher.clone();
+    other["credentialSubject"]["authorityStateDigest"] =
+        json!("uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+    assert_eq!(
+        check(Some(&good), Some(&other), Some(caller)),
+        Err(AUTHORITY_STATE_DIGEST_MISMATCH)
+    );
+    let mut other = voucher.clone();
+    other["credentialSubject"]["authorityIssuer"] = json!("did:web:audit.example.com");
+    assert_eq!(
+        check(Some(&good), Some(&other), Some(caller)),
+        Err(AUTHORITY_STATE_DIGEST_MISMATCH)
+    );
+    let lone = voucher_with(json!({"authorityEpoch": 5}));
+    assert_eq!(
+        check(Some(&good), Some(&lone), Some(caller)),
+        Err(AUTHORITY_STATE_DIGEST_MISMATCH)
+    );
+    assert_eq!(
+        check(Some(&good), None, Some(caller)),
+        Err(AUTHORITY_STATE_DIGEST_MISMATCH)
+    );
+    // As text: a key named twice is no state.
+    let doubled = good_text[..good_text.len() - 1].to_string() + ",\"id\":\"urn:x\"}";
+    assert_eq!(
+        check_attached_authority_state_text(
+            Some(&doubled),
+            &trusted,
+            Some(&voucher),
+            Some(caller),
+            now,
+            30
+        )
+        .unwrap(),
+        Err(AUTHORITY_STATE_MISSING)
+    );
+    assert!(check_attached_authority_state_text(
+        Some(&good_text),
+        &trusted,
+        Some(&voucher),
+        Some(caller),
+        now,
+        30
+    )
+    .unwrap()
+    .is_ok());
+    // The reason strings are the shared ones.
+    assert_eq!(AUTHORITY_STATE_MISSING, "authority_state_missing");
+    assert_eq!(
+        AUTHORITY_STATE_DIGEST_MISMATCH,
+        "authority_state_digest_mismatch"
+    );
+    assert_eq!(AUTHORITY_ISSUER_UNTRUSTED, "authority_issuer_untrusted");
 }

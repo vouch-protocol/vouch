@@ -57,9 +57,15 @@ class RoboticsVerifyExampleTest {
     private static final String ASSESSOR_SEED_B64 = "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=";
     private static final String ASSESSOR_PUB_B64 = "7UkoxijRwsbq6QM4kFmVYSlZJzpcY/k2NsFGFKyHN9E=";
 
-    private static final String SCOPE =
-            "{\"maxForceN\":80.0,\"maxSpeedMps\":1.5,"
-            + "\"maxSpeedNearHumansMps\":0.5,\"allowedZones\":[\"cell-3\"]}";
+    private static final String ASSESSOR_DID = "did:web:assessor.example.com";
+    private static final String ROBOT_DID = "did:web:robot.example.com";
+
+    // The gate checks a SIGNED scope credential, bound to the assessor.
+    private static final String SCOPE = VouchRobotics.buildScope(ASSESSOR_SEED_B64,
+            "{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:robot.example.com\","
+            + "\"maxForceN\":80.0,\"maxSpeedMps\":1.5,"
+            + "\"maxSpeedNearHumansMps\":0.5,\"allowedZones\":[\"cell-3\"],"
+            + "\"validFrom\":\"2026-01-01T00:00:00Z\"}");
 
     private static final Map<String, Object> VECTOR = loadVector();
 
@@ -88,11 +94,11 @@ class RoboticsVerifyExampleTest {
     void verifiesTheRobotBeforeTrustingIt() {
         String credential = Json.write(VECTOR.get("robot_identity_credential"));
 
-        String subject = VouchRobotics.verifyIdentity(credential, robotPublicB64());
+        String subject = VouchRobotics.verifyIdentity(credential, robotPublicB64(), ROBOT_DID);
         assertNotEquals("null", subject, "the Python-minted identity must verify");
         assertTrue(subject.contains("\"make\":\"Acme Robotics\""), subject);
 
-        assertTrue(VouchRobotics.verifyRobotCredential(credential, robotPublicB64()),
+        assertTrue(VouchRobotics.verifyRobotCredential(credential, robotPublicB64(), ROBOT_DID),
                 "the identity credential proof must verify under the robot key");
     }
 
@@ -155,33 +161,37 @@ class RoboticsVerifyExampleTest {
                     + "\"validFrom\":\"2026-01-01T00:00:00Z\"}";
             String attestation = VouchRobotics.buildConformanceAttestation(ASSESSOR_SEED_B64, params);
 
-            String subject = VouchRobotics.verifyConformanceAttestation(attestation, ASSESSOR_PUB_B64);
+            String subject = VouchRobotics.verifyConformanceAttestation(attestation, ASSESSOR_PUB_B64, ASSESSOR_DID);
             assertNotEquals("null", subject, pid + " attestation must verify");
             assertTrue(subject.contains("\"profileId\":\"" + pid + "\""), subject);
 
             // A wrong key must not verify the attestation.
             assertEquals("null",
-                    VouchRobotics.verifyConformanceAttestation(attestation, robotPublicB64()));
+                    VouchRobotics.verifyConformanceAttestation(attestation, robotPublicB64(), ASSESSOR_DID));
         }
     }
 
     @Test
     void vlaGateAllowsSafeAndDeniesUnsafeActions() {
         String pick = VouchRobotics.checkAction(SCOPE,
-                "{\"forceN\":20.0,\"speedMps\":0.3,\"nearHumans\":true,\"zone\":\"cell-3\"}");
+                "{\"forceN\":20.0,\"speedMps\":0.3,\"nearHumans\":true,\"zone\":\"cell-3\"}",
+                ASSESSOR_PUB_B64, ASSESSOR_DID, ROBOT_DID);
         assertTrue(pick.contains("\"ok\":true"), "safe pick should pass: " + pick);
 
         String hand = VouchRobotics.checkAction(SCOPE,
-                "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}");
+                "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}",
+                ASSESSOR_PUB_B64, ASSESSOR_DID, ROBOT_DID);
         assertTrue(hand.contains("\"ok\":true"), "safe handover should pass: " + hand);
 
         String sprint = VouchRobotics.checkAction(SCOPE,
-                "{\"speedMps\":2.5,\"nearHumans\":true,\"zone\":\"cell-3\"}");
+                "{\"speedMps\":2.5,\"nearHumans\":true,\"zone\":\"cell-3\"}",
+                ASSESSOR_PUB_B64, ASSESSOR_DID, ROBOT_DID);
         assertTrue(sprint.contains("\"ok\":false"), "over-speed sprint should fail: " + sprint);
         assertTrue(sprint.contains("speed_exceeded"), sprint);
 
         String fetch = VouchRobotics.checkAction(SCOPE,
-                "{\"forceN\":15.0,\"speedMps\":0.5,\"zone\":\"loading-bay\"}");
+                "{\"forceN\":15.0,\"speedMps\":0.5,\"zone\":\"loading-bay\"}",
+                ASSESSOR_PUB_B64, ASSESSOR_DID, ROBOT_DID);
         assertTrue(fetch.contains("\"ok\":false"), "out-of-zone fetch should fail: " + fetch);
         assertTrue(fetch.contains("zone_not_allowed"), fetch);
     }

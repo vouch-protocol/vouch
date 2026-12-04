@@ -187,7 +187,13 @@ fn resolve_chain_key(did: &str, root_keys: &BTreeMap<String, Vec<u8>>) -> Option
         }
         None => None,
     };
-    match (root_keys.get(did), from_did) {
+    // A key the caller named that the strict Ed25519 rules refuse is no key
+    // (it stays the only key named for that DID).
+    let given = root_keys.get(did);
+    if given.is_some_and(|k| crate::keys::strict_verifying_key(k).is_err()) {
+        return None;
+    }
+    match (given, from_did) {
         (Some(k), Some(d)) => (k == &d).then_some(d),
         (Some(k), None) => Some(k.clone()),
         (None, d) => d,
@@ -223,10 +229,20 @@ fn grant_issuer_keys(
             requires_post_quantum: false,
         });
     }
-    if grant_keys.contains_key(issuer) || !crate::did_webvh::is_did_webvh(issuer) {
+    if grant_keys.contains_key(issuer) {
         return None;
     }
-    let state = opts.grant_logs?.resolve(issuer)?.ok()?.document;
+    let fetched = opts
+        .grant_documents
+        .filter(|_| issuer.starts_with("did:web:") || crate::did_webvh::is_did_webvh(issuer))
+        .and_then(|docs| docs.get(issuer));
+    let state = match fetched {
+        Some(document) => document.clone(),
+        None if crate::did_webvh::is_did_webvh(issuer) => {
+            opts.grant_logs?.resolve(issuer)?.ok()?.document
+        }
+        None => return None,
+    };
     let (ed_vm, ml_vm) = crate::credentials::proof_methods(grant);
     let keys = crate::did_document::proof_keys(&state, issuer, ed_vm.as_deref(), ml_vm.as_deref());
     Some(GrantIssuerKeys {
@@ -462,6 +478,11 @@ pub struct ChainOptions<'a> {
     /// refused or deactivated gives no key ("delegation_issuer_key_unresolved").
     /// The log is verified only when the chain check reaches a grant it signs.
     pub grant_logs: Option<&'a crate::did_webvh::LogSet>,
+    /// DID documents of did:web and did:webvh grant issuers, fetched by the
+    /// caller (for did:webvh, the latest verified state of its log). A grant
+    /// issuer with no key in `grant_keys` takes its keys from its document
+    /// here, before `grant_logs`, with the same rules.
+    pub grant_documents: Option<&'a BTreeMap<String, Value>>,
     /// Require the post-quantum profile on every grant: each must carry a
     /// valid dual proof (Ed25519 and ML-DSA-44), with its ML-DSA-44 key known.
     pub require_pq: bool,
@@ -1073,14 +1094,15 @@ mod tests {
             verify_delegation_chain_with(&link(&broken), NOW, 30, &known),
             Some("delegation_signature_invalid".into())
         );
-        // The earlier composite proof on a grant: accepted with the ML key only.
+        // The earlier composite proof on a grant is refused, even with the
+        // ML-DSA-44 key known: the post-quantum profile is the proof set only.
         #[allow(deprecated)]
         let composite =
             hybrid::sign_composite(&body, &root.seed, &ml, &vm(&root), "2026-04-26T09:00:00Z")
                 .unwrap();
         assert_eq!(
             verify_delegation_chain_with(&link(&composite), NOW, 30, &known),
-            None
+            Some("delegation_signature_invalid".into())
         );
         assert_eq!(
             verify_delegation_chain_with(&link(&composite), NOW, 30, &opts_with(&roots)),

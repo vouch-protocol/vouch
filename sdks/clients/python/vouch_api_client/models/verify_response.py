@@ -17,21 +17,29 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, StrictBool, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
 from typing import Optional, Set
 from typing_extensions import Self
 
 class VerifyResponse(BaseModel):
     """
-    Response body for POST /verify.
+    Response body for POST /verify.  ``signer_identity`` is set only when the identity is verified (a Vouch Protocol credential from the DID ties it to the image). An identity that is only written in the manifest comes back as ``claimed_identity``, with ``identity_error`` saying why it is not verified.
     """ # noqa: E501
     is_valid: StrictBool
     signer_identity: Optional[Dict[str, Any]] = None
+    identity_verified: Optional[StrictBool] = False
+    claimed_identity: Optional[Dict[str, Any]] = None
+    identity_error: Optional[StrictStr] = None
+    validation_state: Optional[StrictStr] = None
+    title: Optional[StrictStr] = None
     signed_at: Optional[StrictStr] = None
     claim_generator: Optional[StrictStr] = None
+    identity_version: Optional[StrictInt] = None
+    unverified_fields: Optional[List[StrictStr]] = Field(default=None, description="Manifest fields (title, claim_generator, signed_at) no verified identity covers")
+    warnings: Optional[List[StrictStr]] = Field(default=None, description="Notes on a verified identity, such as what an older identity format does not cover")
     error: Optional[StrictStr] = None
-    __properties: ClassVar[List[str]] = ["is_valid", "signer_identity", "signed_at", "claim_generator", "error"]
+    __properties: ClassVar[List[str]] = ["is_valid", "signer_identity", "identity_verified", "claimed_identity", "identity_error", "validation_state", "title", "signed_at", "claim_generator", "identity_version", "unverified_fields", "warnings", "error"]
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -77,6 +85,26 @@ class VerifyResponse(BaseModel):
         if self.signer_identity is None and "signer_identity" in self.model_fields_set:
             _dict['signer_identity'] = None
 
+        # set to None if claimed_identity (nullable) is None
+        # and model_fields_set contains the field
+        if self.claimed_identity is None and "claimed_identity" in self.model_fields_set:
+            _dict['claimed_identity'] = None
+
+        # set to None if identity_error (nullable) is None
+        # and model_fields_set contains the field
+        if self.identity_error is None and "identity_error" in self.model_fields_set:
+            _dict['identity_error'] = None
+
+        # set to None if validation_state (nullable) is None
+        # and model_fields_set contains the field
+        if self.validation_state is None and "validation_state" in self.model_fields_set:
+            _dict['validation_state'] = None
+
+        # set to None if title (nullable) is None
+        # and model_fields_set contains the field
+        if self.title is None and "title" in self.model_fields_set:
+            _dict['title'] = None
+
         # set to None if signed_at (nullable) is None
         # and model_fields_set contains the field
         if self.signed_at is None and "signed_at" in self.model_fields_set:
@@ -86,6 +114,11 @@ class VerifyResponse(BaseModel):
         # and model_fields_set contains the field
         if self.claim_generator is None and "claim_generator" in self.model_fields_set:
             _dict['claim_generator'] = None
+
+        # set to None if identity_version (nullable) is None
+        # and model_fields_set contains the field
+        if self.identity_version is None and "identity_version" in self.model_fields_set:
+            _dict['identity_version'] = None
 
         # set to None if error (nullable) is None
         # and model_fields_set contains the field
@@ -106,8 +139,16 @@ class VerifyResponse(BaseModel):
         _obj = cls.model_validate({
             "is_valid": obj.get("is_valid"),
             "signer_identity": obj.get("signer_identity"),
+            "identity_verified": obj.get("identity_verified") if obj.get("identity_verified") is not None else False,
+            "claimed_identity": obj.get("claimed_identity"),
+            "identity_error": obj.get("identity_error"),
+            "validation_state": obj.get("validation_state"),
+            "title": obj.get("title"),
             "signed_at": obj.get("signed_at"),
             "claim_generator": obj.get("claim_generator"),
+            "identity_version": obj.get("identity_version"),
+            "unverified_fields": obj.get("unverified_fields"),
+            "warnings": obj.get("warnings"),
             "error": obj.get("error")
         })
         return _obj

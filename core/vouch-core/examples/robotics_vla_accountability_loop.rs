@@ -28,6 +28,7 @@ use vouch_core::robotics::{
     verify_blackbox_chain, verify_provenance_attestation, BlackBoxLog, BuildPhysicalScope,
     BuildProvenance, PhysicalAction,
 };
+use vouch_core::robotics_verify::Keys;
 
 const VLA_MODEL_NAME: &str = "Gemini Robotics ER 2";
 const NOW: &str = "2026-01-01T00:00:00Z";
@@ -110,9 +111,13 @@ fn main() {
         },
     )
     .expect("build provenance");
-    let subject =
-        verify_provenance_attestation(&attestation, &robot_kp.public_key(), Some(&vla_config()))
-            .expect("verify provenance");
+    let subject = verify_provenance_attestation(
+        &attestation,
+        Keys::One(ROBOT_DID, &robot_kp.public_key()),
+        Some(&vla_config()),
+        NOW,
+    )
+    .expect("verify provenance");
     let ok = subject.is_some();
     let model = subject
         .as_ref()

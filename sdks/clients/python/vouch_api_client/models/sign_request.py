@@ -27,7 +27,7 @@ class SignRequest(BaseModel):
     Request body for POST /sign.
     """ # noqa: E501
     image_base64: StrictStr = Field(description="Base64-encoded source image")
-    did: StrictStr = Field(description="DID of the signer")
+    did: StrictStr = Field(description="DID of the signer (one whose key the bridge holds)")
     display_name: StrictStr = Field(description="Human-readable signer name")
     email: Optional[StrictStr] = None
     credential_type: Optional[StrictStr] = Field(default='FREE', description="FREE or PRO")

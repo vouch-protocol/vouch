@@ -270,7 +270,11 @@ public class VouchTests
         var ml = vec.GetProperty("mldsa44").GetProperty("public_key_b64").GetString()!;
         var composite = vec.GetProperty("signed_credential").GetRawText();
         const string now = "2026-04-26T10:02:00Z";
-        Assert.True(Parse(Vouch.VerifyWithKeys(composite, ed, ml, now)).GetProperty("valid").GetBoolean());
+        // The earlier composite post-quantum proof is refused in 4.0, even with
+        // both keys: the profile is a proof set of two separate proofs only.
+        var withBoth = Parse(Vouch.VerifyWithKeys(composite, ed, ml, now));
+        Assert.False(withBoth.GetProperty("proofValid").GetBoolean());
+        Assert.False(withBoth.GetProperty("valid").GetBoolean());
         Assert.False(Parse(Vouch.VerifyWithKeys(composite, ed, null, now)).GetProperty("proofValid").GetBoolean());
 
         var (seed, pub) = NewKey();

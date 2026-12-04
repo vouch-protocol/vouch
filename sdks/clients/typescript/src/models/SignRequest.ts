@@ -26,7 +26,7 @@ export interface SignRequest {
      */
     imageBase64: string;
     /**
-     * DID of the signer
+     * DID of the signer (one whose key the bridge holds)
      * @type {string}
      * @memberof SignRequest
      */

@@ -63,6 +63,26 @@ namespace vouch_core {
     // "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))), proof included.
     [Throws=CoreError]
     string grant_digest(string grant_json);
+    // Authority state by reference. authority_state_digest: "u" +
+    // base64url_nopad(0x12 0x20 || SHA-256(JCS(state without proof))), a key
+    // named twice refused. verify_authority_state_bound: the state verifies
+    // only under its own issuer's key; request {trustedAuthorities?,
+    // publicKeyB64?, issuerDid?, nowIso, clockSkewSeconds?} -> {valid,
+    // passport}. voucher_authority -> {authority, problem} (four fields, all
+    // or nothing; a lone authorityEpoch counts as none).
+    // check_attached_authority_state -> {ok, reason, passport}.
+    [Throws=CoreError]
+    string authority_state_digest(string credential_json);
+    [Throws=CoreError]
+    string verify_authority_state_bound(string credential_json, string request_json);
+    [Throws=CoreError]
+    string voucher_authority(string voucher_json);
+    [Throws=CoreError]
+    string check_attached_authority_state(string? state_json, string request_json);
+    // A heartbeat equivocation proof under the agent's key (a did:key DID or
+    // the raw key in base64) -> {valid, reason}.
+    [Throws=CoreError]
+    string verify_equivocation_proof(string proof_json, string public_key);
     // did:webvh (DIF v1.0), offline: the core never fetches. parse_did_webvh
     // gives JSON {"scid", "host", "port", "path", "url"} (url: the log's HTTPS
     // URL) or {"error": {"code", "text"}}.
@@ -168,17 +188,17 @@ namespace vouch_core {
     [Throws=CoreError]
     string robotics_mint_identity(bytes robot_seed, string params_json);
     [Throws=CoreError]
-    string robotics_verify_identity(string credential_json, bytes robot_public_key);
+    string robotics_verify_identity(string credential_json, bytes robot_public_key, string? issuer_did, string? hardware_root_mb, string? now_iso);
     [Throws=CoreError]
     string robotics_config_hash(string config_json);
     [Throws=CoreError]
     string robotics_build_provenance(bytes signer_seed, string params_json);
     [Throws=CoreError]
-    string robotics_verify_provenance(string attestation_json, bytes public_key, string? config_json);
+    string robotics_verify_provenance(string attestation_json, bytes public_key, string? config_json, string? issuer_did, string? now_iso);
     [Throws=CoreError]
     string robotics_build_scope(bytes signer_seed, string params_json);
     [Throws=CoreError]
-    string robotics_check_action(string scope_json, string action_json);
+    string robotics_check_action(string scope_credential_json, string action_json, bytes public_key, string? issuer_did, string? robot_did, string? now_iso);
     [Throws=CoreError]
     boolean robotics_attenuates(string parent_json, string child_json);
     [Throws=CoreError]
@@ -186,11 +206,11 @@ namespace vouch_core {
     [Throws=CoreError]
     string robotics_build_accept(bytes signer_seed, string hello_json, bytes hello_public_key, string policy_json, string params_json);
     [Throws=CoreError]
-    string robotics_verify_accept(string accept_json, bytes accept_public_key, string expected_nonce, string? policy_json);
+    string robotics_verify_accept(string accept_json, bytes accept_public_key, string hello_json, string? expected_nonce, string? policy_json, string? responder_did, string? now_iso);
     [Throws=CoreError]
     string robotics_build_confirm(bytes signer_seed, string from_did, string session_json, string created);
     [Throws=CoreError]
-    boolean robotics_verify_confirm(string confirm_json, bytes confirm_public_key, string session_id, string expected_nonce);
+    boolean robotics_verify_confirm(string confirm_json, bytes confirm_public_key, string accept_json, string? initiator_did, string? now_iso);
     string robotics_genesis_prev_hash();
     [Throws=CoreError]
     string robotics_blackbox_append(bytes key, u64 seq, string event, string payload_json, string timestamp, string prev_hash);
@@ -201,7 +221,7 @@ namespace vouch_core {
     [Throws=CoreError]
     string robotics_build_killswitch(bytes authority_seed, string params_json);
     [Throws=CoreError]
-    string robotics_verify_killswitch(string credential_json, bytes public_key, string? trusted_authorities_json);
+    string robotics_verify_killswitch(string credential_json, bytes public_key, string? trusted_authorities_json, string? issuer_did, string? now_iso);
     [Throws=CoreError]
     string robotics_build_passport(bytes signer_seed, string params_json);
     [Throws=CoreError]
@@ -209,9 +229,9 @@ namespace vouch_core {
     [Throws=CoreError]
     string robotics_decode_passport(string uri);
     [Throws=CoreError]
-    string robotics_verify_passport(string passport_json, bytes public_key, string now_iso);
+    string robotics_verify_passport(string passport_json, bytes public_key, string now_iso, string? issuer_did);
     [Throws=CoreError]
-    string robotics_verify_passport_uri(string uri, bytes public_key, string now_iso);
+    string robotics_verify_passport_uri(string uri, bytes public_key, string now_iso, string? issuer_did);
 
     // Liveness heartbeat (Phase 5.7).
     [Throws=CoreError]
@@ -221,7 +241,7 @@ namespace vouch_core {
     [Throws=CoreError]
     string robotics_build_heartbeat(bytes robot_seed, string params_json);
     [Throws=CoreError]
-    string robotics_verify_heartbeat(string credential_json, bytes robot_public_key);
+    string robotics_verify_heartbeat(string credential_json, bytes robot_public_key, string? issuer_did, string? now_iso);
     [Throws=CoreError]
     boolean robotics_is_live(string credential_json, string now_iso, i64? interval_seconds, i64 grace_intervals);
 
@@ -243,7 +263,7 @@ namespace vouch_core {
     [Throws=CoreError]
     string robotics_build_safety_record(bytes signer_seed, string params_json);
     [Throws=CoreError]
-    string robotics_verify_safety_record(string credential_json, bytes public_key);
+    string robotics_verify_safety_record(string credential_json, bytes public_key, string? entries_json, string? issuer_did, string? now_iso);
 
     // Perception provenance (Phase 5.10).
     string robotics_hash_frame(bytes frame);
@@ -254,13 +274,13 @@ namespace vouch_core {
     [Throws=CoreError]
     string robotics_build_perception(bytes robot_seed, string params_json);
     [Throws=CoreError]
-    string robotics_verify_perception(string credential_json, bytes public_key, string? frame_mb);
+    string robotics_verify_perception(string credential_json, bytes public_key, string? frame_mb, string? issuer_did, string? now_iso);
 
     // Delegation lease (Phase 5.11).
     [Throws=CoreError]
     string robotics_build_lease(bytes signer_seed, string params_json);
     [Throws=CoreError]
-    string robotics_verify_lease(string credential_json, bytes public_key, string? now_iso, string? parent_scope_json);
+    string robotics_verify_lease(string credential_json, bytes public_key, string? now_iso, string? parent_scope_json, string? issuer_did, string expected_robot);
     [Throws=CoreError]
     boolean robotics_lease_permits(string params_json);
 
@@ -274,19 +294,19 @@ namespace vouch_core {
     [Throws=CoreError]
     string robotics_build_ownership_transfer(bytes current_owner_seed, string params_json);
     [Throws=CoreError]
-    string robotics_verify_ownership_transfer(string credential_json, bytes public_key);
+    string robotics_verify_ownership_transfer(string credential_json, bytes public_key, string? issuer_did, string? robot_did, string? now_iso);
     [Throws=CoreError]
     string robotics_verify_custody_chain(string params_json);
     [Throws=CoreError]
     string robotics_build_key_rotation(bytes old_key_seed, string params_json);
     [Throws=CoreError]
-    string robotics_verify_key_rotation(string credential_json, bytes old_public_key);
+    string robotics_verify_key_rotation(string credential_json, bytes old_public_key, string? robot_did, string? now_iso);
     [Throws=CoreError]
     string robotics_verify_key_history(string params_json);
     [Throws=CoreError]
     string robotics_build_decommission(bytes signer_seed, string params_json);
     [Throws=CoreError]
-    string robotics_verify_decommission(string credential_json, bytes public_key, string? trusted_authorities_json);
+    string robotics_verify_decommission(string credential_json, bytes public_key, string? trusted_authorities_json, string? issuer_did, string? now_iso);
 
     // Regulatory conformance (Phase 5.14).
     [Throws=CoreError]
@@ -296,7 +316,7 @@ namespace vouch_core {
     [Throws=CoreError]
     string robotics_build_conformance_attestation(bytes signer_seed, string params_json);
     [Throws=CoreError]
-    string robotics_verify_conformance_attestation(string credential_json, bytes public_key);
+    string robotics_verify_conformance_attestation(string credential_json, bytes public_key, string? issuer_did, string? now_iso);
 
     // Post-quantum robot credentials (Phase 5.13).
     [Throws=CoreError]
@@ -306,7 +326,7 @@ namespace vouch_core {
     [Throws=CoreError]
     boolean robotics_verify_pq(string credential_json, bytes ed25519_public, bytes mldsa44_public);
     [Throws=CoreError]
-    boolean robotics_verify_robot_credential(string credential_json, bytes ed25519_public, bytes? mldsa44_public);
+    boolean robotics_verify_robot_credential(string credential_json, bytes ed25519_public, bytes? mldsa44_public, string? issuer_did, string? now_iso);
     [Throws=CoreError]
     string robotics_migrate_to_pq(string credential_json, bytes ed25519_seed, bytes mldsa_secret, bytes mldsa_public, string created);
 
@@ -314,7 +334,7 @@ namespace vouch_core {
     [Throws=CoreError]
     string robotics_build_embodiment(bytes agent_seed, string params_json);
     [Throws=CoreError]
-    string robotics_verify_embodiment(string credential_json, bytes agent_public_key);
+    string robotics_verify_embodiment(string credential_json, bytes agent_public_key, string? issuer_did, string? now_iso);
     [Throws=CoreError]
     string robotics_verify_continuity_chain(string params_json, bytes agent_public_key);
     [Throws=CoreError]
@@ -324,7 +344,7 @@ namespace vouch_core {
     [Throws=CoreError]
     string robotics_build_handoff(bytes receiver_seed, string params_json);
     [Throws=CoreError]
-    string robotics_verify_handoff(string credential_json, bytes receiver_public_key);
+    string robotics_verify_handoff(string credential_json, bytes receiver_public_key, string? issuer_did, string? now_iso);
     [Throws=CoreError]
     string robotics_verify_handoff_chain(string params_json);
     [Throws=CoreError]
@@ -351,7 +371,7 @@ namespace vouch_core {
     [Throws=CoreError]
     string robotics_build_fused_attestation(bytes robot_seed, string params_json);
     [Throws=CoreError]
-    string robotics_verify_fused_attestation(string credential_json, bytes public_key, string? fused_output_mb);
+    string robotics_verify_fused_attestation(string credential_json, bytes public_key, string? fused_output_mb, string? issuer_did, string? now_iso);
     [Throws=CoreError]
     string robotics_verify_fusion_inputs(string params_json);
 
@@ -359,7 +379,7 @@ namespace vouch_core {
     [Throws=CoreError]
     string robotics_build_wear_attestation(bytes robot_seed, string params_json);
     [Throws=CoreError]
-    string robotics_verify_wear_attestation(string credential_json, bytes public_key);
+    string robotics_verify_wear_attestation(string credential_json, bytes public_key, string? issuer_did, string? now_iso);
     [Throws=CoreError]
     string robotics_verify_wear_chain(string params_json, bytes public_key);
     [Throws=CoreError]
@@ -375,6 +395,230 @@ namespace vouch_core {
     string robotics_build_consent_evidence(bytes robot_seed, string params_json);
     [Throws=CoreError]
     string robotics_verify_consent_evidence(string params_json, bytes robot_public_key);
+
+    // Robotics parity: black-box head, perception segment, custody release,
+    // lease chain, ODD, human handover, PAD-120 validity witness, verified
+    // snapshot freshness, signed status check, passport summary. Verify
+    // functions take one params object (credential(s), publicKeys {did:
+    // base64url key}, optional now, else the host clock).
+    [Throws=CoreError]
+    string robotics_build_blackbox_head(bytes robot_seed, string params_json);
+    [Throws=CoreError]
+    string robotics_verify_blackbox_head(string params_json, bytes robot_public_key, string? issuer_did, string? now_iso);
+    [Throws=CoreError]
+    string robotics_verify_perception_segment(string params_json, bytes public_key, string? issuer_did, string? now_iso);
+    [Throws=CoreError]
+    string robotics_build_release(bytes releaser_seed, string params_json);
+    [Throws=CoreError]
+    string robotics_verify_lease_chain(string params_json);
+    [Throws=CoreError]
+    string robotics_build_revocation_accumulator_root(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_conditional_revocation(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_revocation_renewal(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_bind_credential_to_bundle(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_custody_transfer(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_time_quality_attestation(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_autonomy_schedule(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_integrity_risk_attestation(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_freshness_token(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_geoscoped_grant(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_range_observation(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_proof_of_location(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_beam_presence(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_perception_claim(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_interaction_attestation(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_presence_attestation(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_distress_attestation(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_trust_state_update(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_key_continuity_predelegation(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_continuity_approval(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_robot_identity(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_sparse_merkle_root(string params_json);
+    [Throws=CoreError]
+    string robotics_build_non_revocation_proof(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_non_revocation_proof(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_conditional_revocation(string params_json);
+    [Throws=CoreError]
+    string robotics_conditional_revocation_active(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_non_revocation(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_bundle_trust(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_custody_transfer(string params_json);
+    [Throws=CoreError]
+    string robotics_custody_chain_ok(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_time_quality_attestation(string params_json);
+    [Throws=CoreError]
+    string robotics_time_quality_permits(string params_json);
+    [Throws=CoreError]
+    string robotics_schedule_problem(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_autonomy_schedule(string params_json);
+    [Throws=CoreError]
+    string robotics_select_envelope(string params_json);
+    [Throws=CoreError]
+    string robotics_autonomy_permits(string params_json);
+    [Throws=CoreError]
+    string robotics_integrity_attestation_hash(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_integrity_risk_attestation(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_integrity_chain(string params_json);
+    [Throws=CoreError]
+    string robotics_integrity_authority_level(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_freshness_token(string params_json);
+    [Throws=CoreError]
+    string robotics_epoch_gap_budget(string params_json);
+    [Throws=CoreError]
+    string robotics_epoch_acceptable(string params_json);
+    [Throws=CoreError]
+    string robotics_nonce_acceptable(string params_json);
+    [Throws=CoreError]
+    string robotics_decay_weight(string params_json);
+    [Throws=CoreError]
+    string robotics_decay_permits(string params_json);
+    [Throws=CoreError]
+    string robotics_region_contains(string params_json);
+    [Throws=CoreError]
+    string robotics_region_attenuates(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_geoscoped_grant(string params_json);
+    [Throws=CoreError]
+    string robotics_geoscope_permits(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_range_observation(string params_json);
+    [Throws=CoreError]
+    string robotics_count_consistent(string params_json);
+    [Throws=CoreError]
+    string robotics_location_confirmed(string params_json);
+    [Throws=CoreError]
+    string robotics_kinematically_reachable(string params_json);
+    [Throws=CoreError]
+    string robotics_within_beam(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_beam_presence(string params_json);
+    [Throws=CoreError]
+    string robotics_propagate_two_body(string params_json);
+    [Throws=CoreError]
+    string robotics_reachable_two_body(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_perception_claim(string params_json);
+    [Throws=CoreError]
+    string robotics_cross_check_perception(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_interaction_attestation(string params_json);
+    [Throws=CoreError]
+    string robotics_node_standing(string params_json);
+    [Throws=CoreError]
+    string robotics_expected_range_m(string params_json);
+    [Throws=CoreError]
+    string robotics_radial_velocity_mps(string params_json);
+    [Throws=CoreError]
+    string robotics_expected_doppler_hz(string params_json);
+    [Throws=CoreError]
+    string robotics_check_presence(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_presence_attestation(string params_json);
+    [Throws=CoreError]
+    string robotics_provenance_attestation_id(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_provenance_chain(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_distress_attestation(string params_json);
+    [Throws=CoreError]
+    string robotics_is_quarantined(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_trust_state_update(string params_json);
+    [Throws=CoreError]
+    string robotics_accept_trust_state_update(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_key_continuity(string params_json);
+    [Throws=CoreError]
+    string robotics_preserves_or_narrows(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_robot_identity_chain(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_chain_against_head(string params_json);
+    [Throws=CoreError]
+    string robotics_validate_safety_summary(string params_json);
+    [Throws=CoreError]
+    string robotics_build_safety_evidence(bytes robot_seed, string params_json);
+    [Throws=CoreError]
+    string robotics_verify_safety_evidence(string credential_json, bytes robot_public_key, string entries_json, string? issuer_did);
+    [Throws=CoreError]
+    string robotics_build_odd_credential(bytes operator_seed, string params_json);
+    [Throws=CoreError]
+    string robotics_verify_odd_credential(string params_json);
+    [Throws=CoreError]
+    string robotics_check_in_domain(string params_json);
+    [Throws=CoreError]
+    string robotics_build_odd_conformance(bytes robot_seed, string params_json);
+    [Throws=CoreError]
+    string robotics_verify_odd_conformance(string params_json);
+    [Throws=CoreError]
+    string robotics_build_human_handover(bytes robot_seed, string params_json);
+    [Throws=CoreError]
+    string robotics_verify_human_handover(string params_json);
+    [Throws=CoreError]
+    string robotics_build_handover_ack(bytes recipient_seed, string params_json);
+    [Throws=CoreError]
+    string robotics_verify_handover_ack(string params_json);
+    [Throws=CoreError]
+    string robotics_build_validity_root(bytes authority_seed, string params_json);
+    [Throws=CoreError]
+    string robotics_build_validity_witness(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_validity_witness(string params_json);
+    [Throws=CoreError]
+    string robotics_evaluate_snapshot_freshness(string params_json);
+    [Throws=CoreError]
+    string robotics_check_credential_status_signed(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_passport_summary(string params_json);
+    [Throws=CoreError]
+    string robotics_build_swarm_membership(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_verify_swarm_membership(string params_json);
+    [Throws=CoreError]
+    string robotics_build_collective_action(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_verify_collective_action(string params_json);
+    [Throws=CoreError]
+    string robotics_build_control_handoff(bytes seed, string params_json);
+    [Throws=CoreError]
+    string robotics_verify_control_handoff(string params_json);
+    [Throws=CoreError]
+    string robotics_verify_control_chain(string params_json);
+    [Throws=CoreError]
+    string robotics_controller_at(string params_json);
+    [Throws=CoreError]
+    string robotics_check_control_continuity(string params_json);
 };
 
 dictionary Ed25519KeyPair {

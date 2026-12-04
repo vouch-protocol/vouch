@@ -21,6 +21,7 @@ use vouch_core::robotics::{
     BuildRobotHeartbeat, BuildSafetyRecord, MintRobotIdentity, MotionCollector, MotionSample,
     PerceptionLog, PhysicalAction, SafetyEventLog,
 };
+use vouch_core::robotics_verify::Keys;
 
 const ALL_PROFILE_IDS: [&str; 5] = [
     "eu-ai-act-high-risk",
@@ -163,6 +164,7 @@ fn evidence_pack() -> Vec<Value> {
             frame_hash: hash_frame(frame),
             captured_at: None,
             log_head: Some(log.head().to_string()),
+            log_count: None,
             valid_from: NOW.into(),
             valid_until: None,
         },
@@ -220,14 +222,26 @@ fn every_signed_attestation_verifies() {
         )
         .expect("build attestation");
 
-        let subject = verify_conformance_attestation(&attestation, &assessor_kp.public_key())
-            .expect("verify attestation")
-            .unwrap_or_else(|| panic!("attestation for {pid} does not verify"));
+        let subject = verify_conformance_attestation(
+            &attestation,
+            Keys::One(ASSESSOR_DID, &assessor_kp.public_key()),
+            None,
+            None,
+            NOW,
+        )
+        .expect("verify attestation")
+        .unwrap_or_else(|| panic!("attestation for {pid} does not verify"));
         assert_eq!(subject["profileId"], json!(pid));
         assert_eq!(subject["conforms"], json!(true));
 
-        let wrong = verify_conformance_attestation(&attestation, &robot_kp.public_key())
-            .expect("verify under wrong key");
+        let wrong = verify_conformance_attestation(
+            &attestation,
+            Keys::One(ASSESSOR_DID, &robot_kp.public_key()),
+            None,
+            None,
+            NOW,
+        )
+        .expect("verify under wrong key");
         assert!(
             wrong.is_none(),
             "attestation for {pid} verified under the wrong key"

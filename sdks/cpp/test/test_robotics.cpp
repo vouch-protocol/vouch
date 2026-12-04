@@ -15,6 +15,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "vouch.hpp"
 
@@ -171,22 +172,376 @@ static std::string pub_b64_from_jwk(const std::string& jwk) {
   return b64url_to_std(jwk_member(jwk, "x"));
 }
 
+
+// Split a JSON array's text into its top-level element texts.
+static std::vector<std::string> array_elements(const std::string& arr) {
+  std::vector<std::string> out;
+  size_t i = arr.find('[');
+  size_t elem_start = std::string::npos;
+  int depth = 0;
+  bool in_str = false;
+  for (; i < arr.size(); i++) {
+    char c = arr[i];
+    if (in_str) {
+      if (c == '\\') {
+        i++;
+      } else if (c == '"') {
+        in_str = false;
+      }
+      continue;
+    }
+    if (c == '"') {
+      in_str = true;
+    } else if (c == '[' || c == '{') {
+      if (depth == 1 && elem_start == std::string::npos) elem_start = i;
+      depth++;
+    } else if (c == ']' || c == '}') {
+      depth--;
+      if (depth == 1 && elem_start != std::string::npos) {
+        out.push_back(arr.substr(elem_start, i - elem_start + 1));
+        elem_start = std::string::npos;
+      }
+    }
+  }
+  return out;
+}
+
+// The value text of a key at the top level of an object's text (nested
+// objects with the same key are skipped).
+static std::string top_field(const std::string& obj, const std::string& key) {
+  int depth = 0;
+  bool in_str = false;
+  std::string pat = "\"" + key + "\"";
+  for (size_t i = 0; i < obj.size(); i++) {
+    char c = obj[i];
+    if (in_str) {
+      if (c == '\\') {
+        i++;
+      } else if (c == '"') {
+        in_str = false;
+      }
+      continue;
+    }
+    if (c == '"') {
+      if (depth == 1 && obj.compare(i, pat.size(), pat) == 0) {
+        return field(obj.substr(i), key);
+      }
+      in_str = true;
+    } else if (c == '{' || c == '[') {
+      depth++;
+    } else if (c == '}' || c == ']') {
+      depth--;
+    }
+  }
+  return "null";
+}
+
+// Run the robotics parity vector (ODD, handover, validity witness, snapshot
+// freshness, passport issuer) through the C++ wrappers: each wrapper's ok /
+// allow verdict must match the Python reference's.
+static void parity_checks() {
+  std::ifstream in("../../../test-vectors/robotics/parity_vector.json", std::ios::binary);
+  if (!in) {
+    std::fprintf(stderr, "cannot open the parity vector\n");
+    std::exit(2);
+  }
+  std::ostringstream ss;
+  ss << in.rdbuf();
+  int ran = 0;
+  int agreed = 0;
+  for (const std::string& c : array_elements(field(ss.str(), "cases"))) {
+    std::string kind = top_field(c, "kind");
+    std::string expect = top_field(c, "expect");
+    std::string now = "\"2026-01-01T00:02:00Z\"";
+    if (c.find("\"now\"") != std::string::npos) now = top_field(c, "now");
+    std::string got;
+    std::string want_key = "ok";
+    if (kind == "\"odd_credential\"") {
+      got = vouch::robotics::verify_odd_credential(
+          "{\"credential\":" + top_field(c, "credential") + ",\"publicKeys\":" + top_field(c, "keys") +
+          ",\"robotDid\":" + top_field(c, "robotDid") + ",\"trustedOperators\":" +
+          top_field(c, "trustedOperators") + ",\"now\":" + now + "}");
+    } else if (kind == "\"check_in_domain\"") {
+      got = vouch::robotics::check_in_domain("{\"domain\":" + top_field(c, "domain") +
+                                             ",\"observed\":" + top_field(c, "observed") + "}");
+    } else if (kind == "\"odd_conformance\"") {
+      got = vouch::robotics::verify_odd_conformance(
+          "{\"credential\":" + top_field(c, "credential") + ",\"publicKeys\":" + top_field(c, "keys") +
+          ",\"domain\":" + top_field(c, "domain") + ",\"now\":" + now + "}");
+    } else if (kind == "\"human_handover\"") {
+      got = vouch::robotics::verify_human_handover(
+          "{\"credential\":" + top_field(c, "credential") + ",\"publicKeys\":" + top_field(c, "keys") +
+          ",\"scope\":" + top_field(c, "scope") + ",\"now\":" + now + "}");
+    } else if (kind == "\"handover_ack\"") {
+      got = vouch::robotics::verify_handover_ack(
+          "{\"credential\":" + top_field(c, "credential") + ",\"publicKeys\":" + top_field(c, "keys") +
+          ",\"handover\":" + top_field(c, "handover") + ",\"now\":" + now + "}");
+    } else if (kind == "\"validity_witness\"") {
+      got = vouch::robotics::verify_validity_witness(
+          "{\"witness\":" + top_field(c, "witness") + ",\"signedRoot\":" + top_field(c, "signedRoot") +
+          ",\"publicKeys\":" + top_field(c, "keys") + ",\"credentialId\":" + top_field(c, "credentialId") +
+          ",\"verifierEpoch\":" + top_field(c, "verifierEpoch") + ",\"tier\":" + top_field(c, "tier") +
+          ",\"maxEpochGap\":" + top_field(c, "maxEpochGap") + ",\"seenEpoch\":" +
+          top_field(c, "seenEpoch") + ",\"now\":\"2026-01-01T00:02:00Z\"}");
+    } else if (kind == "\"snapshot_freshness\"") {
+      want_key = "allow";
+      got = vouch::robotics::evaluate_snapshot_freshness(
+          "{\"tier\":" + top_field(c, "tier") + ",\"credentialStatus\":" +
+          top_field(c, "credentialStatus") + ",\"snapshot\":" + top_field(c, "snapshot") +
+          ",\"credentialIssuer\":" + top_field(c, "credentialIssuer") + ",\"publicKeys\":" +
+          top_field(c, "keys") + ",\"now\":" + now + "}");
+    } else if (kind == "\"passport_issuer\"") {
+      got = vouch::robotics::verify_passport_summary(
+          "{\"passport\":" + top_field(c, "credential") + ",\"publicKeys\":" + top_field(c, "keys") +
+          ",\"now\":" + now + "}");
+    } else if (kind == "\"swarm_membership\"") {
+      got = vouch::robotics::verify_swarm_membership(
+          "{\"credential\":" + top_field(c, "credential") + ",\"publicKeys\":" + top_field(c, "keys") +
+          ",\"swarmId\":" + top_field(c, "swarmId") + ",\"coordinatorDid\":" +
+          top_field(c, "coordinatorDid") + ",\"now\":" + now + "}");
+    } else if (kind == "\"collective_action\"") {
+      got = vouch::robotics::verify_collective_action(
+          "{\"credential\":" + top_field(c, "credential") + ",\"publicKeys\":" + top_field(c, "keys") +
+          ",\"memberships\":" + top_field(c, "memberships") + ",\"now\":" + now + "}");
+    } else if (kind == "\"control_chain\"") {
+      got = vouch::robotics::verify_control_chain(
+          "{\"handoffs\":" + top_field(c, "handoffs") + ",\"publicKeys\":" + top_field(c, "keys") +
+          ",\"robotDid\":" + top_field(c, "robotDid") + ",\"originController\":" +
+          top_field(c, "originController") + ",\"now\":" + now + "}");
+    } else {
+      continue;
+    }
+    ran++;
+    std::string want = top_field(expect, want_key);
+    if (got.find("\"" + want_key + "\":" + want) != std::string::npos) {
+      agreed++;
+    } else {
+      std::printf("  parity mismatch: %s -> %s\n", top_field(c, "name").c_str(), got.c_str());
+    }
+  }
+  check(ran > 40 && agreed == ran, "parity vector verdicts match the Python reference");
+}
+
+
+// The text of a JSON value with whitespace outside strings removed.
+static std::string compact(const std::string& s) {
+  std::string out;
+  bool in_str = false;
+  for (size_t i = 0; i < s.size(); i++) {
+    char c = s[i];
+    if (in_str) {
+      out += c;
+      if (c == '\\' && i + 1 < s.size()) {
+        out += s[++i];
+      } else if (c == '"') {
+        in_str = false;
+      }
+      continue;
+    }
+    if (c == '"') in_str = true;
+    if (c != ' ' && c != '\n' && c != '\r' && c != '\t') out += c;
+  }
+  return out;
+}
+
+static std::string read_file(const char* path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) {
+    std::fprintf(stderr, "cannot open %s\n", path);
+    std::exit(2);
+  }
+  std::ostringstream ss;
+  ss << in.rdbuf();
+  return ss.str();
+}
+
+// Run the edge-vector cases of the disconnected-edge verifiers and threshold
+// predicates through the C++ wrappers (including the cases where a freshly
+// minted did:key signs with no key source), and the binding vector's
+// authority cases (an empty key never makes a did:key an authority).
+static void edge_and_binding_checks() {
+  namespace r = vouch::robotics;
+  using F = std::string (*)(const std::string&);
+  struct Entry {
+    const char* name;
+    F fn;
+    bool verdict_only;
+  };
+  const Entry table[] = {
+      {"verify_freshness_token", r::verify_freshness_token, true},
+      {"verify_autonomy_schedule", r::verify_autonomy_schedule, true},
+      {"verify_conditional_revocation", r::verify_conditional_revocation, true},
+      {"verify_bundle_trust", r::verify_bundle_trust, true},
+      {"verify_geoscoped_grant", r::verify_geoscoped_grant, true},
+      {"verify_non_revocation", r::verify_non_revocation, true},
+      {"verify_integrity_chain", r::verify_integrity_chain, true},
+      {"count_consistent", r::count_consistent, false},
+      {"location_confirmed", r::location_confirmed, false},
+      {"cross_check_perception", r::cross_check_perception, false},
+      {"node_standing", r::node_standing, false},
+      {"is_quarantined", r::is_quarantined, false},
+      {"custody_chain_ok", r::custody_chain_ok, false},
+      {"conditional_revocation_active", r::conditional_revocation_active, false},
+      {"preserves_or_narrows", r::preserves_or_narrows, false},
+      {"epoch_acceptable", r::epoch_acceptable, false},
+  };
+  int ran = 0, agreed = 0;
+  std::string edge = read_file("../../../test-vectors/robotics/edge_vector.json");
+  for (const std::string& c : array_elements(field(edge, "cases"))) {
+    std::string fn = top_field(c, "fn");
+    std::string params = top_field(c, "params");
+    for (const Entry& e : table) {
+      if (fn != std::string("\"") + e.name + "\"") continue;
+      std::string expect = compact(top_field(c, "expect"));
+      std::string got = compact(e.fn(params));
+      bool ok;
+      if (e.verdict_only) {
+        // Subjects come back with their keys in another order; the verdict is
+        // what must agree (verify_non_revocation returns {ok, epoch}).
+        if (expect.rfind("{\"ok\":", 0) == 0) {
+          ok = top_field(got, "ok") == top_field(expect, "ok");
+        } else {
+          ok = (expect == "null") == (got == "null");
+        }
+      } else {
+        ok = got == expect;
+      }
+      ran++;
+      if (ok) {
+        agreed++;
+      } else {
+        std::printf("  edge mismatch: %s -> %s (want %s)\n", top_field(c, "name").c_str(),
+                    got.c_str(), expect.c_str());
+      }
+    }
+  }
+  check(ran > 50 && agreed == ran, "edge vector verdicts match the Python reference");
+
+  ran = 0;
+  agreed = 0;
+  std::string binding = read_file("../../../test-vectors/robotics/binding_vector.json");
+  for (const std::string& c : array_elements(field(binding, "cases"))) {
+    if (top_field(c, "kind") != "\"authority\"") continue;
+    std::string fn = top_field(c, "fn");
+    std::string cred = top_field(c, "credential");
+    std::string trusted = top_field(c, "trustedIssuers");
+    std::string now = "2026-01-01T00:02:00Z";
+    std::string robot = top_field(c, "robotDid");
+    robot = robot.substr(1, robot.size() - 2);
+    std::string got;
+    if (fn == "\"killswitch\"") {
+      got = r::verify_killswitch(cred, "", trusted == "null" ? "" : trusted, "", now);
+    } else if (fn == "\"decommission\"") {
+      got = r::verify_decommission(cred, "", trusted == "null" ? "" : trusted, "", now);
+    } else if (fn == "\"access_grant\"") {
+      got = r::verify_access_grant("{\"grant\":" + cred + ",\"trustedOperators\":" + trusted +
+                                       ",\"now\":\"" + now + "\"}",
+                                   "");
+    } else if (fn == "\"lease\"" && trusted == "null") {
+      got = r::verify_lease(cred, "", now, "", "", robot);
+    } else {
+      continue;
+    }
+    ran++;
+    bool want = top_field(top_field(c, "expect"), "ok") == "true";
+    if ((got != "null") == want) {
+      agreed++;
+    } else {
+      std::printf("  authority mismatch: %s -> %s\n", top_field(c, "name").c_str(), got.c_str());
+    }
+  }
+  check(ran >= 7 && agreed == ran, "did:key authority credentials need a key or a trusted list");
+
+  // Black-box heads, checked at the case's moment rather than the host clock.
+  ran = 0;
+  agreed = 0;
+  for (const std::string& c : array_elements(field(binding, "cases"))) {
+    if (top_field(c, "kind") != "\"blackbox_head\"") continue;
+    std::string keys = top_field(c, "keys");  // {"<did>":"<x>"}
+    size_t a = keys.find('"'), b = keys.find('"', a + 1);
+    size_t v1 = keys.find('"', b + 1), v2 = keys.find('"', v1 + 1);
+    std::string did = keys.substr(a + 1, b - a - 1);
+    std::string x = keys.substr(v1 + 1, v2 - v1 - 1);
+    std::string now = top_field(c, "now");
+    now = now.substr(1, now.size() - 2);
+    std::string got = r::verify_blackbox_head(
+        "{\"head\":" + top_field(c, "head") + ",\"entries\":" + top_field(c, "entries") + "}",
+        b64url_to_std(x), did, now);
+    ran++;
+    if (top_field(got, "ok") == top_field(top_field(c, "expect"), "ok")) {
+      agreed++;
+    } else {
+      std::printf("  blackbox mismatch: %s -> %s\n", top_field(c, "name").c_str(), got.c_str());
+    }
+  }
+  check(ran == 2 && agreed == ran, "black-box heads verify at the given moment");
+}
+
 int main() {
+  // Edge facades (values from test-vectors/robotics/edge_vector.json, computed
+  // by the Python reference).
+  {
+    namespace r = vouch::robotics;
+    check(r::sparse_merkle_root("{\"revokedIds\":[\"cred-a\",\"cred-b\",\"cred-c\"]}") ==
+              "{\"root\":\"u11Mc_fjTT_mzfosp7U5id1lBfh-V-wWfg2oTDt-7yrE\"}",
+          "edge: sparse-Merkle root matches Python");
+    check(r::epoch_gap_budget("{\"tier\":\"routine\"}") == "100", "edge: routine epoch gap is 100");
+    check(r::integrity_authority_level("{\"cumulativeRisk\":0.5}") == "\"narrowed\"",
+          "edge: integrity authority level narrowed");
+    check(r::region_contains("{\"region\":{\"type\":\"sphere\",\"centerM\":[0,0,0],\"radiusM\":50},"
+                             "\"position\":[60,0,0]}") == "false",
+          "edge: point outside the sphere");
+    const std::string params =
+        "{\"relayDid\":\"did:web:edge-a.example.com\",\"subjectDid\":\"did:web:node\","
+        "\"epoch\":100,\"nonce\":\"fx\",\"created\":\"2026-01-01T00:00:00Z\"}";
+    std::string tok = r::build_freshness_token("YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=", params);
+    check(tok.find("zX2VnxCc7mYoBrpuGMHPpgRua4cpBJ2FrucPztJDykZGvYsYrJW2sbKPgvp25o9AXTMdNw6KCwSySZcoMaMRnQGb") !=
+              std::string::npos,
+          "edge: freshness token signed byte for byte like Python");
+  }
+
+  // Raw C entry points added for the full robotics surface: config_hash and
+  // is_pq match the Python reference.
+  {
+    char* err = nullptr;
+    char* h = vouch_robotics_config_hash("{\"b\":1,\"a\":[2,\"x\"]}", &err);
+    check(h != nullptr && std::string(h) == "uu7jnZnVYqG02Itr8xA6oRgXRg1qHsG7kfqitrEi-jXo",
+          "C ABI config_hash matches Python");
+    if (h) vouch_string_free(h);
+    char* pq = vouch_robotics_is_pq("{\"proof\":{\"cryptosuite\":\"eddsa-jcs-2022\"}}", &err);
+    check(pq != nullptr && std::string(pq) == "false", "C ABI is_pq on a classical proof");
+    if (pq) vouch_string_free(pq);
+    if (err) vouch_string_free(err);
+    check(vouch::robotics::config_hash("{\"b\":1,\"a\":[2,\"x\"]}") ==
+              "uu7jnZnVYqG02Itr8xA6oRgXRg1qHsG7kfqitrEi-jXo",
+          "C++ wrapper config_hash matches Python");
+  }
+
   // check_action: an in-scope action passes, an over-speed action fails.
   {
-    std::string scope =
-        "{\"maxForceN\":80.0,\"maxSpeedMps\":1.5,"
-        "\"maxSpeedNearHumansMps\":0.25,\"allowedZones\":[\"cell-3\"]}";
+    // A signed scope from a fixed issuer seed (0x03 x 32) and its public key.
+    const std::string seed = "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=";
+    const std::string pub = "7UkoxijRwsbq6QM4kFmVYSlZJzpcY/k2NsFGFKyHN9E=";
+    const std::string issuer = "did:web:assessor.example.com";
+    std::string scope = vouch::robotics::build_scope(
+        seed,
+        "{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:r\","
+        "\"maxForceN\":80.0,\"maxSpeedMps\":1.5,"
+        "\"maxSpeedNearHumansMps\":0.25,\"allowedZones\":[\"cell-3\"],"
+        "\"validFrom\":\"2026-01-01T00:00:00Z\"}");
 
     std::string ok_action =
         "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}";
-    std::string ok_result = vouch::robotics::check_action(scope, ok_action);
+    std::string ok_result = vouch::robotics::check_action(scope, ok_action, pub, issuer);
     check(ok_result.find("\"ok\":true") != std::string::npos, "action within scope allowed");
 
     std::string bad_action =
         "{\"speedMps\":1.2,\"nearHumans\":true,\"zone\":\"cell-3\"}";
-    std::string bad_result = vouch::robotics::check_action(scope, bad_action);
+    std::string bad_result = vouch::robotics::check_action(scope, bad_action, pub, issuer);
     check(bad_result.find("\"ok\":false") != std::string::npos, "over-speed action denied");
+    // A bare key never vouches for a did:web issuer, so the scope is not used.
+    std::string bare = vouch::robotics::check_action(scope, ok_action, pub);
+    check(bare.find("\"ok\":false") != std::string::npos, "unbound scope key refused");
   }
 
   // check_conformance: a full set of four credentials conforms to the EU AI Act
@@ -249,8 +604,12 @@ int main() {
     std::string operator_pub = pub_b64_from_jwk(field(v, "access_operator_key"));
     std::string robot_pub = pub_b64_from_jwk(field(v, "access_robot_key"));
 
-    std::string params =
-        "{\"grant\":" + grant + ",\"request\":" + request + ",\"now\":\"" + now + "\"}";
+    // The request is checked against its 60 s age limit, so pass a time just
+    // after it was made, and the DIDs each key is trusted for.
+    std::string params = "{\"grant\":" + grant + ",\"request\":" + request +
+                         ",\"now\":\"2026-01-01T00:00:30Z\",\"operatorDid\":\"" +
+                         vouch::detail::json_string(grant, "issuer") + "\",\"robotDid\":\"" +
+                         vouch::detail::json_string(request, "issuer") + "\"}";
     std::string result = vouch::robotics::authorize_access(params, operator_pub, robot_pub);
     check(result.find("\"ok\":true") != std::string::npos, "access request authorized");
   }
@@ -260,7 +619,8 @@ int main() {
   {
     std::string cred = field(v, "fused_perception_attestation");
     std::string robot_pub = pub_b64_from_jwk(field(v, "robot_public_key_jwk"));
-    std::string subject = vouch::robotics::verify_fused_attestation(cred, robot_pub);
+    std::string subject = vouch::robotics::verify_fused_attestation(
+        cred, robot_pub, "", "did:web:robot.example.com");
     check(subject != "null" && subject.find("\"fusionMethod\"") != std::string::npos,
           "fused attestation verified (subject non-null)");
   }
@@ -273,7 +633,8 @@ int main() {
     // verify. The last element is the most-worn attestation.
     std::string latest = last_array_element(chain);
     std::string robot_pub = pub_b64_from_jwk(field(v, "robot_public_key_jwk"));
-    std::string subject = vouch::robotics::verify_wear_attestation(latest, robot_pub);
+    std::string subject =
+        vouch::robotics::verify_wear_attestation(latest, robot_pub, "did:web:robot.example.com");
     check(subject != "null" && subject.find("\"wearLevel\"") != std::string::npos,
           "wear attestation verified (subject non-null)");
   }
@@ -310,7 +671,8 @@ int main() {
 
     std::string params = "{\"evidence\":" + evidence + ",\"consentTokens\":[" + token +
                          "],\"bystanderKeys\":{\"" + bystander_did + "\":\"u" + bystander_x +
-                         "\"},\"now\":\"" + now + "\"}";
+                         "\"},\"robotDid\":\"did:web:robot.example.com\",\"now\":\"" + now +
+                         "\"}";
     std::string subject = vouch::robotics::verify_consent_evidence(params, robot_pub);
     check(subject != "null" && subject.find("\"basis\":\"explicit-consent\"") != std::string::npos,
           "consent evidence verified (subject non-null)");
@@ -321,7 +683,8 @@ int main() {
   {
     std::string chain = field(v, "embodiment_chain");
     std::string agent_pub = pub_b64_from_jwk(field(v, "embodiment_agent_key"));
-    std::string params = "{\"embodiments\":" + chain + "}";
+    std::string params = "{\"embodiments\":" + chain +
+                         ",\"agentDid\":\"did:web:agent.example.com\"}";
     std::string result = vouch::robotics::verify_continuity_chain(params, agent_pub);
     check(result.find("\"ok\":true") != std::string::npos, "continuity chain verified");
     check(result.find("did:web:body-b.example.com") != std::string::npos,
@@ -345,15 +708,22 @@ int main() {
       std::string tail = actor_keys.substr(d);
       return jwk_member(tail, "x");
     };
+    // The picker signs the first release, so its key is on file too.
+    std::string did_p = "did:web:worker-jane.example.com";
     std::string public_keys = "{\"" + did_a + "\":\"" + jwk_x_for(did_a) + "\",\"" + did_b +
-                              "\":\"" + jwk_x_for(did_b) + "\"}";
+                              "\":\"" + jwk_x_for(did_b) + "\",\"" + did_p + "\":\"" +
+                              jwk_x_for(did_p) + "\"}";
 
     std::string params = "{\"handoffs\":" + chain + ",\"publicKeys\":" + public_keys +
-                         ",\"originActor\":" + origin + "}";
+                         ",\"originActor\":" + origin + ",\"taskId\":" +
+                         field(v, "custody_task_id") + "}";
     std::string result = vouch::robotics::verify_handoff_chain(params);
     check(result.find("\"ok\":true") != std::string::npos, "custody handoff chain verified");
     check(result.find(did_b) != std::string::npos, "custody chain ends on robot-b");
   }
+
+  parity_checks();
+  edge_and_binding_checks();
 
   if (failures == 0) {
     std::printf("ALL C++ ROBOTICS TESTS PASSED\n");

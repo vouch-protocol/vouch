@@ -26,6 +26,7 @@ use vouch_core::robotics::{
     BuildRobotHeartbeat, BuildSafetyRecord, MintRobotIdentity, MotionCollector, MotionSample,
     PerceptionLog, SafetyEventLog,
 };
+use vouch_core::robotics_verify::Keys;
 
 /// The five built-in conformance profiles. The Rust core keeps the profile
 /// registry private, so the ids are listed here.
@@ -207,6 +208,7 @@ fn build_monitoring_credentials(scope_credential: &Value) -> Vec<Value> {
             frame_hash: hash_frame(frame),
             captured_at: None,
             log_head: Some(log.head().to_string()),
+            log_count: None,
             valid_from: NOW.into(),
             valid_until: None,
         },
@@ -304,8 +306,14 @@ fn main() {
             },
         )
         .expect("build attestation");
-        let subject = verify_conformance_attestation(&attestation, &assessor_kp.public_key())
-            .expect("verify attestation");
+        let subject = verify_conformance_attestation(
+            &attestation,
+            Keys::One(ASSESSOR_DID, &assessor_kp.public_key()),
+            None,
+            None,
+            NOW,
+        )
+        .expect("verify attestation");
         let report_digest = subject
             .as_ref()
             .and_then(|s| s["reportDigest"].as_str())

@@ -15,6 +15,11 @@
 import { mapValues } from '../runtime';
 /**
  * Response body for POST /verify.
+ * 
+ * ``signer_identity`` is set only when the identity is verified (a Vouch
+ * Protocol credential from the DID ties it to the image). An identity that
+ * is only written in the manifest comes back as ``claimed_identity``, with
+ * ``identity_error`` saying why it is not verified.
  * @export
  * @interface VerifyResponse
  */
@@ -33,6 +38,36 @@ export interface VerifyResponse {
     signerIdentity?: { [key: string]: any; } | null;
     /**
      * 
+     * @type {boolean}
+     * @memberof VerifyResponse
+     */
+    identityVerified?: boolean;
+    /**
+     * 
+     * @type {{ [key: string]: any; }}
+     * @memberof VerifyResponse
+     */
+    claimedIdentity?: { [key: string]: any; } | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof VerifyResponse
+     */
+    identityError?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof VerifyResponse
+     */
+    validationState?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof VerifyResponse
+     */
+    title?: string | null;
+    /**
+     * 
      * @type {string}
      * @memberof VerifyResponse
      */
@@ -43,6 +78,24 @@ export interface VerifyResponse {
      * @memberof VerifyResponse
      */
     claimGenerator?: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof VerifyResponse
+     */
+    identityVersion?: number | null;
+    /**
+     * Manifest fields (title, claim_generator, signed_at) no verified identity covers
+     * @type {Array<string>}
+     * @memberof VerifyResponse
+     */
+    unverifiedFields?: Array<string>;
+    /**
+     * Notes on a verified identity, such as what an older identity format does not cover
+     * @type {Array<string>}
+     * @memberof VerifyResponse
+     */
+    warnings?: Array<string>;
     /**
      * 
      * @type {string}
@@ -71,8 +124,16 @@ export function VerifyResponseFromJSONTyped(json: any, ignoreDiscriminator: bool
         
         'isValid': json['is_valid'],
         'signerIdentity': json['signer_identity'] == null ? undefined : json['signer_identity'],
+        'identityVerified': json['identity_verified'] == null ? undefined : json['identity_verified'],
+        'claimedIdentity': json['claimed_identity'] == null ? undefined : json['claimed_identity'],
+        'identityError': json['identity_error'] == null ? undefined : json['identity_error'],
+        'validationState': json['validation_state'] == null ? undefined : json['validation_state'],
+        'title': json['title'] == null ? undefined : json['title'],
         'signedAt': json['signed_at'] == null ? undefined : json['signed_at'],
         'claimGenerator': json['claim_generator'] == null ? undefined : json['claim_generator'],
+        'identityVersion': json['identity_version'] == null ? undefined : json['identity_version'],
+        'unverifiedFields': json['unverified_fields'] == null ? undefined : json['unverified_fields'],
+        'warnings': json['warnings'] == null ? undefined : json['warnings'],
         'error': json['error'] == null ? undefined : json['error'],
     };
 }
@@ -85,8 +146,16 @@ export function VerifyResponseToJSON(value?: VerifyResponse | null): any {
         
         'is_valid': value['isValid'],
         'signer_identity': value['signerIdentity'],
+        'identity_verified': value['identityVerified'],
+        'claimed_identity': value['claimedIdentity'],
+        'identity_error': value['identityError'],
+        'validation_state': value['validationState'],
+        'title': value['title'],
         'signed_at': value['signedAt'],
         'claim_generator': value['claimGenerator'],
+        'identity_version': value['identityVersion'],
+        'unverified_fields': value['unverifiedFields'],
+        'warnings': value['warnings'],
         'error': value['error'],
     };
 }

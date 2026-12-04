@@ -9,9 +9,9 @@ and .NET SDKs. Apache-2.0.
 
 - JCS canonicalization, Ed25519, did:key/multikey
 - Data Integrity proofs (`eddsa-jcs-2022`): sign + verify, with validity-window checks
-- Post-quantum: ML-DSA-44 and dual proofs (Ed25519 + ML-DSA), plus composite verify
+- Post-quantum: ML-DSA-44 and dual proofs (Ed25519 + ML-DSA). The earlier composite proof is refused
 - BitstringStatusList revocation checks
-- Robotics (`VouchRobotics`): verify a robot credential (classical or post-quantum, auto-detected), mint and verify identity, regulatory conformance, passport, and physical action checks
+- Robotics (`VouchRobotics`): verify a robot credential (classical or post-quantum, auto-detected), mint and verify identity, regulatory conformance, passport, and physical action checks. The black-box head, perception segment and robot credential checks take `nowIso` (nil for the host clock)
 
 ## Build
 

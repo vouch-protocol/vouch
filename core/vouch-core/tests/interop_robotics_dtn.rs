@@ -12,6 +12,10 @@ use serde_json::Value;
 use std::fs;
 
 use vouch_core::robotics_dtn as dtn;
+use vouch_core::robotics_verify::Keys;
+
+/// A verifier clock for the vector (its credentials carry no window).
+const NOW: &str = "2026-07-19T12:00:00Z";
 
 fn vector() -> Value {
     let path = concat!(
@@ -36,6 +40,20 @@ fn python_signed_dtn_credentials_verify_in_rust() {
     let pk = URL_SAFE_NO_PAD
         .decode(doc["issuerPublicKeyRawB64Url"].as_str().unwrap())
         .expect("decode pubkey");
+    // The vector's issuer is a did:web DID, so its key is trusted for that DID
+    // only (a bare key verifies only a did:key issuer).
+    let issuer = doc["issuerDid"].as_str().unwrap().to_string();
+    let keys = Keys::One(&issuer, &pk);
+    assert!(
+        dtn::verify_conditional_revocation(
+            &doc["credentials"].as_array().unwrap()[3]["credential"],
+            Keys::Bare(&pk),
+            NOW
+        )
+        .unwrap()
+        .is_none(),
+        "a bare key must not verify a did:web issuer"
+    );
 
     for entry in doc["credentials"].as_array().unwrap() {
         let name = entry["name"].as_str().unwrap();
@@ -44,60 +62,100 @@ fn python_signed_dtn_credentials_verify_in_rust() {
         let kind = v["kind"].as_str().unwrap();
 
         let ok = match kind {
-            "freshness_token" => dtn::verify_freshness_token(
-                cred,
-                &pk,
-                v["verifierEpoch"].as_i64().unwrap(),
-                v["tier"].as_str().unwrap(),
-                None,
-                None,
-                None,
-            )
-            .unwrap()
-            .is_some(),
+            "freshness_token" => {
+                let mut r = dtn::Replay::expecting(v["verifierEpoch"].as_i64().unwrap(), "fx");
+                r.tier = v["tier"].as_str().unwrap();
+                let subject = cred["credentialSubject"]["id"].as_str().unwrap();
+                dtn::verify_freshness_token(cred, keys, subject, &mut r, NOW)
+                    .unwrap()
+                    .is_some()
+            }
             "presence" => dtn::verify_presence_attestation(
                 cred,
-                &pk,
+                keys,
                 vec3(&v["verifierPosition"]),
-                v["expectedNonce"].as_str(),
+                dtn::DEFAULT_MAX_TOLERANCE_M,
+                &mut dtn::Replay::expecting(0, v["expectedNonce"].as_str().unwrap()),
+                NOW,
             )
             .unwrap()
             .is_some(),
             "geoscope" => {
-                let sub = dtn::verify_geoscoped_grant(cred, &pk, None).unwrap();
+                let sub = dtn::verify_geoscoped_grant(cred, keys, None, NOW).unwrap();
                 sub.as_ref()
                     .map(|s| dtn::geoscope_permits(s, vec3(&v["position"])))
                     .unwrap_or(false)
             }
-            "conditional_revocation" => dtn::verify_conditional_revocation(cred, &pk)
+            "conditional_revocation" => dtn::verify_conditional_revocation(cred, keys, NOW)
                 .unwrap()
                 .is_some(),
-            "range_observation" => dtn::verify_range_observation(cred, &pk).unwrap().is_some(),
+            "range_observation" => dtn::verify_range_observation(cred, keys, NOW)
+                .unwrap()
+                .is_some(),
             "beam_presence" => dtn::verify_beam_presence(
                 cred,
-                &pk,
+                keys,
                 vec3(&v["peerDirection"]),
-                v["expectedNonce"].as_str(),
+                dtn::DEFAULT_MAX_BEAMWIDTH_RAD,
+                &mut dtn::Replay::expecting(0, v["expectedNonce"].as_str().unwrap()),
+                NOW,
             )
             .unwrap()
             .is_some(),
-            "distress" => dtn::verify_distress_attestation(cred, &pk)
+            "distress" => dtn::verify_distress_attestation(cred, keys, NOW)
                 .unwrap()
                 .is_some(),
-            "trust_state_update" => dtn::verify_trust_state_update(cred, &pk).unwrap().is_some(),
+            "trust_state_update" => dtn::verify_trust_state_update(cred, keys, NOW)
+                .unwrap()
+                .is_some(),
             "time_quality" => {
-                let sub = dtn::verify_time_quality_attestation(cred, &pk).unwrap();
+                let nonce = cred["credentialSubject"]["nonce"].as_str().unwrap();
+                let epoch = cred["credentialSubject"]["epoch"].as_i64().unwrap();
+                let sub = dtn::verify_time_quality_attestation(
+                    cred,
+                    keys,
+                    &mut dtn::Replay::expecting(epoch, nonce),
+                    None,
+                    NOW,
+                )
+                .unwrap();
                 sub.as_ref()
                     .map(|s| dtn::time_quality_permits(s, v["tier"].as_str().unwrap(), None))
                     .unwrap_or(false)
             }
-            "integrity_risk" => dtn::verify_integrity_risk_attestation(cred, &pk)
+            "integrity_risk" => {
+                let nonce = cred["credentialSubject"]["nonce"].as_str().unwrap();
+                let epoch = cred["credentialSubject"]["epoch"].as_i64().unwrap();
+                dtn::verify_integrity_risk_attestation(
+                    cred,
+                    keys,
+                    &mut dtn::Replay::expecting(epoch, nonce),
+                    None,
+                    NOW,
+                )
+                .unwrap()
+                .is_some()
+            }
+            "perception_claim" => dtn::verify_perception_claim(cred, keys, NOW)
                 .unwrap()
                 .is_some(),
-            "perception_claim" => dtn::verify_perception_claim(cred, &pk).unwrap().is_some(),
-            "bundle" => dtn::verify_bundle_trust(cred, &pk, v["payloadHash"].as_str().unwrap())
+            "bundle" => {
+                let nonce = cred["credentialSubject"]["nonce"].as_str().unwrap();
+                let mut r = dtn::Replay::expecting(
+                    cred["credentialSubject"]["epoch"].as_i64().unwrap(),
+                    nonce,
+                );
+                r.tier = dtn::CONSEQUENCE_ROUTINE;
+                dtn::verify_bundle_trust(
+                    cred,
+                    keys,
+                    v["payloadHash"].as_str().unwrap(),
+                    &mut r,
+                    NOW,
+                )
                 .unwrap()
-                .is_some(),
+                .is_some()
+            }
             other => panic!("unknown verify kind: {other}"),
         };
         assert!(ok, "Rust failed to verify Python-signed credential: {name}");
@@ -110,6 +168,8 @@ fn accumulator_root_and_proofs_match_python() {
     let pk = URL_SAFE_NO_PAD
         .decode(doc["issuerPublicKeyRawB64Url"].as_str().unwrap())
         .unwrap();
+    let issuer = doc["issuerDid"].as_str().unwrap().to_string();
+    let keys = Keys::One(&issuer, &pk);
     let acc = &doc["accumulator"];
 
     // Reproduce the sparse-Merkle root byte-for-byte from the same revoked set.
@@ -130,9 +190,15 @@ fn accumulator_root_and_proofs_match_python() {
             acc["nonRevokedId"].as_str().unwrap(),
             &acc["nonRevokedProof"],
             signed,
-            &pk,
+            keys,
+            42,
+            dtn::CONSEQUENCE_CRITICAL,
+            None,
+            None,
+            NOW
         )
-        .unwrap(),
+        .unwrap()
+        .0,
         "a non-revoked credential's Python proof must verify in Rust"
     );
     assert!(
@@ -140,9 +206,15 @@ fn accumulator_root_and_proofs_match_python() {
             acc["revokedId"].as_str().unwrap(),
             &acc["revokedProof"],
             signed,
-            &pk,
+            keys,
+            42,
+            dtn::CONSEQUENCE_CRITICAL,
+            None,
+            None,
+            NOW
         )
-        .unwrap(),
+        .unwrap()
+        .0,
         "a revoked credential's proof must NOT verify"
     );
 }

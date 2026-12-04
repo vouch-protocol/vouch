@@ -7,18 +7,27 @@ import org.junit.jupiter.api.Test;
 /** JUnit suite for the robotics helpers (run via `gradle test`). Keyless and deterministic. */
 class VouchRoboticsTest {
 
-    private static final String SCOPE =
-            "{\"maxForceN\":80.0,\"maxSpeedMps\":1.5,"
-            + "\"maxSpeedNearHumansMps\":0.25,\"allowedZones\":[\"cell-3\"]}";
+    // A signed scope from a fixed issuer seed (0x03 x 32): the gate only ever
+    // uses a signed, issuer-bound scope credential.
+    private static final String ISSUER_PUB_B64 = "7UkoxijRwsbq6QM4kFmVYSlZJzpcY/k2NsFGFKyHN9E=";
+    private static final String ISSUER_DID = "did:web:assessor.example.com";
+    private static final String SCOPE = VouchRobotics.buildScope(
+            "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",
+            "{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:r\","
+            + "\"maxForceN\":80.0,\"maxSpeedMps\":1.5,"
+            + "\"maxSpeedNearHumansMps\":0.25,\"allowedZones\":[\"cell-3\"],"
+            + "\"validFrom\":\"2026-01-01T00:00:00Z\"}");
 
     @Test
     void checkActionAllowsAndDenies() {
         String ok = VouchRobotics.checkAction(SCOPE,
-                "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}");
+                "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}",
+                ISSUER_PUB_B64, ISSUER_DID, null);
         assertTrue(ok.contains("\"ok\":true"), "compliant action should pass: " + ok);
 
         String bad = VouchRobotics.checkAction(SCOPE,
-                "{\"speedMps\":1.2,\"nearHumans\":true,\"zone\":\"cell-3\"}");
+                "{\"speedMps\":1.2,\"nearHumans\":true,\"zone\":\"cell-3\"}",
+                ISSUER_PUB_B64, ISSUER_DID, null);
         assertTrue(bad.contains("\"ok\":false"), "over-speed near humans should fail: " + bad);
     }
 
