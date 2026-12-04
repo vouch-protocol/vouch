@@ -100,12 +100,17 @@ export default function HalosDemos() {
         entries.push(entry);
         prev = entry.entryHash as string;
       });
+      // The robot seals the record now: the core requires validFrom on every
+      // robotics credential, and created is the proof's timestamp.
+      const sealedAt = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
       const params = JSON.stringify({
         halosStack: HALOS_STACK,
         window: WINDOW,
         blackboxHead: prev,
         entryCount: entries.length,
         robotIdentity: 'urn:uuid:demo-robot',
+        validFrom: sealedAt,
+        created: sealedAt,
       });
       const credential = JSON.parse(core.roboticsBuildSafetyEvidence(kp.seed_b64, params));
       const verified = JSON.parse(
