@@ -3249,6 +3249,110 @@
       "languages": [
         "python"
       ]
+    },
+    {
+      "id": "cl-119-vouch-run-now-installs-a-small-system-ca",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "`vouch run` now installs a small system call filter inside its Landlock fence (x86-64 and 64-bit Arm).",
+      "tests": [
+        "tests/test_fence.py::test_filter_program_shape",
+        "tests/test_fence.py::test_owner_and_attributes_cannot_be_changed_but_mode_and_times_can"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-119-it-refuses-what-landlock-does-not-check-",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "It refuses what Landlock does not check: changing a file's owner or extended attributes (and io_uring, which could), making, snapshotting or removing btrfs and bcachefs subvolumes, adding or removing fscrypt keys, changing a file's flags, version number, project id or encryption through a read-only descriptor, `file_setattr()` on Linux 6.17 and newer, System V IPC, POSIX message queues, the kernel keyring, and Unix sockets other than connected pairs, so the agent cannot ask a local service such as `systemd --user` to act outside the fence.",
+      "tests": [
+        "tests/test_fence.py::test_subvolume_encryption_key_and_file_controls_are_refused",
+        "tests/test_fence.py::test_ipc_keyring_and_message_queues_are_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-119-ssh-auth-sock-dbus-session-bus-address-a",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "`SSH_AUTH_SOCK`, `DBUS_SESSION_BUS_ADDRESS` and `GPG_AGENT_INFO` are removed from the agent's environment; `--allow-local-services` keeps local services open.",
+      "tests": [
+        "tests/test_fence.py::test_local_services_are_closed_by_default",
+        "tests/test_fence.py::test_local_services_can_be_allowed",
+        "tests/test_fence.py::test_cli_allow_local_services_keeps_the_environment"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-119-on-linux-6-12-and-newer-the-fence-also-k",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "On Linux 6.12 and newer the fence also keeps signals and abstract Unix sockets inside it. 32-bit programs no longer run inside the fence.",
+      "tests": [
+        "tests/test_fence.py::test_landlock_scopes_are_asked_for_whenever_the_kernel_has_them"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-119-when-the-agent-ends-vouch-run-says-if-it",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "When the agent ends, `vouch run` says if it changed the workspace's `.git/config`, `.git/hooks` or `.gitmodules`, and records them as `gitChanged`.",
+      "tests": [
+        "tests/test_fence.py::test_git_files_the_agent_changes_are_reported"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-119-docs-fenced-run-md-now-says-what-the-fen",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "`docs/fenced-run.md` now says what the fence leaves open: the network, and the mode and times of files the agent can name.",
+      "tests": [
+        "tests/test_fence.py::test_the_report_records_the_filter"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-157-the-rust-core-reads-a-jwk-s-x-with-no-pa",
+      "source": "CHANGELOG.md",
+      "line": 157,
+      "text": "The Rust core reads a JWK's `x` with no padding or exactly the padding its length needs, as the Python reference does, so `x` with extra `=` signs is not a usable key in any SDK.",
+      "tests": [
+        "tests/test_verifier_hardening_41.py::test_a_jwk_x_takes_only_its_own_padding"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-158-a-jwk-s-x-is-read-only-in-the-base64url-",
+      "source": "CHANGELOG.md",
+      "line": 158,
+      "text": "A JWK's `x` is read only in the base64url alphabet: the Python verifier, `did_key_from_public_jwk` and the TypeScript intent-freshness check refuse `+` and `/`, as the Rust core and Go do.",
+      "tests": [
+        "tests/test_verifier_hardening_41.py::test_a_jwk_x_in_the_standard_base64_alphabet_is_refused"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
     }
   ]
 }
