@@ -1954,6 +1954,108 @@ char *vouch_issue_credential(const char *request_json, char **err_out);
  */
 char *vouch_default_trusted_roots(const char *request_json, char **err_out);
 
+/**
+ * A credential's shape, dates and proof fields, no signature checked:
+ * {"credential", "now", "clockSkewSeconds", "expectedResource"} to
+ * {"problem"} (null when nothing is wrong).
+ */
+char *vouch_check_structure_only(const char *request_json, char **err_out);
+
+/**
+ * Only the embedded delegation chain of a decision request (see
+ * vouch_verify_decision) to {"reason"} (null when the chain verifies).
+ * did:webvh logs are checked against the system clock unless the request
+ * gives logNow.
+ */
+char *vouch_verify_delegation_chain_request(const char *request_json, char **err_out);
+
+/**
+ * A trusted root as a DID: {"root"} to {"did"}. NULL (with *err_out set)
+ * when it is neither a DID nor a domain name.
+ */
+char *vouch_normalize_trusted_root(const char *request_json, char **err_out);
+
+/**
+ * The guard's session check (see vouch_core::session_voucher).
+ */
+char *vouch_guard_session_refusal(const char *request_json, char **err_out);
+
+/**
+ * The guard's authority check, after the host asked its authority source.
+ */
+char *vouch_guard_authority_refusal(const char *request_json, char **err_out);
+
+/**
+ * Verify a SessionVoucher (one validator, or M of N): {"ok", "reason"}.
+ */
+char *vouch_verify_session_voucher(const char *request_json, char **err_out);
+
+/**
+ * A SessionVoucher's decayed trust at a moment, against a threshold.
+ */
+char *vouch_evaluate_trust(const char *request_json, char **err_out);
+
+/**
+ * Authority Freshness: {"tier", "voucherEpoch", "lastSeenEpoch",
+ * "currentStatus", "liveCosignOk", "policy"} to {allow, tier, reason}.
+ * "policy" ({tier: {enforceEpoch, requireLiveCosign}}) replaces the default
+ * rules; without it the default rules apply. Null members are unknown.
+ */
+char *vouch_evaluate_authority_freshness(const char *request_json, char **err_out);
+
+/**
+ * AuthorityState rules as one JSON request {"fn", ...}:
+ *
+ * - "build" {issuerDid, credentialId, authorityEpoch, status, validFrom,
+ *   validUntil, subjectDid?} to the unsigned credential;
+ * - "verify" {credential (JSON text), publicKey (base64), now,
+ *   clockSkewSeconds} to {proofValid, timeValid, valid};
+ * - "readEpoch" / "readStatus" {credential (JSON text)} to the value;
+ * - "freshnessRule" {tier} to {enforceEpoch, requireLiveCosign}.
+ *
+ * NULL (with *err_out set) with the reference's error.
+ */
+char *vouch_authority_state_rules(const char *request_json, char **err_out);
+
+/**
+ * Throws (NULL with *err_out set) when the text is not JSON or names a key
+ * twice in one object; otherwise returns "true". Keys are compared after
+ * unescaping, as the reference compares them.
+ */
+char *vouch_check_json_no_duplicates(const char *text, char **err_out);
+
+/**
+ * Heartbeat lineage rules (see vouch_core::lineage::rules_json):
+ * {"fn", ...arguments} to {"ok"}.
+ */
+char *vouch_lineage_rules(const char *request_json, char **err_out);
+
+/**
+ * The delegation links for signing an intent under a parent grant or grant
+ * chain: {"parentCredential", "intent", "signerDid"} to the links. NULL
+ * (with *err_out set) with the reference's refusal.
+ */
+char *vouch_delegation_links(const char *request_json, char **err_out);
+
+/**
+ * The grant chain rules (see vouch_core::grant_chain::rules_json):
+ * {"fn", ...arguments} to {"ok"} or {"error", "kind"}.
+ */
+char *vouch_grant_chain_rules(const char *request_json, char **err_out);
+
+/**
+ * The capability rules (see vouch_core::attenuation::rules_json):
+ * {"fn", ...arguments} to {"ok"}.
+ */
+char *vouch_attenuation_rules(const char *request_json, char **err_out);
+
+/**
+ * The v1.7 attenuation chain validation (see
+ * vouch_core::attenuation::validate_chain_json): {"chain", "trustedRoots",
+ * "revoked", "budget", "now", "skew"} to {"valid", "reason", ...}.
+ */
+char *vouch_validate_delegation_chain(const char *request_json, char **err_out);
+
 #ifdef __cplusplus
 }  // extern "C"
 #endif  // __cplusplus

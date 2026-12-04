@@ -22,18 +22,20 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go-sidecar/go.mod
+      # The Go SDK runs its rules on the Rust core through cgo: build the
+      # core's static library and header into go-sidecar/lib first.
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the Rust core for cgo
+        working-directory: go-sidecar
+        run: bash build-native.sh
       - name: Build and test
         working-directory: go-sidecar
+        env:
+          CGO_ENABLED: "1"
         run: |
           go build ./...
+          go vet ./...
           go test ./...
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build and test FROST threshold signing (cgo, opt-in)
-        working-directory: go-sidecar
-        run: |
-          bash build-native.sh
-          CGO_ENABLED=1 LD_LIBRARY_PATH="$PWD/lib" go build -tags frost ./...
-          CGO_ENABLED=1 LD_LIBRARY_PATH="$PWD/lib" go test -tags frost ./...
 
   rust:
     name: Rust core and facades
@@ -75,13 +77,18 @@ jobs:
           python-version: '3.12'
       - name: Install the Python package for the interop tests
         run: python -m pip install -e .
-      # The sidecar client tests run against the Go sidecar binary.
+      # The sidecar client tests run against the Go sidecar binary, which
+      # links the Rust core (the Rust toolchain is set up above).
       - uses: actions/setup-go@v7
         with:
           go-version-file: go-sidecar/go.mod
       - name: Build the Go sidecar
         working-directory: go-sidecar
-        run: go build -o "$RUNNER_TEMP/vouch-sidecar" ./cmd/vouch-sidecar
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          bash build-native.sh
+          go build -o "$RUNNER_TEMP/vouch-sidecar" ./cmd/vouch-sidecar
       - name: Install and test
         working-directory: packages/sdk-ts
         env:

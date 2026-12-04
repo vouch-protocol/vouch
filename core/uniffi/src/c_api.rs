@@ -1691,13 +1691,8 @@ pub extern "C" fn vouch_robotics_verify_blackbox_head(
         let pk = unb64(&cstr_in(robot_public_b64)?)?;
         let did = cstr_in_opt(issuer_did)?;
         let now = cstr_in_opt(now_iso)?.unwrap_or_else(crate::host_now_iso);
-        vouch_core::robotics_json::verify_blackbox_head(
-            &params,
-            &pk,
-            did.as_deref(),
-            &now,
-        )
-        .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_blackbox_head(&params, &pk, did.as_deref(), &now)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -1718,13 +1713,8 @@ pub extern "C" fn vouch_robotics_verify_perception_segment(
         let pk = unb64(&cstr_in(public_b64)?)?;
         let did = cstr_in_opt(issuer_did)?;
         let now = cstr_in_opt(now_iso)?.unwrap_or_else(crate::host_now_iso);
-        vouch_core::robotics_json::verify_perception_segment(
-            &params,
-            &pk,
-            did.as_deref(),
-            &now,
-        )
-        .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_perception_segment(&params, &pk, did.as_deref(), &now)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -5100,6 +5090,368 @@ pub extern "C" fn vouch_default_trusted_roots(
         vouch_core::trusted_roots::default_roots_json(&request)
             .map(|v| v.to_string())
             .map_err(|e| e.to_string())
+    })
+}
+
+// --------------------------------------------------------------------------
+// Rule entry points the Go sidecar calls through cgo (and the WASM build
+// exports to the TypeScript SDK): JSON request in, JSON answer out. A host
+// keeps only fetching, stores and keys; every rule is in the core.
+// --------------------------------------------------------------------------
+
+/// Read a JSON request and run one JSON entry point of the core.
+fn json_entry(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+    f: fn(&serde_json::Value) -> vouch_core::error::Result<serde_json::Value>,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let request: serde_json::Value =
+            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
+        f(&request)
+            .map(|v| v.to_string())
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// A credential's shape, dates and proof fields, no signature checked:
+/// {"credential", "now", "clockSkewSeconds", "expectedResource"} to
+/// {"problem"} (null when nothing is wrong).
+#[no_mangle]
+pub extern "C" fn vouch_check_structure_only(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(
+        request_json,
+        err_out,
+        vouch_core::decision::structure_only_json,
+    )
+}
+
+/// Only the embedded delegation chain of a decision request (see
+/// vouch_verify_decision) to {"reason"} (null when the chain verifies).
+/// did:webvh logs are checked against the system clock unless the request
+/// gives logNow.
+#[no_mangle]
+pub extern "C" fn vouch_verify_delegation_chain_request(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, |request| {
+        vouch_core::decision::delegation_chain_json_with_clock(
+            request,
+            vouch_core::did_webvh::LogClock::System,
+        )
+    })
+}
+
+/// A trusted root as a DID: {"root"} to {"did"}. NULL (with *err_out set)
+/// when it is neither a DID nor a domain name.
+#[no_mangle]
+pub extern "C" fn vouch_normalize_trusted_root(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(
+        request_json,
+        err_out,
+        vouch_core::decision::normalize_root_json,
+    )
+}
+
+/// The guard's session check (see vouch_core::session_voucher).
+#[no_mangle]
+pub extern "C" fn vouch_guard_session_refusal(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(
+        request_json,
+        err_out,
+        vouch_core::session_voucher::session_refusal_json,
+    )
+}
+
+/// The guard's authority check, after the host asked its authority source.
+#[no_mangle]
+pub extern "C" fn vouch_guard_authority_refusal(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(
+        request_json,
+        err_out,
+        vouch_core::session_voucher::authority_refusal_json,
+    )
+}
+
+/// Verify a SessionVoucher (one validator, or M of N): {"ok", "reason"}.
+#[no_mangle]
+pub extern "C" fn vouch_verify_session_voucher(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(
+        request_json,
+        err_out,
+        vouch_core::session_voucher::verify_session_voucher_json,
+    )
+}
+
+/// A SessionVoucher's decayed trust at a moment, against a threshold.
+#[no_mangle]
+pub extern "C" fn vouch_evaluate_trust(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(
+        request_json,
+        err_out,
+        vouch_core::session_voucher::evaluate_trust_json,
+    )
+}
+
+/// Authority Freshness: {"tier", "voucherEpoch", "lastSeenEpoch",
+/// "currentStatus", "liveCosignOk", "policy"} to {allow, tier, reason}.
+/// "policy" ({tier: {enforceEpoch, requireLiveCosign}}) replaces the default
+/// rules; without it the default rules apply. Null members are unknown.
+#[no_mangle]
+pub extern "C" fn vouch_evaluate_authority_freshness(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, authority_freshness_json)
+}
+
+fn authority_freshness_json(
+    req: &serde_json::Value,
+) -> vouch_core::error::Result<serde_json::Value> {
+    use vouch_core::authority_state as auth;
+    use vouch_core::error::CoreError;
+    let epoch = |name: &str| -> vouch_core::error::Result<Option<i64>> {
+        match req.get(name).filter(|v| !v.is_null()) {
+            None => Ok(None),
+            Some(v) => v
+                .as_i64()
+                .filter(|e| (0..=auth::MAX_AUTHORITY_EPOCH).contains(e))
+                .map(Some)
+                .ok_or_else(|| {
+                    CoreError::Json(format!("{name} must be a whole number from 0 to 2^53-1"))
+                }),
+        }
+    };
+    let tier = req
+        .get("tier")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    let status = req.get("currentStatus").and_then(serde_json::Value::as_str);
+    let cosign = req.get("liveCosignOk").and_then(serde_json::Value::as_bool);
+    let verdict = match req.get("policy").and_then(serde_json::Value::as_object) {
+        None => auth::evaluate_authority_freshness(
+            tier,
+            epoch("voucherEpoch")?,
+            epoch("lastSeenEpoch")?,
+            status,
+            cosign,
+        )?,
+        Some(map) => {
+            let mut policy = BTreeMap::new();
+            for (name, rule) in map {
+                let flag = |k: &str| {
+                    rule.get(k)
+                        .and_then(serde_json::Value::as_bool)
+                        .unwrap_or(false)
+                };
+                policy.insert(
+                    name.clone(),
+                    auth::FreshnessRule {
+                        enforce_epoch: flag("enforceEpoch"),
+                        require_live_cosign: flag("requireLiveCosign"),
+                    },
+                );
+            }
+            auth::evaluate_authority_freshness_with(
+                tier,
+                epoch("voucherEpoch")?,
+                epoch("lastSeenEpoch")?,
+                status,
+                cosign,
+                &policy,
+            )?
+        }
+    };
+    Ok(serde_json::json!({
+        "allow": verdict.allow,
+        "tier": verdict.tier,
+        "reason": verdict.reason,
+    }))
+}
+
+/// AuthorityState rules as one JSON request {"fn", ...}:
+///
+/// - "build" {issuerDid, credentialId, authorityEpoch, status, validFrom,
+///   validUntil, subjectDid?} to the unsigned credential;
+/// - "verify" {credential (JSON text), publicKey (base64), now,
+///   clockSkewSeconds} to {proofValid, timeValid, valid};
+/// - "readEpoch" / "readStatus" {credential (JSON text)} to the value;
+/// - "freshnessRule" {tier} to {enforceEpoch, requireLiveCosign}.
+///
+/// NULL (with *err_out set) with the reference's error.
+#[no_mangle]
+pub extern "C" fn vouch_authority_state_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, authority_state_rules_json)
+}
+
+fn authority_state_rules_json(
+    req: &serde_json::Value,
+) -> vouch_core::error::Result<serde_json::Value> {
+    use serde_json::{json, Value};
+    use vouch_core::authority_state as auth;
+    use vouch_core::error::CoreError;
+    let text = |name: &str| {
+        req.get(name)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let parse = |t: &str| -> vouch_core::error::Result<Value> {
+        serde_json::from_str(t).map_err(|e| CoreError::Json(e.to_string()))
+    };
+    match req.get("fn").and_then(Value::as_str).unwrap_or("") {
+        "build" => {
+            let epoch = match req.get("authorityEpoch") {
+                Some(Value::Number(n)) => n.as_i64().ok_or_else(|| {
+                    CoreError::Json("authorityEpoch must be a whole number from 0 to 2^53-1".into())
+                })?,
+                _ => {
+                    return Err(CoreError::Json(
+                        "authorityEpoch must be a whole number from 0 to 2^53-1".into(),
+                    ))
+                }
+            };
+            let opts = auth::BuildAuthorityStateOptions {
+                issuer_did: text("issuerDid"),
+                credential_id: text("credentialId"),
+                authority_epoch: epoch,
+                status: text("status"),
+                valid_from: text("validFrom"),
+                valid_until: text("validUntil"),
+                subject_did: req
+                    .get("subjectDid")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string),
+            };
+            auth::build_authority_state(&opts)
+        }
+        "verify" => {
+            let cred_text = text("credential");
+            auth::check_epoch_literal(&cred_text)?;
+            let key = unb64(&text("publicKey")).map_err(CoreError::Json)?;
+            let skew = match req.get("clockSkewSeconds") {
+                None | Some(Value::Null) => 30,
+                Some(v) => vouch_core::time::clock_skew_from_json(v)?,
+            };
+            let r = auth::verify(&parse(&cred_text)?, &key, &text("now"), skew)?;
+            Ok(
+                json!({"proofValid": r.proof_valid, "timeValid": r.time_valid, "valid": r.is_valid()}),
+            )
+        }
+        "readEpoch" => {
+            let cred_text = text("credential");
+            auth::check_epoch_literal(&cred_text)?;
+            Ok(json!(auth::read_authority_epoch(&parse(&cred_text)?)?))
+        }
+        "readStatus" => Ok(json!(auth::read_authority_status(&parse(&text(
+            "credential"
+        ))?)?)),
+        "freshnessRule" => {
+            let r = auth::freshness_rule(&text("tier"));
+            Ok(json!({"enforceEpoch": r.enforce_epoch, "requireLiveCosign": r.require_live_cosign}))
+        }
+        other => Err(CoreError::Json(format!(
+            "unknown authority state rule {:?}",
+            other.chars().take(40).collect::<String>()
+        ))),
+    }
+}
+
+/// Throws (NULL with *err_out set) when the text is not JSON or names a key
+/// twice in one object; otherwise returns "true". Keys are compared after
+/// unescaping, as the reference compares them.
+#[no_mangle]
+pub extern "C" fn vouch_check_json_no_duplicates(
+    text: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        vouch_core::authority_state::parse_json_no_duplicates(&cstr_in(text)?)
+            .map(|_| "true".to_string())
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// Heartbeat lineage rules (see vouch_core::lineage::rules_json):
+/// {"fn", ...arguments} to {"ok"}.
+#[no_mangle]
+pub extern "C" fn vouch_lineage_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::lineage::rules_json)
+}
+
+/// The delegation links for signing an intent under a parent grant or grant
+/// chain: {"parentCredential", "intent", "signerDid"} to the links. NULL
+/// (with *err_out set) with the reference's refusal.
+#[no_mangle]
+pub extern "C" fn vouch_delegation_links(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(
+        request_json,
+        err_out,
+        vouch_core::issuance::delegation_links_json,
+    )
+}
+
+/// The grant chain rules (see vouch_core::grant_chain::rules_json):
+/// {"fn", ...arguments} to {"ok"} or {"error", "kind"}.
+#[no_mangle]
+pub extern "C" fn vouch_grant_chain_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::grant_chain::rules_json)
+}
+
+/// The capability rules (see vouch_core::attenuation::rules_json):
+/// {"fn", ...arguments} to {"ok"}.
+#[no_mangle]
+pub extern "C" fn vouch_attenuation_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::attenuation::rules_json)
+}
+
+/// The v1.7 attenuation chain validation (see
+/// vouch_core::attenuation::validate_chain_json): {"chain", "trustedRoots",
+/// "revoked", "budget", "now", "skew"} to {"valid", "reason", ...}.
+#[no_mangle]
+pub extern "C" fn vouch_validate_delegation_chain(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        Ok(vouch_core::attenuation::validate_chain_json(&cstr_in(
+            request_json,
+        )?))
     })
 }
 

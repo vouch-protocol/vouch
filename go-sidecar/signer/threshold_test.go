@@ -1,8 +1,4 @@
-//go:build frost
-
-// Tests for FROST(Ed25519) threshold signing. Requires CGO_ENABLED=1 and the
-// native library built via ../build-native.sh (run: go test -tags frost ./...
-// with LD_LIBRARY_PATH pointing at ../lib).
+// Tests for FROST(Ed25519) threshold signing, run by the Rust core.
 package signer
 
 import (

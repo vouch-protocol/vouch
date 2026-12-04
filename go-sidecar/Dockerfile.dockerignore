@@ -1,0 +1,8 @@
+# Build context for go-sidecar/Dockerfile (built from the repository root).
+*
+!core/vouch-core
+!core/uniffi
+!go-sidecar
+!sdks/cpp/include/vouch_core.h
+core/**/target
+go-sidecar/lib

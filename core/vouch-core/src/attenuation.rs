@@ -396,14 +396,16 @@ fn parse_rate(rate: &Value) -> Result<(i64, i64)> {
 /// window, so it also needs `child_limit * ceil(...) <= parent_limit`. Under
 /// 10 per hour: 240 per day is refused (240 at once), 1 per minute is refused
 /// (60 in an hour), 2 per 12 minutes is allowed (10 in an hour). Exact
-/// integers, no rounding, no overflow. Windows must be positive.
+/// integers, no rounding, no overflow. Windows must be positive and limits
+/// not negative.
 pub fn rate_within(
     child_limit: i64,
     child_window: i64,
     parent_limit: i64,
     parent_window: i64,
 ) -> bool {
-    if child_window <= 0 || parent_window <= 0 {
+    // A negative limit is never a rate (parse_rate refuses one too).
+    if child_limit < 0 || parent_limit < 0 || child_window <= 0 || parent_window <= 0 {
         return false;
     }
     let (cl, cw, pl, pw) = (
@@ -950,13 +952,50 @@ fn reject_to_json(r: &DelegationReject) -> Value {
     v
 }
 
+/// A grant's effective capability: its own capability view, inheriting from
+/// the grants in its own embedded delegation chain (root first).
+pub fn effective_capability(credential: &Value, include_time: bool) -> Value {
+    let mut effective: Option<Value> = None;
+    if let Some(links) = credential
+        .get("credentialSubject")
+        .and_then(|s| s.get("delegationChain"))
+        .and_then(Value::as_array)
+    {
+        for link in links {
+            let Some(grant) = link.get("parentCredential").filter(|g| g.is_object()) else {
+                continue;
+            };
+            let view = crate::delegation::capability_view(grant, include_time);
+            effective = Some(match effective {
+                None => view,
+                Some(e) => inherit(&e, &view),
+            });
+        }
+    }
+    let own = crate::delegation::capability_view(credential, include_time);
+    match effective {
+        None => own,
+        Some(e) => inherit(&e, &own),
+    }
+}
+
 /// The capability rules a binding's own walks use, as one JSON entry point:
 /// `{"fn": name, ...arguments}` to `{"ok": value}`. The names and arguments:
 ///
 /// - `capabilityView` (`credential`, `includeTime`) -> the view;
 /// - `nonExpansion` (`parent`, `child`) -> the broader dimension, or null;
 /// - `inherit` (`parentEffective`, `child`) -> the child's effective view;
-/// - `encodedSize` (`value`) -> the UTF-8 length of its JCS form.
+/// - `encodedSize` (`value`) -> the UTF-8 length of its JCS form;
+/// - `chainBudgetExceeded` (`chain`, `maxDepth`) -> "depth", "size" or null
+///   (`{"error"}` for a chain that nests too deeply);
+/// - `resourceIsUnsafe` (`resource`), `resourceWithin` (`child`, `parent`)
+///   -> true or false;
+/// - `parseDurationSeconds` (`value`) -> seconds (`{"error"}` when invalid);
+/// - `rateWithin` (`childLimit`, `childWindow`, `parentLimit`,
+///   `parentWindow`) -> true or false;
+/// - `malformedDimension` (`link`), `firstBroaderStep` (`views`) -> the
+///   dimension, or null;
+/// - `effectiveCapability` (`credential`, `includeTime`) -> the view.
 pub fn rules_json(request: &Value) -> Result<Value> {
     let arg = |name: &str| request.get(name).unwrap_or(&Value::Null);
     let name = request.get("fn").and_then(Value::as_str).unwrap_or("");
@@ -971,6 +1010,52 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         },
         "inherit" => inherit(arg("parentEffective"), arg("child")),
         "encodedSize" => json!(encoded_size(arg("value"))),
+        "chainBudgetExceeded" => {
+            let max_depth = arg("maxDepth")
+                .as_u64()
+                .and_then(|d| usize::try_from(d).ok());
+            match chain_budget_exceeded(arg("chain"), max_depth) {
+                Ok(limit) => json!(limit),
+                Err(e) => return Ok(json!({ "error": e })),
+            }
+        }
+        "resourceIsUnsafe" => json!(resource_is_unsafe(arg("resource").as_str().unwrap_or(""))),
+        "resourceWithin" => json!(resource_within(
+            arg("child").as_str().unwrap_or(""),
+            arg("parent").as_str().unwrap_or("")
+        )),
+        "parseDurationSeconds" => match arg("value").as_str() {
+            None => return Ok(json!({ "error": "a duration is a string" })),
+            Some(s) => match parse_duration_seconds(s) {
+                Ok(n) => json!(n),
+                Err(e) => {
+                    let msg = e.to_string();
+                    let msg = msg.strip_prefix("json error: ").unwrap_or(&msg).to_string();
+                    return Ok(json!({ "error": msg }));
+                }
+            },
+        },
+        "rateWithin" => {
+            let n = |k: &str| arg(k).as_i64().unwrap_or(0);
+            json!(rate_within(
+                n("childLimit"),
+                n("childWindow"),
+                n("parentLimit"),
+                n("parentWindow")
+            ))
+        }
+        "malformedDimension" => json!(malformed_dimension(arg("link")).map(|d| d.as_str())),
+        "firstBroaderStep" => {
+            let views = arg("views").as_array().cloned().unwrap_or_default();
+            match first_broader_step(&views) {
+                Ok(()) => Value::Null,
+                Err(dim) => json!(dim.as_str()),
+            }
+        }
+        "effectiveCapability" => effective_capability(
+            arg("credential"),
+            arg("includeTime").as_bool().unwrap_or(true),
+        ),
         other => {
             return Err(CoreError::Json(format!(
                 "unknown capability rule {:?}",
@@ -985,6 +1070,75 @@ pub fn rules_json(request: &Value) -> Result<Value> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn rules_json_answers_every_rule_a_binding_calls() {
+        let ok = |req: Value| rules_json(&req).unwrap()["ok"].clone();
+        assert_eq!(
+            ok(json!({"fn": "resourceWithin", "child": "https://x/a/b", "parent": "https://x/a"})),
+            json!(true)
+        );
+        assert_eq!(
+            ok(
+                json!({"fn": "resourceWithin", "child": "https://x/a/../b", "parent": "https://x/a"})
+            ),
+            json!(false)
+        );
+        assert_eq!(
+            ok(json!({"fn": "resourceIsUnsafe", "resource": "https://x/a%2fb"})),
+            json!(true)
+        );
+        assert_eq!(
+            ok(json!({"fn": "parseDurationSeconds", "value": "PT1H"})),
+            json!(3600)
+        );
+        assert!(
+            rules_json(&json!({"fn": "parseDurationSeconds", "value": "PT"})).unwrap()["error"]
+                .is_string()
+        );
+        assert!(
+            rules_json(&json!({"fn": "parseDurationSeconds", "value": 5})).unwrap()["error"]
+                .is_string()
+        );
+        assert_eq!(
+            ok(
+                json!({"fn": "rateWithin", "childLimit": 2, "childWindow": 720, "parentLimit": 10, "parentWindow": 3600})
+            ),
+            json!(true)
+        );
+        assert_eq!(
+            ok(
+                json!({"fn": "rateWithin", "childLimit": -1, "childWindow": 1, "parentLimit": 1, "parentWindow": 1})
+            ),
+            json!(false)
+        );
+        assert_eq!(
+            ok(json!({"fn": "chainBudgetExceeded", "chain": [1, 2, 3], "maxDepth": 2})),
+            json!("depth")
+        );
+        assert_eq!(
+            ok(json!({"fn": "chainBudgetExceeded", "chain": [1]})),
+            Value::Null
+        );
+        assert_eq!(
+            ok(json!({"fn": "malformedDimension", "link": {"intent": {"action": null}}})),
+            json!("action")
+        );
+        let views = json!([{"intent": {"action": "read"}}, {"intent": {"action": "write"}}]);
+        assert_eq!(
+            ok(json!({"fn": "firstBroaderStep", "views": views})),
+            json!("action")
+        );
+        let grant =
+            json!({"credentialSubject": {"intent": {"action": "read", "resource": "https://x/a"}}});
+        let cred = json!({"credentialSubject": {"intent": {"resource": "https://x/a/b"},
+            "delegationChain": [{"parentCredential": grant}]}});
+        let eff =
+            ok(json!({"fn": "effectiveCapability", "credential": cred, "includeTime": false}));
+        assert_eq!(eff["intent"]["action"], json!("read"));
+        assert_eq!(eff["intent"]["resource"], json!("https://x/a/b"));
+        assert!(rules_json(&json!({"fn": "nope"})).is_err());
+    }
 
     fn link(issuer: &str, subject: &str, intent: Value) -> Value {
         json!({

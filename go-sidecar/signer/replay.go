@@ -14,51 +14,26 @@ package signer
 
 import (
 	"container/heap"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
+	"math"
 	"sync"
 	"time"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
 
 // ReplayKey is the replay key for a credential, the same in every
-// implementation: hex(SHA-256(issuer UTF-8 || 0x00 || SHA-256(proofValue
-// UTF-8))). A DID never contains a NUL, so the two parts cannot run together.
-// It returns "" when either part is empty.
+// implementation (computed by the core): hex(SHA-256(issuer UTF-8 || 0x00 ||
+// SHA-256(proofValue UTF-8))). It returns "" when either part is empty.
 func ReplayKey(issuer, proofValue string) string {
 	if issuer == "" || proofValue == "" {
 		return ""
 	}
-	inner := sha256.Sum256([]byte(proofValue))
-	h := sha256.New()
-	h.Write([]byte(issuer))
-	h.Write([]byte{0})
-	h.Write(inner[:])
-	return hex.EncodeToString(h.Sum(nil))
-}
-
-// replayKey derives the replay key for a credential from its issuer and the
-// eddsa-jcs-2022 (or earlier composite) proofValue. ok is false when the
-// credential has no such proofValue.
-func replayKey(credential map[string]any, issuer string) (string, bool) {
-	var pv string
-	switch p := credential["proof"].(type) {
-	case map[string]any:
-		pv, _ = p["proofValue"].(string)
-	case []any, []map[string]any:
-		proofs, ok := proofSet(p)
-		if !ok {
-			return "", false
-		}
-		for _, m := range proofs {
-			if cs, _ := m["cryptosuite"].(string); cs == CryptosuiteEddsaJcs2022 {
-				pv, _ = m["proofValue"].(string)
-				break
-			}
-		}
+	key, err := core.ReplayKey(issuer, proofValue)
+	if err != nil {
+		return ""
 	}
-	key := ReplayKey(issuer, pv)
-	return key, key != ""
+	return string(key)
 }
 
 // TimedReplayStore is a ReplayStore that takes the verification time, so a
@@ -86,19 +61,34 @@ func rememberOnce(passport *CredentialPassport, store ReplayStore, skew int64, n
 	if isNilStore(store) {
 		store = DefaultReplayStore()
 	}
-	from, err1 := parseISO8601(passport.ValidFrom)
-	until, err2 := parseISO8601(passport.ValidUntil)
-	if err1 != nil || err2 != nil {
+	if _, err := parseISO8601(passport.ValidFrom); err != nil {
 		return "validity window is malformed"
 	}
-	if until.Sub(from) > DefaultMaxReplayWindow {
-		return ""
+	if _, err := parseISO8601(passport.ValidUntil); err != nil {
+		return "validity window is malformed"
 	}
-	key, ok := replayKey(passport.RawCredential, passport.Issuer)
-	if !ok {
+	answer, err := core.ReplayIdentity(map[string]any{
+		"credential":       passport.RawCredential,
+		"now":              formatProtocolTime(now),
+		"clockSkewSeconds": skew,
+	})
+	if err != nil {
 		return "no proof value to track"
 	}
-	fresh, err := checkAndMarkAt(store, key, until.Add(time.Duration(skew)*time.Second), now)
+	var identity struct {
+		Key       string  `json:"key"`
+		ExpiresAt float64 `json:"expiresAt"`
+		SingleUse bool    `json:"singleUse"`
+	}
+	if err := core.Into(answer, &identity); err != nil || identity.Key == "" {
+		return "no proof value to track"
+	}
+	if !identity.SingleUse {
+		return ""
+	}
+	sec, frac := math.Modf(identity.ExpiresAt)
+	expires := time.Unix(int64(sec), int64(math.Round(frac*1e9))).UTC()
+	fresh, err := checkAndMarkAt(store, identity.Key, expires, now)
 	if err != nil {
 		return ErrReplayStore.Error()
 	}

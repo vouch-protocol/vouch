@@ -264,8 +264,10 @@ func TestGrantPostQuantumMembers(t *testing.T) {
 	if got, _ := verifyDelegationChainCfg(cred, cfg); got != reasonSignatureInvalid {
 		t.Fatalf("composite grant without the ML key: %q", got)
 	}
+	// Release 4.0 refuses the earlier composite proof everywhere, even with
+	// the ML-DSA-44 key known.
 	cfg.mldsaResolver = known
-	if got, _ := verifyDelegationChainCfg(cred, cfg); got != "" {
+	if got, _ := verifyDelegationChainCfg(cred, cfg); got != reasonSignatureInvalid {
 		t.Fatalf("composite grant with the ML key: %q", got)
 	}
 }

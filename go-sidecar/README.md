@@ -8,18 +8,24 @@ The Go side of Vouch Protocol. It holds three things:
 
 `attenuation/` holds the narrowing rules for delegation, and `internal/policy` reads the policy file with the same checks and the same messages as the Python and TypeScript readers.
 
+The protocol rules themselves (the verifier's decision, issuance, delegation and grant chains, the narrowing rules, trusted roots, authority state, heartbeat lineage, the fleet check, JCS and FROST) run in the Rust core (`core/vouch-core`), the same code every other SDK calls. Go reaches it through cgo and the core's C ABI (`internal/core`). Go keeps the host's jobs: the HTTP server, keys, fetching, the replay store and the Go API.
+
+## Build
+
+The module links the Rust core as a static library, so a build needs a C compiler (cgo is on) and Rust:
+
+```bash
+bash build-native.sh        # builds core/uniffi and puts lib/libvouch_core_uniffi.a and lib/vouch_core.h here
+go build ./cmd/vouch-sidecar
+```
+
+Run `build-native.sh` again after the core changes. To build for another platform, set `CARGO_BUILD_TARGET` to the Rust target and build Go with the matching `CC`, `GOOS` and `GOARCH`.
+
 ## The signing sidecar
 
 The sidecar holds the agent's signing key in its own process, so the model that asks for signatures never has the key. The agent asks it over HTTP on localhost, and the sidecar signs only what the policy's rules allow for its own DID.
 
-Get the binary with one of:
-
-```bash
-go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest
-docker run ghcr.io/vouch-protocol/sidecar:latest        # the container image
-```
-
-or build it from this folder (`go build ./cmd/vouch-sidecar`). `vouch sidecar` (Python) and `vouch-sidecar-ts` (the TypeScript SDK) are launchers: they find this binary and run it with the flags you give. They look at `VOUCH_SIDECAR_BIN` first, then `vouch-sidecar` on the PATH, then where `go install` puts it.
+Get the binary with the container image (`docker run ghcr.io/vouch-protocol/sidecar:latest`), or build it from this folder (see Build above). `go install ...@latest` cannot build it, because the module download has no Rust core to link. `vouch sidecar` (Python) and `vouch-sidecar-ts` (the TypeScript SDK) are launchers: they find this binary and run it with the flags you give. They look at `VOUCH_SIDECAR_BIN` first, then `vouch-sidecar` on the PATH, then where `go install` puts it.
 
 ### Run it
 
@@ -98,7 +104,13 @@ With `network.allowedOrigins` set, a request with any other `Origin` header is a
 
 ### Container
 
-The image holds one static binary and runs as a non-root user. Mount the identity folder and the policy read-only:
+The image holds one binary on the distroless C runtime image and runs as a non-root user. Build it from the repository root (the build compiles the Rust core first):
+
+```bash
+docker build -f go-sidecar/Dockerfile -t vouch-sidecar .
+```
+
+Mount the identity folder and the policy read-only:
 
 ```bash
 docker run --rm -p 127.0.0.1:8877:8877 \
@@ -114,6 +126,7 @@ Inside a container the sidecar listens on all addresses for the port mapping to 
 ## Test
 
 ```bash
+bash build-native.sh
 go vet ./...
 go test ./...
 ```

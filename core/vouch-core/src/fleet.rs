@@ -302,8 +302,14 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
             Ok((r, _)) if r.is_valid() => {}
             Ok((r, _)) => {
                 // A post-quantum proof with only an Ed25519 key given for its
-                // issuer: the reference raises MissingMLDSA44KeyError.
-                if given.is_some() && r.time_valid && !r.proof_valid && post_quantum_proof(cred) {
+                // issuer: the reference raises MissingMLDSA44KeyError, once
+                // the key is a usable Ed25519 key (an unusable one fails first).
+                if given.is_some()
+                    && crate::keys::strict_verifying_key(&key).is_ok()
+                    && r.time_valid
+                    && !r.proof_valid
+                    && post_quantum_proof(cred)
+                {
                     return FleetResult::fail(format!("credential {index} needs an ML-DSA-44 key"));
                 }
                 return failed();
@@ -1083,8 +1089,22 @@ mod tests {
             json!({}),
         );
         assert_eq!(
-            reason(check(&[dual, good], &roots(&[&f.root]), &[])),
+            reason(check(
+                &[dual.clone(), good.clone()],
+                &roots(&[&f.root]),
+                &[]
+            )),
             "credential 0 needs an ML-DSA-44 key"
+        );
+        // A trusted key that is not a usable Ed25519 key fails first, as in
+        // the reference.
+        let mut short = roots(&[&f.root]);
+        for key in short.values_mut() {
+            key.truncate(31);
+        }
+        assert_eq!(
+            reason(check(&[dual, good], &short, &[])),
+            "credential 0 failed verification"
         );
     }
 

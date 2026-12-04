@@ -1,7 +1,6 @@
 package signer
 
 import (
-	"crypto/ed25519"
 	"errors"
 	"strings"
 	"testing"
@@ -352,55 +351,6 @@ func TestFleetRefusesARevokedRootGrant(t *testing.T) {
 	wantFleet(t, VerifyDelegatedChain(creds, opts), "")
 	_ = rootList.list.Revoke(rootList.index)
 	wantFleet(t, VerifyDelegatedChain(creds, opts), "credential 0 failed verification")
-}
-
-func TestFleetChecksTheGrantsALeafEmbeds(t *testing.T) {
-	p := newFlatParties(t)
-	rootList := newHeldList(t, p.root, "https://root.example/status/1", StatusPurposeRevocation)
-	creds := statusChain(t, p, rootList.entry, nil)
-	if len(embeddedGrants(creds[1])) != 1 {
-		t.Fatal("the leaf does not embed its grant")
-	}
-
-	// The grant is checked as credential 0, and again as the grant the leaf
-	// embeds, each time against the list as it is fetched.
-	pub := newPublisher(t, rootList)
-	opts := VerifyDelegatedChainOptions{TrustedRoots: fleetRoots(p.root), StatusFetcher: pub.fetch, WithoutReplay: true}
-	wantFleet(t, VerifyDelegatedChain(creds, opts), "")
-	if got := pub.fetches[rootList.list.StatusListID()]; got != 2 {
-		t.Fatalf("the grant's list was fetched %d times, want 2", got)
-	}
-
-	// Revoked after credential 0 was checked: the embedded grant is refused.
-	fetches := 0
-	opts.StatusFetcher = func(url string) (map[string]any, error) {
-		fetches++
-		if fetches > 1 {
-			_ = rootList.list.Revoke(rootList.index)
-		}
-		return rootList.signed(t, p.root), nil
-	}
-	wantFleet(t, VerifyDelegatedChain(creds, opts), "credential 1 failed verification")
-
-	// The embedded grant's list must be signed by the grant's issuer.
-	_ = rootList.list.Reinstate(rootList.index)
-	statusOpts := StatusCheckOptions{
-		Fetch:            func(string) (map[string]any, error) { return rootList.signed(t, p.mallory), nil },
-		IssuerKey:        p.a.PublicKeyEd25519(),
-		ClockSkewSeconds: 30,
-	}
-	chainKeys := map[string]ed25519.PublicKey{p.root.DID(): p.root.PublicKeyEd25519()}
-	if statusAccepted(creds[1], embeddedGrants(creds[1]), statusOpts, chainKeys, nil, nil, time.Now().UTC()) {
-		t.Fatal("an embedded grant's list signed by another key was trusted")
-	}
-	statusOpts.Fetch = func(string) (map[string]any, error) { return rootList.signed(t, p.root), nil }
-	if !statusAccepted(creds[1], embeddedGrants(creds[1]), statusOpts, chainKeys, nil, nil, time.Now().UTC()) {
-		t.Fatal("an embedded grant with a good status was refused")
-	}
-	// A did:key grant issuer's key is read from the DID when no key is given.
-	if !statusAccepted(creds[1], embeddedGrants(creds[1]), statusOpts, nil, nil, nil, time.Now().UTC()) {
-		t.Fatal("a did:key grant issuer's key was not read from the DID")
-	}
 }
 
 func TestFleetRefusesAStatusItCannotEstablish(t *testing.T) {

@@ -979,35 +979,3 @@ func TestFleetReadsACredentialWithoutADigestAsBefore(t *testing.T) {
 		t.Fatalf("refused: %s", r.Reason)
 	}
 }
-
-func TestPyRepr(t *testing.T) {
-	for in, want := range map[any]string{
-		nil:          "None",
-		"did:key:z":  "'did:key:z'",
-		"it's":       `"it's"`,
-		`a'b"c`:      `'a\'b"c'`,
-		"back\\x\n":  `'back\\x\n'`,
-		true:         "True",
-		"\x01":       `'\x01'`,
-		"café":       "'café'",
-		"":           "''",
-		"tab\there":  `'tab\there'`,
-		"cr\rreturn": `'cr\rreturn'`,
-		// What str.isprintable() rejects is escaped, by code point size.
-		"\x7f":         `'\x7f'`,
-		"\u0085":       `'\x85'`,
-		"nb\u00a0sp":   `'nb\xa0sp'`,
-		"zw\u200bsp":   `'zw\u200bsp'`,
-		"\u2028":       `'\u2028'`,
-		"\u3000":       `'\u3000'`,
-		"\ue000":       `'\ue000'`,
-		"\U000e0001":   `'\U000e0001'`,
-		"\U0010ffff":   `'\U0010ffff'`,
-		"a b":          "'a b'",
-		"日本\U0001f600": "'日本\U0001f600'",
-	} {
-		if got := pyRepr(in); got != want {
-			t.Fatalf("pyRepr(%q) = %s, want %s", in, got, want)
-		}
-	}
-}

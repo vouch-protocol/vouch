@@ -1,29 +1,31 @@
-// Authority Freshness: authority state as a first-class input to trust freshness.
+// Authority Freshness: authority state as a first-class input to trust
+// freshness, and authority state by reference (issuer binding, content
+// digest, and the voucher authority fields).
 //
-// Mirrors vouch/authority_state.py and core/vouch-core/src/authority_state.rs.
-// A signed AuthorityState credential carries a monotonic authorityEpoch and a
-// status. The collapse rule (EvaluateAuthorityFreshness) rejects a voucher
-// minted under a stale epoch for a state-freshness action, even when its
-// time-decay trust still passes. The credential is a plain VC Data Model 2.0
-// object signed with the shared eddsa-jcs-2022 path, so it canonicalizes
-// byte-identically across every language binding and shares the interop vector
-// in test-vectors/authority-state/.
+// The rules run in the Rust core (vouch_core::authority_state, through
+// internal/core), the same code every SDK calls. A signed AuthorityState
+// credential carries a monotonic authorityEpoch and a status. The collapse
+// rule (EvaluateAuthorityFreshness) rejects a voucher minted under a stale
+// epoch for a state-freshness action, even when its time-decay trust still
+// passes. A state verifies only under its own issuer's key; its content
+// digest is what a heartbeat signs and a SessionVoucher records; a verifier
+// checks the state attached to a call itself and never learns an epoch from
+// a voucher. Shared vector: test-vectors/authority-state/.
 
 package signer
 
 import (
 	"bytes"
 	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"math"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
 
 const (
@@ -40,24 +42,53 @@ const (
 	ConsequenceRoutine   = "routine"
 	ConsequenceSensitive = "sensitive"
 	ConsequenceCritical  = "critical"
+
+	// Refusal reasons of the authority-state-by-reference rules, the same
+	// text in every language binding.
+	AuthorityStateMissing        = "authority_state_missing"
+	AuthorityStateDigestMismatch = "authority_state_digest_mismatch"
+	AuthorityIssuerUntrusted     = "authority_issuer_untrusted"
+
+	// MaxAuthorityStateBytes is the most bytes an attached AuthorityState may
+	// hold.
+	MaxAuthorityStateBytes = 8192
 )
 
-// epochStr renders an epoch for a reason code; "?" when absent, so the string
-// is identical across every language binding.
-func epochStr(epoch *int64) string {
-	if epoch == nil {
-		return "?"
-	}
-	return strconv.FormatInt(*epoch, 10)
+// MaxAuthorityEpoch is the largest epoch every language binding holds exactly
+// (2^53 - 1).
+const MaxAuthorityEpoch int64 = 1<<53 - 1
+
+// VoucherAuthorityFields are the fields a SessionVoucher records from a
+// verified AuthorityState: all four or none. A lone authorityEpoch (written by
+// validators before authority state by reference) is an agent's own claim: it
+// is ignored, never trusted.
+var VoucherAuthorityFields = [4]string{
+	"authorityStateDigest",
+	"authorityEpoch",
+	"authorityStatus",
+	"authorityIssuer",
 }
 
-func validAuthorityStatus(status string) bool {
-	switch status {
-	case StatusActive, StatusSuspended, StatusIncident, StatusExposureBreached, StatusRevoked:
-		return true
-	default:
-		return false
+// ErrEmptyTrustedAuthorities is returned for an empty trusted-authority map or
+// list: it would refuse every state, so it is a configuration error.
+var ErrEmptyTrustedAuthorities = errors.New("the trusted-authority list is empty: name at least one authority, or leave trusted_authorities out")
+
+// authorityRule runs one AuthorityState rule in the core.
+func authorityRule(request map[string]any, out any) error {
+	answer, err := core.AuthorityStateRules(request)
+	if err != nil {
+		return coreError(err)
 	}
+	return core.IntoNumbers(answer, out)
+}
+
+// stateText is the JSON text of a decoded AuthorityState (numbers decoded as
+// json.Number keep their literal form).
+func stateText(credential map[string]any) ([]byte, error) {
+	if credential == nil {
+		return nil, errors.New("an AuthorityState must be a JSON object")
+	}
+	return core.Marshal(credential)
 }
 
 // BuildAuthorityStateOptions configures BuildAuthorityState. Deterministic and
@@ -75,60 +106,41 @@ type BuildAuthorityStateOptions struct {
 // BuildAuthorityState constructs an unsigned AuthorityState credential. The
 // caller attaches a Data Integrity proof via BuildDataIntegrityProof.
 func BuildAuthorityState(opts BuildAuthorityStateOptions) (map[string]any, error) {
-	if opts.AuthorityEpoch < 0 || opts.AuthorityEpoch > MaxAuthorityEpoch {
-		return nil, errors.New("authorityEpoch must be a whole number from 0 to 2^53-1")
-	}
 	status := opts.Status
 	if status == "" {
 		status = StatusActive
 	}
-	if !validAuthorityStatus(status) {
-		return nil, fmt.Errorf("invalid status: %q", status)
-	}
-	if opts.IssuerDID == "" {
-		return nil, errors.New("issuer_did is required")
-	}
-
 	issuedAt := opts.ValidFrom
 	if issuedAt.IsZero() {
-		issuedAt = time.Now().UTC()
-	} else {
-		issuedAt = issuedAt.UTC()
+		issuedAt = time.Now()
 	}
 	validSeconds, err := lifetimeOrDefault(opts.ValidSeconds, 300)
 	if err != nil {
 		return nil, err
 	}
-	expiresAt := issuedAt.Add(time.Duration(validSeconds) * time.Second)
-
-	subjectDID := opts.SubjectDID
-	if subjectDID == "" {
-		subjectDID = opts.IssuerDID
-	}
-
 	credID := opts.CredentialID
 	if credID == "" {
-		uuid, err := newUUIDURN()
-		if err != nil {
+		if credID, err = newUUIDURN(); err != nil {
 			return nil, err
 		}
-		credID = uuid
 	}
-
-	subject := map[string]any{
-		"id":             subjectDID,
+	var vc map[string]any
+	err = authorityRule(map[string]any{
+		"fn":             "build",
+		"issuerDid":      opts.IssuerDID,
+		"credentialId":   credID,
 		"authorityEpoch": opts.AuthorityEpoch,
 		"status":         status,
+		"validFrom":      formatISO8601(issuedAt),
+		"validUntil":     formatISO8601(issuedAt.Add(time.Duration(validSeconds) * time.Second)),
+		"subjectDid":     opts.SubjectDID,
+	}, &vc)
+	if err != nil {
+		return nil, err
 	}
-
-	vc := map[string]any{
-		"@context":          []any{VCContextV2, VouchContextV1},
-		"id":                credID,
-		"type":              []any{VCType, AuthorityStateType},
-		"issuer":            opts.IssuerDID,
-		"validFrom":         formatISO8601(issuedAt),
-		"validUntil":        formatISO8601(expiresAt),
-		"credentialSubject": subject,
+	// The epoch is a whole number in Go, as it is in the credential.
+	if subject, ok := vc["credentialSubject"].(map[string]any); ok {
+		subject["authorityEpoch"] = opts.AuthorityEpoch
 	}
 	return vc, nil
 }
@@ -140,13 +152,10 @@ type AuthorityVerifyResult struct {
 	TimeValid  bool
 }
 
+// IsValid reports whether both the proof and the validity window hold.
 func (r AuthorityVerifyResult) IsValid() bool {
 	return r.ProofValid && r.TimeValid
 }
-
-// MaxAuthorityEpoch is the largest epoch every language binding holds exactly
-// (2^53 - 1).
-const MaxAuthorityEpoch int64 = 1<<53 - 1
 
 // ParseAuthorityState decodes AuthorityState JSON text so that the epoch keeps
 // its literal form. Use it, not json.Unmarshal into a map, when the text comes
@@ -176,207 +185,82 @@ func ParseAuthorityState(text []byte) (map[string]any, error) {
 	return m, nil
 }
 
-// authorityEpochOf reads an epoch value as the reference does: a whole number
-// from 0 to 2^53-1. A json.Number is read from its literal, so 5.0, 1e2 and 5.5
-// are refused and -0 reads as 0. A float64 (the value of a plain decode) is
-// accepted only when it is whole and in range, since the literal is gone.
-func authorityEpochOf(v any) (int64, bool) {
-	switch e := v.(type) {
-	case json.Number:
-		lit := e.String()
-		digits := strings.TrimPrefix(lit, "-")
-		if digits == "" || (len(digits) > 1 && digits[0] == '0') {
-			return 0, false
-		}
-		for _, c := range digits {
-			if c < '0' || c > '9' {
-				return 0, false
-			}
-		}
-		n, err := strconv.ParseInt(lit, 10, 64)
-		if err != nil || n < 0 || n > MaxAuthorityEpoch {
-			return 0, false
-		}
-		return n, true
-	case float64:
-		if math.IsNaN(e) || math.IsInf(e, 0) || e != math.Trunc(e) || e < 0 || e > float64(MaxAuthorityEpoch) {
-			return 0, false
-		}
-		return int64(e), true
-	case int64:
-		return e, e >= 0 && e <= MaxAuthorityEpoch
-	case int:
-		return int64(e), e >= 0 && int64(e) <= MaxAuthorityEpoch
-	default:
-		return 0, false
-	}
-}
-
-// strictIssuerOf is the issuer DID as the reference reads it for an
-// AuthorityState and the identity chain: a non-empty string, or the first entry of a non-empty list
-// when that is one. An issuer object is refused.
-func strictIssuerOf(credential map[string]any) string {
-	switch v := credential["issuer"].(type) {
-	case string:
-		return v
-	case []any:
-		if len(v) > 0 {
-			return asString(v[0])
-		}
-	}
-	return ""
-}
-
 // VerifyAuthorityState verifies an AuthorityState credential's Data Integrity
-// proof and validity window against nowISO.
-//
-// ProofValid also requires the proof to be bound to the issuer: a single proof
-// object with proofPurpose assertionMethod and a verificationMethod of the
-// issuer's DID, the issuer being a non-empty string. A credential whose
-// validFrom or validUntil is not a string, whose subject is not an object, or
-// whose epoch or status is malformed is refused with an error. The type may be
-// the string "AuthorityState" or a list that holds it.
+// proof (bound to its issuer, made for assertionMethod) and its validity
+// window. A malformed type, epoch, status or window is an error.
 func VerifyAuthorityState(
 	credential map[string]any,
 	publicKey ed25519.PublicKey,
 	nowISO string,
 	clockSkewSeconds int64,
 ) (AuthorityVerifyResult, error) {
-	isAuthorityState := false
-	switch types := credential["type"].(type) {
-	case string:
-		isAuthorityState = types == AuthorityStateType
-	case []any:
-		for _, t := range types {
-			s, ok := t.(string)
-			if !ok {
-				return AuthorityVerifyResult{}, errors.New("credential type entries must be strings")
-			}
-			if s == AuthorityStateType {
-				isAuthorityState = true
-			}
-		}
-	}
-	if !isAuthorityState {
-		return AuthorityVerifyResult{}, errors.New("credential is not an AuthorityState")
-	}
-
-	signatureValid, err := VerifyDataIntegrityProof(credential, publicKey)
+	text, err := stateText(credential)
 	if err != nil {
 		return AuthorityVerifyResult{}, err
 	}
-	proofValid := signatureValid && authorityProofBound(credential)
-	// A did:key names its own key: nothing else can sign for it, whatever key
-	// the caller passed.
-	if issuer := strictIssuerOf(credential); strings.HasPrefix(issuer, "did:key:") {
-		own, err := Ed25519FromDIDKey(issuer)
-		if err != nil || !bytes.Equal(own, publicKey) {
-			proofValid = false
-		}
+	var out struct {
+		ProofValid bool `json:"proofValid"`
+		TimeValid  bool `json:"timeValid"`
 	}
-
-	// The shape the reference enforces at verify time.
-	if _, err := ReadAuthorityEpoch(credential); err != nil {
-		return AuthorityVerifyResult{}, err
-	}
-	if _, err := ReadAuthorityStatus(credential); err != nil {
-		return AuthorityVerifyResult{}, err
-	}
-	timeValid, err := verifyAuthorityTemporal(credential, nowISO, clockSkewSeconds)
+	err = authorityRule(map[string]any{
+		"fn":               "verify",
+		"credential":       string(text),
+		"publicKey":        base64.StdEncoding.EncodeToString(publicKey),
+		"now":              nowISO,
+		"clockSkewSeconds": clockSkewSeconds,
+	}, &out)
 	if err != nil {
 		return AuthorityVerifyResult{}, err
 	}
-	return AuthorityVerifyResult{ProofValid: proofValid, TimeValid: timeValid}, nil
-}
-
-// authorityProofBound reports whether the credential's proof is one object made
-// for assertionMethod with a verification method of the issuer's DID.
-func authorityProofBound(credential map[string]any) bool {
-	proof, ok := credential["proof"].(map[string]any)
-	if !ok {
-		return false
-	}
-	issuer := strictIssuerOf(credential)
-	if issuer == "" || proof["proofPurpose"] != "assertionMethod" {
-		return false
-	}
-	vm, _ := proof["verificationMethod"].(string)
-	return vm != "" && strings.SplitN(vm, "#", 2)[0] == issuer
-}
-
-func verifyAuthorityTemporal(credential map[string]any, nowISO string, clockSkewSeconds int64) (bool, error) {
-	vf, okFrom := credential["validFrom"].(string)
-	vu, okUntil := credential["validUntil"].(string)
-	if !okFrom || !okUntil || vf == "" || vu == "" {
-		return false, errors.New("credential validFrom and validUntil must be strings")
-	}
-	if err := CheckClockSkew(clockSkewSeconds); err != nil {
-		return false, err
-	}
-	now, err := parseISO8601(nowISO)
-	if err != nil {
-		return false, fmt.Errorf("parse nowISO: %w", err)
-	}
-	from, err := parseISO8601(vf)
-	if err != nil {
-		return false, fmt.Errorf("parse validFrom: %w", err)
-	}
-	until, err := parseISO8601(vu)
-	if err != nil {
-		return false, fmt.Errorf("parse validUntil: %w", err)
-	}
-	return timefmt.WindowState(now, &from, &until, clockSkewSeconds) == timefmt.WindowOK, nil
+	return AuthorityVerifyResult{ProofValid: out.ProofValid, TimeValid: out.TimeValid}, nil
 }
 
 // ReadAuthorityEpoch reads credentialSubject.authorityEpoch without verifying
-// the proof. For deciding which of two credentials is newer. The epoch is a
-// whole number from 0 to 2^53-1; see ParseAuthorityState for how a literal like
-// 5.0 is told from 5.
+// the proof.
 func ReadAuthorityEpoch(credential map[string]any) (int64, error) {
-	subject, ok := credential["credentialSubject"].(map[string]any)
-	if !ok {
-		return 0, errors.New("missing credentialSubject")
+	text, err := stateText(credential)
+	if err != nil {
+		return 0, err
 	}
-	epoch, ok := authorityEpochOf(subject["authorityEpoch"])
-	if !ok {
-		return 0, errors.New("missing or invalid authorityEpoch")
+	var epoch json.Number
+	if err := authorityRule(map[string]any{"fn": "readEpoch", "credential": string(text)}, &epoch); err != nil {
+		return 0, err
 	}
-	return epoch, nil
+	return epoch.Int64()
 }
 
-// ReadAuthorityStatus reads credentialSubject.status without verifying the proof.
+// ReadAuthorityStatus reads credentialSubject.status without verifying the
+// proof.
 func ReadAuthorityStatus(credential map[string]any) (string, error) {
-	subject, ok := credential["credentialSubject"].(map[string]any)
-	if !ok {
-		return "", errors.New("missing credentialSubject")
+	text, err := stateText(credential)
+	if err != nil {
+		return "", err
 	}
-	status, _ := subject["status"].(string)
-	if !validAuthorityStatus(status) {
-		return "", errors.New("missing or invalid status")
-	}
-	return status, nil
+	var status string
+	err = authorityRule(map[string]any{"fn": "readStatus", "credential": string(text)}, &status)
+	return status, err
 }
 
-// FreshnessRule is how a consequence tier treats authority state.
+// FreshnessRule is what one consequence tier requires.
 type FreshnessRule struct {
 	EnforceEpoch      bool
 	RequireLiveCosign bool
 }
 
-// FreshnessRuleFor returns the policy for a tier. Unknown tiers coerce to the
-// strictest rule.
+// FreshnessRuleFor returns the rule for a consequence tier (an unknown tier
+// takes the critical rule).
 func FreshnessRuleFor(tier string) FreshnessRule {
-	switch tier {
-	case ConsequenceRoutine:
-		return FreshnessRule{EnforceEpoch: false, RequireLiveCosign: false}
-	case ConsequenceSensitive:
-		return FreshnessRule{EnforceEpoch: true, RequireLiveCosign: false}
-	default:
+	var out struct {
+		EnforceEpoch      bool `json:"enforceEpoch"`
+		RequireLiveCosign bool `json:"requireLiveCosign"`
+	}
+	if err := authorityRule(map[string]any{"fn": "freshnessRule", "tier": tier}, &out); err != nil {
 		return FreshnessRule{EnforceEpoch: true, RequireLiveCosign: true}
 	}
+	return FreshnessRule{EnforceEpoch: out.EnforceEpoch, RequireLiveCosign: out.RequireLiveCosign}
 }
 
-// AuthorityFreshnessVerdict is the outcome of an Authority Freshness evaluation.
+// AuthorityFreshnessVerdict is the Authority Freshness gate's answer.
 type AuthorityFreshnessVerdict struct {
 	Allow  bool
 	Tier   string
@@ -384,11 +268,8 @@ type AuthorityFreshnessVerdict struct {
 }
 
 // EvaluateAuthorityFreshness decides whether an action passes the Authority
-// Freshness gate. voucherEpoch and lastSeenEpoch are nil when unknown;
-// currentStatus is nil when the verifier holds no current AuthorityState (a
-// pointer to "" is a status that is not active, and denies); liveCosignOK is
-// nil unless a live co-sign was evaluated. An epoch below 0 or above 2^53-1 is
-// refused with an error, as the reference refuses it.
+// Freshness gate. nil means unknown (an epoch, the current status) or not
+// evaluated (the live co-sign). The reason is the shared cross-language code.
 func EvaluateAuthorityFreshness(
 	tier string,
 	voucherEpoch *int64,
@@ -401,42 +282,353 @@ func EvaluateAuthorityFreshness(
 			return AuthorityFreshnessVerdict{}, fmt.Errorf("%s must be a whole number from 0 to 2^53 - 1", name)
 		}
 	}
-	canonicalTier := tier
-	switch tier {
-	case ConsequenceRoutine, ConsequenceSensitive, ConsequenceCritical:
-	default:
-		canonicalTier = ConsequenceCritical
+	answer, err := core.EvaluateAuthorityFreshness(map[string]any{
+		"tier":          tier,
+		"voucherEpoch":  voucherEpoch,
+		"lastSeenEpoch": lastSeenEpoch,
+		"currentStatus": currentStatus,
+		"liveCosignOk":  liveCosignOK,
+	})
+	if err != nil {
+		return AuthorityFreshnessVerdict{}, coreError(err)
 	}
-	rule := FreshnessRuleFor(canonicalTier)
-	mk := func(allow bool, reason string) (AuthorityFreshnessVerdict, error) {
-		return AuthorityFreshnessVerdict{Allow: allow, Tier: canonicalTier, Reason: reason}, nil
+	var out struct {
+		Allow  bool   `json:"allow"`
+		Tier   string `json:"tier"`
+		Reason string `json:"reason"`
 	}
+	if err := core.Into(answer, &out); err != nil {
+		return AuthorityFreshnessVerdict{}, err
+	}
+	return AuthorityFreshnessVerdict{Allow: out.Allow, Tier: out.Tier, Reason: out.Reason}, nil
+}
 
-	if !rule.EnforceEpoch && !rule.RequireLiveCosign {
-		return mk(true, "routine tier: time-decay only")
+// CheckNoDuplicateKeys refuses JSON text in which one object names a key
+// twice (compared after unescaping, as the reference compares them). It also
+// refuses text that is not one JSON value.
+func CheckNoDuplicateKeys(text []byte) error {
+	if err := core.CheckJSONNoDuplicates(text); err != nil {
+		return coreError(err)
 	}
+	return nil
+}
 
-	if currentStatus != nil && *currentStatus != StatusActive {
-		return mk(false, fmt.Sprintf("authority_status_not_active:status=%s", *currentStatus))
+// AuthorityStateDigest is the content digest of an AuthorityState: what a
+// heartbeat signs as authorityStateDigest and a SessionVoucher records,
+// "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential without proof))).
+func AuthorityStateDigest(credential map[string]any) (string, error) {
+	text, err := stateText(credential)
+	if err != nil {
+		return "", err
 	}
+	return AuthorityStateDigestText(text)
+}
 
-	if rule.RequireLiveCosign && (liveCosignOK == nil || !*liveCosignOK) {
-		return mk(false, fmt.Sprintf("live_cosign_required:tier=%s", canonicalTier))
+// AuthorityStateDigestText is AuthorityStateDigest of JSON text (a key named
+// twice is refused).
+func AuthorityStateDigestText(text []byte) (string, error) {
+	out, err := core.AuthorityStateDigest(text)
+	if err != nil {
+		return "", coreError(err)
 	}
+	return string(out), nil
+}
 
-	if rule.EnforceEpoch {
-		if voucherEpoch == nil || lastSeenEpoch == nil {
-			// An absent epoch renders as "?" so the reason code is identical in
-			// every language binding. Pinned by the interop vector.
-			return mk(false, fmt.Sprintf(
-				"authority_epoch_unknown:voucher=%s,seen=%s",
-				epochStr(voucherEpoch), epochStr(lastSeenEpoch),
-			))
+// TrustedAuthorityKeys normalises trusted authorities to {authority DID:
+// Ed25519 key}. A nil key for a did:key DID takes the key its DID names; a
+// key given for a did:key must be that key; a DID with no usable key is an
+// error, as is an empty configuration.
+func TrustedAuthorityKeys(keys map[string]ed25519.PublicKey, dids []string) (map[string]ed25519.PublicKey, error) {
+	if len(keys) == 0 && len(dids) == 0 {
+		return nil, ErrEmptyTrustedAuthorities
+	}
+	out := map[string]ed25519.PublicKey{}
+	add := func(did string, key ed25519.PublicKey) error {
+		if !strings.HasPrefix(did, "did:") {
+			return fmt.Errorf("trusted authority %q is not a DID", did)
 		}
-		if *voucherEpoch < *lastSeenEpoch {
-			return mk(false, fmt.Sprintf("authority_epoch_stale:seen=%d,voucher=%d", *lastSeenEpoch, *voucherEpoch))
+		var own ed25519.PublicKey
+		if IsDIDKey(did) {
+			own, _ = Ed25519FromDIDKey(did)
+		}
+		resolved := key
+		if resolved == nil {
+			resolved = own
+		} else if CheckEd25519PublicKey(resolved) != nil {
+			resolved = nil
+		}
+		if resolved == nil {
+			return fmt.Errorf("trusted authority %s: no usable Ed25519 key", did)
+		}
+		if own != nil && !bytes.Equal(own, resolved) {
+			return fmt.Errorf("trusted authority %s: the key is not the one its DID names", did)
+		}
+		out[did] = resolved
+		return nil
+	}
+	for did, key := range keys {
+		if err := add(did, key); err != nil {
+			return nil, err
 		}
 	}
+	for _, did := range dids {
+		if err := add(did, nil); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
 
-	return mk(true, fmt.Sprintf("%s tier: authority state fresh", canonicalTier))
+// AuthorityStatePassport is the verified content of an AuthorityState.
+type AuthorityStatePassport struct {
+	IssuerDID      string
+	SubjectDID     string
+	AuthorityEpoch int64
+	Status         string
+	ValidFrom      string
+	ValidUntil     string
+}
+
+// IsActive reports whether the authority's status is active.
+func (p AuthorityStatePassport) IsActive() bool { return p.Status == StatusActive }
+
+// AuthorityBinding says whose key a state must verify under: Trusted (the
+// key trusted for the DID the state names as its issuer), else PublicKey
+// (with IssuerDID, the issuer the state must name), else only a did:key
+// issuer, under its own key.
+//
+// A did:key issuer's state verifies only under its own key, whatever key is
+// passed.
+type AuthorityBinding struct {
+	Trusted   map[string]ed25519.PublicKey
+	PublicKey ed25519.PublicKey
+	IssuerDID string
+}
+
+// trustedJSON is the core's form of trusted authorities: {DID: base64 key}.
+func trustedJSON(trusted map[string]ed25519.PublicKey) map[string]any {
+	out := make(map[string]any, len(trusted))
+	for did, key := range trusted {
+		if key == nil {
+			out[did] = nil
+		} else {
+			out[did] = base64.StdEncoding.EncodeToString(key)
+		}
+	}
+	return out
+}
+
+type passportJSON struct {
+	IssuerDID      string `json:"issuerDid"`
+	SubjectDID     string `json:"subjectDid"`
+	AuthorityEpoch int64  `json:"authorityEpoch"`
+	Status         string `json:"status"`
+	ValidFrom      string `json:"validFrom"`
+	ValidUntil     string `json:"validUntil"`
+}
+
+func (p *passportJSON) passport() *AuthorityStatePassport {
+	if p == nil {
+		return nil
+	}
+	return &AuthorityStatePassport{
+		IssuerDID:      p.IssuerDID,
+		SubjectDID:     p.SubjectDID,
+		AuthorityEpoch: p.AuthorityEpoch,
+		Status:         p.Status,
+		ValidFrom:      p.ValidFrom,
+		ValidUntil:     p.ValidUntil,
+	}
+}
+
+// VerifyAuthorityStateBound verifies an AuthorityState under its own issuer's
+// key (see AuthorityBinding). It returns the passport, or nil for any refusal
+// (however malformed the credential). It errors when clockSkewSeconds is not
+// 0 to 120, and for an empty Trusted map.
+func VerifyAuthorityStateBound(credential map[string]any, binding AuthorityBinding, nowISO string, clockSkewSeconds int64) (*AuthorityStatePassport, error) {
+	if err := CheckClockSkew(clockSkewSeconds); err != nil {
+		return nil, err
+	}
+	if binding.Trusted != nil && len(binding.Trusted) == 0 {
+		return nil, ErrEmptyTrustedAuthorities
+	}
+	if credential == nil {
+		return nil, nil
+	}
+	text, err := core.Marshal(credential)
+	if err != nil {
+		return nil, nil //nolint:nilerr // a state with no JSON form is refused
+	}
+	return VerifyAuthorityStateBoundText(text, binding, nowISO, clockSkewSeconds)
+}
+
+// VerifyAuthorityStateBoundText is VerifyAuthorityStateBound on JSON text: a
+// key named twice, or an epoch written as a float, is refused.
+func VerifyAuthorityStateBoundText(text []byte, binding AuthorityBinding, nowISO string, clockSkewSeconds int64) (*AuthorityStatePassport, error) {
+	if err := CheckClockSkew(clockSkewSeconds); err != nil {
+		return nil, err
+	}
+	if binding.Trusted != nil && len(binding.Trusted) == 0 {
+		return nil, ErrEmptyTrustedAuthorities
+	}
+	request := map[string]any{"nowIso": nowISO, "clockSkewSeconds": clockSkewSeconds}
+	switch {
+	case binding.Trusted != nil:
+		request["trustedAuthorities"] = trustedJSON(binding.Trusted)
+	case binding.PublicKey != nil:
+		request["publicKeyB64"] = base64.StdEncoding.EncodeToString(binding.PublicKey)
+	}
+	if binding.IssuerDID != "" {
+		request["issuerDid"] = binding.IssuerDID
+	}
+	answer, err := core.VerifyAuthorityStateBound(text, request)
+	if err != nil {
+		var ce *core.Error
+		if errors.As(err, &ce) && strings.Contains(ce.Msg, "trusted authority") {
+			return nil, coreError(err)
+		}
+		return nil, nil //nolint:nilerr // a malformed state is refused, not an error
+	}
+	var out struct {
+		Passport *passportJSON `json:"passport"`
+	}
+	if err := core.Into(answer, &out); err != nil {
+		return nil, err
+	}
+	return out.Passport.passport(), nil
+}
+
+// voucherAuthority is the core's reading of a voucher's authority fields.
+type voucherAuthority struct {
+	Authority *struct {
+		Digest string `json:"digest"`
+		Epoch  int64  `json:"epoch"`
+		Status string `json:"status"`
+		Issuer string `json:"issuer"`
+	} `json:"authority"`
+	Problem *string `json:"problem"`
+}
+
+func readVoucherAuthority(voucher any) voucherAuthority {
+	var out voucherAuthority
+	text, err := core.Marshal(voucher)
+	if err != nil {
+		return out
+	}
+	answer, err := core.VoucherAuthority(text)
+	if err == nil {
+		_ = core.Into(answer, &out)
+	}
+	return out
+}
+
+// VoucherAuthorityProblem says why a voucher's authority fields (in its
+// credentialSubject) are not well formed: all four or none, the strings
+// non-empty, the epoch a whole number from 0 to 2^53-1. "" when they are (or
+// the voucher carries none, or only a lone authorityEpoch).
+func VoucherAuthorityProblem(subject any) string {
+	if _, ok := subject.(map[string]any); !ok {
+		return ""
+	}
+	out := readVoucherAuthority(map[string]any{"credentialSubject": subject})
+	if out.Problem == nil {
+		return ""
+	}
+	return *out.Problem
+}
+
+// VoucherAuthority is the authority record of a SessionVoucher.
+type VoucherAuthority struct {
+	Digest string
+	Epoch  int64
+	Status string
+	Issuer string
+}
+
+// VoucherAuthorityOf returns a voucher's authority record, or nil when it
+// carries none (a lone authorityEpoch counts as none) or the fields are
+// malformed.
+func VoucherAuthorityOf(voucher map[string]any) *VoucherAuthority {
+	if voucher == nil {
+		return nil
+	}
+	a := readVoucherAuthority(voucher).Authority
+	if a == nil {
+		return nil
+	}
+	return &VoucherAuthority{Digest: a.Digest, Epoch: a.Epoch, Status: a.Status, Issuer: a.Issuer}
+}
+
+// VoucherAuthorityEpoch is the epoch a verifier may take from a voucher for
+// Authority Freshness: the recorded one, or nil for a voucher without the four
+// authority fields.
+func VoucherAuthorityEpoch(voucher map[string]any) *int64 {
+	if a := VoucherAuthorityOf(voucher); a != nil {
+		e := a.Epoch
+		return &e
+	}
+	return nil
+}
+
+// CheckAttachedAuthorityState checks the AuthorityState attached to a call
+// (nil when none) against the trusted authorities and the call's voucher: the
+// state must verify under a trusted issuer's key, be about the caller, and
+// be the one the voucher recorded (its digest and issuer). It returns the
+// passport, or the refusal reason (AuthorityStateMissing,
+// AuthorityIssuerUntrusted, AuthorityStateDigestMismatch).
+//
+// On success the passport's epoch and status are what Authority Freshness
+// reads; a voucher's own epoch is never used.
+func CheckAttachedAuthorityState(state map[string]any, trusted map[string]ed25519.PublicKey, voucher map[string]any, caller string, nowISO string, clockSkewSeconds int64) (*AuthorityStatePassport, string, error) {
+	var text []byte
+	if state != nil {
+		var err error
+		if text, err = core.Marshal(state); err != nil {
+			return nil, AuthorityStateMissing, nil
+		}
+	}
+	return CheckAttachedAuthorityStateText(text, trusted, voucher, caller, nowISO, clockSkewSeconds)
+}
+
+// CheckAttachedAuthorityStateText is CheckAttachedAuthorityState with the
+// state as JSON text (nil when none): a key named twice, or an epoch written
+// as a float, is refused as a missing state.
+func CheckAttachedAuthorityStateText(stateText []byte, trusted map[string]ed25519.PublicKey, voucher map[string]any, caller string, nowISO string, clockSkewSeconds int64) (*AuthorityStatePassport, string, error) {
+	if err := CheckClockSkew(clockSkewSeconds); err != nil {
+		return nil, "", err
+	}
+	if len(trusted) == 0 {
+		return nil, "", ErrEmptyTrustedAuthorities
+	}
+	request := map[string]any{
+		"trustedAuthorities": trustedJSON(trusted),
+		"nowIso":             nowISO,
+		"clockSkewSeconds":   clockSkewSeconds,
+	}
+	if voucher != nil {
+		request["voucher"] = voucher
+	}
+	if caller != "" {
+		request["caller"] = caller
+	}
+	answer, err := core.CheckAttachedAuthorityState(stateText, request)
+	if err != nil {
+		var ce *core.Error
+		if errors.As(err, &ce) && strings.Contains(ce.Msg, "trusted authorit") {
+			return nil, "", coreError(err)
+		}
+		return nil, AuthorityStateMissing, nil
+	}
+	var out struct {
+		OK       bool          `json:"ok"`
+		Reason   string        `json:"reason"`
+		Passport *passportJSON `json:"passport"`
+	}
+	if err := core.Into(answer, &out); err != nil {
+		return nil, "", err
+	}
+	if !out.OK {
+		return nil, out.Reason, nil
+	}
+	return out.Passport.passport(), "", nil
 }

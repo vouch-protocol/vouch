@@ -451,14 +451,15 @@ func TestVerifierKeepsFractionalSeconds(t *testing.T) {
 	cred, _ := s.Sign(SignOptions{Intent: validIntent()})
 	until := asString(cred["validUntil"])
 	edited := resign(t, s, cred, func(c, _ map[string]any) {
-		c["validUntil"] = strings.TrimSuffix(until, "Z") + ".000000001Z"
+		c["validUntil"] = strings.TrimSuffix(until, "Z") + ".000001Z"
 	})
+	// Times are read to the microsecond, as the reference reads them.
 	if ok, _, _ := VerifyCredential(edited, nil, until, 0); !ok {
-		t.Fatal("now equal to a validUntil one nanosecond later was refused")
+		t.Fatal("now equal to a validUntil one microsecond later was refused")
 	}
-	after := strings.TrimSuffix(until, "Z") + ".000000002Z"
+	after := strings.TrimSuffix(until, "Z") + ".000002Z"
 	if ok, _, _ := VerifyCredential(edited, nil, after, 0); ok {
-		t.Fatal("now one nanosecond past validUntil was accepted")
+		t.Fatal("now one microsecond past validUntil was accepted")
 	}
 }
 

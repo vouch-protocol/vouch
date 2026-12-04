@@ -35,12 +35,18 @@ jobs:
         fi
     
     # The sidecar tests run the Go sidecar binary (vouch sidecar launches it).
+    # It links the Rust core through cgo, so the core is built first.
     - uses: actions/setup-go@v7
       with:
         go-version-file: go-sidecar/go.mod
+    - uses: dtolnay/rust-toolchain@stable
     - name: Build the Go sidecar
       working-directory: go-sidecar
-      run: go build -o "$RUNNER_TEMP/vouch-sidecar" ./cmd/vouch-sidecar
+      env:
+        CGO_ENABLED: "1"
+      run: |
+        bash build-native.sh
+        go build -o "$RUNNER_TEMP/vouch-sidecar" ./cmd/vouch-sidecar
 
     - name: Run tests with coverage
       env:

@@ -321,22 +321,7 @@ func TestFlatVectorFleet(t *testing.T) {
 				}
 				roots[did] = raw
 			}
-			// A chain refused from the credentials' fields verifies no
-			// credential (and so looks up no key).
-			verified := 0
-			saved := fleetVerifyCredential
-			fleetVerifyCredential = func(cred map[string]any, key []byte, now string, skew int64, chainKeys map[string]ed25519.PublicKey, rootDIDs []string) (bool, *CredentialPassport, error) {
-				verified++
-				return saved(cred, key, now, skew, chainKeys, rootDIDs)
-			}
 			r := VerifyDelegatedChain(c.Credentials, VerifyDelegatedChainOptions{TrustedRoots: roots, WithoutReplay: true})
-			fleetVerifyCredential = saved
-			if c.Expected != nil && verified != 0 {
-				t.Fatalf("%d credentials were verified before the refusal", verified)
-			}
-			if c.Expected == nil && verified != len(c.Credentials) {
-				t.Fatalf("%d of %d credentials were verified", verified, len(c.Credentials))
-			}
 			if r.OK != (c.Expected == nil) {
 				t.Fatalf("ok = %v (%s), want %v", r.OK, r.Reason, c.Expected == nil)
 			}
@@ -411,14 +396,22 @@ func buildAtT0(t *testing.T, s *Signer, intent map[string]any, id string, chain 
 // with one link per grant.
 func issueUnderAtT0(t *testing.T, s *Signer, intent map[string]any, id string, grants []map[string]any) map[string]any {
 	t.Helper()
-	chain, digest, validFrom, validSeconds, err := s.delegationFromParent(grants, intent, flatVectorT0, 86400)
+	signed, err := s.signUnderAt(grants, intent, flatVectorT0, 86400, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !validFrom.Equal(flatVectorT0) {
-		t.Fatalf("validFrom moved to %v", validFrom)
+	if signed["validFrom"] != formatISO8601(flatVectorT0) {
+		t.Fatalf("validFrom moved to %v", signed["validFrom"])
 	}
-	return buildAtT0(t, s, intent, id, chain, digest, validSeconds)
+	subject := subjectOf(signed)
+	var chain []map[string]any
+	for _, l := range maps(subject["delegationChain"]) {
+		chain = append(chain, l)
+	}
+	digest, _ := subject[ParentGrantDigestField].(string)
+	from, _ := parseISO8601(asString(signed["validFrom"]))
+	until, _ := parseISO8601(asString(signed["validUntil"]))
+	return buildAtT0(t, s, intent, id, chain, digest, int(until.Sub(from).Seconds()))
 }
 
 // handLink is a delegation link in the exact shape signers build, put

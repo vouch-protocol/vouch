@@ -9,9 +9,12 @@ package signer
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
 
 const (
@@ -65,110 +68,62 @@ type BuildVouchCredentialOptions struct {
 	ParentGrantDigest string
 }
 
-// BuildVouchCredential constructs an unsigned Vouch Credential. The caller
-// attaches a Data Integrity proof via BuildDataIntegrityProof.
+// BuildVouchCredential constructs an unsigned Vouch Credential (the core's
+// issuance, without the proof). The caller attaches a Data Integrity proof
+// via BuildDataIntegrityProof.
 //
-// Returns the credential as a map[string]any so it composes naturally with
-// the JCS canonicalizer. It refuses an intent missing a required field, and
-// both a ParentGrantDigest and a DelegationChain (a grant names its parent one
-// way, never both).
+// Returns the credential as a map[string]any. It refuses an intent missing a
+// required field, and both a ParentGrantDigest and a DelegationChain (a
+// grant names its parent one way, never both).
 func BuildVouchCredential(opts BuildVouchCredentialOptions) (map[string]any, error) {
-	if err := validateIntent(opts.Intent); err != nil {
-		return nil, err
-	}
 	if opts.ParentGrantDigest != "" && len(opts.DelegationChain) > 0 {
 		return nil, errors.New("a credential carries parentGrantDigest or a delegationChain, never both")
 	}
-
-	issuedAt := opts.ValidFrom
-	if issuedAt.IsZero() {
-		issuedAt = time.Now().UTC()
-	} else {
-		issuedAt = issuedAt.UTC()
-	}
-
 	validSeconds, err := lifetimeOrDefault(opts.ValidSeconds, 300)
 	if err != nil {
 		return nil, err
 	}
-	expiresAt := issuedAt.Add(time.Duration(validSeconds) * time.Second)
-
-	subject := map[string]any{
-		"id":           opts.IssuerDID,
-		"vouchVersion": ProtocolVersion,
-		"intent":       opts.Intent,
+	issuedAt := opts.ValidFrom
+	if issuedAt.IsZero() {
+		issuedAt = time.Now()
 	}
-
+	var intent any = opts.Intent
+	if opts.Intent == nil {
+		intent = nil
+	}
+	request := map[string]any{
+		"issuer":       opts.IssuerDID,
+		"intent":       intent,
+		"now":          formatProtocolTime(issuedAt),
+		"validSeconds": validSeconds,
+		"prepare":      true,
+	}
 	if opts.ReputationScore != nil {
-		score := *opts.ReputationScore
-		if score < 0 {
-			score = 0
-		}
-		if score > 100 {
-			score = 100
-		}
-		subject["reputationScore"] = score
+		request["reputationScore"] = *opts.ReputationScore
 	}
-
-	if opts.ParentGrantDigest != "" {
-		subject[ParentGrantDigestField] = opts.ParentGrantDigest
-	}
-
 	if len(opts.DelegationChain) > 0 {
-		// Convert []map[string]any to []any for JSON shape.
-		chain := make([]any, len(opts.DelegationChain))
-		for i, link := range opts.DelegationChain {
-			chain[i] = link
-		}
-		subject["delegationChain"] = chain
+		request["delegationChain"] = opts.DelegationChain
 	}
-
-	credID := opts.CredentialID
-	if credID == "" {
-		uuid, err := newUUIDURN()
-		if err != nil {
-			return nil, err
-		}
-		credID = uuid
+	if opts.CredentialID != "" {
+		request["credentialId"] = opts.CredentialID
 	}
-
-	vc := map[string]any{
-		"@context":          []any{VCContextV2, VouchContextV1},
-		"id":                credID,
-		"type":              []any{VCType, VouchCredentialType},
-		"issuer":            opts.IssuerDID,
-		"validFrom":         formatISO8601(issuedAt),
-		"validUntil":        formatISO8601(expiresAt),
-		"credentialSubject": subject,
-	}
-
 	if opts.CredentialStatus != nil {
-		vc["credentialStatus"] = opts.CredentialStatus
+		request["credentialStatus"] = opts.CredentialStatus
 	}
-
-	return vc, nil
-}
-
-func validateIntent(intent map[string]any) error {
-	if intent == nil {
-		return errors.New("intent must not be nil")
+	answer, err := core.IssueCredential(request, nil)
+	if err != nil {
+		return nil, coreError(err)
 	}
-	for _, required := range []string{"action", "target", "resource"} {
-		v, ok := intent[required]
-		if !ok || v == nil {
-			return fmt.Errorf(
-				"intent.%s is REQUIRED (Specification §5.4.1), Vouch credentials MUST bind to a concrete resource",
-				required,
-			)
-		}
-		if s, isStr := v.(string); isStr && s == "" {
-			return fmt.Errorf(
-				"intent.%s is REQUIRED (Specification §5.4.1), Vouch credentials MUST bind to a concrete resource",
-				required,
-			)
-		}
+	var prepared struct {
+		Credential map[string]any `json:"credential"`
 	}
-	return nil
+	if err := json.Unmarshal(answer, &prepared); err != nil {
+		return nil, err
+	}
+	if opts.ParentGrantDigest != "" {
+		subjectOf(prepared.Credential)[ParentGrantDigestField] = opts.ParentGrantDigest
+	}
+	return prepared.Credential, nil
 }
 
 // newUUIDURN returns a "urn:uuid:" prefixed UUID v4 string.

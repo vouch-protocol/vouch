@@ -1,6 +1,6 @@
 // Cross-device identity by per-device keys and delegation (the OSS path).
 //
-// Mirrors vouch/fleet.py. The private key never travels. Each device mints
+// The chain check runs in the Rust core (vouch_core::fleet). The private key never travels. Each device mints
 // its OWN key locally, and the user's root identity delegates scoped,
 // time-bound, revocable authority to that device's DID. A device signs its
 // actions with its own key, chained under the root grant. Losing a device
@@ -9,13 +9,12 @@
 package signer
 
 import (
-	"crypto/ed25519"
-	"errors"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"time"
 
-	"github.com/vouch-protocol/vouch/go-sidecar/attenuation"
-	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
 
 // EnrollDeviceOptions configures EnrollDevice.
@@ -60,11 +59,6 @@ type FleetResult struct {
 	RootDID string
 	Reason  string
 }
-
-// fleetVerifyCredential verifies one credential of a fleet chain. It is
-// verifyCredential; tests swap it to show that a chain refused from its
-// fields alone verifies no credential and looks up no key.
-var fleetVerifyCredential = verifyCredential
 
 // VerifyDelegatedChainOptions configures VerifyDelegatedChain.
 type VerifyDelegatedChainOptions struct {
@@ -121,38 +115,24 @@ type VerifyDelegatedChainOptions struct {
 }
 
 // VerifyDelegatedChain verifies a delegation chain from a trusted root down to
-// a leaf action. credentials is ordered root-first:
-// [rootGrant, ...intermediateGrants, leafAction]. Every credential's Data
-// Integrity proof and validity window are checked, each step must be
-// authorized by the step before it (the child's issuer is the parent's
-// delegatee), the resource may only narrow, and the validity windows must
-// nest.
+// a leaf action in the Rust core (vouch_core::fleet), the same check every
+// SDK runs. credentials is ordered root-first: [rootGrant,
+// ...intermediateGrants, leafAction]. Every credential's Data Integrity proof
+// and validity window are checked, each step must be authorized by the step
+// before it (the child's issuer is the parent's delegatee), no step may be
+// broader than the one before it, and the validity windows must nest.
 //
-// Before any credential is verified or any key is looked up, the credentials
-// are checked from their fields alone:
+// Before any credential is verified, every credential must be a JSON object
+// ("credential {i} is not a JSON object") bound to the credential before it
+// ("credential {i}: delegation_parent_mismatch" or "credential {i}:
+// malformed_delegation"). Then, in order: the first issuer is a trusted root,
+// each credential verifies ("credential {i} failed verification", or
+// "credential {i} needs an ML-DSA-44 key"), its status and the status of
+// every grant it embeds are good (unless WithoutStatusCheck), and nothing is
+// revoked. This package fetches nothing over the network: the status lists
+// come from StatusFetcher.
 //
-//   - every credential is a JSON object (not nil), else "credential {i} is not
-//     a JSON object";
-//   - every credential is bound to the credential before it
-//     (presentedChainProblem), first failure wins: credential 0 carries no
-//     parentGrantDigest and no non-empty delegationChain; a later credential
-//     with a digest carries the digest of the credential before it
-//     (GrantDigest); a later credential with a non-empty delegationChain (an
-//     older nested sub-grant, or an action that embeds its chain) ends it with
-//     a link whose grant is JCS-equal to the credential before it. The refusal
-//     is "credential {i}: delegation_parent_mismatch", or "credential {i}:
-//     malformed_delegation" for a digest that is not a string, a
-//     delegationChain that is not a list, a digest together with a non-empty
-//     delegationChain, or a credential with no JCS form.
-//
-// A credential with neither binding is read as before.
-//
-// Then, for each credential in order: it names an issuer, the first issuer is
-// a trusted root, the credential verifies ("credential {i} needs an ML-DSA-44
-// key" when its issuer's key comes from TrustedRoots and it carries a
-// post-quantum proof, else "credential {i} failed verification"), its status
-// and the status of every grant it embeds are good (unless
-// WithoutStatusCheck), and neither its issuer nor its id is revoked.
+// Replay: only the leaf, only after every chain check passed.
 func VerifyDelegatedChain(
 	credentials []map[string]any,
 	opts VerifyDelegatedChainOptions,
@@ -160,16 +140,29 @@ func VerifyDelegatedChain(
 	if len(credentials) == 0 {
 		return FleetResult{OK: false, Reason: "empty chain"}
 	}
+	texts := make([]string, len(credentials))
 	for index, cred := range credentials {
 		if cred == nil {
 			return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d is not a JSON object", index)}
 		}
+		b, err := core.Marshal(cred)
+		if err != nil || checkUTF8(cred) != nil {
+			return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d: %s", index, ReasonMalformedDelegation)}
+		}
+		texts[index] = string(b)
 	}
+	credentialsJSON, err := core.Marshal(texts)
+	if err != nil {
+		return FleetResult{OK: false, Reason: err.Error()}
+	}
+	nowTime := time.Now().UTC()
+
 	// Every credential is bound to the one above it: checked from the
-	// credentials alone, before any key is looked up.
+	// credentials alone, before the revocation callback is asked anything.
 	if index, code := presentedChainProblem(credentials); index >= 0 {
 		return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d: %s", index, code)}
 	}
+
 	skew := opts.ClockSkewSeconds
 	if skew == 0 {
 		skew = 30
@@ -177,129 +170,82 @@ func VerifyDelegatedChain(
 	if CheckClockSkew(skew) != nil {
 		return FleetResult{OK: false, Reason: "clock skew must be between 0 and 120 seconds"}
 	}
-	isRevoked := opts.Revoked
-	if isRevoked == nil {
-		isRevoked = func(string) bool { return false }
-	}
 
-	// Grants embedded in a credential's own chain resolve from the trusted
-	// roots first (did:key issuers resolve offline).
-	chainKeys := make(map[string]ed25519.PublicKey, len(opts.TrustedRoots))
-	rootDIDs := make([]string, 0, len(opts.TrustedRoots))
-	for did, k := range opts.TrustedRoots {
-		chainKeys[did] = ed25519.PublicKey(k)
-		rootDIDs = append(rootDIDs, did)
-	}
-	nowTime := time.Now().UTC()
-	now := nowTime.Format(time.RFC3339Nano)
-
-	passports := make([]*CredentialPassport, 0, len(credentials))
-	for index, cred := range credentials {
-		issuer := issuerOf(cred)
-		if issuer == "" {
-			return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d has no issuer", index)}
-		}
-
-		key, trusted := opts.TrustedRoots[issuer]
-		if index == 0 && !trusted {
-			return FleetResult{OK: false, Reason: fmt.Sprintf("root issuer %q is not in trusted roots", issuer)}
-		}
-
-		var ok bool
-		var passport *CredentialPassport
-		var err error
-		if !trusted {
-			if !IsDIDKey(issuer) {
-				return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d failed verification", index)}
-			}
-			key, err = Ed25519FromDIDKey(issuer)
-		}
-		if err == nil {
-			ok, passport, err = fleetVerifyCredential(cred, key, now, skew, chainKeys, rootDIDs)
-		}
-		if trusted && errors.Is(err, ErrMissingMLDSA44Key) && checkedBeforeProofs(cred, key, nowTime, skew) {
-			return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d needs an ML-DSA-44 key", index)}
-		}
-		if err != nil || !ok || passport == nil {
-			return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d failed verification", index)}
-		}
-
-		// Status: the credential's own entries, then those of every grant
-		// its own delegationChain embeds, each against a list signed by that
-		// credential's issuer.
-		if !opts.WithoutStatusCheck {
-			statusOpts := StatusCheckOptions{
-				Fetch:            opts.StatusFetcher,
-				IssuerKey:        ed25519.PublicKey(key),
-				ClockSkewSeconds: skew,
-			}
-			if !statusAccepted(cred, embeddedGrants(cred), statusOpts, chainKeys, nil, nil, nowTime) {
-				return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d failed verification", index)}
+	// Revocation: the host's callback answers for each identifier the core
+	// asks about.
+	revoked := []string{}
+	if opts.Revoked != nil {
+		if answer, err := core.FleetRevocationCandidates(credentialsJSON); err == nil {
+			var candidates []string
+			if json.Unmarshal(answer, &candidates) == nil {
+				for _, id := range candidates {
+					if opts.Revoked(id) {
+						revoked = append(revoked, id)
+					}
+				}
 			}
 		}
-
-		if isRevoked(passport.Issuer) {
-			return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d issuer %q is revoked", index, passport.Issuer)}
-		}
-		if passport.CredentialID != "" && isRevoked(passport.CredentialID) {
-			return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d (%s) is revoked", index, passport.CredentialID)}
-		}
-		passports = append(passports, passport)
 	}
-
-	// Each child is compared against its parent's effective capability
-	// (dimensions a grant omits are inherited).
-	effective := attenuation.CapabilityView(passports[0].RawCredential, false)
-	for i := 0; i < len(passports)-1; i++ {
-		parent := passports[i]
-		child := passports[i+1]
-
-		delegatee, _ := parent.Intent["delegatee"].(string)
-		if delegatee == "" {
-			return FleetResult{OK: false, Reason: fmt.Sprintf("link %d (grant by %q) names no delegatee", i, parent.Issuer)}
+	roots := make(map[string]string, len(opts.TrustedRoots))
+	for did, key := range opts.TrustedRoots {
+		roots[did] = base64.StdEncoding.EncodeToString(key)
+	}
+	options := map[string]any{
+		"nowIso":           formatProtocolTime(nowTime),
+		"clockSkewSeconds": skew,
+		"revoked":          revoked,
+		"checkStatus":      !opts.WithoutStatusCheck,
+	}
+	if !opts.WithoutStatusCheck {
+		lists := map[string]any{}
+		if opts.StatusFetcher != nil {
+			for _, cred := range credentials {
+				for _, url := range statusListURLs(cred) {
+					if _, done := lists[url]; done {
+						continue
+					}
+					if list, err := opts.StatusFetcher(url); err == nil && list != nil {
+						lists[url] = list
+					}
+				}
+			}
 		}
-		if isRevoked(delegatee) {
-			return FleetResult{OK: false, Reason: fmt.Sprintf("link %d: delegatee %q is revoked", i, delegatee)}
-		}
-		if child.Issuer != delegatee {
-			return FleetResult{OK: false, Reason: fmt.Sprintf(
-				"link %d: child issuer %q is not the delegatee %q the parent authorized", i, child.Issuer, delegatee,
-			)}
-		}
-
-		// No step may be broader than the one before it on action, target,
-		// resource, rate, or policy (the same rule as embedded chains).
-		childView := attenuation.CapabilityView(child.RawCredential, false)
-		dim := attenuation.NonExpansion(effective, childView)
-		effective = attenuation.Inherit(effective, childView)
-		if dim != "" {
-			return FleetResult{OK: false, Reason: fmt.Sprintf(
-				"link %d: %s %v is not within the granted %v", i, dim, child.Intent[dim], parent.Intent[dim],
-			)}
-		}
-
-		if !windowWithin(child, parent) {
-			return FleetResult{OK: false, Reason: fmt.Sprintf("link %d: child validity is outside the grant window", i)}
+		options["statusLists"] = lists
+	}
+	for name, value := range map[string]string{
+		"requireAction":   opts.RequireAction,
+		"requireTarget":   opts.RequireTarget,
+		"requireResource": opts.RequireResource,
+	} {
+		if value != "" {
+			options[name] = value
 		}
 	}
-
-	leaf := passports[len(passports)-1]
-	checks := []struct {
-		field    string
-		expected string
-		actual   string
-	}{
-		{"action", opts.RequireAction, leaf.Action()},
-		{"target", opts.RequireTarget, leaf.Target()},
-		{"resource", opts.RequireResource, leaf.Resource()},
+	answer, err := core.FleetVerify(credentialsJSON, roots, options)
+	if err != nil {
+		return FleetResult{OK: false, Reason: coreText(err.Error())}
 	}
-	for _, c := range checks {
-		if c.expected != "" && c.actual != c.expected {
-			return FleetResult{OK: false, Leaf: leaf, Reason: fmt.Sprintf("leaf intent.%s != %q", c.field, c.expected)}
+	var result struct {
+		OK      bool           `json:"ok"`
+		Reason  *string        `json:"reason"`
+		Leaf    map[string]any `json:"leaf"`
+		RootDID *string        `json:"rootDid"`
+	}
+	if err := json.Unmarshal(answer, &result); err != nil {
+		return FleetResult{OK: false, Reason: err.Error()}
+	}
+	var leaf *CredentialPassport
+	if result.Leaf != nil {
+		leaf = passportOf(credentials[len(credentials)-1])
+	}
+	if !result.OK {
+		reason := "the chain did not verify"
+		if result.Reason != nil {
+			reason = *result.Reason
 		}
+		return FleetResult{OK: false, Leaf: leaf, Reason: reason}
 	}
 
-	// Replay (D3): only the leaf, only after every chain check passed.
 	if !opts.WithoutReplay {
 		if reason := rememberOnce(leaf, opts.ReplayStore, skew, nowTime); reason != "" {
 			if reason == "validity window is malformed" || reason == "no proof value to track" {
@@ -308,58 +254,82 @@ func VerifyDelegatedChain(
 			return FleetResult{OK: false, Leaf: leaf, Reason: reason}
 		}
 	}
-
-	return FleetResult{OK: true, Leaf: leaf, RootDID: passports[0].Issuer}
+	root := ""
+	if result.RootDID != nil {
+		root = *result.RootDID
+	}
+	return FleetResult{OK: true, Leaf: leaf, RootDID: root}
 }
 
-// embeddedGrants returns the grants a credential's own delegationChain
-// carries, root first.
-func embeddedGrants(credential map[string]any) []map[string]any {
+// statusListURLs returns the status list URLs of a credential and of every
+// grant its own delegationChain embeds.
+func statusListURLs(credential map[string]any) []string {
+	var urls []string
+	add := func(c map[string]any) {
+		var entries []any
+		switch s := c["credentialStatus"].(type) {
+		case map[string]any:
+			entries = []any{s}
+		case []any:
+			entries = s
+		}
+		for _, e := range entries {
+			entry, _ := e.(map[string]any)
+			if url, ok := entry["statusListCredential"].(string); ok && url != "" {
+				urls = append(urls, url)
+			}
+		}
+	}
+	add(credential)
 	links, _ := jsonList(subjectOf(credential)["delegationChain"])
-	grants := make([]map[string]any, 0, len(links))
 	for _, item := range links {
 		link, _ := item.(map[string]any)
 		if grant, _ := link["parentCredential"].(map[string]any); grant != nil {
-			grants = append(grants, grant)
+			add(grant)
 		}
 	}
-	return grants
+	return urls
 }
 
-// checkedBeforeProofs reports whether a credential that carries a
-// post-quantum proof, presented with an Ed25519 key from the trusted roots,
-// passes every check the reference makes before it reads the proofs, so
-// that it is refused there for want of an ML-DSA-44 key: the key is a usable
-// Ed25519 key, the validity window holds now, and the subject carries a
-// supported vouchVersion and an intent with a non-empty resource. Its shape,
-// binding fields and delegation chain pre-filter were checked already.
-func checkedBeforeProofs(cred map[string]any, key []byte, now time.Time, skew int64) bool {
-	if CheckEd25519PublicKey(key) != nil {
-		return false
-	}
-	validFrom, fromErr := parseISO8601Any(cred["validFrom"])
-	validUntil, untilErr := parseISO8601Any(cred["validUntil"])
-	if fromErr != nil || untilErr != nil || timefmt.WindowState(now, &validFrom, &validUntil, skew) != timefmt.WindowOK {
-		return false
-	}
-	subject := subjectOf(cred)
-	if subject == nil || !vouchVersionSupported(subject["vouchVersion"]) {
-		return false
-	}
+// passportOf reads a credential that has verified into a passport.
+func passportOf(credential map[string]any) *CredentialPassport {
+	subject := subjectOf(credential)
 	intent, _ := subject["intent"].(map[string]any)
-	resource, _ := intent["resource"].(string)
-	return resource != ""
-}
-
-func windowWithin(child, parent *CredentialPassport) bool {
-	cFrom, err1 := parseISO8601(child.ValidFrom)
-	cUntil, err2 := parseISO8601(child.ValidUntil)
-	pFrom, err3 := parseISO8601(parent.ValidFrom)
-	pUntil, err4 := parseISO8601(parent.ValidUntil)
-	if err1 != nil || err2 != nil || err3 != nil || err4 != nil {
-		return false
+	var rep *int
+	if f, ok := subject["reputationScore"].(float64); ok {
+		v := int(f)
+		rep = &v
 	}
-	return !cFrom.Before(pFrom) && !cUntil.After(pUntil)
+	var chain []DelegationLink
+	links, _ := jsonList(subject["delegationChain"])
+	for _, item := range links {
+		link, _ := item.(map[string]any)
+		g, _ := link["parentCredential"].(map[string]any)
+		if g == nil {
+			continue
+		}
+		gi, _ := subjectOf(g)["intent"].(map[string]any)
+		chain = append(chain, DelegationLink{
+			Issuer:           issuerOf(g),
+			Subject:          asString(gi["delegatee"]),
+			Intent:           gi,
+			ValidFrom:        asString(g["validFrom"]),
+			ValidUntil:       asString(g["validUntil"]),
+			ParentProofValue: proofBinding(g),
+		})
+	}
+	return &CredentialPassport{
+		Sub:               asString(subject["id"]),
+		Issuer:            issuerOf(credential),
+		ValidFrom:         asString(credential["validFrom"]),
+		ValidUntil:        asString(credential["validUntil"]),
+		CredentialID:      asString(credential["id"]),
+		Intent:            intent,
+		ReputationScore:   rep,
+		DelegationChain:   chain,
+		RawCredential:     credential,
+		ParentGrantDigest: asString(subject[ParentGrantDigestField]),
+	}
 }
 
 // DeviceRegistry is a small in-memory record of a root's enrolled and revoked
