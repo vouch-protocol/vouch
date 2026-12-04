@@ -8,6 +8,7 @@ import base64
 import json
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 
 # Add parent directory to path for local development
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -77,12 +78,14 @@ def test_expired_credential_rejection():
     signer = Signer(
         private_key=keys.private_key_jwk,
         did=keys.did,
-        default_expiry_seconds=-60,  # Expired 60 seconds ago
+        default_expiry_seconds=60,
     )
 
     credential = signer.sign(intent={"action": "test", "target": "svc", "resource": "svc"})
 
-    is_valid, _ = Verifier.verify(credential, public_key=_ed_pub(keys.public_key_jwk))
+    # Check it an hour later, long after it expired.
+    later = datetime.now(timezone.utc) + timedelta(hours=1)
+    is_valid, _ = Verifier.verify(credential, public_key=_ed_pub(keys.public_key_jwk), now=later)
 
     assert not is_valid, "Expired credential should be rejected"
 
