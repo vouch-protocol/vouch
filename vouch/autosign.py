@@ -560,7 +560,7 @@ def delegate(
 
       boss = Agent(persist=False)
       helper = Agent(persist=False)
-      grant = delegate(action="read", target="reports-api", resource="reports/**",
+      grant = delegate(action="read", target="reports-api", resource="reports",
                        to=helper.did, signer=boss.signer, valid_seconds=3600)
       print(grant["credentialSubject"]["intent"]["delegatee"] == helper.did)  # True
       ```

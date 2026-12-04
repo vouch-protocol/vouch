@@ -777,6 +777,10 @@ The company (the principal) grants the agent a narrow part of what it may do:
 vouch delegate --to <agent DID> --action submit_claim --target claim:HC-001 --resource orders --valid-for 8h --out grant.json
 ```
 
+The resource is a plain prefix, not a pattern. `--resource orders` covers
+`orders` and anything under it at a `/`, such as `orders/HC-001`, but not
+`ordersX`. Write `orders`, not `orders/**`.
+
 The agent passes a narrower part on to a worker. `--parent` is the grant the
 agent holds, and the file written is the grant chain for the worker:
 
@@ -10088,6 +10092,14 @@ the network and never shows call arguments, keys or proof values. It exits 1
 when any record failed, 2 on bad input. In code: `build_history`,
 `history_json` and `render_table` from `vouch.accountability.history`. The
 full guide is `docs/agent-history.md`.
+
+History cannot know a post-quantum proof was expected unless you give the
+signer's ML-DSA-44 key: `--key DID=mldsa44:MULTIKEY` (the `publicKeyMultibase`
+of that key in its DID document; `mldsa44_keys` in `build_history`). Without
+it, a post-quantum proof set is unchecked, and one cut down to its Ed25519
+proof looks like an ordinary signed record. With it, the whole proof set is
+checked, and a grant, log entry or session opening from that signer with no
+ML-DSA-44 proof fails with `post_quantum_proof_missing`.
 
 ### Command line notes
 

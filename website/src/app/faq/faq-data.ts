@@ -519,7 +519,9 @@ A chain that was cut short still looks fine on its own. So keep a signed head (\
 
 It also checks each record. A record is marked ok only when it checks out against a key you gave it or the agent's own did:key. An edited entry is marked FAILED and shown, never hidden, because that is exactly what you are looking for. A record nothing can vouch for is marked unchecked.
 
-An agent cannot vouch for its own audit trail: give \`--audit-head\` a signed head from a keeper you trust. The command never goes to the network, and it never shows call arguments or keys.`,
+An agent cannot vouch for its own audit trail: give \`--audit-head\` a signed head from a keeper you trust. The command never goes to the network, and it never shows call arguments or keys.
+
+If a signer uses post-quantum proofs, give its ML-DSA-44 key too, with \`--key DID=mldsa44:MULTIKEY\`. Without it, history has no way to know a post-quantum proof was expected, so a record that lost that proof would still look fine. With it, the whole proof set is checked, and a record from that signer with no ML-DSA-44 proof is marked FAILED.`,
         helpLinks: [{ label: 'One agent\'s history', href: '/help/#agent-history' }],
       },
       {

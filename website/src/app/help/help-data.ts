@@ -4482,6 +4482,7 @@ A record is marked ok only when it checks out against something you vouch for. A
 
 - Pass the key of each grant issuer, validator or other signer you trust with \`--key DID=KEY\` (a Multikey or a JWK). A grant or voucher from a signer you did not name is shown as unchecked.
 - The agent's own did:key is checked from the DID itself: only the agent holds that key.
+- For a signer that signs with a post-quantum proof set, also pass its ML-DSA-44 key with \`--key DID=mldsa44:MULTIKEY\` (the \`publicKeyMultibase\` of that key in its DID document). History cannot know a post-quantum proof was expected without it: a proof set is then shown as unchecked, and one cut down to its Ed25519 proof looks like an ordinary signed record. With the key, the whole proof set is checked, and a grant, log entry or session opening from that signer with no ML-DSA-44 proof fails with \`post_quantum_proof_missing\`.
 - For an audit trail, pass the signed head its keeper made with \`--audit-head\`, and the keeper's key with \`--audit-head-key\` (or the keeper's DID with \`--audit-head-signer\` and its key with \`--key\`). The n-th \`--audit-head\` goes with the n-th \`--audit-trail\`. A head the agent signed itself never counts.
 - Pass the transparency log's key with \`--log-key\`.
 
@@ -4880,7 +4881,7 @@ Give another agent's DID part of what you may do. The grant is a signed credenti
 With \`--parent <FILE>\` (a grant you hold, or the grant chain you were handed) it passes on a narrower part, and the output is the grant chain to hand the delegate. A grant that is broader than its parent is refused.
 
 - \`--to <DID>\` the delegate's DID (\`vouch whoami\` on their machine prints it)
-- \`--action <A>\`, \`--target <T>\`, \`--resource <R>\` what the grant covers
+- \`--action <A>\`, \`--target <T>\`, \`--resource <R>\` what the grant covers. The resource is a plain prefix, not a pattern: \`--resource reports\` covers \`reports\` and anything under it, such as \`reports/q3\`, but not \`reportsX\`
 - \`--parent <FILE>\` pass on part of a grant you hold
 - \`--valid-for <DURATION>\` how long the grant stays valid, such as 30m or 8h (default 1h)
 - \`--out <FILE>\` write to a file instead of printing
@@ -4950,7 +4951,7 @@ vouch history did:key:z6Mk... --audit-trail audit.jsonl --audit-head audit-head.
 - \`--audit-trail <FILE>\` an audit trail (JSONL), and \`--audit-head <FILE>\` its signed head; the n-th head goes with the n-th trail
 - \`--audit-head-key <KEY>\` the key the heads are checked with, or \`--audit-head-signer <DID>\` a DID you trust to sign heads, its key given with \`--key\`
 - \`--flight-recorder <FILE>\`, \`--transparency <FILE>\` (receipts with \`entry\`, \`index\`, \`proof\` and \`sth\`), \`--grants <PATH>\`, \`--validator-dir <DIR>\` and \`--vouchers <PATH>\` the other sources
-- \`--key <DID=KEY>\` the public key (a Multikey or JWK) of a signer you trust
+- \`--key <DID=KEY>\` the public key (a Multikey or JWK) of a signer you trust. \`--key DID=mldsa44:MULTIKEY\` gives a signer's ML-DSA-44 key, so its post-quantum proofs are checked and its records without one fail
 - \`--log-key <KEY>\` the transparency log's public key
 - \`--json\` print JSON instead of a table
 

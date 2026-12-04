@@ -152,7 +152,7 @@ def grant_digest(grant: Dict[str, Any]) -> str:
       from vouch import Agent, grant_digest
 
       root = Agent(persist=False)
-      grant = root.delegate(action="read", target="reports-api", resource="reports/**",
+      grant = root.delegate(action="read", target="reports-api", resource="reports",
                             to=Agent(persist=False).did)
       print(grant_digest(grant)[:1])  # u
       ```
