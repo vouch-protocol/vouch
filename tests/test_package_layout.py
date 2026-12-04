@@ -62,6 +62,12 @@ def _run(code: str) -> str:
     return result.stdout
 
 
+_NEEDS_STDLIB_NAMES = pytest.mark.skipif(
+    sys.version_info < (3, 10), reason="sys.stdlib_module_names is Python 3.10 and later"
+)
+
+
+@_NEEDS_STDLIB_NAMES
 def test_import_vouch_loads_only_the_core_entry_point():
     out = _run(
         "import sys; before = set(sys.modules); import vouch; "
@@ -79,6 +85,7 @@ def test_import_vouch_loads_only_the_core_entry_point():
     assert third_party == []
 
 
+@_NEEDS_STDLIB_NAMES
 def test_the_core_needs_only_cryptography_httpx_jwcrypto_and_pqcrypto():
     # The four required dependencies first (with whatever they load), then
     # every top-level name: nothing else from outside the standard library.
