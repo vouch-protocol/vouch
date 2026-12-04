@@ -158,7 +158,7 @@ The protocol's rules now run on the Rust core in every SDK: the TypeScript SDK t
 - A JWK's `x` is read only in the base64url alphabet: the Python verifier, `did_key_from_public_jwk` and the TypeScript intent-freshness check refuse `+` and `/`, as the Rust core and Go do.
 - `did_key_from_public_jwk` reads a JWK's `x` with no padding or exactly the padding its length needs, as the verifier and the Rust core do, and refuses any other padding.
 - A span carries a credential id or a session id only as plain printable text of at most 160 characters, as it does an action or a delegatee. Anything else goes on the span as `<credential>` or `<session>`.
-- Given a signer's ML-DSA-44 key (`vouch history --key DID=mldsa44:MULTIKEY`, `mldsa44_keys` in Python), `vouch history` checks that signer's post-quantum proof set whole, and fails a grant, log entry or session opening from it that carries no ML-DSA-44 proof. Without that key it cannot know a post-quantum proof was expected, so a proof set cut down to its Ed25519 proof reads as a plain signed record.
+- Given a signer's ML-DSA-44 key (`vouch history --key DID=mldsa44:MULTIKEY`, `mldsa44_keys` in Python), `vouch history` checks that signer's Ed25519 and ML-DSA-44 proofs together (an SLH-DSA proof in the same set stays unchecked, and the record then reads as unchecked), and fails a grant, log entry or session opening from it that carries no ML-DSA-44 proof. Without that key it cannot know a post-quantum proof was expected, so a proof set cut down to its Ed25519 proof reads as a plain signed record.
 
 ### Removed
 

@@ -3582,7 +3582,7 @@
       "id": "cl-161-given-a-signer-s-ml-dsa-44-key-vouch-hist",
       "source": "CHANGELOG.md",
       "line": 161,
-      "text": "Given a signer's ML-DSA-44 key (`vouch history --key DID=mldsa44:MULTIKEY`, `mldsa44_keys` in Python), `vouch history` checks that signer's post-quantum proof set whole, and fails a grant, log entry or session opening from it that carries no ML-DSA-44 proof.",
+      "text": "Given a signer's ML-DSA-44 key (`vouch history --key DID=mldsa44:MULTIKEY`, `mldsa44_keys` in Python), `vouch history` checks that signer's Ed25519 and ML-DSA-44 proofs together (an SLH-DSA proof in the same set stays unchecked, and the record then reads as unchecked), and fails a grant, log entry or session opening from it that carries no ML-DSA-44 proof.",
       "tests": [
         "tests/test_history.py::test_with_the_mldsa44_key_history_checks_the_whole_proof_set",
         "tests/test_history.py::test_with_another_mldsa44_key_the_proof_set_fails",
