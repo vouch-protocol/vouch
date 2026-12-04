@@ -33,6 +33,7 @@ jobs:
     if: >-
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event != 'pull_request' &&
        startsWith(github.event.workflow_run.head_branch, 'sidecar-v')) ||
       (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'sidecar-v')) ||
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
