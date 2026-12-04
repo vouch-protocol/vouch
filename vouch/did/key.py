@@ -17,6 +17,7 @@ publishes in DID Documents.
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 
@@ -53,11 +54,13 @@ def did_key_from_public_jwk(public_jwk: str) -> str:
     Build a ``did:key`` from an Ed25519 public JWK (the JSON string form
     produced by :func:`vouch.generate_identity`).
 
-    Raises:
-      ValueError: if the JWK is not an Ed25519 OKP key.
-    """
-    from jwcrypto.common import base64url_decode
+    ``x`` is read as the core reads it: base64url only ("+" and "/" are
+    refused), unpadded or with exactly the padding its length needs.
 
+    Raises:
+      ValueError: if the JWK is not an Ed25519 OKP key, or ``x`` is not
+        base64url read that way.
+    """
     jwk_dict = json.loads(public_jwk)
     if not isinstance(jwk_dict, dict):
         raise ValueError("did:key generation requires an Ed25519 OKP public JWK")
@@ -66,9 +69,13 @@ def did_key_from_public_jwk(public_jwk: str) -> str:
     x = jwk_dict.get("x")
     if not isinstance(x, str) or not x:
         raise ValueError("public JWK is missing the 'x' coordinate")
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", x.rstrip("="), re.ASCII):
+    body = x.rstrip("=")
+    if len(x) - len(body) not in (0, -len(body) % 4) or len(body) % 4 == 1:
+        raise ValueError("public JWK 'x' has the wrong padding")
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", body, re.ASCII):
         raise ValueError("public JWK 'x' is not base64url")
-    return did_key_from_ed25519_public(base64url_decode(x))
+    raw = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
+    return did_key_from_ed25519_public(raw)
 
 
 def ed25519_public_from_did_key(did: str) -> bytes:

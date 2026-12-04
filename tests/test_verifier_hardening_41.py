@@ -383,3 +383,32 @@ def test_a_jwk_x_in_the_standard_base64_alphabet_is_refused():
         {"credential": signer.sign(INTENT), "now": _now(), "publicKey": jwk},
     )
     assert answer["valid"] is False
+
+
+@pytest.mark.parametrize(
+    "padding, usable", [(0, True), (1, True), (2, False), (3, False), (4, False)]
+)
+def test_did_key_from_public_jwk_takes_the_padding_the_verifier_takes(padding, usable):
+    """did_key_from_public_jwk reads x as vouch.verify and the core do: no
+    padding or exactly one "=" on a 43-character x."""
+    from vouch.did.key import did_key_from_public_jwk
+    from vouch.verifier import _coerce_ed25519_public_key
+
+    signer = _signer()
+    x = json.loads(signer.get_public_key_jwk())["x"].rstrip("=")
+    jwk = {"kty": "OKP", "crv": "Ed25519", "x": x + "=" * padding}
+    assert (_coerce_ed25519_public_key(jwk) is not None) is usable
+    if usable:
+        assert did_key_from_public_jwk(json.dumps(jwk)) == signer.did
+    else:
+        with pytest.raises(ValueError):
+            did_key_from_public_jwk(json.dumps(jwk))
+
+
+@pytest.mark.parametrize("x_of", [lambda x: x[:42], lambda x: x[:10] + " " + x[10:], lambda x: ""])
+def test_did_key_from_public_jwk_refuses_a_damaged_x(x_of):
+    from vouch.did.key import did_key_from_public_jwk
+
+    x = json.loads(_signer().get_public_key_jwk())["x"].rstrip("=")
+    with pytest.raises(ValueError):
+        did_key_from_public_jwk(json.dumps({"kty": "OKP", "crv": "Ed25519", "x": x_of(x)}))
