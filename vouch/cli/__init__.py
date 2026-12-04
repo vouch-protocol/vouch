@@ -1962,12 +1962,19 @@ def cmd_history(args: argparse.Namespace) -> int:
     )
 
     keys: Dict[str, str] = {}
+    mldsa44_keys: Dict[str, str] = {}
     for item in args.key or []:
         did, sep, key = item.partition("=")
         if not sep or not did.startswith("did:") or not key:
-            print("Error: --key takes DID=PUBLIC_KEY (a Multikey or JWK)", file=sys.stderr)
+            print(
+                "Error: --key takes DID=PUBLIC_KEY (a Multikey or JWK) or DID=mldsa44:MULTIKEY",
+                file=sys.stderr,
+            )
             return 2
-        keys[did] = key
+        if key.startswith("mldsa44:"):
+            mldsa44_keys[did] = key[len("mldsa44:") :]
+        else:
+            keys[did] = key
     audit = list(args.audit_trail or [])
     flights = list(args.flight_recorder or [])
     validators = list(args.validator_dir or [])
@@ -2010,6 +2017,7 @@ def cmd_history(args: argparse.Namespace) -> int:
             vouchers=args.vouchers or [],
             keys=keys,
             log_public_key=args.log_key,
+            mldsa44_keys=mldsa44_keys,
         )
     except ValueError as e:
         print(f"Error: {e}", file=sys.stderr)
@@ -3963,7 +3971,12 @@ def main(argv: "list[str] | None" = None) -> int:
         "equivocation proofs, plus session vouchers. Each record is checked (signature, hash "
         "chain under a signed head, or inclusion proof) and anything that fails is marked FAILED. "
         "A record is verified only against a key you give (--key, --audit-head-key) or the "
-        "agent's own did:key. With no source "
+        "agent's own did:key. History cannot tell that a post-quantum proof was expected "
+        "unless you give the signer's ML-DSA-44 key (--key DID=mldsa44:MULTIKEY): without it, "
+        "a post-quantum proof set is shown unverifiable, and one cut down to its Ed25519 "
+        "proof reads as a plain signed record. With it, the proof set is checked whole and a "
+        "grant, log entry or session opening from that signer with no post-quantum proof is "
+        "FAILED. With no source "
         "named it reads ~/.vouch/logs/flight_recorder.log and the default validator data "
         "directory when they exist. Exit status 1 when any record failed its check.",
     )
@@ -4025,7 +4038,9 @@ def main(argv: "list[str] | None" = None) -> int:
         "--key",
         action="append",
         metavar="DID=KEY",
-        help="The public key (Multikey or JWK) of a signer that is not a did:key; repeatable",
+        help="The public key (Multikey or JWK) of a signer that is not a did:key; repeatable. "
+        "DID=mldsa44:MULTIKEY gives a signer's ML-DSA-44 key (from its DID document), so its "
+        "post-quantum proofs are checked and its records without one fail",
     )
     p_history.add_argument("--log-key", metavar="KEY", help="The transparency log's public key")
     p_history.add_argument("--json", action="store_true", help="Output as JSON")

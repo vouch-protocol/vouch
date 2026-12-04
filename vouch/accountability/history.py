@@ -206,9 +206,15 @@ def _issuer(credential: Mapping[str, Any]) -> Optional[str]:
 
 
 class _Keys:
-    """Ed25519 keys by DID: those passed in, then did:key's own."""
+    """Ed25519 keys by DID: those passed in, then did:key's own. ML-DSA-44
+    keys only as passed in."""
 
-    def __init__(self, keys: Optional[Mapping[str, Any]], resolver: Optional[Callable]) -> None:
+    def __init__(
+        self,
+        keys: Optional[Mapping[str, Any]],
+        resolver: Optional[Callable],
+        mldsa44_keys: Optional[Mapping[str, Any]] = None,
+    ) -> None:
         from vouch.verifier import _coerce_any_public_key
 
         self._keys: Dict[str, Any] = {}
@@ -218,6 +224,13 @@ class _Keys:
                 raise ValueError(f"the key given for {_short(did)} is not an Ed25519 public key")
             self._keys[did] = coerced
         self._resolver = resolver
+        self._mldsa44: Dict[str, bytes] = {}
+        for did, key in (mldsa44_keys or {}).items():
+            self._mldsa44[did] = _mldsa44_key(did, key)
+
+    def mldsa44(self, did: Optional[str]) -> Optional[bytes]:
+        """The ML-DSA-44 key the caller gave for ``did``, if any."""
+        return self._mldsa44.get(did) if isinstance(did, str) else None
 
     def given(self, did: Optional[str]) -> Any:
         """The key the caller gave for ``did`` (in ``keys`` or through the
@@ -248,6 +261,22 @@ class _Keys:
         return _resolve_did_key(did)
 
 
+def _mldsa44_key(did: str, key: Any) -> bytes:
+    """An ML-DSA-44 public key given as a Multikey string (or its 1312 raw
+    bytes)."""
+    from vouch.crypto import multikey
+
+    if isinstance(key, (bytes, bytearray)) and len(key) == multikey.PUBLIC_KEY_LENGTHS["ML-DSA-44"]:
+        return bytes(key)
+    try:
+        alg, raw = multikey.decode(key) if isinstance(key, str) else (None, b"")
+    except ValueError:
+        alg, raw = None, b""
+    if alg != "ML-DSA-44":
+        raise ValueError(f"the ML-DSA-44 key given for {_short(did)} is not an ML-DSA-44 Multikey")
+    return raw
+
+
 def _proof_check(
     document: Mapping[str, Any],
     signer_did: Optional[str],
@@ -259,18 +288,33 @@ def _proof_check(
     """(status, reason) for a document's eddsa-jcs-2022 proof by ``signer_did``.
 
     A proof set must be a well-formed set (one eddsa-jcs-2022 proof and at
-    least one post-quantum proof). History checks its eddsa-jcs-2022 proof
-    only: it does not take post-quantum keys, so a proof set whose Ed25519
-    proof verifies is ``unverifiable`` with ``post_quantum_proof_not_checked``,
-    never ``verified``."""
+    least one post-quantum proof). With no ML-DSA-44 key given for the
+    signer, history checks its eddsa-jcs-2022 proof only, so a proof set
+    whose Ed25519 proof verifies is ``unverifiable`` with
+    ``post_quantum_proof_not_checked``, never ``verified``. History cannot
+    tell on its own that a post-quantum proof was expected: a proof set cut
+    down to its Ed25519 proof reads as a plain signed record. Give the
+    signer's ML-DSA-44 key to close that: then an Ed25519 and ML-DSA-44
+    proof set is checked whole, and a record from that signer with no
+    post-quantum proof fails (``post_quantum_proof_missing``)."""
     from vouch.crypto import data_integrity
-    from vouch.crypto.data_integrity_hybrid import proof_suites
+    from vouch.crypto.data_integrity_hybrid import (
+        CRYPTOSUITE_EDDSA,
+        CRYPTOSUITE_MLDSA44,
+        proof_suites,
+        verify_proof_set,
+    )
 
     proof = document.get("proof")
     proof_set = isinstance(proof, list)
+    mldsa44_key = keys.mldsa44(signer_did)
+    whole = document
     if proof_set:
-        if not proof_suites(dict(document)):
+        suites = proof_suites(dict(document))
+        if not suites:
             return FAILED, "proof_malformed"
+        if mldsa44_key is not None and CRYPTOSUITE_MLDSA44 not in suites:
+            return FAILED, "post_quantum_proof_missing"
         classical = [
             p for p in proof if isinstance(p, dict) and p.get("cryptosuite") == "eddsa-jcs-2022"
         ]
@@ -292,9 +336,22 @@ def _proof_check(
         ok = False
     if not ok:
         return FAILED, "signature_invalid"
-    if proof_set:
+    if not proof_set:
+        if mldsa44_key is not None:
+            return FAILED, "post_quantum_proof_missing"
+        return VERIFIED, None
+    if mldsa44_key is None or set(proof_suites(dict(whole))) != {
+        CRYPTOSUITE_EDDSA,
+        CRYPTOSUITE_MLDSA44,
+    }:
         return UNVERIFIABLE, "post_quantum_proof_not_checked"
-    return VERIFIED, None
+    try:
+        whole_ok = verify_proof_set(
+            dict(whole), ed25519_public_key=key, mldsa44_public_key=mldsa44_key
+        )
+    except (ValueError, TypeError):
+        whole_ok = False
+    return (VERIFIED, None) if whole_ok else (FAILED, "signature_invalid")
 
 
 # ---------------------------------------------------------------------------
@@ -921,6 +978,7 @@ def build_history(
     keys: Optional[Mapping[str, Any]] = None,
     key_resolver: Optional[Callable[[str], Any]] = None,
     log_public_key: Any = None,
+    mldsa44_keys: Optional[Mapping[str, Any]] = None,
 ) -> List[HistoryRecord]:
     """Every record about ``did`` from the given sources, checked and
     ordered by time (records whose source gives no time come last, in the
@@ -953,19 +1011,26 @@ def build_history(
         a validator, is verified only with a key given here.
       key_resolver: ``did -> public key`` asked after ``keys``.
       log_public_key: the transparency log's key, to check its tree heads.
+      mldsa44_keys: ``{did: ML-DSA-44 public key}`` (a Multikey string) for
+        signers that sign with a post-quantum proof set. History cannot know
+        a post-quantum proof was expected without it. With a key here, that
+        signer's Ed25519 and ML-DSA-44 proof sets are checked whole, and a
+        record from it without a post-quantum proof fails
+        (``post_quantum_proof_missing``).
 
     A source that cannot be read at all becomes one ``failed`` record; the
     other sources are still read.
 
     Raises:
-      ValueError: ``did`` is not a DID, or a key in ``keys`` is not an
-        Ed25519 public key.
+      ValueError: ``did`` is not a DID, a key in ``keys`` is not an
+        Ed25519 public key, or a key in ``mldsa44_keys`` is not an ML-DSA-44
+        Multikey.
     """
     if not isinstance(did, str) or not did.startswith("did:"):
         raise ValueError("history needs an agent DID, such as did:key:z6Mk...")
     if len(audit_heads) > len(audit_trails):
         raise ValueError("each signed audit head goes with one audit trail: name the trails too")
-    resolved = _Keys(keys, key_resolver)
+    resolved = _Keys(keys, key_resolver, mldsa44_keys)
     head_key = None
     if audit_head_key is not None:
         from vouch.verifier import _coerce_any_public_key

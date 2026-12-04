@@ -567,7 +567,7 @@
     {
       "path": "history",
       "summary": "Show one agent's history from local records, each one checked",
-      "description": "Merge everything kept locally about one agent DID into one timeline: the audit trail, the flight recorder, transparency log receipts, delegation grants it issued or received, and a heartbeat validator's revocations, sessions and equivocation proofs, plus session vouchers. Each record is checked (signature, hash chain under a signed head, or inclusion proof) and anything that fails is marked FAILED. A record is verified only against a key you give (--key, --audit-head-key) or the agent's own did:key. With no source named it reads ~/.vouch/logs/flight_recorder.log and the default validator data directory when they exist. Exit status 1 when any record failed its check.",
+      "description": "Merge everything kept locally about one agent DID into one timeline: the audit trail, the flight recorder, transparency log receipts, delegation grants it issued or received, and a heartbeat validator's revocations, sessions and equivocation proofs, plus session vouchers. Each record is checked (signature, hash chain under a signed head, or inclusion proof) and anything that fails is marked FAILED. A record is verified only against a key you give (--key, --audit-head-key) or the agent's own did:key. History cannot tell that a post-quantum proof was expected unless you give the signer's ML-DSA-44 key (--key DID=mldsa44:MULTIKEY): without it, a post-quantum proof set is shown unverifiable, and one cut down to its Ed25519 proof reads as a plain signed record. With it, the proof set is checked whole and a grant, log entry or session opening from that signer with no post-quantum proof is FAILED. With no source named it reads ~/.vouch/logs/flight_recorder.log and the default validator data directory when they exist. Exit status 1 when any record failed its check.",
       "usage": "vouch history [-h] [--audit-trail FILE] [--audit-head FILE] [--audit-head-key KEY] [--audit-head-signer DID] [--flight-recorder FILE] [--transparency FILE] [--grants PATH] [--validator-dir DIR] [--vouchers PATH] [--key DID=KEY] [--log-key KEY] [--json] did",
       "group": false,
       "source": "python",
@@ -686,7 +686,7 @@
             "--key"
           ],
           "positional": false,
-          "help": "The public key (Multikey or JWK) of a signer that is not a did:key; repeatable",
+          "help": "The public key (Multikey or JWK) of a signer that is not a did:key; repeatable. DID=mldsa44:MULTIKEY gives a signer's ML-DSA-44 key (from its DID document), so its post-quantum proofs are checked and its records without one fail",
           "required": false,
           "repeatable": true,
           "takesValue": true
