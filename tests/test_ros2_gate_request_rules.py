@@ -20,7 +20,15 @@ if str(ROS2_PKG_DIR) not in sys.path:
 from vouch import Signer, generate_identity  # noqa: E402
 from vouch_ros2 import core as g  # noqa: E402
 
-logging.disable(logging.CRITICAL)
+
+@pytest.fixture(autouse=True)
+def _quiet_logs():
+    """Silence logging for these tests only; a module-level disable would
+    hide log records from every test that runs after collection."""
+    logging.disable(logging.CRITICAL)
+    yield
+    logging.disable(logging.NOTSET)
+
 
 ACT = {"action_id": "a1", "task": "pick", "speed_mps": 0.1}
 
