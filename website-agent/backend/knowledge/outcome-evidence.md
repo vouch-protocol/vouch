@@ -1,6 +1,6 @@
 # Outcome Evidence Reference
 
-Vouch proves who acted and under what authority. Outcome evidence proves a
+Vouch Protocol proves who acted and under what authority. Outcome evidence proves a
 different thing: that an agent's verdict, prediction, or recommendation was fixed
 in a digest the committer cannot change, and settled by a party the committer does
 not control. With a timestamp anchor the verifier has checked, it was also fixed

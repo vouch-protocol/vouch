@@ -81,22 +81,35 @@ function renderBody(body: string): React.ReactNode {
 }
 
 function renderTextBlock(block: string, key: string): React.ReactNode {
-    // Heading
+    // Heading. A heading may end in {#anchor}, which becomes its id so a
+    // link can land on one topic inside a longer guide.
     const h2 = block.match(/^## (.+)$/);
     if (h2) {
+        const { text, anchor } = splitAnchor(h2[1]);
         return (
-            <h3 key={key} className="font-serif font-semibold text-[1.3rem] tracking-tight mt-10 mb-4 pb-2 border-b border-rule-light">
-                {h2[1]}
+            <h3 key={key} id={anchor} className="font-serif font-semibold text-[1.3rem] tracking-tight mt-10 mb-4 pb-2 border-b border-rule-light scroll-mt-24">
+                {text}
             </h3>
         );
     }
 
     const h3 = block.match(/^### (.+)$/);
     if (h3) {
+        const { text, anchor } = splitAnchor(h3[1]);
         return (
-            <h4 key={key} className="font-serif font-semibold text-[1.1rem] mt-6 mb-3">
-                {h3[1]}
+            <h4 key={key} id={anchor} className="font-serif font-semibold text-[1.1rem] mt-6 mb-3 scroll-mt-24">
+                {text}
             </h4>
+        );
+    }
+
+    const h4 = block.match(/^#### (.+)$/);
+    if (h4) {
+        const { text, anchor } = splitAnchor(h4[1]);
+        return (
+            <h5 key={key} id={anchor} className="font-serif font-semibold text-[1rem] mt-5 mb-2 scroll-mt-24">
+                {text}
+            </h5>
         );
     }
 
@@ -129,9 +142,12 @@ function renderTextBlock(block: string, key: string): React.ReactNode {
         );
     }
 
+    // A list item may wrap onto indented lines; join those onto the item.
+    const list = /^([-*]|\d+\.)\s/.test(block) ? block.replace(/\n[ \t]+(?=\S)/g, ' ') : block;
+
     // Bullet list
-    if (block.split('\n').every((l) => /^[-*]\s/.test(l.trim()))) {
-        const items = block.split('\n').map((l) => l.replace(/^[-*]\s/, '').trim());
+    if (list.split('\n').every((l) => /^[-*]\s/.test(l.trim()))) {
+        const items = list.split('\n').map((l) => l.replace(/^[-*]\s/, '').trim());
         return (
             <ul key={key} className="list-disc list-outside ml-5 my-4 space-y-1.5 text-ink-soft">
                 {items.map((item, i) => (
@@ -142,8 +158,8 @@ function renderTextBlock(block: string, key: string): React.ReactNode {
     }
 
     // Ordered list
-    if (block.split('\n').every((l) => /^\d+\.\s/.test(l.trim()))) {
-        const items = block.split('\n').map((l) => l.replace(/^\d+\.\s/, '').trim());
+    if (list.split('\n').every((l) => /^\d+\.\s/.test(l.trim()))) {
+        const items = list.split('\n').map((l) => l.replace(/^\d+\.\s/, '').trim());
         return (
             <ol key={key} className="list-decimal list-outside ml-5 my-4 space-y-1.5 text-ink-soft">
                 {items.map((item, i) => (
@@ -159,6 +175,19 @@ function renderTextBlock(block: string, key: string): React.ReactNode {
             {renderInline(block)}
         </p>
     );
+}
+
+/** Split "Title {#anchor}" into its text and anchor. */
+function splitAnchor(heading: string): { text: string; anchor?: string } {
+    const m = heading.match(/^(.*?)\s*\{#([A-Za-z0-9_-]+)\}$/);
+    return m ? { text: m[1], anchor: m[2] } : { text: heading };
+}
+
+/** Empty targets for older anchors, so links to them still land here. */
+function aliasAnchors(aliases?: string[]): React.ReactNode {
+    return (aliases || []).map((alias) => (
+        <span key={alias} id={alias} className="block scroll-mt-24" aria-hidden="true" />
+    ));
 }
 
 /** Inline markdown: **bold**, `code`, [text](url) */
@@ -179,7 +208,7 @@ function renderInline(text: string): React.ReactNode {
             );
         }
         const codeMatch = part.match(/^`([^`]+)`$/);
-        if (codeMatch) return <code key={i}>{codeMatch[1]}</code>;
+        if (codeMatch) return <code key={i} className="[overflow-wrap:anywhere]">{codeMatch[1]}</code>;
         const strongMatch = part.match(/^\*\*([^*]+)\*\*$/);
         if (strongMatch) return <strong key={i}>{strongMatch[1]}</strong>;
         return <React.Fragment key={i}>{part}</React.Fragment>;
@@ -299,7 +328,8 @@ export default function HelpClient({ sections }: { sections: HelpSection[] }) {
                     </div>
                 ) : (
                     filteredSections.map((section, si) => (
-                        <section key={section.id} id={section.id} className="mb-20 scroll-mt-8">
+                        <section key={section.id} id={section.id} className="mb-20 scroll-mt-24">
+                            {aliasAnchors(section.aliases)}
                             <div className="eyebrow mb-2">Part {romanNumeral(si + 1)}</div>
                             <h2 className="font-serif font-semibold text-[1.85rem] tracking-tight mb-3 pb-3 border-b-2 border-ink">
                                 {section.title}
@@ -312,8 +342,9 @@ export default function HelpClient({ sections }: { sections: HelpSection[] }) {
                                 <article
                                     key={article.id}
                                     id={article.id}
-                                    className="mt-12 first:mt-0 scroll-mt-8"
+                                    className="mt-12 first:mt-0 scroll-mt-24"
                                 >
+                                    {aliasAnchors(article.aliases)}
                                     <div className="eyebrow-faint mb-2">Guide</div>
                                     <h3 className="font-serif font-semibold text-[1.55rem] tracking-tight mb-2">
                                         {article.title}

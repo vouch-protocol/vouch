@@ -15,7 +15,7 @@
 - **Community Group Report draft (canonical, markdown):** <https://github.com/vouch-protocol/vouch/blob/main/docs/specs/w3c-cg-report.md>
 - **One-page executive summary:** <https://github.com/vouch-protocol/vouch/blob/main/docs/specs/cg-report-executive-summary.md>
 - **DOCX for offline review (Google Drive):** *[paste Google Drive shareable link after upload]*
-- **Reference implementations:** Python (`vouch-protocol` on PyPI), TypeScript (`@vouch-protocol/core` on npm), Go (`go-sidecar`). All in <https://github.com/vouch-protocol/vouch>.
+- **Reference implementations:** Python (`vouch-protocol` on PyPI), TypeScript (`@vouch-protocol-official/sdk` on npm), Go (`go-sidecar`). All in <https://github.com/vouch-protocol/vouch>.
 - **Cross-language test vectors:** <https://github.com/vouch-protocol/vouch/tree/main/test-vectors>
 - **Companion website (non-technical overview and hosted assistant):** <https://vouch-protocol.com>
 

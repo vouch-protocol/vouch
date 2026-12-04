@@ -4,7 +4,7 @@ FROST(Ed25519) threshold signing: split a signing key among several
 custodians so that any threshold of them can produce a signature together,
 without the full private key ever existing whole at any point, not even
 during signing. The resulting signature is a standard Ed25519 signature, so
-it verifies exactly like any other Vouch credential; no new proof type.
+it verifies exactly like any other Vouch Protocol credential; no new proof type.
 
 In Python it lives in `vouch.identity.threshold`. This is available in every SDK: Python, TypeScript, Go, JVM, .NET, C, and
 Swift. All seven bind the same audited Rust core (the `frost-ed25519` crate
@@ -81,7 +81,7 @@ verifier, is unaware a threshold ceremony produced the signature.
 ## Verify
 
 Nothing changes on the verifying side. The aggregated signature is a
-standard Ed25519 signature over `group_public_key`, so any Vouch verifier
+standard Ed25519 signature over `group_public_key`, so any Vouch Protocol verifier
 checks it exactly like a single-key credential:
 
 ```python
@@ -97,7 +97,7 @@ assert valid
   single-key Ed25519 identity, because that identity's private scalar is
   not generally a canonical element of the group order FROST's scalar field
   uses. Enroll a threshold identity as a device or root the same way any
-  other Vouch identity is enrolled.
+  other Vouch Protocol identity is enrolled.
 - Nonces from `commit` are single-use. Reusing them for more than one
   `sign_share` call leaks the signer's key share.
 - Aggregation self-verifies: the core checks the combined signature against

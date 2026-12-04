@@ -1,6 +1,6 @@
 # Identity-Native Transport Reference
 
-Vouch addresses a peer by its DID, not its IP or domain. The transport
+Vouch Protocol addresses a peer by its DID, not its IP or domain. The transport
 layer (`vouch.profiles.transport`) routes a message to an identity and stays agnostic
 about how the bytes get there. It ships its own identity-first resolver that
 works today over commodity HTTPS, builds on UDNA (Universal DID-Native
@@ -8,7 +8,7 @@ Addressing) as a general identity-native substrate when one is present, and
 falls back to standard DNS and HTTPS for any `did:web` peer.
 
 This is optional. The identity-first path is opt-in, and the HTTP fallback
-means an agent is always reachable. Vouch develops the resolver in the open
+means an agent is always reachable. Vouch Protocol develops the resolver in the open
 and tracks the W3C UDNA Community Group so the two interoperate as UDNA's
 baseline lands.
 
@@ -17,7 +17,7 @@ baseline lands.
 Agents are ephemeral, spawn sub-agents, and move across hosts and clouds.
 They rarely hold a stable domain or IP, but they always hold a key, so a
 DID is the only stable handle. Identity-first routing matches how agents
-actually run. Vouch already makes a DID accountable (identity, reputation,
+actually run. Vouch Protocol already makes a DID accountable (identity, reputation,
 liability); the transport layer answers how to reach it.
 
 ## How it routes
@@ -89,7 +89,7 @@ poison. The key is the constant; the location is dynamic and self-published.
 ## Payload preservation
 
 The message is a `VouchEnvelope` that carries three things unchanged: the
-signed Vouch credential (with its Data Integrity proof), liability
+signed Vouch Protocol credential (with its Data Integrity proof), liability
 attestations, and provenance metadata. A JCS-canonical SHA-256 content
 digest is checked on receipt. It is an unkeyed hash that detects accidental
 corruption (a flipped bit, a truncated copy). What authenticates the
@@ -150,7 +150,7 @@ rendezvous, so the code above runs unchanged.
 The reference UDNA SDK (`udna_sdk` v1.0.x) authenticates the peer during
 its handshake but does not provide channel confidentiality: its session key
 is derived from public values, so the channel should not be treated as
-private yet. Vouch does not rely on it. Envelope payloads are signed
+private yet. Vouch Protocol does not rely on it. Envelope payloads are signed
 credentials, so their integrity and authenticity hold end to end no matter
 which transport carries them. For confidential payloads, encrypt at the
 application layer before sealing, or use a transport with real channel

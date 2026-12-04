@@ -10,6 +10,17 @@ npm install @vouch-protocol-official/sdk
 # Post-quantum (ML-DSA-44) support is included.
 ```
 
+The SDK runs the protocol's rules on the Rust core, the same code every other
+Vouch Protocol SDK uses. The core comes as `@vouch-protocol-official/core-wasm`,
+which npm installs with the SDK. The verifier's decision, signing, delegation
+and grant chains, authority state and the guard's session checks all run there.
+The TypeScript side fetches DID documents and status lists, keeps the replay
+store and the keys, and gives you the TypeScript API.
+
+In Node the core loads itself the first time you use the SDK. In a browser or
+an edge runtime, load it once with `initCore` before anything else (see
+Browser specifics below).
+
 ## Identity
 
 The examples use top-level `await`: save them as a `.mts` file, or as a `.ts`
@@ -99,6 +110,40 @@ reads only what it is given), and it accepts each credential once. Vouch Protoco
 shared store of your own (anything with `checkAndMark`). Single use covers
 credentials valid for 12 hours or less; a longer-lived one, such as a badge,
 is not remembered (`maxReplayWindowSeconds` moves that line).
+
+When you name `trustedRoots`, a credential from an issuer outside those roots
+needs a delegation chain back to one of them, so leaving the chain off never
+steps outside a grant. A host that applies its own chain rule can turn this off
+with `chainRequiredOutsideRoots: false`. The guard does that, because it has its
+own chain rule. A verified result also carries `issuerKey`, the key the proof
+checked against.
+
+## Session vouchers
+
+A heartbeat validator gives a live agent a short-lived SessionVoucher. To check
+one yourself, name the validators you trust and, for a quorum, how many must
+have signed:
+
+```ts
+import { verifySessionVoucher, evaluateTrust } from '@vouch-protocol-official/sdk';
+
+const verdict = verifySessionVoucher(voucher, ['did:key:z6Mk...validator'], {
+    threshold: 1,
+    subjectKey: agentMultikey, // the key the agent's credential verified under
+});
+
+if (verdict.ok) {
+    // Trust decays from the moment the voucher was issued.
+    const trust = evaluateTrust(voucher, 0.5);
+    console.log(trust.trust, trust.passed);
+} else {
+    console.log('Refused', verdict.reason); // e.g. voucher_expired
+}
+```
+
+The validators can also be a map of `{DID: key}` (a Multikey, a JWK, or `null`
+for a did:key). The guard runs these checks itself for every tier that asks for
+a session, along with the authority state check.
 
 ## BitstringStatusList
 
@@ -209,14 +254,103 @@ starts the Go binary for you (see `reference/sidecar.md`).
 
 ## Browser specifics
 
+Load the core once before you use the SDK. Serve the `.wasm` file from
+`@vouch-protocol-official/core-wasm` (`vouch_core_wasm_bg.wasm`) with your app
+and hand its bytes to `initCore`:
+
+```ts
+import { initCore } from '@vouch-protocol-official/sdk';
+
+const bytes = await (await fetch('/vouch_core_wasm_bg.wasm')).arrayBuffer();
+initCore(bytes);
+```
+
+`initCore` also takes a compiled `WebAssembly.Module`. Calling it again does
+nothing. In Node you can skip it.
+
 In the browser, construct the `Signer` from a private key JWK you load out
 of IndexedDB (optionally WebAuthn-gated). For server-side key custody, keep
 the key in a sidecar and use the daemon client below.
+
+## Naming the issuers you trust (did:key)
+
+A verifier given no key source accepts a did:key issuer only once you name
+it: `verify(credential, undefined, { trustedRoots: [issuerDid] })`, or pass
+its key. Otherwise it answers "the issuer is a did:key that was not pinned or
+listed" (`REASON_UNPINNED_DID_KEY`). Code that decides issuer trust itself
+passes `requirePinnedDidKey: false`.
+
+## Vercel AI SDK
+
+`signAiSdkTools(tools, options)` signs each tool of the record you pass to
+`generateText` or `streamText` (AI SDK 5 and later, an optional peer
+dependency):
+
+```typescript
+import { Agent, signAiSdkTools } from '@vouch-protocol-official/sdk';
+
+const agent = await Agent.create();
+const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-api' });
+```
+
+A call that cannot be signed answers the model with the reason, or throws
+with `onRefused: 'throw'`. The tool gets its credential as `vouchCredential`
+in its call options. `amount` signs what a call spends.
+
+## Mastra
+
+`signMastraTools(tools, options)` signs the record of Mastra tools (made with
+`createTool`) you give an Agent. Each tool keeps its class, so Mastra still
+treats it as a Mastra tool, and its context carries `vouchCredential`. The
+options are those of `signAiSdkTools`, and the default target is
+`mastra:tool`. `@mastra/core` is an optional peer dependency.
+
+```typescript
+import { Agent as VouchAgent, signMastraTools } from '@vouch-protocol-official/sdk';
+
+const me = await VouchAgent.create();
+const tools = signMastraTools({ readDay }, { signer: me, parent: grant, resource: 'calendar:{user}/{day}' });
+```
+
+## Traces (OpenTelemetry)
+
+`enableTelemetry(tracer, options?)` turns on spans for `sign`, `delegate`,
+`verify`, `guard` and `voucher.verify`, with the same span and attribute
+names as Python and the Go sidecar. The SDK imports nothing from
+OpenTelemetry: it uses the tracer you hand it.
+
+```typescript
+import { trace } from '@opentelemetry/api';
+import { enableTelemetry } from '@vouch-protocol-official/sdk';
+
+enableTelemetry(trace.getTracer('my-service'), {
+  recordRefusedIssuers: ['did:web:partner.example.com'],  // optional, off by default
+});
+```
+
+A span never carries call arguments, the resource, keys or proof values, and
+a refused call's issuer is left off unless it is exactly one of the
+`recordRefusedIssuers` DIDs. `disableTelemetry()` turns it off and forgets the
+list.
+
+## Keys, replicas and the intent recheck
+
+- `parseKeySpec`, `keySpec`, `loadPrivateKey`, `readKeyFile`, `keyFileText`
+  and `signerFromVouchKey` read `VOUCH_KEY` and a key file the same way the
+  Python SDK and the sidecar do, including the file's ML-DSA-44 key (the
+  `Signer` option `mldsa44Key`).
+- `openKeystore` opens the saved identities (it was `resolveDefaultStore`).
+- `issueReplicaIdentity` gives each running copy of an agent its own DID
+  under one grant, and `checkIntentFreshness` runs the event-triggered intent
+  recheck on the Rust core.
+- The `Guard` option `log` is `true` by default; `false` turns the log line
+  off, and a function receives each line and decision.
 
 ## Modules quick-map
 
 | Module | Purpose |
 |---|---|
+| `core` | Loads the Rust core (`initCore`) |
 | `signer` | Credential issuance (Signer class) |
 | `verifier` | Verification (Verifier class) |
 | `vc` | `buildVouchCredential` |
@@ -225,7 +359,10 @@ the key in a sidecar and use the daemon client below.
 | `multikey` | Multikey encode / decode |
 | `jcs` | RFC 8785 canonicalization |
 | `status-list` | BitstringStatusList (issuer + verifier) |
+| `session-voucher` | `verifySessionVoucher`, `evaluateTrust` |
 | `guard` | The guard engine: `Guard`, `requireGuard`, `requireAll`, `checkRequest` |
 | `policy` | The policy file reader and rule matcher |
 | `vouch-client` | `SidecarClient`, the client for the sidecar |
+| `telemetry` | `enableTelemetry`, `disableTelemetry` (OpenTelemetry spans) |
+| `integrations/ai-sdk`, `integrations/mastra` | `signAiSdkTools`, `signMastraTools` |
 | `types` | TypeScript types |

@@ -82,8 +82,9 @@ One canonical Rust core (`vouch-core`) does the cryptography once, and every
 platform is a thin wrapper over it, so a credential signed anywhere verifies
 everywhere, byte for byte.
 
-- Python: `pip install vouch-protocol` (extras such as `[langchain]` or `[fastapi]` add what you use)
-- TypeScript and Go: the existing reference SDKs (`@vouch-protocol-official/sdk`, and the Go `vouch-sidecar`)
+- Python: `pip install vouch-protocol` (extras such as `[langchain]` or `[fastapi]` add what you use), which runs its verify, sign, delegation and guard rules on the core through an extension built into the package, with one ready-made wheel per platform
+- TypeScript: `npm install @vouch-protocol-official/sdk`, which runs its verify, sign, delegation and guard rules on the core through WebAssembly
+- Go: the Go module and the `vouch-sidecar` binary, which run the same rules on the core through cgo
 - Browser and Node.js (WebAssembly): `npm install @vouch-protocol-official/core-wasm`
 - Swift (iOS and macOS): the `VouchCore` Swift package, over the core via UniFFI
 - JVM (Java and Kotlin): the `io.github.vouch-protocol:vouch-core` Gradle module
@@ -101,6 +102,36 @@ process has no access to the private key; prompt injection cannot
 exfiltrate what isn't there. There is one sidecar, the Go `vouch-sidecar`
 binary, and it reads the policy file. Python (`vouch sidecar`) and TypeScript
 (`vouch-sidecar-ts`) only find and start it, and each has a small client.
+
+## Robotics
+
+Vouch Protocol covers robots and embodied agents with twenty-one open capabilities,
+built on the same Verifiable Credentials as everything above. The founding six are
+hardware-rooted identity (bound to a TPM or secure element), model and config
+provenance, physical capability scope (force, speed, a tighter cap near humans,
+zones, and shift windows, with narrow-only delegation), a robot-to-robot trust
+handshake, an encrypted tamper-evident black box with a verifiable kill switch,
+and a scannable offline passport. The other fifteen add a liveness heartbeat,
+credential revocation, an accountable safety record, perception provenance,
+delegation leases, physical quorum, the robot lifecycle, regulatory conformance,
+post-quantum signing, identity continuity across bodies, physical custody
+handoff, bounded access to infrastructure, fused-sensor provenance, wear and
+degradation attestation, and bystander-consent evidence. They are implemented in Python, TypeScript, Go, and the Rust core (which
+flows to the Swift, Kotlin/JVM, .NET, C/C++, and WebAssembly wrappers), so a
+robotics credential signed in any language verifies in every other. On ROS 2,
+the `vouch_ros2` action gate lets only signed actions that fit the robot's
+limits reach its actuators, from planners it trusts or under an operator's
+grant. Ready-made wheels cover 64-bit and 32-bit Raspberry Pi OS. See
+robotics.md.
+
+## Seeing what happened
+
+Vouch Protocol's own operations can show up in OpenTelemetry traces (sign,
+delegate, verify, guard, heartbeat), with no call arguments or keys on a span.
+`vouch history <did>` reads every local record about one agent and checks
+each one. A team that already runs SPIFFE or SPIRE can tie an agent to the
+workload it runs as, so a stolen credential sent from another workload is
+refused. See python-sdk.md.
 
 ## Repository
 

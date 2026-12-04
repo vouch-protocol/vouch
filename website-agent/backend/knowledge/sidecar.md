@@ -43,22 +43,32 @@ Even if the LLM is fully compromised, it cannot leak a key it never had.
 
 ## The one sidecar
 
-There is one sidecar: the Go binary `vouch-sidecar`. It is a small static
-program with no runtime dependencies. Python and TypeScript stacks use it
-through launchers and clients, so every language gets the same signing behavior.
+There is one sidecar: the Go binary `vouch-sidecar`. It runs its protocol
+rules on the shared Rust core, which is linked into the binary. Python and
+TypeScript stacks use it through launchers and clients, so every language gets
+the same signing behavior.
 
 Get the binary one of these ways:
 
-```bash
-go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest
-docker run ghcr.io/vouch-protocol/sidecar:latest        # the container image
-```
+- Download it from a `sidecar-v*` release at
+  https://github.com/vouch-protocol/vouch/releases. Each release has a binary
+  for Linux, macOS and Windows (`vouch-sidecar-linux-amd64`,
+  `vouch-sidecar-linux-arm64`, `vouch-sidecar-darwin-amd64`,
+  `vouch-sidecar-darwin-arm64`, `vouch-sidecar-windows-amd64.exe`) and a
+  `SHA256SUMS` file to check it against.
+- Run the container image: `docker run ghcr.io/vouch-protocol/sidecar:latest`.
+- Build it from source. This needs Rust, Go and a C compiler: run
+  `bash go-sidecar/build-native.sh`, then `go build ./cmd/vouch-sidecar` in
+  `go-sidecar`. (`go install` cannot build it, because the module download has
+  no Rust core to link.)
 
-or set `VOUCH_SIDECAR_BIN` to the path of a binary you already have.
-`vouch sidecar` (Python) and `npx vouch-sidecar-ts` (the TypeScript SDK) only
-find that binary and start it with the flags you give them. They look at
-`VOUCH_SIDECAR_BIN` first, then `vouch-sidecar` on the PATH, then where `go
-install` puts it.
+Or set `VOUCH_SIDECAR_BIN` to the path of a binary you already have.
+`vouch sidecar` (Python) and `npx vouch-sidecar-ts` (the TypeScript SDK) find
+that binary and start it with the flags you give them. They look at
+`VOUCH_SIDECAR_BIN` first, then `vouch-sidecar` on the PATH. When `vouch sidecar`
+finds none, it downloads the binary for your platform from the release, checks
+it against `SHA256SUMS`, keeps it in `~/.vouch/bin` and runs it. A binary that
+does not match is deleted and never run.
 
 ### Start it
 
@@ -111,7 +121,7 @@ in `~/.vouch/keys` (the only one there, or the one you name with `--did` or
 `VOUCH_DID`). `--key` (or `VOUCH_KEY`, and `--key` wins) names the key another
 way: a Multikey key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key
 version>`, the key itself, or `ephemeral[:<domain>]` for a throwaway key
-(`--dev` is the shorthand, with `--did`). With no key it does not start, and it
+that lasts one run. With no key it does not start, and it
 never makes up a lasting one. `vouch keys convert` turns an older key into the
 one key file format.
 
@@ -122,7 +132,8 @@ locked, it refuses to start, so a locked file swapped for an unlocked one is
 noticed. A locked file passed with `--key` is refused: keep it in the keystore.
 
 The flags that remain are `--policy`, `--host`, `--port`, `--did`, `--key`,
-`--kms`, `--dev`, `--otel-endpoint`, `--verbose` and `-s/--sensitive`. A key setting
+`--otel-endpoint` and `--verbose` (`-s` / `--sensitive` stops the start in
+this release). A key setting
 from before release 4.0 that is still set stops the start, by name, with what
 replaces it. The old flags `--allowlist`,
 `--default-validity`, `--max-validity`, `--hybrid`, `--consent` and
@@ -227,10 +238,25 @@ vouch run -- python agent.py
 Inside the fence the agent can reach its workspace (the current folder, or
 `--workspace DIR`), the system folders a program needs to start, a private
 temporary folder, and the paths you add with `--ro`, `--rx` or `--rw`. The
-kernel refuses every other file access, for the agent and for every process
-it starts. The Vouch Protocol key store (`~/.vouch`) is always outside, and a
-fence that would contain it is refused. `VOUCH_*` environment variables that
-carry key material are removed before the agent starts.
+kernel refuses opening, writing, renaming and removing any other file, for
+the agent and for every process it starts. The Vouch Protocol key store
+(`~/.vouch`) is always outside, and a fence that would contain it is refused.
+`VOUCH_*` environment variables that carry key material are removed before
+the agent starts.
+
+A small system call filter refuses what Landlock does not check: changing a
+file's owner or extended attributes (and io_uring), btrfs and bcachefs
+subvolume commands, fscrypt key changes, System V IPC, POSIX message queues
+and the kernel keyring. Local services stay closed by default: the agent
+makes no Unix sockets other than connected pairs, and `SSH_AUTH_SOCK`,
+`DBUS_SESSION_BUS_ADDRESS` and `GPG_AGENT_INFO` are removed, because the
+session bus or an SSH or GPG agent could act for it outside the fence.
+`--allow-local-services` opens them.
+
+The fence leaves the network open, and the agent can change the permission
+bits and times of files it can name. When the agent ends, `vouch run` says if
+it changed the workspace's `.git/config`, `.git/hooks` or `.gitmodules`, which
+git runs commands from the next time you use it there.
 
 Run the sidecar outside the fence as usual. The agent still calls it on
 `localhost:8877` to sign.
@@ -255,8 +281,8 @@ kernel can go further and enforce what the agent's signed credential allows.
 ### Local development
 
 Run the sidecar on `localhost:8877`. Application calls `http://localhost:8877/sign`.
-With `--dev --did did:web:localhost` it signs with a key that lasts for that run
-only.
+With `VOUCH_KEY=ephemeral` and `--did did:web:localhost` it signs with a key that
+lasts for that run only.
 
 ### Docker Compose
 
@@ -288,7 +314,7 @@ only by their owner, so the sidecar container runs as your own user.
 
 The image is published at `ghcr.io/vouch-protocol/sidecar`, with a tag
 for each release (such as `0.3.0`) and `latest`. It works on Intel and
-Arm machines, runs one static binary, and is signed with cosign and a
+Arm machines, runs one binary, and is signed with cosign and a
 build provenance record. Check an image with
 `gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.4.0 --repo vouch-protocol/vouch`.
 
@@ -338,25 +364,25 @@ is checked against the key's public half before it is used.
 **macOS / Linux**
 
 ```bash
-vouch-sidecar --kms aws:alias/vouch-agent --did did:web:agent.example.com
-vouch-sidecar --kms gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1
+vouch-sidecar --key kms:aws:alias/vouch-agent --did did:web:agent.example.com
+vouch-sidecar --key kms:gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
-.\vouch-sidecar.exe --kms aws:alias/vouch-agent --did did:web:agent.example.com
-.\vouch-sidecar.exe --kms gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1
+.\vouch-sidecar.exe --key kms:aws:alias/vouch-agent --did did:web:agent.example.com
+.\vouch-sidecar.exe --key kms:gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1
 ```
 
-`--kms` is the shorthand for `--key kms:aws:<key>` or `--key kms:gcp:<key
-version>`, and `VOUCH_KEY=kms:aws:alias/vouch-agent` works too. The sidecar uses
+`VOUCH_KEY=kms:aws:alias/vouch-agent` (or `kms:gcp:<key version>`) does the
+same, and `--key` wins when both are set. The sidecar uses
 the usual AWS credential chain, or Google application default credentials.
 
 - Without `--did`, the cloud key signs as a `did:key` of its public key. A
   `--did` that is the did:key of a different key is refused.
-- `--kms` cannot be combined with `--key`, `--dev` or `signing.hybrid`, and
-  not with `-s/--sensitive` either. A cloud key signs Ed25519 proofs only, so
+- A cloud key cannot be combined with `signing.hybrid`. A cloud key signs
+  Ed25519 proofs only, so
   `/sign/hybrid` with a cloud key answers 409. The post-quantum key stays with a
   saved identity.
 - AWS: make the key with key spec `ECC_NIST_EDWARDS25519` and key usage
@@ -393,33 +419,6 @@ provider = RotatingKeyProvider(backend="aws-kms", key_id="alias/vouch-agent-prod
                                region="us-east-1", did="did:web:agent.example.com")
 signer = provider.get_signer()
 ```
-
-### HSM-backed sidecar (commercial Pro)
-
-For FIPS 140-3 compliance, point at an HSM (Thales Luna, AWS CloudHSM,
-Azure Dedicated HSM, etc.). The Pro tier ships HSM integration; the
-OSS sidecar supports software keys and cloud keys in AWS KMS and Google Cloud KMS.
-
-## Signing in sensitive mode
-
-If the path from sidecar to caller is over a network (e.g., calling
-from a separate service), enable `--sensitive` to wrap responses in
-JWE so the credential is encrypted in flight:
-
-**macOS / Linux**
-
-```bash
-./vouch-sidecar --did ... --sensitive
-```
-
-**Windows (PowerShell)**
-
-```powershell
-.\vouch-sidecar.exe --did ... --sensitive
-```
-
-Caller decrypts with its pre-shared key. Typically used in
-zero-trust networking environments where TLS is not enough.
 
 ## Why the sidecar should be small
 
@@ -460,7 +459,7 @@ SDK signer directly.
 **Q: Can I run one sidecar for many agents?**
 A: Run one sidecar per agent identity. Each sidecar process signs as one
 DID: the identity it starts with, from the keystore (the only one there,
-or the one you name with `--did`), a `--key` file, or a cloud key (`--kms`). For several agents, start one sidecar each, for
+or the one you name with `--did`), a `--key` file, or a cloud key (`kms:`). For several agents, start one sidecar each, for
 example one container per agent, each with its own key mount or its own
 `--did`. On one host, give each its own `--port`. That way each agent's
 key sits in its own process, away from the other agents.

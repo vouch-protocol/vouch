@@ -2,7 +2,7 @@
 
 **Continuous State Verifiability for Autonomous AI Agents**
 
-*Companion to the W3C CG Report, 31 May 2026 (v1.6.2)*
+*Companion to the W3C CG Report, 4 December 2026 (v1.7)*
 
 ---
 
@@ -64,6 +64,6 @@ On top of these primitives, Vouch contributes:
 **Authors**: Ramprasad Gaddam (Vouch Protocol), Manu Sporny (Digital Bazaar)
 **Co-sponsor**: Manu Sporny (Digital Bazaar), msporny@digitalbazaar.com
 **Repository**: https://github.com/vouch-protocol/vouch
-**Full specification**: https://vouch-protocol.com/specs/CG-REPORT/2026-05-31/
-**Tagged release (GitHub)**: https://github.com/vouch-protocol/vouch/releases/tag/v1.6.2
+**Full specification**: https://vouch-protocol.com/specs/CG-REPORT/2026-12-04/
+**Releases (GitHub)**: https://github.com/vouch-protocol/vouch/releases
 **License**: Apache License 2.0 (reference implementations); CC0 (60-disclosure prior-art portfolio). Specification contributions are governed by the W3C Community Contributor License Agreement.

@@ -5,7 +5,7 @@ hand. Both take about five minutes.
 
 ## Fastest start, no code
 
-If you just want Vouch working without writing any code:
+If you just want Vouch Protocol working without writing any code:
 
 ```bash
 # Install on Linux or macOS (on Windows: pip install vouch-protocol)
@@ -61,11 +61,11 @@ be signed.
 ```python
 from vouch import sign_tools, verify, current_credential
 
-# Your normal tool. It says nothing about Vouch.
+# Your normal tool. It says nothing about Vouch Protocol.
 def charge_invoice(invoice_id, amount):
     return f"charged {amount} on {invoice_id}"
 
-# The one line that adds Vouch: wrap your tools. Every call is now signed in
+# The one line that adds Vouch Protocol: wrap your tools. Every call is now signed in
 # Python before it runs. Identity is resolved automatically from the keystore
 # that `vouch init` wrote (or from VOUCH_KEY / VOUCH_DID).
 agent_tools = sign_tools([charge_invoice])
@@ -73,9 +73,11 @@ agent_tools = sign_tools([charge_invoice])
 # When a tool runs, the signed credential is available without any plumbing.
 agent_tools[0]("INV-42", 99.0)
 
-# Receiving side: verify in one line. The issuer's key is found from its DID
-# (offline for a did:key, from its DID document for a did:web).
-ok, passport = verify(current_credential())
+# Receiving side: verify in one line. Name the issuers you trust: a did:key
+# is accepted once it is listed (or its key is passed), and a did:web is read
+# from its DID document. Here the agent is your own.
+credential = current_credential()
+ok, passport = verify(credential, trusted_roots=[credential["issuer"]])
 assert ok
 ```
 
@@ -86,8 +88,10 @@ replayed. Calling `verify` a second time on the same credential returns
 
 `sign_tools` works for plain functions and, through the extras (`pip install
 "vouch-protocol[langchain]"` and so on), for CrewAI, LangChain, LangGraph,
-AutoGen, AutoGPT, OpenAI, Vertex AI, Google, and ADK tools. See `integrations.md`
-for per-framework one-liners and `autosign()`.
+AutoGen, AutoGPT, OpenAI, Vertex AI, Google, and ADK tools. Microsoft Agent
+Framework, Pydantic AI, AWS Strands, LlamaIndex and the Claude Agent SDK have
+their own `sign_tools` under `vouch.integrations`. See `integrations.md` for
+per-framework one-liners and `autosign()`.
 
 ## Python: sign a single credential by hand
 
@@ -167,13 +171,18 @@ one action:
 ```
 
 (`vouch policy init` writes a starter file you can edit, and `vouch policy check`
-tells you if a file is right.) Then get the binary and run it. `--dev` gives it a
-throwaway key for this run, and it finds `./vouch-policy.json` on its own:
+tells you if a file is right.) Then get the binary and run it. `VOUCH_KEY=ephemeral`
+gives it a throwaway key for this run, and it finds `./vouch-policy.json` on its own:
 
 ```bash
-go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest
-vouch-sidecar --did did:web:agent.example.com --port 8877 --dev
+# Download vouch-sidecar for your platform from a sidecar-v* release
+# (https://github.com/vouch-protocol/vouch/releases) and check it against the
+# release's SHA256SUMS, or use the container image ghcr.io/vouch-protocol/sidecar.
+VOUCH_KEY=ephemeral vouch-sidecar --did did:web:agent.example.com --port 8877
 ```
+
+From Python, `VOUCH_KEY=ephemeral vouch sidecar --did did:web:agent.example.com --port 8877`
+does the same, and downloads and checks the binary for you the first time.
 
 Once you have run `vouch init`, plain `vouch-sidecar` signs as that saved
 identity.

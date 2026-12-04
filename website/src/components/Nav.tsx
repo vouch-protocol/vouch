@@ -11,6 +11,7 @@ const LINKS = [
     { href: '/robotics/', label: 'Robotics' },
     { href: '/onboard/', label: 'Onboard' },
     { href: '/tools/', label: 'Tools' },
+    { href: '/reference/', label: 'Reference' },
     { href: '/support/', label: 'Support' },
 ];
 

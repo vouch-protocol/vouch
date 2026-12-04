@@ -67,12 +67,17 @@ credential = issuer.sign(
 
 hosted = {}   # stands in for the web server that serves the list
 hosted[LIST_URL] = issuer.sign_status_list(status_list)
-ok, _ = vouch.verify(credential, status_fetch=hosted.get, replay_store=False)
+# A did:key is trusted only when you name it: list the issuer.
+ok, _ = vouch.verify(
+    credential, trusted_roots=[issuer.did], status_fetch=hosted.get, replay_store=False
+)
 print(ok)   # True
 
 status_list.revoke(index)
 hosted[LIST_URL] = issuer.sign_status_list(status_list)
-outcome = vouch.verify(credential, status_fetch=hosted.get, replay_store=False)
+outcome = vouch.verify(
+    credential, trusted_roots=[issuer.did], status_fetch=hosted.get, replay_store=False
+)
 print(outcome[0], outcome.reason)   # False revoked
 ```
 
@@ -290,6 +295,14 @@ bitstring, not the gzip envelope, so all three interop cleanly.
 
 Most production deployments run both: DID registry for blanket kill
 switches, BitstringStatusList for surgical per-credential operations.
+
+## The status list rules run on the core
+
+Reading a status list (which keys to ask for, the list's checks, the bit and
+the decoding) runs on the Rust core in every SDK: C ABI
+`vouch_status_list_rules`, WASM `statusListRules`. A fetched list is cached
+only after it passed those checks, so a bad list is never served from the
+cache.
 
 ## Cache TTL tuning
 

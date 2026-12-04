@@ -10,8 +10,10 @@ including the private keys that sign on its behalf.
 
 `vouch run` starts the agent inside a fence. The Linux kernel then lets it reach
 its workspace, the system folders a program needs to start, and the paths you
-list. Every other file access is refused by the kernel, for the agent and for
-every process it starts, for as long as they live.
+list. Opening, creating, writing, renaming and removing any other file is
+refused by the kernel, for the agent and for every process it starts, for as
+long as they live. Section 3 says exactly what else the fence refuses and what
+it leaves open, such as the network.
 
 The Vouch Protocol key store is always outside the fence. That is the Identity
 Sidecar idea held in place by the operating system: the agent reasons and asks,
@@ -58,6 +60,90 @@ Two more things happen before the agent starts:
 - File descriptors the launcher inherited are closed, so an open handle cannot
   carry a file across the fence.
 
+### What else the fence refuses
+
+Landlock checks opening, creating, writing, renaming and removing files. A
+small system call filter refuses more of what could change your files or reach
+your other programs without those checks:
+
+- changing a file's owner (`chown` in every form) and setting or removing
+  its extended attributes, and so its ACLs, in every form. io_uring, which
+  can set extended attributes past the filter, is refused entirely;
+- making, snapshotting or removing a btrfs or bcachefs subvolume, and
+  changing a btrfs subvolume's flags or received-from record. A subvolume
+  looks like a folder, but these commands skip the folder checks: a snapshot
+  could copy files the agent wrote into a folder it may only read, and
+  removing a subvolume deletes everything in it;
+- changing a file's flags (what `chattr` changes), its extended flags or
+  project id, its version number (`FS_IOC_SETVERSION`, and ext4's own
+  `EXT4_IOC_SETVERSION`), or its encryption policy, turning on fs-verity,
+  and resetting bcachefs's inherited file options. These work through a file
+  opened only for reading. `file_setattr()`, a system call in Linux 6.17 and
+  newer that changes extended flags and project id by path, is refused too;
+- adding or removing a file system encryption key (fscrypt). Removing the
+  key of an encrypted home folder would lock every file in it, for every
+  program of yours, until you unlock it again;
+- System V shared memory, semaphores and message queues, POSIX message
+  queues (`mq_open` and the rest), and the kernel keyring (`add_key`,
+  `request_key`, `keyctl`), entirely. They are not files, so Landlock does
+  not see them, and your other programs keep data and secrets there. POSIX
+  shared memory and named semaphores are files in `/dev/shm` and follow the
+  fence;
+- local services. A service on your machine acts for you outside the fence:
+  over the session bus, `systemd-run --user` would run any command unfenced,
+  and an SSH or GPG agent signs with your keys. So the agent makes no Unix
+  sockets other than connected pairs (`socketpair`, stream or sequenced),
+  and the launcher removes `SSH_AUTH_SOCK`, `DBUS_SESSION_BUS_ADDRESS` and
+  `GPG_AGENT_INFO` from its environment. `--allow-local-services` leaves
+  both open, for an agent you trust to use them.
+
+On Linux 6.12 and newer (Landlock ABI 6) the fence also keeps signals, and
+connections to abstract Unix sockets, inside the fence, so the agent cannot
+stop or disturb your other programs. With `--allow-local-services`, abstract
+Unix sockets stay open.
+
+The filter is written for x86-64 and 64-bit Arm. It also refuses system calls
+made for another architecture, so 32-bit programs do not run inside the
+fence.
+
+Some programs fail inside the fence because of it: the `chown`, `chgrp`,
+`setfacl` and `setfattr` commands; programs that need io_uring and do not fall
+back to ordinary calls; programs that keep credentials in the kernel keyring,
+such as Kerberos with a `KEYRING:` credential cache; programs that use System V
+IPC or POSIX message queues; and, unless you pass `--allow-local-services`,
+anything that talks to a local service, such as `ssh-add`, git over SSH with
+keys in an SSH agent, `gpg` signing, `docker`, `systemctl --user` or
+`notify-send`. Copying tools that try to keep extended attributes or ACLs (for
+example `cp -a`) may warn that they could not.
+
+### What the fence leaves open
+
+These stay open, and the agent can use them:
+
+- the network. The agent can connect to any host and port over TCP and UDP,
+  including services on this machine that listen on a TCP port, such as a
+  database or a local web page;
+- the mode and times of any file it can name, inside the fence or not,
+  read-only paths such as a `--rx` toolchain included: `chmod`, `fchmod`,
+  `utime` and `utimensat` work. So the agent could make one of your files
+  readable to other users, or make `ssh` refuse a key whose mode it changed.
+  Build tools, git, `python -m venv` and archivers need these calls, so the
+  fence allows them;
+- signals to your other programs, on kernels before Linux 6.12;
+- what your files look like from outside. For a file whose path it knows or
+  guesses, the agent can read its size, times, owner and mode (`stat`), a
+  symbolic link's target (`readlink`), and its extended attribute names and
+  values. It cannot list a folder outside the fence, but it can watch one
+  with `inotify` and learn the names of files made, opened, changed and
+  removed there;
+- the workspace's git files. The workspace is the agent's, `.git` included,
+  and git runs commands named in `.git/config` (such as `core.fsmonitor`),
+  in `.git/hooks` and through `.gitmodules` the next time you use git in that
+  folder, outside the fence. After the agent ends, `vouch run` compares those
+  files with how they were before it started. If any changed, it says so and
+  lists them under `gitChanged` in the report: check them before you run
+  git there.
+
 ## 4. Options
 
 | Option | Meaning |
@@ -72,6 +158,7 @@ Two more things happen before the agent starts:
 | `--report FILE` | Write a JSON record of the fence that was applied |
 | `--plan` | Print the fence and exit |
 | `--allow-unfenced` | Run the command on a machine that cannot enforce the fence |
+| `--allow-local-services` | Let the agent reach local services over Unix sockets (section 3) |
 
 `--ro`, `--rx`, `--rw`, `--protect` and `--drop-env` can be repeated.
 
@@ -121,6 +208,9 @@ The record has this shape:
   "covers": ["filesystem"],
   "landlockAbi": {"kernel": 3, "used": 3},
   "noNewPrivileges": true,
+  "syscallFilter": "fence",
+  "localServices": false,
+  "landlockScopes": ["abstract-unix-socket", "signal"],
   "workspace": "/home/alice/project",
   "paths": [
     {"path": "/home/alice/project", "access": "workspace", "directory": true},
@@ -137,7 +227,12 @@ The record has this shape:
 ```
 
 The record keeps the program's path and digest and the number of arguments.
-Argument values stay out, since they can hold secrets.
+Argument values stay out, since they can hold secrets. `syscallFilter` is
+`"fence"` when the system call filter of section 3 was applied, and `"off"` on
+a machine it is not written for. `localServices` says whether
+`--allow-local-services` was given, and `landlockScopes` appears on Linux 6.12
+and newer. `gitChanged`, added when the agent ends, lists the workspace's git
+files the agent changed (section 3).
 
 ## 6. From Python
 
@@ -163,8 +258,8 @@ fence cannot be enforced on this machine.
 
 The fence uses Landlock, a security module built into Linux. A process hands the
 kernel a list of paths with the access allowed on each, then asks the kernel to
-apply that list to itself. From then on the kernel checks every file access
-against the list. The list can be tightened later and never loosened, and every
+apply that list to itself. From then on the kernel checks every file open,
+create, rename and removal against the list. The list can be tightened later and never loosened, and every
 child process inherits it.
 
 `vouch run` splits into two processes:
@@ -172,10 +267,11 @@ child process inherits it.
 1. The launcher resolves the paths, checks that none of them reaches the key
    store, and builds the list in the kernel.
 2. A child process applies the list to itself, gives up the ability to gain
-   privileges, and then becomes your command. The fence is in place before the
-   command's first instruction.
+   privileges, installs the system call filter, and then becomes your
+   command. The fence is in place before the command's first instruction.
 
 The launcher stays outside the fence, waits, and returns the agent's exit code.
+When the agent ends, it checks the workspace's git files (section 3).
 
 The agent runs in a session of its own, with no controlling terminal, so it
 cannot type into the terminal you started it from. The launcher passes

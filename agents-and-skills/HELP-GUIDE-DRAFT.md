@@ -2,93 +2,73 @@
 
 Long-form help content for the website. Probable home: a new page under
 `/help/ai-assistants` (or merged into the existing `/help` route) for
-the four AI surfaces, plus a section in `/help/sidecars` for sidecar
-tiering. Show the user this file before merging.
+the four AI surfaces, plus a section in `/help/sidecars` for the sidecar. Show the user this file before merging.
 
 ---
 
-# Part 1: Pick your sidecar
+# Part 1: Run the sidecar
 
-The Vouch sidecar holds the agent's signing key. Three implementations
-ship today (Go, Python, TypeScript) and they are not interchangeable in
-production. Pick by use case, not by language preference.
+The Vouch Protocol sidecar holds the agent's signing key, so the model that asks for
+signatures never has it. There is one sidecar, the Go binary `vouch-sidecar`,
+and every language reaches it the same way.
 
-## The tier table
+## What you use from each language
 
-| Tier | Language | Use case | Key storage | When to pick |
-|---|---|---|---|---|
-| Production | **Go** | Real deployments | KMS / HSM / file | You will be audited. You want a small static binary. You need FIPS 140-3, sensitive-mode JWE, or KMS integration. |
-| Lightweight | **Python** | Self-hosted, non-regulated | File or env | Your stack is already Python; ops simplicity matters more than minimal attack surface. |
-| Lightweight | **TypeScript** | Self-hosted, non-regulated | File or env | Your stack is already Node; you want the sidecar in the same runtime family. |
-| Dev | **Python `dev_sidecar`** | Local development only | Ephemeral, in-memory | You are iterating on the SDK or building a demo. Never run in production. |
+| From | Start the sidecar | Ask it to sign |
+|---|---|---|
+| Go, or any language | `vouch-sidecar --policy vouch-policy.json` (or the container image `ghcr.io/vouch-protocol/sidecar`) | `POST /sign` over HTTP |
+| Python | `vouch sidecar` (finds and starts the binary) | `vouch.servers.sidecar.SidecarClient` |
+| TypeScript | `npx vouch-sidecar-ts` (finds and starts the binary) | `SidecarClient` from `@vouch-protocol-official/sdk` |
 
-Rule of thumb: **if your auditor will ask about the sidecar, run the
-Go one.**
+Python and TypeScript do not carry sidecars of their own. They are launchers
+that look at `VOUCH_SIDECAR_BIN` first, then `vouch-sidecar` on the PATH. Get
+the binary from a `sidecar-v*` release on GitHub (one per platform, with a
+`SHA256SUMS` file to check it against), the container image, or build it from
+`go-sidecar/` with `build-native.sh`.
 
-## Why the tiering
+## What it needs
 
-The sidecar is security-critical. The smaller and more auditable its
-code surface, the better it does its job (which is to hold the signing
-key away from the LLM). The Go binary is a few thousand lines of
-audited code with no runtime dependencies; the Python and TypeScript
-sidecars necessarily bring in their language runtimes and a web
-framework. That is a real difference.
+- A policy file. `vouch policy init` writes a starter and `vouch policy check`
+  lists every problem in one. The sidecar signs only what the policy's `rules`
+  allow for its own DID.
+- A key, named by `VOUCH_KEY` (or `--key`): a key file, `keyring:<did>`, a
+  cloud key (`kms:aws:<key>` or `kms:gcp:<key version>`), the key itself, or
+  `ephemeral[:<domain>]` for development. `VOUCH_KEY_PASSPHRASE` opens a
+  locked identity and `VOUCH_DID` picks an identity when a keystore holds
+  more than one.
 
-We ship Python and TypeScript sidecars anyway because:
-- Local development should not require installing a Go toolchain.
-- Operationally simpler one-language stacks are valuable for teams who
-  cannot adopt Go for sidecar deployment.
-- Reference implementations in three languages prove the protocol is
-  not tied to one runtime.
+The post-quantum proof set is `POST /sign/hybrid`, and `signing.hybrid` in the
+policy turns it on for the sidecar. Each sidecar process signs as one DID.
+Heartbeat session validation runs in a separate service, `vouch validator`.
 
-## What stays out of the lightweight sidecars
+## The HTTP API
 
-To keep them minimal, the Python and TypeScript sidecars intentionally
-omit:
-
-- Post-quantum signing (the `eddsa-jcs-2022` plus `mldsa44-jcs-2024` proof set)
-- KMS / HSM key integration
-- Sensitive-mode JWE wrapping (ML-KEM 768)
-- Heartbeat session validation
-- Multi-tenancy (one DID per sidecar process)
-
-If you need any of those, switch to the Go sidecar. That switch is the
-design intent, not a workaround.
-
-## Cross-language equivalence
-
-All three sidecars expose the same HTTP API:
-
-- `GET  /health`: liveness probe
-- `GET  /did`: the sidecar's DID
-- `GET  /.well-known/did.json`: DID Document (optional, dev-friendly)
+- `GET  /health`: readiness, the DID, the key source and the validity settings
+- `GET  /did`: the sidecar's DID and its verification method
+- `GET  /pubkey`: the public keys as Multikeys
+- `GET  /.well-known/did.json`: the DID Document for the signing key
 - `POST /sign`: sign an intent, return a Verifiable Credential
+- `POST /sign/hybrid`: the same, with the post-quantum proof set
+- `POST /sign/content`: sign page content for the browser extension
 
-A contract test suite (`test-vectors/sidecar-contract/`) verifies that
-each implementation accepts and rejects the same inputs and emits
-semantically equivalent credentials. CI runs the suite against all
-three on every commit.
-
-## Switching tiers
-
-The HTTP API is identical, so an agent that talks to the Python sidecar
-can talk to the Go sidecar with one env-var change:
+## Pointing an agent at it
 
 **macOS / Linux**
 
 ```bash
-export VOUCH_SIDECAR_URL=http://localhost:8877  # same on all three
+export VOUCH_SIDECAR_URL=http://localhost:8877
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
-$env:VOUCH_SIDECAR_URL = "http://localhost:8877"  # same on all three
+$env:VOUCH_SIDECAR_URL = "http://localhost:8877"
 ```
 
-The agent code does not change. The DID changes (production agents use
-a real did:web rooted on your domain), and the key material changes
-(production loads from KMS).
+The agent code does not change between a development key and a production
+one. The DID changes (production agents use a DID rooted on your domain), and
+the key material changes (production loads from a key file, the keyring or a
+cloud key service).
 
 ---
 
@@ -118,13 +98,13 @@ already use; all four route to the same canonical documentation.
 All four assistants carry the same robotics knowledge, including the two
 worked accountability flows:
 
-- **Regulatory evidence pack** — assemble a robot's signed credentials
+- **Regulatory evidence pack**: assemble a robot's signed credentials
   and check them against all five built-in conformance profiles (EU AI
   Act high-risk, ISO 10218, ISO/TS 15066, EU Machinery Regulation
   2023/1230, UL 3300), then sign one verifiable conformance attestation
   per profile. Runnable: `examples/robotics_ai_act_evidence_pack.py`
   (TypeScript, Go, and Rust ports included).
-- **VLA accountability loop** — wrap a vision-language-action planner
+- **VLA accountability loop**: wrap a vision-language-action planner
   (such as Gemini Robotics ER 2) in verified model provenance on load, a
   pre-actuation physical scope gate, and a tamper-evident black box.
   Runnable: `examples/robotics_vla_accountability_loop.py`.
@@ -580,8 +560,6 @@ at the application layer before sealing.
 - The "agent.example.com" host in code blocks is a placeholder; if you
   prefer "agent.vouch-protocol.com" use that consistently. Same for
   any other example DID.
-- The "Pro tier adds FIPS 140-3" line in Part 1 is a forward-looking
-  commitment; reword if you don't want a public mention yet.
 - Numbers (five allow-listed actions, ten knowledge files, eleven
   reference files, three processes) are tied to the current package
   contents; re-verify before publication.

@@ -1,6 +1,6 @@
 # AI Assistants: Claude Skill, OpenAI GPT, Gemini Gem, Vouch Assistant
 
-Vouch ships four AI surfaces that help developers integrate the protocol.
+Vouch Protocol ships four AI surfaces that help developers integrate the protocol.
 They share one canonical knowledge base, so answers are consistent
 across them.
 
@@ -15,10 +15,10 @@ across them.
 
 ## Claude Skill
 
-A drop-in skill for Claude Code that teaches Claude the Vouch SDK
+A drop-in skill for Claude Code that teaches Claude the Vouch Protocol SDK
 shapes, DID conventions, cryptosuite identifiers, and integration
 patterns. The skill is a directory of Markdown reference files;
-Claude reads the matching file before answering Vouch questions.
+Claude reads the matching file before answering Vouch Protocol questions.
 
 ### Install
 
@@ -44,11 +44,11 @@ Restart Claude Code and run `/skills` to confirm. You should see
 Phrases that load the skill: `vouch-protocol`, `did:web`, `eddsa-jcs-2022`,
 `mldsa44-jcs-2024`, `BitstringStatusList`, `SessionVoucher`,
 `Heartbeat Protocol`, and natural-language variants like "sign a credential
-with Vouch" or "verify a Vouch credential".
+with Vouch Protocol" or "verify a Vouch Protocol credential".
 
 ### What's in the skill
 
-Twenty-eight reference files, one per topic: the SDKs (`python-sdk.md`,
+Thirty-one reference files, one per topic: the SDKs (`python-sdk.md`,
 `typescript-sdk.md`, `go-sidecar.md`, `language-sdks.md`), the core protocol
 (`credential-format.md`, `delegation.md`, `revocation.md`, `post-quantum.md`,
 `root-of-trust.md`, `did-webvh.md`, `threshold-signing.md`,
@@ -56,8 +56,9 @@ Twenty-eight reference files, one per topic: the SDKs (`python-sdk.md`,
 (`state-verifiability.md`, `accountable-autonomy.md`, `budgets-limits-audit.md`,
 `pacing-profile.md`, `outcome-evidence.md`, `reputation-evidence.md`,
 `conformance.md`, `robotics.md`), and `overview.md`, `quickstart.md`,
-`integrations.md`, `sidecar.md`, `troubleshooting.md`, plus
-`agent-trust-index.md` and `verified-contributor.md`. Plus
+`integrations.md`, `sidecar.md`, `sidecar-tiers.md`, `disconnected-edge.md`,
+`troubleshooting.md`, plus `agent-trust-index.md`, `verified-contributor.md` and
+`ai-assistants.md` (this file). Plus
 `SKILL.md` (the manifest) and `README.md` (install steps).
 
 ### Updating
@@ -76,7 +77,7 @@ cd $env:USERPROFILE\.claude\skills\vouch-protocol
 git pull
 ```
 
-The skill versions with the protocol. Pull whenever Vouch releases
+The skill versions with the protocol. Pull whenever Vouch Protocol releases
 a new cryptosuite or SDK shape.
 
 ### Claude Desktop / web app
@@ -102,7 +103,7 @@ who needs one builds and owns their own.
 4. Upload all files in `openai-gpt/knowledge/` to the Knowledge section.
 5. Capabilities: enable Web Browsing and Code Interpreter.
 6. Optionally add Actions: paste `actions.yaml`, configure auth per
-   `actions-auth.md`. This lets the GPT call the hosted Vouch
+   `actions-auth.md`. This lets the GPT call the hosted Vouch Protocol
    Assistant's `/act` endpoint.
 7. Save as Only me (private), Anyone with the link, or Public.
 
@@ -114,13 +115,13 @@ the repo lets each team build a version it controls, audits, and updates.
 
 ### Requires
 
-ChatGPT Plus, Team, or Enterprise. The Vouch content also works as
+ChatGPT Plus, Team, or Enterprise. The Vouch Protocol content also works as
 plain instructions in a free ChatGPT session, you just lose the
 Knowledge file feature.
 
 ## Gemini Gem
 
-A Gem (Google's Custom GPT equivalent) configured for Vouch. It uses
+A Gem (Google's Custom GPT equivalent) configured for Vouch Protocol. It uses
 Google Workspace tools when relevant: Docs, Sheets, Gmail, Calendar,
 Search.
 
@@ -153,10 +154,23 @@ write.
 The Gem confirms before any Workspace write. It will draft, show you
 the draft, then ask before creating or sending.
 
+## Gemini CLI and Antigravity CLI
+
+The `gemini-extension/` folder installs in both Google terminal agents and connects them to `vouch-mcp-signer`, the Vouch Protocol MCP server. The signing key stays in the server's process, so the model only sees signed credentials.
+
+```bash
+pip install vouch-mcp-signer   # the MCP server
+vouch init -y                  # an identity in ~/.vouch
+vouch policy init              # ./vouch-policy.json: what this agent may sign
+gemini extensions install https://github.com/vouch-protocol/vouch --path gemini-extension
+```
+
+For the Antigravity CLI, install the same folder as a plugin: `agy plugin install <path to gemini-extension>`, then `agy plugin enable vouch`. It brings an always-on rule and three skills: `vouch-sign`, `vouch-identity` and `vouch-session`. At install, both ask for `VOUCH_KEY` and `VOUCH_KEY_PASSPHRASE` (kept in the keychain), `VOUCH_DID`, `VOUCH_POLICY` and `VOUCH_DIR`.
+
 ## Vouch Assistant (the chat on the website)
 
 The chat helper on vouch-protocol.org and the mobile app. Answers
-questions about Vouch and signs real Vouch credentials when you ask
+questions about Vouch Protocol and signs real Vouch Protocol credentials when you ask
 it to. It is open source under `website-agent/` in the repo.
 
 ### Built from
@@ -164,7 +178,7 @@ it to. It is open source under `website-agent/` in the repo.
 - LLM: Anthropic by default (configurable: OpenAI, Gemini)
 - RAG: in-process TF-IDF index over the canonical docs
 - Web framework: FastAPI streamed via Server-Sent Events
-- Signing: the Vouch Python SDK behind a small dev sidecar
+- Signing: the Vouch Protocol Python SDK behind a small dev sidecar
 - Frontend: a React chat component mounted in the Next.js site
 - Audit log: append-only JSONL of every signed credential
 
@@ -173,7 +187,7 @@ it to. It is open source under `website-agent/` in the repo.
 - Answer questions about the protocol, SDKs, and integrations from
   the canonical docs.
 - Walk through verification errors step by step.
-- Sign a real Vouch credential for a small allow-list of demo actions:
+- Sign a real Vouch Protocol credential for a small allow-list of demo actions:
   answer_question, share_quickstart, generate_starter, open_github_issue,
   send_email. Each signed credential renders inline as a card with the
   issuer DID, intent, cryptosuite, and a Show raw JSON toggle.
@@ -188,7 +202,7 @@ call `vouch.verify(credential)`. The issuer key resolves from that DID.
 Other agents can talk to it over A2A. `POST /a2a` takes a JSON-RPC 2.0
 `message/send` request with text parts. It answers through the same retrieval
 and model path as the chat, with the same 4000-character limit. The reply
-carries its signed Vouch credential in `metadata.vouchCredential`. No actions
+carries its signed Vouch Protocol credential in `metadata.vouchCredential`. No actions
 are reachable through this endpoint.
 
 Its A2A agent card is at `/.well-known/agent-card.json`. The card is signed
@@ -219,7 +233,7 @@ matching API key.
 
 ## Which one should I use?
 
-- You're integrating Vouch into your code right now -> **Claude Skill**
+- You're integrating Vouch Protocol into your code right now -> **Claude Skill**
 - You want to try Vouch in your browser, fast -> **Vouch Assistant**
 - Your team lives in ChatGPT -> **OpenAI Custom GPT**
 - Your team lives in Google Workspace -> **Gemini Gem**

@@ -104,8 +104,8 @@ function ComingSoon() {
                         </span>
                     </li>
                     <li>
-                        <a className="border-b border-ink text-ink no-underline" href="/docs">
-                            vouch-protocol.org/docs
+                        <a className="border-b border-ink text-ink no-underline" href="/help/">
+                            vouch-protocol.org/help
                         </a>
                         <span className="block normal-case tracking-normal text-[0.85rem] text-ink-faint mt-1 font-serif italic">
                             self-serve reference

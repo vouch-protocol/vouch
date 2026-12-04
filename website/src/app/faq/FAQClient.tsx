@@ -8,8 +8,8 @@ import OSCodeBlock from '@/components/OSCodeBlock';
 
 /**
  * Render a FAQ answer. Supports code fences (extracted first so internal
- * blank lines are preserved), paragraphs, inline `code`, **bold**, and
- * [text](url) links.
+ * blank lines are preserved), paragraphs, bullet and numbered lists,
+ * inline `code`, **bold**, and [text](url) links.
  */
 function renderAnswer(text: string): React.ReactNode {
     const trimmed = text.trim();
@@ -63,36 +63,63 @@ function renderAnswer(text: string): React.ReactNode {
             out.push(<CodeBlock key={`s${si}`} code={seg.content} language={seg.lang} />);
             continue;
         }
-        const paragraphs = seg.content.split(/\n\n+/).map((p) => p.trim()).filter(Boolean);
-        paragraphs.forEach((paragraph, pi) => {
-            const parts = paragraph.split(/(\[[^\]]+\]\([^)]+\)|`[^`]+`|\*\*[^*]+\*\*)/g);
-            out.push(
-                <p key={`s${si}-p${pi}`}>
-                    {parts.map((part, i) => {
-                        const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-                        if (linkMatch) {
-                            const isExternal = linkMatch[2].startsWith('http');
-                            return isExternal ? (
-                                <a key={i} href={linkMatch[2]} target="_blank" rel="noopener noreferrer" className="prose-link">
-                                    {linkMatch[1]}
-                                </a>
-                            ) : (
-                                <Link key={i} href={linkMatch[2]} className="prose-link">
-                                    {linkMatch[1]}
-                                </Link>
-                            );
-                        }
-                        const codeMatch = part.match(/^`([^`]+)`$/);
-                        if (codeMatch) return <code key={i}>{codeMatch[1]}</code>;
-                        const strongMatch = part.match(/^\*\*([^*]+)\*\*$/);
-                        if (strongMatch) return <strong key={i}>{strongMatch[1]}</strong>;
-                        return <React.Fragment key={i}>{part}</React.Fragment>;
-                    })}
-                </p>
-            );
+        const blocks = seg.content.split(/\n\n+/).map((p) => p.trim()).filter(Boolean);
+        blocks.forEach((block, pi) => {
+            const key = `s${si}-p${pi}`;
+            // A list item may wrap onto indented lines; join those onto the item.
+            const joined = /^([-*]|\d+\.)\s/.test(block) ? block.replace(/\n[ \t]+(?=\S)/g, ' ') : block;
+            const lines = joined.split('\n');
+            // A block where every line starts with "- " is a bullet list,
+            // and one where every line starts with "1. " is a numbered list.
+            if (lines.every((l) => /^[-*]\s/.test(l.trim()))) {
+                out.push(
+                    <ul key={key} className="list-disc list-outside ml-5 space-y-1.5">
+                        {lines.map((l, i) => (
+                            <li key={i}>{renderInline(l.trim().replace(/^[-*]\s/, ''))}</li>
+                        ))}
+                    </ul>
+                );
+                return;
+            }
+            if (lines.every((l) => /^\d+\.\s/.test(l.trim()))) {
+                out.push(
+                    <ol key={key} className="list-decimal list-outside ml-5 space-y-1.5">
+                        {lines.map((l, i) => (
+                            <li key={i}>{renderInline(l.trim().replace(/^\d+\.\s/, ''))}</li>
+                        ))}
+                    </ol>
+                );
+                return;
+            }
+            out.push(<p key={key}>{renderInline(block)}</p>);
         });
     }
     return out;
+}
+
+/** Inline markdown: [text](url) links, `code` and **bold**. */
+function renderInline(text: string): React.ReactNode {
+    const parts = text.split(/(\[[^\]]+\]\([^)]+\)|`[^`]+`|\*\*[^*]+\*\*)/g);
+    return parts.map((part, i) => {
+        const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+        if (linkMatch) {
+            const isExternal = linkMatch[2].startsWith('http');
+            return isExternal ? (
+                <a key={i} href={linkMatch[2]} target="_blank" rel="noopener noreferrer" className="prose-link">
+                    {linkMatch[1]}
+                </a>
+            ) : (
+                <Link key={i} href={linkMatch[2]} className="prose-link">
+                    {linkMatch[1]}
+                </Link>
+            );
+        }
+        const codeMatch = part.match(/^`([^`]+)`$/);
+        if (codeMatch) return <code key={i} className="[overflow-wrap:anywhere]">{codeMatch[1]}</code>;
+        const strongMatch = part.match(/^\*\*([^*]+)\*\*$/);
+        if (strongMatch) return <strong key={i}>{strongMatch[1]}</strong>;
+        return <React.Fragment key={i}>{part}</React.Fragment>;
+    });
 }
 
 export default function FAQClient({ sections }: { sections: FAQSection[] }) {
@@ -196,7 +223,10 @@ export default function FAQClient({ sections }: { sections: FAQSection[] }) {
                     </div>
                 ) : (
                     filteredSections.map((section, sectionIndex) => (
-                        <section key={section.id} id={section.id} className="mb-16 scroll-mt-8">
+                        <section key={section.id} id={section.id} className="mb-16 scroll-mt-24">
+                            {(section.aliases || []).map((alias) => (
+                                <span key={alias} id={alias} className="block scroll-mt-24" aria-hidden="true" />
+                            ))}
                             <div className="eyebrow mb-2">{section.audience}</div>
                             <h2 className="font-serif font-semibold text-[1.65rem] tracking-tight mb-2 pb-3 border-b-2 border-ink">
                                 {section.title}
@@ -212,7 +242,7 @@ export default function FAQClient({ sections }: { sections: FAQSection[] }) {
                                     <article
                                         key={slug}
                                         id={slug}
-                                        className="mt-7 pt-7 first:mt-6 first:pt-0 border-t border-rule-light first:border-t-0 scroll-mt-8"
+                                        className="mt-7 pt-7 first:mt-6 first:pt-0 border-t border-rule-light first:border-t-0 scroll-mt-24"
                                     >
                                         <div className="font-mono text-[0.7rem] tracking-wider text-ink-faint mb-1">
                                             {numeral}.

@@ -1,9 +1,9 @@
 # Credential Format Reference
 
-A Vouch credential is a Verifiable Credential 2.0 JSON document with a
+A Vouch Protocol credential is a Verifiable Credential 2.0 JSON document with a
 Data Integrity proof sibling. Human-readable; no opaque envelopes.
 
-## Anatomy of a signed Vouch credential
+## Anatomy of a signed Vouch Protocol credential
 
 ```json
 {
@@ -49,7 +49,7 @@ Data Integrity proof sibling. Human-readable; no opaque envelopes.
 
 | Field | Source | Notes |
 |---|---|---|
-| `@context` | VC 2.0 | First URI MUST be the VC 2.0 context. Vouch context follows. |
+| `@context` | VC 2.0 | First URI MUST be the VC 2.0 context. Vouch Protocol context follows. |
 | `id` | Vouch | UUID URN, fresh per credential. |
 | `type` | VC 2.0 + Vouch | `VerifiableCredential` first, then `VouchCredential` or `SessionVoucher`. |
 | `issuer` | Vouch | The agent's DID (or list of validator DIDs for SessionVoucher). |
@@ -259,8 +259,12 @@ Cross-language test vectors at `test-vectors/` in the repo:
 - `test-vectors/data-integrity-eddsa-jcs-2022/` - the `eddsa-jcs-2022` signing input and proofs
 - `test-vectors/proof-set/` - the post-quantum proof set: two separate proofs,
   `eddsa-jcs-2022` and `mldsa44-jcs-2024`, over one credential
-- `test-vectors/hybrid-eddsa-mldsa44/` - the earlier
-  `hybrid-eddsa-mldsa44-jcs-2026` proof, which still verifies
+- `test-vectors/slhdsa128-jcs-2024/` - the `slhdsa128-jcs-2024` proof (SLH-DSA),
+  and `test-vectors/proof-set/all-suites.json` - a proof set of all three proofs
+- `test-vectors/require-suites/` - the verifier's `requireSuites` setting
+- `test-vectors/hybrid-eddsa-mldsa44/` - a refusal vector: the earlier composite
+  `hybrid-eddsa-mldsa44-jcs-2026` proof, refused by every verifier as of 4.0
+  (issue such credentials again as a proof set)
 - `test-vectors/bitstring-status-list/` - BitstringStatusList encoding and the strict profile
 
 Python, TypeScript, Go and the Rust core run these vectors.
@@ -268,16 +272,16 @@ Python, TypeScript, Go and the Rust core run these vectors.
 ## Common questions
 
 **Q: Why not JWS / JWT?**
-A: JWS Compact Serialization base64-wraps the credential. Vouch keeps it
+A: JWS Compact Serialization base64-wraps the credential. Vouch Protocol keeps it
 as plain JSON so auditors and regulators can read it without decoding.
-Earlier Vouch drafts used JWS; v1.0+ uses Data Integrity.
+Earlier Vouch Protocol drafts used JWS; v1.0+ uses Data Integrity.
 
 **Q: Why `did:web` over `did:key`?**
 A: Organizations who own a domain get `did:web` for free. `did:key` is
 for ephemeral or fully decentralized agents.
 
 **Q: Why two `@context` URIs?**
-A: The first is the canonical VC 2.0 context. The second is Vouch's
+A: The first is the canonical VC 2.0 context. The second is Vouch Protocol's
 extension that defines the `intent` field shape.
 
 **Q: Why is `validUntil` so short (5 minutes)?**

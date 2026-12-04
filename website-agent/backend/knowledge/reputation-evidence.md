@@ -1,6 +1,6 @@
 # Evidence-Backed Reputation Reference
 
-Reputation in Vouch is a verifiable aggregate of signed, interaction-bound
+Reputation in Vouch Protocol is a verifiable aggregate of signed, interaction-bound
 receipts, computed by a public deterministic function and keyed to the agent's
 DID. A consumer trusts the signatures and the math, never a server's stored
 number: given the same receipts and the same function version, every party

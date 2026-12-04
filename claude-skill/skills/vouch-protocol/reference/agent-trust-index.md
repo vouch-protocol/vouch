@@ -1,6 +1,6 @@
 # The Agent Trust Index
 
-The Agent Trust Index is an open benchmark published with Vouch. It scans public
+The Agent Trust Index is an open benchmark published with Vouch Protocol. It scans public
 AI agents and scores one question for each: can this agent prove who it is? It
 measures adoption of provable identity in the wild, not whether an agent is good,
 safe, or useful.
@@ -61,5 +61,5 @@ ones that handle money are the first to bother with identity.
 - The methodology: `/agent-trust-index/methodology/`
 
 The takeaway for a developer: provable identity is the floor, and almost nobody
-has it yet. Adding a `did:web` and signing your agent's actions with Vouch puts
+has it yet. Adding a `did:web` and signing your agent's actions with Vouch Protocol puts
 you in the top 1.3 percent on day one.

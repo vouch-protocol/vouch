@@ -3,19 +3,39 @@
 Long-running daemon that holds private signing keys in its own process,
 isolating them from the LLM. Other languages call it over HTTP.
 
+The sidecar and the Go `signer` package run the protocol's rules on the Rust
+core, the same code every other Vouch Protocol SDK uses, linked in through cgo.
+Verifying, signing, delegation and grant chains, attenuation and authority
+state all happen in the core. The Go code holds the keys, the stores, the
+fetching and the HTTP server. The HTTP API is the same as before.
+
 ## Install
 
+Download the binary for your platform from a `sidecar-v*` release at
+https://github.com/vouch-protocol/vouch/releases (`vouch-sidecar-linux-amd64`,
+`vouch-sidecar-linux-arm64`, `vouch-sidecar-darwin-amd64`,
+`vouch-sidecar-darwin-arm64` or `vouch-sidecar-windows-amd64.exe`) and check it
+against the release's `SHA256SUMS`:
+
 ```bash
-go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest
+sha256sum --check --ignore-missing SHA256SUMS
+chmod +x vouch-sidecar-linux-amd64
 ```
 
-Or build from source:
+Or run the container image, `ghcr.io/vouch-protocol/sidecar`.
+
+Or build from source. The sidecar runs its rules on the Rust core, linked in
+through cgo, so this needs Rust, Go and a C compiler:
 
 ```bash
 git clone https://github.com/vouch-protocol/vouch
 cd vouch/go-sidecar
+bash build-native.sh
 go build ./cmd/vouch-sidecar
 ```
+
+`go install ...@latest` cannot build it, because the module download has no
+Rust core to link.
 
 ## Run
 
@@ -38,10 +58,10 @@ vouch policy init
 .\vouch-sidecar.exe --policy vouch-policy.json
 ```
 
-For a quick try with no saved identity, `--dev` uses a throwaway key for this run:
+For a quick try with no saved identity, `VOUCH_KEY=ephemeral` uses a throwaway key for this run:
 
 ```bash
-./vouch-sidecar --did did:web:agent.example.com --port 8877 --dev
+VOUCH_KEY=ephemeral ./vouch-sidecar --did did:web:agent.example.com --port 8877
 ```
 
 A policy that lets the sidecar sign one action (the rule names the sidecar's own
@@ -73,13 +93,11 @@ Flags and settings:
 |---|---|---|
 | `--policy` | `VOUCH_POLICY` | The policy file (else `./vouch-policy.json`) |
 | `--key` | `VOUCH_KEY` | Where the key is: a Multikey key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral[:<domain>]`. `--key` wins. A passphrase-locked file passed this way is refused: keep it in the keystore. The path may be a link, as in a Kubernetes Secret mount: the sidecar follows it and checks the file it points to |
-| `--did` | `VOUCH_DID` | The identity to sign as, when the keystore holds more than one (and with `--dev`) |
+| `--did` | `VOUCH_DID` | The identity to sign as, when the keystore holds more than one (and with an ephemeral key) |
 | `--host` | `VOUCH_SIDECAR_HOST` | Address to listen on (default `127.0.0.1`) |
 | `--port` | `VOUCH_SIDECAR_PORT` | Port (default 8877) |
 | | `VOUCH_SIDECAR_TOKEN` | The bearer token callers send. Required on any address but loopback |
 | | `VOUCH_KEY_PASSPHRASE` | Opens a passphrase-locked identity |
-| `--kms`, `--dev` | | Shorthands for `--key kms:...` and `--key ephemeral`. `--kms` cannot be combined with `--key`, `--dev`, `signing.hybrid` or `-s/--sensitive` |
-| `--sensitive` / `-s` | | Wrap responses in JWE so credentials are encrypted in flight |
 | `--otel-endpoint` | | OpenTelemetry collector address, such as `http://localhost:4318`. Each signing request becomes a trace span |
 | `--verbose` | | Log every request |
 
@@ -104,8 +122,9 @@ by editing the policy file and restarting the sidecar.
 
 `vouch sidecar` (Python) and `vouch-sidecar-ts` (the TypeScript SDK) are
 launchers: they find this binary, looking at `VOUCH_SIDECAR_BIN` first, then
-`vouch-sidecar` on the PATH, then where `go install` puts it, and run it with the
-flags you give.
+`vouch-sidecar` on the PATH, and run it with the flags you give. When
+`vouch sidecar` finds none, it downloads the release binary for your platform
+and checks it against `SHA256SUMS` before running it.
 
 ## HTTP API
 
@@ -275,21 +294,21 @@ signing. Mount the private key from a secret.
 
 ### KMS-backed
 
-Pass `--kms` (or `--key kms:...`, or `VOUCH_KEY=kms:aws:...`) with a cloud key and the sidecar signs with Ed25519 keys in AWS KMS
+Set `VOUCH_KEY=kms:aws:...` or `kms:gcp:...` (or pass the same value to `--key`) and the sidecar signs with Ed25519 keys in AWS KMS
 or Google Cloud KMS. The private key never leaves the service, and every
 signature the service returns is checked against the key's public half before
 it is used.
 
 ```bash
-vouch-sidecar --kms aws:alias/vouch-agent --did did:web:agent.example.com
-vouch-sidecar --kms gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1
+vouch-sidecar --key kms:aws:alias/vouch-agent --did did:web:agent.example.com
+vouch-sidecar --key kms:gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1
 ```
 
 The sidecar uses the usual AWS
 credential chain, or Google application default credentials. Without `--did`
 it signs as a `did:key` of the key's public half, and a `--did` that is the
-did:key of a different key is refused. `--kms` cannot be combined with `--key`,
-`--dev`, `signing.hybrid` or `-s/--sensitive`. A cloud key signs
+did:key of a different key is refused. A cloud key cannot be combined with
+`signing.hybrid`. A cloud key signs
 Ed25519 proofs only, so `/sign/hybrid` with a cloud key answers 409, and the
 post-quantum key stays with a saved identity.
 
@@ -325,6 +344,62 @@ cred, err := s.Sign(signer.SignOptions{
 })
 ```
 
+To verify, `signer.VerifyWith(credential, opts...)` returns whether it passed
+and the passport. `signer.VerifyWithReason` also returns why a credential was
+refused, in the same words every Vouch Protocol SDK uses. With trusted roots
+named, a credential from an issuer outside them needs a delegation chain back
+to a root; `signer.WithChainOutsideRoots()` turns that off for a host that
+applies its own chain rule.
+
+## The policy package and the Go guard
+
+The policy loader is public: `github.com/vouch-protocol/vouch/go-sidecar/policy`.
+A loaded policy keeps its trust keys, delegate setting, credential limits
+(including `requireSuites`), freshness tiers, heartbeat validators and the
+`robotics` limits.
+
+```go
+p, err := policy.Load("vouch-policy.json")
+if err != nil { log.Fatal(err) }
+guard, err := p.Guard()
+decision := guard.Check(credential, signer.GuardCall{Action: "read", Resource: "inbox"})
+```
+
+`signer.Guard` decides a call with the same steps and refusal words as the
+Python and TypeScript guards. `signer.VerifySessionVoucher` and
+`signer.EvaluateTrust` check a SessionVoucher on the Rust core.
+
+A verifier given no key source accepts a did:key issuer only once it is
+named (`WithPublicKey`, `WithKeyResolver`, `WithTrustedRootKeys` or
+`WithTrustedRoots`); otherwise `VerifyWithReason` answers with
+`ReasonUnpinnedDidKey`. `WithoutPinnedDidKey()` is for a host that decides
+issuer trust itself. The sidecar's `-s` / `--sensitive` flag stops the start
+with "sensitive mode is not available in this release".
+
+## SPIFFE bridge and traces
+
+The `spiffe` package (`github.com/vouch-protocol/vouch/go-sidecar/spiffe`,
+built on go-spiffe) ties an agent's DID to the SPIFFE ID of the workload it
+runs as, with the same binding credential and reason codes as Python:
+
+```go
+facts, err := spiffe.FetchX509(ctx, "", time.Now())
+binding, err := spiffe.IssueBinding(did, did+"#key-1", key, facts, spiffe.IssueOptions{})
+
+check, err := spiffe.NewBindings(bindings, spiffe.BindingsOptions{TrustDomains: []string{"example.org"}})
+guard, err := policy.Guard(signer.WithGuardPeerCheck(check))
+peer, err := spiffe.PeerID(tlsConn.ConnectionState(), nil, time.Now())
+decision := guard.Check(credential, signer.GuardCall{Action: "read", Resource: r, PeerSpiffeID: peer})
+```
+
+A call whose mTLS peer is not the workload the agent bound itself to is
+refused with `untrusted issuer` and a fixed detail. The shared vectors are
+`test-vectors/spiffe/binding.json` and `test-vectors/spiffe/svid-chains.json`.
+
+With `--otel-endpoint`, the sidecar's span for each signing request carries
+`vouch.operation` (`sign`) and `vouch.decision` (`allow` or `refuse`), the
+same attribute names as the Python and TypeScript SDKs.
+
 ## Modules quick-map
 
 | Package | Purpose |
@@ -332,3 +407,5 @@ cred, err := s.Sign(signer.SignOptions{
 | `signer` | Credential issuance and verification (Ed25519 and the post-quantum proof set) |
 | `signer.NewStatusList`, etc. | BitstringStatusList primitives |
 | `cmd/vouch-sidecar` | HTTP daemon entrypoint |
+| `spiffe` | The SPIFFE bridge: SVID checks, bindings, `PeerID`, a guard peer check |
+| `internal/core` | The cgo bridge to the Rust core |

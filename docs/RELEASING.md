@@ -15,12 +15,39 @@ be run by hand from the Actions tab (workflow_dispatch).
 | `c-vX.Y.Z` | publish-c.yml | native libs + `vouch_core.h` to GitHub Releases |
 | `npm-vX.Y.Z` | publish-npm.yml | `core-wasm`, `sdk`, `api-client` and `mcp-guard` to npm |
 | `py-vX.Y.Z` | publish-pypi.yml | `vouch-protocol`, `vouch-api-client` and `vouch-mcp-signer` to PyPI |
+| `sidecar-vX.Y.Z` | publish-sidecar-binaries.yml | `vouch-sidecar` binaries for five platforms, plus `SHA256SUMS`, to GitHub Releases |
 
 Example: `git tag rust-v0.1.1 && git push origin rust-v0.1.1`.
 
 Bump the version in the relevant manifest (Cargo.toml, .csproj, build.gradle.kts,
 package.json, pyproject.toml) before tagging. The npm and PyPI workflows skip
 versions that already exist, so re-running is safe.
+
+## Sidecar binaries come first
+
+`vouch sidecar` (Python) and `vouch-sidecar-ts` (TypeScript) download the Go
+sidecar binary from a `sidecar-vX.Y.Z` release. Each package carries its own
+copy of that release's SHA-256 hashes (`vouch/servers/sidecar/sidecar-hashes.json`
+and `packages/sdk-ts/src/sidecar/sidecar-hashes.json`), and refuses a download
+that does not match them. So a release that changes the sidecar goes in this
+order:
+
+1. Set the version in `go-sidecar/cmd/vouch-sidecar/main.go`, and the same
+   version as `SIDECAR_VERSION` in `vouch/servers/sidecar/launcher.py` and
+   `packages/sdk-ts/src/sidecar/launcher.ts`.
+2. Push the `sidecar-vX.Y.Z` tag and wait for the release to carry all five
+   binaries and `SHA256SUMS`.
+3. Pin the hashes: `python scripts/pin_sidecar_hashes.py X.Y.Z`. It reads the
+   release's `SHA256SUMS`, checks every platform is listed, and writes both pin
+   files. It never changes a hash already pinned for that version unless you
+   pass `--replace`.
+4. Commit the two pin files, then tag the Python (`py-v*`) and TypeScript
+   (`npm-v*`) releases.
+
+Until step 3 runs, the pin files hold no entry for the version, and the
+launchers refuse to download it. The PyPI and npm publish workflows run
+`python3 scripts/check_sidecar_pins.py` first and stop when either pin file
+lacks the launchers' `SIDECAR_VERSION` or any of its five binaries.
 
 ## Required repository secrets
 

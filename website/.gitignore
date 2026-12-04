@@ -19,6 +19,11 @@
 /.next/
 /out/
 
+# The Python and TypeScript API reference pages: built by
+# scripts/reference/gen_api_docs.py before each deploy, never committed
+/public/reference/python/
+/public/reference/typescript/
+
 # Vouch Protocol WASM core, copied from the npm package at build time, never committed
 /public/wasm/
 

@@ -119,12 +119,12 @@ Flags:
 - `--out-dir`: directory to write `vouch-*.{json,py,ts,go,yaml}` artifacts
   (default: current directory).
 - `--post-quantum`: sign with both proofs. `did.json` also lists the identity's
-  post-quantum key as `#key-2`, the sidecar command the wizard prints carries
-  `--hybrid`, and the generated verifier carries the same ML-DSA-44 public key, so
+  post-quantum key as `#key-2`, the generated `vouch-policy.json` sets
+  `signing.hybrid` so the sidecar signs both proofs, and the generated verifier carries the same ML-DSA-44 public key, so
   it checks both proofs and refuses a credential that carries only the Ed25519
   one. Without it, `did.json` lists the Ed25519 key only.
 
-Output style follows existing CLI conventions in `vouch/cli.py`: section
+Output style follows existing CLI conventions in `vouch/cli/__init__.py`: section
 headers with a leading emoji, then plain text. (The codebase already uses
 this style; the wizard matches it for visual consistency.)
 

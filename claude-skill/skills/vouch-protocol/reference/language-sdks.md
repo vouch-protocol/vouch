@@ -18,11 +18,25 @@ the same shared test vectors.
   verifier (sync and `averify`), guards, KMS, reputation, revocation, CLI. It is
   one package with extras (`pip install "vouch-protocol[langchain]"`), and
   `import vouch` gives you 42 names. The rest is imported from its module, such as
-  `vouch.crypto`, `vouch.profiles` and `vouch.servers`.
-- **TypeScript** (`npm install @vouch-protocol-official/sdk`) and **Go** (the Go
-  module and the `vouch-sidecar` binary): the existing reference SDKs. The
-  TypeScript SDK has the same `Guard` and policy file as Python, and
-  `@vouch-protocol-official/mcp-guard` guards an MCP server written in TypeScript.
+  `vouch.crypto`, `vouch.profiles` and `vouch.servers`. Its verifier, signer,
+  delegation and grant-chain checks, attenuation, authority state, session
+  vouchers and JSON canonicalization run on the Rust core through an extension
+  built into the package. There is one ready-made wheel per platform, covering
+  Python 3.9 and later, so `pip install` needs no compiler. A platform without a
+  ready-made wheel builds from source, which needs a Rust toolchain, and so does
+  an editable install from a checkout (`pip install -e ".[dev]"`).
+- **TypeScript** (`npm install @vouch-protocol-official/sdk`): the full SDK for
+  Node and the browser. Its verifier, signer, delegation and grant-chain checks,
+  authority state and the guard's session checks run on the Rust core through
+  `@vouch-protocol-official/core-wasm`, which installs with it. Node loads the
+  core on first use. In a browser or an edge runtime, call `initCore(bytes)` once
+  with the core's `.wasm` bytes before using the SDK. The TypeScript SDK has the
+  same `Guard` and policy file as Python, and `@vouch-protocol-official/mcp-guard`
+  guards an MCP server written in TypeScript.
+- **Go** (the Go module and the `vouch-sidecar` binary): the verifier, signer,
+  delegation and grant-chain checks and authority state call the Rust core
+  through cgo. The Go code around them handles keys, stores, fetching and the
+  sidecar's HTTP server.
 - **Browser and Node.js, WebAssembly** (`npm install @vouch-protocol-official/core-wasm`):
   the Rust core compiled to WASM. Runs in browsers and in Node.
 - **Swift, for iOS and macOS**: the `VouchCore` Swift package. Built as an
@@ -51,8 +65,40 @@ All of the local SDKs cover the same surface:
   proof on the same credential)
 - Delegation: build a link and validate a chain's time-bound rule
 - Revocation: check a credential's BitstringStatusList status
+- Robotics: the twenty-one embodied-agent capabilities (see the Robotics section below)
 
 Binary values cross the boundary as base64; credentials and proofs cross as JSON.
+
+## Robotics in every language
+
+The robotics primitives (all twenty-one, from hardware-rooted identity and the
+scannable passport to fused-sensor provenance and bystander-consent evidence) are
+implemented once in the Rust core and
+exposed through the same UniFFI and WASM wrappers as the rest of the surface, so
+Swift, Kotlin/JVM, .NET, C/C++, and the browser get them too. Python
+(`vouch.profiles.robotics`), TypeScript (`packages/sdk-ts/src/robotics`), and Go
+(`go-sidecar/robotics`) each carry a byte-identical reference implementation.
+
+The FFI surface is JSON-in / JSON-out, with keys passed as bytes and binary fields
+as multibase strings, so every wrapper calls the same shared facade. Function names
+follow each language's convention: for example `mint_robot_identity` /
+`verify_robot_identity` in Python and Go, `mintRobotIdentity` / `verifyRobotIdentity`
+in TypeScript, and `roboticsMintIdentity` / `roboticsVerifyIdentity` over the WASM
+and UniFFI boundary. A robotics credential signed in any language verifies in every
+other, pinned by `test-vectors/robotics/vector.json`. See robotics.md for the
+per-capability API and worked examples.
+
+## Verifying in the native wrappers
+
+`VouchAgent.Verify` in .NET (`verify` on the JVM and in Swift, `Agent::verify`
+in C++) decides on the Rust core. It accepts the agent's own credentials and
+those of issuers it trusts: name them with `Trust(did, publicKey)` (`trust`
+on the JVM, `trust(did:publicKey:)` in Swift, `Agent::trust` in C++). A did:key
+is accepted only once named there, and a short-lived credential is accepted
+once. The wrappers also expose the core's JSON entry points: the verifier's
+decision (`VerifyDecision`, `VerifyInputsNeeded`), issuance, replay identity,
+authority state, lineage, reasoned actions, ML-DSA-44 and SLH-DSA, the proof
+set and the robotics entry point (`Call`, `CallLimited`).
 
 ## Mobile and native builds
 

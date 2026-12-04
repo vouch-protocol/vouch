@@ -42,7 +42,7 @@ const FEATURES: Array<{ num: string; title: string; body: string; spec: string; 
   {
     num: 'vii.',
     title: 'Post-Quantum Ready',
-    body: 'Attach two Data Integrity proofs to a credential, one Ed25519, one ML-DSA-44, both signing the same JCS bytes. Graceful verifier downgrade with no bespoke composite cryptosuite required.',
+    body: 'Attach separate Data Integrity proofs to a credential, one Ed25519 and one ML-DSA-44, with an optional hash-based SLH-DSA proof, all signing the same JCS bytes. A verifier can require the proofs it wants, and no bespoke composite cryptosuite is needed.',
     spec: '§13 Crypto-Agility',
   },
   {
@@ -97,19 +97,19 @@ const LANGUAGE_TILES = [
     name: 'Python',
     install: 'pip install vouch-protocol',
     repoPath: 'vouch/',
-    note: 'Reference SDK. Signer, verifier (sync and async), guards and policy file, KMS, reputation, revocation, cache, rate-limit, metrics, CLI. One install extra per integration.',
+    note: 'Reference SDK. Signer, verifier (sync and async), guards and policy file, KMS, reputation, revocation, cache, rate-limit, metrics, CLI. One install extra per integration. Its rules run on the Rust core, built into the package, with one ready-made wheel per platform.',
   },
   {
     name: 'TypeScript / Browser',
     install: 'npm install @vouch-protocol-official/core-wasm',
     repoPath: 'core/wasm/',
-    note: 'The Rust core compiled to WebAssembly. Runs in browsers and Node.js. The reference TypeScript SDK also ships for Node.',
+    note: 'The Rust core compiled to WebAssembly. Runs in browsers and Node.js. The TypeScript SDK (@vouch-protocol-official/sdk) runs its rules on this same core and installs it for you.',
   },
   {
     name: 'Go',
-    install: 'go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar',
+    install: 'docker run ghcr.io/vouch-protocol/sidecar:latest',
     repoPath: 'go-sidecar/',
-    note: 'The one sidecar, for every language. A long-running daemon for the Identity Sidecar pattern, with an HTTP /sign endpoint, ed25519 and post-quantum signing, driven by a policy file.',
+    note: 'The one sidecar, for every language. A long-running daemon for the Identity Sidecar pattern, with an HTTP /sign endpoint, ed25519 and post-quantum signing, driven by a policy file. Its rules run on the Rust core, linked in through cgo. Ready-made binaries for Linux, macOS and Windows are on the sidecar-v* GitHub releases.',
   },
   {
     name: 'Swift (iOS / macOS)',
@@ -160,6 +160,7 @@ const STANDARDS = [
   { label: 'BitstringStatusList', href: 'https://www.w3.org/TR/vc-bitstring-status-list/' },
   { label: 'RFC 8785 (JCS)', href: 'https://datatracker.ietf.org/doc/html/rfc8785' },
   { label: 'NIST FIPS 204 (ML-DSA)', href: 'https://csrc.nist.gov/pubs/fips/204/final' },
+  { label: 'NIST FIPS 205 (SLH-DSA)', href: 'https://csrc.nist.gov/pubs/fips/205/final' },
   { label: 'C2PA', href: 'https://c2pa.org' },
 ];
 
@@ -436,7 +437,7 @@ console.log(signed.proof.proofValue); // z-base58-encoded Ed25519 signature
                 language: 'go',
                 code: `// The Go sidecar holds the key and signs over localhost HTTP,
 // so the signing key never enters your agent's process.
-// Start it with: vouch-sidecar --did did:web:agent.example.com --policy vouch-policy.json --port 8877 --dev
+// Start it with: VOUCH_KEY=ephemeral vouch-sidecar --did did:web:agent.example.com --policy vouch-policy.json --port 8877
 // (the policy's rules say which actions this DID may sign: vouch policy init writes a starter)
 package main
 
