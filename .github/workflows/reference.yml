@@ -61,7 +61,7 @@ jobs:
       - name: Install the Python package and pdoc
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev,mcp-signer]"
+          pip install -e ".[dev,mcp-signer,media-server]"
 
       - name: Install TypeDoc
         run: |
