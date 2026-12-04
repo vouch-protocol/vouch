@@ -326,6 +326,7 @@ To move a key file: `vouch keys convert <file> --out <new file>`, or `--from-key
 - A call that carries its credential in a body field named `vouch_credential`, or an HTTP call that used `Vouch-Token`, sends it as the `credential` keyword, in `_meta`, or in the `Vouch-Credential` header instead. POST, PUT and PATCH credentials bind the body (and a DELETE with a body), so sign for `vouch.guard.http_resource(method, url, body)`.
 - With trusted roots set, every credential must come from a root or carry a delegation chain from one. A credential that signs for itself under no chain is refused.
 - Signers: pass a lifetime that is a whole number of seconds above zero.
+- The MCP extras (`mcp`, `mcp-signer`, `goose`) install the 1.x line of the MCP SDK, which needs Python 3.10. On Python 3.9 the `media` extra installs without C2PA, since current C2PA releases need Python 3.10 too.
 - The sidecar's `--hybrid` no longer adds a post-quantum key to an older identity. Run `vouch init --did <did> --add-post-quantum-key`, then set `signing.hybrid`.
 - A sidecar caller that sent `delegationChain` sends the grant as `parentCredential` instead. Hand-built links are never signed as sent.
 - Robotics: pass a key map, a trusted set or a pin to every verifier (a bare key still works for the did:key it encodes). Give chain verifiers their origin, `expected_robot` to lease checks, `seen_nonces` to `authorize_access`, `hello` to `verify_accept` and `accept` to `verify_confirm`, and `task_id` to custody chains.
