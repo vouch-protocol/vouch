@@ -8,7 +8,9 @@ svid-chains.json: X.509-SVID chains every SDK must accept or refuse alike
 when it checks them against the bundle, at the vector's fixed time. They
 cover who may sign an SVID: a CA, within its path length and name
 constraints. A workload's own SVID key signs nothing. The certificates use
-fresh keys on each run; only the verdicts are fixed.
+fresh keys on each run; only the verdicts are fixed. The file is append-only:
+a case already in svid-chains.json keeps its certificates byte for byte (they are
+the interop contract), and only a case with a new name gets new certificates.
 
 Run from the repository root: python3 test-vectors/spiffe/generate.py
 """
@@ -76,6 +78,8 @@ def _cert(
     permitted_uris=None,
     basic_constraints=True,
     extensions=(),
+    name_constraints=None,
+    extra_sans=(),
 ):
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes
@@ -114,7 +118,8 @@ def _cert(
     builder = builder.add_extension(x509.KeyUsage(**flags), critical=True)
     if uri:
         builder = builder.add_extension(
-            x509.SubjectAlternativeName([x509.UniformResourceIdentifier(uri)]), critical=False
+            x509.SubjectAlternativeName([x509.UniformResourceIdentifier(uri), *extra_sans]),
+            critical=False,
         )
     if permitted_uris is not None:
         builder = builder.add_extension(
@@ -122,6 +127,12 @@ def _cert(
                 permitted_subtrees=[x509.UniformResourceIdentifier(u) for u in permitted_uris],
                 excluded_subtrees=None,
             ),
+            critical=True,
+        )
+    if name_constraints is not None:
+        permitted, excluded = name_constraints
+        builder = builder.add_extension(
+            x509.NameConstraints(permitted_subtrees=permitted, excluded_subtrees=excluded),
             critical=True,
         )
     for value, critical in extensions:
@@ -156,8 +167,16 @@ def svid_chains() -> None:
         return k, _cert(label, issuer, k.public_key(), signing_key, ca=False, uri=uri, **kw)
 
     cases = []
+    path = os.path.join(os.path.dirname(__file__), "svid-chains.json")
+    existing = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            existing = {c["name"]: c for c in json.load(f)["cases"]}
 
     def case(name, chain, bundle, accept, note, reason="svid_untrusted"):
+        if name in existing:
+            cases.append(existing[name])
+            return
         entry = {
             "name": name,
             "note": note,
@@ -282,6 +301,24 @@ def svid_chains() -> None:
         "An intermediate requires an explicit certificate policy no certificate carries.",
     )
 
+    bare_key = key()
+    bare_root = _cert(
+        "no basic constraints root",
+        "no basic constraints root",
+        bare_key.public_key(),
+        bare_key,
+        ca=True,
+        basic_constraints=False,
+    )
+    _, bare_leaf = leaf("agent", "no basic constraints root", bare_key)
+    case(
+        "root_without_basic_constraints",
+        [bare_leaf],
+        [bare_root],
+        None,
+        "A bundle certificate must say it is a CA, like every other signer.",
+    )
+
     odd = (_x509.UnrecognizedExtension(_x509.ObjectIdentifier("1.3.6.1.4.1.99999.1"), b"\x05\x00"), True)
     odd_key, odd_mid = mid("unknown critical", ca=True, extensions=[odd])
     _, odd_leaf = leaf("agent", "unknown critical", odd_key)
@@ -312,22 +349,63 @@ def svid_chains() -> None:
         "An intermediate whose key usage lacks keyCertSign cannot sign certificates.",
     )
 
-    bare_key = key()
-    bare_root = _cert(
-        "no basic constraints root",
-        "no basic constraints root",
-        bare_key.public_key(),
-        bare_key,
-        ca=True,
-        basic_constraints=False,
+    import ipaddress
+
+    def nc_case(name, note, nc, extra=(), accept=False, reason="svid_untrusted"):
+        nc_key, nc_mid = mid(name + " intermediate", ca=True, name_constraints=nc)
+        k = key()
+        leaf_cert = _cert(
+            "agent",
+            name + " intermediate",
+            k.public_key(),
+            nc_key,
+            ca=False,
+            uri=SPIFFE_ID,
+            extra_sans=list(extra),
+        )
+        case(name, [leaf_cert, nc_mid], [root], SPIFFE_ID if accept else None, note, reason)
+
+    uri_name, dns_name, ip_name = (
+        _x509.UniformResourceIdentifier,
+        _x509.DNSName,
+        _x509.IPAddress,
     )
-    _, bare_leaf = leaf("agent", "no basic constraints root", bare_key)
-    case(
-        "root_without_basic_constraints",
-        [bare_leaf],
-        [bare_root],
-        None,
-        "A bundle certificate must say it is a CA, like every other signer.",
+    ten = ip_name(ipaddress.ip_network("10.0.0.0/8"))
+    nc_case(
+        "name_constraints_uri_trailing_dot",
+        "A URI constraint written with a trailing dot never matches (Go cannot even parse it).",
+        ([uri_name("example.org.")], None),
+    )
+    nc_case(
+        "name_constraints_ip_permitted_leaf_has_ip",
+        "The intermediate constrains IP addresses and the leaf carries one: refused, as the check reads no IP names.",
+        ([ten], None),
+        extra=[ip_name(ipaddress.ip_address("10.1.2.3"))],
+    )
+    nc_case(
+        "name_constraints_ip_excluded_leaf_has_ip",
+        "The intermediate excludes an IP range and the leaf carries an address outside it: still refused.",
+        (None, [ten]),
+        extra=[ip_name(ipaddress.ip_address("192.168.1.1"))],
+    )
+    nc_case(
+        "name_constraints_ip_leaf_has_none",
+        "An IP constraint on a leaf with no IP name constrains nothing.",
+        ([ten], None),
+        accept=True,
+    )
+    nc_case(
+        "name_constraints_dns_leaf_trailing_dot",
+        "A leaf DNS name with a trailing dot is refused when DNS names are constrained.",
+        ([dns_name("example.org")], None),
+        extra=[dns_name("x.example.org.")],
+    )
+    nc_case(
+        "name_constraints_dns_leaf_in_subtree",
+        "A leaf DNS name inside the permitted DNS subtree is accepted.",
+        ([dns_name("example.org")], None),
+        extra=[dns_name("x.example.org")],
+        accept=True,
     )
 
     vector = {
@@ -339,7 +417,6 @@ def svid_chains() -> None:
         "trustDomain": "example.org",
         "cases": cases,
     }
-    path = os.path.join(os.path.dirname(__file__), "svid-chains.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(vector, f, indent=2)
         f.write("\n")

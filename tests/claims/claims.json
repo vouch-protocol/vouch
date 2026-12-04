@@ -3838,6 +3838,19 @@
       "languages": [
         "python"
       ]
+    },
+    {
+      "id": "cl-s12-peercert-bounded-search",
+      "source": "CHANGELOG.md",
+      "line": 132,
+      "text": "The TypeScript peer chain search is bounded and strict: a chain of more than nine certificates is refused, a certificate sent twice (or re-issued with the same subject, key and issuer) counts once, the search stops after 64 signature checks, and name constraints with an empty list, an unknown kind of name, a minimum above zero or a maximum are refused.",
+      "tests": [
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::copies of a self-signed CA cannot make the search explode",
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::name constraints are read strictly"
+      ],
+      "languages": [
+        "typescript"
+      ]
     }
   ]
 }

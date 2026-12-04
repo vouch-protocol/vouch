@@ -507,7 +507,9 @@ def _fits_name_constraints(leaf: Any, names: Any) -> bool:
             by_kind.setdefault(kind, []).append(tree.value)
         for kind, constraints in by_kind.items():
             for host in leaf_names[kind]:
-                if not host:
+                # An empty name, or one written with a trailing dot, is not a name
+                # this check can place inside a subtree: refuse (Go does too).
+                if not host or host.endswith("."):
                     return False
                 hit = any(_domain_fits(host, c) for c in constraints)
                 if hit != permitted:
