@@ -89,6 +89,25 @@ impl Nested for serde_json::Map<String, Value> {
     }
 }
 
+impl<K, V: Nested> Nested for alloc::collections::BTreeMap<K, V> {
+    fn nests_past(&self, limit: usize) -> bool {
+        limit == 0 || self.values().any(|v| v.nests_past(limit - 1))
+    }
+}
+
+/// [`Nested`] for a struct that carries JSON in the named fields: it nests
+/// too deeply when any of them does.
+macro_rules! nested_fields {
+    ($ty:ty; $($field:ident),+ $(,)?) => {
+        impl $crate::nesting::Nested for $ty {
+            fn nests_past(&self, limit: usize) -> bool {
+                false $(|| $crate::nesting::Nested::nests_past(&self.$field, limit))+
+            }
+        }
+    };
+}
+pub(crate) use nested_fields;
+
 impl<T: Nested> Nested for [T] {
     fn nests_past(&self, limit: usize) -> bool {
         self.iter().any(|v| v.nests_past(limit))
@@ -139,6 +158,22 @@ macro_rules! deep_guard {
 }
 pub(crate) use deep_guard;
 
+/// Whether `value` nests past [`NO_STD_MAX_NESTING`] in a `no_std` build
+/// (always false with `std`). For functions that take a batch and skip each
+/// deep element on its own instead of refusing the whole batch.
+#[inline]
+pub(crate) fn too_deep_here<T: Nested + ?Sized>(value: &T) -> bool {
+    #[cfg(not(feature = "std"))]
+    {
+        value.nests_past(NO_STD_MAX_NESTING)
+    }
+    #[cfg(feature = "std")]
+    {
+        let _ = value;
+        false
+    }
+}
+
 /// Refuse JSON text that nests past [`NO_STD_MAX_NESTING`] in a `no_std`
 /// build. The `std` build accepts it here and applies its own limits.
 #[inline]
@@ -176,8 +211,9 @@ pub fn parse(text: &str) -> Result<Value> {
 mod tests {
     use super::*;
 
-    /// Public functions that take JSON but only read one scalar out of it (or
-    /// walk it with their own stack), so deep input costs them no stack.
+    /// Public functions that take JSON but read only scalars out of it, or
+    /// walk it with their own stack (JCS and the digests over it), so deep
+    /// input costs them no stack.
     const UNGUARDED: &[&str] = &[
         "as_int",
         "clock_skew_from_json",
@@ -198,24 +234,142 @@ mod tests {
         "encoded_size",
         "canonicalize",
         "canonicalize_to_string",
+        "config_hash",
+        "provenance_attestation_id",
+        "report_digest",
+        "integrity_attestation_hash",
+        "encode_passport",
+        "fork_digest_step",
+        "predecessor_key",
         "parse",
         "check_value",
+        "nests_past",
     ];
 
-    fn word(params: &str, w: &str) -> bool {
-        params.match_indices(w).any(|(i, _)| {
-            let before = params[..i].chars().last();
-            let after = params[i + w.len()..].chars().next();
+    /// Methods that store JSON or hand back what is already there (a
+    /// constructor, an accessor) without walking it.
+    const UNGUARDED_METHODS: &[&str] = &[
+        "new",
+        "reset",
+        "with_limits",
+        "with_log",
+        "head",
+        "genesis",
+        "entries",
+        "count",
+        "limits",
+        "now_ns",
+        "contains",
+        "issuer",
+        "subject",
+    ];
+
+    /// Types that carry JSON and that callers can fill in: the guard checks
+    /// them (each has a `Nested` impl).
+    const GUARDED_TYPES: &[&str] = &[
+        "Value",
+        "AuthorityFacts",
+        "BuildConformanceAttestation",
+        "BuildConsentEvidence",
+        "BuildCredentialOptions",
+        "BuildDelegationLease",
+        "BuildHandoff",
+        "BuildHumanHandover",
+        "BuildProvenance",
+        "BuildRobotHeartbeat",
+        "BuildSafetyEvidence",
+        "BuildSafetyRecord",
+        "BuildWearAttestation",
+        "ChainOptions",
+        "DecisionInput",
+        "DelegationLinkInput",
+        "FleetOptions",
+        "FleetResult",
+        "IssueRequest",
+        "MintRobotIdentity",
+        "MotionCollector",
+        "Proofs",
+        "Resolution",
+        "SafetyRecordCheck",
+        "SetMembers",
+        "SignReasonedActionOptions",
+    ];
+
+    /// Types that carry JSON only the core puts there: results it built, the
+    /// sealed `VerifiedPair` (only `collect_verified` makes one, and it skips
+    /// deep credentials), logs it appended to, and the did:webvh log set (read
+    /// by its own reader, which refuses deep lines).
+    const SEALED_TYPES: &[&str] = &[
+        "BlackBoxLog",
+        "Decision",
+        "DidWebvhVerifyOutcome",
+        "IdentityChainResult",
+        "LogSet",
+        "PerceptionLog",
+        "RobotIdentityChainResult",
+        "SafetyEventLog",
+        "Verified",
+        "VerifiedPair",
+    ];
+
+    fn word(text: &str, w: &str) -> bool {
+        text.match_indices(w).any(|(i, _)| {
+            let before = text[..i].chars().last();
+            let after = text[i + w.len()..].chars().next();
             !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
                 && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
         })
     }
 
-    /// Every public function that takes a JSON value starts with the depth
-    /// guard, so the no_std build refuses deep input before serde_json's
-    /// recursive clone, comparison, printing or drop can touch it.
-    #[test]
-    fn every_public_json_entry_point_is_guarded() {
+    /// Whether a parameter type carries JSON the guard checks.
+    fn guarded_type(ty: &str) -> bool {
+        GUARDED_TYPES.iter().any(|t| word(ty, t))
+    }
+
+    /// The text from `open` (a bracket) to its match, without the brackets.
+    fn bracketed(text: &str, open: usize) -> (&str, usize) {
+        let (o, c) = match &text[open..open + 1] {
+            "(" => ('(', ')'),
+            "{" => ('{', '}'),
+            _ => ('<', '>'),
+        };
+        let mut depth = 0;
+        for (i, ch) in text[open..].char_indices() {
+            if ch == o {
+                depth += 1;
+            } else if ch == c {
+                depth -= 1;
+                if depth == 0 {
+                    return (&text[open + 1..open + i], open + i);
+                }
+            }
+        }
+        panic!("unbalanced brackets");
+    }
+
+    /// Split a parameter list at top-level commas.
+    fn params(list: &str) -> Vec<String> {
+        let (mut out, mut cur, mut depth) = (Vec::new(), String::new(), 0i32);
+        for ch in list.chars() {
+            match ch {
+                '<' | '(' | '[' => depth += 1,
+                '>' | ')' | ']' => depth -= 1,
+                ',' if depth == 0 => {
+                    out.push(core::mem::take(&mut cur));
+                    continue;
+                }
+                _ => {}
+            }
+            cur.push(ch);
+        }
+        out.push(cur);
+        out.into_iter()
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty())
+            .collect()
+    }
+
+    fn sources() -> Vec<(String, String)> {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
         let std_only = [
             "recovery.rs",
@@ -223,8 +377,7 @@ mod tests {
             "threshold.rs",
             "threshold_json.rs",
         ];
-        let mut missing = Vec::new();
-        let mut guarded = 0;
+        let mut out = Vec::new();
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             let file = path.file_name().unwrap().to_str().unwrap().to_string();
@@ -233,49 +386,163 @@ mod tests {
             }
             let text = std::fs::read_to_string(&path).unwrap();
             let end = text.find("\n#[cfg(test)]\nmod ").unwrap_or(text.len());
-            let text = &text[..end];
-            for (at, _) in text.match_indices("\npub fn ") {
-                let rest = &text[at + 8..];
-                let name: String = rest
+            out.push((file, text[..end].to_string()));
+        }
+        out
+    }
+
+    /// Every public type that carries JSON is in one of the two lists, so a
+    /// new one cannot slip past the scan below.
+    #[test]
+    fn every_json_carrying_type_is_listed() {
+        let mut known: Vec<String> = GUARDED_TYPES
+            .iter()
+            .chain(SEALED_TYPES)
+            .map(|t| t.to_string())
+            .collect();
+        let mut unlisted = Vec::new();
+        loop {
+            let mut grew = false;
+            for (file, text) in sources() {
+                for kw in ["\npub struct ", "\npub enum ", "\npub type "] {
+                    for (at, _) in text.match_indices(kw) {
+                        let rest = &text[at + kw.len()..];
+                        let name: String = rest
+                            .chars()
+                            .take_while(|c| c.is_alphanumeric() || *c == '_')
+                            .collect();
+                        let body_end = rest
+                            .find("\n}")
+                            .or_else(|| rest.find(';'))
+                            .unwrap_or(rest.len());
+                        let body = &rest[name.len()..body_end];
+                        let carries = word(body, "Value")
+                            || known.iter().any(|k| k != &name && word(body, k));
+                        if carries && !known.contains(&name) {
+                            unlisted.push(format!("{file}: {name}"));
+                            known.push(name);
+                            grew = true;
+                        }
+                    }
+                }
+            }
+            if !grew {
+                break;
+            }
+        }
+        assert!(
+            unlisted.is_empty(),
+            "add to GUARDED_TYPES or SEALED_TYPES: {unlisted:#?}"
+        );
+    }
+
+    /// Every public function or method that takes JSON the caller can fill in
+    /// starts with the depth guard over all of it (or skips deep elements one
+    /// by one), so the no_std build refuses deep input before serde_json's
+    /// recursive clone, comparison, printing or drop can touch it. Any
+    /// indentation, impl methods (`self` counts when its type carries JSON),
+    /// generics, and parameters whose type is a struct holding JSON.
+    #[test]
+    fn every_public_json_entry_point_is_guarded() {
+        let mut missing = Vec::new();
+        let mut guarded = 0;
+        for (file, text) in sources() {
+            let mut impl_type = String::new();
+            let mut pos = 0;
+            for line in text.split_inclusive('\n') {
+                let start = pos;
+                pos += line.len();
+                if let Some(rest) = line.strip_prefix("impl") {
+                    let head = rest.split('{').next().unwrap_or("");
+                    let head = head.rsplit(" for ").next().unwrap_or(head);
+                    let head = if head.trim_start().starts_with('<') {
+                        let h = head.trim_start();
+                        &h[bracketed(h, 0).1 + 1..]
+                    } else {
+                        head
+                    };
+                    impl_type = head
+                        .trim()
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect();
+                    continue;
+                }
+                if !line.starts_with(|c: char| c.is_whitespace()) && !line.starts_with("pub fn ") {
+                    if !line.trim().is_empty()
+                        && !line.starts_with('}')
+                        && !line.starts_with("//")
+                        && !line.starts_with('#')
+                    {
+                        impl_type.clear();
+                    }
+                }
+                let trimmed = line.trim_start();
+                let Some(after) = trimmed.strip_prefix("pub fn ") else {
+                    continue;
+                };
+                let method = line.starts_with(char::is_whitespace);
+                let name: String = after
                     .chars()
                     .take_while(|c| c.is_alphanumeric() || *c == '_')
                     .collect();
-                let open = rest.find('(').unwrap();
-                let mut depth = 0;
-                let mut close = open;
-                for (i, c) in rest[open..].char_indices() {
-                    match c {
-                        '(' => depth += 1,
-                        ')' => {
-                            depth -= 1;
-                            if depth == 0 {
-                                close = open + i;
-                                break;
-                            }
+                let fn_at = start + (line.len() - trimmed.len()) + 7 + name.len();
+                let mut open = fn_at;
+                if text[open..].starts_with('<') {
+                    open = bracketed(&text, open).1 + 1;
+                }
+                let (list, close) = bracketed(&text, open);
+                let mut json_params = Vec::new();
+                for p in params(list) {
+                    let bare = p.trim_start_matches('&').trim_start_matches("'_ ");
+                    if bare == "self"
+                        || bare == "mut self"
+                        || p.ends_with("self") && !p.contains(':')
+                    {
+                        if method && GUARDED_TYPES.contains(&impl_type.as_str()) {
+                            json_params.push("self".to_string());
                         }
-                        _ => {}
+                        continue;
+                    }
+                    let Some((pname, ty)) = p.split_once(':') else {
+                        continue;
+                    };
+                    let pname = pname.trim().trim_start_matches("mut ").to_string();
+                    let ty = ty.trim();
+                    let map_of_value =
+                        (word(ty, "Map") || word(ty, "BTreeMap") || word(ty, "HashMap"))
+                            && word(ty, "Value");
+                    if guarded_type(ty) || map_of_value {
+                        json_params.push(pname);
                     }
                 }
-                let params = &rest[open + 1..close];
-                if !word(params, "Value") || UNGUARDED.contains(&name.as_str()) {
+                if json_params.is_empty()
+                    || UNGUARDED.contains(&name.as_str())
+                    || (method && UNGUARDED_METHODS.contains(&name.as_str()))
+                {
                     continue;
                 }
-                let body = &rest[close..];
-                let first = &body[body.find('{').unwrap() + 1..];
-                let first = &first[..first.len().min(400)];
-                if first
-                    .trim_start()
-                    .starts_with("crate::nesting::deep_guard!")
-                    || first.contains("crate::nesting::Nested::nests_past(")
-                {
+                let body_open = close + text[close..].find('{').unwrap();
+                let (body, _) = bracketed(&text, body_open);
+                let first = body.trim_start();
+                let ok = if first.starts_with("crate::nesting::deep_guard!(") {
+                    let (args, _) = bracketed(first, first.find('(').unwrap());
+                    let covered = args.rsplit(';').next().unwrap();
+                    let covered: Vec<&str> = covered.split(',').map(str::trim).collect();
+                    json_params.iter().all(|p| covered.contains(&p.as_str()))
+                } else {
+                    body.contains("crate::nesting::too_deep_here(")
+                        || body.contains("crate::nesting::Nested::nests_past(")
+                };
+                if ok {
                     guarded += 1;
                 } else {
-                    missing.push(format!("{file}: {name}"));
+                    missing.push(format!("{file}: {impl_type}::{name} {json_params:?}"));
                 }
             }
         }
-        assert!(missing.is_empty(), "no depth guard: {missing:#?}");
-        assert!(guarded > 250, "only {guarded} guarded entry points found");
+        assert!(missing.is_empty(), "no depth guard over: {missing:#?}");
+        assert!(guarded > 300, "only {guarded} guarded entry points found");
     }
 
     #[test]

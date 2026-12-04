@@ -55,6 +55,7 @@ pub fn validate_intent(intent: &Value) -> Result<()> {
 
 /// Construct an unsigned Vouch Credential matching `buildVouchCredential`.
 pub fn build_vouch_credential(opts: &BuildCredentialOptions) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); opts);
     build_credential(opts, None)
 }
 
@@ -69,6 +70,7 @@ pub fn build_vouch_credential(opts: &BuildCredentialOptions) -> Result<Value> {
 /// `opts.delegation_chain` is a non-empty list (a grant names its parent one
 /// way, never both).
 pub fn build_sub_grant(opts: &BuildCredentialOptions, parent_grant_digest: &str) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); opts);
     build_credential(opts, Some(parent_grant_digest))
 }
 
@@ -80,6 +82,7 @@ pub fn sign_sub_grant(
     raw_private_seed: &[u8],
     proof_opts: &BuildProofOptions,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); opts);
     let cred = build_sub_grant(opts, parent_grant_digest)?;
     data_integrity::sign(&cred, raw_private_seed, proof_opts)
 }
@@ -143,6 +146,7 @@ pub fn sign_vouch_credential(
     raw_private_seed: &[u8],
     proof_opts: &BuildProofOptions,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); opts);
     let cred = build_vouch_credential(opts)?;
     data_integrity::sign(&cred, raw_private_seed, proof_opts)
 }
@@ -449,7 +453,7 @@ pub fn verify_explained(
     clock_skew_seconds: i64,
     opts: &crate::delegation::ChainOptions,
 ) -> Result<(VerifyResult, Option<String>)> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, opts);
     verify_with_keys(
         credential,
         raw_public_key,
@@ -504,7 +508,7 @@ pub fn verify_with_keys(
     clock_skew_seconds: i64,
     opts: &crate::delegation::ChainOptions,
 ) -> Result<(VerifyResult, Option<String>)> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, opts);
     check_clock_skew(clock_skew_seconds)?;
     if let Some(ml) = mldsa44_key {
         if ml.len() != crate::pq::MLDSA44_PUBLIC_LEN {
@@ -709,7 +713,7 @@ pub fn verify_with_did_webvh_log(
     clock_skew_seconds: i64,
     opts: &crate::delegation::ChainOptions,
 ) -> Result<DidWebvhVerifyOutcome> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, opts);
     check_clock_skew(clock_skew_seconds)?;
     parse_protocol_time_ns(now_iso)?;
     let issuer = issuer_did(credential)
@@ -958,6 +962,9 @@ pub fn verify_temporal(credential: &Value, now_iso: &str, clock_skew_seconds: i6
     }
     Ok(true)
 }
+
+// What the no_std depth guard checks in the JSON these types carry.
+crate::nesting::nested_fields!(BuildCredentialOptions; intent, delegation_chain, credential_status);
 
 #[cfg(test)]
 mod tests {

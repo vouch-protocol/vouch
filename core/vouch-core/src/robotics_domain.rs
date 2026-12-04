@@ -388,6 +388,7 @@ pub struct BuildHumanHandover {
 
 /// Build a signed `HumanHandoverCredential` (issued by the robot).
 pub fn build_human_handover(robot_seed: &[u8], params: &BuildHumanHandover) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); params);
     if params.robot_did.is_empty() || params.recipient.is_empty() || params.object_id.is_empty() {
         return Err(CoreError::Json(
             "robot_did, recipient, and object_id are required".into(),
@@ -676,7 +677,7 @@ pub fn verify_collective_action(
     memberships: Option<&[Value]>,
     now_iso: &str,
 ) -> Result<(bool, Vec<String>)> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, memberships);
     let now = rv::require_now(now_iso)?;
     let v = match rv::verify_robotics_credential(
         credential,
@@ -944,6 +945,9 @@ pub fn check_control_continuity(handoffs: &[Value]) -> (bool, Vec<Value>) {
     }
     (seams.is_empty(), seams)
 }
+
+// What the no_std depth guard checks in the JSON these types carry.
+crate::nesting::nested_fields!(BuildHumanHandover; scope);
 
 #[cfg(test)]
 mod tests {

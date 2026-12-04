@@ -276,6 +276,7 @@ fn clamp_to_parent(parent: &Value, start_ns: i128, valid_seconds: i64) -> Result
 /// The unsigned credential the reference builds for `req` (everything but
 /// the proof). Errors with the reference's refusal text.
 pub fn prepare_credential(req: &IssueRequest) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     check_issuer(&req.issuer_did)?;
     let now = to_micros(parse_protocol_time_ns(&req.now)?);
     let mut valid_seconds = match req.valid_seconds {
@@ -367,6 +368,7 @@ fn truthy_chain(v: &Value) -> bool {
 
 /// The Ed25519 verificationMethod for `req`.
 pub fn verification_method(req: &IssueRequest) -> String {
+    crate::nesting::deep_guard!(String::new(); req);
     req.verification_method
         .clone()
         .unwrap_or_else(|| format!("{}#key-1", req.issuer_did))
@@ -427,6 +429,7 @@ fn check_signer(req: &IssueRequest, ed25519_seed: &[u8]) -> Result<()> {
 /// Issue a credential with one eddsa-jcs-2022 proof (the reference's
 /// `Signer.sign`).
 pub fn issue_credential(req: &IssueRequest, ed25519_seed: &[u8]) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     check_signer(req, ed25519_seed)?;
     let unsigned = prepare_credential(req)?;
     let opts = BuildProofOptions::new(verification_method(req), created(req)?);
@@ -443,6 +446,7 @@ pub fn issue_credential_dual(
     ed25519_seed: &[u8],
     mldsa44: &crate::pq::MlDsa44KeyPair,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     issue_credential_set(req, ed25519_seed, Some(mldsa44), None)
 }
 
@@ -458,6 +462,7 @@ pub fn issue_credential_set(
     mldsa44: Option<&crate::pq::MlDsa44KeyPair>,
     slhdsa128: Option<&crate::slh::SlhDsa128KeyPair>,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     check_signer(req, ed25519_seed)?;
     let unsigned = prepare_credential(req)?;
     let ed_vm = verification_method(req);
@@ -485,6 +490,7 @@ pub fn issue_credential_set(
 /// `signingInput` the 64 bytes to sign (base64). The host signs, sets
 /// `proof.proofValue` to "z" plus the base58btc signature, and attaches it.
 pub fn prepare_signing(req: &IssueRequest) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     use base64::{engine::general_purpose::STANDARD, Engine};
     let unsigned = prepare_credential(req)?;
     let mut proof = Map::new();
@@ -687,6 +693,9 @@ pub fn delegation_links_json(request: &Value) -> Result<Value> {
     let signer = text(obj, "signerDid")?.unwrap_or_default();
     Ok(Value::Array(links_from_parent(parent, intent, &signer)?))
 }
+
+// What the no_std depth guard checks in the JSON these types carry.
+crate::nesting::nested_fields!(IssueRequest; intent, delegation_chain, parent_credential, credential_status);
 
 #[cfg(test)]
 mod tests {

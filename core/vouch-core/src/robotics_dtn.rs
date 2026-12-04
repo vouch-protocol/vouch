@@ -2766,7 +2766,6 @@ pub fn build_integrity_risk_attestation(
 /// Multibase SHA-256 of the JCS form of a signed integrity attestation (the
 /// `prevHash` link).
 pub fn integrity_attestation_hash(attestation: &Value) -> String {
-    crate::nesting::deep_guard!(String::new(); attestation);
     mb64(&Sha256::digest(crate::jcs::canonicalize(attestation)))
 }
 /// Verify an integrity-risk attestation with the same binding, epoch and
