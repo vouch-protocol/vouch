@@ -8,6 +8,7 @@ used outside its window, one key counted as many signers, a link spliced from
 another robot's chain, or a log cut short.
 """
 
+import importlib.util
 import json
 import os
 import warnings
@@ -869,6 +870,9 @@ def test_conformance_summary_must_match_the_report():
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.skipif(
+    importlib.util.find_spec("mcp") is None, reason="the MCP signer needs the MCP SDK"
+)
 class TestMcpTools:
     def test_robot_verify_credential_refuses_forged_issuer(self):
         from vouch.servers import mcp_signer as server

@@ -28,8 +28,11 @@ jobs:
         python -m pip install --upgrade pip
         # The validator and fastapi extras (FastAPI, uvicorn) let the validator
         # and API suites run instead of skipping; tests/test_cli_without_server_extra.py
-        # still checks the CLI with them hidden.
-        pip install -e ".[dev,validator,fastapi,mcp,mcp-signer]"
+        # still checks the CLI with them hidden. The MCP SDK needs Python 3.10.
+        pip install -e ".[dev,validator,fastapi]"
+        if python -c "import sys; sys.exit(sys.version_info < (3, 10))"; then
+          pip install -e ".[mcp,mcp-signer]"
+        fi
     
     # The sidecar tests run the Go sidecar binary (vouch sidecar launches it).
     - uses: actions/setup-go@v7

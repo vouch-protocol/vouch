@@ -22,6 +22,9 @@ from vouch import generate_identity
 from vouch.crypto.multikey import encode_ed25519_public
 
 
+pytest.importorskip("mcp", reason="the MCP signer needs the MCP SDK (Python 3.10 or later)")
+
+
 @pytest.fixture(autouse=True)
 def _restore_environment(monkeypatch):
     """These tests set VOUCH_KEY and VOUCH_DID and point the server at a

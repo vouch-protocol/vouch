@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 
 import pytest
@@ -180,6 +181,9 @@ def test_read_errors_never_name_the_path_or_the_text(tmp_path):
     assert str(bad) not in str(caught.value) and "secret.example" not in str(caught.value)
 
 
+@pytest.mark.skipif(
+    importlib.util.find_spec("mcp") is None, reason="the MCP signer needs the MCP SDK"
+)
 @pytest.mark.parametrize("secret", RAW_SECRETS)
 def test_autosign_logs_and_answers_never_repeat_the_value(secret, monkeypatch, tmp_path, caplog):
     import logging

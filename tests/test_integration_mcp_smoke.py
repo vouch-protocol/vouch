@@ -18,6 +18,9 @@ from jwcrypto.common import base64url_decode
 from vouch import Verifier, generate_identity
 
 
+pytest.importorskip("mcp", reason="the MCP signer needs the MCP SDK (Python 3.10 or later)")
+
+
 @pytest.fixture(autouse=True)
 def _restore_environment(monkeypatch):
     """These tests set VOUCH_KEY and VOUCH_DID and point the server at a

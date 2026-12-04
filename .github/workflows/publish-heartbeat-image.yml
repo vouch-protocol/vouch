@@ -59,8 +59,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/heartbeat-policy"
           echo '{"version": 1, "heartbeat": {"validator": {"acceptAnyDidKey": true}}}' \
             > "$RUNNER_TEMP/heartbeat-policy/vouch-policy.json"
+          # The validator refuses a policy file other users can change, so it
+          # belongs to root and only root can write it.
           chmod 755 "$RUNNER_TEMP/heartbeat-policy"
           chmod 644 "$RUNNER_TEMP/heartbeat-policy/vouch-policy.json"
+          sudo chown -R 0:0 "$RUNNER_TEMP/heartbeat-policy"
           docker run -d --name heartbeat-check -p 127.0.0.1:8088:8088 \
             -v "$RUNNER_TEMP/heartbeat-policy:/etc/vouch:ro" heartbeat-check \
             --host 0.0.0.0 --create-identity
