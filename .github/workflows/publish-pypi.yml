@@ -53,7 +53,10 @@ jobs:
           # Images pinned by digest (python:3.11-slim-bookworm, python:3.11-alpine).
           - { os: ubuntu-latest, target: armv7, manylinux: auto, image: "python:3.11-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1" }
           - { os: ubuntu-latest, target: armv7, manylinux: musllinux_1_2, image: "python:3.11-alpine@sha256:7fbad8e4652eae0186429a6f26cf5b23e27e8c6fd7ac4d0cfd7a6988cdeea1e1" }
-          - { os: macos-13, target: x86_64 }
+          # Intel macOS wheel, cross-built on an Apple Silicon runner (the
+          # Intel runners are retired). It cannot be imported there, so the
+          # import check skips this row.
+          - { os: macos-14, target: x86_64, cross: true }
           - { os: macos-14, target: aarch64 }
           - { os: windows-latest, target: x64 }
     steps:
@@ -71,7 +74,7 @@ jobs:
           manylinux: ${{ matrix.manylinux || 'auto' }}
           args: --release --out dist
       - name: Check the wheel imports (native targets)
-        if: matrix.target == 'x86_64' && matrix.manylinux != 'musllinux_1_2' || matrix.os == 'macos-14' || matrix.os == 'windows-latest'
+        if: (!matrix.cross) && (matrix.target == 'x86_64' && matrix.manylinux != 'musllinux_1_2' || matrix.os == 'macos-14' || matrix.os == 'windows-latest')
         shell: bash
         run: |
           python -m pip install dist/*.whl
