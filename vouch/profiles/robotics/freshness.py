@@ -28,8 +28,8 @@ from vouch.status.list import (
     VALID_CONSEQUENCE_TIERS,
 )
 from vouch.profiles.robotics.identity import RoboticsError
-from vouch.profiles.robotics._signing import attach_proof
-from vouch.profiles.robotics._verify import is_finite_number, is_strict_int, verify_typed_credential
+from vouch.profiles.robotics import _core
+from vouch.profiles.robotics._verify import is_finite_number, is_strict_int
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -59,17 +59,18 @@ def build_freshness_token(
         raise RoboticsError("epoch must be a non-negative integer")
     if not subject_did:
         raise RoboticsError("subject_did is required")
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", FRESHNESS_TOKEN_TYPE],
-        "issuer": relay_signer.get_did(),
-        "credentialSubject": {
-            "id": subject_did,
-            "epoch": epoch,
-            "nonce": nonce or uuid.uuid4().hex,
+    return _core.call(
+        "build_freshness_token",
+        {
+            "seed": _core.seed_of(relay_signer),
+            "params": {
+                "relayDid": relay_signer.get_did(),
+                "subjectDid": subject_did,
+                "epoch": epoch,
+                "nonce": nonce or uuid.uuid4().hex,
+            },
         },
-    }
-    return attach_proof(credential, relay_signer)
+    )
 
 
 def epoch_gap_budget(tier: str, max_epoch_gap: Any = None) -> int:
@@ -110,12 +111,48 @@ def epoch_acceptable(
         raise RoboticsError("verifier_epoch must be a non-negative integer")
     if seen_epoch is not None and not is_strict_int(seen_epoch):
         raise RoboticsError("seen_epoch must be an integer")
-    if not is_strict_int(epoch) or epoch < 0:
+    request = {
+        "epoch": epoch if is_strict_int(epoch) else None,
+        **replay_fields(verifier_epoch, tier, max_epoch_gap, seen_epoch),
+    }
+    if not is_strict_int(epoch):
         return False
-    if seen_epoch is not None and epoch < seen_epoch:
-        return False
-    gap = verifier_epoch - epoch
-    return 0 <= gap <= epoch_gap_budget(tier, max_epoch_gap)
+    return _core.call("epoch_acceptable", {"params": request}) is True
+
+
+def check_replay_args(verifier_epoch: Any, seen_epoch: Any) -> None:
+    """Refuse a verifier epoch or remembered epoch that is not an integer."""
+    if not is_strict_int(verifier_epoch) or verifier_epoch < 0:
+        raise RoboticsError("verifier_epoch must be a non-negative integer")
+    if seen_epoch is not None and not is_strict_int(seen_epoch):
+        raise RoboticsError("seen_epoch must be an integer")
+
+
+def replay_fields(
+    verifier_epoch: Any,
+    tier: Any,
+    max_epoch_gap: Any,
+    seen_epoch: Any,
+    expected_nonce: Optional[str] = None,
+    seen_nonces: Optional[Set[str]] = None,
+) -> Dict[str, Any]:
+    """The replay members of a core request. A ``{tier: gap}`` override map is
+    resolved to the tier's gap here (see :func:`epoch_gap_budget`)."""
+    if not isinstance(tier, str):
+        tier = CONSEQUENCE_CRITICAL
+    gap = max_epoch_gap
+    if isinstance(max_epoch_gap, dict):
+        gap = epoch_gap_budget(tier, max_epoch_gap)
+    elif max_epoch_gap is not None and not is_strict_int(max_epoch_gap):
+        gap = None
+    return {
+        "verifierEpoch": verifier_epoch,
+        "tier": tier,
+        "maxEpochGap": gap,
+        "seenEpoch": seen_epoch,
+        "expectedNonce": expected_nonce,
+        "seenNonces": None if seen_nonces is None else sorted(seen_nonces),
+    }
 
 
 def nonce_acceptable(
@@ -181,22 +218,25 @@ def verify_freshness_token(
     if not isinstance(expected_subject, str) or not expected_subject:
         raise RoboticsError("expected_subject is required")
     require_nonce_rule(expected_nonce, seen_nonces)
-    subject = verify_typed_credential(token, relay_public_key, FRESHNESS_TOKEN_TYPE, now=now)
-    if subject is None:
-        return False, None
-    if subject.get("id") != expected_subject:
-        return False, None
-    if not nonce_acceptable(
-        subject.get("nonce"), expected_nonce=expected_nonce, seen_nonces=seen_nonces
-    ):
-        return False, None
-    if not epoch_acceptable(
-        subject.get("epoch"),
-        verifier_epoch=verifier_epoch,
-        tier=tier,
-        max_epoch_gap=max_epoch_gap,
-        seen_epoch=seen_epoch,
-    ):
+    if not is_strict_int(verifier_epoch) or verifier_epoch < 0:
+        raise RoboticsError("verifier_epoch must be a non-negative integer")
+    if seen_epoch is not None and not is_strict_int(seen_epoch):
+        raise RoboticsError("seen_epoch must be an integer")
+    subject = _core.check(
+        "verify_freshness_token",
+        {
+            "params": {
+                "credential": token,
+                "publicKeys": _core.key_map(relay_public_key, _core.issuers_of([token])),
+                "expectedSubject": expected_subject,
+                **replay_fields(
+                    verifier_epoch, tier, max_epoch_gap, seen_epoch, expected_nonce, seen_nonces
+                ),
+            }
+        },
+        now,
+    )
+    if not isinstance(subject, dict):
         return False, None
     if seen_nonces is not None:
         seen_nonces.add(subject["nonce"])

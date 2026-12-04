@@ -61,6 +61,15 @@ def resolve_did(
       vouch.did.web.DIDWebFetchError: a did:web document could not be fetched.
       vouch.did.webvh.DIDWebVHError: a did:webvh log could not be fetched or
         did not verify.
+
+    Example:
+      ```python
+      from vouch import Agent, resolve_did
+
+      agent = Agent(persist=False)  # a did:key resolves offline
+      document = resolve_did(agent.did)
+      print(document.id == agent.did)  # True
+      ```
     """
     if not isinstance(did, str):
         raise ValueError("a DID must be a string")

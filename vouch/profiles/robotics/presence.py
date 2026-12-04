@@ -26,8 +26,8 @@ import math
 from typing import Any, Dict, Optional, Sequence, Set, Tuple
 
 from vouch.profiles.robotics.identity import RoboticsError
-from vouch.profiles.robotics._signing import attach_proof
-from vouch.profiles.robotics._verify import WINDOW_IF_PRESENT, verify_robotics_credential
+from vouch._corecall import message
+from vouch.profiles.robotics import _core
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -48,7 +48,7 @@ def expected_range_m(a: Vec3, b: Vec3) -> float:
     """Euclidean distance between two positions in the same metric frame."""
     if not _finite_vec3(a) or not _finite_vec3(b):
         raise RoboticsError("positions must be finite 3-vectors [x, y, z] in meters")
-    return math.sqrt(sum((float(a[i]) - float(b[i])) ** 2 for i in range(3)))
+    return float(_core.call("expected_range_m", {"params": {"a": list(a), "b": list(b)}}))
 
 
 def radial_velocity_mps(verifier_pos: Vec3, peer_pos: Vec3, peer_velocity: Vec3) -> float:
@@ -56,12 +56,24 @@ def radial_velocity_mps(verifier_pos: Vec3, peer_pos: Vec3, peer_velocity: Vec3)
     Component of the peer's velocity along the line of sight from the verifier,
     positive when the peer is receding. Zero range returns 0 (undefined LoS).
     """
-    los = [float(peer_pos[i]) - float(verifier_pos[i]) for i in range(3)]
-    dist = math.sqrt(sum(c * c for c in los))
-    if dist == 0:
-        return 0.0
-    unit = [c / dist for c in los]
-    return sum(unit[i] * float(peer_velocity[i]) for i in range(3))
+    return float(
+        _geometry(
+            "radial_velocity_mps",
+            {"verifier": verifier_pos, "peer": peer_pos, "peerVel": peer_velocity},
+        )
+    )
+
+
+def _geometry(name: str, params: Dict[str, Any]) -> Any:
+    """A geometric computation on the core; malformed input raises RoboticsError."""
+    try:
+        request = {
+            k: [float(c) for c in v] if isinstance(v, (list, tuple)) else v
+            for k, v in params.items()
+        }
+        return _core.call(name, {"params": request})
+    except (_core.CoreError, TypeError, ValueError) as exc:
+        raise RoboticsError(message(exc)) from None
 
 
 def expected_doppler_hz(
@@ -76,8 +88,18 @@ def expected_doppler_hz(
     A receding peer (positive radial velocity) shifts the carrier down, so the
     returned shift is negative when receding.
     """
-    vr = radial_velocity_mps(verifier_pos, peer_pos, peer_velocity)
-    return -(vr / propagation_mps) * float(carrier_hz)
+    return float(
+        _geometry(
+            "expected_doppler_hz",
+            {
+                "verifier": verifier_pos,
+                "peer": peer_pos,
+                "peerVel": peer_velocity,
+                "carrierHz": float(carrier_hz),
+                "propagationMps": float(propagation_mps),
+            },
+        )
+    )
 
 
 def _finite_vec3(v: Any) -> bool:
@@ -108,9 +130,18 @@ def check_presence(
         raise RoboticsError("positions must be finite 3-vectors [x, y, z] in meters")
     if type(measured_range_m) not in (int, float) or not math.isfinite(measured_range_m):
         return False, math.inf
-    predicted = expected_range_m(verifier_position, claimed_peer_position)
-    residual = abs(float(measured_range_m) - predicted)
-    return math.isfinite(residual) and residual <= tolerance_m, residual
+    res = _core.call(
+        "check_presence",
+        {
+            "params": {
+                "verifierPosition": list(verifier_position),
+                "claimedPeerPosition": list(claimed_peer_position),
+                "measuredRangeM": measured_range_m,
+                "toleranceM": tolerance_m,
+            }
+        },
+    )
+    return bool(res["ok"]), float(res["residualM"])
 
 
 def build_presence_attestation(
@@ -133,28 +164,25 @@ def build_presence_attestation(
         raise RoboticsError("nonce is required (binds the attestation to one handshake)")
     if len(claimed_position) != 3:
         raise RoboticsError("claimed_position must be a 3-vector [x, y, z]")
-
-    geometry: Dict[str, Any] = {
-        "claimedPosition": [float(x) for x in claimed_position],
-        "measuredRangeM": float(measured_range_m),
-        "toleranceM": float(tolerance_m),
-    }
-    if claimed_velocity is not None:
-        if len(claimed_velocity) != 3:
-            raise RoboticsError("claimed_velocity must be a 3-vector [vx, vy, vz]")
-        geometry["claimedVelocity"] = [float(v) for v in claimed_velocity]
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", PRESENCE_ATTESTATION_TYPE],
-        "issuer": signer.get_did(),
-        "credentialSubject": {
-            "id": peer_did,
-            "nonce": nonce,
-            "geometry": geometry,
+    if claimed_velocity is not None and len(claimed_velocity) != 3:
+        raise RoboticsError("claimed_velocity must be a 3-vector [vx, vy, vz]")
+    return _core.call(
+        "build_presence_attestation",
+        {
+            "seed": _core.seed_of(signer),
+            "params": {
+                "issuerDid": signer.get_did(),
+                "peerDid": peer_did,
+                "nonce": nonce,
+                "claimedPosition": [float(x) for x in claimed_position],
+                "measuredRangeM": float(measured_range_m),
+                "toleranceM": float(tolerance_m),
+                "claimedVelocity": None
+                if claimed_velocity is None
+                else [float(v) for v in claimed_velocity],
+            },
         },
-    }
-    return attach_proof(credential, signer)
+    )
 
 
 def verify_presence_attestation(
@@ -183,47 +211,28 @@ def verify_presence_attestation(
     Returns:
         (ok, credentialSubject).
     """
-    from vouch.profiles.robotics.freshness import nonce_acceptable, require_nonce_rule
+    from vouch.profiles.robotics.freshness import require_nonce_rule
 
     if type(max_tolerance_m) not in (int, float) or not math.isfinite(max_tolerance_m):
         raise RoboticsError("max_tolerance_m must be a finite number")
     require_nonce_rule(expected_nonce, seen_nonces)
-    res = verify_robotics_credential(
-        attestation,
-        public_key,
-        PRESENCE_ATTESTATION_TYPE,
-        window=WINDOW_IF_PRESENT,
-        issuer_did=issuer_did,
+    if not _finite_vec3(verifier_position):
+        return False, None
+    keys = _core.key_map(public_key, _core.issuers_of([attestation]), issuer_did=issuer_did)
+    subject = _core.check(
+        "verify_presence_attestation",
+        {
+            "params": {
+                "credential": attestation,
+                "publicKeys": keys,
+                "verifierPosition": list(verifier_position),
+                "maxToleranceM": max_tolerance_m,
+                "expectedNonce": expected_nonce,
+                "seenNonces": None if seen_nonces is None else sorted(seen_nonces),
+            }
+        },
     )
-    if not res.ok:
-        return False, None
-    subject = res.subject
-    if not nonce_acceptable(
-        subject.get("nonce"), expected_nonce=expected_nonce, seen_nonces=seen_nonces
-    ):
-        return False, None
-
-    geometry = subject.get("geometry")
-    if not isinstance(geometry, dict):
-        return False, None
-    claimed = geometry.get("claimedPosition")
-    measured = geometry.get("measuredRangeM")
-    tolerance = geometry.get("toleranceM")
-    if not _finite_vec3(claimed) or not _finite_vec3(verifier_position):
-        return False, None
-    if type(tolerance) not in (int, float) or not math.isfinite(tolerance) or tolerance < 0:
-        return False, None
-
-    try:
-        ok, _residual = check_presence(
-            verifier_position=verifier_position,
-            claimed_peer_position=claimed,
-            measured_range_m=measured,
-            tolerance_m=min(float(tolerance), float(max_tolerance_m)),
-        )
-    except RoboticsError:
-        return False, None
-    if not ok:
+    if not isinstance(subject, dict):
         return False, None
     if seen_nonces is not None:
         seen_nonces.add(subject["nonce"])

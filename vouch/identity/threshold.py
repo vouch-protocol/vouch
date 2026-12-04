@@ -24,14 +24,12 @@ holding a raw key::
     )
     credential = signer.sign(action="read", target="t", resource="https://x/y")
 
-The cryptography is not implemented here: this module is a thin ctypes binding
+The cryptography is not implemented here: this module is a thin binding
 over the same audited Rust core (`frost-ed25519`, the Zcash Foundation crate,
 RFC 9591) that backs the Go, JVM, .NET, C++, and Swift SDKs, so every language
-produces byte-identical results from one implementation. It requires the
-native ``vouch_core_uniffi`` shared library to be available (see
-:func:`_load_library`); if it cannot be found, calling any function in this
-module raises a clear ``RuntimeError`` rather than falling back to a
-hand-written implementation of threshold cryptography.
+produces byte-identical results from one implementation. It runs on the core
+built into the installed package (``vouch._core``): no library is loaded from
+an environment variable, the working folder or a system path.
 
 There is deliberately no "reconstruct" function here. Nothing in this module
 takes key shares and returns a seed or a private scalar.
@@ -40,10 +38,7 @@ takes key shares and returns a seed or a private scalar.
 from __future__ import annotations
 
 import base64
-import ctypes
-import ctypes.util
 import json
-import os
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
@@ -54,156 +49,14 @@ class ThresholdError(RuntimeError):
     """Raised when the native FROST core is unavailable or a call fails."""
 
 
-_LIB: Optional[ctypes.CDLL] = None
-_LIB_LOAD_ATTEMPTED = False
+def _call(op: str, request: Dict[str, Any]) -> Dict[str, Any]:
+    """Run one threshold operation on the installed package's core."""
+    from vouch import _core
 
-_LIB_BASENAMES = {
-    "linux": "libvouch_core_uniffi.so",
-    "darwin": "libvouch_core_uniffi.dylib",
-    "win32": "vouch_core_uniffi.dll",
-}
-
-
-def _candidate_paths() -> List[str]:
-    """Where to look for the native core, in order of preference."""
-    candidates: List[str] = []
-
-    env_path = os.getenv("VOUCH_CORE_LIB")
-    if env_path:
-        candidates.append(env_path)
-
-    import sys
-
-    basename = _LIB_BASENAMES.get(sys.platform, _LIB_BASENAMES["linux"])
-
-    # Development layout: this file lives in <repo>/vouch/identity/threshold.py,
-    # and the freshly built core sits at <repo>/core/uniffi/target/{release,debug}/.
-    here = os.path.dirname(os.path.abspath(__file__))
-    repo_root = os.path.dirname(os.path.dirname(here))
-    for profile in ("release", "debug"):
-        candidates.append(os.path.join(repo_root, "core", "uniffi", "target", profile, basename))
-
-    return candidates
-
-
-def _load_library() -> ctypes.CDLL:
-    global _LIB, _LIB_LOAD_ATTEMPTED
-    if _LIB is not None:
-        return _LIB
-    if _LIB_LOAD_ATTEMPTED:
-        raise ThresholdError(_not_found_message())
-    _LIB_LOAD_ATTEMPTED = True
-
-    # A candidate is only usable if it both loads *and* exports every symbol we
-    # bind. A stale build - one predating a symbol this module needs - loads
-    # fine and then fails on attribute lookup, so AttributeError is caught here
-    # alongside OSError and treated the same way: not usable, try the next one.
-    #
-    # _LIB is assigned only once configuration has succeeded. Publishing a
-    # partially-configured handle would make the failure sticky, because the
-    # early-return at the top of this function would hand it back to every
-    # later caller.
-    stale: List[str] = []
-
-    for path in _candidate_paths():
-        if path and os.path.exists(path):
-            try:
-                candidate = ctypes.CDLL(path)
-                _configure_signatures(candidate)
-            except OSError:
-                continue
-            except AttributeError as exc:
-                stale.append(f"{path} ({exc})")
-                continue
-            _LIB = candidate
-            return _LIB
-
-    found = ctypes.util.find_library("vouch_core_uniffi")
-    if found:
-        try:
-            candidate = ctypes.CDLL(found)
-            _configure_signatures(candidate)
-        except OSError:
-            pass
-        except AttributeError as exc:
-            stale.append(f"{found} ({exc})")
-        else:
-            _LIB = candidate
-            return _LIB
-
-    raise ThresholdError(_not_found_message(stale))
-
-
-def _not_found_message(stale: Optional[List[str]] = None) -> str:
-    message = (
-        "vouch.identity.threshold requires the native vouch_core_uniffi library "
-        "(the audited FROST-Ed25519 core shared with the Go/JVM/.NET/C++/Swift "
-        "SDKs). Build it with `cargo build --release` in core/uniffi, or set "
-        "VOUCH_CORE_LIB to the shared library path."
-    )
-    if stale:
-        message += (
-            " A library was found but is missing symbols this module binds, "
-            "which means it predates them and needs rebuilding: " + "; ".join(stale)
-        )
-    return message
-
-
-def _configure_signatures(lib: ctypes.CDLL) -> None:
-    lib.vouch_string_free.argtypes = [ctypes.c_char_p]
-    lib.vouch_string_free.restype = None
-
-    lib.vouch_threshold_generate_key.argtypes = [
-        ctypes.c_uint16,
-        ctypes.c_uint16,
-        ctypes.POINTER(ctypes.c_char_p),
-    ]
-    lib.vouch_threshold_generate_key.restype = ctypes.c_void_p
-
-    lib.vouch_threshold_commit.argtypes = [
-        ctypes.c_char_p,
-        ctypes.POINTER(ctypes.c_char_p),
-    ]
-    lib.vouch_threshold_commit.restype = ctypes.c_void_p
-
-    lib.vouch_threshold_sign_share.argtypes = [
-        ctypes.c_char_p,
-        ctypes.c_char_p,
-        ctypes.c_char_p,
-        ctypes.c_char_p,
-        ctypes.POINTER(ctypes.c_char_p),
-    ]
-    lib.vouch_threshold_sign_share.restype = ctypes.c_void_p
-
-    lib.vouch_threshold_aggregate.argtypes = [
-        ctypes.c_char_p,
-        ctypes.c_char_p,
-        ctypes.c_char_p,
-        ctypes.c_char_p,
-        ctypes.POINTER(ctypes.c_char_p),
-    ]
-    lib.vouch_threshold_aggregate.restype = ctypes.c_void_p
-
-
-def _take_string(lib: ctypes.CDLL, result: Optional[int], err_out: ctypes.c_char_p) -> str:
-    """Read a heap C string returned by the core, freeing it. Raises on NULL."""
-    if not result:
-        message = err_out.value.decode("utf-8") if err_out.value else "unknown error"
-        if err_out.value:
-            lib.vouch_string_free(err_out)
-        raise ThresholdError(message)
-    s = ctypes.cast(result, ctypes.c_char_p).value
-    text = s.decode("utf-8") if s is not None else ""
-    lib.vouch_string_free(ctypes.cast(result, ctypes.c_char_p))
-    return text
-
-
-def _call(fn_name: str, *args: Any) -> str:
-    lib = _load_library()
-    fn = getattr(lib, fn_name)
-    err_out = ctypes.c_char_p()
-    result = fn(*args, ctypes.byref(err_out))
-    return _take_string(lib, result, err_out)
+    try:
+        return json.loads(_core.threshold(op, json.dumps(request)))
+    except ValueError as exc:
+        raise ThresholdError(str(exc)) from None
 
 
 @dataclass
@@ -263,8 +116,7 @@ def generate_key(min_signers: int, max_signers: int) -> GenerateKeyResult:
     not convert an existing single-key Ed25519 identity (see
     :mod:`vouch.identity.threshold`'s module docstring for why).
     """
-    raw = _call("vouch_threshold_generate_key", min_signers, max_signers)
-    data = json.loads(raw)
+    data = _call("generate_key", {"minSigners": min_signers, "maxSigners": max_signers})
     return GenerateKeyResult(
         shares=[KeyShare.from_dict(s) for s in data["shares"]],
         group_public_key=GroupPublicKey.from_dict(data["group_public_key"]),
@@ -281,8 +133,7 @@ def commit(key_share: KeyShare) -> Round1:
     """Round 1: a signer generates its single-use nonces and public
     commitment. ``nonces`` MUST be used for exactly one :func:`sign_share` call
     and then discarded; reusing them leaks the signer's key share."""
-    raw = _call("vouch_threshold_commit", key_share.to_json().encode("utf-8"))
-    data = json.loads(raw)
+    data = _call("commit", {"keyShare": json.loads(key_share.to_json())})
     return Round1(nonces=data["nonces"], commitments=data["commitments"])
 
 
@@ -298,12 +149,14 @@ def sign_share(
     ``commitments_by_participant`` maps each participant's base64 identifier to
     its base64 commitment, including this signer's own."""
     return _call(
-        "vouch_threshold_sign_share",
-        base64.standard_b64encode(message),
-        key_share.to_json().encode("utf-8"),
-        nonces.encode("utf-8"),
-        json.dumps(commitments_by_participant).encode("utf-8"),
-    )
+        "sign_share",
+        {
+            "message": base64.standard_b64encode(message).decode("ascii"),
+            "keyShare": json.loads(key_share.to_json()),
+            "nonces": nonces,
+            "commitments": commitments_by_participant,
+        },
+    )["signatureShare"]
 
 
 def aggregate(
@@ -316,19 +169,18 @@ def aggregate(
     standard Ed25519 signature. Verify the result with
     ``Verifier.verify`` against ``group_public_key.public_key_jwk``,
     exactly like any other Vouch credential."""
-    group_public_key_json = json.dumps(
-        {
-            "verifying_key": group_public_key.verifying_key,
-            "public_key_package": group_public_key.public_key_package,
-        }
-    )
     sig_b64 = _call(
-        "vouch_threshold_aggregate",
-        base64.standard_b64encode(message),
-        json.dumps(commitments_by_participant).encode("utf-8"),
-        json.dumps(shares_by_participant).encode("utf-8"),
-        group_public_key_json.encode("utf-8"),
-    )
+        "aggregate",
+        {
+            "message": base64.standard_b64encode(message).decode("ascii"),
+            "commitments": commitments_by_participant,
+            "shares": shares_by_participant,
+            "groupPublicKey": {
+                "verifying_key": group_public_key.verifying_key,
+                "public_key_package": group_public_key.public_key_package,
+            },
+        },
+    )["signature"]
     return base64.standard_b64decode(sig_b64)
 
 

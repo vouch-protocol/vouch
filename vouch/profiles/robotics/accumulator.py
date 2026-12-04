@@ -17,88 +17,57 @@ a non-revocation proof shows the leaf is still empty.
 from __future__ import annotations
 
 import hashlib
-from typing import Dict, List, Set
+from typing import Dict, List
 
 from vouch.crypto.merkle import _decode_multibase, _encode_multibase
+from vouch.profiles.robotics import _core
 
 DEPTH = 256
 EMPTY_LEAF = b"\x00" * 32
 REVOKED_LEAF = hashlib.sha256(b"vouch:smt:revoked-leaf:v1").digest()
 
 
-def _h(a: bytes, b: bytes) -> bytes:
-    return hashlib.sha256(a + b).digest()
-
-
-# Precompute the default (all-empty) subtree hash at each level.
-_DEFAULTS: List[bytes] = [b""] * (DEPTH + 1)
-_DEFAULTS[DEPTH] = EMPTY_LEAF
-for _i in range(DEPTH - 1, -1, -1):
-    _DEFAULTS[_i] = _h(_DEFAULTS[_i + 1], _DEFAULTS[_i + 1])
-
-
 def _key(credential_id: str) -> bytes:
     return hashlib.sha256(credential_id.encode("utf-8")).digest()
 
 
-def _bit(key: bytes, level: int) -> int:
-    return (key[level >> 3] >> (7 - (level & 7))) & 1
-
-
-def _node(level: int, keys: List[bytes]) -> bytes:
-    """Hash of the subtree at `level` containing exactly the revoked `keys`."""
-    if not keys:
-        return _DEFAULTS[level]
-    if level == DEPTH:
-        return REVOKED_LEAF
-    left = [k for k in keys if _bit(k, level) == 0]
-    right = [k for k in keys if _bit(k, level) == 1]
-    return _h(_node(level + 1, left), _node(level + 1, right))
-
-
 class SparseMerkleTree:
-    """A dynamic revocation accumulator. Revoke/un-revoke are O(1); root/proof walk the tree."""
+    """A dynamic revocation accumulator. Revoke/un-revoke are O(1); the root and
+    proofs are computed by the core from the revoked ids."""
 
     def __init__(self) -> None:
-        self._revoked: Set[bytes] = set()
+        self._revoked: Dict[bytes, str] = {}
 
     def revoke(self, credential_id: str) -> None:
-        self._revoked.add(_key(credential_id))
+        self._revoked[_key(credential_id)] = credential_id
 
     def unrevoke(self, credential_id: str) -> None:
-        self._revoked.discard(_key(credential_id))
+        self._revoked.pop(_key(credential_id), None)
 
     def is_revoked(self, credential_id: str) -> bool:
         return _key(credential_id) in self._revoked
 
+    def revoked_ids(self) -> List[str]:
+        """The revoked credential ids, in a stable order."""
+        return sorted(self._revoked.values())
+
     def root(self) -> bytes:
-        return _node(0, list(self._revoked))
+        return _decode_multibase(self.root_multibase())
 
     def root_multibase(self) -> str:
-        return _encode_multibase(self.root())
+        return _core.call("sparse_merkle_root", {"params": {"revokedIds": self.revoked_ids()}})[
+            "root"
+        ]
 
     def non_revocation_proof(self, credential_id: str) -> Dict[str, object]:
         """
         Build a compressed non-membership proof for `credential_id`. Only the levels
         whose sibling is non-default are carried, indexed by a 256-bit bitmap.
         """
-        key = _key(credential_id)
-        keys = list(self._revoked)
-        bitmap = bytearray(DEPTH // 8)
-        siblings: List[str] = []
-        for level in range(DEPTH):
-            left = [k for k in keys if _bit(k, level) == 0]
-            right = [k for k in keys if _bit(k, level) == 1]
-            if _bit(key, level) == 0:
-                sib = _node(level + 1, right)
-                keys = left
-            else:
-                sib = _node(level + 1, left)
-                keys = right
-            if sib != _DEFAULTS[level + 1]:
-                bitmap[level >> 3] |= 1 << (7 - (level & 7))
-                siblings.append(_encode_multibase(sib))
-        return {"bitmap": _encode_multibase(bytes(bitmap)), "siblings": siblings}
+        return _core.call(
+            "build_non_revocation_proof",
+            {"params": {"revokedIds": self.revoked_ids(), "credentialId": credential_id}},
+        )
 
 
 def verify_non_revocation_proof(
@@ -110,34 +79,21 @@ def verify_non_revocation_proof(
     credential were revoked, its true leaf is non-empty and the reconstruction would
     not match `root`.
     """
-    try:
-        key = _key(credential_id)
-        bitmap = _decode_multibase(str(proof["bitmap"]))
-        if len(bitmap) != DEPTH // 8:
-            return False
-        sib_list = list(proof["siblings"])  # type: ignore[arg-type]
-        # Siblings are emitted in ascending level order (0..255); map each to its
-        # level, filling default siblings where the bitmap bit is unset.
-        sib_by_level: List[bytes] = []
-        idx = 0
-        for level in range(DEPTH):
-            if (bitmap[level >> 3] >> (7 - (level & 7))) & 1:
-                sib_by_level.append(_decode_multibase(sib_list[idx]))
-                idx += 1
-            else:
-                sib_by_level.append(_DEFAULTS[level + 1])
-        if idx != len(sib_list):
-            return False  # stray, unindexed siblings
-        current = EMPTY_LEAF  # asserting: not revoked -> leaf empty
-        for level in range(DEPTH - 1, -1, -1):
-            sibling = sib_by_level[level]
-            if _bit(key, level) == 0:
-                current = _h(current, sibling)
-            else:
-                current = _h(sibling, current)
-        return current == root
-    except (KeyError, ValueError, TypeError, IndexError):
+    if not isinstance(credential_id, str) or not isinstance(root, (bytes, bytearray)):
         return False
+    return (
+        _core.check(
+            "verify_non_revocation_proof",
+            {
+                "params": {
+                    "credentialId": credential_id,
+                    "proof": proof,
+                    "root": _encode_multibase(bytes(root)),
+                }
+            },
+        )
+        is True
+    )
 
 
 __all__ = [

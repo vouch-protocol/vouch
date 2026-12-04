@@ -48,7 +48,7 @@ clean: ## Remove build artifacts and caches
 
 # Run the signing sidecar (the Go binary) with a throwaway key
 run-sidecar: ## Start the signing sidecar with a throwaway key
-	cd go-sidecar && go run ./cmd/vouch-sidecar --did did:web:localhost --dev
+	cd go-sidecar && go run ./cmd/vouch-sidecar --did did:web:localhost --key ephemeral
 
 # Run all tests
 test: ## Run all tests

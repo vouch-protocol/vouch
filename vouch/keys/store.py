@@ -32,7 +32,19 @@ logger = logging.getLogger(__name__)
 
 @runtime_checkable
 class KeyStore(Protocol):
-    """A place identities can be saved to and loaded from."""
+    """A place identities can be saved to and loaded from.
+
+    Example:
+      ```python
+      from vouch import generate_identity
+      from vouch.keys.store import MemoryKeyStore
+
+      store = MemoryKeyStore()  # open_keystore() picks the best store this machine has
+      keys = generate_identity(domain="agent.example.com")
+      store.save(keys)
+      print(store.load(keys.did).did)  # did:web:agent.example.com
+      ```
+    """
 
     name: str
 
@@ -188,6 +200,14 @@ def open_keystore(password: Optional[str] = None) -> Optional[KeyStore]:
          ``VOUCH_KEY_PASSPHRASE``).
       4. ``None`` (no secure persistence available; the caller should keep the
          identity in memory and tell the user).
+
+    Example:
+      ```python
+      from vouch import open_keystore
+
+      store = open_keystore()  # the best store this machine has, or None
+      print(store is None or hasattr(store, "save"))  # True
+      ```
     """
     from vouch.keys.source import key_spec
 

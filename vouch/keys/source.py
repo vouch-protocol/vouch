@@ -275,6 +275,12 @@ def load_private_key(spec: KeySpec, passphrase: Optional[str] = None) -> Tuple[s
     if spec.kind != "file":
         raise KeySourceError(f"VOUCH_KEY={spec.kind}: is not a key this tool reads directly")
     path = spec.value
+    from vouch.keys.keyfile import KeyFileError, check_key_file_mode
+
+    try:
+        check_key_file_mode(path)
+    except KeyFileError as e:
+        raise KeySourceError(f"VOUCH_KEY: {e}") from None
     try:
         with open(path, "r", encoding="utf-8") as handle:
             text = handle.read(1024 * 1024)

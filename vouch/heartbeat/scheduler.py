@@ -388,6 +388,28 @@ class HeartbeatScheduler:
       restart_on_broken_chain: Quorum: start a new session when a validator
         answers `canary_chain_broken`, or answers `stale_interval_index` on
         two heartbeats in a row, instead of reporting it. Off by default.
+
+    Example:
+      ```python
+      import asyncio
+      from vouch import Agent, HeartbeatScheduler, HeartbeatSession
+
+      agent = Agent(persist=False)
+      session = HeartbeatSession(subject_did=agent.did, signer=agent.signer)
+      sent = []
+
+      async def submit(request):
+          sent.append(request.to_dict())  # send it to your validator here
+
+      async def main():
+          scheduler = HeartbeatScheduler(session, interval_seconds=0.05, submit_callback=submit)
+          scheduler.start()
+          await asyncio.sleep(0.2)
+          await scheduler.stop()
+
+      asyncio.run(main())
+      print(len(sent) >= 1)  # True
+      ```
     """
 
     session: HeartbeatSession

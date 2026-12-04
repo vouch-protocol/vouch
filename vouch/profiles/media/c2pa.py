@@ -1142,6 +1142,9 @@ def _identity_problem(
             check_status=check_status,
             replay_store=False,
             expected_resource=expected,
+            # The DID is tied to the manifest's signer above; the issuer
+            # must be that DID (checked next).
+            require_pinned_did_key=False,
         )
     except Exception:  # noqa: BLE001 - a credential that cannot be checked is not verified
         return "the identity credential could not be checked"

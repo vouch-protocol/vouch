@@ -25,13 +25,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set, Union
 
 from vouch.profiles.robotics.identity import RoboticsError
-from vouch.profiles.robotics._signing import attach_proof
+from vouch.profiles.robotics import _core
 from vouch.profiles.robotics._verify import (
-    WINDOW_FROM_REQUIRED,
     issuer_id,
     raw_key_bytes,
-    time_ns,
-    verify_robotics_credential,
 )
 from vouch._lifetime import check_valid_seconds
 
@@ -69,24 +66,19 @@ def build_ownership_transfer(
     if not robot_did or not to_owner:
         raise RoboticsError("robot_did and to_owner are required")
     issued = (transferred_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    seller = from_owner or current_owner_signer.get_did()
-    subject: Dict[str, Any] = {
-        "id": robot_did,
-        "fromOwner": seller,
+    params = {
+        "issuerDid": current_owner_signer.get_did(),
+        "robotDid": robot_did,
         "toOwner": to_owner,
-    }
-    if prev_transfer_id is not None:
-        subject["prevTransferId"] = prev_transfer_id
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "id": credential_id or f"urn:uuid:{uuid.uuid4()}",
-        "type": ["VerifiableCredential", OWNERSHIP_TRANSFER_TYPE],
-        "issuer": current_owner_signer.get_did(),
+        "fromOwner": from_owner or current_owner_signer.get_did(),
+        "prevTransferId": prev_transfer_id,
+        "credentialId": credential_id or f"urn:uuid:{uuid.uuid4()}",
         "validFrom": _iso(issued),
-        "credentialSubject": subject,
     }
-    return attach_proof(credential, current_owner_signer)
+    return _core.call(
+        "build_ownership_transfer",
+        {"currentOwnerSeed": _core.seed_of(current_owner_signer), "params": params},
+    )
 
 
 def verify_ownership_transfer(
@@ -114,26 +106,15 @@ def verify_ownership_transfer(
     Returns:
         (ok, credentialSubject).
     """
-    res = verify_robotics_credential(
-        credential,
-        current_owner_public_key,
-        OWNERSHIP_TRANSFER_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        issuer_did=from_owner,
+    key = _core.issuer_key(credential, current_owner_public_key, issuer_did=from_owner)
+    if key is None:
+        return False, None
+    subject = _core.check(
+        "verify_ownership_transfer",
+        {"credential": credential, "publicKey": key[0], "issuerDid": key[1], "robotDid": robot_did},
+        now,
     )
-    if not res.ok:
-        return False, None
-    subject = res.subject
-    if not isinstance(subject.get("toOwner"), str) or not subject.get("toOwner"):
-        return False, None
-    if not isinstance(subject.get("fromOwner"), str) or not subject.get("fromOwner"):
-        return False, None
-    if res.issuer != subject.get("fromOwner"):
-        return False, None
-    if not isinstance(subject.get("id"), str) or not subject.get("id"):
-        return False, None
-    if robot_did is not None and subject.get("id") != robot_did:
+    if not isinstance(subject, dict):
         return False, None
     return True, subject
 
@@ -170,32 +151,22 @@ def verify_custody_chain(
         return False, None
     if not isinstance(origin_owner, str) or not origin_owner:
         return False, None
-    expected_from = origin_owner
-    current_owner: Optional[str] = origin_owner
-    prev_id: Optional[str] = None
-    prev_time: Optional[int] = None
-    for i, transfer in enumerate(transfers):
-        if not isinstance(transfer, dict):
-            return False, None
-        ok, subject = verify_ownership_transfer(
-            transfer, public_keys, robot_did=robot_did, now=now, from_owner=expected_from
-        )
-        if not ok:
-            return False, None
-        if subject.get("fromOwner") != expected_from:
-            return False, None
-        this_time = time_ns(transfer.get("validFrom"))
-        if this_time is None or (prev_time is not None and this_time < prev_time):
-            return False, None
-        if i > 0:
-            if prev_id is None or subject.get("prevTransferId") != prev_id:
-                return False, None
-        this_id = transfer.get("id")
-        prev_id = this_id if isinstance(this_id, str) and this_id else None
-        prev_time = this_time
-        current_owner = subject.get("toOwner")
-        expected_from = current_owner
-    return True, current_owner
+    keys = _core.key_map(public_keys, _core.issuers_of(transfers))
+    res = _core.check(
+        "verify_custody_chain",
+        {
+            "params": {
+                "transfers": transfers,
+                "publicKeys": keys,
+                "originOwner": origin_owner,
+                "robotDid": robot_did,
+            }
+        },
+        now,
+    )
+    if not isinstance(res, dict) or not res.get("ok"):
+        return False, None
+    return True, res.get("currentOwner")
 
 
 # ---------------------------------------------------------------------------
@@ -219,22 +190,15 @@ def build_key_rotation(
     if not new_key_multibase:
         raise RoboticsError("new_key_multibase is required")
     issued = (rotated_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {
-        "id": robot_did,
-        "previousKey": old_key_signer.get_public_key_multikey(),
+    params = {
+        "robotDid": robot_did,
         "newKey": new_key_multibase,
-    }
-    if reason is not None:
-        subject["reason"] = reason
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", KEY_ROTATION_TYPE],
-        "issuer": robot_did,
+        "reason": reason,
         "validFrom": _iso(issued),
-        "credentialSubject": subject,
     }
-    return attach_proof(credential, old_key_signer)
+    return _core.call(
+        "build_key_rotation", {"oldKeySeed": _core.seed_of(old_key_signer), "params": params}
+    )
 
 
 def _trusted_entry(keys: Any, issuer: str) -> Any:
@@ -247,12 +211,6 @@ def _trusted_entry(keys: Any, issuer: str) -> Any:
         except Exception:  # noqa: BLE001
             return None
     return keys
-
-
-def _multikey_raw(value: Any) -> Optional[bytes]:
-    if not isinstance(value, str) or not value.startswith("z"):
-        return None
-    return raw_key_bytes(value)
 
 
 def verify_key_rotation(
@@ -288,27 +246,12 @@ def verify_key_rotation(
     trusted_raw = raw_key_bytes(_trusted_entry(old_public_key, issuer))
     if trusted_raw is None:
         return False, None
-    subject = credential.get("credentialSubject")
-    if not isinstance(subject, dict):
-        return False, None
-    if _multikey_raw(subject.get("previousKey")) != trusted_raw:
-        return False, None
-    res = verify_robotics_credential(
-        credential,
-        {issuer: subject.get("previousKey")},
-        KEY_ROTATION_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
+    subject = _core.check(
+        "verify_key_rotation",
+        {"credential": credential, "oldPublicKey": _core.b64(trusted_raw), "robotDid": robot_did},
+        now,
     )
-    if not res.ok:
-        return False, None
-    subject = res.subject
-    if subject.get("id") != res.issuer:
-        return False, None
-    if robot_did is not None and res.issuer != robot_did:
-        return False, None
-    new_raw = _multikey_raw(subject.get("newKey"))
-    if new_raw is None or new_raw == trusted_raw:
+    if not isinstance(subject, dict):
         return False, None
     return True, subject
 
@@ -345,29 +288,20 @@ def verify_key_history(
     del public_keys  # keys come from the multibase values, never a caller label map
     if not isinstance(rotations, list) or not isinstance(origin_key_multibase, str):
         return False, None
-    origin_raw = _multikey_raw(origin_key_multibase)
-    if origin_raw is None:
+    res = _core.check(
+        "verify_key_history",
+        {
+            "params": {
+                "rotations": rotations,
+                "originKey": origin_key_multibase,
+                "robotDid": robot_did,
+            }
+        },
+        now,
+    )
+    if not isinstance(res, dict) or not res.get("ok"):
         return False, None
-    current_key = origin_key_multibase
-    seen = {origin_raw}
-    pinned = robot_did
-    prev_time: Optional[int] = None
-    for rotation in rotations:
-        ok, verified = verify_key_rotation(rotation, current_key, robot_did=pinned, now=now)
-        if not ok:
-            return False, None
-        if pinned is None:
-            pinned = verified.get("id")
-        this_time = time_ns(rotation.get("validFrom"))
-        if this_time is None or (prev_time is not None and this_time < prev_time):
-            return False, None
-        prev_time = this_time
-        new_raw = _multikey_raw(verified.get("newKey"))
-        if new_raw is None or new_raw in seen:
-            return False, None
-        seen.add(new_raw)
-        current_key = verified.get("newKey")
-    return True, current_key
+    return True, res.get("currentKey")
 
 
 # ---------------------------------------------------------------------------
@@ -394,24 +328,16 @@ def build_decommission(
     if not reason:
         raise RoboticsError("reason is required")
     issued = (decommissioned_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {
-        "id": robot_did,
+    params: Dict[str, Any] = {
+        "issuerDid": signer.get_did(),
+        "robotDid": robot_did,
         "reason": reason,
-        "decommissionedBy": signer.get_did(),
-    }
-    if final_disposition is not None:
-        subject["finalDisposition"] = final_disposition
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", DECOMMISSION_TYPE],
-        "issuer": signer.get_did(),
+        "finalDisposition": final_disposition,
         "validFrom": _iso(issued),
-        "credentialSubject": subject,
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, signer)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call("build_decommission", {"signerSeed": _core.seed_of(signer), "params": params})
 
 
 def verify_decommission(
@@ -434,20 +360,17 @@ def verify_decommission(
     Returns:
         (ok, credentialSubject).
     """
-    res = verify_robotics_credential(
+    trusted = _core.trusted_list(trusted_authorities)
+    if trusted is _core.NOT_A_SET:
+        return False, None
+    subject = _core.verify_params(
+        "verify_decommission_params",
         credential,
         public_key,
-        DECOMMISSION_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        trusted_issuers=trusted_authorities,
+        {"trustedAuthorities": trusted, "robotDid": robot_did},
+        now,
     )
-    if not res.ok:
-        return False, None
-    subject = res.subject
-    if subject.get("decommissionedBy", res.issuer) != res.issuer:
-        return False, None
-    if robot_did is not None and subject.get("id") != robot_did:
+    if not isinstance(subject, dict):
         return False, None
     return True, subject
 

@@ -475,7 +475,9 @@ def recover_identity(shares: List[str], *, did: Optional[str] = None) -> KeyPair
         seed, saved_did, keys = _recover_backup(list(shares))
         if did and saved_did and did != saved_did:
             raise ValueError(f"these shares are for {saved_did}, not {did}")
-        return _keypair_from_seed(seed, saved_did or did or _did_key_of(seed), keys)
+        chosen = saved_did or did or _did_key_of(seed)
+        _check_did_key(chosen, seed)
+        return _keypair_from_seed(seed, chosen, keys)
 
     # Shares made before the backup format carry the Ed25519 seed only, with
     # no check value: too few or wrong shares give a different key. They do
@@ -489,7 +491,18 @@ def recover_identity(shares: List[str], *, did: Optional[str] = None) -> KeyPair
     seed = combine_shares(raw)
     if len(seed) != 32:
         raise ValueError("recovered seed is not 32 bytes; wrong or too few shares")
+    # A did:key names its own key, so it checks the recovery these shares
+    # cannot check themselves.
+    _check_did_key(did, seed)
     return _keypair_from_seed(seed, did, [])
+
+
+def _check_did_key(did: str, seed: bytes) -> None:
+    """Refuse a did:key that is not the did:key of the recovered key."""
+    if did.startswith("did:key:") and did != _did_key_of(seed):
+        raise ValueError(
+            f"the recovered key is not the key of {did}: wrong, damaged or too few shares"
+        )
 
 
 __all__ = [

@@ -6,9 +6,12 @@ operating system has to keep, because the agent runs code as the same user.
 
 ``run_fenced`` keeps it on Linux by starting the agent inside a Landlock
 ruleset. Landlock is a kernel security module that a process applies to itself,
-with no administrator rights. Once applied, the kernel refuses every file access
-outside the listed paths, for the agent and for every process it starts, for as
-long as they live.
+with no administrator rights. Once applied, the kernel refuses opening,
+creating, writing, renaming and removing files outside the listed paths, for
+the agent and for every process it starts, for as long as they live. A small
+system call filter refuses more of what Landlock does not check (see
+``_syscall_filter``), and on Linux 6.12 and newer the fence also keeps signals
+and abstract Unix sockets inside it.
 
     from vouch.tools.fence import FencePolicy, run_fenced
 
@@ -29,13 +32,15 @@ expose it is refused before anything runs. Secret-bearing ``VOUCH_*``
 environment variables are removed from the agent's environment, and file
 descriptors the launcher inherited are closed before the agent starts.
 
-Scope: file access. The launcher refuses to start the agent when the kernel
+Scope: file access, and local services (Unix sockets) unless the caller
+allows them. The network stays open. The launcher refuses to start the agent when the kernel
 cannot enforce the fence, unless the caller passes ``allow_unfenced=True``.
 """
 
 from __future__ import annotations
 
 import ctypes
+import errno
 import hashlib
 import json
 import logging
@@ -191,8 +196,15 @@ _GENERIC_SYSCALL_MACHINES = frozenset(
 )
 _LANDLOCK_CREATE_RULESET_VERSION = 1
 _LANDLOCK_RULE_PATH_BENEATH = 1
+# Landlock ABI 6: keep the agent from signalling processes outside its
+# Landlock domain and from reaching abstract Unix sockets outside it.
+_LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET = 1 << 0
+_LANDLOCK_SCOPE_SIGNAL = 1 << 1
+_LANDLOCK_SCOPE_ABI = 6
 _PR_SET_NO_NEW_PRIVS = 38
 _PR_SET_PDEATHSIG = 1
+_PR_SET_SECCOMP = 22
+_SECCOMP_MODE_FILTER = 2
 
 _libc_handle: Optional[ctypes.CDLL] = None
 
@@ -229,6 +241,12 @@ class FencePolicy:
         drop_env: Extra environment variable names to remove from the agent's
             environment.
         system_paths: Grant read and execute on the system runtime folders.
+        allow_local_services: Leave the agent able to reach local services
+            over Unix sockets (the session bus, an SSH or GPG agent, Docker),
+            and keep ``SSH_AUTH_SOCK``, ``DBUS_SESSION_BUS_ADDRESS`` and
+            ``GPG_AGENT_INFO`` in its environment. Off by default: a local
+            service such as ``systemd --user`` can run commands outside the
+            fence on the agent's behalf.
     """
 
     workspace: str = "."
@@ -238,6 +256,7 @@ class FencePolicy:
     protect: Tuple[str, ...] = ()
     drop_env: Tuple[str, ...] = ()
     system_paths: bool = True
+    allow_local_services: bool = False
 
 
 @dataclass(frozen=True)
@@ -375,9 +394,17 @@ def _grant_access(kind: str, is_dir: bool, abi: int) -> int:
     return access
 
 
-def _build_ruleset(prepared: Sequence[_Prepared], abi: int) -> int:
+def _ruleset_attr(abi: int, scoped: int) -> bytes:
+    """The ruleset attribute: the file-system rights it handles and, from
+    Landlock ABI 6, the scopes it closes (``scoped`` is 0 otherwise)."""
+    if scoped:
+        return struct.pack("=QQQ", _handled_access(abi), 0, scoped)
+    return struct.pack("=Q", _handled_access(abi))
+
+
+def _build_ruleset(prepared: Sequence[_Prepared], abi: int, scoped: int = 0) -> int:
     """Create a Landlock ruleset holding every grant and return its handle."""
-    attr = struct.pack("=Q", _handled_access(abi))
+    attr = _ruleset_attr(abi, scoped)
     attr_buf = ctypes.create_string_buffer(attr, len(attr))
     try:
         ruleset_fd = _syscall(
@@ -427,6 +454,238 @@ def _restrict_self(ruleset_fd: int) -> None:
         code = ctypes.get_errno()
         raise OSError(code, os.strerror(code))
     _syscall(_SYS_LANDLOCK_RESTRICT_SELF, ctypes.c_int(ruleset_fd), ctypes.c_uint(0))
+
+
+# --------------------------------------------------------------------------
+# System call filter
+# --------------------------------------------------------------------------
+
+# Classic BPF, as seccomp runs it.
+_BPF_LD_W_ABS = 0x20
+_BPF_JEQ_K = 0x15
+_BPF_JGE_K = 0x35
+_BPF_AND_K = 0x54
+_BPF_RET_K = 0x06
+_SECCOMP_RET_ALLOW = 0x7FFF0000
+_SECCOMP_RET_ERRNO = 0x00050000
+_X32_SYSCALL_BIT = 0x40000000
+_AF_UNIX = 1
+_SOCK_STREAM = 1
+_SOCK_SEQPACKET = 5
+
+# File controls that change a file through any descriptor, even one opened
+# only for reading, or that make or remove a btrfs or bcachefs subvolume
+# without the folder checks Landlock makes (x86-64 and 64-bit Arm).
+_FILE_IOCTLS = (
+    0x40086602,  # FS_IOC_SETFLAGS
+    0x40046602,  # FS_IOC32_SETFLAGS
+    0x401C5820,  # FS_IOC_FSSETXATTR
+    0x40087602,  # FS_IOC_SETVERSION
+    0x40047602,  # FS_IOC32_SETVERSION
+    0x40086604,  # EXT4_IOC_SETVERSION
+    0x40046604,  # EXT4_IOC32_SETVERSION
+    0x40806685,  # FS_IOC_ENABLE_VERITY
+    0x800C6613,  # FS_IOC_SET_ENCRYPTION_POLICY
+    0x50009401,  # BTRFS_IOC_SNAP_CREATE
+    0x50009417,  # BTRFS_IOC_SNAP_CREATE_V2
+    0x5000940E,  # BTRFS_IOC_SUBVOL_CREATE
+    0x50009418,  # BTRFS_IOC_SUBVOL_CREATE_V2
+    0x5000940F,  # BTRFS_IOC_SNAP_DESTROY
+    0x5000943F,  # BTRFS_IOC_SNAP_DESTROY_V2
+    0x4008941A,  # BTRFS_IOC_SUBVOL_SETFLAGS
+    0xC0C89425,  # BTRFS_IOC_SET_RECEIVED_SUBVOL
+    0xC0C09425,  # BTRFS_IOC_SET_RECEIVED_SUBVOL_32
+    0x4020BC10,  # BCH_IOCTL_SUBVOLUME_CREATE
+    0x4020BC11,  # BCH_IOCTL_SUBVOLUME_DESTROY
+    0x8008BC40,  # BCHFS_IOC_REINHERIT_ATTRS
+    0xC0506617,  # FS_IOC_ADD_ENCRYPTION_KEY
+    0xC0406618,  # FS_IOC_REMOVE_ENCRYPTION_KEY
+    0xC0406619,  # FS_IOC_REMOVE_ENCRYPTION_KEY_ALL_USERS
+)
+
+# (audit architecture, system call numbers) for the machines the filter is
+# written for.
+_FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
+    "x86_64": (
+        0xC000003E,
+        {
+            "ioctl": 16,
+            "socket": 41,
+            "socketpair": 53,
+            "io_uring_setup": 425,
+            "file_setattr": 469,
+            # System V IPC, the kernel keyring and POSIX message queues.
+            "shared": (29, 30, 31, 64, 65, 66, 67, 68, 69, 70, 71, 220, 248, 249, 250)
+            + (240, 241, 242, 243, 244, 245),
+            # Changing a file's owner and extended attributes, which
+            # Landlock does not check.
+            "owner_xattr": (92, 93, 94, 260) + (188, 189, 190, 197, 198, 199, 463, 466),
+        },
+    ),
+    "aarch64": (
+        0xC00000B7,
+        {
+            "ioctl": 29,
+            "socket": 198,
+            "socketpair": 199,
+            "io_uring_setup": 425,
+            "file_setattr": 469,
+            # System V IPC, the kernel keyring and POSIX message queues.
+            "shared": tuple(range(186, 198)) + (217, 218, 219) + tuple(range(180, 186)),
+            # Changing a file's owner and extended attributes, which
+            # Landlock does not check.
+            "owner_xattr": (54, 55, 5, 6, 7, 14, 15, 16, 463, 466),
+        },
+    ),
+}
+_FILTER_ARCH["amd64"] = _FILTER_ARCH["x86_64"]
+_FILTER_ARCH["arm64"] = _FILTER_ARCH["aarch64"]
+
+
+class _Filter:
+    """A small assembler for a seccomp program with forward jumps by label."""
+
+    def __init__(self) -> None:
+        self.code: List[Tuple[int, Any, Any, int]] = []
+        self.labels: Dict[str, int] = {}
+
+    def load(self, offset: int) -> None:
+        self.code.append((_BPF_LD_W_ABS, 0, 0, offset))
+
+    def load_arg(self, index: int) -> None:
+        # The low 32 bits of a 64-bit argument (little-endian machines).
+        self.load(16 + 8 * index)
+
+    def load_arg_high(self, index: int) -> None:
+        # The high 32 bits of a 64-bit argument (little-endian machines).
+        self.load(16 + 8 * index + 4)
+
+    def mask(self, value: int) -> None:
+        self.code.append((_BPF_AND_K, 0, 0, value))
+
+    def jeq(self, value: int, then: str, otherwise: Optional[str] = None) -> None:
+        self.code.append((_BPF_JEQ_K, then, otherwise, value))
+
+    def jge(self, value: int, then: str) -> None:
+        self.code.append((_BPF_JGE_K, then, None, value))
+
+    def ret(self, value: int) -> None:
+        self.code.append((_BPF_RET_K, 0, 0, value))
+
+    def label(self, name: str) -> None:
+        self.labels[name] = len(self.code)
+
+    def _offset(self, at: int, target: Any) -> int:
+        if target is None or target == 0:
+            return 0
+        return self.labels[target] - at - 1
+
+    def assemble(self) -> bytes:
+        out = []
+        for at, (op, jt, jf, k) in enumerate(self.code):
+            out.append(struct.pack("=HBBI", op, self._offset(at, jt), self._offset(at, jf), k))
+        return b"".join(out)
+
+
+def _syscall_filter(local_services: bool = False) -> Optional[bytes]:
+    """The seccomp program for a fenced agent, or None when this machine is
+    not one the filter is written for.
+
+    Landlock checks opening, creating, writing, renaming and removing files.
+    This filter refuses more of what it does not check:
+
+    - system calls made for another architecture (so 32-bit programs do not
+      run);
+    - the file controls in ``_FILE_IOCTLS``: changing a file's flags,
+      version number, project id or encryption, or turning on fs-verity,
+      through any descriptor; adding or removing a file system encryption key
+      (fscrypt); making, snapshotting, removing or changing a btrfs or
+      bcachefs subvolume. ``file_setattr`` (Linux 6.17), which changes a
+      file's extended flags and project id by path, too;
+    - changing a file's owner (``chown`` in every form) and setting or
+      removing extended attributes (and so ACLs) in every form, and io_uring,
+      which can set extended attributes past this filter;
+    - System V shared memory, semaphores and message queues, POSIX message
+      queues (``mq_*``) and the kernel keyring (``add_key``,
+      ``request_key``, ``keyctl``): they are not files, Landlock does not see
+      them, and other processes of the user keep data and secrets there;
+    - unless ``local_services``: Unix sockets other than connected pairs
+      (``socket`` with ``AF_UNIX``, and ``socketpair`` other than an
+      ``AF_UNIX`` stream or sequenced pair), so the agent cannot ask a local
+      service such as ``systemd --user`` to act outside the fence.
+
+    Changing a file's mode and times stays allowed, by path too: build tools,
+    git and archivers need it.
+    """
+    arch = _FILTER_ARCH.get(platform.machine())
+    if not sys.platform.startswith("linux") or arch is None:
+        return None
+    audit_arch, nr = arch
+    deny = _SECCOMP_RET_ERRNO | errno.EPERM
+    f = _Filter()
+    f.load(4)  # arch
+    f.jeq(audit_arch, "native", "deny")
+    f.label("native")
+    f.load(0)  # system call number
+    if audit_arch == 0xC000003E:
+        f.jge(_X32_SYSCALL_BIT, "deny")
+    f.jeq(nr["ioctl"], "ioctl")
+    f.jeq(nr["file_setattr"], "deny")
+    f.jeq(nr["io_uring_setup"], "deny")
+    for number in nr["shared"] + nr["owner_xattr"]:
+        f.jeq(number, "deny")
+    if not local_services:
+        f.jeq(nr["socket"], "socket")
+        f.jeq(nr["socketpair"], "socketpair")
+    f.ret(_SECCOMP_RET_ALLOW)
+
+    f.label("ioctl")
+    f.load_arg(1)
+    for cmd in _FILE_IOCTLS:
+        f.jeq(cmd, "deny")
+    f.ret(_SECCOMP_RET_ALLOW)
+
+    if not local_services:
+        # socket(family, ...): anything but a Unix socket.
+        f.label("socket")
+        f.load_arg(0)
+        f.jeq(_AF_UNIX, "deny", "allow")
+        # socketpair(family, type, ...): a Unix stream or sequenced pair.
+        f.label("socketpair")
+        f.load_arg(0)
+        f.jeq(_AF_UNIX, "pair", "deny")
+        f.label("pair")
+        f.load_arg(1)
+        f.mask(0xF)
+        f.jeq(_SOCK_STREAM, "allow")
+        f.jeq(_SOCK_SEQPACKET, "allow", "deny")
+
+    f.label("allow")
+    f.ret(_SECCOMP_RET_ALLOW)
+    f.label("deny")
+    f.ret(deny)
+    return f.assemble()
+
+
+def _apply_filter(program: bytes) -> None:
+    """Install a seccomp program on the calling process. There is no way back."""
+
+    class _SockFprog(ctypes.Structure):
+        _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
+
+    libc = _libc()
+    buf = ctypes.create_string_buffer(program, len(program))
+    prog = _SockFprog(len(program) // 8, ctypes.cast(buf, ctypes.c_void_p))
+    for option, arg in (
+        (_PR_SET_NO_NEW_PRIVS, ctypes.c_ulong(1)),
+        (_PR_SET_SECCOMP, ctypes.c_ulong(_SECCOMP_MODE_FILTER)),
+    ):
+        ctypes.set_errno(0)
+        extra = ctypes.byref(prog) if option == _PR_SET_SECCOMP else ctypes.c_ulong(0)
+        result = libc.prctl(ctypes.c_int(option), arg, extra, ctypes.c_ulong(0), ctypes.c_ulong(0))
+        if result != 0:
+            code = ctypes.get_errno()
+            raise OSError(code, os.strerror(code))
 
 
 # --------------------------------------------------------------------------
@@ -543,6 +802,11 @@ def _prepare(policy: FencePolicy, abi: int, temp_dir: Optional[str]) -> List[_Pr
     return prepared
 
 
+# Where the agent would find local services that act for the user outside the
+# fence. Removed from its environment unless the caller allows local services.
+_LOCAL_SERVICE_ENV = ("SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS", "GPG_AGENT_INFO")
+
+
 def _is_vouch_secret(name: str) -> bool:
     upper = name.upper()
     if upper in _SECRET_NAMES:
@@ -651,7 +915,10 @@ def _make_plan(
     executable = _resolve_executable(argv[0], launch_cwd, environ.get("PATH"))
     if abi_used:
         _require_executable_inside(executable, prepared)
-    child_env, dropped = _child_environment(environ, policy.drop_env, temp_dir)
+    drop = tuple(policy.drop_env)
+    if not policy.allow_local_services:
+        drop += _LOCAL_SERVICE_ENV
+    child_env, dropped = _child_environment(environ, drop, temp_dir)
     plan = FencePlan(
         fenced=abi_used > 0,
         landlock_abi_kernel=abi_kernel,
@@ -711,6 +978,7 @@ def _child(
     executable: str,
     argv: Sequence[str],
     env: Mapping[str, str],
+    syscall_filter: Optional[bytes] = None,
 ) -> NoReturn:
     """Become the agent: fence this process, then replace it with the command."""
     try:
@@ -730,6 +998,8 @@ def _child(
         if ruleset_fd is not None:
             _restrict_self(ruleset_fd)
             os.close(ruleset_fd)
+        if syscall_filter is not None:
+            _apply_filter(syscall_filter)
         os.execve(executable, list(argv), dict(env))
     except BaseException as exc:  # nothing may escape the child
         message = "%s: %s" % (type(exc).__name__, exc)
@@ -794,8 +1064,11 @@ def _spawn_and_wait(
     executable: str,
     argv: Sequence[str],
     env: Mapping[str, str],
+    syscall_filter: Optional[bytes] = None,
 ) -> int:
-    """Start the agent in a child process and return its exit code."""
+    """Start the agent in a child process and return its exit code. With
+    ``syscall_filter``, the child installs that seccomp program last, after
+    the fence."""
     if not hasattr(os, "fork"):
         return subprocess.call(list(argv), executable=executable, cwd=workspace, env=dict(env))
 
@@ -832,6 +1105,7 @@ def _spawn_and_wait(
                 executable,
                 argv,
                 env,
+                syscall_filter,
             )
         os.close(error_write)
         if supervising:
@@ -896,6 +1170,7 @@ def run_fenced(
     allow_unfenced: bool = False,
     report_path: Optional[str] = None,
     env: Optional[Mapping[str, str]] = None,
+    notice: Optional[Callable[[str], None]] = None,
 ) -> int:
     """Run a command inside the fence and return its exit code.
 
@@ -912,6 +1187,9 @@ def run_fenced(
         report_path: Where to write a JSON record of the fence that was
             applied. Must be outside every path the agent can write.
         env: Environment for the agent. Defaults to this process's.
+        notice: Called with a plain sentence when the agent changed the
+            workspace's git files that make git run commands. Defaults to a
+            logged warning.
 
     Returns:
         The command's exit code, or 128 plus the signal number when a signal
@@ -950,18 +1228,42 @@ def run_fenced(
                 prepared, policy, argv, environ, abi_kernel, abi_used, launch_cwd, temp_dir
             )
             report_file = _checked_report_path(report_path, prepared)
+            scoped = 0
+            if abi_kernel >= _LANDLOCK_SCOPE_ABI:
+                scoped = _LANDLOCK_SCOPE_SIGNAL
+                if not policy.allow_local_services:
+                    scoped |= _LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET
             if abi_used:
-                ruleset_fd = _build_ruleset(prepared, abi_used)
+                ruleset_fd = _build_ruleset(prepared, abi_used, scoped)
         finally:
             _close_prepared(prepared)
+        syscall_filter = None
+        if ruleset_fd is not None:
+            syscall_filter = _syscall_filter(local_services=policy.allow_local_services)
 
         report = plan.to_dict()
+        if ruleset_fd is not None:
+            report["syscallFilter"] = "off" if syscall_filter is None else "fence"
+            report["localServices"] = policy.allow_local_services
+            if scoped:
+                report["landlockScopes"] = _scope_names(scoped)
         report["startedAt"] = _now()
         if report_file is not None:
             _write_report(report_file, report)
 
-        exit_code = _spawn_and_wait(ruleset_fd, plan.workspace, plan.executable, argv, child_env)
+        git_before = _git_fingerprint(plan.workspace)
+        exit_code = _spawn_and_wait(
+            ruleset_fd, plan.workspace, plan.executable, argv, child_env, syscall_filter
+        )
 
+        git_changed = _git_changes(git_before, _git_fingerprint(plan.workspace))
+        if git_changed:
+            report["gitChanged"] = git_changed
+            (notice or logger.warning)(
+                "the agent changed %s in the workspace. Git runs commands named there "
+                "(hooks, core.fsmonitor, filters) the next time you use git in this "
+                "folder, outside the fence: check them before you do" % ", ".join(git_changed)
+            )
         if report_file is not None:
             report["endedAt"] = _now()
             report["exitCode"] = exit_code
@@ -971,3 +1273,58 @@ def run_fenced(
         if ruleset_fd is not None:
             os.close(ruleset_fd)
         shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def _scope_names(scoped: int) -> List[str]:
+    names = []
+    if scoped & _LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET:
+        names.append("abstract-unix-socket")
+    if scoped & _LANDLOCK_SCOPE_SIGNAL:
+        names.append("signal")
+    return names
+
+
+# Files in the workspace that make git run commands: its configuration
+# (core.fsmonitor, core.hooksPath, filters, aliases), its hooks, and the
+# submodule list. Larger files are noted by size and time only.
+_GIT_WATCH_LIMIT = 1 << 20
+
+
+def _git_fingerprint(workspace: str) -> Dict[str, str]:
+    """Digests of ``.git/config``, every file under ``.git/hooks`` and
+    ``.gitmodules`` in the workspace, by path relative to it."""
+    out: Dict[str, str] = {}
+    candidates = [os.path.join(".git", "config"), ".gitmodules"]
+    hooks = os.path.join(workspace, ".git", "hooks")
+    if os.path.isdir(hooks) and not os.path.islink(hooks):
+        for top, dirs, files in os.walk(hooks):
+            dirs.sort()
+            for name in sorted(files):
+                candidates.append(os.path.relpath(os.path.join(top, name), workspace))
+    for rel in candidates:
+        path = os.path.join(workspace, rel)
+        try:
+            st = os.lstat(path)
+        except OSError:
+            continue
+        if stat.S_ISLNK(st.st_mode):
+            out[rel] = "link:" + os.readlink(path)
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            out[rel] = "type:%o" % stat.S_IFMT(st.st_mode)
+            continue
+        digest = "mode:%o" % stat.S_IMODE(st.st_mode)
+        if st.st_size > _GIT_WATCH_LIMIT:
+            out[rel] = "%s size:%d mtime:%d" % (digest, st.st_size, st.st_mtime_ns)
+            continue
+        try:
+            with open(path, "rb") as handle:
+                out[rel] = digest + " sha256:" + hashlib.sha256(handle.read()).hexdigest()
+        except OSError as exc:
+            out[rel] = "unreadable:%d" % exc.errno
+    return out
+
+
+def _git_changes(before: Mapping[str, str], after: Mapping[str, str]) -> List[str]:
+    """The watched git files that were added, changed or removed."""
+    return sorted(name for name in set(before) | set(after) if before.get(name) != after.get(name))

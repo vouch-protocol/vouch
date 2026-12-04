@@ -17,8 +17,10 @@ functions; Vallado / Curtis). Units are SI: meters, m/s, seconds; mu in m^3/s^2.
 from __future__ import annotations
 
 import math
-from typing import List, Sequence, Tuple
+from typing import Any, List, Sequence, Tuple
 
+from vouch._corecall import message
+from vouch.profiles.robotics import _core
 from vouch.profiles.robotics.identity import RoboticsError
 
 Vec3 = Sequence[float]
@@ -151,10 +153,25 @@ def reachable_two_body(
     """
     if elapsed_seconds < 0:
         raise RoboticsError("elapsed_seconds must be non-negative")
-    r_pred, _ = propagate_two_body(prior_position, prior_velocity, elapsed_seconds, mu)
-    d = math.sqrt(sum((float(claimed_position[i]) - r_pred[i]) ** 2 for i in range(3)))
-    reach = max_delta_v_mps * elapsed_seconds + tolerance_m
-    return d <= reach
+    params = {
+        "priorPosition": _vec(prior_position, "prior_position"),
+        "priorVelocity": _vec(prior_velocity, "prior_velocity"),
+        "claimedPosition": _vec(claimed_position, "claimed_position"),
+        "elapsedSeconds": float(elapsed_seconds),
+        "mu": float(mu),
+        "maxDeltaVMps": float(max_delta_v_mps),
+        "toleranceM": float(tolerance_m),
+    }
+    try:
+        return _core.call("reachable_two_body", {"params": params}) is True
+    except (_core.CoreError, TypeError, ValueError) as exc:
+        raise RoboticsError(message(exc)) from None
+
+
+def _vec(x: Any, name: str) -> List[float]:
+    if not isinstance(x, (list, tuple)) or len(x) != 3:
+        raise RoboticsError(f"{name} must be a 3-vector")
+    return [float(v) for v in x]
 
 
 __all__ = [

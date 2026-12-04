@@ -241,7 +241,9 @@ def check_revocation() -> CheckResult:
                 raise LookupError(url)
             return json.loads(json.dumps(served))
 
-        return Verifier.verify(credential, status_fetch=fetch)
+        return Verifier.verify(
+            credential, public_key=issuer.get_public_key_multikey(), status_fetch=fetch
+        )
 
     revoked_outcome = verify_with(credential_at(revoked_index), signed_list)
     if revoked_outcome[0]:
@@ -460,15 +462,14 @@ def check_audit_trail() -> CheckResult:
 
 
 def check_hybrid_pq() -> CheckResult:
-    """Post-quantum proof set: a credential carrying an eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof verifies under both, and the pre-alignment composite proof is refused."""
+    """Post-quantum proof set: a credential carrying an eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof verifies under both, and a proof object that names the earlier composite cryptosuite is refused."""
     try:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
         from vouch.crypto.data_integrity_hybrid import (
             CRYPTOSUITE_EDDSA,
-            CRYPTOSUITE_HYBRID_EDDSA_MLDSA44,
             CRYPTOSUITE_MLDSA44,
-            build_hybrid_proof,
+            REASON_UNSUPPORTED_CRYPTOSUITE,
             generate_mldsa44_keypair,
             sign_dual,
             verify_dual,
@@ -514,19 +515,13 @@ def check_hybrid_pq() -> CheckResult:
     if verify_dual(tampered, ed25519_public_key=ed_pub, mldsa44_public_key=ml_pub):
         return CheckResult("hybrid_pq", Status.FAIL, "a tampered proof set verified")
 
-    # The pre-alignment composite proof is never issued, and the verifier
-    # refuses it: the post-quantum profile is the proof set only.
+    # The earlier composite proof is never issued, and the verifier refuses
+    # a proof object that names its cryptosuite before it reads a signature:
+    # the post-quantum profile is the proof set only.
     from vouch.verifier import Verifier
 
-    composite = json.loads(json.dumps(unsigned))
-    composite["proof"] = build_hybrid_proof(
-        composite,
-        ed25519_private_key=ed_priv,
-        mldsa44_secret_key=ml_sec,
-        verification_method="did:web:conformance.test#key-1",
-    )
-    if composite["proof"].get("cryptosuite") != CRYPTOSUITE_HYBRID_EDDSA_MLDSA44:
-        return CheckResult("hybrid_pq", Status.FAIL, "the composite proof lost its cryptosuite")
+    composite = json.loads(json.dumps(credential))
+    composite["proof"] = dict(proofs[0], cryptosuite="hybrid-eddsa-mldsa44-jcs-2026")
     outcome = Verifier.verify(
         composite,
         public_key=ed_pub,
@@ -536,7 +531,13 @@ def check_hybrid_pq() -> CheckResult:
         replay_store=False,
     )
     if outcome.valid:
-        return CheckResult("hybrid_pq", Status.FAIL, "a pre-alignment composite proof verified")
+        return CheckResult("hybrid_pq", Status.FAIL, "a composite proof verified")
+    if outcome.reason != REASON_UNSUPPORTED_CRYPTOSUITE:
+        return CheckResult(
+            "hybrid_pq",
+            Status.FAIL,
+            f"a composite proof was refused for another reason: {outcome.reason}",
+        )
 
     return CheckResult(
         "hybrid_pq",

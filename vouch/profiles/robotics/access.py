@@ -23,15 +23,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set
 
-from vouch.profiles.robotics._signing import attach_proof
-from vouch.profiles.robotics._verify import (
-    WINDOW_FROM_REQUIRED,
-    WINDOW_REQUIRED,
-    now_ns,
-    time_ns,
-    no_key_source,
-    verify_robotics_credential,
-)
+from vouch.profiles.robotics import _core
 
 # How old an access request may be when the resource decides on it.
 DEFAULT_MAX_REQUEST_AGE_SECONDS = 60
@@ -70,23 +62,18 @@ def build_access_grant(
     if not operations:
         raise RoboticsError("operations must be a non-empty list")
     issued = (granted_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {
-        "id": robot_did,
+    params = {
+        "operatorDid": operator_signer.get_did(),
+        "robotDid": robot_did,
         "resource": resource,
         "operations": list(operations),
-    }
-    if zone is not None:
-        subject["zone"] = zone
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", ACCESS_GRANT_TYPE],
-        "issuer": operator_signer.get_did(),
-        "validFrom": _iso(issued),
+        "zone": zone,
+        "grantedAt": _iso(issued),
         "validUntil": _iso(issued + timedelta(seconds=valid_seconds)),
-        "credentialSubject": subject,
     }
-    return attach_proof(credential, operator_signer)
+    return _core.call(
+        "build_access_grant", {"operatorSeed": _core.seed_of(operator_signer), "params": params}
+    )
 
 
 def verify_access_grant(
@@ -110,21 +97,29 @@ def verify_access_grant(
     Returns:
         (ok, subject).
     """
-    res = verify_robotics_credential(
-        grant,
-        operator_public_key,
-        ACCESS_GRANT_TYPE,
-        now=now,
-        window=WINDOW_REQUIRED,
-        trusted_issuers=trusted_operators,
+    trusted = _core.trusted_list(trusted_operators)
+    if trusted is _core.NOT_A_SET:
+        return False, None
+    key = _core.issuer_key(grant, operator_public_key)
+    if key is None:
+        return False, None
+    try:
+        now_req = _core.now_field(now)
+    except ValueError:
+        return False, None
+    subject = _core.check(
+        "verify_access_grant",
+        {
+            "credential": {
+                "grant": grant,
+                "operatorDid": key[1],
+                "trustedOperators": trusted,
+                **now_req,
+            },
+            "operatorPublicKey": key[0],
+        },
     )
-    if not res.ok:
-        return False, None
-    subject = res.subject
-    if not isinstance(subject.get("resource"), str) or not subject.get("resource"):
-        return False, None
-    ops = subject.get("operations")
-    if not isinstance(ops, list) or not ops or not all(isinstance(o, str) for o in ops):
+    if not isinstance(subject, dict):
         return False, None
     return True, subject
 
@@ -151,20 +146,16 @@ def build_access_request(
     if not robot_did or not resource or not operation:
         raise RoboticsError("robot_did, resource, and operation are required")
     issued = (requested_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {
-        "id": robot_did,
+    params = {
+        "robotDid": robot_did,
         "resource": resource,
         "operation": operation,
+        "requestedAt": _iso(issued),
         "nonce": nonce or uuid.uuid4().hex,
     }
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", ACCESS_REQUEST_TYPE],
-        "issuer": robot_did,
-        "validFrom": _iso(issued),
-        "credentialSubject": subject,
-    }
-    return attach_proof(credential, robot_signer)
+    return _core.call(
+        "build_access_request", {"robotSeed": _core.seed_of(robot_signer), "params": params}
+    )
 
 
 class AuthorizeResult:
@@ -208,61 +199,50 @@ def authorize_access(
     Returns:
         An AuthorizeResult with the reasons for any refusal.
     """
-    reasons: List[str] = []
-
-    grant_ok, grant_subject = verify_access_grant(
-        grant, operator_public_key, now=now, trusted_operators=trusted_operators
-    )
-    if not grant_ok:
-        reasons.append("grant invalid or out of window")
-        return AuthorizeResult(False, reasons)
-
-    granted_robot = grant_subject.get("id")
-    req = verify_robotics_credential(
-        request,
-        robot_public_key,
-        ACCESS_REQUEST_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        # With no robot key, only the robot the verified grant names may sign.
-        issuer_did=(
-            granted_robot
-            if isinstance(granted_robot, str) and no_key_source(robot_public_key)
-            else None
-        ),
-    )
-    req_subject = req.subject
-    if not req.ok or req_subject is None or req_subject.get("id") != req.issuer:
-        reasons.append("request invalid")
-        return AuthorizeResult(False, reasons)
-    issued = time_ns(request.get("validFrom"))
+    trusted = _core.trusted_list(trusted_operators)
+    if trusted is _core.NOT_A_SET:
+        return AuthorizeResult(False, ["grant invalid or out of window"])
+    if not isinstance(grant, dict) or not isinstance(request, dict):
+        return AuthorizeResult(False, ["grant invalid or out of window"])
+    operator = _core.issuer_key(grant, operator_public_key)
+    if operator is None:
+        return AuthorizeResult(False, ["grant invalid or out of window"])
+    robot = _core.issuer_key(request, robot_public_key)
+    if robot is None:
+        return AuthorizeResult(False, ["request invalid"])
+    robot_did = robot[1]
+    if not robot[0]:
+        # With no robot key, only the robot the grant names may sign.
+        granted = grant.get("credentialSubject")
+        named = granted.get("id") if isinstance(granted, dict) else None
+        robot_did = named if isinstance(named, str) else None
     try:
-        current = now_ns(now)
-    except Exception:  # noqa: BLE001
+        now_req = _core.now_field(now)
+    except ValueError:
         return AuthorizeResult(False, ["now is not acceptable"])
-    second = 1_000_000_000
-    if issued is None or issued > current + clock_skew_seconds * second:
-        reasons.append("request is dated in the future")
-    elif current - issued > (max_request_age_seconds + clock_skew_seconds) * second:
-        reasons.append("request is too old")
-    nonce = req_subject.get("nonce")
-    if not isinstance(nonce, str) or not nonce:
-        reasons.append("request carries no nonce")
-    elif nonce in seen_nonces:
-        reasons.append("request was already used (replay)")
-    if reasons:
-        return AuthorizeResult(False, reasons)
-
-    if grant_subject.get("id") != req_subject.get("id"):
-        reasons.append("grant and request name different robots")
-    if grant_subject.get("resource") != req_subject.get("resource"):
-        reasons.append("grant and request name different resources")
-    if req_subject.get("operation") not in (grant_subject.get("operations") or []):
-        reasons.append("operation not permitted by the grant")
-
-    if not reasons:
-        seen_nonces.add(nonce)
-    return AuthorizeResult(not reasons, reasons)
+    res = _core.check(
+        "authorize_access",
+        {
+            "operatorPublicKey": operator[0],
+            "robotPublicKey": robot[0],
+            "params": {
+                "grant": grant,
+                "request": request,
+                "operatorDid": operator[1],
+                "robotDid": robot_did,
+                "seenNonces": sorted(n for n in seen_nonces if isinstance(n, str)),
+                "trustedOperators": trusted,
+                "maxRequestAgeSeconds": max_request_age_seconds,
+                "clockSkewSeconds": clock_skew_seconds,
+                **now_req,
+            },
+        },
+    )
+    if not isinstance(res, dict):
+        return AuthorizeResult(False, ["grant invalid or out of window"])
+    if res["ok"] and isinstance(res.get("nonce"), str):
+        seen_nonces.add(res["nonce"])
+    return AuthorizeResult(bool(res["ok"]), list(res["reasons"]))
 
 
 # ---------------------------------------------------------------------------
@@ -279,15 +259,10 @@ def attenuates_grant(
     subset of the operations, and the same zone (or the parent had no zone). A
     sub-grant may only narrow, never widen, the access it inherits.
     """
-    p = parent.get("credentialSubject") or {}
-    c = child.get("credentialSubject") or {}
-    if p.get("resource") != c.get("resource"):
+    if not isinstance(parent, dict) or not isinstance(child, dict):
         return False
-    if not set(c.get("operations") or []).issubset(set(p.get("operations") or [])):
-        return False
-    if p.get("zone") is not None and c.get("zone") != p.get("zone"):
-        return False
-    return True
+    res = _core.check("attenuates_grant", {"params": {"parent": parent, "child": child}})
+    return isinstance(res, dict) and res.get("ok") is True
 
 
 def _iso(dt: datetime) -> str:

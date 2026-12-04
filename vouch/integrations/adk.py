@@ -2,8 +2,13 @@
 Vouch Protocol Google ADK Integration.
 
 Provides a Security Sidecar for Google Agent Development Kit (ADK) agents.
-Handles cryptographic signing of tool calls, risk analysis, and immutable
-audit logging to Google Cloud Logging.
+Handles cryptographic signing of tool calls, risk analysis, and audit
+logging (to Google Cloud Logging when you turn it on).
+
+A tool call that cannot be signed does not run: the wrapper raises
+``SigningRefusedError`` (a ``PermissionError``) instead of running it
+unsigned. Pass ``parent=`` (a grant from ``vouch.delegate``) to sign every
+call under a delegation.
 
 Example:
     >>> from vouch.integrations.adk import VouchIntegrator, RiskPolicy
@@ -29,8 +34,21 @@ from enum import Enum
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from vouch.crypto import jcs
-from vouch.autosign import call_arguments, is_async_callable, resolve_signer, sign_intent
-from vouch.signer import Signer
+from vouch.autosign import (
+    NO_IDENTITY_PROBLEM,
+    AmountField,
+    IntentField,
+    SigningRefusedError,
+    _intent_field,
+    _parent_intent,
+    call_amount,
+    call_arguments,
+    identity_problem,
+    is_async_callable,
+    resolve_signer,
+    sign_intent,
+)
+from vouch.signer import ParentCredential, Signer
 
 # Configure module logger
 logger = logging.getLogger(__name__)
@@ -262,9 +280,15 @@ class VouchIntegrator:
     Wraps tool functions to provide:
     - Cryptographic signing of every tool call: a Vouch Credential whose
       intent is the tool's name (action), ``target``, and the JCS form of the
-      call's arguments, named by parameter (resource)
+      call's arguments, named by parameter (resource, unless ``resource=``
+      says otherwise)
     - Risk-based policy enforcement
-    - Immutable audit logging to Google Cloud Logging
+    - Audit logging: to this module's logger, and to Google Cloud Logging
+      when ``enable_cloud_logging=True``
+
+    A call that cannot be signed (no identity, a call outside the grant, a
+    key that fails) is not run: ``SigningRefusedError`` is raised. A tool
+    never runs unsigned.
 
     The tool gets ``_vouch_signature`` (the credential) and
     ``_vouch_risk_level`` only when it declares those parameters (or
@@ -289,10 +313,14 @@ class VouchIntegrator:
         did: Optional[str] = None,
         risk_policy: Optional[RiskPolicy] = None,
         log_name: str = "agent-audit-log",
-        enable_cloud_logging: bool = True,
+        enable_cloud_logging: bool = False,
         block_high_risk: bool = False,
-        target: str = "adk:tool",
+        target: Optional[IntentField] = None,
         signer: Optional[Signer] = None,
+        parent: Optional[ParentCredential] = None,
+        resource: Optional[IntentField] = None,
+        amount: Optional[AmountField] = None,
+        valid_seconds: Optional[int] = None,
     ):
         """Initialize the Vouch integrator.
 
@@ -301,11 +329,29 @@ class VouchIntegrator:
             did: Agent DID. Falls back to VOUCH_DID env var.
             risk_policy: Custom risk policy. Uses default if not provided.
             log_name: Google Cloud Logging log name.
-            enable_cloud_logging: Whether to send logs to GCP.
+            enable_cloud_logging: Send each audit entry, with the call's
+                credential, to Google Cloud Logging. Off by default: nothing
+                leaves the process unless you turn it on.
             block_high_risk: If True, HIGH risk actions are blocked (not just logged).
-            target: The ``intent.target`` each call is signed for.
+            target: The ``intent.target`` each call is signed for: a string,
+                a template such as ``"calendar:{user}"`` filled from the
+                call's arguments, or a function of the arguments. Default:
+                the granted target under ``parent``, else ``"adk:tool"``.
             signer: A Signer to use. Without one (and without a key), the
                 identity ``vouch init`` saved is used.
+            parent: A delegation grant (or the grant chain this agent was
+                handed). Every call is signed under it, and a call outside it
+                is refused and not run.
+            resource: What each call acts on (a string, template or
+                function, like ``target``). Default: the JCS form of the
+                call's arguments. Under a grant that narrows the resource,
+                pass a template that names the arguments, for example
+                ``"calendar:{user}/{day}"``.
+            amount: The argument that holds what a call spends, or a function
+                of the arguments that returns it, signed as
+                ``intent.amount``. Required under a grant that caps spend
+                (``maxSpend``).
+            valid_seconds: How long each call's credential stays valid.
         """
         if private_key is None:
             from vouch.integrations._common import _key_from_env
@@ -319,6 +365,10 @@ class VouchIntegrator:
         self._enable_cloud_logging = enable_cloud_logging
         self._block_high_risk = block_high_risk
         self._target = target
+        self._parent = parent
+        self._resource = resource
+        self._amount = amount
+        self._valid_seconds = valid_seconds
 
         # Initialize signer
         self._signer: Optional[Signer] = signer
@@ -409,20 +459,16 @@ class VouchIntegrator:
             canonical = _canonical_args(call_args)
             args_hash = "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
             vouch_signature: Any = "unsigned"
-            if self._signer is not None and execution_allowed:
-                try:
-                    credential = sign_intent(
-                        tool_name,
-                        target=self._target,
-                        resource=canonical,
-                        signer=self._signer,
-                        extra={"riskLevel": risk_eval.level.value},
-                    )
-                except Exception as e:
-                    logger.warning(f"Failed to sign the call to {tool_name}: {e}")
+            signing_refused = False
+            if execution_allowed:
+                credential, refusal = self._sign_call(tool_name, call_args, canonical, risk_eval)
+                if credential is not None:
+                    vouch_signature = credential
                 else:
-                    if credential is not None:
-                        vouch_signature = credential
+                    # Never run unsigned: a call that cannot be signed is refused.
+                    execution_allowed = False
+                    signing_refused = True
+                    error_msg = refusal
 
             # Step 4: Create audit log entry
             log_entry = AuditLogEntry(
@@ -443,6 +489,8 @@ class VouchIntegrator:
 
             # Step 6: Execute or block
             if not execution_allowed:
+                if signing_refused:
+                    raise SigningRefusedError(error_msg)
                 raise PermissionError(error_msg)
 
             # Record high-risk execution for cooldown
@@ -472,6 +520,56 @@ class VouchIntegrator:
             return tool(*args, **{**kwargs, **extra})
 
         return wrapper
+
+    def _sign_call(
+        self,
+        tool_name: str,
+        call_args: Dict[str, Any],
+        canonical: str,
+        risk_eval: RiskEvaluation,
+    ) -> Tuple[Optional[Dict[str, Any]], str]:
+        """Sign one call: ``(credential, "")``, or ``(None, why it was not
+        signed)``. The reason starts with the tool's name."""
+        if self._signer is None:
+            return None, (
+                f"{tool_name} was not run: there is no identity to sign it "
+                f"({identity_problem() or NO_IDENTITY_PROBLEM})"
+            )
+        under = " under the grant" if self._parent is not None else ""
+        try:
+            target = (
+                _intent_field(self._target, call_args)
+                or _parent_intent(self._parent).get("target")
+                or "adk:tool"
+            )
+            resource = _intent_field(self._resource, call_args) or canonical
+            extra: Dict[str, Any] = {"riskLevel": risk_eval.level.value}
+            spend = call_amount(self._amount, call_args, self._parent)
+            if spend is not None:
+                extra["amount"] = spend
+            credential = sign_intent(
+                tool_name,
+                target=target,
+                resource=resource,
+                signer=self._signer,
+                parent=self._parent,
+                valid_seconds=self._valid_seconds,
+                extra=extra,
+            )
+        except Exception as e:  # noqa: BLE001 - any signing failure refuses the call
+            hint = ""
+            if self._parent is not None and self._resource is None:
+                hint = (
+                    ". Pass resource= (for example 'calendar:{user}/{day}') to say which "
+                    "resource this call acts on"
+                )
+            return None, f"{tool_name} was not run: it cannot be signed{under} ({e}){hint}"
+        if credential is None:
+            return None, (
+                f"{tool_name} was not run: there is no identity to sign it "
+                f"({identity_problem() or NO_IDENTITY_PROBLEM})"
+            )
+        return credential, ""
 
     def _sanitize_args(self, args: dict[str, Any]) -> dict[str, Any]:
         """Remove sensitive data from args before logging."""

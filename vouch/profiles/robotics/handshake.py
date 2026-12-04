@@ -32,14 +32,12 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
-from vouch.profiles.robotics._signing import attach_proof
+from vouch._corecall import message
+from vouch.profiles.robotics import _core
 from vouch.profiles.robotics._verify import (
-    input_too_large,
     now_ns,
-    proof_unbound_reason,
-    resolve_issuer_key,
     time_ns,
 )
 
@@ -70,10 +68,18 @@ class TrustPolicy:
     accept_unknown: bool = False
 
     def is_trusted(self, did: str) -> bool:
-        if self.accept_unknown:
-            return True
-        name = _did_web_domain(did)
-        return name is not None and name in self.trusted_domains
+        if not isinstance(did, str):
+            return False
+        return (
+            _core.check("trust_policy_is_trusted", {"params": {"policy": self._json(), "did": did}})
+            is True
+        )
+
+    def _json(self) -> Dict[str, Any]:
+        return {
+            "trustedDomains": sorted(d for d in self.trusted_domains if isinstance(d, str)),
+            "acceptUnknown": bool(self.accept_unknown),
+        }
 
 
 @dataclass
@@ -103,76 +109,28 @@ DEFAULT_MAX_HELLO_AGE_SECONDS = 300
 DEFAULT_MAX_SESSION_SECONDS = 3600
 
 
-def _did_web_domain(did: str) -> Optional[str]:
-    """The name a did:web or did:webvh DID is trusted under, or None: the
-    domain, then each path segment after a colon (did:web:a.example:agents
-    gives "a.example:agents"). Each prefix keeps its trailing colon, so a
-    did:webvh DID never reads as did:web. A did:webvh DID is parsed strictly
-    (its host lower-cased, its path percent-decoded); one that does not parse
-    has no name. A did:web with an empty segment has no name."""
-    if not isinstance(did, str):
-        return None
-    if did.startswith("did:webvh:"):
-        from vouch.did import webvh as did_webvh
-
-        try:
-            parsed = did_webvh.parse_did_webvh(did)
-        except did_webvh.DIDWebVHError:
-            return None
-        return ":".join([parsed.host, *parsed.path])
-    if did.startswith("did:web:"):
-        segments = did[len("did:web:") :].split(":")
-        if any(segment == "" for segment in segments):
-            return None
-        return ":".join(segments)
-    return None
-
-
-def _sign(signer: Any, obj: Dict[str, Any]) -> Dict[str, Any]:
-    return attach_proof(obj, signer)
-
-
-def _verify(obj: Any, keys: Any, expected_type: str) -> bool:
-    """The message is `expected_type` and its proof is bound to the DID in ``from``."""
-    from vouch.crypto import data_integrity
-
-    if not isinstance(obj, dict) or obj.get("type") != expected_type:
-        return False
-    if input_too_large(obj):
-        return False
-    sender = obj.get("from")
-    if not isinstance(sender, str) or not sender.startswith("did:"):
-        return False
-    if proof_unbound_reason(obj.get("proof"), sender):
-        return False
-    # The handshake binds each message to the DID in ``from``; whether that
-    # party is trusted is the policy's decision (or the caller's own HELLO or
-    # ACCEPT pins it), so ``from`` is the pinned issuer here.
-    key, _ = resolve_issuer_key(sender, keys, issuer_did=sender)
+def _message_key(message: Any, keys: Any) -> "Optional[Tuple[str, Optional[str]]]":
+    """The (publicKey, senderDid) request fields for a handshake message: the
+    key that belongs to the DID in its ``from`` field (a map or resolver is
+    asked for that DID; with no key, the sender is pinned, so a did:key
+    sender verifies under the key inside its DID)."""
+    sender = message.get("from") if isinstance(message, dict) else None
+    sender = sender if isinstance(sender, str) else None
+    key = _core.issuer_key({"issuer": sender}, keys, issuer_did=sender)
     if key is None:
-        return False
-    try:
-        return bool(data_integrity.verify_proof(obj, key))
-    except Exception:  # noqa: BLE001 - a malformed proof is a failed proof
-        return False
-
-
-def _scope_list(value: Any) -> Optional[List[str]]:
-    if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
         return None
-    return list(value)
+    return key[0], key[1] if key[1] is not None else sender
 
 
-def _issued_recently(value: Any, now: Optional[datetime], skew: int, max_age: int) -> bool:
-    issued = time_ns(value)
-    if issued is None:
-        return False
-    try:
-        current = now_ns(now)
-    except Exception:  # noqa: BLE001
-        return False
-    second = 1_000_000_000
-    return current - (max_age + skew) * second <= issued <= current + skew * second
+def _session_json(session: BoundedSession) -> Dict[str, Any]:
+    return {
+        "sessionId": session.session_id,
+        "initiator": session.initiator,
+        "responder": session.responder,
+        "scope": list(session.scope),
+        "nonce": session.nonce,
+        "validUntil": session.valid_until,
+    }
 
 
 def build_hello(
@@ -184,15 +142,19 @@ def build_hello(
 ) -> Dict[str, Any]:
     """A: open the handshake with a proposed scope and a fresh nonce, addressed to
     `peer_did` when known."""
-    hello = {
-        "type": HELLO,
-        "from": signer.get_did(),
-        "to": peer_did,
-        "nonce": nonce or uuid.uuid4().hex,
-        "proposedScope": list(proposed_scope),
-        "issuedAt": _iso(datetime.now(timezone.utc)),
-    }
-    return _sign(signer, hello)
+    return _core.call(
+        "build_hello",
+        {
+            "signerSeed": _core.seed_of(signer),
+            "params": {
+                "fromDid": signer.get_did(),
+                "proposedScope": list(proposed_scope),
+                "nonce": nonce or uuid.uuid4().hex,
+                "peerDid": peer_did,
+                "issuedAt": _iso(datetime.now(timezone.utc)),
+            },
+        },
+    )
 
 
 def build_accept(
@@ -221,37 +183,34 @@ def build_accept(
         HandshakeError: The HELLO is invalid, stale, misaddressed, or from an
             untrusted peer.
     """
-    if not _verify(hello, hello_public_key, HELLO):
-        raise HandshakeError("HELLO is not signed by the DID it is from")
-    own = signer.get_did()
-    if hello.get("to") not in (None, own):
-        raise HandshakeError("HELLO is addressed to another node")
-    if not _issued_recently(hello.get("issuedAt"), now, clock_skew_seconds, max_hello_age_seconds):
-        raise HandshakeError("HELLO is stale, from the future, or has no valid issuedAt")
-    proposed = _scope_list(hello.get("proposedScope"))
-    nonce = hello.get("nonce")
-    if proposed is None or not isinstance(nonce, str) or not nonce:
-        raise HandshakeError("HELLO is malformed")
-    initiator = hello["from"]
-    if not policy.is_trusted(initiator):
-        raise HandshakeError(f"peer {initiator} is not in this trust domain's policy")
     if type(valid_seconds) is not int or valid_seconds <= 0:
         raise HandshakeError("valid_seconds must be a positive integer")
-
-    bounded = sorted(set(proposed) & set(offered_scope))
-    sid = session_id or f"urn:uuid:{uuid.uuid4()}"
+    key = _message_key(hello, hello_public_key)
+    if key is None:
+        raise HandshakeError("HELLO is not signed by the DID it is from")
     issued = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    accept = {
-        "type": ACCEPT,
-        "from": own,
-        "to": initiator,
-        "sessionId": sid,
-        "nonce": nonce,
-        "boundedScope": bounded,
-        "issuedAt": _iso(issued),
-        "validUntil": _iso(issued + timedelta(seconds=valid_seconds)),
-    }
-    return _sign(signer, accept)
+    try:
+        return _core.call(
+            "build_accept",
+            {
+                "signerSeed": _core.seed_of(signer),
+                "hello": hello,
+                "helloPublicKey": key[0],
+                "policy": policy._json(),
+                "params": {
+                    "fromDid": signer.get_did(),
+                    "offeredScope": list(offered_scope),
+                    "sessionId": session_id or f"urn:uuid:{uuid.uuid4()}",
+                    "validUntil": _iso(issued + timedelta(seconds=valid_seconds)),
+                    "created": _iso(issued),
+                    "helloFromDid": key[1],
+                    "clockSkewSeconds": clock_skew_seconds,
+                    "maxHelloAgeSeconds": max_hello_age_seconds,
+                },
+            },
+        )
+    except (_core.CoreError, TypeError, ValueError) as exc:
+        raise HandshakeError(message(exc)) from None
 
 
 def verify_accept(
@@ -287,51 +246,36 @@ def verify_accept(
     """
     if not isinstance(hello, dict) or not isinstance(accept, dict):
         return False, None
-    if not _verify(accept, accept_public_key, ACCEPT):
+    key = _message_key(accept, accept_public_key)
+    if key is None:
         return False, None
-    responder = accept["from"]
-    if accept.get("to") != hello.get("from"):
-        return False, None
-    if hello.get("to") is not None:
-        if responder != hello.get("to"):
-            return False, None
-    elif policy is None:
-        return False, None
-    if policy is not None and not policy.is_trusted(responder):
-        return False, None
-    nonce = accept.get("nonce")
-    if not isinstance(nonce, str) or nonce != hello.get("nonce"):
-        return False, None
-    if expected_nonce is not None and nonce != expected_nonce:
-        return False, None
-    bounded = _scope_list(accept.get("boundedScope"))
-    proposed = _scope_list(hello.get("proposedScope"))
-    if bounded is None or proposed is None or not set(bounded).issubset(set(proposed)):
-        return False, None
-    sid = accept.get("sessionId")
-    if not isinstance(sid, str) or not sid:
-        return False, None
-    session = BoundedSession(
-        session_id=sid,
-        initiator=accept["to"],
-        responder=responder,
-        scope=bounded,
-        nonce=nonce,
-        valid_until=accept.get("validUntil"),
+    session = _core.check(
+        "verify_accept_params",
+        {
+            "acceptPublicKey": key[0],
+            "params": {
+                "accept": accept,
+                "hello": hello,
+                "expectedNonce": expected_nonce,
+                "policy": None if policy is None else policy._json(),
+                "responderDid": key[1],
+                "clockSkewSeconds": clock_skew_seconds,
+                "maxAcceptAgeSeconds": max_accept_age_seconds,
+                "maxSessionSeconds": max_session_seconds,
+            },
+        },
+        now,
     )
-    if not session.is_current(now):
+    if not isinstance(session, dict):
         return False, None
-    if not _issued_recently(
-        accept.get("issuedAt"), now, clock_skew_seconds, max_accept_age_seconds
-    ):
-        return False, None
-    issued = time_ns(accept.get("issuedAt"))
-    until = time_ns(accept.get("validUntil"))
-    if issued is None or until is None or until <= issued:
-        return False, None
-    if until - issued > max_session_seconds * 1_000_000_000:
-        return False, None
-    return True, session
+    return True, BoundedSession(
+        session_id=session["sessionId"],
+        initiator=session["initiator"],
+        responder=session["responder"],
+        scope=list(session["scope"]),
+        nonce=session["nonce"],
+        valid_until=session.get("validUntil"),
+    )
 
 
 def build_confirm(
@@ -340,15 +284,19 @@ def build_confirm(
     """A: confirm the bounded session to B. Refuses an expired session."""
     if not session.is_current(now):
         raise HandshakeError("the session has expired")
-    confirm = {
-        "type": CONFIRM,
-        "from": signer.get_did(),
-        "to": session.responder,
-        "sessionId": session.session_id,
-        "nonce": session.nonce,
-        "acceptedScope": list(session.scope),
-    }
-    return _sign(signer, confirm)
+    created = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    try:
+        return _core.call(
+            "build_confirm",
+            {
+                "signerSeed": _core.seed_of(signer),
+                "fromDid": signer.get_did(),
+                "session": _session_json(session),
+                "created": _iso(created),
+            },
+        )
+    except (_core.CoreError, TypeError, ValueError) as exc:
+        raise HandshakeError(message(exc)) from None
 
 
 def verify_confirm(
@@ -368,25 +316,22 @@ def verify_confirm(
     """
     if not isinstance(accept, dict) or not isinstance(confirm, dict):
         return False
-    if not _verify(confirm, confirm_public_key, CONFIRM):
+    key = _message_key(confirm, confirm_public_key)
+    if key is None:
         return False
-    if confirm["from"] != accept.get("to") or confirm.get("to") != accept.get("from"):
-        return False
-    if confirm.get("sessionId") != accept.get("sessionId"):
-        return False
-    if confirm.get("nonce") != accept.get("nonce"):
-        return False
-    accepted = _scope_list(confirm.get("acceptedScope"))
-    bounded = _scope_list(accept.get("boundedScope"))
-    if accepted is None or bounded is None or not set(accepted).issubset(set(bounded)):
-        return False
-    until = time_ns(accept.get("validUntil"))
-    if until is None:
-        return False
-    try:
-        return now_ns(now) <= until
-    except Exception:  # noqa: BLE001
-        return False
+    return (
+        _core.check(
+            "verify_confirm",
+            {
+                "confirm": confirm,
+                "confirmPublicKey": key[0],
+                "accept": accept,
+                "initiatorDid": key[1],
+            },
+            now,
+        )
+        is True
+    )
 
 
 def _iso(dt: datetime) -> str:

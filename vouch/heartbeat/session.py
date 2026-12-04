@@ -710,6 +710,17 @@ class HeartbeatSession:
         was made), writes each opening there before it is sent, and holds
         the DID's lineage lock, so a second process with the same key cannot
         run.
+
+    Example:
+      ```python
+      from vouch import Agent, HeartbeatSession
+
+      agent = Agent(persist=False)
+      session = HeartbeatSession(subject_did=agent.did, signer=agent.signer)
+      session.record_action(b"read:calendar")
+      request = session.build_request().to_dict()  # send this to your validator
+      print(request["subject_did"] == agent.did)  # True
+      ```
     """
 
     subject_did: str
@@ -857,6 +868,7 @@ class HeartbeatSession:
 
     @property
     def interval_index(self) -> int:
+        """The number of the next heartbeat in this session, from 0."""
         return self._interval_index
 
     def start_new_session(self, *, follow: Optional[str] = None) -> str:

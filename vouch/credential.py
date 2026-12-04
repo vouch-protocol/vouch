@@ -88,8 +88,12 @@ def build_vouch_credential(
         `parent_grant_digest` and a `delegation_chain` are given (a grant
         names its parent one way, never both).
     """
+    from vouch._corecall import CoreError, call, message
+    from vouch.timefmt import resolve_now
+
     check_valid_seconds(valid_seconds)
-    _validate_intent(intent)
+    if not isinstance(intent, dict):
+        raise TypeError("intent must be a dict")
     if parent_grant_digest is not None:
         if not isinstance(parent_grant_digest, str) or not parent_grant_digest:
             raise ValueError("parent_grant_digest must be a grant digest string")
@@ -97,39 +101,44 @@ def build_vouch_credential(
             raise ValueError(
                 "a credential carries parentGrantDigest or a delegationChain, never both"
             )
-
-    issued_at = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    expires_at = issued_at + timedelta(seconds=valid_seconds)
-
-    subject: Dict[str, Any] = {
-        "id": issuer_did,
-        "vouchVersion": PROTOCOL_VERSION,
-        "intent": intent,
-    }
-
-    if reputation_score is not None:
-        subject["reputationScore"] = max(0, min(100, int(reputation_score)))
-
-    if parent_grant_digest is not None:
-        subject["parentGrantDigest"] = parent_grant_digest
-
-    if delegation_chain:
-        subject["delegationChain"] = delegation_chain
-
-    vc: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "id": credential_id or _new_uuid_urn(),
-        "type": [VC_TYPE, VOUCH_CREDENTIAL_TYPE],
+    start = resolve_now(valid_from, "valid_from") if valid_from is not None else None
+    request: Dict[str, Any] = {
         "issuer": issuer_did,
-        "validFrom": _iso(issued_at),
-        "validUntil": _iso(expires_at),
-        "credentialSubject": subject,
+        "intent": intent,
+        "now": _micro(start or datetime.now(timezone.utc)),
+        "validSeconds": valid_seconds,
+        "prepare": True,
     }
-
+    if reputation_score is not None:
+        request["reputationScore"] = max(0, min(100, int(reputation_score)))
+    if delegation_chain:
+        request["delegationChain"] = delegation_chain
+    if credential_id:
+        request["credentialId"] = credential_id
     if credential_status is not None:
-        vc["credentialStatus"] = credential_status
-
+        request["credentialStatus"] = credential_status
+    try:
+        vc = call("issue_credential_prepare", request)["credential"]
+    except CoreError as e:
+        raise ValueError(message(e)) from None
+    if parent_grant_digest is not None:
+        vc["credentialSubject"]["parentGrantDigest"] = parent_grant_digest
     return vc
+
+
+def _micro(moment: datetime) -> str:
+    """A protocol time to the microsecond, as a datetime holds it."""
+    t = moment.astimezone(timezone.utc)
+    # Four year digits always (strftime writes year 999 as "999" on some systems).
+    return "%04d-%02d-%02dT%02d:%02d:%02d.%06dZ" % (
+        t.year,
+        t.month,
+        t.day,
+        t.hour,
+        t.minute,
+        t.second,
+        t.microsecond,
+    )
 
 
 def build_session_voucher(
@@ -316,28 +325,6 @@ def sign_session_voucher(
     ]
     signed["proof"] = kept + [proof] if kept else proof
     return signed
-
-
-def _validate_intent(intent: Dict[str, Any]) -> None:
-    if not isinstance(intent, dict):
-        raise TypeError("intent must be a dict")
-    # A delegation grant (it names a delegatee) may leave target out: a
-    # dimension a grant does not state is open, and each credential signed
-    # under it narrows it with its own target. Everything else states all
-    # three.
-    delegatee = intent.get("delegatee")
-    is_grant = isinstance(delegatee, str) and bool(delegatee)
-    required_fields = ("action", "resource") if is_grant else ("action", "target", "resource")
-    for required in required_fields:
-        if required not in intent or intent[required] in (None, ""):
-            raise ValueError(
-                f"intent.{required} is REQUIRED (Specification §5.4.1): "
-                "Vouch credentials MUST bind to a concrete resource"
-            )
-    # Verifiers refuse anything but a non-empty string here, so it is never
-    # issued in another form.
-    if not isinstance(intent["resource"], str):
-        raise ValueError("intent.resource must be a non-empty string naming the resource")
 
 
 def _new_uuid_urn() -> str:

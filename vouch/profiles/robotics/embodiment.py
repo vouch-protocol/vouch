@@ -24,11 +24,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Union
 
-from vouch.profiles.robotics._signing import attach_proof
+from vouch.profiles.robotics import _core
 from vouch.profiles.robotics._verify import (
-    WINDOW_FROM_REQUIRED,
     time_ns,
-    verify_robotics_credential,
 )
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch._lifetime import check_valid_seconds
@@ -67,24 +65,18 @@ def build_embodiment(
     if not agent_did or not body_did or not body_hardware_root:
         raise RoboticsError("agent_did, body_did, and body_hardware_root are required")
     issued = (embodied_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {
-        "id": agent_did,
+    params: Dict[str, Any] = {
+        "agentDid": agent_did,
         "body": body_did,
         "bodyHardwareRoot": body_hardware_root,
-    }
-    if from_body is not None:
-        subject["fromBody"] = from_body
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", EMBODIMENT_TYPE],
-        "issuer": agent_did,
-        "validFrom": _iso(issued),
-        "credentialSubject": subject,
+        "fromBody": from_body,
+        "embodiedAt": _iso(issued),
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, agent_signer)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call(
+        "build_embodiment", {"agentSeed": _core.seed_of(agent_signer), "params": params}
+    )
 
 
 def verify_embodiment(
@@ -107,24 +99,17 @@ def verify_embodiment(
     Returns:
         (ok, subject).
     """
-    res = verify_robotics_credential(
+    if body_hardware_roots is not None and not isinstance(body_hardware_roots, dict):
+        return False, None
+    subject = _core.verify_params(
+        "verify_embodiment_params",
         credential,
         agent_public_key,
-        EMBODIMENT_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
+        {"bodyHardwareRoots": body_hardware_roots},
+        now,
         issuer_did=agent_did,
     )
-    if not res.ok:
-        return False, None
-    subject = res.subject
-    body = subject.get("body")
-    root = subject.get("bodyHardwareRoot")
-    if not isinstance(body, str) or not body or not isinstance(root, str) or not root:
-        return False, None
-    if subject.get("id") != res.issuer:
-        return False, None
-    if body_hardware_roots is not None and body_hardware_roots.get(body) != root:
+    if not isinstance(subject, dict):
         return False, None
     return True, subject
 
@@ -155,44 +140,28 @@ def verify_continuity_chain(
     """
     if not isinstance(embodiments, list):
         return False, None
-    expected_from = origin_body
-    current_body: Optional[str] = origin_body
-    agent: Optional[str] = None
-    prev_start: Optional[int] = None
-    for i, embodiment in enumerate(embodiments):
-        if not isinstance(embodiment, dict):
-            return False, None
-        at: Now = now
-        if i + 1 < len(embodiments):
-            nxt = embodiments[i + 1]
-            at = nxt.get("validFrom") if isinstance(nxt, dict) else None
-            if time_ns(at) is None:
-                return False, None
-        ok, subject = verify_embodiment(
-            embodiment,
-            agent_public_key,
-            body_hardware_roots=body_hardware_roots,
-            now=at,
-            agent_did=agent_did,
-        )
-        if not ok:
-            return False, None
-        if agent is None:
-            agent = subject.get("id")
-        elif subject.get("id") != agent:
-            return False, None
-        start = time_ns(embodiment.get("validFrom"))
-        if start is None or (prev_start is not None and start < prev_start):
-            return False, None
-        prev_start = start
-        if expected_from is not None and subject.get("fromBody") != expected_from:
-            return False, None
-        current_body = subject.get("body")
-        expected_from = current_body
-    fork_ok, _ = check_no_fork(embodiments)
-    if not fork_ok:
+    if body_hardware_roots is not None and not isinstance(body_hardware_roots, dict):
         return False, None
-    return True, current_body
+    first = embodiments[0] if embodiments else {}
+    key = _core.issuer_key(first, agent_public_key, issuer_did=agent_did)
+    if key is None:
+        return False, None
+    res = _core.check(
+        "verify_continuity_chain",
+        {
+            "params": {
+                "embodiments": embodiments,
+                "originBody": origin_body,
+                "agentDid": key[1],
+                "bodyHardwareRoots": body_hardware_roots,
+            },
+            "agentPublicKey": key[0],
+        },
+        now,
+    )
+    if not isinstance(res, dict) or not res.get("ok"):
+        return False, None
+    return True, res.get("currentBody")
 
 
 # ---------------------------------------------------------------------------
@@ -202,6 +171,8 @@ def verify_continuity_chain(
 
 def check_no_fork(
     embodiments: List[Dict[str, Any]],
+    *,
+    limits: Any = None,
 ) -> "tuple[bool, Optional[Dict[str, str]]]":
     """
     Confirm no two embodiments place the agent in different bodies with overlapping
@@ -209,61 +180,22 @@ def check_no_fork(
     missing `validUntil` is treated as open-ended). Two embodiments on different
     bodies whose windows overlap are a fork. Returns (ok, conflict) where conflict,
     when present, names the two conflicting bodies.
+
+    ``limits`` (a :class:`vouch.policy.Policy` or its ``robotics`` section)
+    raises or lowers the input limit (64 MiB and 1,000,000 embodiments by
+    default); for a longer history use
+    :func:`vouch.profiles.robotics.segments.check_no_fork_stream`.
     """
-    windows = []
     if not isinstance(embodiments, list):
         return False, None
-    for embodiment in embodiments:
-        if not isinstance(embodiment, dict):
-            return False, None
-        subject = embodiment.get("credentialSubject")
-        if not isinstance(subject, dict):
-            return False, None
-        body = subject.get("body")
-        start = _parse_iso(embodiment.get("validFrom"))
-        if body is None or start is None:
-            return False, None
-        if "validUntil" in embodiment:
-            end = _parse_iso(embodiment.get("validUntil"))
-            if end is None:
-                return False, None
-        else:
-            end = None  # open-ended
-        windows.append((body, start, end))
-
-    for i in range(len(windows)):
-        body_i, start_i, end_i = windows[i]
-        for j in range(i + 1, len(windows)):
-            body_j, start_j, end_j = windows[j]
-            if body_i == body_j:
-                continue
-            if _overlaps(start_i, end_i, start_j, end_j):
-                return False, {"bodyA": body_i, "bodyB": body_j}
-    return True, None
-
-
-def _overlaps(
-    start_a: datetime,
-    end_a: Optional[datetime],
-    start_b: datetime,
-    end_b: Optional[datetime],
-) -> bool:
-    # Half-open intervals [start, end); a missing end is +infinity. A clean handover
-    # sets one window's end to the next window's start, which does not overlap.
-    a_before_b = end_a is not None and end_a <= start_b
-    b_before_a = end_b is not None and end_b <= start_a
-    return not (a_before_b or b_before_a)
+    res = _core.check("check_no_fork", {"params": {"embodiments": embodiments}}, limits=limits)
+    if not isinstance(res, dict):
+        return False, None
+    return bool(res["ok"]), res.get("conflict")
 
 
 def _iso(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _parse_iso(value: Any) -> Optional[datetime]:
-    ns = time_ns(value)
-    if ns is None:
-        return None
-    return datetime.fromtimestamp(0, tz=timezone.utc) + timedelta(microseconds=ns // 1000)
 
 
 __all__ = [

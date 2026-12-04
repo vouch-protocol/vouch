@@ -143,8 +143,8 @@ class HealthResponse(BaseModel):
 
 
 app = FastAPI(
-    title="Vouch Bridge",
-    description="C2PA image signing, QR badge overlay, and audio watermarking service",
+    title="Vouch Protocol media server",
+    description="C2PA image signing, QR badge overlay, and audio watermarking service (vouch media serve)",
     version="1.0.0",
 )
 

@@ -27,11 +27,9 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Union
 
-from vouch.profiles.robotics._signing import attach_proof
+from vouch.profiles.robotics import _core
 from vouch.profiles.robotics._verify import (
-    WINDOW_FROM_REQUIRED,
     time_ns,
-    verify_robotics_credential,
 )
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch._lifetime import check_valid_seconds
@@ -72,25 +70,20 @@ def build_control_handoff(
     if mode not in CONTROL_MODES:
         raise RoboticsError(f"mode must be one of {sorted(CONTROL_MODES)}, got {mode!r}")
     issued = (handoff_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {
-        "id": robot_did,
+    params: Dict[str, Any] = {
+        "robotDid": robot_did,
         "fromController": from_controller,
         "toController": to_controller,
         "mode": mode,
-    }
-    if prev_handoff_id is not None:
-        subject["prevHandoffId"] = prev_handoff_id
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "id": credential_id or f"urn:uuid:{uuid.uuid4()}",
-        "type": ["VerifiableCredential", CONTROL_HANDOFF_TYPE],
-        "issuer": to_controller,
         "validFrom": _iso(issued),
-        "credentialSubject": subject,
+        "prevHandoffId": prev_handoff_id,
+        "credentialId": credential_id or f"urn:uuid:{uuid.uuid4()}",
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, receiver_signer)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call(
+        "build_control_handoff", {"seed": _core.seed_of(receiver_signer), "params": params}
+    )
 
 
 def verify_control_handoff(
@@ -115,27 +108,17 @@ def verify_control_handoff(
     Returns:
         (ok, subject).
     """
-    res = verify_robotics_credential(
-        credential,
-        receiver_public_key,
-        CONTROL_HANDOFF_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        issuer_did=to_controller,
+    keys = _core.key_map(
+        receiver_public_key, _core.issuers_of([credential]), issuer_did=to_controller
     )
-    if not res.ok:
+    res = _core.check(
+        "verify_control_handoff",
+        {"params": {"credential": credential, "publicKeys": keys, "robotDid": robot_did}},
+        now,
+    )
+    if not isinstance(res, dict) or not res.get("ok"):
         return False, None
-    subject = res.subject
-    for field_name in ("id", "fromController", "toController"):
-        if not isinstance(subject.get(field_name), str) or not subject.get(field_name):
-            return False, None
-    if res.issuer != subject.get("toController"):
-        return False, None
-    if not isinstance(subject.get("mode"), str) or subject.get("mode") not in CONTROL_MODES:
-        return False, None
-    if robot_did is not None and subject.get("id") != robot_did:
-        return False, None
-    return True, subject
+    return True, res["subject"]
 
 
 def verify_control_chain(
@@ -168,35 +151,21 @@ def verify_control_chain(
         return False, None
     if not isinstance(origin_controller, str) or not origin_controller:
         return False, None
-    expected_from = origin_controller
-    current: Optional[str] = origin_controller
-    prev_id: Optional[str] = None
-    prev_time: Optional[int] = None
-    for i, handoff in enumerate(handoffs):
-        if not isinstance(handoff, dict):
-            return False, None
-        at: Now = now
-        if i + 1 < len(handoffs):
-            nxt = handoffs[i + 1]
-            at = nxt.get("validFrom") if isinstance(nxt, dict) else None
-            if time_ns(at) is None:
-                return False, None
-        ok, subject = verify_control_handoff(handoff, public_keys, robot_did=robot_did, now=at)
-        if not ok or subject is None:
-            return False, None
-        if subject.get("fromController") != expected_from:
-            return False, None
-        this_time = time_ns(handoff.get("validFrom"))
-        if this_time is None or (prev_time is not None and this_time < prev_time):
-            return False, None
-        if i > 0 and (prev_id is None or subject.get("prevHandoffId") != prev_id):
-            return False, None
-        this_id = handoff.get("id")
-        prev_id = this_id if isinstance(this_id, str) and this_id else None
-        prev_time = this_time
-        current = subject.get("toController")
-        expected_from = current
-    return True, current
+    res = _core.check(
+        "verify_control_chain",
+        {
+            "params": {
+                "handoffs": handoffs,
+                "publicKeys": _core.key_map(public_keys, _core.issuers_of(handoffs)),
+                "robotDid": robot_did,
+                "originController": origin_controller,
+            }
+        },
+        now,
+    )
+    if not isinstance(res, dict) or not res.get("ok"):
+        return False, None
+    return True, res.get("currentController")
 
 
 def controller_at(
@@ -208,21 +177,10 @@ def controller_at(
     the most recent handoff at or before `at`. Returns None if no handoff had
     occurred yet. `handoffs` is assumed in chain order.
     """
-    when = _parse_iso(at) if isinstance(at, str) else None
-    if when is None or not isinstance(handoffs, list):
+    if not isinstance(at, str) or not isinstance(handoffs, list):
         return None
-    holder: Optional[str] = None
-    for handoff in handoffs:
-        if not isinstance(handoff, dict):
-            continue
-        start = _parse_iso(handoff.get("validFrom"))
-        subject = handoff.get("credentialSubject")
-        if not isinstance(subject, dict):
-            continue
-        to = subject.get("toController")
-        if start is not None and start <= when and isinstance(to, str):
-            holder = to
-    return holder
+    res = _core.check("controller_at", {"params": {"handoffs": handoffs, "at": at}})
+    return res.get("controller") if isinstance(res, dict) else None
 
 
 class ControlContinuity:
@@ -247,34 +205,16 @@ def check_control_continuity(handoffs: List[Dict[str, Any]]) -> ControlContinuit
     same discontinuity leaves the prior controller's authority unaccounted for and
     is reported as a gap. Returns a ControlContinuity with the offending seams.
     """
-    gaps: List[Dict[str, str]] = []
-    overlaps: List[Dict[str, str]] = []
-    prev_to: Optional[str] = None
     if not isinstance(handoffs, list):
         return ControlContinuity(False, [], [])
-    for handoff in handoffs:
-        subject = handoff.get("credentialSubject") if isinstance(handoff, dict) else None
-        if not isinstance(subject, dict):
-            return ControlContinuity(False, gaps, overlaps)
-        frm = subject.get("fromController")
-        to = subject.get("toController")
-        frm = frm if isinstance(frm, str) else None
-        to = to if isinstance(to, str) else None
-        if prev_to is not None and frm != prev_to:
-            seam = {"expected": prev_to, "found": frm or ""}
-            gaps.append(seam)
-            overlaps.append(seam)
-        prev_to = to
-    return ControlContinuity(not gaps and not overlaps, gaps, overlaps)
+    res = _core.check("check_control_continuity", {"params": {"handoffs": handoffs}})
+    if not isinstance(res, dict):
+        return ControlContinuity(False, [], [])
+    return ControlContinuity(bool(res["ok"]), list(res["gaps"]), list(res["overlaps"]))
 
 
 def _iso(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _parse_iso(value: Any) -> Optional[int]:
-    """A strict protocol time in ns (comparisons only), or None."""
-    return time_ns(value)
 
 
 __all__ = [

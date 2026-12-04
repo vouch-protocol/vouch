@@ -1,0 +1,1074 @@
+"""
+A bridge between SPIFFE workload identity and Vouch Protocol agent DIDs.
+
+Many platforms already give each workload a SPIFFE identity: SPIRE (or a
+service mesh) hands it a short-lived X.509-SVID or JWT-SVID through the
+SPIFFE Workload API, and services check each other with mutual TLS. That
+says which workload is calling. A Vouch Protocol credential says which agent
+signed the request and what it asked to do. This module ties the two
+together, so a server can ask both questions about one caller.
+
+1. The agent signs a **binding credential** (``VouchSpiffeBinding``) with its
+   own key. It names the agent's DID and the SPIFFE ID of the workload it
+   runs as. Anyone can verify it with the agent's public key; it holds no
+   secret and no SVID.
+2. A guard given :class:`SpiffeBindings` then accepts a Vouch Protocol
+   credential only when the caller's mTLS peer SPIFFE ID is the one a valid
+   binding names for the credential's verified issuer. A credential stolen
+   from the agent and replayed from another workload is refused, and so is
+   a workload that tries to use a credential of an agent it is not bound to.
+
+The binding does not replace the SVID check: the TLS stack still verifies
+the peer's X.509-SVID against the SPIFFE trust bundle, and
+:func:`peer_spiffe_id` reads the SPIFFE ID from that verified certificate.
+
+SPIFFE ID parsing, X.509-SVID reading and the binding need only the
+``cryptography`` package. Reading SVIDs from the SPIFFE Workload API, and
+checking JWT-SVIDs, use py-spiffe (``pip install "vouch-protocol[spiffe]"``,
+Python 3.10 or later).
+
+Every refusal is a fixed reason code (the ``REASON_`` constants), so it can
+be logged and traced without echoing what the caller sent.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
+
+from vouch import timefmt
+from vouch.crypto import data_integrity
+
+__all__ = [
+    "BINDING_TYPE",
+    "SpiffeError",
+    "SpiffeId",
+    "SvidFacts",
+    "BindingCheck",
+    "SpiffeBindings",
+    "parse_spiffe_id",
+    "x509_svid_facts",
+    "jwt_svid_facts",
+    "peer_spiffe_id",
+    "fetch_svid",
+    "issue_binding",
+    "verify_binding",
+]
+
+BINDING_TYPE = "VouchSpiffeBinding"
+VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
+VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
+
+#: How long a binding is valid when the caller does not say (one day).
+DEFAULT_BINDING_SECONDS = 24 * 3600
+#: The longest binding :func:`issue_binding` makes and :func:`verify_binding`
+#: accepts by default (30 days).
+MAX_BINDING_SECONDS = 30 * 24 * 3600
+
+# -- reason codes --------------------------------------------------------------
+
+REASON_SPIFFE_ID_MALFORMED = "spiffe_id_malformed"
+REASON_SVID_MALFORMED = "svid_malformed"
+REASON_SVID_EXPIRED = "svid_expired"
+REASON_SVID_NOT_YET_VALID = "svid_not_yet_valid"
+REASON_SVID_UNTRUSTED = "svid_untrusted"
+REASON_SVID_UNAVAILABLE = "svid_unavailable"
+REASON_TRUST_DOMAIN = "trust_domain_not_accepted"
+REASON_SPIFFE_ID_MISMATCH = "spiffe_id_mismatch"
+REASON_BINDING_MALFORMED = "binding_malformed"
+REASON_BINDING_KEY_UNRESOLVED = "binding_key_unresolved"
+REASON_BINDING_SIGNATURE = "binding_signature_invalid"
+REASON_BINDING_EXPIRED = "binding_expired"
+REASON_BINDING_NOT_YET_VALID = "binding_not_yet_valid"
+REASON_BINDING_TOO_LONG = "binding_lifetime_too_long"
+REASON_BINDING_WRONG_AGENT = "binding_names_another_agent"
+
+# -- the guard's details (under "untrusted issuer") ------------------------------
+
+DETAIL_NO_PEER = "no SPIFFE ID from the mTLS peer"
+DETAIL_PEER_MALFORMED = "the mTLS peer SPIFFE ID is malformed"
+DETAIL_TRUST_DOMAIN = "the mTLS peer trust domain is not accepted"
+DETAIL_NO_BINDING = "no SPIFFE binding for this issuer"
+DETAIL_BINDING_INVALID = "the SPIFFE binding did not verify"
+DETAIL_MISMATCH = "the mTLS peer SPIFFE ID does not match the binding"
+
+#: Every detail a guard with SPIFFE bindings can give.
+DETAILS = (
+    DETAIL_NO_PEER,
+    DETAIL_PEER_MALFORMED,
+    DETAIL_TRUST_DOMAIN,
+    DETAIL_NO_BINDING,
+    DETAIL_BINDING_INVALID,
+    DETAIL_MISMATCH,
+)
+
+
+class SpiffeError(ValueError):
+    """A SPIFFE ID, SVID or binding was refused. ``reason`` is a fixed code."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+# ---------------------------------------------------------------------------
+# SPIFFE IDs
+# ---------------------------------------------------------------------------
+
+_TRUST_DOMAIN = re.compile(r"[a-z0-9._-]{1,255}")
+_SEGMENT = re.compile(r"[A-Za-z0-9._-]+")
+_MAX_ID_BYTES = 2048
+
+
+@dataclass(frozen=True)
+class SpiffeId:
+    """A SPIFFE ID: ``spiffe://<trust domain><path>``."""
+
+    trust_domain: str
+    path: str
+
+    def __str__(self) -> str:
+        return f"spiffe://{self.trust_domain}{self.path}"
+
+
+def parse_spiffe_id(value: Any) -> SpiffeId:
+    """Parse a SPIFFE ID the way the SPIFFE standard writes it.
+
+    The scheme is ``spiffe://`` in lower case; the trust domain is lower-case
+    letters, digits, ``.``, ``-`` and ``_``; the path is empty or ``/``
+    segments of letters, digits, ``.``, ``-`` and ``_``, none of them ``.``
+    or ``..`` and no trailing slash. No port, user, query or fragment. At most
+    2048 bytes.
+
+    Raises:
+      SpiffeError: ``spiffe_id_malformed``.
+    """
+    if not isinstance(value, str) or len(value.encode("utf-8")) > _MAX_ID_BYTES:
+        raise SpiffeError(REASON_SPIFFE_ID_MALFORMED)
+    prefix = "spiffe://"
+    if not value.startswith(prefix):
+        raise SpiffeError(REASON_SPIFFE_ID_MALFORMED)
+    rest = value[len(prefix) :]
+    domain, slash, path = rest.partition("/")
+    if not _TRUST_DOMAIN.fullmatch(domain):
+        raise SpiffeError(REASON_SPIFFE_ID_MALFORMED)
+    if slash:
+        segments = path.split("/")
+        for segment in segments:
+            if not _SEGMENT.fullmatch(segment) or segment in (".", ".."):
+                raise SpiffeError(REASON_SPIFFE_ID_MALFORMED)
+        return SpiffeId(domain, "/" + path)
+    return SpiffeId(domain, "")
+
+
+def _workload_id(value: Any) -> SpiffeId:
+    """A SPIFFE ID that names a workload: it must have a path."""
+    parsed = parse_spiffe_id(value)
+    if not parsed.path:
+        raise SpiffeError(REASON_SPIFFE_ID_MALFORMED)
+    return parsed
+
+
+def _accepted(trust_domains: Optional[Iterable[str]]) -> Optional[frozenset]:
+    if trust_domains is None:
+        return None
+    if isinstance(trust_domains, str):
+        trust_domains = [trust_domains]
+    out = set()
+    for td in trust_domains:
+        if not isinstance(td, str) or not _TRUST_DOMAIN.fullmatch(td):
+            raise ValueError("trust_domains must be SPIFFE trust domain names, such as example.org")
+        out.add(td)
+    return frozenset(out)
+
+
+# ---------------------------------------------------------------------------
+# SVIDs
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SvidFacts:
+    """What a checked SVID says.
+
+    Attributes:
+      spiffe_id: the workload's SPIFFE ID.
+      kind: ``x509`` or ``jwt``.
+      not_after: when the SVID expires.
+      not_before: when it became valid (X.509 only).
+    """
+
+    spiffe_id: str
+    kind: str
+    not_after: datetime
+    not_before: Optional[datetime] = None
+
+    @property
+    def trust_domain(self) -> str:
+        return parse_spiffe_id(self.spiffe_id).trust_domain
+
+
+def _certificates(value: Any) -> List[Any]:
+    """A certificate chain (leaf first) from a py-spiffe X509Svid, a list of
+    ``cryptography`` certificates, DER bytes (one or concatenated) or PEM."""
+    from cryptography import x509
+
+    if hasattr(value, "cert_chain") and not isinstance(value, (bytes, bytearray, str)):
+        value = value.cert_chain
+    if isinstance(value, x509.Certificate):
+        return [value]
+    if isinstance(value, str):
+        value = value.encode("ascii", "replace")
+    if isinstance(value, (bytes, bytearray)):
+        data = bytes(value)
+        try:
+            if data.lstrip().startswith(b"-----BEGIN"):
+                return list(x509.load_pem_x509_certificates(data))
+            return _der_chain(data)
+        except ValueError:
+            raise SpiffeError(REASON_SVID_MALFORMED) from None
+    if isinstance(value, (list, tuple, set, frozenset)) and value:
+        out: List[Any] = []
+        for item in value:
+            out.extend(_certificates(item))
+        return out
+    raise SpiffeError(REASON_SVID_MALFORMED)
+
+
+def _der_chain(data: bytes) -> List[Any]:
+    """Concatenated DER certificates (the Workload API's form)."""
+    from cryptography import x509
+
+    out = []
+    offset = 0
+    while offset < len(data):
+        if data[offset] != 0x30 or offset + 2 > len(data):
+            raise ValueError("not DER")
+        length = data[offset + 1]
+        header = 2
+        if length & 0x80:
+            count = length & 0x7F
+            if count == 0 or count > 4 or offset + 2 + count > len(data):
+                raise ValueError("not DER")
+            length = int.from_bytes(data[offset + 2 : offset + 2 + count], "big")
+            header = 2 + count
+        end = offset + header + length
+        if end > len(data):
+            raise ValueError("not DER")
+        out.append(x509.load_der_x509_certificate(data[offset:end]))
+        offset = end
+    if not out:
+        raise ValueError("empty")
+    return out
+
+
+def _leaf_spiffe_id(leaf: Any) -> SpiffeId:
+    """The one SPIFFE ID in a leaf certificate's URI SAN."""
+    from cryptography import x509
+
+    try:
+        san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    except x509.ExtensionNotFound:
+        raise SpiffeError(REASON_SVID_MALFORMED) from None
+    uris = san.get_values_for_type(x509.UniformResourceIdentifier)
+    if len(uris) != 1:
+        raise SpiffeError(REASON_SVID_MALFORMED)
+    try:
+        constraints = leaf.extensions.get_extension_for_class(x509.BasicConstraints).value
+    except x509.ExtensionNotFound:
+        constraints = None
+    if constraints is not None and constraints.ca:
+        raise SpiffeError(REASON_SVID_MALFORMED)
+    if not _leaf_signs(leaf):
+        raise SpiffeError(REASON_SVID_MALFORMED)
+    try:
+        return _workload_id(uris[0])
+    except SpiffeError:
+        raise SpiffeError(REASON_SVID_MALFORMED) from None
+
+
+def _not_before(cert: Any) -> datetime:
+    value = getattr(cert, "not_valid_before_utc", None)
+    return value if value is not None else cert.not_valid_before.replace(tzinfo=timezone.utc)
+
+
+def _not_after(cert: Any) -> datetime:
+    value = getattr(cert, "not_valid_after_utc", None)
+    return value if value is not None else cert.not_valid_after.replace(tzinfo=timezone.utc)
+
+
+def _inside(cert: Any, moment: datetime) -> bool:
+    return _not_before(cert) <= moment <= _not_after(cert)
+
+
+def _window(cert: Any, moment: datetime) -> None:
+    if moment < _not_before(cert):
+        raise SpiffeError(REASON_SVID_NOT_YET_VALID)
+    if moment > _not_after(cert):
+        raise SpiffeError(REASON_SVID_EXPIRED)
+
+
+def _bundle(bundle: Any) -> Tuple[List[Any], Optional[str]]:
+    """(the bundle's CA certificates, its trust domain when it names one)."""
+    if bundle is None:
+        return [], None
+    authorities = getattr(bundle, "x509_authorities", None)
+    if authorities is not None:  # a py-spiffe X509Bundle
+        if callable(authorities):
+            authorities = authorities()
+        td = getattr(bundle, "trust_domain", None)
+        name = getattr(td, "name", None) or (str(td) if td is not None else None)
+        return list(authorities), name
+    return _certificates(bundle), None
+
+
+def _chains_to(chain: Sequence[Any], roots: Sequence[Any], moment: datetime) -> Any:
+    """The anchor in ``roots`` that ``chain`` (leaf first) is signed up to,
+    every certificate on the way inside its validity window, and every
+    certificate that signs another one allowed to (see :func:`_may_sign_for`);
+    None when there is no such anchor.
+
+    These are the rules Go's ``x509svid.Verify`` applies, so a chain one SDK
+    accepts the other accepts too: without them, any workload could sign a
+    certificate for another workload's SPIFFE ID with its own SVID key.
+    """
+    leaf = chain[0]
+    if not _leaf_may_be_an_svid(leaf) or _unhandled_critical(leaf):
+        return None
+    current = leaf
+    rest = list(chain[1:])
+    signers: List[Any] = []
+    while True:
+        for root in roots:
+            if _issued_by(current, root):
+                path = signers + [root]
+                if _inside(root, moment) and _may_sign_for(path, leaf, anchor=root):
+                    return root
+                return None
+        if not rest:
+            return None
+        issuer = rest.pop(0)
+        if not _issued_by(current, issuer) or not _inside(issuer, moment):
+            return None
+        signers.append(issuer)
+        current = issuer
+
+
+def _extension(cert: Any, kind: Any) -> Any:
+    from cryptography import x509
+
+    try:
+        return cert.extensions.get_extension_for_class(kind).value
+    except x509.ExtensionNotFound:
+        return None
+
+
+def _unhandled_critical(cert: Any) -> bool:
+    """True when ``cert`` has a critical extension other than the ones this
+    check reads: BasicConstraints, KeyUsage, ExtendedKeyUsage, the subject
+    alternative names, name constraints and the key identifiers. A critical
+    policy extension (PolicyConstraints, CertificatePolicies, ...) is one this
+    check does not enforce, so the chain is refused rather than half-checked."""
+    from cryptography import x509
+
+    read = (
+        x509.BasicConstraints,
+        x509.KeyUsage,
+        x509.ExtendedKeyUsage,
+        x509.SubjectAlternativeName,
+        x509.NameConstraints,
+        x509.AuthorityKeyIdentifier,
+        x509.SubjectKeyIdentifier,
+    )
+    return any(ext.critical and not isinstance(ext.value, read) for ext in cert.extensions)
+
+
+def _anchor_trust_domain(anchor: Any) -> Optional[str]:
+    """The trust domain a bundle certificate names in its SPIFFE URI SAN
+    (``spiffe://example.org``), or None."""
+    from cryptography import x509
+
+    san = _extension(anchor, x509.SubjectAlternativeName)
+    if san is None:
+        return None
+    domains = set()
+    for uri in san.get_values_for_type(x509.UniformResourceIdentifier):
+        if isinstance(uri, str) and uri.startswith("spiffe://"):
+            rest = uri[len("spiffe://") :]
+            domains.add(rest.split("/", 1)[0])
+    return domains.pop() if len(domains) == 1 else None
+
+
+def _leaf_may_be_an_svid(leaf: Any) -> bool:
+    """An SVID leaf may not sign certificates or revocation lists."""
+    from cryptography import x509
+
+    usage = _extension(leaf, x509.KeyUsage)
+    return usage is None or not (usage.key_cert_sign or usage.crl_sign)
+
+
+def _leaf_signs(leaf: Any) -> bool:
+    """An X.509-SVID leaf must allow digitalSignature (SPIFFE X.509-SVID
+    specification): its key signs the TLS handshake."""
+    from cryptography import x509
+
+    usage = _extension(leaf, x509.KeyUsage)
+    return usage is not None and usage.digital_signature
+
+
+def _may_sign_for(path: Sequence[Any], leaf: Any, *, anchor: Any) -> bool:
+    """True when every certificate in ``path`` (the signers above ``leaf``,
+    nearest first, ending at the trust anchor) may sign the chain below it.
+
+    - Every signer, the bundle's anchor included, is a CA (BasicConstraints
+      present with ``ca`` true).
+    - A signer whose KeyUsage is present must allow ``keyCertSign``.
+    - A signer's ``pathLenConstraint`` is at least the number of CA
+      certificates between it and the leaf.
+    - The leaf's names fit every signer's name constraints.
+    - No signer carries a critical extension this check cannot read.
+    """
+    from cryptography import x509
+
+    for below, signer in enumerate(path):
+        constraints = _extension(signer, x509.BasicConstraints)
+        # Every signer, the bundle's anchor included, must say it is a CA
+        # (go-spiffe refuses an anchor without BasicConstraints too).
+        if constraints is None or not constraints.ca:
+            return False
+        if constraints is not None and constraints.path_length is not None:
+            if below > constraints.path_length:
+                return False
+        usage = _extension(signer, x509.KeyUsage)
+        if usage is not None and not usage.key_cert_sign:
+            return False
+        if _unhandled_critical(signer):
+            return False
+        names = _extension(signer, x509.NameConstraints)
+        if names is not None and not _fits_name_constraints(leaf, names):
+            return False
+    return True
+
+
+def _domain_fits(host: str, constraint: str) -> bool:
+    """RFC 5280 domain matching, as Go's crypto/x509 does it: ``example.org``
+    covers itself and its subdomains, ``.example.org`` only its subdomains."""
+    host = host.lower().rstrip(".")
+    constraint = constraint.lower()
+    if not constraint:
+        return True
+    if constraint.startswith("."):
+        return host.endswith(constraint) and len(host) > len(constraint)
+    return host == constraint or host.endswith("." + constraint)
+
+
+def _fits_name_constraints(leaf: Any, names: Any) -> bool:
+    """True when the leaf's URI and DNS names fit ``names`` (a NameConstraints).
+
+    URI constraints are matched against the URI's host, which for a SPIFFE
+    ID is its trust domain. A constraint on a kind of name this check does
+    not read (an IP address, an email address, a directory name) refuses the
+    chain when the leaf could carry such a name, so nothing is let through
+    unchecked.
+    """
+    from urllib.parse import urlsplit
+
+    from cryptography import x509
+
+    san = _extension(leaf, x509.SubjectAlternativeName)
+    leaf_names = {
+        x509.UniformResourceIdentifier: [
+            urlsplit(uri).hostname or ""
+            for uri in san.get_values_for_type(x509.UniformResourceIdentifier)
+        ]
+        if san is not None
+        else [],
+        x509.DNSName: san.get_values_for_type(x509.DNSName) if san is not None else [],
+    }
+    for subtrees, permitted in (
+        (names.permitted_subtrees, True),
+        (names.excluded_subtrees, False),
+    ):
+        if not subtrees:
+            continue
+        by_kind: Dict[Any, List[str]] = {}
+        for tree in subtrees:
+            kind = type(tree)
+            if kind not in leaf_names:
+                if kind is x509.DirectoryName or _leaf_has(san, kind):
+                    return False
+                continue
+            by_kind.setdefault(kind, []).append(tree.value)
+        for kind, constraints in by_kind.items():
+            for host in leaf_names[kind]:
+                if not host:
+                    return False
+                hit = any(_domain_fits(host, c) for c in constraints)
+                if hit != permitted:
+                    return False
+    return True
+
+
+def _leaf_has(san: Any, kind: Any) -> bool:
+    return san is not None and bool(san.get_values_for_type(kind))
+
+
+def _issued_by(cert: Any, issuer: Any) -> bool:
+    try:
+        cert.verify_directly_issued_by(issuer)
+    except Exception:  # noqa: BLE001 - any failure means "not issued by"
+        return False
+    return True
+
+
+def x509_svid_facts(
+    svid: Any,
+    *,
+    bundle: Any = None,
+    trust_domain: Optional[str] = None,
+    now: Optional[datetime] = None,
+) -> SvidFacts:
+    """Check an X.509-SVID and read its SPIFFE ID.
+
+    The leaf must carry exactly one URI SAN, a SPIFFE ID with a path, and
+    must not be a CA certificate. Every certificate must be inside its
+    validity window. With ``bundle`` (the trust domain's X.509 authorities:
+    a py-spiffe ``X509Bundle``, ``cryptography`` certificates or PEM), the
+    chain must lead to one of them, and the SPIFFE ID's trust domain must be
+    the bundle's (or ``trust_domain``).
+
+    Args:
+      svid: a py-spiffe ``X509Svid``, a certificate chain (leaf first) as
+        ``cryptography`` certificates, DER or PEM.
+
+    Raises:
+      SpiffeError: ``svid_malformed``, ``svid_expired``,
+        ``svid_not_yet_valid``, ``svid_untrusted`` or
+        ``trust_domain_not_accepted``.
+    """
+    moment = timefmt.resolve_now(now)
+    chain = _certificates(svid)
+    leaf = chain[0]
+    spiffe_id = _leaf_spiffe_id(leaf)
+    for cert in chain:
+        _window(cert, moment)
+    roots, bundle_domain = _bundle(bundle)
+    expected = trust_domain or bundle_domain
+    if expected is not None and spiffe_id.trust_domain != expected:
+        raise SpiffeError(REASON_TRUST_DOMAIN)
+    if bundle is not None:
+        anchor = _chains_to(chain, roots, moment)
+        if anchor is None:
+            raise SpiffeError(REASON_SVID_UNTRUSTED)
+        # A bundle belongs to one trust domain. Given as bare certificates,
+        # with no trust domain named, the anchor must name it in its SPIFFE
+        # URI SAN; otherwise one domain's CA could vouch for another's IDs.
+        if expected is None and _anchor_trust_domain(anchor) != spiffe_id.trust_domain:
+            raise SpiffeError(REASON_TRUST_DOMAIN)
+    return SvidFacts(
+        spiffe_id=str(spiffe_id),
+        kind="x509",
+        not_after=_not_after(leaf),
+        not_before=_not_before(leaf),
+    )
+
+
+def peer_spiffe_id(
+    peer_certificate: Any,
+    *,
+    bundle: Any = None,
+    trust_domain: Optional[str] = None,
+    now: Optional[datetime] = None,
+) -> str:
+    """The SPIFFE ID of an mTLS peer, from the certificate it presented.
+
+    Pass what the TLS stack gives you, for example
+    ``ssl_socket.getpeercert(binary_form=True)`` (the leaf, DER). Use it on
+    a connection whose TLS context already verified the peer against the
+    SPIFFE trust bundle; give ``bundle`` to check the chain here as well.
+
+    Raises:
+      SpiffeError: as :func:`x509_svid_facts`.
+    """
+    return x509_svid_facts(
+        peer_certificate, bundle=bundle, trust_domain=trust_domain, now=now
+    ).spiffe_id
+
+
+def _py_spiffe() -> Any:
+    try:
+        import spiffe  # noqa: F401
+    except ImportError as exc:
+        raise ImportError(
+            'reading SVIDs from the SPIFFE Workload API needs py-spiffe: pip install "vouch-protocol[spiffe]"'
+        ) from exc
+    return spiffe
+
+
+def jwt_svid_facts(
+    token: str,
+    *,
+    bundle: Any,
+    audience: Union[str, Iterable[str]],
+    now: Optional[datetime] = None,
+) -> SvidFacts:
+    """Check a JWT-SVID with py-spiffe and read its SPIFFE ID.
+
+    Args:
+      token: the JWT-SVID.
+      bundle: the trust domain's py-spiffe ``JwtBundle``.
+      audience: the audience the token must be for.
+      now: the time to check expiry at (py-spiffe also checks it at the
+        current time).
+
+    Raises:
+      SpiffeError: ``svid_malformed``, ``svid_expired`` or
+        ``trust_domain_not_accepted``.
+      ImportError: py-spiffe is not installed.
+    """
+    spiffe = _py_spiffe()
+    wanted = {audience} if isinstance(audience, str) else set(audience)
+    try:
+        svid = spiffe.JwtSvid.parse_and_validate(token, bundle, wanted)
+    except Exception as exc:  # noqa: BLE001 - py-spiffe raises several kinds
+        text = str(exc).lower()
+        if "expired" in text:
+            raise SpiffeError(REASON_SVID_EXPIRED) from None
+        if "trust domain" in text:
+            raise SpiffeError(REASON_TRUST_DOMAIN) from None
+        raise SpiffeError(REASON_SVID_MALFORMED) from None
+    expiry = datetime.fromtimestamp(int(svid.expiry), tz=timezone.utc)
+    if timefmt.resolve_now(now) > expiry:
+        raise SpiffeError(REASON_SVID_EXPIRED)
+    try:
+        spiffe_id = str(_workload_id(str(svid.spiffe_id)))
+    except SpiffeError:
+        raise SpiffeError(REASON_SVID_MALFORMED) from None
+    return SvidFacts(spiffe_id=spiffe_id, kind="jwt", not_after=expiry)
+
+
+def fetch_svid(
+    *,
+    socket_path: Optional[str] = None,
+    kind: str = "x509",
+    audience: Optional[Union[str, Iterable[str]]] = None,
+    timeout: float = 5.0,
+    now: Optional[datetime] = None,
+) -> SvidFacts:
+    """Fetch this workload's SVID from the SPIFFE Workload API and check it.
+
+    An X.509-SVID is checked against the trust bundle the same Workload API
+    returns for its trust domain. A JWT-SVID (``kind="jwt"``, which needs
+    ``audience``) is checked against the JWT bundle the Workload API returns.
+
+    Args:
+      socket_path: the Workload API socket, ``unix:///...``; by default the
+        ``SPIFFE_ENDPOINT_SOCKET`` environment variable.
+
+    Raises:
+      SpiffeError: ``svid_unavailable`` when the Workload API gave nothing
+        usable, or as :func:`x509_svid_facts` / :func:`jwt_svid_facts`.
+      ImportError: py-spiffe is not installed.
+    """
+    spiffe = _py_spiffe()
+    if kind not in ("x509", "jwt"):
+        raise ValueError("kind must be 'x509' or 'jwt'")
+    if kind == "jwt" and not audience:
+        raise ValueError("a JWT-SVID needs an audience")
+    try:
+        client = spiffe.WorkloadApiClient(socket_path=socket_path, default_timeout=timeout)
+    except Exception:  # noqa: BLE001 - no socket, bad address
+        raise SpiffeError(REASON_SVID_UNAVAILABLE) from None
+    try:
+        if kind == "x509":
+            try:
+                context = client.fetch_x509_context()
+                svid = context.default_svid
+                bundle = context.x509_bundle_set.get_bundle_for_trust_domain(
+                    svid.spiffe_id.trust_domain
+                )
+            except Exception:  # noqa: BLE001
+                raise SpiffeError(REASON_SVID_UNAVAILABLE) from None
+            if bundle is None:
+                raise SpiffeError(REASON_SVID_UNTRUSTED)
+            return x509_svid_facts(svid, bundle=bundle, now=now)
+        wanted = {audience} if isinstance(audience, str) else set(audience or ())
+        try:
+            jwt_svid = client.fetch_jwt_svid(audience=wanted)
+            bundles = client.fetch_jwt_bundles()
+            jwt_bundle = bundles.get_bundle_for_trust_domain(jwt_svid.spiffe_id.trust_domain)
+        except Exception:  # noqa: BLE001
+            raise SpiffeError(REASON_SVID_UNAVAILABLE) from None
+        if jwt_bundle is None:
+            raise SpiffeError(REASON_SVID_UNTRUSTED)
+        return jwt_svid_facts(jwt_svid.token, bundle=jwt_bundle, audience=wanted, now=now)
+    finally:
+        try:
+            client.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+# ---------------------------------------------------------------------------
+# The binding credential
+# ---------------------------------------------------------------------------
+
+
+def issue_binding(
+    signer: Any,
+    svid: Union[SvidFacts, str],
+    *,
+    valid_seconds: int = DEFAULT_BINDING_SECONDS,
+    now: Optional[datetime] = None,
+    credential_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Sign a binding between the signer's DID and a SPIFFE ID.
+
+    Args:
+      signer: the agent's :class:`vouch.Signer` (it must hold its Ed25519
+        key, or sign through a backend).
+      svid: the workload's checked SVID (:func:`fetch_svid`,
+        :func:`x509_svid_facts`, :func:`jwt_svid_facts`), or a SPIFFE ID
+        string when the caller has checked it some other way.
+      valid_seconds: the binding's lifetime, 1 second to 30 days (default
+        one day). It is independent of the SVID's: SVIDs rotate every hour or
+        so, and the binding names the workload, which stays the same.
+      now: the issue time (default now).
+
+    Returns:
+      The signed ``VouchSpiffeBinding`` credential.
+
+    Raises:
+      SpiffeError: the SVID has expired or is not valid yet, or the SPIFFE
+        ID is malformed.
+      ValueError: ``valid_seconds`` is out of range or the signer cannot sign.
+    """
+    from vouch._lifetime import check_valid_seconds
+
+    if valid_seconds is None:
+        raise ValueError("valid_seconds must be a whole number of seconds greater than zero")
+    check_valid_seconds(valid_seconds)
+    if valid_seconds > MAX_BINDING_SECONDS:
+        raise ValueError("valid_seconds must be at most 30 days")
+    moment = timefmt.resolve_now(now)
+    if isinstance(svid, SvidFacts):
+        if svid.not_before is not None and moment < svid.not_before:
+            raise SpiffeError(REASON_SVID_NOT_YET_VALID)
+        if moment > svid.not_after:
+            raise SpiffeError(REASON_SVID_EXPIRED)
+        spiffe_id = _workload_id(svid.spiffe_id)
+    else:
+        spiffe_id = _workload_id(svid)
+    did = signer.get_did() if hasattr(signer, "get_did") else signer.did
+    issued = moment.replace(microsecond=0)
+    credential: Dict[str, Any] = {
+        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
+        "type": ["VerifiableCredential", BINDING_TYPE],
+        "id": credential_id or f"urn:uuid:{uuid.uuid4()}",
+        "issuer": did,
+        "validFrom": timefmt.format_protocol_time(issued),
+        "validUntil": timefmt.format_protocol_time(issued + timedelta(seconds=valid_seconds)),
+        "credentialSubject": {
+            "id": did,
+            "spiffeId": str(spiffe_id),
+            "trustDomain": spiffe_id.trust_domain,
+        },
+    }
+    key = getattr(signer, "_raw_priv", None) or getattr(signer, "_sign_func", None)
+    if key is None:
+        raise ValueError("the signer holds no key and no signing backend")
+    credential["proof"] = data_integrity.build_proof(
+        credential, key, signer.verification_method_id(), created=issued
+    )
+    return credential
+
+
+@dataclass(frozen=True)
+class BindingCheck:
+    """The answer of :func:`verify_binding`.
+
+    Attributes:
+      valid: True when every check passed.
+      reason: None when valid, else a fixed reason code.
+      did: the agent DID the binding names (when readable).
+      spiffe_id: the SPIFFE ID the binding names (when readable).
+      valid_until: the binding's end (when readable).
+    """
+
+    valid: bool
+    reason: Optional[str] = None
+    did: Optional[str] = None
+    spiffe_id: Optional[str] = None
+    valid_until: Optional[str] = None
+
+    def __bool__(self) -> bool:
+        return self.valid
+
+
+def _binding_fields(binding: Any) -> Tuple[str, str, str, str, Dict[str, Any]]:
+    """(did, spiffe id, validFrom, validUntil, proof), or SpiffeError."""
+    if not isinstance(binding, dict):
+        raise SpiffeError(REASON_BINDING_MALFORMED)
+    types = binding.get("type")
+    if not isinstance(types, list) or BINDING_TYPE not in types:
+        raise SpiffeError(REASON_BINDING_MALFORMED)
+    if "VerifiableCredential" not in types:
+        raise SpiffeError(REASON_BINDING_MALFORMED)
+    issuer = binding.get("issuer")
+    if isinstance(issuer, dict):
+        issuer = issuer.get("id")
+    subject = binding.get("credentialSubject")
+    if not isinstance(issuer, str) or not issuer.startswith("did:"):
+        raise SpiffeError(REASON_BINDING_MALFORMED)
+    if not isinstance(subject, dict):
+        raise SpiffeError(REASON_BINDING_MALFORMED)
+    if subject.get("id") != issuer:
+        # A binding is the agent speaking for itself.
+        raise SpiffeError(REASON_BINDING_WRONG_AGENT)
+    try:
+        spiffe_id = _workload_id(subject.get("spiffeId"))
+    except SpiffeError:
+        raise SpiffeError(REASON_BINDING_MALFORMED) from None
+    if subject.get("trustDomain") != spiffe_id.trust_domain:
+        raise SpiffeError(REASON_BINDING_MALFORMED)
+    valid_from, valid_until = binding.get("validFrom"), binding.get("validUntil")
+    if not timefmt.is_protocol_time(valid_from) or not timefmt.is_protocol_time(valid_until):
+        raise SpiffeError(REASON_BINDING_MALFORMED)
+    proof = binding.get("proof")
+    if not isinstance(proof, dict):
+        raise SpiffeError(REASON_BINDING_MALFORMED)
+    vm = proof.get("verificationMethod")
+    if (
+        proof.get("proofPurpose") != "assertionMethod"
+        or not isinstance(vm, str)
+        or vm.split("#", 1)[0] != issuer
+    ):
+        raise SpiffeError(REASON_BINDING_MALFORMED)
+    return issuer, str(spiffe_id), valid_from, valid_until, proof
+
+
+def _binding_key(did: str, public_key: Any, key_resolver: Optional[Callable[[str], Any]]) -> Any:
+    from vouch.verifier import _coerce_any_public_key, _resolve_did_key
+
+    candidate = public_key
+    if candidate is None and key_resolver is not None:
+        candidate = key_resolver(did)
+    if candidate is not None:
+        key = _coerce_any_public_key(candidate)
+        if key is None:
+            raise SpiffeError(REASON_BINDING_KEY_UNRESOLVED)
+        if did.startswith("did:key:"):
+            # A did:key carries its key: another key cannot speak for it.
+            own = _resolve_did_key(did)
+            if own is None or _raw(own) != _raw(key):
+                raise SpiffeError(REASON_BINDING_SIGNATURE)
+        return key
+    key = _resolve_did_key(did)
+    if key is None:
+        raise SpiffeError(REASON_BINDING_KEY_UNRESOLVED)
+    return key
+
+
+def _raw(key: Any) -> bytes:
+    from cryptography.hazmat.primitives import serialization
+
+    return key.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+
+
+def verify_binding(
+    binding: Any,
+    *,
+    public_key: Any = None,
+    key_resolver: Optional[Callable[[str], Any]] = None,
+    trust_domains: Optional[Iterable[str]] = None,
+    now: Optional[datetime] = None,
+    clock_skew_seconds: int = 30,
+    max_lifetime_seconds: int = MAX_BINDING_SECONDS,
+    check_window: bool = True,
+) -> BindingCheck:
+    """Verify a ``VouchSpiffeBinding`` credential.
+
+    Checks, in order (the first failure wins): its shape (types, issuer is
+    the subject, a workload SPIFFE ID with its trust domain, the window, one
+    eddsa-jcs-2022 proof by the issuer's DID); the issuer's key (``public_key``,
+    then ``key_resolver(did)``, then a did:key's own key; a did:key binding
+    must be signed by the key its DID carries); the signature; the lifetime
+    cap; the window (unless ``check_window`` is False); the accepted trust
+    domains.
+
+    Returns:
+      A :class:`BindingCheck`; ``reason`` is a fixed code when not valid.
+    """
+    try:
+        did, spiffe_id, valid_from, valid_until, _proof = _binding_fields(binding)
+    except SpiffeError as exc:
+        return BindingCheck(False, exc.reason)
+    shown = BindingCheck(False, None, did, spiffe_id, valid_until)
+    try:
+        key = _binding_key(did, public_key, key_resolver)
+        try:
+            ok = data_integrity.verify_proof(binding, key)
+        except (ValueError, TypeError):
+            ok = False
+        if not ok:
+            raise SpiffeError(REASON_BINDING_SIGNATURE)
+        lifetime = timefmt.parse_protocol_time(valid_until) - timefmt.parse_protocol_time(
+            valid_from
+        )
+        if lifetime.total_seconds() <= 0 or lifetime.total_seconds() > max_lifetime_seconds:
+            raise SpiffeError(REASON_BINDING_TOO_LONG)
+        if check_window:
+            state = timefmt.window_state(
+                timefmt.resolve_now(now), valid_from, valid_until, clock_skew_seconds
+            )
+            if state == "expired":
+                raise SpiffeError(REASON_BINDING_EXPIRED)
+            if state != "ok":
+                raise SpiffeError(REASON_BINDING_NOT_YET_VALID)
+        accepted = _accepted(trust_domains)
+        if accepted is not None and parse_spiffe_id(spiffe_id).trust_domain not in accepted:
+            raise SpiffeError(REASON_TRUST_DOMAIN)
+    except SpiffeError as exc:
+        return BindingCheck(False, exc.reason, did, spiffe_id, valid_until)
+    return BindingCheck(True, None, shown.did, shown.spiffe_id, shown.valid_until)
+
+
+# ---------------------------------------------------------------------------
+# The guard option
+# ---------------------------------------------------------------------------
+
+
+class SpiffeBindings:
+    """The bindings a guard accepts, and the check it runs with them.
+
+    Give it to :class:`vouch.guard.Guard` (``spiffe=``) and pass the caller's
+    mTLS peer SPIFFE ID on each :class:`vouch.guard.Call`
+    (``peer_spiffe_id=``). After the credential has verified, the guard then
+    also requires a valid binding, signed by the credential's verified
+    issuer, that names exactly that SPIFFE ID. Otherwise it refuses with
+    ``untrusted issuer`` and one of the fixed ``DETAIL_`` texts.
+
+    Args:
+      bindings: binding credentials to accept. Each is verified when added
+        (its signature and shape now, its window at every check).
+      trust_domains: when given, the only trust domains accepted, for the
+        peer and for the bindings.
+      key_resolver: ``did -> public key`` for bindings by agents that are not
+        did:key (for example the guard policy's pinned keys).
+      accept_presented: also accept a binding that arrives with the call
+        (``Call.spiffe_binding``), verified at that moment. Off by default:
+        the server's own list is the safer source.
+      clock_skew_seconds: allowed clock drift for the binding's window.
+
+    Raises:
+      SpiffeError: a binding given here does not verify.
+    """
+
+    def __init__(
+        self,
+        bindings: Iterable[Any] = (),
+        *,
+        trust_domains: Optional[Iterable[str]] = None,
+        key_resolver: Optional[Callable[[str], Any]] = None,
+        accept_presented: bool = False,
+        clock_skew_seconds: int = 30,
+        max_lifetime_seconds: int = MAX_BINDING_SECONDS,
+    ) -> None:
+        self._trust = _accepted(trust_domains)
+        self._resolver = key_resolver
+        self._accept_presented = bool(accept_presented)
+        self._skew = timefmt.check_clock_skew(clock_skew_seconds)
+        self._max = max_lifetime_seconds
+        # did -> [(binding, validFrom, validUntil, spiffe id)], each verified
+        # when added.
+        self._by_did: Dict[str, List[Tuple[Dict[str, Any], str, str, str]]] = {}
+        for binding in bindings:
+            self.add(binding)
+
+    def add(self, binding: Any) -> BindingCheck:
+        """Verify a binding's shape and signature and keep it.
+
+        Raises:
+          SpiffeError: it does not verify (its window is checked at each call).
+        """
+        check = verify_binding(
+            binding,
+            key_resolver=self._resolver,
+            trust_domains=self._trust,
+            max_lifetime_seconds=self._max,
+            check_window=False,
+        )
+        if not check.valid:
+            raise SpiffeError(check.reason or REASON_BINDING_MALFORMED)
+        assert check.did is not None and check.spiffe_id is not None
+        self._by_did.setdefault(check.did, []).append(
+            (binding, binding["validFrom"], binding["validUntil"], check.spiffe_id)
+        )
+        return check
+
+    def spiffe_ids(self, did: str) -> List[str]:
+        """The SPIFFE IDs kept for ``did`` (valid now or not)."""
+        return [entry[3] for entry in self._by_did.get(did, [])]
+
+    def refusal(
+        self,
+        did: str,
+        peer_spiffe_id: Optional[str],
+        *,
+        now: Optional[datetime] = None,
+        presented: Any = None,
+        post_quantum: bool = False,
+    ) -> Optional[str]:
+        """None when ``peer_spiffe_id`` is bound to ``did``, else the fixed
+        detail of the refusal.
+
+        ``post_quantum``: the issuer's credentials must carry a post-quantum
+        proof (its post-quantum key is pinned, or the policy requires one). A
+        binding carries the Ed25519 proof alone, so for such an issuer only a
+        binding configured here counts; one that came with the call does not."""
+        if not peer_spiffe_id:
+            return DETAIL_NO_PEER
+        try:
+            peer = str(_workload_id(peer_spiffe_id))
+        except SpiffeError:
+            return DETAIL_PEER_MALFORMED
+        if self._trust is not None and parse_spiffe_id(peer).trust_domain not in self._trust:
+            return DETAIL_TRUST_DOMAIN
+        moment = timefmt.resolve_now(now)
+        bound: List[str] = [
+            spiffe_id
+            for _b, valid_from, valid_until, spiffe_id in self._by_did.get(did, [])
+            if timefmt.window_state(moment, valid_from, valid_until, self._skew) == "ok"
+        ]
+        stale = bool(self._by_did.get(did)) and not bound
+        if presented is not None and self._accept_presented and not post_quantum:
+            check = verify_binding(
+                presented,
+                key_resolver=self._resolver,
+                trust_domains=self._trust,
+                now=moment,
+                clock_skew_seconds=self._skew,
+                max_lifetime_seconds=self._max,
+            )
+            if check.valid and check.did == did and check.spiffe_id is not None:
+                bound.append(check.spiffe_id)
+            else:
+                stale = True
+        elif presented is not None and self._accept_presented:
+            stale = True
+        if peer in bound:
+            return None
+        if bound:
+            return DETAIL_MISMATCH
+        return DETAIL_BINDING_INVALID if stale else DETAIL_NO_BINDING
+
+
+def binding_digest(binding: Dict[str, Any]) -> str:
+    """SHA-256 of a binding's canonical form (for logs and history)."""
+    from vouch.crypto import jcs
+
+    return hashlib.sha256(jcs.canonicalize(binding)).hexdigest()

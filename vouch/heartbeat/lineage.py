@@ -105,23 +105,29 @@ class LineageError(Exception):
     """Raised on a lineage store that cannot be used."""
 
 
+def _lineage_rule(rule: str, **arguments: Any) -> Any:
+    """One heartbeat lineage rule, run in the Rust core."""
+    from vouch._corecall import call
+
+    return call("lineage_rules", dict(arguments, fn=rule))["ok"]
+
+
 def predecessor_problem(value: Any) -> Optional[str]:
-    """Why a `predecessor` value is not well formed, or None."""
-    if value == GENESIS:
-        return None
-    if not isinstance(value, dict) or set(value) != {"session"}:
+    """Why a `predecessor` value is not well formed, or None.
+
+    A predecessor is the text "genesis" (the agent's first session) or
+    exactly ``{"session": "<id>"}`` with an id of 1 to
+    MAX_SESSION_ID_LENGTH characters."""
+    try:
+        return _lineage_rule("predecessorProblem", value=value)
+    except (TypeError, ValueError):
         return 'predecessor must be "genesis" or {"session": "<session id>"}'
-    session = value["session"]
-    if not isinstance(session, str) or not session or len(session) > MAX_SESSION_ID_LENGTH:
-        return (
-            f"predecessor.session must be a session id of 1 to {MAX_SESSION_ID_LENGTH} characters"
-        )
-    return None
 
 
 def predecessor_key(value: Any) -> str:
-    """A stable text for a well-formed predecessor."""
-    return GENESIS if value == GENESIS else "session:" + value["session"]
+    """A stable text for a well-formed predecessor: "genesis" or
+    "session:<id>"."""
+    return _lineage_rule("predecessorKey", value=value)
 
 
 def session_key_of(session_id: str) -> str:
@@ -173,6 +179,20 @@ def build_equivocation_proof(
     }
 
 
+def _key_text(public_key: Any) -> Optional[str]:
+    """The agent's key as the core reads it: a did:key DID, or the raw
+    Ed25519 key in base64. None when the key is not usable."""
+    if isinstance(public_key, str) and public_key.startswith("did:key:"):
+        return public_key
+    key = _coerce_key(public_key)
+    if key is None:
+        return None
+    from cryptography.hazmat.primitives import serialization
+
+    raw = key.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    return base64.b64encode(raw).decode("ascii")
+
+
 def verify_equivocation_proof(proof: Any, public_key: Any) -> Tuple[bool, str]:
     """Check an equivocation proof against the agent's public key.
 
@@ -182,65 +202,21 @@ def verify_equivocation_proof(proof: Any, public_key: Any) -> Tuple[bool, str]:
     their session ids differ. Two heartbeats of one session never prove
     anything, and neither do two openings that both name "genesis": an
     honest agent that starts again without its lineage file sends those.
+    The check runs in the Rust core, as in every SDK.
 
     Returns:
       (True, "equivocation_proven") or (False, reason).
     """
-    from vouch.crypto import data_integrity
-    from vouch.heartbeat.session import HeartbeatError, HeartbeatRequest
-    from vouch.verifier import _coerce_ed25519_public_key, _resolve_did_key
-
     if not isinstance(proof, dict) or proof.get("type") != EQUIVOCATION_TYPE:
         return False, "proof_malformed:type"
-    agent = proof.get("agent")
-    beats = proof.get("heartbeats")
-    if not isinstance(agent, str) or not agent:
-        return False, "proof_malformed:agent"
-    if not isinstance(beats, list) or len(beats) != 2:
-        return False, "proof_malformed:two heartbeats are needed"
-    if isinstance(public_key, str) and public_key.startswith("did:key:"):
-        key = _resolve_did_key(public_key)
-    else:
-        key = _coerce_ed25519_public_key(public_key)
+    key = _key_text(public_key)
     if key is None:
         return False, "proof_key_unusable"
-    parsed = []
-    for beat in beats:
-        if not isinstance(beat, dict):
-            return False, "proof_malformed:heartbeat"
-        signed = strip_sidecars(beat)
-        try:
-            request = HeartbeatRequest.from_dict(signed)
-        except (HeartbeatError, ValueError, TypeError, RecursionError):
-            return False, "proof_malformed:heartbeat"
-        if request.subject_did != agent:
-            return False, "proof_subject_mismatch"
-        signature = signed.get("proof")
-        method = signature.get("verificationMethod") if isinstance(signature, dict) else None
-        if (
-            not isinstance(method, str)
-            or method.split("#", 1)[0] != agent
-            or signature.get("proofPurpose") != "assertionMethod"
-        ):
-            return False, "proof_signature_invalid"
-        try:
-            if not data_integrity.verify_proof(signed, key):
-                return False, "proof_signature_invalid"
-        except Exception:  # noqa: BLE001 - a malformed proof proves nothing
-            return False, "proof_signature_invalid"
-        if request.predecessor is None:
-            return False, "proof_not_an_opening"
-        parsed.append(request)
-    first, second = parsed
-    if predecessor_key(first.predecessor) != predecessor_key(second.predecessor):
-        return False, "proof_predecessors_differ"
-    if first.session_id == second.session_id:
-        return False, "proof_same_session"
-    if first.predecessor == GENESIS:
-        # Two "genesis" openings are what an honest agent sends when it
-        # starts again without its lineage file: no proof of a second key.
-        return False, "proof_genesis_openings"
-    return True, "equivocation_proven"
+    try:
+        verdict = _lineage_rule("verifyEquivocationProof", proof=proof, publicKey=key)
+    except (TypeError, ValueError):
+        return False, "proof_malformed:heartbeat"
+    return bool(verdict["valid"]), verdict["reason"]
 
 
 def proof_applies_to(proofs: Any, did: str, public_key: Any) -> Optional[Dict[str, Any]]:
@@ -248,17 +224,15 @@ def proof_applies_to(proofs: Any, did: str, public_key: Any) -> Optional[Dict[st
 
     Proofs for other DIDs are skipped first; at most MAX_PROOFS_CHECKED
     proofs that name `did` are checked, wherever they sit in the list."""
-    checked = 0
-    for proof in proofs or []:
-        if not isinstance(proof, dict) or proof.get("agent") != did:
-            continue
-        if checked >= MAX_PROOFS_CHECKED:
-            break
-        checked += 1
-        ok, _ = verify_equivocation_proof(proof, public_key)
-        if ok:
-            return proof
-    return None
+    items = [p for p in proofs or [] if isinstance(p, dict) and p.get("agent") == did]
+    key = _key_text(public_key)
+    if not items or key is None:
+        return None
+    try:
+        index = _lineage_rule("proofAppliesTo", proofs=items, did=did, publicKey=key)
+    except (TypeError, ValueError):
+        return None
+    return items[index] if index >= 0 else None
 
 
 # ---------------------------------------------------------------------------

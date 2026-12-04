@@ -18,6 +18,7 @@ publishes in DID Documents.
 from __future__ import annotations
 
 import json
+import re
 
 from vouch.crypto import multikey
 
@@ -65,6 +66,8 @@ def did_key_from_public_jwk(public_jwk: str) -> str:
     x = jwk_dict.get("x")
     if not isinstance(x, str) or not x:
         raise ValueError("public JWK is missing the 'x' coordinate")
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", x.rstrip("="), re.ASCII):
+        raise ValueError("public JWK 'x' is not base64url")
     return did_key_from_ed25519_public(base64url_decode(x))
 
 

@@ -276,6 +276,22 @@ def commit_outcome(
         ``(credential, secret)`` where ``secret`` is ``{"claim": ..., "salt": ...}``
         and must be retained to settle the commitment later (mandatory when
         private; the salt is multibase-encoded or None).
+
+    Example:
+      ```python
+      from vouch import Signer, commit_outcome, generate_identity, verify_commitment
+
+      keys = generate_identity(domain="forecaster.example.com")
+      signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
+      commitment, secret = commit_outcome(
+          signer,
+          claim={"asset": "XYZ", "direction": "up"},
+          settlement={"method": "market-settlement", "locator": "https://example.com/markets/42",
+                      "resolutionCriteria": "price at expiry", "resolveBy": "2026-07-01T00:00:00Z"},
+      )
+      ok, subject = verify_commitment(commitment, keys.public_key_jwk)
+      print(ok)  # True
+      ```
     """
     if not isinstance(claim, dict):
         raise AccountabilityError("claim must be a JSON object")
@@ -394,6 +410,22 @@ def verify_commitment(
     it cannot be checked. Malformed input returns ``(False, None)``. Returns
     ``(ok, credentialSubject)``; use :func:`verify_commitment_reasons` for the
     reasons.
+
+    Example:
+      ```python
+      from vouch import Signer, commit_outcome, generate_identity, verify_commitment
+
+      keys = generate_identity(domain="forecaster.example.com")
+      signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
+      commitment, secret = commit_outcome(
+          signer,
+          claim={"asset": "XYZ", "direction": "up"},
+          settlement={"method": "market-settlement", "locator": "https://example.com/markets/42",
+                      "resolutionCriteria": "price at expiry", "resolveBy": "2026-07-01T00:00:00Z"},
+      )
+      ok, subject = verify_commitment(commitment, keys.public_key_jwk)
+      print(ok)  # True
+      ```
     """
     ok, subject, _ = verify_commitment_reasons(credential, public_key)
     return ok, subject
@@ -447,6 +479,23 @@ def attest_outcome(
 
     Returns:
         The signed OutcomeAttestationCredential.
+
+    Example:
+      ```python
+      from vouch import Signer, attest_outcome, commit_outcome, generate_identity, verify_attestation
+
+      keys = generate_identity(domain="forecaster.example.com")
+      signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
+      commitment, secret = commit_outcome(
+          signer,
+          claim={"asset": "XYZ", "direction": "up"},
+          settlement={"method": "market-settlement", "locator": "https://example.com/markets/42",
+                      "resolutionCriteria": "price at expiry", "resolveBy": "2026-07-01T00:00:00Z"},
+      )
+      attestation = attest_outcome(signer, commitment=commitment, outcome={"result": "up"}, secret=secret)
+      ok, subject = verify_attestation(attestation, keys.public_key_jwk, commitment=commitment)
+      print(ok)  # True
+      ```
     """
     if not isinstance(outcome, dict):
         raise AccountabilityError("outcome must be a JSON object")
@@ -626,6 +675,23 @@ def verify_attestation(
     commitment's own proof is verified too. Malformed signed input returns
     ``(False, None)`` and never raises. Returns ``(ok, credentialSubject)``; use
     :func:`verify_attestation_reasons` to get the reasons.
+
+    Example:
+      ```python
+      from vouch import Signer, attest_outcome, commit_outcome, generate_identity, verify_attestation
+
+      keys = generate_identity(domain="forecaster.example.com")
+      signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
+      commitment, secret = commit_outcome(
+          signer,
+          claim={"asset": "XYZ", "direction": "up"},
+          settlement={"method": "market-settlement", "locator": "https://example.com/markets/42",
+                      "resolutionCriteria": "price at expiry", "resolveBy": "2026-07-01T00:00:00Z"},
+      )
+      attestation = attest_outcome(signer, commitment=commitment, outcome={"result": "up"}, secret=secret)
+      ok, subject = verify_attestation(attestation, keys.public_key_jwk, commitment=commitment)
+      print(ok)  # True
+      ```
     """
     ok, subject, _ = verify_attestation_reasons(
         attestation, public_key, commitment=commitment, committer_public_key=committer_public_key

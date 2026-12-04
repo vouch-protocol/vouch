@@ -152,7 +152,7 @@ class Finding:
     line: int  # 1-indexed line number of the start of the match
     column: int  # 1-indexed column of the start of the match
     snippet: str  # short excerpt of the match (truncated to 80 chars, secrets hashed)
-    matched_hash: str  # sha256 prefix of the full match — for cross-referencing without leaking
+    matched_hash: str  # sha256 prefix of the full match, for cross-referencing without leaking
     description: str
     remediation: str
     detected_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
@@ -251,7 +251,7 @@ def scan_file(path: Path, root: Path | None = None) -> list[Finding]:
                 snippet=path.name,
                 matched_hash="sha256:" + hashlib.sha256(path.name.encode()).hexdigest()[:16],
                 description=(
-                    "Vouch-specific config filename — verify the file does not "
+                    "Vouch-specific config filename: verify the file does not "
                     "contain private key material"
                 ),
                 remediation=(

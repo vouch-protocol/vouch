@@ -7,12 +7,22 @@
         ...  # refuse the peer: decision.reason
 
 The card's ``vouchCredential`` must name the action ``operate``, the card's
-``url`` as its target and ``a2a:agent-card`` as its resource, and carry the
+``url`` as its target (on an a2a-sdk 1.x card, which has no top-level url, the
+url of its first ``supportedInterfaces`` entry) and ``a2a:agent-card`` as its
+resource, and carry the
 digest of the whole card (``intent.cardDigest``), so a credential lifted onto
-another card, or a card edited after signing, is refused. Unless its issuer is
-listed in ``trust.issuers`` or ``trust.keys``, the issuer must be the
-``did:web`` of the card url's host (or a did:web path on that host the url
-sits under), so a self-made did:key card for someone else's url is refused.
+another card, or a card edited after signing, is refused. The issuer must be
+one of these:
+
+- listed in ``trust.issuers``, ``trust.keys`` or ``trust.roots``;
+- an agent whose credential carries a valid delegation chain from one of
+  ``trust.roots``, when the policy accepts delegates (``trust.acceptDelegates``,
+  on by default whenever roots are set), the same rule the guard applies to a
+  call;
+- the ``did:web`` of the card url's host (or a did:web path on that host the
+  url sits under).
+
+So a self-made did:key card for someone else's url is refused.
 
 A card is a published document many peers check, so it is not marked used
 (``single_use=True`` changes that). Its lifetime cap is
@@ -27,10 +37,15 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from vouch.guard._cards import VOUCH_CARD_FIELD, _issuer_owns_url, card_digest
+from vouch.guard._cards import (
+    VOUCH_CARD_FIELD,
+    _issuer_owns_url,
+    card_digest,
+    card_identity,
+    card_url,
+)
 
 from vouch.guard._engine import (
-    DETAIL_RESOURCE,
     REASON_MISMATCH,
     REASON_NO_CREDENTIAL,
     REASON_UNTRUSTED_ISSUER,
@@ -39,10 +54,16 @@ from vouch.guard._engine import (
     Guard,
 )
 
-__all__ = ["check_agent_card", "CARD_ACTION", "CARD_RESOURCE"]
+__all__ = ["check_agent_card", "CARD_ACTION", "CARD_RESOURCE", "DETAIL_CARD_CHANGED"]
 
 CARD_ACTION = "operate"
 CARD_RESOURCE = "a2a:agent-card"
+
+#: The refusal detail for a card whose content does not match its credential.
+DETAIL_CARD_CHANGED = (
+    "the card does not match its credential: it was changed after signing, or the "
+    "credential was signed for another card"
+)
 
 
 def check_agent_card(guard: Guard, card: Dict[str, Any], *, single_use: bool = False) -> Decision:
@@ -51,11 +72,10 @@ def check_agent_card(guard: Guard, card: Dict[str, Any], *, single_use: bool = F
         raise TypeError("check_agent_card takes a vouch.guard.Guard")
     if not isinstance(card, dict):
         return Decision(False, REASON_NO_CREDENTIAL, "credential must be a JSON object")
-    target = card.get("url") or card.get("name") or "a2a:agent"
     call = Call(
         CARD_ACTION,
         CARD_RESOURCE,
-        target=target if isinstance(target, str) else "a2a:agent",
+        target=card_identity(card),
         transport="a2a",
         consume=single_use,
         log_resource=CARD_RESOURCE,
@@ -70,10 +90,29 @@ def check_agent_card(guard: Guard, card: Dict[str, Any], *, single_use: bool = F
         digest = None
     if digest is None or passport.intent.get("cardDigest") != digest:
         return Decision(
-            False, REASON_MISMATCH, DETAIL_RESOURCE, passport=passport, issuer=decision.issuer
+            False, REASON_MISMATCH, DETAIL_CARD_CHANGED, passport=passport, issuer=decision.issuer
         )
     trust = guard.policy.trust
-    if passport.iss not in trust.issuers and passport.iss not in trust.keys:
-        if not _issuer_owns_url(passport.iss, card.get("url")):
-            return Decision(False, REASON_UNTRUSTED_ISSUER, decision.issuer, issuer=decision.issuer)
-    return decision
+    if (
+        passport.iss in trust.issuers
+        or passport.iss in trust.keys
+        or passport.iss in trust.roots
+        or _delegate_of_a_root(passport, trust)
+        or _issuer_owns_url(passport.iss, card_url(card))
+    ):
+        return decision
+    return Decision(False, REASON_UNTRUSTED_ISSUER, decision.issuer, issuer=decision.issuer)
+
+
+def _delegate_of_a_root(passport: Any, trust: Any) -> bool:
+    """True when the policy accepts delegates and the credential, which the
+    guard has verified, reached its issuer through a delegation chain whose
+    first grant was issued by one of ``trust.roots``."""
+    if not trust.delegates_accepted:
+        return False
+    chain = getattr(passport, "delegation_chain", None) or []
+    if not chain:
+        return False
+    first = chain[0]
+    root = first.get("issuer") if isinstance(first, dict) else getattr(first, "issuer", None)
+    return isinstance(root, str) and root in trust.roots

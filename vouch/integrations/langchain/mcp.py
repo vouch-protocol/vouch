@@ -76,10 +76,12 @@ from vouch.crypto import jcs
 from vouch.autosign import (
     _TEMPLATE_FIELD,
     NO_IDENTITY_PROBLEM,
+    AmountField,
     IntentField,
     OnSigned,
     SigningRefusedError,
     _current_credential,
+    call_amount,
     fill_template,
     identity_problem,
     mark_signed,
@@ -184,6 +186,10 @@ class SignEachCall:
         published: The intents the server published, by tool name, when they
             are already known (as :func:`sign_adapter_tool` knows them).
             Default: listed from ``session`` on the first call.
+        amount: What each call spends, signed as ``intent.amount``: the name
+            of the argument that holds it, or a function of the arguments.
+            Under a grant that caps spend (``maxSpend``) it is required, and a
+            call over the cap is not sent.
 
     Raises:
         ValueError: no session or connection is given, no ``target`` is given
@@ -207,7 +213,10 @@ class SignEachCall:
         on_signed: Optional[OnSigned] = None,
         published: Optional[Dict[str, Any]] = None,
         use_published_resource: bool = False,
+        amount: Optional[AmountField] = None,
     ) -> None:
+        if amount is not None and not (isinstance(amount, str) or callable(amount)):
+            raise ValueError("amount= must name an argument or be a function of the arguments")
         if connections is not None:
             if session is not None or connection is not None:
                 raise ValueError(
@@ -254,6 +263,7 @@ class SignEachCall:
         self._use_published = bool(use_published_resource)
         self._action = action
         self._valid_seconds = valid_seconds
+        self._amount = amount
         self._on_signed = on_signed
         self._published: Optional[Dict[str, Any]] = dict(published) if published else None
 
@@ -271,7 +281,10 @@ class SignEachCall:
                 "target": self._target_for(server_name),
                 "resource": self._resource_for(name, args, spec),
             }
-        except ValueError as e:  # the arguments do not fill the resource template
+            spend = call_amount(self._amount, args, self._parent)
+            if spend is not None:
+                intent["amount"] = spend
+        except ValueError as e:  # the template, or the amount, does not fit the call
             return _error_result(f"{name} was not sent: {e}")
 
         signer = resolve_signer(self._signer)
@@ -539,6 +552,7 @@ def sign_adapter_tool(
     on_signed: Optional[OnSigned] = None,
     valid_seconds: Optional[int] = 60,
     use_published_resource: bool = False,
+    amount: Optional[AmountField] = None,
 ) -> Any:
     """Make an already-loaded langchain-mcp-adapters tool sign each call.
 
@@ -553,7 +567,8 @@ def sign_adapter_tool(
     ``resource=`` and ``use_published_resource=`` work as in
     :class:`SignEachCall`: a template, a function of the arguments, or a
     ``{tool_name: template_or_function}`` map, and the server's published
-    template only when ``use_published_resource=True``.
+    template only when ``use_published_resource=True``. ``amount=`` works as
+    in :class:`SignEachCall`.
 
     Raises:
       ValueError: there is no ``target=`` and the tool was loaded without a
@@ -600,6 +615,7 @@ def sign_adapter_tool(
         on_signed=on_signed,
         published={mcp_tool.name: meta.get(INTENT_META_KEY)},
         use_published_resource=use_published_resource,
+        amount=amount,
     )
     # An earlier SignEachCall on the tool is replaced, so these options apply.
     kept = [i for i in captured.get("tool_interceptors") or [] if not isinstance(i, SignEachCall)]

@@ -18,21 +18,17 @@ already seen (no rollback). Both verifiers return (ok, root_epoch).
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from datetime import datetime, timezone
+from typing import Any, Collection, Dict, List, Optional, Tuple
 
-from vouch.crypto import merkle
 from vouch.profiles.robotics import accumulator as _acc
 from vouch.profiles.robotics.identity import RoboticsError
-from vouch.profiles.robotics._signing import attach_proof
+from vouch._corecall import message
+from vouch.profiles.robotics import _core
 from vouch.profiles.robotics._verify import (
-    VerifiedPair,
     is_strict_int,
-    issuer_id,
-    iter_pairs,
-    verify_typed_credential,
 )
-from vouch.profiles.robotics.freshness import epoch_acceptable
+from vouch.profiles.robotics.freshness import check_replay_args, replay_fields
 from vouch.status.list import CONSEQUENCE_CRITICAL
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -66,18 +62,18 @@ def build_conditional_revocation(
         raise RoboticsError("target_credential_id is required")
     if not is_strict_int(deadline_epoch) or deadline_epoch < 0:
         raise RoboticsError("deadline_epoch must be a non-negative integer")
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", CONDITIONAL_REVOCATION_TYPE],
-        "issuer": authority_signer.get_did(),
-        "credentialSubject": {
-            "id": subject_did,
-            "targetCredentialId": target_credential_id,
-            "deadlineEpoch": deadline_epoch,
-            "renewalPredicate": "renewal_epoch_gte_deadline",
+    return _core.call(
+        "build_conditional_revocation",
+        {
+            "seed": _core.seed_of(authority_signer),
+            "params": {
+                "authorityDid": authority_signer.get_did(),
+                "targetCredentialId": target_credential_id,
+                "subjectDid": subject_did,
+                "deadlineEpoch": deadline_epoch,
+            },
         },
-    }
-    return attach_proof(credential, authority_signer)
+    )
 
 
 def verify_conditional_revocation(
@@ -92,14 +88,23 @@ def verify_conditional_revocation(
     key of a did:key authority; None is refused. ``now`` is the verifier's
     clock for any validity window (default: the wall clock).
     """
-    subject = verify_typed_credential(
-        credential, authority_public_key, CONDITIONAL_REVOCATION_TYPE, now=now
+    return _verified(
+        "verify_conditional_revocation", {"credential": credential}, authority_public_key, now
     )
-    if subject is None:
-        return False, None
-    if not isinstance(subject.get("targetCredentialId"), str) or not is_strict_int(
-        subject.get("deadlineEpoch")
-    ):
+
+
+def _verified(
+    name: str, params: Dict[str, Any], keys: Any, now: Optional[datetime]
+) -> "Tuple[bool, Optional[Dict[str, Any]]]":
+    """A single-credential check on the core with the host's keys."""
+    request = {
+        "params": {
+            **params,
+            "publicKeys": _core.key_map(keys, _core.issuers_of([params["credential"]])),
+        }
+    }
+    subject = _core.check(name, request, now)
+    if not isinstance(subject, dict):
         return False, None
     return True, subject
 
@@ -117,17 +122,18 @@ def build_revocation_renewal(
         raise RoboticsError("target_credential_id and subject_did are required")
     if not is_strict_int(renewal_epoch) or renewal_epoch < 0:
         raise RoboticsError("renewal_epoch must be a non-negative integer")
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", REVOCATION_RENEWAL_TYPE],
-        "issuer": authority_signer.get_did(),
-        "credentialSubject": {
-            "id": subject_did,
-            "targetCredentialId": target_credential_id,
-            "renewalEpoch": renewal_epoch,
+    return _core.call(
+        "build_revocation_renewal",
+        {
+            "seed": _core.seed_of(authority_signer),
+            "params": {
+                "authorityDid": authority_signer.get_did(),
+                "targetCredentialId": target_credential_id,
+                "subjectDid": subject_did,
+                "renewalEpoch": renewal_epoch,
+            },
         },
-    }
-    return attach_proof(credential, authority_signer)
+    )
 
 
 def conditional_revocation_active(
@@ -135,55 +141,53 @@ def conditional_revocation_active(
     *,
     current_epoch: int,
     authority_did: Optional[str] = None,
-    verified_renewals: Optional[List[VerifiedPair]] = None,
+    renewals: Optional[List[Dict[str, Any]]] = None,
+    public_keys: Any = None,
+    trusted_issuers: Optional[Collection[str]] = None,
+    now: Optional[datetime] = None,
 ) -> bool:
     """
     True if the dead-man revocation has fired: the deadline has passed and no
     renewal at or beyond the deadline was observed.
 
-    Only signed renewals count. `verified_renewals` is the list
-    :func:`vouch.profiles.robotics._verify.collect_verified` returns for
-    ``ConditionalRevocationRenewal`` credentials (any other item is ignored).
-    A renewal counts only when its issuer is `authority_did`, it names the
-    same target credential and subject, and its renewalEpoch is at or past
-    the deadline. A node self-revokes and peers refuse it once this is true.
-
-    `authority_did` comes from the caller, not from the revocation: pass the
-    issuer that :func:`verify_conditional_revocation` verified for this
-    revocation. Passing any other DID lets that party's renewals cancel it.
+    Only signed renewals count: `renewals` are ``ConditionalRevocationRenewal``
+    credentials, verified here, and only one signed by `authority_did` for the
+    same target and subject cancels the revocation.
+    Each credential is verified here: `public_keys` is a ``{did: key}`` map
+    or a resolver for the signers, `trusted_issuers` a set of member DIDs
+    (with no keys, its did:key members verify under the keys inside their
+    DIDs). With neither, nothing counts. `now` is the verifier's clock.
     """
-    deadline = subject.get("deadlineEpoch") if isinstance(subject, dict) else None
-    if not is_strict_int(deadline):
-        raise RoboticsError("subject missing integer deadlineEpoch")
-    if not is_strict_int(current_epoch):
-        raise RoboticsError("current_epoch must be an integer")
-    if current_epoch <= deadline:
-        return False  # deadline not yet reached
-    if verified_renewals and not authority_did:
-        raise RoboticsError("authority_did is required to weigh renewals")
-    for issuer, renewal in iter_pairs(verified_renewals or []):
-        if issuer != authority_did:
-            continue
-        if renewal.get("targetCredentialId") != subject.get("targetCredentialId"):
-            continue
-        if renewal.get("id") != subject.get("id"):
-            continue
-        epoch = renewal.get("renewalEpoch")
-        if is_strict_int(epoch) and epoch >= deadline:
-            return False
-    return True
+    if not isinstance(subject, dict):
+        raise RoboticsError("subject must be an object")
+    creds = list(renewals or [])
+    keys = _core.pair_params(creds, public_keys, trusted_issuers)
+    if keys is None:
+        keys = {"publicKeys": None, "trustedIssuers": None}
+    try:
+        return (
+            _core.call(
+                "conditional_revocation_active",
+                {
+                    "params": {
+                        "subject": subject,
+                        "currentEpoch": current_epoch,
+                        "authorityDid": authority_did,
+                        "renewals": creds,
+                        **keys,
+                        **_core.now_field(now),
+                    }
+                },
+            )
+            is True
+        )
+    except (_core.CoreError, TypeError) as exc:
+        raise RoboticsError(message(exc)) from None
 
 
 # --------------------------------------------------------------------------- #
 # PAD-120: carried proof of validity (Merkle valid-set witness)
 # --------------------------------------------------------------------------- #
-
-
-def _sorted_leaves(valid_ids: List[str]) -> "Tuple[List[str], List[bytes]]":
-    ordered = sorted(set(valid_ids))
-    if not ordered:
-        raise RoboticsError("valid_ids must be non-empty")
-    return ordered, [cid.encode("utf-8") for cid in ordered]
 
 
 def build_validity_root(
@@ -198,20 +202,20 @@ def build_validity_root(
     """
     if not is_strict_int(epoch) or epoch < 0:
         raise RoboticsError("epoch must be a non-negative integer")
-    ordered, leaves = _sorted_leaves(valid_ids)
-    tree = merkle.MerkleTree(leaves=leaves)
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", VALIDITY_ROOT_TYPE],
-        "issuer": authority_signer.get_did(),
-        "credentialSubject": {
-            "id": authority_signer.get_did(),
-            "epoch": epoch,
-            "validSetRoot": tree.root_multibase(),
-            "validSetSize": len(ordered),
+    if not valid_ids:
+        raise RoboticsError("valid_ids must be non-empty")
+    return _core.call(
+        "build_validity_root",
+        {
+            "authoritySeed": _core.seed_of(authority_signer),
+            "params": {
+                "authorityDid": authority_signer.get_did(),
+                "validIds": list(valid_ids),
+                "epoch": epoch,
+                "created": _core.time_text(datetime.now(timezone.utc).replace(microsecond=0)),
+            },
         },
-    }
-    return attach_proof(credential, authority_signer)
+    )
 
 
 def build_validity_witness(*, valid_ids: List[str], credential_id: str) -> Dict[str, Any]:
@@ -219,40 +223,17 @@ def build_validity_witness(*, valid_ids: List[str], credential_id: str) -> Dict[
     Build a compact inclusion witness proving `credential_id` is in the valid set.
     The node carries this and presents it; size is O(log n).
     """
-    ordered, leaves = _sorted_leaves(valid_ids)
-    if credential_id not in ordered:
+    if not valid_ids:
+        raise RoboticsError("valid_ids must be non-empty")
+    if credential_id not in valid_ids:
         raise RoboticsError("credential_id is not in the valid set")
-    index = ordered.index(credential_id)
-    tree = merkle.MerkleTree(leaves=leaves)
-    proof = tree.proof(index)
-    return {
-        "credentialId": credential_id,
-        "leafIndex": proof.leaf_index,
-        "steps": [
-            {"sibling": merkle._encode_multibase(s.sibling), "isRight": s.is_right}
-            for s in proof.steps
-        ],
-    }
-
-
-def _root_epoch(
-    subject: Dict[str, Any],
-    *,
-    verifier_epoch: int,
-    tier: str,
-    max_epoch_gap: Any,
-    seen_epoch: Optional[int],
-) -> Optional[int]:
-    epoch = subject.get("epoch")
-    if not epoch_acceptable(
-        epoch,
-        verifier_epoch=verifier_epoch,
-        tier=tier,
-        max_epoch_gap=max_epoch_gap,
-        seen_epoch=seen_epoch,
-    ):
-        return None
-    return epoch
+    try:
+        return _core.call(
+            "build_validity_witness",
+            {"params": {"validIds": list(valid_ids), "credentialId": credential_id}},
+        )
+    except _core.CoreError as exc:
+        raise RoboticsError(message(exc)) from None
 
 
 def verify_validity_witness(
@@ -285,47 +266,54 @@ def verify_validity_witness(
     """
     if not isinstance(credential_id, str) or not credential_id:
         raise RoboticsError("credential_id is required")
-    subject = verify_typed_credential(
-        signed_root_credential, authority_public_key, VALIDITY_ROOT_TYPE, now=now
+    return _root_check(
+        "verify_validity_witness",
+        {"witness": witness},
+        signed_root_credential,
+        authority_public_key,
+        credential_id,
+        verifier_epoch,
+        tier,
+        max_epoch_gap,
+        seen_epoch,
+        now,
     )
-    if subject is None or subject.get("id") != issuer_id(signed_root_credential.get("issuer")):
-        return False, None
-    epoch = _root_epoch(
-        subject,
-        verifier_epoch=verifier_epoch,
-        tier=tier,
-        max_epoch_gap=max_epoch_gap,
-        seen_epoch=seen_epoch,
+
+
+def _root_check(
+    name: str,
+    extra: Dict[str, Any],
+    signed_root: Any,
+    keys: Any,
+    credential_id: str,
+    verifier_epoch: Any,
+    tier: Any,
+    max_epoch_gap: Any,
+    seen_epoch: Any,
+    now: Optional[datetime],
+) -> "Tuple[bool, Optional[int]]":
+    """Check a credential against an authority's signed root on the core."""
+    check_replay_args(verifier_epoch, seen_epoch)
+    replay = replay_fields(verifier_epoch, tier, max_epoch_gap, seen_epoch)
+    res = _core.check(
+        name,
+        {
+            "params": {
+                **extra,
+                "signedRoot": signed_root,
+                "publicKeys": _core.key_map(keys, _core.issuers_of([signed_root])),
+                "credentialId": credential_id,
+                "verifierEpoch": verifier_epoch,
+                "tier": replay["tier"],
+                "maxEpochGap": replay["maxEpochGap"],
+                "seenEpoch": seen_epoch,
+            }
+        },
+        now,
     )
-    if epoch is None:
+    if not isinstance(res, dict) or not res.get("ok"):
         return False, None
-    root_mb = subject.get("validSetRoot")
-    if not isinstance(root_mb, str) or not isinstance(witness, dict):
-        return False, None
-    if witness.get("credentialId") != credential_id:
-        return False, None
-    raw_steps = witness.get("steps", [])
-    if not isinstance(raw_steps, list) or len(raw_steps) > MAX_WITNESS_STEPS:
-        return False, None
-    try:
-        root = merkle._decode_multibase(root_mb)
-        steps = []
-        for st in raw_steps:
-            if not isinstance(st, dict) or type(st.get("isRight")) is not bool:
-                return False, None
-            steps.append(
-                merkle.ProofStep(
-                    sibling=merkle._decode_multibase(st["sibling"]), is_right=st["isRight"]
-                )
-            )
-        index = witness.get("leafIndex")
-        if not is_strict_int(index) or index < 0:
-            return False, None
-        proof = merkle.InclusionProof(leaf_index=index, steps=steps)
-        ok = merkle.verify_inclusion(leaf=credential_id.encode("utf-8"), proof=proof, root=root)
-    except (KeyError, ValueError, TypeError, merkle.MerkleError):
-        return False, None
-    return (True, epoch) if ok else (False, None)
+    return True, res.get("epoch")
 
 
 # --------------------------------------------------------------------------- #
@@ -344,17 +332,17 @@ def build_revocation_accumulator_root(
     """Sign the current sparse-Merkle revocation root at `epoch` for distribution."""
     if not is_strict_int(epoch) or epoch < 0:
         raise RoboticsError("epoch must be a non-negative integer")
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", REVOCATION_ACCUMULATOR_TYPE],
-        "issuer": authority_signer.get_did(),
-        "credentialSubject": {
-            "id": authority_signer.get_did(),
-            "epoch": epoch,
-            "revocationRoot": tree.root_multibase(),
+    return _core.call(
+        "build_revocation_accumulator_root",
+        {
+            "seed": _core.seed_of(authority_signer),
+            "params": {
+                "authorityDid": authority_signer.get_did(),
+                "revokedIds": tree.revoked_ids(),
+                "epoch": epoch,
+            },
         },
-    }
-    return attach_proof(credential, authority_signer)
+    )
 
 
 def build_non_revocation_proof(
@@ -386,29 +374,18 @@ def verify_non_revocation(
     """
     if not isinstance(credential_id, str) or not credential_id:
         raise RoboticsError("credential_id is required")
-    subject = verify_typed_credential(
-        signed_root_credential, authority_public_key, REVOCATION_ACCUMULATOR_TYPE, now=now
+    return _root_check(
+        "verify_non_revocation",
+        {"proof": proof},
+        signed_root_credential,
+        authority_public_key,
+        credential_id,
+        verifier_epoch,
+        tier,
+        max_epoch_gap,
+        seen_epoch,
+        now,
     )
-    if subject is None or subject.get("id") != issuer_id(signed_root_credential.get("issuer")):
-        return False, None
-    epoch = _root_epoch(
-        subject,
-        verifier_epoch=verifier_epoch,
-        tier=tier,
-        max_epoch_gap=max_epoch_gap,
-        seen_epoch=seen_epoch,
-    )
-    if epoch is None:
-        return False, None
-    root_mb = subject.get("revocationRoot")
-    if not isinstance(root_mb, str) or not isinstance(proof, dict):
-        return False, None
-    try:
-        root = merkle._decode_multibase(root_mb)
-        ok = _acc.verify_non_revocation_proof(credential_id=credential_id, proof=proof, root=root)
-    except (ValueError, TypeError, KeyError):
-        return False, None
-    return (True, epoch) if ok else (False, None)
 
 
 __all__ = [

@@ -26,13 +26,10 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Union
 
-from vouch.profiles.robotics._signing import attach_proof
+from vouch.profiles.robotics import _core
 from vouch.profiles.robotics.capability import scope_problems
 from vouch.profiles.robotics._verify import (
-    WINDOW_FROM_REQUIRED,
     is_finite_number,
-    time_ns,
-    verify_robotics_credential,
 )
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch._lifetime import check_valid_seconds
@@ -45,7 +42,6 @@ WEAR_ATTESTATION_TYPE = "RobotWearAttestation"
 
 # Numeric caps that scale down with wear. Zones and shift windows are preserved
 # unchanged, so the derived scope stays a valid attenuation of the original.
-_DERATED_CAPS = ("maxForceN", "maxSpeedMps", "maxSpeedNearHumansMps")
 
 
 def build_wear_attestation(
@@ -73,26 +69,19 @@ def build_wear_attestation(
 
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
     attested = (attested_at or issued).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {
-        "id": robot_did,
+    params: Dict[str, Any] = {
+        "robotDid": robot_did,
         "wearLevel": wear_level,
+        "metrics": None if metrics is None else dict(metrics),
+        "prevProof": prev_proof,
         "attestedAt": _iso(attested),
-    }
-    if metrics is not None:
-        subject["metrics"] = dict(metrics)
-    if prev_proof is not None:
-        subject["prevProof"] = prev_proof
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", WEAR_ATTESTATION_TYPE],
-        "issuer": robot_did,
         "validFrom": _iso(issued),
-        "credentialSubject": subject,
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, signer)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call(
+        "build_wear_attestation", {"robotSeed": _core.seed_of(signer), "params": params}
+    )
 
 
 def verify_wear_attestation(
@@ -113,21 +102,15 @@ def verify_wear_attestation(
     Returns:
         (ok, credentialSubject).
     """
-    res = verify_robotics_credential(
-        credential,
-        public_key,
-        WEAR_ATTESTATION_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        issuer_did=robot_did,
+    key = _core.issuer_key(credential, public_key, issuer_did=robot_did)
+    if key is None:
+        return False, None
+    subject = _core.check(
+        "verify_wear_attestation",
+        {"credential": credential, "publicKey": key[0], "issuerDid": key[1]},
+        now,
     )
-    if not res.ok:
-        return False, None
-    subject = res.subject
-    if subject.get("id") != res.issuer:
-        return False, None
-    level = subject.get("wearLevel")
-    if not is_finite_number(level) or level < 0.0 or level > 1.0:
+    if not isinstance(subject, dict):
         return False, None
     return True, subject
 
@@ -153,35 +136,20 @@ def verify_wear_chain(
     """
     if not isinstance(attestations, list) or not attestations:
         return False, None
-    prev_proof: Optional[str] = None
-    prev_time: Optional[int] = None
-    robot: Optional[str] = None
-    latest: Optional[Dict[str, Any]] = None
-    for i, att in enumerate(attestations):
-        if not isinstance(att, dict):
-            return False, None
-        at: Now = now
-        if i + 1 < len(attestations):
-            nxt = attestations[i + 1]
-            at = nxt.get("validFrom") if isinstance(nxt, dict) else None
-            if time_ns(at) is None:
-                return False, None
-        ok, subject = verify_wear_attestation(att, public_key, now=at, robot_did=robot_did)
-        if not ok or subject is None:
-            return False, None
-        if robot is None:
-            robot = subject.get("id")
-        elif subject.get("id") != robot:
-            return False, None
-        if prev_proof is not None and subject.get("prevProof") != prev_proof:
-            return False, None
-        this_time = time_ns(att.get("validFrom"))
-        if this_time is None or (prev_time is not None and this_time < prev_time):
-            return False, None
-        prev_time = this_time
-        prev_proof = (att.get("proof") or {}).get("proofValue")
-        latest = subject
-    return True, latest
+    key = _core.issuer_key(attestations[0], public_key, issuer_did=robot_did)
+    if key is None:
+        return False, None
+    res = _core.check(
+        "verify_wear_chain",
+        {
+            "params": {"attestations": attestations, "robotDid": key[1]},
+            "publicKey": key[0],
+        },
+        now,
+    )
+    if not isinstance(res, dict) or not res.get("ok"):
+        return False, None
+    return True, res["latest"]
 
 
 def attenuate_for_wear(
@@ -200,18 +168,7 @@ def attenuate_for_wear(
     problems = scope_problems(scope)
     if problems:
         raise RoboticsError("; ".join(problems))
-    factor = 1.0 - wear_level
-    narrowed: Dict[str, Any] = {}
-    for key, value in scope.items():
-        if key in _DERATED_CAPS:
-            narrowed[key] = value * factor
-        elif key == "allowedZones":
-            narrowed[key] = list(value)
-        elif key == "shiftWindows":
-            narrowed[key] = [dict(w) for w in value]
-        else:
-            narrowed[key] = value
-    return narrowed
+    return _core.call("attenuate_for_wear", {"params": {"scope": scope, "wearLevel": wear_level}})
 
 
 def _iso(dt: datetime) -> str:

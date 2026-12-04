@@ -10,18 +10,15 @@ holding an eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof) through
 
 from __future__ import annotations
 
+import base64
 import json
-import time
-import uuid
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from jwcrypto import jwk, jws
-from jwcrypto.common import json_encode
+from jwcrypto import jwk
 
 from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
-from vouch import credential as vc
 from vouch._lifetime import INVALID_VALID_SECONDS, check_valid_seconds  # noqa: F401 (re-exported)
 
 #: A parent for signing: one grant, or a grant chain (a list of grants, root first).
@@ -69,12 +66,14 @@ class Signer:
       })
 
     Example:
-      >>> signer = Signer(private_key='{"kty":"OKP",...}', did='did:web:example.com')
-      >>> cred = signer.sign(intent={
-      ...   'action': 'read_email',
-      ...   'target': 'inbox',
-      ...   'resource': 'https://mail.example.com/api/inbox',
-      ... })
+      ```python
+      from vouch import Signer, generate_identity
+
+      keys = generate_identity(domain="agent.example.com")
+      signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
+      credential = signer.sign(intent={"action": "read", "target": "inbox", "resource": "mail/inbox"})
+      print(credential["issuer"])  # did:web:agent.example.com
+      ```
     """
 
     def __init__(
@@ -84,6 +83,7 @@ class Signer:
         default_expiry_seconds: int = 300,
         mldsa44_keypair: Optional[Tuple[bytes, bytes]] = None,
         mldsa44_provider: Optional[Callable[[], Tuple[bytes, bytes]]] = None,
+        slhdsa128_keypair: Optional[Tuple[bytes, bytes]] = None,
     ):
         """
         Initialize the Signer with credentials.
@@ -97,6 +97,9 @@ class Signer:
           mldsa44_provider: Called once, the first time a post-quantum proof
             is needed, to fetch (and if need be create and save) that key.
             With neither, a key is generated that lasts for this process only.
+          slhdsa128_keypair: The identity's saved SLH-DSA-SHA2-128s key as raw
+            (public, secret) bytes. A signer that holds one adds an
+            slhdsa128-jcs-2024 proof to its post-quantum proof sets.
 
         Raises:
           ValueError: If private_key or did is missing or invalid, the DID is
@@ -160,6 +163,10 @@ class Signer:
         if mldsa44_keypair is not None:
             self._set_mldsa44_keypair(mldsa44_keypair)
             self._mldsa44_saved = True
+        self._slhdsa128_public: Optional[bytes] = None
+        self._slhdsa128_secret: Optional[bytes] = None
+        if slhdsa128_keypair is not None:
+            self._set_slhdsa128_keypair(slhdsa128_keypair)
 
     @classmethod
     def from_backend(
@@ -231,11 +238,13 @@ class Signer:
                 "makes one (a did:key, or a did:web when given a domain)"
             )
         saved = getattr(keypair, "mldsa44_keypair", None)
+        saved_slh = getattr(keypair, "slhdsa128_keypair", None)
         return cls(
             private_key=keypair.private_key_jwk,
             did=did,
             default_expiry_seconds=default_expiry_seconds,
             mldsa44_keypair=saved() if callable(saved) else None,
+            slhdsa128_keypair=saved_slh() if callable(saved_slh) else None,
         )
 
     # ------------------------------------------------------------------
@@ -308,38 +317,20 @@ class Signer:
             parent is refused (see :meth:`_extend_delegation_chain_from_parent`),
             or no signing key/backend is available.
         """
-        check_valid_seconds(valid_seconds)
-        signer = self._credential_signer()
-
-        intent = _merge_intent(intent, action=action, target=target, resource=resource)
-
-        chain = delegation_chain or []
-        parent_digest: Optional[str] = None
-        valid_seconds = self.default_expiry if valid_seconds is None else valid_seconds
-        if parent_credential is not None:
-            chain, parent_digest, valid_from, valid_seconds = self._delegation_from_parent(
-                parent_credential, intent, valid_from, valid_seconds
-            )
-
-        credential = vc.build_vouch_credential(
-            issuer_did=self.did,
-            intent=intent,
+        return self._issue(
+            intent,
+            action=action,
+            target=target,
+            resource=resource,
             valid_seconds=valid_seconds,
             reputation_score=reputation_score,
-            delegation_chain=chain or None,
-            credential_id=credential_id,
+            delegation_chain=delegation_chain,
+            parent_credential=parent_credential,
             valid_from=valid_from,
+            credential_id=credential_id,
             credential_status=credential_status,
-            parent_grant_digest=parent_digest,
+            post_quantum=False,
         )
-
-        proof = data_integrity.build_proof(
-            credential,
-            private_key=signer,
-            verification_method=self.verification_method_id(),
-        )
-        credential["proof"] = proof
-        return credential
 
     def _credential_signer(self):
         """Return the signer for the Data Integrity path: the raw key if this
@@ -367,16 +358,22 @@ class Signer:
         valid_from: Optional[datetime] = None,
         credential_id: Optional[str] = None,
         credential_status: Optional[Dict[str, Any]] = None,
+        suites: Optional[Iterable[str]] = None,
     ) -> Dict[str, Any]:
         """Issue a Vouch Credential under the post-quantum profile
         (Specification §13.2).
 
-        The credential carries a `proof` ARRAY of two independent Data
-        Integrity proofs, an eddsa-jcs-2022 proof and an mldsa44-jcs-2024
-        proof, over the same unsecured document. Verification REQUIRES both
-        signatures to validate, providing safety against compromise of either
-        algorithm, and a verifier that understands only one of the two
+        The credential carries a `proof` ARRAY of independent Data Integrity
+        proofs, an eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof, over
+        the same unsecured document. Verification REQUIRES every signature
+        to validate, providing safety against compromise of either
+        algorithm, and a verifier that understands only one of the
         cryptosuites can still check that proof on its own.
+
+        A signer that holds an SLH-DSA-SHA2-128s key (`slhdsa128_keypair`)
+        adds an slhdsa128-jcs-2024 proof as a third member. `suites` chooses
+        the post-quantum proofs by name instead: `["mldsa44-jcs-2024"]`,
+        `["slhdsa128-jcs-2024"]` or both. The Ed25519 proof is always there.
 
         Accepts the intent either as a dict or as the named `action`/`target`/
         `resource` arguments, exactly like :meth:`sign`.
@@ -407,36 +404,165 @@ class Signer:
                 "could not be derived from the JWK"
             )
 
-        intent = _merge_intent(intent, action=action, target=target, resource=resource)
-
-        chain = delegation_chain or []
-        parent_digest: Optional[str] = None
-        valid_seconds = self.default_expiry if valid_seconds is None else valid_seconds
-        if parent_credential is not None:
-            chain, parent_digest, valid_from, valid_seconds = self._delegation_from_parent(
-                parent_credential, intent, valid_from, valid_seconds
-            )
-
-        credential = vc.build_vouch_credential(
-            issuer_did=self.did,
-            intent=intent,
+        chosen = self._post_quantum_suites(suites)
+        if data_integrity_hybrid.CRYPTOSUITE_MLDSA44 in chosen:
+            self._ensure_mldsa44_keypair()
+        return self._issue(
+            intent,
+            action=action,
+            target=target,
+            resource=resource,
             valid_seconds=valid_seconds,
             reputation_score=reputation_score,
-            delegation_chain=chain or None,
-            credential_id=credential_id,
+            delegation_chain=delegation_chain,
+            parent_credential=parent_credential,
             valid_from=valid_from,
+            credential_id=credential_id,
             credential_status=credential_status,
-            parent_grant_digest=parent_digest,
+            post_quantum=True,
+            post_quantum_suites=chosen,
         )
 
-        self._ensure_mldsa44_keypair()
-        credential["proof"] = data_integrity_hybrid.build_dual_proof(
-            credential,
-            ed25519_private_key=self._raw_priv,
-            mldsa44_secret_key=self._mldsa44_secret,
-            ed25519_verification_method=self.verification_method_id(),
-            mldsa44_verification_method=self.mldsa44_verification_method_id(),
-        )
+    def _issue(self, intent: Optional[Dict[str, Any]], **options: Any) -> Dict[str, Any]:
+        """:meth:`_issue_core`, inside a ``vouch.sign`` (or, for a grant,
+        ``vouch.delegate``) span when telemetry is on (vouch.telemetry)."""
+        from vouch import telemetry
+
+        if not telemetry.enabled():
+            return self._issue_core(intent, **options)
+        merged = dict(intent) if isinstance(intent, dict) else {}
+        for name in ("action", "target", "resource"):
+            if options.get(name) is not None:
+                merged[name] = options[name]
+        delegatee = merged.get("delegatee")
+        action = merged.get("action")
+        kind = "delegate" if isinstance(delegatee, str) else "sign"
+        with telemetry.operation(
+            f"vouch.{kind}",
+            kind,
+            **{
+                telemetry.ATTR_DID: self.did,
+                telemetry.ATTR_ACTION: telemetry.showable_action(action)
+                if isinstance(action, str)
+                else None,
+                telemetry.ATTR_DELEGATEE: telemetry.showable_text(delegatee, "<did>")
+                if isinstance(delegatee, str)
+                else None,
+            },
+        ) as op:
+            credential = self._issue_core(intent, **options)
+            op.set(telemetry.ATTR_CREDENTIAL_ID, credential.get("id"))
+            op.set(telemetry.ATTR_PROOF, telemetry.proof_suite(credential))
+            return credential
+
+    def _issue_core(
+        self,
+        intent: Optional[Dict[str, Any]],
+        *,
+        action: Optional[str],
+        target: Optional[str],
+        resource: Optional[str],
+        valid_seconds: Optional[int],
+        reputation_score: Optional[int],
+        delegation_chain: Optional[List[Dict[str, Any]]],
+        parent_credential: Optional[ParentCredential],
+        valid_from: Optional[datetime],
+        credential_id: Optional[str],
+        credential_status: Optional[Dict[str, Any]],
+        post_quantum: bool,
+        post_quantum_suites: Optional[Tuple[str, ...]] = None,
+    ) -> Dict[str, Any]:
+        """Issue one credential through the Rust core.
+
+        The core applies every issuance rule, in the reference's words: the
+        intent must name an action, a target (a grant may leave it out) and a
+        resource string; the lifetime is whole seconds above zero; under a
+        parent grant or grant chain it checks the chain, builds one
+        delegation link per grant (or, for a new grant, names the direct
+        parent grant by digest instead) and clamps the window to the parent
+        grant; then it signs. This process only supplies the time now and the
+        key. A backend Signer gets the 64-byte signing input from the core
+        and signs it itself, so its key never enters this process.
+        """
+        from vouch._corecall import CoreError, json_text, message
+        from vouch import _core
+        from vouch.delegation.grants import PARENT_NOT_PLAIN_JSON
+        from vouch.timefmt import resolve_now
+
+        check_valid_seconds(valid_seconds)
+        if intent is not None and not isinstance(intent, dict):
+            raise TypeError("intent must be a dict")
+        merged = _merge_intent(intent, action=action, target=target, resource=resource)
+        request: Dict[str, Any] = {
+            "issuer": self.did,
+            "intent": merged,
+            "now": _micro_time(resolve_now()),
+            "validSeconds": self.default_expiry if valid_seconds is None else valid_seconds,
+            "verificationMethod": self.verification_method_id(),
+        }
+        if valid_from is not None:
+            request["validFrom"] = _micro_time(resolve_now(valid_from, "valid_from"))
+        if reputation_score is not None:
+            request["reputationScore"] = max(0, min(100, int(reputation_score)))
+        if delegation_chain:
+            request["delegationChain"] = delegation_chain
+        if parent_credential is not None:
+            if isinstance(parent_credential, tuple):
+                parent_credential = list(parent_credential)
+            if not isinstance(parent_credential, (dict, list)):
+                raise TypeError(
+                    "parent_credential must be a grant (a dict) or a grant chain "
+                    "(a list of grants, root first)"
+                )
+            try:
+                json_text(parent_credential).encode("utf-8")
+            except (TypeError, ValueError, RecursionError):
+                raise ValueError(PARENT_NOT_PLAIN_JSON) from None
+            request["parentCredential"] = parent_credential
+        if credential_id:
+            request["credentialId"] = credential_id
+        if credential_status is not None:
+            request["credentialStatus"] = credential_status
+
+        if self._raw_priv is not None:
+            from cryptography.hazmat.primitives import serialization
+
+            seed = self._raw_priv.private_bytes(
+                serialization.Encoding.Raw,
+                serialization.PrivateFormat.Raw,
+                serialization.NoEncryption(),
+            )
+            request["ed25519Seed"] = base64.b64encode(seed).decode("ascii")
+            if post_quantum:
+                request["postQuantum"] = True
+                chosen = post_quantum_suites or (data_integrity_hybrid.CRYPTOSUITE_MLDSA44,)
+                if data_integrity_hybrid.CRYPTOSUITE_MLDSA44 in chosen:
+                    request["mldsa44SecretKey"] = base64.b64encode(self._mldsa44_secret).decode()
+                    request["mldsa44PublicKey"] = base64.b64encode(self._mldsa44_public).decode()
+                if data_integrity_hybrid.CRYPTOSUITE_SLHDSA128 in chosen:
+                    request["slhdsa128SecretKey"] = base64.b64encode(
+                        self._slhdsa128_secret
+                    ).decode()
+            try:
+                return json.loads(_core.issue_credential(json_text(request)))
+            except CoreError as e:
+                raise ValueError(message(e)) from None
+
+        signer = self._credential_signer()
+        request["prepare"] = True
+        try:
+            prepared = json.loads(_core.issue_credential(json_text(request)))
+        except CoreError as e:
+            raise ValueError(message(e)) from None
+        signature = signer(base64.b64decode(prepared["signingInput"]))
+        # A backend that failed hands back nothing usable. Never emit a proof
+        # without a signature.
+        if not isinstance(signature, (bytes, bytearray)) or len(signature) != 64:
+            raise ValueError("the signing backend returned no valid Ed25519 signature")
+        proof = prepared["proof"]
+        proof["proofValue"] = "z" + data_integrity._b58encode(bytes(signature))
+        credential = prepared["credential"]
+        credential["proof"] = proof
         return credential
 
     def public_key_mldsa44(self) -> bytes:
@@ -460,6 +586,58 @@ class Signer:
         )
         return mldsa_vm
 
+    def has_slhdsa128_key(self) -> bool:
+        """True when this signer holds an SLH-DSA-SHA2-128s key."""
+        return self._slhdsa128_secret is not None
+
+    def public_key_slhdsa128(self) -> bytes:
+        """Return the SLH-DSA-SHA2-128s public key bytes (32 bytes).
+
+        Raises:
+          ValueError: this signer holds no SLH-DSA key.
+        """
+        if self._slhdsa128_public is None:
+            raise ValueError("this signer holds no SLH-DSA-SHA2-128s key")
+        return self._slhdsa128_public
+
+    def public_key_slhdsa128_multikey(self) -> str:
+        """Return the SLH-DSA-SHA2-128s public key in Multikey format ("u",
+        base64url)."""
+        return multikey.encode_slhdsa128_public(self.public_key_slhdsa128())
+
+    def slhdsa128_verification_method_id(self) -> str:
+        """Return the verification method ID of this signer's SLH-DSA key,
+        the #key-3 slot alongside the Ed25519 #key-1 entry."""
+        return data_integrity_hybrid.slhdsa128_verification_method_for(
+            self.verification_method_id()
+        )
+
+    def _post_quantum_suites(self, suites: Optional[Iterable[str]]) -> Tuple[str, ...]:
+        """The post-quantum proofs a proof set gets: the ones named, else
+        ML-DSA-44 plus SLH-DSA when this signer holds that key.
+
+        Raises:
+          ValueError: a name is not a post-quantum suite, none is named, or
+            SLH-DSA is named and this signer holds no SLH-DSA key.
+        """
+        ml = data_integrity_hybrid.CRYPTOSUITE_MLDSA44
+        slh = data_integrity_hybrid.CRYPTOSUITE_SLHDSA128
+        if suites is None:
+            return (ml, slh) if self.has_slhdsa128_key() else (ml,)
+        if isinstance(suites, (str, bytes)):
+            raise ValueError("suites is a list of cryptosuite names")
+        named = list(suites)
+        if not named or any(s not in (ml, slh) for s in named) or len(set(named)) != len(named):
+            raise ValueError(
+                "suites names the post-quantum proofs: mldsa44-jcs-2024, slhdsa128-jcs-2024 or both"
+            )
+        if slh in named and not self.has_slhdsa128_key():
+            raise ValueError(
+                "this signer holds no SLH-DSA-SHA2-128s key; add one with "
+                "`vouch init --add-post-quantum-key --slh-dsa`"
+            )
+        return tuple(s for s in (ml, slh) if s in named)
+
     def sign_status_list(
         self,
         status_list: Any,
@@ -467,7 +645,7 @@ class Signer:
         valid_seconds: int = 30 * 24 * 60 * 60,
         valid_from: Optional[datetime] = None,
         credential_id: Optional[str] = None,
-        post_quantum: bool = False,
+        post_quantum: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """Sign a status list as a BitstringStatusListCredential issued by
         this signer, ready to publish at the URL credentials point at.
@@ -486,14 +664,14 @@ class Signer:
           valid_from: start of its validity (default: now, UTC).
           credential_id: the list credential's ``id`` (default: the list's URL).
           post_quantum: sign with a proof set (Ed25519 and ML-DSA-44) instead of
-            the Ed25519 proof alone. Needs the raw keys in this process. A
-            verifier checks a proof-set list with the issuer's ML-DSA-44 key.
-            A did:key cannot publish one, so for a did:key issuer the key is
-            known only when the verifier is checking one of that issuer's
-            dual-proof credentials (with its ML-DSA-44 key supplied): those
-            verify, but the issuer's single-proof (classical-only) credentials
-            pointing at the list read as status_unavailable. Sign a did:key
-            issuer's lists without it if it issues classical credentials.
+            the Ed25519 proof alone. Needs the raw keys in this process. Left
+            out, the list gets the proof set whenever this signer holds a
+            saved ML-DSA-44 key, so a verifier that requires post-quantum
+            proofs can rely on the list too: such a verifier refuses a list
+            signed with Ed25519 alone. A verifier that does not require them
+            checks the ML-DSA-44 proof when it knows the issuer's ML-DSA-44
+            key, and the Ed25519 proof always. Pass False for the Ed25519
+            proof alone.
 
         Returns:
           The signed status list credential.
@@ -507,32 +685,59 @@ class Signer:
             valid_seconds=valid_seconds,
             valid_from=valid_from,
         )
+        if post_quantum is None:
+            post_quantum = self._raw_priv is not None and self.has_saved_mldsa44_key()
         if post_quantum:
-            return self.attach_hybrid_proof(unsigned)
+            # A status list's proof set is the Ed25519 and ML-DSA-44 pair.
+            return self.attach_hybrid_proof(
+                unsigned, suites=[data_integrity_hybrid.CRYPTOSUITE_MLDSA44]
+            )
         signed = dict(unsigned)
         signed["proof"] = data_integrity.build_proof(
             unsigned, self._credential_signer(), self.verification_method_id()
         )
         return signed
 
-    def attach_hybrid_proof(self, credential: Dict[str, Any]) -> Dict[str, Any]:
+    def attach_hybrid_proof(
+        self, credential: Dict[str, Any], *, suites: Optional[Iterable[str]] = None
+    ) -> Dict[str, Any]:
         """Attach a post-quantum proof set (an eddsa-jcs-2022 proof alongside an
-        mldsa44-jcs-2024 proof) to a pre-built credential, for custom credential
+        mldsa44-jcs-2024 proof, and an slhdsa128-jcs-2024 proof when this
+        signer holds that key) to a pre-built credential, for custom credential
         types the caller assembles directly rather than from an intent. Any
-        existing proof is replaced. Both keys live in this process, so this is
+        existing proof is replaced. `suites` chooses the post-quantum proofs,
+        as for :meth:`sign_hybrid`. The keys live in this process, so this is
         not available for a backend Signer."""
         if self._raw_priv is None:
             raise NotImplementedError(
                 "attach_hybrid_proof needs the raw keys and is not available for a backend Signer"
             )
-        self._ensure_mldsa44_keypair()
-        return data_integrity_hybrid.sign_dual(
+        chosen = self._post_quantum_suites(suites)
+        keys: Dict[str, Any] = {}
+        if data_integrity_hybrid.CRYPTOSUITE_MLDSA44 in chosen:
+            self._ensure_mldsa44_keypair()
+            keys["mldsa44_secret_key"] = self._mldsa44_secret
+            keys["mldsa44_verification_method"] = self.mldsa44_verification_method_id()
+        if data_integrity_hybrid.CRYPTOSUITE_SLHDSA128 in chosen:
+            keys["slhdsa128_secret_key"] = self._slhdsa128_secret
+            keys["slhdsa128_verification_method"] = self.slhdsa128_verification_method_id()
+        return data_integrity_hybrid.sign_proof_set(
             credential,
             ed25519_private_key=self._raw_priv,
-            mldsa44_secret_key=self._mldsa44_secret,
             ed25519_verification_method=self.verification_method_id(),
-            mldsa44_verification_method=self.mldsa44_verification_method_id(),
+            **keys,
         )
+
+    def _set_slhdsa128_keypair(self, keypair: Tuple[bytes, bytes]) -> None:
+        public, secret = keypair
+        if len(public) != 32 or len(secret) != 64:
+            raise ValueError(
+                "SLH-DSA-SHA2-128s key must be a 32-byte public and 64-byte secret key"
+            )
+        if data_integrity_hybrid.slhdsa128_public_key(bytes(secret)) != bytes(public):
+            raise ValueError("the SLH-DSA-SHA2-128s public key does not match its secret key")
+        self._slhdsa128_public = bytes(public)
+        self._slhdsa128_secret = bytes(secret)
 
     def _set_mldsa44_keypair(self, keypair: Tuple[bytes, bytes]) -> None:
         public, secret = keypair
@@ -566,58 +771,6 @@ class Signer:
         """JSON-serialized form of :meth:`sign` for HTTP transport."""
         cred = self.sign(intent, **kwargs)
         return json.dumps(cred, separators=(",", ":"))
-
-    def _delegation_from_parent(
-        self,
-        parent_credential: ParentCredential,
-        intent: Dict[str, Any],
-        valid_from: Optional[datetime],
-        valid_seconds: int,
-    ) -> Tuple[List[Dict[str, Any]], Optional[str], datetime, int]:
-        """What signing under `parent_credential` adds to a new credential:
-        (delegation links, parent grant digest, valid_from, valid_seconds).
-
-        A new grant (its intent names a delegatee) is a bare sub-grant: no
-        links, and the digest of its direct parent grant. Anything else gets
-        one link per grant of the chain and no digest. Either way the window
-        is clamped to the direct parent grant, which sits inside every grant
-        above it (the chain check refuses a grant that outlives, or starts
-        before, a grant above it).
-
-        A parent grant with no JCS form (a NaN or infinite number, a lone
-        surrogate, or a type JSON cannot carry) has no digest, so a sub-grant
-        cannot name it: "Delegation refused: the parent grant is not plain
-        JSON, so it has no digest".
-        """
-        from vouch.delegation.grants import (
-            PARENT_NOT_PLAIN_JSON,
-            GrantDigestError,
-            grant_digest,
-            is_grant_intent,
-        )
-
-        try:
-            links = self._extend_delegation_chain_from_parent(parent_credential, intent)
-            direct_parent = links[-1]["parentCredential"]
-            # A child can never outlive, or start before, the grant it acts
-            # under (the time dimension of the non-expansion rule).
-            valid_from, valid_seconds = _clamp_to_parent_window(
-                direct_parent, valid_from, valid_seconds
-            )
-            if is_grant_intent(intent):
-                return [], grant_digest(direct_parent), valid_from, valid_seconds
-        except GrantDigestError:
-            raise ValueError(PARENT_NOT_PLAIN_JSON) from None
-        return links, None, valid_from, valid_seconds
-
-    def _extend_delegation_chain_from_parent(
-        self,
-        parent_credential: ParentCredential,
-        current_intent: Dict[str, Any],
-    ) -> List[Dict[str, Any]]:
-        """The delegation links for `current_intent` signed by this signer
-        under `parent_credential` (see `_delegation_links`)."""
-        return _delegation_links(self.did, parent_credential, current_intent)
 
     # ------------------------------------------------------------------
     # Key/identity helpers
@@ -659,130 +812,60 @@ class Signer:
         return self.did
 
 
+def _micro_time(moment: datetime) -> str:
+    """A protocol time to the microsecond, as a datetime holds it."""
+    t = moment.astimezone(timezone.utc)
+    # Four year digits always (strftime writes year 999 as "999" on some systems).
+    return "%04d-%02d-%02dT%02d:%02d:%02d.%06dZ" % (
+        t.year,
+        t.month,
+        t.day,
+        t.hour,
+        t.minute,
+        t.second,
+        t.microsecond,
+    )
+
+
 def _delegation_links(
     agent_did: Optional[str],
     parent_credential: ParentCredential,
     current_intent: Dict[str, Any],
 ) -> List[Dict[str, Any]]:
-    """
-    Check `parent_credential` and build the delegation links for
-    `current_intent` signed under it by `agent_did`.
+    """The delegation links for ``current_intent`` signed by ``agent_did``
+    under ``parent_credential`` (a grant naming ``agent_did`` as its
+    delegatee, or a grant chain, root first), from the Rust core.
 
-    Implements Specification §9.2 link structure and enforces the v1.7
-    non-expansion rule (§9.3-9.5): the new step must not broaden the chain
-    on any dimension. The fixed depth limit is removed; verifiers bound
-    chain cost with their own budgets.
-
-    The parent is a signed grant that names this signer as its
-    `delegatee` (a root grant, or an older grant that embeds its chain),
-    or a grant chain: a list of grants, root first, whose last grant names
-    this signer. Each link embeds its grant (`parentCredential`) so a
-    verifier can check the grant's signature, the linkage, and narrowing
-    from the credential alone (`verifier.verify_delegation_chain`).
+    The core applies the signing checks, in the reference's words: the
+    child's resource sits inside the parent's ("Delegation violates
+    resource-narrowing rule ..."), the parent is signed and names this signer
+    as its delegatee, the grants follow on from and are bound to each other
+    and never widen (`check_grant_chain` in the `vouch.delegation.grants`
+    module), and the child is no broader than the chain on any dimension
+    ("Delegation violates the non-expansion rule ...").
 
     Raises:
-      ValueError: the parent is unsigned, names no delegatee or a different
-        one, is a grant that names a parent grant without its ancestors, is
-        a chain whose grants do not follow on from each other, are not
-        bound to each other, are not issued by a DID string, or widen on
-        any dimension (time included) from one grant to the next, embeds
-        an older nested link that names another issuer or subject than its
-        grant, or the child would broaden it on any dimension
-        (`check_grant_chain` in the `vouch.delegation.grants` module).
+      ValueError: the first check the parent or the intent breaks.
+      TypeError: the parent is neither a grant nor a grant chain.
     """
-    from vouch.delegation.attenuation import capability_view, non_expansion
-    from vouch.delegation.grants import chain_capability, check_grant_chain, parent_grants
+    from vouch._corecall import CoreError, call, message
+    from vouch.delegation.grants import PARENT_NOT_PLAIN_JSON, parent_grants
 
-    grants = parent_grants(parent_credential)
-    parent_credential = grants[-1]
-    parent_subject = parent_credential.get("credentialSubject")
-    parent_intent = parent_subject.get("intent") if isinstance(parent_subject, dict) else None
-    if not isinstance(parent_intent, dict):
-        raise ValueError("Delegation refused: the parent grant carries no intent object")
-
-    # Resource first, so the long-standing error message is unchanged.
-    parent_resource = parent_intent.get("resource", "")
-    child_resource = current_intent.get("resource", "")
-    if (
-        isinstance(parent_resource, str)
-        and isinstance(child_resource, str)
-        and parent_resource
-        and child_resource
-        and not _is_sub_resource(child_resource, parent_resource)
-    ):
-        raise ValueError(
-            "Delegation violates resource-narrowing rule: child resource "
-            f"{child_resource!r} is not a sub-resource of parent "
-            f"{parent_resource!r}"
-        )
-
-    if not parent_credential.get("issuer") or not isinstance(
-        parent_credential.get("proof"), (dict, list)
-    ):
-        raise ValueError("Delegation refused: the parent grant is not a signed credential")
-
-    delegatee = parent_intent.get("delegatee")
-    if not delegatee:
-        raise ValueError(
-            "Delegation refused: the parent grant names no delegatee; issue it "
-            "with the delegatee's DID (for example vouch.delegate(..., to=did))"
-        )
-    if delegatee != agent_did:
-        raise ValueError(
-            f"Delegation refused: the parent grant names delegatee {delegatee!r}, "
-            f"not this signer {agent_did!r}"
-        )
-
-    # The chain from its link fields: every grant signed by a DID, each
-    # delegatee the next grant's issuer, every grant bound to the one
-    # before it and no broader than it. The links are deep copies.
-    links = check_grant_chain(grants, current_intent)
-
-    child_view = capability_view(
-        {"credentialSubject": {"intent": current_intent}}, include_time=False
-    )
-    dimension = non_expansion(chain_capability(grants, include_time=False), child_view)
-    if dimension is not None:
-        raise ValueError(
-            "Delegation violates the non-expansion rule: the child is broader "
-            f"than the parent grant on {dimension!r}"
-        )
-    return links
-
-
-def _parse_vc_time(value: Any) -> Optional[datetime]:
-    """A grant's protocol time (`vouch.timefmt`), or None when malformed."""
-    from vouch.timefmt import ProtocolTimeError, parse_protocol_time
-
+    if isinstance(parent_credential, tuple):
+        parent_credential = list(parent_credential)
+    if not isinstance(parent_credential, (dict, list)):
+        parent_grants(parent_credential)  # raises the reference's TypeError
+    request = {
+        "parentCredential": parent_credential,
+        "intent": current_intent,
+        "signerDid": agent_did or "",
+    }
     try:
-        return parse_protocol_time(value)
-    except ProtocolTimeError:
-        return None
-
-
-def _clamp_to_parent_window(
-    parent_credential: Dict[str, Any],
-    valid_from: Optional[datetime],
-    valid_seconds: int,
-) -> "tuple[datetime, int]":
-    """Fit a child credential's window inside its parent grant's window.
-
-    The child starts no earlier than the grant and ends no later than it.
-    Raises ValueError if the grant has no usable window or has expired, or if
-    `valid_from` has no timezone.
-    """
-    from vouch.timefmt import resolve_now
-
-    parent_from = _parse_vc_time(parent_credential.get("validFrom"))
-    parent_until = _parse_vc_time(parent_credential.get("validUntil"))
-    if parent_from is None or parent_until is None:
-        raise ValueError("Delegation refused: the parent grant has no validity window")
-    start = resolve_now(valid_from, "valid_from")
-    start = max(start, parent_from)
-    remaining = int((parent_until - start).total_seconds())
-    if remaining <= 0:
-        raise ValueError("Delegation refused: the parent grant has expired")
-    return start, min(int(valid_seconds), remaining)
+        return call("delegation_links", request)
+    except CoreError as e:
+        raise ValueError(message(e)) from None
+    except (TypeError, ValueError, RecursionError):
+        raise ValueError(PARENT_NOT_PLAIN_JSON) from None
 
 
 def _parent_proof_binding_value(parent_credential: dict) -> str:
@@ -816,18 +899,6 @@ def _parent_proof_binding_value(parent_credential: dict) -> str:
     if isinstance(proof, dict):
         return text(proof.get("proofValue"))
     return ""
-
-
-def _is_sub_resource(child: str, parent: str) -> bool:
-    """
-    True if `child` is a sub-resource of `parent`: the same rule the verifier
-    applies (`vouch.delegation.attenuation.resource_within`). The child must equal the
-    parent or extend it after a path separator, trailing slashes are ignored,
-    and a child with a dot segment, a backslash, %2F or %5C is refused.
-    """
-    from vouch.delegation.attenuation import resource_within
-
-    return resource_within(child, parent)
 
 
 def _normalize_public_key(public_key: str) -> tuple:
@@ -874,8 +945,8 @@ def _merge_intent(
     """Combine a dict intent with the named action/target/resource arguments.
 
     Named arguments override the matching keys in `intent`. The original dict is
-    never mutated. Required-field validation is left to `vc.build_vouch_credential`
-    so the error message stays in one place.
+    never mutated. Required-field validation is the core's, so the error
+    message stays in one place.
     """
     merged: Dict[str, Any] = dict(intent) if intent else {}
     if action is not None:
@@ -925,6 +996,16 @@ def sign(
     Returns:
       A signed Vouch Credential dict, identical to what
       ``Signer.from_keypair(keypair).sign(...)`` returns.
+
+    Example:
+      ```python
+      import vouch
+
+      keys = vouch.generate_identity()
+      credential = vouch.sign(keys, action="read", target="reports-api", resource="reports/q3")
+      ok, passport = vouch.verify(credential, keys.public_key_jwk)
+      print(ok)  # True
+      ```
     """
     signer = Signer.from_keypair(keypair)
     return signer.sign(

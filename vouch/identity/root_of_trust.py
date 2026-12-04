@@ -408,7 +408,10 @@ def verify_identity_chain(
             clock_skew_seconds=clock_skew_seconds,
             replay_store=False,  # marked below, after the binding checks
         )
-        ok, passport = verifier.check_vouch_credential(action_credential)
+        # The issuer must be the agent the chain above names (checked next).
+        ok, passport = verifier.check_vouch_credential(
+            action_credential, require_pinned_did_key=False
+        )
         if not ok or passport is None:
             return IdentityChainResult(ok=False, reason="action_proof_invalid")
         if passport.iss != agent_did:

@@ -24,21 +24,14 @@ verification network are out of scope for the open layer.
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from vouch.profiles.robotics.blackbox import (
-    GENESIS_PREV_HASH,
-    _entry_hash,
-    _mb64,
-    verify_blackbox_chain,
-    verify_chain_against_head,
-)
+from vouch._corecall import message
+from vouch.profiles.robotics import _core
+from vouch.profiles.robotics.blackbox import GENESIS_PREV_HASH, _mb64
 from vouch.profiles.robotics.identity import RoboticsError
-from vouch.profiles.robotics._signing import attach_proof
-from vouch.profiles.robotics._verify import WINDOW_FROM_REQUIRED, verify_robotics_credential
 from vouch._lifetime import check_valid_seconds
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -64,7 +57,7 @@ def hash_frame(frame: bytes) -> str:
     """Return the multibase (base64url) SHA-256 of a raw sensor frame."""
     if not isinstance(frame, (bytes, bytearray)):
         raise RoboticsError("frame must be bytes")
-    return _mb64(hashlib.sha256(bytes(frame)).digest())
+    return _core.call("hash_frame", {"frame": _core.b64(bytes(frame))})
 
 
 @dataclass
@@ -109,16 +102,20 @@ class PerceptionLog:
         if not frame_hash:
             raise RoboticsError("frame or frame_hash is required")
 
-        body: Dict[str, Any] = {
-            "version": PERCEPTION_LOG_VERSION,
-            "seq": len(self._entries),
-            "timestamp": timestamp or _iso(datetime.now(timezone.utc)),
-            "sensorId": sensor_id,
-            "modality": modality,
-            "frameHash": frame_hash,
-            "prevHash": self._head,
-        }
-        body["entryHash"] = _entry_hash(body)
+        out = _core.call(
+            "perception_record_entry",
+            {
+                "params": {
+                    "sensorId": sensor_id,
+                    "modality": modality,
+                    "frameHash": frame_hash,
+                    "seq": len(self._entries),
+                    "prevHash": self._head,
+                    "timestamp": timestamp or _iso(datetime.now(timezone.utc)),
+                }
+            },
+        )
+        body = out["entry"]
         self._entries.append(body)
         self._head = body["entryHash"]
         return body
@@ -136,13 +133,28 @@ class PerceptionLog:
 def verify_perception_log(
     entries: List[Dict[str, Any]],
     genesis_prev_hash: str = GENESIS_PREV_HASH,
+    *,
+    limits: Any = None,
 ) -> "tuple[bool, Optional[str]]":
     """Verify the hash links over the perception log entries.
 
     This catches records edited in place. Use :func:`verify_perception_segment`
     to also catch a log cut short or rebuilt.
+    ``limits`` (a :class:`vouch.policy.Policy` or its ``robotics`` section)
+    raises or lowers the input limit (64 MiB and 1,000,000 entries by
+    default); for a longer log use :mod:`vouch.profiles.robotics.segments`.
     """
-    return verify_blackbox_chain(entries, genesis_prev_hash)
+    if not isinstance(entries, list):
+        return False, "entries is not a list"
+    try:
+        res = _core.call(
+            "verify_perception_log",
+            {"entries": entries, "genesisPrevHash": genesis_prev_hash},
+            limits,
+        )
+    except (_core.CoreError, TypeError, ValueError, RecursionError) as exc:
+        return False, message(exc)
+    return bool(res["ok"]), res.get("reason")
 
 
 def build_perception_attestation(
@@ -169,33 +181,25 @@ def build_perception_attestation(
         raise RoboticsError(f"modality must be one of {sorted(MODALITIES)}, got {modality!r}")
     if not frame_hash:
         raise RoboticsError("frame_hash is required")
-
+    if log_count is not None and (type(log_count) is not int or log_count < 0):
+        raise RoboticsError("log_count must be a non-negative integer")
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
     captured = (captured_at or issued).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {
-        "id": robot_did,
+    params: Dict[str, Any] = {
+        "robotDid": robot_did,
         "sensorId": sensor_id,
         "modality": modality,
         "frameHash": frame_hash,
         "capturedAt": _iso(captured),
-    }
-    if log_head is not None:
-        subject["logHead"] = log_head
-    if log_count is not None:
-        if type(log_count) is not int or log_count < 0:
-            raise RoboticsError("log_count must be a non-negative integer")
-        subject["logCount"] = log_count
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", PERCEPTION_TYPE],
-        "issuer": robot_did,
+        "logHead": log_head,
+        "logCount": log_count,
         "validFrom": _iso(issued),
-        "credentialSubject": subject,
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, signer)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call(
+        "build_perception_attestation", {"robotSeed": _core.seed_of(signer), "params": params}
+    )
 
 
 def verify_perception_attestation(
@@ -218,31 +222,23 @@ def verify_perception_attestation(
     Returns:
         (ok, credentialSubject).
     """
-    res = verify_robotics_credential(
-        credential,
-        public_key,
-        PERCEPTION_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        issuer_did=robot_did,
+    if frame is not None and not isinstance(frame, (bytes, bytearray)):
+        return False, None
+    key = _core.issuer_key(credential, public_key, issuer_did=robot_did)
+    if key is None:
+        return False, None
+    subject = _core.check(
+        "verify_perception_attestation",
+        {
+            "credential": credential,
+            "publicKey": key[0],
+            "issuerDid": key[1],
+            "frameMb": None if frame is None else _mb64(bytes(frame)),
+        },
+        now,
     )
-    if not res.ok:
+    if not isinstance(subject, dict):
         return False, None
-    subject = res.subject
-    if subject.get("id") != res.issuer:
-        return False, None
-    if not isinstance(subject.get("frameHash"), str) or not subject.get("frameHash"):
-        return False, None
-    if subject.get("modality") not in MODALITIES:
-        return False, None
-
-    if frame is not None:
-        try:
-            if hash_frame(frame) != subject.get("frameHash"):
-                return False, None
-        except RoboticsError:
-            return False, None
-
     return True, subject
 
 
@@ -264,19 +260,28 @@ def verify_perception_segment(
     Returns:
         (ok, reason).
     """
-    ok, subject = verify_perception_attestation(
-        attestation, public_key, now=now, robot_did=robot_did
-    )
-    if not ok or subject is None:
+    key = _core.issuer_key(attestation, public_key, issuer_did=robot_did)
+    if key is None:
         return False, "attestation does not verify"
-    if "logHead" not in subject or "logCount" not in subject:
-        return False, "attestation does not anchor a log head and count"
-    return verify_chain_against_head(
-        entries,
-        head=subject.get("logHead"),
-        count=subject.get("logCount"),
-        genesis_prev_hash=genesis_prev_hash,
-    )
+    if not isinstance(entries, list):
+        return False, "entries is not a list"
+    try:
+        res = _core.call(
+            "verify_perception_segment",
+            {
+                "params": {
+                    "entries": entries,
+                    "attestation": attestation,
+                    "genesisPrevHash": genesis_prev_hash,
+                },
+                "publicKey": key[0],
+                "issuerDid": key[1],
+                **_core.now_field(now),
+            },
+        )
+    except (_core.CoreError, TypeError, ValueError, RecursionError) as exc:
+        return False, message(exc)
+    return bool(res["ok"]), res.get("reason")
 
 
 def _iso(dt: datetime) -> str:

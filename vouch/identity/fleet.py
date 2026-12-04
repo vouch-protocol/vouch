@@ -233,6 +233,8 @@ def verify_delegated_chain(
                 trusted_roots=trusted_roots if _embeds_chain(cred) else None,
                 check_status=check_status,
                 replay_store=False,
+                # The fleet walk below decides which issuers it trusts.
+                require_pinned_did_key=False,
             )
         except MissingMLDSA44KeyError:
             return FleetResult(ok=False, reason=f"credential {index} needs an ML-DSA-44 key")

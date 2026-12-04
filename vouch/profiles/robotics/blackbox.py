@@ -26,22 +26,14 @@ fleet-scale kill-switch infrastructure are out of scope.
 from __future__ import annotations
 
 import base64
-import hashlib
 import os
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set, Union
 
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from vouch.crypto.jcs import canonicalize
-from vouch.profiles.robotics._signing import attach_proof
-from vouch.profiles.robotics._verify import (
-    WINDOW_FROM_REQUIRED,
-    input_too_large,
-    is_strict_int,
-    verify_robotics_credential,
-)
+from vouch.profiles.robotics import _core
+from vouch.profiles.robotics._verify import is_strict_int, issuer_set
 from vouch._lifetime import check_valid_seconds
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -65,24 +57,6 @@ def _mb64(b: bytes) -> str:
     return "u" + base64.urlsafe_b64encode(b).rstrip(b"=").decode("ascii")
 
 
-def _unmb64(s: str) -> bytes:
-    if not s.startswith("u"):
-        raise BlackBoxError("expected multibase 'u' prefix")
-    payload = s[1:]
-    return base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
-
-
-def _entry_hash(body: Dict[str, Any]) -> str:
-    clean = {k: v for k, v in body.items() if k != "entryHash"}
-    return _mb64(hashlib.sha256(canonicalize(clean)).digest())
-
-
-def _entry_aad(entry: Dict[str, Any]) -> bytes:
-    """The entry header bound into AES-GCM: every field but the ciphertext and hash."""
-    header = {k: v for k, v in entry.items() if k not in ("ciphertext", "entryHash")}
-    return canonicalize(header)
-
-
 @dataclass
 class BlackBoxLog:
     """Append-only, encrypted, hash-linked event log. `key` is 32 bytes (AES-256)."""
@@ -104,18 +78,21 @@ class BlackBoxLog:
         *,
         timestamp: Optional[str] = None,
     ) -> Dict[str, Any]:
-        nonce = os.urandom(12)
-        plaintext = canonicalize(payload)
-        body: Dict[str, Any] = {
-            "version": BLACKBOX_VERSION,
-            "seq": len(self._entries),
-            "timestamp": timestamp or _iso(datetime.now(timezone.utc)),
-            "event": event,
-            "prevHash": self._head,
-        }
-        ciphertext = AESGCM(self.key).encrypt(nonce, plaintext, _entry_aad(body))
-        body["ciphertext"] = _mb64(nonce + ciphertext)
-        body["entryHash"] = _entry_hash(body)
+        body = _core.call(
+            "blackbox_append",
+            {
+                "key": _core.b64(self.key),
+                # The host draws the nonce, so a host RNG (or a test) supplies it.
+                "nonce": _core.b64(os.urandom(12)),
+                "params": {
+                    "seq": len(self._entries),
+                    "event": event,
+                    "payload": payload,
+                    "timestamp": timestamp or _iso(datetime.now(timezone.utc)),
+                    "prevHash": self._head,
+                },
+            },
+        )
         self._entries.append(body)
         self._head = body["entryHash"]
         return body
@@ -145,40 +122,27 @@ def open_entry(entry: Dict[str, Any], key: bytes) -> Dict[str, Any]:
     Raises:
         BlackBoxError: Malformed entry, wrong key, or tampered entry.
     """
-    import json
     import warnings
 
     if not isinstance(entry, dict) or not isinstance(entry.get("ciphertext"), str):
         raise BlackBoxError("entry has no ciphertext")
-    version = entry.get("version")
-    if version == BLACKBOX_VERSION:
-        aad: Optional[bytes] = _entry_aad(entry)
-    elif version == BLACKBOX_LEGACY_VERSION:
+    if entry.get("version") == BLACKBOX_LEGACY_VERSION:
         warnings.warn(
             "black-box entry version 1.0: its header is not bound to the ciphertext",
             UserWarning,
             stacklevel=2,
         )
-        aad = None
-    else:
-        raise BlackBoxError(f"unsupported black-box entry version {version!r}")
     try:
-        blob = _unmb64(entry["ciphertext"])
-    except (ValueError, TypeError) as exc:
-        raise BlackBoxError("ciphertext is not valid multibase") from exc
-    if len(blob) < 12 + 16:
-        raise BlackBoxError("ciphertext too short")
-    nonce, ciphertext = blob[:12], blob[12:]
-    try:
-        plaintext = AESGCM(key).decrypt(nonce, ciphertext, aad)
-    except Exception as exc:  # noqa: BLE001 - decryption failure (wrong key/tampered)
-        raise BlackBoxError(f"decryption failed: {exc}") from exc
-    return json.loads(plaintext.decode("utf-8"))
+        return _core.call("blackbox_open_entry", {"entry": entry, "key": _core.b64(key)})
+    except (_core.CoreError, TypeError, ValueError) as exc:
+        raise BlackBoxError(_message(exc)) from exc
 
 
 def verify_blackbox_chain(
     entries: List[Dict[str, Any]],
     genesis_prev_hash: str = GENESIS_PREV_HASH,
+    *,
+    limits: Any = None,
 ) -> "tuple[bool, Optional[str]]":
     """Verify the hash links over (encrypted) entries.
 
@@ -187,29 +151,18 @@ def verify_blackbox_chain(
     scratch: check the log against a signed head
     (:func:`verify_blackbox_head` or :func:`verify_chain_against_head`) for
     that. Malformed input returns (False, reason) and never raises.
+
+    ``limits`` (a :class:`vouch.policy.Policy` or its ``robotics`` section)
+    raises or lowers the input limit (64 MiB and 1,000,000 entries by
+    default); for a longer log use :mod:`vouch.profiles.robotics.segments`.
     """
     if not isinstance(entries, list):
         return False, "entries is not a list"
-    big = input_too_large(entries, MAX_LOG_BYTES)
-    if big:
-        return False, big
-    prev = genesis_prev_hash
-    for i, entry in enumerate(entries):
-        if not isinstance(entry, dict):
-            return False, f"entry {i} is not an object"
-        seq = entry.get("seq")
-        if not is_strict_int(seq) or seq != i:
-            return False, f"entry {i} seq mismatch"
-        if entry.get("prevHash") != prev:
-            return False, f"entry {i} prevHash does not link"
-        try:
-            expected = _entry_hash(entry)
-        except Exception:  # noqa: BLE001 - an entry JCS refuses cannot be valid
-            return False, f"entry {i} cannot be canonicalized"
-        if not isinstance(entry.get("entryHash"), str) or entry.get("entryHash") != expected:
-            return False, f"entry {i} entryHash mismatch (tampered)"
-        prev = entry["entryHash"]
-    return True, None
+    return _verdict(
+        "verify_blackbox_chain",
+        {"entries": entries, "genesisPrevHash": genesis_prev_hash},
+        limits=limits,
+    )
 
 
 def verify_chain_against_head(
@@ -218,24 +171,50 @@ def verify_chain_against_head(
     head: Any,
     count: Any,
     genesis_prev_hash: str = GENESIS_PREV_HASH,
+    limits: Any = None,
 ) -> "tuple[bool, Optional[str]]":
     """Verify the hash links AND that the log ends at a known head.
 
     ``head`` and ``count`` come from something signed (a head credential, a
     safety-record summary, a perception attestation). A log cut short, extended
     or rebuilt does not end at that head with that many entries.
+
+    ``limits`` (a :class:`vouch.policy.Policy` or its ``robotics`` section)
+    raises or lowers the input limit (64 MiB and 1,000,000 entries by
+    default); for a longer log use :mod:`vouch.profiles.robotics.segments`.
     """
-    ok, why = verify_blackbox_chain(entries, genesis_prev_hash)
-    if not ok:
-        return False, why
-    if not is_strict_int(count) or count < 0:
-        return False, "anchored count is not a non-negative integer"
-    if len(entries) != count:
-        return False, f"log has {len(entries)} entries, the signed head says {count}"
-    last = entries[-1]["entryHash"] if entries else genesis_prev_hash
-    if not isinstance(head, str) or last != head:
-        return False, "log does not end at the signed head"
-    return True, None
+    if not isinstance(entries, list):
+        return False, "entries is not a list"
+    return _verdict(
+        "verify_chain_against_head",
+        {
+            "params": {
+                "entries": entries,
+                "head": head,
+                "count": count,
+                "genesisPrevHash": genesis_prev_hash,
+            }
+        },
+        limits=limits,
+    )
+
+
+def _message(exc: BaseException) -> str:
+    from vouch._corecall import message
+
+    return message(exc)
+
+
+def _verdict(
+    name: str, request: Dict[str, Any], now: Any = None, limits: Any = None
+) -> "tuple[bool, Optional[str]]":
+    """An ``{ok, reason}`` answer of the core as ``(ok, reason)``; a request the
+    core refuses is ``(False, why)``."""
+    try:
+        res = _core.call(name, {**request, **_core.now_field(now)}, limits)
+    except (_core.CoreError, TypeError, ValueError, RecursionError) as exc:
+        return False, _message(exc)
+    return bool(res["ok"]), res.get("reason")
 
 
 def build_blackbox_head(
@@ -258,17 +237,17 @@ def build_blackbox_head(
     if not isinstance(head, str) or not is_strict_int(entry_count) or entry_count < 0:
         raise BlackBoxError("pass a log, or a head string and a non-negative entry_count")
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    robot_did = robot_signer.get_did()
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", BLACKBOX_HEAD_TYPE],
-        "issuer": robot_did,
+    params: Dict[str, Any] = {
+        "robotDid": robot_signer.get_did(),
+        "logHead": head,
+        "entryCount": entry_count,
         "validFrom": _iso(issued),
-        "credentialSubject": {"id": robot_did, "logHead": head, "entryCount": entry_count},
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, robot_signer)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call(
+        "build_blackbox_head", {"robotSeed": _core.seed_of(robot_signer), "params": params}
+    )
 
 
 def verify_blackbox_head(
@@ -279,6 +258,7 @@ def verify_blackbox_head(
     genesis_prev_hash: str = GENESIS_PREV_HASH,
     now: Optional[Union[datetime, str]] = None,
     robot_did: Optional[str] = None,
+    limits: Any = None,
 ) -> "tuple[bool, Optional[str]]":
     """Verify a log against the robot's signed head.
 
@@ -291,23 +271,28 @@ def verify_blackbox_head(
     Returns:
         (ok, reason).
     """
-    res = verify_robotics_credential(
-        credential,
-        robot_public_key,
-        BLACKBOX_HEAD_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        issuer_did=robot_did,
-    )
-    if not res.ok:
-        return False, res.reason
-    if res.subject.get("id") != res.issuer:
-        return False, "head is not issued by the robot it describes"
-    return verify_chain_against_head(
-        entries,
-        head=res.subject.get("logHead"),
-        count=res.subject.get("entryCount"),
-        genesis_prev_hash=genesis_prev_hash,
+    key = _core.issuer_key(credential, robot_public_key, issuer_did=robot_did)
+    if key is None:
+        return False, "no usable key for the robot"
+    if not isinstance(entries, list):
+        return False, "entries is not a list"
+    try:
+        now_req = _core.now_field(now)
+    except ValueError:
+        return False, "now or clock skew is not acceptable"
+    return _verdict(
+        "verify_blackbox_head",
+        {
+            "params": {
+                "head": credential,
+                "entries": entries,
+                "genesisPrevHash": genesis_prev_hash,
+            },
+            "robotPub": key[0],
+            "issuerDid": key[1],
+            **now_req,
+        },
+        limits=limits,
     )
 
 
@@ -335,24 +320,20 @@ def build_killswitch_credential(
     """
     check_valid_seconds(valid_seconds)
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {
-        "id": target,
-        "command": command,
+    params: Dict[str, Any] = {
+        "issuerDid": authority_signer.get_did(),
+        "target": target,
         "reason": reason,
-        "issuedBy": authority_signer.get_did(),
-    }
-    if scope is not None:
-        subject["scope"] = list(scope)
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", KILLSWITCH_TYPE],
-        "issuer": authority_signer.get_did(),
+        "command": command,
+        "scope": None if scope is None else list(scope),
         "validFrom": _iso(issued),
-        "credentialSubject": subject,
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, authority_signer)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call(
+        "build_killswitch_credential",
+        {"authoritySeed": _core.seed_of(authority_signer), "params": params},
+    )
 
 
 def verify_killswitch_credential(
@@ -379,19 +360,28 @@ def verify_killswitch_credential(
     Returns:
         (ok, credentialSubject).
     """
-    res = verify_robotics_credential(
-        credential,
-        public_key,
-        KILLSWITCH_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        trusted_issuers=trusted_authorities,
+    trusted = None
+    if trusted_authorities is not None:
+        members = issuer_set(trusted_authorities)
+        if members is None:
+            return False, None
+        trusted = sorted(members)
+    key = _core.issuer_key(credential, public_key)
+    if key is None:
+        return False, None
+    subject = _core.check(
+        "verify_killswitch_credential",
+        {
+            "credential": credential,
+            "publicKey": key[0],
+            "issuerDid": key[1],
+            "trustedAuthorities": trusted,
+        },
+        now,
     )
-    if not res.ok:
+    if not isinstance(subject, dict):
         return False, None
-    if res.subject.get("issuedBy", res.issuer) != res.issuer:
-        return False, None
-    return True, res.subject
+    return True, subject
 
 
 def _iso(dt: datetime) -> str:

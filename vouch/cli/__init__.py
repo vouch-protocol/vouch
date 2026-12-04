@@ -8,6 +8,7 @@ and configuring git for cryptographic commit signing.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import sys
 import json
 import os
@@ -18,7 +19,7 @@ import webbrowser
 import hashlib
 import base64
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
 
 from jwcrypto import jwk
 from cryptography.hazmat.primitives import serialization
@@ -31,9 +32,10 @@ from vouch.delegation.grants import (
     SUB_GRANT_NOTE,
     is_grant_intent,
 )
-from vouch.verifier import REASON_NO_KEY, verify as resolve_and_verify
+from vouch.verifier import REASON_NO_KEY, REASON_UNPINNED_DID_KEY, verify as resolve_and_verify
 from vouch.keys import (
     MLDSA44,
+    SLHDSA128,
     IdentityError,
     IdentityExistsError,
     IdentityLockedError,
@@ -174,6 +176,72 @@ def _write_key_file(km: KeyManager, keys: KeyPair) -> Optional[str]:
     return path
 
 
+def _refresh_key_file(
+    km: KeyManager, did: str, passphrase: Optional[str]
+) -> Tuple[Optional[str], bool]:
+    """Bring the identity's key file, when it has one, up to date with the
+    saved identity, so a post-quantum key added later is in the file too.
+
+    The file is rewritten only when it holds this identity's Ed25519 key and
+    either no post-quantum key or the same one. The new file replaces the old
+    one in a single step and is readable only by its owner. A file that is a
+    link, cannot be read, or holds other keys is left as it is (the reason is
+    printed). Returns (the path when the file now holds the identity's keys,
+    whether it was rewritten).
+    """
+    from vouch.keys import keyfile
+
+    path = _key_file_path(km, did)
+    if not os.path.lexists(path):
+        return None, False
+    if os.path.islink(path) or not os.path.isfile(path):
+        print(
+            f"Warning: {path} is not a plain file, so it was left as it is. "
+            "Write a new key file with `vouch keys convert`.",
+            file=sys.stderr,
+        )
+        return None, False
+    wanted = keyfile.from_key_pair(km.load_identity(did, passphrase))
+    try:
+        current = keyfile.load(path)
+    except (keyfile.KeyFileError, OSError, ValueError) as e:
+        print(f"Warning: the key file {path} was left as it is ({e})", file=sys.stderr)
+        return None, False
+    if current.did != wanted.did or current.ed25519_seed != wanted.ed25519_seed:
+        print(
+            f"Warning: the key file {path} holds a different key, so it was left as it is.",
+            file=sys.stderr,
+        )
+        return None, False
+    if (current.mldsa44 is not None and current.mldsa44 != wanted.mldsa44) or (
+        current.slhdsa128 is not None and current.slhdsa128 != wanted.slhdsa128
+    ):
+        print(
+            f"Warning: the key file {path} holds a different post-quantum key, so it was "
+            "left as it is.",
+            file=sys.stderr,
+        )
+        return None, False
+    owner_only = (os.stat(path).st_mode & 0o077) == 0
+    if current.mldsa44 == wanted.mldsa44 and current.slhdsa128 == wanted.slhdsa128 and owner_only:
+        return path, False
+    folder = os.path.dirname(path)
+    temp = os.path.join(folder, f".{os.path.basename(path)}.{os.getpid()}.{os.urandom(4).hex()}")
+    try:
+        keyfile.save(temp, wanted)
+        with open(temp, "rb") as f:
+            os.fsync(f.fileno())
+        os.replace(temp, path)
+    except OSError as e:
+        try:
+            os.unlink(temp)
+        except OSError:
+            pass
+        print(f"Warning: the key file {path} was not updated ({e})", file=sys.stderr)
+        return None, False
+    return path, True
+
+
 def _print_key_file_note(path: Optional[str], locked: bool, file=None) -> None:
     """How to point VOUCH_KEY (or the sidecar's --key) at this identity."""
     file = file or sys.stdout
@@ -205,6 +273,11 @@ def _keep_existing_identity(did: str, args: argparse.Namespace) -> int:
         )
         return 1
     print(f"An identity for {did} already exists. Its key is kept.")
+    if not add_only:
+        print(
+            "   For a second identity, use --domain, or a folder of its own: "
+            "VOUCH_DIR=~/.vouch-second vouch init (see vouch init --help)."
+        )
     # A passphrase in the environment is for a locked identity only.
     passphrase = passphrase_from_env() if km.is_locked(did) else None
     try:
@@ -235,7 +308,31 @@ def _keep_existing_identity(did: str, args: argparse.Namespace) -> int:
         print("It already has a post-quantum key.")
     else:
         print("✅ Added a post-quantum key (ML-DSA-44) and saved it with the identity.")
+    if getattr(args, "slh_dsa", False):
+        try:
+            had_slh = km.load_identity(did, passphrase).key_for(SLHDSA128) is not None
+            if not had_slh:
+                km.ensure_slhdsa128_key(did, passphrase)
+        except Exception as e:
+            print(f"❌ Error adding the SLH-DSA key: {e}", file=sys.stderr)
+            return 1
+        if had_slh:
+            print("It already has an SLH-DSA key.")
+        else:
+            print(
+                "✅ Added an SLH-DSA key (SLH-DSA-SHA2-128s, #key-3) and saved it with the "
+                "identity."
+            )
     print(f"Saved at: {km._get_filename(did)}")
+    # A key file written before the post-quantum key was added gets it now.
+    try:
+        refreshed, rewritten = _refresh_key_file(km, did, passphrase)
+    except Exception as e:  # noqa: BLE001 - the identity itself is saved
+        print(f"Warning: the key file was not updated ({e})", file=sys.stderr)
+        refreshed, rewritten = None, False
+    if rewritten:
+        count = "all three keys" if getattr(args, "slh_dsa", False) else "both keys"
+        print(f"Updated the key file, which now holds {count}: {refreshed}")
     if passphrase is None:
         # An unlocked identity saved before key files existed gets one now.
         existing = _key_file_path(km, did)
@@ -368,6 +465,24 @@ def _make_keys(did: Optional[str], post_quantum: bool) -> Tuple[KeyPair, bool]:
         return generate_identity(domain), True
 
 
+class _DropPlaintextNotice(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return "WITHOUT a password" not in str(record.msg)
+
+
+@contextlib.contextmanager
+def _quiet_plaintext_log() -> Iterator[None]:
+    """Hold back the keystore's log line about a key saved without a
+    passphrase, for a command that prints its own warning."""
+    target = logging.getLogger("vouch.keys")
+    notice = _DropPlaintextNotice()
+    target.addFilter(notice)
+    try:
+        yield
+    finally:
+        target.removeFilter(notice)
+
+
 def _save_new_identity(
     km: KeyManager, keys: KeyPair, args: argparse.Namespace, out
 ) -> Tuple[bool, bool]:
@@ -395,7 +510,10 @@ def _save_new_identity(
             print("❌ Error: Passphrases do not match", file=sys.stderr)
             return False, False
     try:
-        km.create_identity(keys, passphrase or None)
+        # The CLI says itself that the key is saved without a passphrase, so
+        # the keystore's own log line about it is held back (said once).
+        with _quiet_plaintext_log():
+            km.create_identity(keys, passphrase or None)
     except IdentityExistsError:
         raise
     except Exception as e:
@@ -621,7 +739,8 @@ def _init_webvh(args: argparse.Namespace) -> int:
         with open(log_path, "xb") as f:
             wrote_log = True
             f.write(log)
-        km.create_identity(keys, passphrase if passphrase else None)
+        with _quiet_plaintext_log():
+            km.create_identity(keys, passphrase if passphrase else None)
     except Exception as e:
         # Remove only the log this run wrote, and only when no identity
         # was saved with it.
@@ -746,6 +865,9 @@ def cmd_init(args: argparse.Namespace) -> int:
                 "❌ Error: --add-post-quantum-key works on a saved identity, not --env",
                 file=sys.stderr,
             )
+            return 1
+        if getattr(args, "slh_dsa", False) and not add_only:
+            print("❌ Error: --slh-dsa goes with --add-post-quantum-key", file=sys.stderr)
             return 1
 
         # The DID: did:web for --domain, the given one for --did, and otherwise
@@ -962,14 +1084,16 @@ def _own_did_key_if_different(private_key: str, did: str) -> Optional[str]:
     return own if own != did else None
 
 
-def _ephemeral_identity(domain: str = "") -> Tuple[str, str]:
-    """A throwaway identity for VOUCH_KEY=ephemeral (or ephemeral:<domain>):
-    a fresh key made for this run and never saved. Says so on stderr."""
+def _ephemeral_identity(domain: str = "", source: str = "VOUCH_KEY") -> Tuple[str, str]:
+    """A throwaway identity for VOUCH_KEY=ephemeral (or ephemeral:<domain>, or
+    the same in --key): a fresh key made for this run and never saved. Says so
+    on stderr."""
     from vouch.keys import generate_identity
 
     keys = generate_identity(domain=domain or None)
+    named = "VOUCH_KEY=ephemeral" if source == "VOUCH_KEY" else "--key ephemeral"
     print(
-        f"Note: VOUCH_KEY=ephemeral, so this signs with a throwaway identity ({keys.did}) "
+        f"Note: {named}, so this signs with a throwaway identity ({keys.did}) "
         "made for this run only and never saved. Nothing it signs can be tied to you later. "
         "Run `vouch init` for an identity that lasts.",
         file=sys.stderr,
@@ -977,8 +1101,61 @@ def _ephemeral_identity(domain: str = "") -> Tuple[str, str]:
     return keys.private_key_jwk, keys.did
 
 
+#: The help for a signing command's --key.
+_KEY_OPTION_HELP = (
+    "Where the signing key is, in the VOUCH_KEY forms: a key file path, keyring:<did>, "
+    "or ephemeral[:<domain>]. The key itself is never taken on the command line "
+    "(default: VOUCH_KEY, else the saved identity)"
+)
+
+#: The refusal for a key typed on the command line. It never repeats the value.
+_KEY_OPTION_INLINE = (
+    "--key takes where the key is, never the key itself: a key typed on the command line "
+    "is kept in shell history and shown in the process list. Give a key file path "
+    "(`vouch keys convert` writes one), keyring:<did> or ephemeral, or put the key in "
+    "VOUCH_KEY"
+)
+
+
+def _key_option_spec(value: str) -> Any:
+    """Read a signing command's --key, which takes the VOUCH_KEY forms that say
+    where the key is: a key file path, keyring:<did>, or ephemeral[:<domain>].
+
+    A key given inline (a JWK, a private Multikey, or anything that looks like
+    raw key material) is refused, and so is kms: (only the sidecar signs with a
+    cloud key).
+
+    Raises:
+      KeySourceError: the value is not one of those forms; the message never
+        repeats it.
+    """
+    from vouch.keys.source import RAW_KEY_MESSAGE, KeySourceError, parse_key_spec
+
+    text = value.strip()
+    if text.startswith(("{", "[", '"')):
+        raise KeySourceError(_KEY_OPTION_INLINE)
+    if text.startswith("z") and os.sep not in text and not os.path.exists(text):
+        # A private Multikey given inline, as VOUCH_KEY would read it.
+        raise KeySourceError(_KEY_OPTION_INLINE)
+    try:
+        spec = parse_key_spec(text)
+    except KeySourceError as e:
+        if str(e) == RAW_KEY_MESSAGE:
+            raise KeySourceError(_KEY_OPTION_INLINE) from None
+        raise KeySourceError(str(e).replace("VOUCH_KEY", "--key", 1)) from None
+    if spec.kind == "inline":
+        raise KeySourceError(_KEY_OPTION_INLINE)
+    if spec.kind == "kms":
+        raise KeySourceError(
+            "--key kms: is a cloud key, which only `vouch sidecar` signs with; use a key "
+            "file, keyring:<did> or ephemeral"
+        )
+    return spec
+
+
 def _signing_identity(args: argparse.Namespace) -> Optional[Tuple[str, str]]:
-    """The (private key JWK, DID) to sign with: --key/--did, else the key
+    """The (private key JWK, DID) to sign with: the key --key names (a key file
+    path, keyring:<did> or ephemeral, never the key itself), else the key
     VOUCH_KEY names (with --did, VOUCH_DID, the DID its file names, or its
     did:key; VOUCH_KEY may also be keyring:<did>, an OS keyring entry), else
     the saved identity that --did or VOUCH_DID names, or the only one in the
@@ -986,32 +1163,37 @@ def _signing_identity(args: argparse.Namespace) -> Optional[Tuple[str, str]]:
     there is none (the error is already printed)."""
     from vouch.keys.source import KeySourceError, did_key_for, key_spec, load_private_key
 
-    private_key = args.key
+    key_option = getattr(args, "key", None)
+    key_source = "--key" if key_option else "VOUCH_KEY"
+    private_key: Optional[str] = None
     key_did: Optional[str] = None
-    if not private_key:
-        try:
-            spec = key_spec()
-            if spec is not None and spec.kind == "ephemeral":
-                return _ephemeral_identity(spec.value)
-            if spec is not None and spec.kind == "kms":
-                print(
-                    "Error: VOUCH_KEY=kms: is a cloud key, which only `vouch sidecar` signs "
-                    "with; use a key file, an inline key or keyring:<did>",
-                    file=sys.stderr,
-                )
-                return None
-            elif spec is not None:
-                private_key, key_did = load_private_key(spec, passphrase_from_env())
-                key_did = key_did or did_key_for(private_key)
-        except KeySourceError as e:
-            print(f"Error: {e}", file=sys.stderr)
+    try:
+        spec = _key_option_spec(key_option) if key_option else key_spec()
+        if spec is not None and spec.kind == "ephemeral":
+            return _ephemeral_identity(spec.value, key_source)
+        if spec is not None and spec.kind == "kms":
+            print(
+                "Error: VOUCH_KEY=kms: is a cloud key, which only `vouch sidecar` signs "
+                "with; use a key file, an inline key or keyring:<did>",
+                file=sys.stderr,
+            )
             return None
+        elif spec is not None:
+            try:
+                private_key, key_did = load_private_key(spec, passphrase_from_env())
+            except KeySourceError as e:
+                if key_option:
+                    raise KeySourceError(str(e).replace("VOUCH_KEY", "--key", 1)) from None
+                raise
+            key_did = key_did or did_key_for(private_key)
+    except KeySourceError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return None
     if private_key:
-        did = args.did or os.environ.get("VOUCH_DID") or (None if args.key else key_did)
+        did = args.did or os.environ.get("VOUCH_DID") or key_did
         if not did:
             print("Error: Missing DID. Set VOUCH_DID or use --did", file=sys.stderr)
             return None
-        key_source = "--key" if args.key else "VOUCH_KEY"
         own = _own_did_key_if_different(private_key, did)
         if own:
             did_source = "--did" if args.did else "VOUCH_DID"
@@ -1043,6 +1225,41 @@ def _signing_identity(args: argparse.Namespace) -> Optional[Tuple[str, str]]:
     return keys.private_key_jwk, keys.did
 
 
+#: A plain `vouch sign` message that reads as an action name (one word, such
+#: as read, send_email or calendar.read) is signed as that action.
+_ACTION_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.:/-]{0,127}")
+
+#: The action a free-text message is signed under.
+MESSAGE_ACTION = "sign_message"
+
+
+def _intent_for_message(message: str) -> Optional[Dict[str, Any]]:
+    """The intent `vouch sign` signs for a plain (not --json) message.
+
+    A message that reads as an action name is that action. Any other text is
+    a statement: it is signed as the action ``sign_message`` with the text as
+    its resource, and a note on stderr says so. An empty message is refused.
+    None on error (the error is printed).
+    """
+    text = message.strip()
+    if not text:
+        print(
+            "Error: the message is empty. Give an action name (vouch sign read), a message to "
+            'sign (vouch sign "the report is final"), or a whole intent with --json',
+            file=sys.stderr,
+        )
+        return None
+    if _ACTION_NAME.fullmatch(text):
+        return {"action": text}
+    print(
+        f"Note: the message is not an action name, so it is signed as the action "
+        f"{MESSAGE_ACTION} with the message as its resource. Use --json to sign a whole "
+        "intent.",
+        file=sys.stderr,
+    )
+    return {"action": MESSAGE_ACTION, "resource": message}
+
+
 def cmd_sign(args: argparse.Namespace) -> int:
     """Sign a message or JSON payload."""
     identity = _signing_identity(args)
@@ -1060,10 +1277,19 @@ def cmd_sign(args: argparse.Namespace) -> int:
                 print(f"Error: Invalid JSON message: {e}", file=sys.stderr)
                 return 1
         else:
-            intent = {"action": args.message}
+            intent = _intent_for_message(args.message)
+            if intent is None:
+                return 1
 
         # A Vouch Credential requires action, target, and resource. Fill any
         # that the caller did not provide with sensible defaults.
+        if not isinstance(intent, dict):
+            print(
+                "Error: with --json the message must be an intent, a JSON object such as "
+                '{"action": "read", "target": "calendar", "resource": "calendar:today"}',
+                file=sys.stderr,
+            )
+            return 1
         intent.setdefault("action", "sign")
         intent.setdefault("target", did)
         intent.setdefault("resource", intent["action"])
@@ -1317,6 +1543,19 @@ def _credential_issuer(credential: Any) -> str:
     return issuer if isinstance(issuer, str) else "the issuer"
 
 
+def _proof_suites_of(credential: Any) -> List[str]:
+    """The cryptosuites named by a credential's proofs (none for one that is
+    not a JSON object)."""
+    if isinstance(credential, str):
+        try:
+            credential = json.loads(credential)
+        except ValueError:
+            return []
+    proof = credential.get("proof") if isinstance(credential, dict) else None
+    members = proof if isinstance(proof, list) else [proof]
+    return [m.get("cryptosuite") for m in members if isinstance(m, dict)]
+
+
 def cmd_verify(args: argparse.Namespace) -> int:
     """Verify a Vouch Credential.
 
@@ -1324,7 +1563,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
     credential's issuer. Otherwise each signer's key comes from its DID
     (did:key offline, did:web from its DID document, did:webvh from its
     DID log), except a did:web identity saved in the local keystore: its
-    saved public key is used, and the output says so. A did:webvh log is
+    saved public key is used, and the output says so. A did:key issuer is
+    trusted only when it is pinned: --key, --trust (or trust.roots), or an
+    identity saved in the local keystore. A did:webvh log is
     read from a --did-log file, or from beside a did:webvh identity saved by
     `vouch init --webvh`, before it is fetched; the log is checked either
     way, and the output says where it came from.
@@ -1362,11 +1603,19 @@ def cmd_verify(args: argparse.Namespace) -> int:
         # they were used, and every DID whose key was looked up.
         from_keystore: List[str] = []
         looked_up: List[str] = []
+        # The did:key identities saved in the local keystore that were used:
+        # saving one is pinning it on this machine.
+        saved_did_keys: List[str] = []
 
         def keystore_key(did: Any) -> Optional[str]:
             if not isinstance(did, str):
                 return None
             looked_up.append(did)
+            if km is not None and did.startswith("did:key:"):
+                key = km.get_public_key(did)
+                if key and did not in saved_did_keys:
+                    saved_did_keys.append(did)
+                return key
             if km is None or not did.startswith("did:web:"):
                 return None
             key = km.get_public_key(did)
@@ -1382,6 +1631,17 @@ def cmd_verify(args: argparse.Namespace) -> int:
             passphrase = passphrase_from_env() if km.is_locked(did) else None
             try:
                 return km.post_quantum_public_key(did, passphrase)
+            except (FileNotFoundError, IdentityError):
+                return None
+
+        def keystore_slhdsa128_key(did: Any) -> Optional[str]:
+            if km is None or not isinstance(did, str) or not did.startswith("did:web:"):
+                return None
+            if km.get_public_key(did) is None:
+                return None
+            passphrase = passphrase_from_env() if km.is_locked(did) else None
+            try:
+                return km.slhdsa128_public_key(did, passphrase)
             except (FileNotFoundError, IdentityError):
                 return None
 
@@ -1448,11 +1708,24 @@ def cmd_verify(args: argparse.Namespace) -> int:
         # remember nothing from one run to the next: this inspection check
         # does not use one (and so it can also show a long-lived credential
         # such as a certificate).
+        # A post-quantum key a lookup answers makes its proof required. The
+        # local keystore answers only for a credential that carries that
+        # proof: a saved identity also signs classical credentials (with the
+        # key `vouch init --env` exports), and this inspection check reads
+        # those as they are.
+        carried = _proof_suites_of(credential)
         outcome = resolve_and_verify(
             credential,
             public_key=public_key or None,
             key_resolver=keystore_key,
-            mldsa44_key_resolver=keystore_post_quantum_key,
+            mldsa44_key_resolver=(
+                keystore_post_quantum_key
+                if {"mldsa44-jcs-2024", "mldsa44-jcs-2026"} & set(carried)
+                else None
+            ),
+            slhdsa128_key_resolver=(
+                keystore_slhdsa128_key if "slhdsa128-jcs-2024" in carried else None
+            ),
             trusted_roots=trusted_roots,
             replay_store=False,
             did_log_fetcher=did_log_fetcher if local_logs else None,
@@ -1461,7 +1734,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         issuer = _credential_issuer(credential)
         if public_key:
             key_source = "the key you supplied"
-        elif issuer in from_keystore:
+        elif issuer in from_keystore or issuer in saved_did_keys:
             key_source = "your local keystore"
         else:
             key_source = "the issuer's DID"
@@ -1530,6 +1803,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
         chain_issuers = _chain_issuers(credential)
         if reason == REASON_NO_KEY:
             lines = _no_key_lines(issuer, "this credential", can_pass_key=True)
+        elif reason == REASON_UNPINNED_DID_KEY:
+            lines = [
+                f"   Reason: {reason}",
+                "   Anyone can make a did:key, so this check trusts one only when you name it:",
+                f"   pass --key with its public key, or --trust {issuer}",
+                f"   (or run `vouch trust {issuer}` to trust it from now on)",
+            ]
         elif reason == "delegation_issuer_key_unresolved":
             # Grants are checked root first, and each one's key is looked up
             # just before it is checked, so the last chain issuer looked up is
@@ -1671,6 +1951,76 @@ def cmd_policy(args: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_history(args: argparse.Namespace) -> int:
+    """Show one agent's history from the local sources named, each record
+    checked. Exit 1 when any record failed its check, 2 on bad input."""
+    from vouch.accountability.history import (
+        FAILED,
+        build_history,
+        history_json,
+        render_table,
+    )
+
+    keys: Dict[str, str] = {}
+    for item in args.key or []:
+        did, sep, key = item.partition("=")
+        if not sep or not did.startswith("did:") or not key:
+            print("Error: --key takes DID=PUBLIC_KEY (a Multikey or JWK)", file=sys.stderr)
+            return 2
+        keys[did] = key
+    audit = list(args.audit_trail or [])
+    flights = list(args.flight_recorder or [])
+    validators = list(args.validator_dir or [])
+    if not (audit or flights or args.transparency or args.grants or validators or args.vouchers):
+        # Nothing named: the places this machine keeps them by default.
+        default_flight = os.path.join(
+            os.path.expanduser("~"), ".vouch", "logs", "flight_recorder.log"
+        )
+        if os.path.isfile(default_flight):
+            flights.append(default_flight)
+        try:
+            from vouch.keys import KEYS_DIR
+
+            # Where `vouch validator` keeps its data by default: next to the keystore.
+            default_validator = os.path.join(
+                os.path.dirname(os.path.abspath(KEYS_DIR)), "validator"
+            )
+        except Exception:  # noqa: BLE001 - no key directory configured
+            default_validator = None
+        if default_validator and os.path.isdir(default_validator):
+            validators.append(default_validator)
+        if not flights and not validators:
+            print(
+                "Error: name at least one source: --audit-trail, --flight-recorder, "
+                "--transparency, --grants, --validator-dir or --vouchers",
+                file=sys.stderr,
+            )
+            return 2
+    try:
+        records = build_history(
+            args.did,
+            audit_trails=audit,
+            audit_heads=args.audit_head or [],
+            audit_head_key=args.audit_head_key,
+            audit_head_signers=args.audit_head_signer or [],
+            flight_recorders=flights,
+            transparency=args.transparency or [],
+            grants=args.grants or [],
+            validator_dirs=validators,
+            vouchers=args.vouchers or [],
+            keys=keys,
+            log_public_key=args.log_key,
+        )
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(history_json(args.did, records), indent=2))
+    else:
+        sys.stdout.write(render_table(args.did, records))
+    return 1 if any(r.status == FAILED for r in records) else 0
+
+
 def cmd_whoami(args: argparse.Namespace) -> int:
     """Print the DID the CLI signs as, on one line.
 
@@ -1708,7 +2058,8 @@ def cmd_did_document(args: argparse.Namespace) -> int:
     The document lists the Ed25519 key as #key-1. With --post-quantum it also
     lists the identity's post-quantum key as #key-2; verifiers then require a
     post-quantum proof on everything the DID signs, so that is for an identity
-    that signs with both proofs (for example `vouch sidecar --hybrid`). A
+    that signs with both proofs (for example a sidecar whose policy file sets
+    `signing.hybrid`). A
     did:key needs no document.
     """
     from vouch.tools.onboard import _saved_post_quantum_public_key, build_did_document
@@ -1754,11 +2105,23 @@ def cmd_did_document(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
-    document = build_did_document(did, public_key, post_quantum_key)
+    slhdsa128_key = None
+    if post_quantum_key:
+        try:
+            passphrase = passphrase_from_env() if km.is_locked(did) else None
+            slhdsa128_key = km.slhdsa128_public_key(did, passphrase or None)
+        except (IdentityError, FileNotFoundError):
+            slhdsa128_key = None
+    document = build_did_document(did, public_key, post_quantum_key, slhdsa128_key)
     notes = [f"Host it at: {_did_web_url(did)}"]
     if post_quantum_key:
         notes.append(
             "It lists the post-quantum key (#key-2), so verifiers require a post-quantum "
+            "proof on everything this DID signs."
+        )
+    if slhdsa128_key:
+        notes.append(
+            "It lists the SLH-DSA key (#key-3) too, so verifiers also require the SLH-DSA "
             "proof on everything this DID signs."
         )
 
@@ -1871,7 +2234,8 @@ def cmd_root_init(args: argparse.Namespace) -> int:
             return 1
 
     try:
-        km.save_identity(keys, passphrase if passphrase else None)
+        with _quiet_plaintext_log():
+            km.save_identity(keys, passphrase if passphrase else None)
         print(f"Root identity saved to: {km._get_filename(keys.did)}")
         if not passphrase:
             print("Warning: root key saved in plain text. Use a passphrase to encrypt it.")
@@ -2089,7 +2453,8 @@ def cmd_agent_enroll(args: argparse.Namespace) -> int:
                 return 1
 
         try:
-            km.create_identity(agent_keys, passphrase if passphrase else None)
+            with _quiet_plaintext_log():
+                km.create_identity(agent_keys, passphrase if passphrase else None)
         except Exception as e:
             print(f"Error saving agent identity: {e}", file=sys.stderr)
             return 1
@@ -2611,21 +2976,15 @@ def cmd_media_sign(args: argparse.Namespace) -> int:
 def _media_signing_identity(args: argparse.Namespace) -> Optional[Tuple[str, str]]:
     """The (private key JWK, DID) `vouch media sign` signs with.
 
-    --key signs with that key (its did:key unless --did or VOUCH_DID names
-    the DID). Otherwise it is the identity the other signing commands use:
+    --key signs with the key it names (a key file path, keyring:<did> or
+    ephemeral; its did:key unless --did, VOUCH_DID or the key file names the
+    DID). Otherwise it is the identity the other signing commands use:
     VOUCH_KEY, else the saved identity (--did or VOUCH_DID picks one). With
     none of these, and no identity saved, it signs with a throwaway identity
     and says so plainly. None when there is an error (already printed).
     """
-    from vouch.keys.source import did_key_for
-
     if args.key:
-        try:
-            did = args.did or os.environ.get("VOUCH_DID") or did_key_for(args.key)
-        except Exception:
-            print("Error: --key is not a private Ed25519 JWK", file=sys.stderr)
-            return None
-        return args.key, did
+        return _signing_identity(args)
     named = (
         bool((os.environ.get("VOUCH_KEY") or "").strip())
         or bool(args.did)
@@ -3196,6 +3555,7 @@ def cmd_run(args) -> int:
         protect=tuple(args.protect),
         drop_env=tuple(args.drop_env),
         system_paths=not args.no_system_paths,
+        allow_local_services=args.allow_local_services,
     )
     try:
         if args.plan:
@@ -3207,6 +3567,7 @@ def cmd_run(args) -> int:
             policy,
             allow_unfenced=args.allow_unfenced,
             report_path=args.report,
+            notice=lambda message: print(f"vouch run: {message}", file=sys.stderr),
         )
     except fence.FenceCommandNotFoundError as e:
         print(f"vouch run: {e}", file=sys.stderr)
@@ -3357,6 +3718,26 @@ def cmd_keys_convert(args: argparse.Namespace) -> int:
     return 0
 
 
+#: `vouch init --help`: where identities are kept, and how to make a second one.
+_INIT_EPILOG = """\
+Identities are kept in $VOUCH_DIR/keys (default ~/.vouch/keys). Running init
+again keeps the did:key identity already there. For a second identity, either
+give it a domain (vouch init --domain your.domain), or keep it in its own
+folder with VOUCH_DIR, and set the same VOUCH_DIR on every command that signs
+as it:
+
+    VOUCH_DIR=~/.vouch-second vouch init
+    VOUCH_DIR=~/.vouch-second vouch sign read
+"""
+
+
+def _package_version() -> str:
+    """The installed vouch-protocol version."""
+    import vouch
+
+    return str(getattr(vouch, "__version__", "unknown"))
+
+
 def main(argv: "list[str] | None" = None) -> int:
     """Main entry point for the CLI.
 
@@ -3368,6 +3749,12 @@ def main(argv: "list[str] | None" = None) -> int:
         prog="vouch", description="Vouch Protocol CLI - Identity & Reputation for AI Agents"
     )
     parser.add_argument("-v", "--verbose", action="store_true", help="Enable verbose output")
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"vouch-protocol {_package_version()}",
+        help="Print the installed vouch-protocol version and exit",
+    )
 
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
@@ -3375,6 +3762,8 @@ def main(argv: "list[str] | None" = None) -> int:
     p_init = subparsers.add_parser(
         "init",
         help="Generate a new agent identity (a did:key, or a did:web with --domain)",
+        epilog=_INIT_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p_init.add_argument(
         "--domain",
@@ -3407,6 +3796,16 @@ def main(argv: "list[str] | None" = None) -> int:
         help=(
             "Add the post-quantum key to the identity already saved for --domain (or --did, "
             "or the only saved identity), and nothing else"
+        ),
+    )
+    p_init.add_argument(
+        "--slh-dsa",
+        dest="slh_dsa",
+        action="store_true",
+        help=(
+            "With --add-post-quantum-key: also add an SLH-DSA key (SLH-DSA-SHA2-128s, the "
+            "hash-based signature of FIPS 205) in the #key-3 slot, next to the ML-DSA-44 key. "
+            "Post-quantum credentials then carry a third proof, about 10 KB larger"
         ),
     )
     p_init.add_argument(
@@ -3448,7 +3847,7 @@ def main(argv: "list[str] | None" = None) -> int:
         help=(
             "Also list the post-quantum key (#key-2). Verifiers then require a post-quantum "
             "proof on everything the DID signs, so use it when you sign with both proofs "
-            "(for example vouch sidecar --hybrid)"
+            "(for example a sidecar whose policy file sets signing.hybrid)"
         ),
     )
     p_did_doc.add_argument("--out", metavar="FILE", help="Write to FILE instead of printing")
@@ -3468,7 +3867,7 @@ def main(argv: "list[str] | None" = None) -> int:
     p_sign = subparsers.add_parser("sign", help="Sign a message or payload")
     p_sign.add_argument("message", help="The message to sign")
     p_sign.add_argument("--json", action="store_true", help="Parse message as JSON")
-    p_sign.add_argument("--key", help="Private key (JWK JSON)")
+    p_sign.add_argument("--key", help=_KEY_OPTION_HELP)
     p_sign.add_argument("--did", help="Agent DID")
     p_sign.add_argument(
         "--valid-for",
@@ -3513,11 +3912,11 @@ def main(argv: "list[str] | None" = None) -> int:
         help="How long the grant stays valid, for example 30m or 8h (default: 1h)",
     )
     p_delegate.add_argument("--out", metavar="FILE", help="Write to FILE instead of printing")
-    p_delegate.add_argument("--key", help="Private key (JWK JSON)")
+    p_delegate.add_argument("--key", help=_KEY_OPTION_HELP)
     p_delegate.add_argument("--did", help="Your DID")
 
     # verify command
-    p_verify = subparsers.add_parser("verify", help="Verify a Vouch Credential")
+    p_verify = subparsers.add_parser("verify", help="Verify a Vouch Protocol credential")
     p_verify.add_argument("token", help="The credential: a file such as credential.json, or JSON")
     p_verify.add_argument(
         "--key", help="Public key (Multikey or JWK JSON) for signature verification"
@@ -3545,6 +3944,83 @@ def main(argv: "list[str] | None" = None) -> int:
         ),
     )
     p_verify.add_argument("--json", action="store_true", help="Output as JSON")
+
+    # history: one agent's timeline from local sources
+    p_history = subparsers.add_parser(
+        "history",
+        help="Show one agent's history from local records, each one checked",
+        description="Merge everything kept locally about one agent DID into one timeline: "
+        "the audit trail, the flight recorder, transparency log receipts, delegation grants "
+        "it issued or received, and a heartbeat validator's revocations, sessions and "
+        "equivocation proofs, plus session vouchers. Each record is checked (signature, hash "
+        "chain under a signed head, or inclusion proof) and anything that fails is marked FAILED. "
+        "A record is verified only against a key you give (--key, --audit-head-key) or the "
+        "agent's own did:key. With no source "
+        "named it reads ~/.vouch/logs/flight_recorder.log and the default validator data "
+        "directory when they exist. Exit status 1 when any record failed its check.",
+    )
+    p_history.add_argument("did", help="The agent's DID")
+    p_history.add_argument(
+        "--audit-trail", action="append", metavar="FILE", help="An audit trail (JSONL); repeatable"
+    )
+    p_history.add_argument(
+        "--audit-head",
+        action="append",
+        metavar="FILE",
+        help="A signed head of an audit trail (JSON); the n-th goes with the n-th --audit-trail. "
+        "Without one, audit entries are shown unverifiable: a hash chain alone does not say "
+        "who wrote it",
+    )
+    p_history.add_argument(
+        "--audit-head-key",
+        metavar="KEY",
+        help="The public key (Multikey or JWK) the audit heads are checked with",
+    )
+    p_history.add_argument(
+        "--audit-head-signer",
+        action="append",
+        metavar="DID",
+        help="A DID you trust to sign audit heads, its key given with --key; repeatable. "
+        "A head the agent signed itself never counts",
+    )
+    p_history.add_argument(
+        "--flight-recorder",
+        action="append",
+        metavar="FILE",
+        help="A flight recorder log; repeatable",
+    )
+    p_history.add_argument(
+        "--transparency",
+        action="append",
+        metavar="FILE",
+        help="Transparency log receipts ({entry, index, proof, sth} per line or in a list); repeatable",
+    )
+    p_history.add_argument(
+        "--grants",
+        action="append",
+        metavar="PATH",
+        help="A grant file or a folder of them; repeatable",
+    )
+    p_history.add_argument(
+        "--validator-dir",
+        action="append",
+        metavar="DIR",
+        help="A heartbeat validator data directory; repeatable",
+    )
+    p_history.add_argument(
+        "--vouchers",
+        action="append",
+        metavar="PATH",
+        help="A session voucher file or folder; repeatable",
+    )
+    p_history.add_argument(
+        "--key",
+        action="append",
+        metavar="DID=KEY",
+        help="The public key (Multikey or JWK) of a signer that is not a did:key; repeatable",
+    )
+    p_history.add_argument("--log-key", metavar="KEY", help="The transparency log's public key")
+    p_history.add_argument("--json", action="store_true", help="Output as JSON")
 
     # trust / untrust: the saved trusted roots
     p_trust = subparsers.add_parser(
@@ -3583,7 +4059,7 @@ def main(argv: "list[str] | None" = None) -> int:
 
     # git init
     p_git_init = git_subparsers.add_parser(
-        "init", help="Configure SSH signing and Vouch branding for git"
+        "init", help="Configure SSH signing and Vouch Protocol branding for git"
     )
     p_git_init.add_argument(
         "--no-trailer", action="store_true", help="Skip commit trailer hook installation"
@@ -3593,7 +4069,7 @@ def main(argv: "list[str] | None" = None) -> int:
     )
 
     # git status
-    git_subparsers.add_parser("status", help="Show current Vouch git configuration")
+    git_subparsers.add_parser("status", help="Show the current Vouch Protocol git configuration")
 
     # git verify
     p_git_verify = git_subparsers.add_parser(
@@ -3615,16 +4091,20 @@ def main(argv: "list[str] | None" = None) -> int:
 
     # media sign
     p_media_sign = media_subparsers.add_parser(
-        "sign", help="Sign an image with Vouch (simple, no certificates needed)"
+        "sign", help="Sign an image with Vouch Protocol (simple, no certificates needed)"
     )
     p_media_sign.add_argument("image", help="Path to image file to sign")
     p_media_sign.add_argument("-o", "--output", help="Output path for signed image")
     p_media_sign.add_argument("-n", "--name", help="Display name for signer")
     p_media_sign.add_argument("-e", "--email", help="Email address for signer")
     p_media_sign.add_argument("--did", help="DID for signer identity")
-    p_media_sign.add_argument("--key", help="Private key (JWK JSON)")
+    p_media_sign.add_argument("--key", help=_KEY_OPTION_HELP)
     p_media_sign.add_argument("--title", help="Title for the image")
-    p_media_sign.add_argument("--pro", action="store_true", help="Mark as PRO credential")
+    p_media_sign.add_argument(
+        "--pro",
+        action="store_true",
+        help="Set the credential's type label to PRO (FREE otherwise); a plain marker",
+    )
     p_media_sign.add_argument(
         "--c2pa", action="store_true", help="Use C2PA industry standard (requires certificates)"
     )
@@ -3644,11 +4124,15 @@ def main(argv: "list[str] | None" = None) -> int:
     )
 
     # media verify
-    p_media_verify = media_subparsers.add_parser("verify", help="Verify an image's Vouch signature")
+    p_media_verify = media_subparsers.add_parser(
+        "verify", help="Verify an image's Vouch Protocol signature"
+    )
     p_media_verify.add_argument("image", help="Path to image file to verify")
     p_media_verify.add_argument("--json", action="store_true", help="Output as JSON")
     p_media_verify.add_argument(
-        "--c2pa", action="store_true", help="Verify C2PA manifest instead of Vouch signature"
+        "--c2pa",
+        action="store_true",
+        help="Verify the C2PA manifest instead of the Vouch Protocol signature",
     )
     p_media_verify.add_argument(
         "--trust-anchors",
@@ -3873,7 +4357,7 @@ def main(argv: "list[str] | None" = None) -> int:
     p_trifecta.add_argument(
         "path",
         nargs="?",
-        help="Path to a Vouch credential JSON file to analyze",
+        help="Path to a Vouch Protocol credential JSON file to analyze",
     )
     p_trifecta.add_argument(
         "--scopes",
@@ -3948,6 +4432,16 @@ def main(argv: "list[str] | None" = None) -> int:
         dest="allow_unfenced",
         action="store_true",
         help="Run the command even when this machine cannot enforce the fence",
+    )
+    p_run.add_argument(
+        "--allow-local-services",
+        dest="allow_local_services",
+        action="store_true",
+        help=(
+            "Let the agent reach local services over Unix sockets (session bus, SSH or "
+            "GPG agent, Docker) and keep SSH_AUTH_SOCK, DBUS_SESSION_BUS_ADDRESS and "
+            "GPG_AGENT_INFO; such services can act outside the fence for it"
+        ),
     )
     p_run.add_argument(
         "--report",
@@ -4040,7 +4534,7 @@ def main(argv: "list[str] | None" = None) -> int:
 
     p_onboard = subparsers.add_parser(
         "onboard",
-        help="Guided six-step wizard to adopt Vouch (identity, allow-list, verifier, heartbeat)",
+        help="Guided six-step wizard to adopt Vouch Protocol (identity, allow-list, verifier, heartbeat)",
     )
     p_onboard.add_argument("--domain", help="Issuer domain to preset, skips that prompt")
     p_onboard.add_argument("--tier", help="Sidecar tier to preset")
@@ -4110,6 +4604,9 @@ def main(argv: "list[str] | None" = None) -> int:
         media_server.main(raw_args[2:])
         return 0
 
+    from vouch.cli import _examples
+
+    _examples.attach(parser)
     args = parser.parse_args(argv)
 
     setup_logging(args.verbose if hasattr(args, "verbose") else False)
@@ -4136,6 +4633,8 @@ def main(argv: "list[str] | None" = None) -> int:
         return cmd_delegate(args)
     elif args.command == "verify":
         return cmd_verify(args)
+    elif args.command == "history":
+        return cmd_history(args)
     elif args.command == "policy":
         if not getattr(args, "policy_command", None):
             p_policy.print_help()

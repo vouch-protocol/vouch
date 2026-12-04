@@ -445,65 +445,115 @@ def verify_robotics_credential(
         verified issuer DID and ``subject`` the credentialSubject dict when
         ``ok``; both are None otherwise. Never raises on malformed input.
     """
-    from vouch.crypto import data_integrity
-
     if window not in _WINDOW_MODES:
         return _fail("unknown window mode")
-    trusted: Optional[frozenset] = None
-    if trusted_issuers is not None:
-        trusted = issuer_set(trusted_issuers)
-        if trusted is None:
-            return _fail("trusted_issuers must be a set of DIDs")
+    if trusted_issuers is not None and issuer_set(trusted_issuers) is None:
+        return _fail("trusted_issuers must be a set of DIDs")
     if not isinstance(credential, dict):
         return _fail("credential is not an object")
+    # Refused here, before the value is turned into JSON text for the core.
     big = input_too_large(credential, max_bytes)
     if big:
         return _fail(big)
-
-    type_field = credential.get("type")
-    if isinstance(type_field, str):
-        type_list: List[Any] = [type_field]
-    elif isinstance(type_field, list) and all(isinstance(t, str) for t in type_field):
-        type_list = type_field
-    else:
-        return _fail("type is not a string or list of strings")
-    if expected_type is not None and expected_type not in type_list:
-        return _fail(f"not a {expected_type}")
-
-    subject = credential.get("credentialSubject")
-    if not isinstance(subject, dict):
-        return _fail("credentialSubject is not an object")
-
     issuer = issuer_id(credential.get("issuer"))
-    if issuer is None or not issuer.startswith("did:"):
-        return _fail("issuer is not a DID")
-
-    proof = credential.get("proof")
-    if not isinstance(proof, dict):
-        return _fail("no proof")
-    unbound = proof_unbound_reason(proof, issuer)
-    if unbound:
-        return _fail(unbound)
-    if issuer_did is not None and issuer != issuer_did:
-        return _fail("issuer is not the expected issuer")
-
-    key, why = resolve_issuer_key(issuer, keys, issuer_did=issuer_did, trusted_issuers=trusted)
-    if key is None:
-        return _fail(why or "no key for issuer")
-
+    source = _key_fields(keys, [issuer] if issuer else [], issuer_did)
+    if isinstance(source, str):
+        return _fail(source)
+    public_key, fields = source
+    params: Dict[str, Any] = {
+        "credential": credential,
+        "expectedType": expected_type,
+        "window": _CORE_WINDOW[window],
+        "trustedIssuers": _sorted_set(trusted_issuers),
+        "clockSkewSeconds": clock_skew_seconds,
+        "maxBytes": max_bytes,
+        **fields,
+    }
     try:
-        if not data_integrity.verify_proof(credential, key):
-            return _fail("proof does not verify")
-    except Exception:  # noqa: BLE001 - malformed proof structure is a plain failure
-        return _fail("malformed proof")
+        res = _core_call(public_key, params, now)
+    except (ValueError, TypeError, RecursionError, timefmt.ProtocolTimeError) as exc:
+        return _fail(_reason(exc))
+    if not res["ok"]:
+        return _fail(res["reason"] or "credential does not verify")
+    return VerifyResult(True, res["issuer"], res["subject"], None)
 
-    bad_window = _check_window(credential, window, now, clock_skew_seconds)
-    if bad_window:
-        return _fail(bad_window)
 
-    if trusted is not None and issuer not in trusted:
-        return _fail("issuer is not trusted")
-    return VerifyResult(True, issuer, subject, None)
+# The core's names for the window modes.
+_CORE_WINDOW = {
+    WINDOW_REQUIRED: "required",
+    WINDOW_FROM_REQUIRED: "fromRequired",
+    WINDOW_IF_PRESENT: "ifPresent",
+}
+
+
+def _sorted_set(value: Any) -> Optional[List[str]]:
+    members = issuer_set(value) if value is not None else None
+    return None if members is None else sorted(members)
+
+
+def _reason(exc: BaseException) -> str:
+    from vouch._corecall import message
+
+    return message(exc)
+
+
+def _core_call(
+    public_key: str, params: Dict[str, Any], now: Any, name: str = "verify_robotics_credential"
+) -> Any:
+    """Run the core's kernel; ``now`` (datetime or text) is the verifier's clock."""
+    from vouch.profiles.robotics import _core
+
+    if now is not None:
+        params = {**params, "now": _core.time_text(now)}
+    return _core.call(name, {"publicKey": public_key, "params": params})
+
+
+def _key_fields(
+    keys: KeySource, issuers: List[str], issuer_did: Optional[str]
+) -> "Union[str, Tuple[str, Dict[str, Any]]]":
+    """The host's half of key resolution, as the core's request fields.
+
+    Returns ``(publicKey, fields)`` or a reason string. A ``{did: key}`` map
+    or a resolver is asked for each issuer and goes as ``publicKeys``; a bare
+    key goes as the call's key (bound to ``issuer_did`` when given); with no
+    key source, ``issuer_did`` goes as the pinned issuer.
+    """
+    from vouch.profiles.robotics import _core
+
+    if no_key_source(keys):
+        return "", ({"pinnedIssuer": issuer_did} if issuer_did is not None else {})
+    wanted = [issuer_did] if issuer_did is not None else issuers
+    if _is_did_map(keys):
+        out: Dict[str, str] = {}
+        for did, value in keys.items():
+            raw = raw_key_bytes(value)
+            if raw is not None and (issuer_did is None or did == issuer_did):
+                out[did] = _core.b64u(raw)
+        if not out:
+            return "unusable public key"
+        return "", {"publicKeys": out}
+    if isinstance(keys, Mapping) and not _is_jwk(keys):
+        return "key map must be keyed by DID"
+    if callable(keys) and not hasattr(keys, "public_bytes"):
+        out = {}
+        for did in wanted:
+            try:
+                candidate = keys(did)
+            except Exception:  # noqa: BLE001 - a failing resolver means "no key"
+                return "key resolver failed"
+            if candidate is None:
+                return f"resolver has no key for issuer {did[:80]}"
+            raw = raw_key_bytes(candidate)
+            if raw is None:
+                return "unusable public key"
+            out[did] = _core.b64u(raw)
+        if not out:
+            return "no key for issuer"
+        return "", {"publicKeys": out}
+    raw = raw_key_bytes(keys)
+    if raw is None:
+        return "unusable public key"
+    return _core.b64(raw), ({"issuerDid": issuer_did} if issuer_did is not None else {})
 
 
 _PAIR_TOKEN = object()
@@ -564,20 +614,44 @@ def collect_verified(
         return out
     if no_key_source(keys) and trusted_issuers is None:
         return out
-    for credential in credentials:
-        res = verify_robotics_credential(
-            credential,
-            keys,
-            expected_type,
-            now=now,
-            window=window,
-            trusted_issuers=trusted_issuers,
-        )
-        if not res.ok:
-            continue
-        if role_field is not None and res.subject.get(role_field) != res.issuer:
-            continue
-        out.append(VerifiedPair(res.issuer, res.subject, _PAIR_TOKEN))
+    if window not in _WINDOW_MODES:
+        return out
+    issuers: List[str] = []
+    for c in credentials:
+        d = issuer_id(c.get("issuer")) if isinstance(c, dict) else None
+        if d is not None and d not in issuers:
+            issuers.append(d)
+    if callable(keys) and not hasattr(keys, "public_bytes") and not _is_did_map(keys):
+        # A resolver is asked for every issuer; one it cannot answer is dropped.
+        resolved: Dict[str, Any] = {}
+        for did in issuers:
+            try:
+                key = keys(did)
+            except Exception:  # noqa: BLE001
+                key = None
+            if key is not None:
+                resolved[did] = key
+        keys = resolved
+        if not keys:
+            return out
+    source = _key_fields(keys, issuers, None)
+    if isinstance(source, str):
+        return out
+    public_key, fields = source
+    params: Dict[str, Any] = {
+        "credentials": [c if isinstance(c, dict) else None for c in credentials],
+        "expectedType": expected_type,
+        "window": _CORE_WINDOW[window],
+        "roleField": role_field,
+        "trustedIssuers": _sorted_set(trusted_issuers),
+        **fields,
+    }
+    try:
+        pairs = _core_call(public_key, params, now, "collect_verified")
+    except (ValueError, TypeError, RecursionError, timefmt.ProtocolTimeError):
+        return out
+    for pair in pairs:
+        out.append(VerifiedPair(pair["issuer"], pair["subject"], _PAIR_TOKEN))
     return out
 
 

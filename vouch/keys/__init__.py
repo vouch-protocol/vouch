@@ -57,6 +57,16 @@ MLDSA44_KEY_ID = "#key-2"
 MLDSA44_PUBLIC_KEY_SIZE = 1312
 MLDSA44_SECRET_KEY_SIZE = 2560
 
+# The optional second post-quantum key of an identity: SLH-DSA-SHA2-128s (the
+# stateless hash-based signature of FIPS 205), in the "#key-3" slot.
+SLHDSA128 = "SLH-DSA-SHA2-128s"
+SLHDSA128_KEY_ID = "#key-3"
+SLHDSA128_PUBLIC_KEY_SIZE = 32
+SLHDSA128_SECRET_KEY_SIZE = 64
+
+# The slot each further key of an identity is saved in.
+_KEY_SLOTS = {MLDSA44: MLDSA44_KEY_ID, SLHDSA128: SLHDSA128_KEY_ID}
+
 
 @dataclass
 class StoredKey:
@@ -77,7 +87,16 @@ class StoredKey:
 
 @dataclass
 class KeyPair:
-    """An identity's keys: the Ed25519 key pair, plus any further keys."""
+    """An identity's keys: the Ed25519 key pair, plus any further keys.
+
+    Example:
+      ```python
+      from vouch import KeyPair, generate_identity
+
+      keys = generate_identity(domain="agent.example.com")
+      print(isinstance(keys, KeyPair), keys.did)  # True did:web:agent.example.com
+      ```
+    """
 
     private_key_jwk: str
     public_key_jwk: str
@@ -102,6 +121,30 @@ class KeyPair:
         if key is None:
             return None
         return multikey.decode(key.public_key)[1], key.private_key
+
+    def slhdsa128_keypair(self) -> Optional[Tuple[bytes, bytes]]:
+        """The saved SLH-DSA-SHA2-128s key as raw (public, secret) bytes, or
+        None."""
+        from vouch.crypto import multikey
+
+        key = self.key_for(SLHDSA128)
+        if key is None:
+            return None
+        return multikey.decode(key.public_key)[1], key.private_key
+
+
+def new_slhdsa128_key() -> StoredKey:
+    """Generate a fresh SLH-DSA-SHA2-128s key for an identity's "#key-3"
+    slot."""
+    from vouch.crypto import data_integrity_hybrid, multikey
+
+    public, secret = data_integrity_hybrid.generate_slhdsa128_keypair()
+    return StoredKey(
+        id=SLHDSA128_KEY_ID,
+        alg=SLHDSA128,
+        public_key=multikey.encode_slhdsa128_public(public),
+        private_key=secret,
+    )
 
 
 def new_post_quantum_key() -> StoredKey:
@@ -155,6 +198,9 @@ def _check_stored_key(key: StoredKey) -> None:
     from vouch.crypto import multikey
     from vouch.crypto.mldsa_check import mldsa44_keys_match
 
+    if key.alg == SLHDSA128:
+        _check_slhdsa128_key(key)
+        return
     if key.alg != MLDSA44:
         return
     try:
@@ -169,6 +215,35 @@ def _check_stored_key(key: StoredKey) -> None:
     ):
         raise IdentityDamagedError(f"saved {key.alg} private key is the wrong size")
     if not mldsa44_keys_match(public, bytes(key.private_key)):
+        raise IdentityDamagedError(f"saved {key.alg} public key does not match its private key")
+
+
+def _check_slhdsa128_key(key: StoredKey) -> None:
+    """Check a saved SLH-DSA-SHA2-128s key: the sizes, and that the public key
+    is the one the secret key makes (the Rust core derives it again).
+
+    Raises:
+      IdentityDamagedError: the key is the wrong size, or its halves do not
+        belong together.
+    """
+    from vouch.crypto import data_integrity_hybrid, multikey
+
+    try:
+        alg, public = multikey.decode(key.public_key)
+    except ValueError:
+        raise IdentityDamagedError(f"saved {key.alg} public key is not a Multikey") from None
+    if alg != SLHDSA128 or len(public) != SLHDSA128_PUBLIC_KEY_SIZE:
+        raise IdentityDamagedError(f"saved {key.alg} public key is not an {SLHDSA128} key")
+    if (
+        not isinstance(key.private_key, (bytes, bytearray))
+        or len(key.private_key) != SLHDSA128_SECRET_KEY_SIZE
+    ):
+        raise IdentityDamagedError(f"saved {key.alg} private key is the wrong size")
+    try:
+        made = data_integrity_hybrid.slhdsa128_public_key(bytes(key.private_key))
+    except ValueError:
+        made = b""
+    if made != public:
         raise IdentityDamagedError(f"saved {key.alg} public key does not match its private key")
 
 
@@ -213,8 +288,11 @@ def _read_rows(
 
     Returns the keys this release knows, and the rows of key types it does not
     know, unchanged, so a later save carries them through. A row in the
-    post-quantum slot, or one that names the post-quantum algorithm, must be
-    exactly that key: anything else in it is damage, never an unknown key.
+    ML-DSA-44 slot ("#key-2"), or one that names a post-quantum algorithm
+    (ML-DSA-44, SLH-DSA-SHA2-128s), must be exactly that algorithm's key in
+    its own slot: anything else in it is damage, never an unknown key. A row
+    in "#key-3" that names another algorithm is still an unknown key, as it
+    was before that slot had an owner.
 
     Raises:
       IdentityDamagedError: the list or a known row is malformed or altered.
@@ -233,14 +311,18 @@ def _read_rows(
         if not isinstance(row, dict):
             raise _damaged("a key entry is not an object")
         alg, key_id, public_key = row.get("alg"), row.get("id"), row.get("public_key")
-        if alg != MLDSA44 and key_id != MLDSA44_KEY_ID:
+        known_alg = isinstance(alg, str) and alg in _KEY_SLOTS
+        if not known_alg and key_id != MLDSA44_KEY_ID:
             # A key type this release does not know. Keep it as it is.
             unknown.append(row)
             continue
-        if alg != MLDSA44 or key_id != MLDSA44_KEY_ID or not isinstance(public_key, str):
-            raise _damaged(f"its {MLDSA44} entry is malformed")
-        if loaded:
-            raise _damaged(f"it holds two {MLDSA44} keys")
+        # The algorithm the row is read as: the one it names, else ML-DSA-44
+        # (a row in its slot).
+        name = alg if known_alg else MLDSA44
+        if not known_alg or _KEY_SLOTS[alg] != key_id or not isinstance(public_key, str):
+            raise _damaged(f"its {name} entry is malformed")
+        if any(key.alg == alg for key in loaded):
+            raise _damaged(f"it holds two {name} keys")
         try:
             if cipher is not None:
                 # A locked file keeps every private key locked: a row that
@@ -266,11 +348,11 @@ def _read_rows(
                 ):
                     raise ValueError("check value does not match")
         except Exception:
-            raise _damaged(f"its {MLDSA44} key cannot be read") from None
+            raise _damaged(f"its {name} key cannot be read") from None
         key = StoredKey(
             id=key_id,
             alg=alg,
-            public_key=_current_mldsa44_multikey(public_key),
+            public_key=(_current_mldsa44_multikey(public_key) if alg == MLDSA44 else public_key),
             private_key=private_key,
         )
         _check_stored_key(key)
@@ -1099,6 +1181,51 @@ class KeyManager:
             )
             return self.load_identity(did, password)
 
+    def ensure_slhdsa128_key(
+        self, did: str, password: Optional[str] = None, timeout: float = 10.0
+    ) -> KeyPair:
+        """
+        Make sure the identity has a saved SLH-DSA-SHA2-128s key (the "#key-3"
+        slot), and return the identity. Its other keys are left as they are.
+        Two programs that call this at the same moment end up with the same
+        key.
+
+        Raises:
+          FileNotFoundError: no identity is saved for ``did``.
+          IdentityError: locked, wrong password, damaged, or busy.
+          OSError: the keystore cannot be written.
+        """
+        self._sweep_temporary_files(self._get_filename(did))
+        identity = self.load_identity(did, password)
+        if identity.key_for(SLHDSA128) is not None:
+            return identity
+        with self._identity_lock(did, timeout):
+            identity = self.load_identity(did, password)
+            if identity.key_for(SLHDSA128) is not None:
+                return identity
+            identity.additional_keys.append(new_slhdsa128_key())
+            self.save_identity(identity, password)
+            logger.warning(
+                "Added an SLH-DSA key (#key-3) to the saved identity %s. Publish it in the "
+                "DID document before relying on its proofs.",
+                did,
+            )
+            return self.load_identity(did, password)
+
+    def slhdsa128_public_key(self, did: str, password: Optional[str] = None) -> Optional[str]:
+        """
+        The identity's saved SLH-DSA-SHA2-128s public key (a Multikey), or
+        None. As :meth:`post_quantum_public_key`: only after the identity has
+        been fully read and checked, and None for a locked identity without
+        its passphrase.
+        """
+        try:
+            identity = self.load_identity(did, password)
+        except IdentityLockedError:
+            return None
+        key = identity.key_for(SLHDSA128)
+        return key.public_key if key else None
+
     def is_locked(self, did: str) -> bool:
         """True when the identity file for ``did`` is locked with a passphrase."""
         try:
@@ -1192,6 +1319,15 @@ def generate_identity(domain: Optional[str] = None, post_quantum: bool = False) 
 
     With ``post_quantum`` the identity also gets an ML-DSA-44 key, so that both
     keys are saved, and can be published, from the start.
+
+    Example:
+      ```python
+      from vouch import generate_identity
+
+      keys = generate_identity(domain="agent.example.com")
+      print(keys.did)  # did:web:agent.example.com
+      pq_keys = generate_identity(post_quantum=True)  # also carries an ML-DSA-44 key
+      ```
     """
     key = jwk.JWK.generate(kty="OKP", crv="Ed25519")
     private_key = key.export_private()

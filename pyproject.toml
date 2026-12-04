@@ -1,6 +1,12 @@
+# The wheel carries the Rust protocol core as the vouch._core extension
+# module (core/python, built with PyO3). maturin compiles it and packs it
+# next to the Python package, so `pip install vouch-protocol` is still one
+# package. Each wheel is abi3: one per platform covers Python 3.9 and later.
+# A platform without a published wheel builds from the sdist, which needs a
+# Rust toolchain.
 [build-system]
-requires = ["setuptools>=61.0"]
-build-backend = "setuptools.build_meta"
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
 
 [project]
 name = "vouch-protocol"
@@ -91,11 +97,16 @@ yaml = ["pyyaml>=6.0"]
 # Tools and operations
 redis = ["redis>=5.0.0"]
 metrics = ["prometheus-client>=0.17.0"]
+# OpenTelemetry spans for sign, verify, delegate, guard and heartbeat
+# (vouch.telemetry). Exact releases; they need Python 3.10.
 tracing = [
-    "opentelemetry-api>=1.20.0",
-    "opentelemetry-sdk>=1.20.0",
+    "opentelemetry-api==1.45.2; python_version >= '3.10'",
+    "opentelemetry-sdk==1.45.2; python_version >= '3.10'",
     "opentelemetry-instrumentation-httpx>=0.40b0",
 ]
+# SPIFFE workload identity bridge (vouch.identity.spiffe): reading SVIDs from
+# the SPIFFE Workload API and checking JWT-SVIDs. py-spiffe needs Python 3.10.
+spiffe = ["spiffe==0.4.0; python_version >= '3.10'"]
 # Cloud KMS: Ed25519 keys in AWS KMS or Google Cloud KMS. (Azure Key Vault
 # has no Ed25519 keys, so it has no extra.)
 aws = ["boto3>=1.40.0"]
@@ -118,6 +129,13 @@ mlflow = []
 safetensors = []
 n8n = []
 streamlit = ["streamlit>=1.0.0"]
+# Agent frameworks that need a newer Python than the core package: on an
+# older Python the extra installs nothing and the integration is not usable.
+agent-framework = ["agent-framework-core>=1.26.0; python_version >= '3.11'"]
+pydantic-ai = ["pydantic-ai-slim>=2.71.0; python_version >= '3.11'"]
+strands = ["strands-agents>=1.65.0; python_version >= '3.10'"]
+llama-index = ["llama-index-core>=0.14.26; python_version >= '3.11'"]
+claude-agent-sdk = ["claude-agent-sdk>=0.2.187; python_version >= '3.10'"]
 
 # Real vision-language-action model (OpenVLA, open weights) for
 # examples/robotics_openvla_gated_loop.py. Heavy: torch plus a ~16 GB 7B
@@ -141,16 +159,20 @@ dev = [
     "pytest>=7.0.0",
     "pytest-asyncio>=0.21.0",
     "pytest-cov>=4.0.0",
+    "hypothesis>=6.0.0",
     "black>=23.0.0",
     "mypy>=1.0.0",
     "ruff>=0.1.0",
     "pydantic>=2.0.0",
+    # Builds the Python API reference (scripts/reference/gen_api_docs.py).
+    # pdoc 16 needs Python 3.10 or later.
+    "pdoc==16.0.0; python_version >= '3.10'",
     "vouch-protocol[media,yaml,fastapi,validator]",
 ]
 
 # Every extra above except openvla and dev
 all = [
-    "vouch-protocol[robotics,pacing,budgets,reasoning,reputation,reputation-kafka,media,transport,a2a,mcp,fastapi,hasura,sidecar,mcp-signer,validator,media-server,yaml,redis,metrics,tracing,aws,gcp,langchain,langgraph,crewai,autogen,adk,vertex,openai,goose,mlflow,safetensors,n8n,streamlit]"
+    "vouch-protocol[robotics,pacing,budgets,reasoning,reputation,reputation-kafka,media,transport,a2a,mcp,fastapi,hasura,sidecar,mcp-signer,validator,media-server,yaml,redis,metrics,tracing,spiffe,aws,gcp,langchain,langgraph,crewai,autogen,adk,vertex,openai,goose,mlflow,safetensors,n8n,streamlit,agent-framework,pydantic-ai,strands,llama-index,claude-agent-sdk]"
 ]
 
 [project.urls]
@@ -162,21 +184,24 @@ all = [
 vouch = "vouch.cli:main"
 vouch-mcp-signer = "vouch.servers.mcp_signer:main"
 
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["vouch*"]
-exclude = ["vouch.pro", "vouch.pro.*"]
-
-[tool.setuptools.package-data]
-# The policy JSON Schema, the packaged conformance vectors, the Claude Code
-# hook settings and the media server's Dockerfile ship inside the wheel.
-vouch = [
-    "policy/vouch-policy-1.json",
-    "tools/conformance_jcs_vectors.json",
-    "integrations/claude_code/*.json",
-    "integrations/claude_code/*.md",
-    "servers/media/Dockerfile",
+[tool.maturin]
+# The Python package is ./vouch; the extension lands inside it as vouch._core.
+# Every file under vouch/ ships (the policy JSON Schema, the packaged
+# conformance vectors, the Claude Code hook settings, the media server's
+# Dockerfile and the pinned sidecar hashes included), except the private
+# vouch/pro tree.
+manifest-path = "core/python/Cargo.toml"
+module-name = "vouch._core"
+python-source = "."
+python-packages = ["vouch"]
+features = ["pyo3/extension-module"]
+exclude = [
+    "vouch/pro/**/*",
+    "vouch/**/__pycache__/**/*",
+    "vouch/_core*.so",
+    "vouch/_core*.pyd",
 ]
+include = [{ path = "LICENSE", format = "sdist" }]
 
 [tool.black]
 line-length = 100

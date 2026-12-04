@@ -389,30 +389,52 @@ def register(subparsers) -> None:
     sub = p.add_subparsers(dest="attr_command", help="Attribution commands")
 
     pr = sub.add_parser("record", help="Record one AI edit")
-    pr.add_argument("path")
-    pr.add_argument("--after")
-    pr.add_argument("--after-file")
-    pr.add_argument("--before")
-    pr.add_argument("--before-file")
-    pr.add_argument("--model")
-    pr.add_argument("--session")
+    pr.add_argument("path", help="The file the AI edited")
+    pr.add_argument("--after", help="The file's text after the edit")
+    pr.add_argument("--after-file", help="Read the text after the edit from this file")
+    pr.add_argument("--before", help="The file's text before the edit")
+    pr.add_argument("--before-file", help="Read the text before the edit from this file")
+    pr.add_argument("--model", help="The AI model that made the edit, for the record")
+    pr.add_argument(
+        "--session",
+        help="The attribution session name (default: VOUCH_ATTRIBUTION_SESSION, else current)",
+    )
 
     ph = sub.add_parser("hook", help="Record from a Claude Code tool event on stdin")
-    ph.add_argument("--session")
+    ph.add_argument(
+        "--session",
+        help="The attribution session name (default: VOUCH_ATTRIBUTION_SESSION, else current)",
+    )
     ph.add_argument("--pre", action="store_true", help="The event is a PreToolUse event")
 
     pf = sub.add_parser("finalize", help="Sign the attribution manifest for this session")
-    pf.add_argument("--commit", default="working-tree")
-    pf.add_argument("--out")
-    pf.add_argument("--session")
+    pf.add_argument(
+        "--commit",
+        default="working-tree",
+        help="The commit the manifest describes (default: working-tree)",
+    )
+    pf.add_argument(
+        "--out", help="Where to write the manifest (default: the session's manifest.json)"
+    )
+    pf.add_argument(
+        "--session",
+        help="The attribution session name (default: VOUCH_ATTRIBUTION_SESSION, else current)",
+    )
 
     pb = sub.add_parser("blame", help="Show per-line authorship for a file")
-    pb.add_argument("path")
-    pb.add_argument("--manifest")
-    pb.add_argument("--session")
+    pb.add_argument("path", help="The file to show")
+    pb.add_argument(
+        "--manifest", help="A signed manifest to read (default: the session's manifest.json)"
+    )
+    pb.add_argument(
+        "--session",
+        help="The attribution session name (default: VOUCH_ATTRIBUTION_SESSION, else current)",
+    )
 
     pv = sub.add_parser("verify", help="Verify an attribution manifest")
-    pv.add_argument("--manifest")
+    pv.add_argument(
+        "--manifest", help="The manifest to verify (default: the session's manifest.json)"
+    )
     pv.add_argument("--human-key", help="Human public key JWK file")
     pv.add_argument(
         "--ai-key",
@@ -420,7 +442,10 @@ def register(subparsers) -> None:
         "(default: the key this machine kept for the session)",
     )
     pv.add_argument("--check-files", action="store_true", help="Compare hashes to files on disk")
-    pv.add_argument("--session")
+    pv.add_argument(
+        "--session",
+        help="The attribution session name (default: VOUCH_ATTRIBUTION_SESSION, else current)",
+    )
 
     return p
 
