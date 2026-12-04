@@ -2263,7 +2263,7 @@
       "path": "run",
       "summary": "Run an agent inside a file-access fence (vouch run -- python agent.py)",
       "description": "Run a command where the kernel only lets it reach its workspace, the system runtime folders, and the paths listed here. The Vouch Protocol key store always stays outside.",
-      "usage": "vouch run [-h] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--protect PATH] [--drop-env NAME] [--no-system-paths] [--allow-unfenced] [--report FILE] [--plan] ...",
+      "usage": "vouch run [-h] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--protect PATH] [--drop-env NAME] [--no-system-paths] [--allow-unfenced] [--allow-local-services] [--report FILE] [--plan] ...",
       "group": false,
       "source": "python",
       "options": [
@@ -2352,6 +2352,17 @@
           ],
           "positional": false,
           "help": "Run the command even when this machine cannot enforce the fence",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false
+        },
+        {
+          "name": "--allow-local-services",
+          "flags": [
+            "--allow-local-services"
+          ],
+          "positional": false,
+          "help": "Let the agent reach local services over Unix sockets (session bus, SSH or GPG agent, Docker) and keep SSH_AUTH_SOCK, DBUS_SESSION_BUS_ADDRESS and GPG_AGENT_INFO; such services can act outside the fence for it",
           "required": false,
           "repeatable": false,
           "takesValue": false
