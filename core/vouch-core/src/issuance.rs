@@ -9,6 +9,9 @@
 //! parent grant digest of a sub-grant, and the window clamped to the parent
 //! grant) and the refusals, in the reference's words.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use serde_json::{json, Map, Value};
 
 use crate::attenuation;
@@ -107,7 +110,7 @@ pub fn format_protocol_time(ns: i128) -> Result<String> {
 /// A fresh credential id, `urn:uuid:` and a random (version 4) UUID.
 pub fn new_credential_id() -> Result<String> {
     let mut b = [0u8; 16];
-    getrandom::getrandom(&mut b).map_err(|e| CoreError::Crypto(format!("rng: {e}")))?;
+    crate::random::fill(&mut b).map_err(|e| CoreError::Crypto(format!("rng: {e}")))?;
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
@@ -566,7 +569,7 @@ pub fn issue_request_from_json(obj: &Map<String, Value>) -> Result<IssueRequest>
                 .or_else(|| {
                     n.as_f64()
                         .filter(|f| f.is_finite())
-                        .map(|f| f.trunc() as i64)
+                        .map(|f| crate::float::trunc(f) as i64)
                 })
                 .map(Some)
                 .ok_or_else(|| refused(format!("{name} must be a number"))),
@@ -691,6 +694,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn credential_ids_are_uuid_v4() {
         let id = new_credential_id().unwrap();
         assert_eq!(id.len(), "urn:uuid:".len() + 36);

@@ -2,6 +2,8 @@
 //! every request the Rust core must give the reference's verdict, refusal
 //! text, passport and replay identity, byte for byte.
 
+mod common;
+
 use serde_json::Value;
 use std::fs;
 
@@ -34,13 +36,23 @@ fn decisions_match_reference() {
                     Some("invalid_request") => !e.to_string().contains(MISSING_MLDSA44_KEY),
                     _ => false,
                 };
-                if !ok {
+                if !ok && !common::needs_std(&e.to_string()) {
                     failures.push(format!("{name}: error {e}, expected {expect}"));
                 }
             }
             Ok(got) => {
                 if expect.get("error").is_some() {
                     failures.push(format!("{name}: got {got}, expected an error"));
+                    continue;
+                }
+                // Status lists are gzip-compressed, and gzip is in the std
+                // build only: without it a status check fails closed.
+                if !cfg!(feature = "std")
+                    && got["reason"]
+                        .as_str()
+                        .is_some_and(|r| r.ends_with("status_unavailable"))
+                {
+                    assert_eq!(got["valid"], false, "{name}: must fail closed");
                     continue;
                 }
                 for k in ["valid", "reason", "passport"] {

@@ -28,6 +28,9 @@
 //! max age, not merely predate execution. See [`verify_intent_freshness`] and
 //! [`reseal_intent`].
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -439,7 +442,7 @@ pub fn sign_reasoned_action(
     Ok(credential)
 }
 
-fn time_of(v: Option<&Value>) -> std::result::Result<i128, ()> {
+fn time_of(v: Option<&Value>) -> core::result::Result<i128, ()> {
     match v.and_then(|v| v.as_str()) {
         Some(s) => parse_protocol_time_ns(s).map_err(|_| ()),
         None => Err(()),

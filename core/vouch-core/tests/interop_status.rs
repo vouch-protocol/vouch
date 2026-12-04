@@ -23,6 +23,7 @@ fn vector() -> Value {
 }
 
 #[test]
+#[cfg_attr(not(feature = "std"), ignore = "needs gzip (std)")]
 fn decodes_shared_list_and_reports_correct_bits() {
     let v = vector();
     let encoded = v["expected_encoded_list"].as_str().unwrap();
@@ -43,6 +44,7 @@ fn decodes_shared_list_and_reports_correct_bits() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "std"), ignore = "needs gzip (std)")]
 fn verify_status_matches_sample_entries() {
     let v = vector();
     let sl = &v["status_list_credential"];
@@ -57,6 +59,7 @@ fn verify_status_matches_sample_entries() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "std"), ignore = "needs gzip (std)")]
 fn reencode_is_semantically_equivalent_to_shared_vector() {
     // Rebuild the bitstring from revoked_indices, encode it, and confirm it
     // decodes to the SAME bits as the Python-generated list. The compressed
@@ -90,6 +93,7 @@ fn strict_vector() -> Value {
 }
 
 #[test]
+#[cfg_attr(not(feature = "std"), ignore = "needs gzip (std)")]
 fn strict_profile_cases_match_reference() {
     let v = strict_vector();
     let cases = v["profile_cases"].as_array().expect("profile cases");
@@ -107,6 +111,7 @@ fn strict_profile_cases_match_reference() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "std"), ignore = "needs gzip (std)")]
 fn full_status_check_matches_reference() {
     use vouch_core::status_list::check_credential_status;
     let v = strict_vector();

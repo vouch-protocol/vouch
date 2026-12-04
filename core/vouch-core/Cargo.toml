@@ -10,36 +10,68 @@ repository = "https://github.com/vouch-protocol/vouch"
 [lib]
 crate-type = ["lib"]
 
+[features]
+# `std` (the default) is everything: randomness from the OS, gzip status
+# lists, FROST threshold signing, social recovery, and the system clock.
+# `alloc` alone is the microcontroller build (no_std + a heap): JCS, did:key,
+# Ed25519 / ML-DSA / SLH-DSA verification, credentials, grant chains and the
+# robot command checks, with the caller passing in time and any random bytes.
+# See docs/microcontrollers.md.
+default = ["std"]
+alloc = []
+std = [
+    "alloc",
+    "serde/std",
+    "serde_json/std",
+    "serde_json/preserve_order",
+    "ed25519-dalek/std",
+    "ed25519-dalek/fast",
+    "fips204/default-rng",
+    "slh-dsa/default",
+    "sha2/std",
+    "sha3/std",
+    "bs58/std",
+    "base64/std",
+    "aes-gcm/getrandom",
+    "rand_core/getrandom",
+    "dep:flate2",
+    "dep:getrandom",
+    "dep:frost-ed25519",
+]
+
 [dependencies]
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "raw_value"] }
+serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
+# preserve_order (insertion-ordered maps) needs std, so the `std` feature turns
+# it on. Without it serde_json keeps object keys sorted; JCS sorts keys itself,
+# so canonical bytes are the same either way.
+serde_json = { version = "1", default-features = false, features = ["alloc", "float_roundtrip", "raw_value"] }
 # ECMAScript-compliant float formatting (RFC 8785 number serialization), so JCS
 # matches JavaScript's Number.prototype.toString byte-for-byte.
 ryu-js = "1"
 # "zeroize" wipes the SigningKey's secret seed from memory on drop.
-ed25519-dalek = { version = "2", features = ["zeroize"] }
-fips204 = "0.4"
+ed25519-dalek = { version = "2", default-features = false, features = ["alloc", "zeroize"] }
+fips204 = { version = "0.4", default-features = false, features = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"] }
 # SLH-DSA-SHA2-128s (FIPS 205), the stateless hash-based signature behind the
 # `slhdsa128-jcs-2024` cryptosuite (src/slh.rs). Pinned to one exact release:
 # 0.0.3 is the RustCrypto release line that builds on the `signature` 2 and
 # `sha2` 0.10 crates this core already uses.
-slh-dsa = "=0.0.3"
-sha2 = "0.10"
+slh-dsa = { version = "=0.0.3", default-features = false }
+sha2 = { version = "0.10", default-features = false }
 # SHAKE-128 and SHAKE-256, to check that a saved ML-DSA-44 private key belongs to
 # its public key (src/mldsa_check.rs). Already built for fips204; listed here to
 # use it directly.
-sha3 = "0.10"
-bs58 = "0.5"
-base64 = "0.22"
+sha3 = { version = "0.10", default-features = false }
+bs58 = { version = "0.5", default-features = false, features = ["alloc"] }
+base64 = { version = "0.22", default-features = false, features = ["alloc"] }
 # AES-256-GCM for the robot black-box encrypted, tamper-evident event log.
-aes-gcm = "0.10"
-flate2 = "1"
-getrandom = "0.2"
-zeroize = "1"
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
+flate2 = { version = "1", optional = true }
+getrandom = { version = "0.2", optional = true }
+zeroize = { version = "1", default-features = false, features = ["alloc"] }
 # FROST(Ed25519, SHA-512) threshold signing (RFC 9591), audited Zcash Foundation crate.
 # The aggregated signature is a standard Ed25519 signature; no new verification path is needed.
-frost-ed25519 = "3"
-rand_core = { version = "0.6", features = ["getrandom"] }
+frost-ed25519 = { version = "3", optional = true }
+rand_core = { version = "0.6", default-features = false }
 
 [dev-dependencies]
 hex = "0.4"

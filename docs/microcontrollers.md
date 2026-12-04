@@ -1,0 +1,82 @@
+# Vouch Protocol on microcontrollers
+
+A robot arm, a drone flight controller or a door lock often runs on a small chip with no operating system. Think of a Raspberry Pi Pico or an ESP32-C3. There is no file system there, no network stack you can count on, and often no reliable clock.
+
+I still want that chip to check a Vouch Protocol credential before it acts. So the Rust core builds without the standard library.
+
+## What you get
+
+Build `vouch-core` with the `alloc` feature and without its default `std` feature:
+
+```toml
+[dependencies]
+vouch-core = { version = "4", default-features = false, features = ["alloc"] }
+```
+
+The chip needs a heap (any global allocator works), and nothing else from an operating system. In that build the core can:
+
+- verify Ed25519 credentials signed with `eddsa-jcs-2022`,
+- canonicalize JSON with JCS (RFC 8785),
+- turn a `did:key` into its public key,
+- check that each grant in a chain only narrows what the grant above it allowed,
+- check a robot command against its signed physical scope (force, speed, speed near people, zones, shift windows).
+
+ML-DSA-44 and SLH-DSA proofs verify too, if you have the flash for them.
+
+The answers are the same as on a laptop. Same canonical bytes, same signatures, same verdicts. CI runs the shared test vectors (JCS, the hybrid proofs and the grant chains among them) against both builds on every pull request.
+
+## You pass in the time
+
+The core never reads a clock. Every check that cares about time takes `now` from you, as an ISO 8601 string such as `2026-05-01T12:01:00Z`. On a chip that usually comes from an RTC, GPS or a time value your gateway signed.
+
+```rust
+use vouch_core::credentials;
+use vouch_core::serde_json::Value;
+
+fn allowed(credential: &Value, issuer_key: &[u8], now: &str) -> bool {
+    match credentials::verify(credential, issuer_key, now, 60) {
+        Ok(r) => r.proof_valid && r.time_valid && r.chain_valid,
+        Err(_) => false,
+    }
+}
+```
+
+Use the `serde_json` that `vouch-core` re-exports, so your `Value`s and the core's match.
+
+## What stays in the std build
+
+Some things need an operating system, so they are only in the default `std` build:
+
+- **Fresh randomness.** Making a new key, a random credential id or a hedged post-quantum signature needs an OS random source. In the no_std build these return an error. Pass in what you have instead: a seed for `Ed25519KeyPair::from_seed`, a host nonce, a `stateKey` for log segments.
+- **The system clock.** `LogClock::System` returns an error. Pass the time in.
+- **gzip.** Bitstring status lists are gzip-compressed, so reading one returns an error, and a check that needs one fails closed.
+- **Transcendental math.** Exponential trust decay, two-body orbit propagation and the narrow-beam check use `powf`, `sin` and `acos`. There is no exact version of those without the standard library, so they return an error instead of a value that might differ.
+- **Threshold signing and identity recovery** (FROST and Shamir shares) are left out of the no_std build.
+
+Each of those errors says what is missing, so nothing fails silently.
+
+One small difference to know about: JSON text the no_std build hands back lists object members in sorted order, where the std build keeps the order they were written in. The canonical bytes, and so every signature, are the same.
+
+## How big is it
+
+The `core/embedded-verify` example verifies one signed credential and links for both chips with only `vouch-core`. Built with `opt-level = "s"` and LTO, the flash it takes is about:
+
+| What it checks | Raspberry Pi Pico (`thumbv6m-none-eabi`) | ESP32-C3 (`riscv32imc-unknown-none-elf`) |
+| --- | --- | --- |
+| The proof only (`data_integrity::verify_proof`) | 145 KiB | 185 KiB |
+| The full credential (`credentials::verify`: proof, issuer, time window, chain) | 274 KiB | 342 KiB |
+
+The Pico has 2 MiB of flash and ESP32-C3 boards usually have 4 MiB, so both fit with room to spare. The heap holds the parsed credential while it is checked; the example sets aside 96 KiB for it.
+
+## Building it yourself
+
+```sh
+rustup target add thumbv6m-none-eabi riscv32imc-unknown-none-elf
+cargo build --release --manifest-path core/vouch-core/Cargo.toml --no-default-features --features alloc --target thumbv6m-none-eabi
+cargo build --release --manifest-path core/embedded-verify/Cargo.toml --target riscv32imc-unknown-none-elf
+cargo test --manifest-path core/vouch-core/Cargo.toml --no-default-features --features alloc
+```
+
+The last line runs the whole test suite against the no_std library on your own machine. `tests/no_std_path.rs` walks through the flow a chip runs: verify, check a grant, check a robot command, all with a caller's seed and a caller's time.
+
+The example uses a tiny linker script and a heap that never frees, so it shows that the build links and how big it is. In real firmware, keep the same calls and bring your board's runtime crate, a real allocator and your own time source.

@@ -10,6 +10,9 @@
 //! ABI, and WASM all share one implementation instead of re-deriving the
 //! plumbing per language.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 

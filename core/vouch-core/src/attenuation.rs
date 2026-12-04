@@ -30,7 +30,10 @@
 //! * There is no fixed depth limit; a caller may set `maxDepth`. An encoded
 //!   chain larger than 1 MiB is refused before anything else is checked.
 
-use std::collections::BTreeSet;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use alloc::collections::BTreeSet;
 
 use serde_json::{json, Map, Value};
 
@@ -118,7 +121,7 @@ pub struct VerifierBudget {
     pub max_cumulative_ttl_seconds: Option<i64>,
 }
 
-type DResult = std::result::Result<(), DelegationReject>;
+type DResult = core::result::Result<(), DelegationReject>;
 
 // --------------------------------------------------------------------------
 // Small value checks
@@ -137,7 +140,7 @@ pub fn as_int(v: &Value, low: i64, high: i64) -> Option<i64> {
         return None; // above i64::MAX, so above every range used here
     } else {
         let f = n.as_f64()?;
-        if !f.is_finite() || f.fract() != 0.0 || f.abs() > MAX_SAFE_INTEGER as f64 {
+        if !f.is_finite() || crate::float::fract(f) != 0.0 || f.abs() > MAX_SAFE_INTEGER as f64 {
             return None;
         }
         f as i64
@@ -182,7 +185,7 @@ pub fn encoded_size(value: &Value) -> usize {
 pub fn chain_budget_exceeded(
     chain: &Value,
     max_depth: Option<usize>,
-) -> std::result::Result<Option<&'static str>, String> {
+) -> core::result::Result<Option<&'static str>, String> {
     if let (Some(max), Some(links)) = (max_depth, chain.as_array()) {
         if links.len() > max {
             return Ok(Some("depth"));
@@ -530,7 +533,7 @@ pub fn malformed_dimension(link: &Value) -> Option<Dimension> {
 /// ([`malformed_dimension`]) is reported as that dimension: a child cannot
 /// erase a bound with `null`, and nothing can be shown to sit inside a
 /// malformed parent bound.
-pub fn non_expansion(parent: &Value, child: &Value) -> std::result::Result<(), Dimension> {
+pub fn non_expansion(parent: &Value, child: &Value) -> core::result::Result<(), Dimension> {
     if let Some(dim) = malformed_dimension(child) {
         return Err(dim);
     }
@@ -643,7 +646,7 @@ pub fn inherit(parent_effective: &Value, child: &Value) -> Value {
 /// Walk root to leaf comparing each step against its parent's EFFECTIVE
 /// capability (inherited dimensions included). Returns the first offending
 /// dimension; a malformed dimension on the root is reported too.
-pub fn first_broader_step(views: &[Value]) -> std::result::Result<(), Dimension> {
+pub fn first_broader_step(views: &[Value]) -> core::result::Result<(), Dimension> {
     let Some(first) = views.first() else {
         return Ok(());
     };

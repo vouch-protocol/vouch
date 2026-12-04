@@ -6,6 +6,9 @@
 //! caller already holds, such as the verified state of a did:webvh log
 //! ([`crate::did_webvh::verify_log`]).
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::{Map, Value};
 

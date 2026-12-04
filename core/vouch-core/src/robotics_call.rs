@@ -15,6 +15,9 @@
 //! regenerate (scripts/gen_robotics_call.py) rather than editing the table
 //! by hand.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
 use zeroize::Zeroizing;

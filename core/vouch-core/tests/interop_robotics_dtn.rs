@@ -6,6 +6,8 @@
 //! This is the parity proof: a disconnected-edge credential signed in Python verifies
 //! in Rust (and therefore in every UniFFI/WASM wrapper over the core).
 
+mod common;
+
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde_json::Value;
@@ -92,6 +94,8 @@ fn python_signed_dtn_credentials_verify_in_rust() {
             "range_observation" => dtn::verify_range_observation(cred, keys, NOW)
                 .unwrap()
                 .is_some(),
+            // The beam check needs acos, which is in the std build only.
+            "beam_presence" if !cfg!(feature = "std") => continue,
             "beam_presence" => dtn::verify_beam_presence(
                 cred,
                 keys,

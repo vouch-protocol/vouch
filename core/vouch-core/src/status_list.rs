@@ -13,10 +13,16 @@
 //! regardless of the compressor, so verification interoperates with lists
 //! produced by any SDK.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+#[cfg(feature = "std")]
 use std::io::Write;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+#[cfg(feature = "std")]
 use flate2::write::GzEncoder;
+#[cfg(feature = "std")]
 use flate2::{Compression, Crc, Decompress, FlushDecompress, Status};
 use serde_json::{Map, Value};
 
@@ -50,18 +56,25 @@ fn err(msg: &str) -> CoreError {
 }
 
 // gzip header flags (RFC 1952).
+#[cfg(feature = "std")]
 const FHCRC: u8 = 0x02;
+#[cfg(feature = "std")]
 const FEXTRA: u8 = 0x04;
+#[cfg(feature = "std")]
 const FNAME: u8 = 0x08;
+#[cfg(feature = "std")]
 const FCOMMENT: u8 = 0x10;
+#[cfg(feature = "std")]
 const FRESERVED: u8 = 0xe0;
 
+#[cfg(feature = "std")]
 fn crc32(data: &[u8]) -> u32 {
     let mut c = Crc::new();
     c.update(data);
     c.sum()
 }
 
+#[cfg(feature = "std")]
 fn too_large() -> CoreError {
     CoreError::Json(format!(
         "decompressed status list exceeds the {MAX_DECOMPRESSED_BYTES}-byte limit"
@@ -72,6 +85,7 @@ fn too_large() -> CoreError {
 /// compression method 8, no reserved flag bits, a correct header CRC when one
 /// is present, a complete deflate stream, and a correct CRC-32 and size. The
 /// output is capped at [`MAX_DECOMPRESSED_BYTES`].
+#[cfg(feature = "std")]
 fn gunzip_one_member(data: &[u8]) -> Result<Vec<u8>> {
     if data.len() < 18 || data[0] != 0x1f || data[1] != 0x8b {
         return Err(err("encodedList is not a gzip member"));
@@ -147,6 +161,18 @@ fn gunzip_one_member(data: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// The refusal for gzip work in a `no_std` build. Bitstring status lists are
+/// gzip-compressed, and the gzip code is part of the `std` build only.
+#[cfg(not(feature = "std"))]
+fn no_gzip() -> CoreError {
+    CoreError::Json("gzip status lists need the std feature of vouch-core".into())
+}
+
+#[cfg(not(feature = "std"))]
+fn gunzip_one_member(_data: &[u8]) -> Result<Vec<u8>> {
+    Err(no_gzip())
+}
+
 /// Decode an `encodedList` under the strict profile: the multibase prefix 'u'
 /// followed by base64url with no padding and canonical trailing bits, holding
 /// exactly one gzip member and nothing after it, which decompresses to at most
@@ -179,6 +205,17 @@ pub fn decode_bitstring(encoded: &str) -> Result<Vec<u8>> {
 /// unaffected (gunzip is deterministic). Issuers needing byte-identical output
 /// across SDKs should build with a zlib-backed flate2 feature.
 pub fn encode_bitstring(bits: &[u8]) -> Result<String> {
+    #[cfg(not(feature = "std"))]
+    {
+        let _ = bits;
+        Err(no_gzip())
+    }
+    #[cfg(feature = "std")]
+    encode_bitstring_gzip(bits)
+}
+
+#[cfg(feature = "std")]
+fn encode_bitstring_gzip(bits: &[u8]) -> Result<String> {
     let mut encoder = GzEncoder::new(Vec::new(), Compression::new(9));
     encoder
         .write_all(bits)
@@ -409,7 +446,7 @@ fn list_proof_ok(
     now: i128,
     skew: i128,
     required: crate::hybrid::Required,
-) -> std::result::Result<(), &'static str> {
+) -> core::result::Result<(), &'static str> {
     let proofs: Vec<&Value> = match list.get("proof") {
         Some(p @ Value::Object(_)) => vec![p],
         Some(Value::Array(a)) => a.iter().collect(),
@@ -495,14 +532,14 @@ fn list_ok(
     now: i128,
     skew: i128,
     required: crate::hybrid::Required,
-) -> std::result::Result<(), &'static str> {
+) -> core::result::Result<(), &'static str> {
     if !list.is_object() {
         return Err("status list is not a JSON object");
     }
     if issuer_id(list.get("issuer")) != Some(issuer) {
         return Err("status list issuer is not the credential issuer");
     }
-    let bound = |key: &str| -> std::result::Result<Option<i128>, &'static str> {
+    let bound = |key: &str| -> core::result::Result<Option<i128>, &'static str> {
         match list.get(key) {
             None => Ok(None),
             Some(Value::String(s)) => parse_protocol_time_ns(s)
@@ -696,7 +733,7 @@ pub fn check_credential_status_required(
 /// BitstringStatusList with a defined `statusPurpose` (equal to `purpose`
 /// when one is given), `statusSize` (when present) is 1, and `encodedList`
 /// decodes under the strict profile.
-fn list_shape_ok(list: &Value, purpose: Option<&str>) -> std::result::Result<String, String> {
+fn list_shape_ok(list: &Value, purpose: Option<&str>) -> core::result::Result<String, String> {
     let has_type = list
         .get("type")
         .and_then(|v| v.as_array())
@@ -899,6 +936,7 @@ mod rules_tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs gzip (std)")]
     fn a_signed_list_passes_and_a_tampered_one_does_not() {
         let kp = Ed25519KeyPair::from_seed(&[11u8; 32]);
         let list = signed_list(&kp, Some(5));
@@ -939,6 +977,7 @@ mod rules_tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs gzip (std)")]
     fn keys_needed_bit_and_decode() {
         let kp = Ed25519KeyPair::from_seed(&[11u8; 32]);
         let list = signed_list(&kp, Some(5));
@@ -983,6 +1022,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs gzip (std)")]
     fn encode_decode_roundtrip_preserves_bits() {
         let mut bits = vec![0u8; DEFAULT_BITSTRING_LENGTH / 8];
         for &i in &[0usize, 1, 7, 8, 15, 100, 1023, 65535, 131070, 131071] {
@@ -1006,6 +1046,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs gzip (std)")]
     fn status_size_other_than_one_refuses() {
         let list = list_with("revocation");
         let mut entry = serde_json::json!({"type": "BitstringStatusListEntry", "statusPurpose": "revocation",
@@ -1030,6 +1071,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs gzip (std)")]
     fn status_list_proof_created_and_expires_are_checked() {
         use crate::data_integrity::{sign, BuildProofOptions};
         let seed = [3u8; 32];

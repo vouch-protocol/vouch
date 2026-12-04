@@ -112,6 +112,10 @@ fn segmented_json(entries: &[Value], cuts: &[usize], key: Option<&[u8]>) -> (Val
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "std"),
+    ignore = "uses the per-process random stateKey (std)"
+)]
 fn split_logs_give_the_whole_log_verdict() {
     let mut rng = Rng(0x5eed_1234_abcd_0001);
     for round in 0..300 {
@@ -185,6 +189,10 @@ fn segment(entries: &[Value], state: &Value) -> Value {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "std"),
+    ignore = "uses the per-process random stateKey (std)"
+)]
 fn reordered_dropped_and_broken_segments_fail() {
     let mut rng = Rng(42);
     let entries = safety_log(30, &mut rng);
@@ -242,6 +250,10 @@ fn reordered_dropped_and_broken_segments_fail() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "std"),
+    ignore = "uses the per-process random stateKey (std)"
+)]
 fn a_tampered_state_is_refused() {
     let mut rng = Rng(7);
     let entries = safety_log(20, &mut rng);
@@ -322,6 +334,7 @@ fn a_tampered_state_is_refused() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
 fn a_blackbox_log_finishes_against_its_signed_head() {
     let seed = [3u8; 32];
     let kp = vouch_core::keys::Ed25519KeyPair::from_seed(&seed);
@@ -450,6 +463,10 @@ fn fork_segments(embodiments: &[Value], cuts: &[usize]) -> Value {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "std"),
+    ignore = "uses the per-process random stateKey (std)"
+)]
 fn split_histories_give_the_whole_fork_verdict() {
     let mut rng = Rng(0xf0f0_1234_5678_9abc);
     let mut forks = 0;
@@ -472,6 +489,10 @@ fn split_histories_give_the_whole_fork_verdict() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "std"),
+    ignore = "uses the per-process random stateKey (std)"
+)]
 fn an_unordered_history_is_never_passed_wrongly() {
     let mut rng = Rng(99);
     for _ in 0..1000 {
@@ -490,6 +511,10 @@ fn an_unordered_history_is_never_passed_wrongly() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "std"),
+    ignore = "uses the per-process random stateKey (std)"
+)]
 fn fork_vectors_hold_when_their_order_allows() {
     let raw = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -523,6 +548,10 @@ fn fork_vectors_hold_when_their_order_allows() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "std"),
+    ignore = "uses the per-process random stateKey (std)"
+)]
 fn fork_across_a_segment_boundary_and_bad_segments() {
     let h = vec![
         embodiment("a", 0, Some(100)),
@@ -611,6 +640,10 @@ fn fork_across_a_segment_boundary_and_bad_segments() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "std"),
+    ignore = "uses the per-process random stateKey (std)"
+)]
 fn many_open_windows_on_one_body_are_refused_not_guessed() {
     let h: Vec<Value> = (0..(r::MAX_FORK_WINDOWS as i64 + 2))
         .map(|i| embodiment("a", i, Some(1_000_000 + i)))
@@ -674,6 +707,10 @@ fn host_limits_are_explicit_and_capped() {
 // ---- the shared vector ----------------------------------------------------------
 
 #[test]
+#[cfg_attr(
+    not(feature = "std"),
+    ignore = "uses the per-process random stateKey (std)"
+)]
 fn the_shared_segment_vector_holds() {
     let raw = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),

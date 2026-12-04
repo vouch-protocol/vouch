@@ -25,6 +25,9 @@
 //! any other malformed time. Clock skew is 0 to 120 seconds
 //! ([`check_clock_skew`]); anything else is refused.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use crate::error::{CoreError, Result};
 
 /// The largest clock skew a verifier may allow, in seconds.

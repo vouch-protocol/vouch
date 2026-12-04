@@ -34,7 +34,11 @@
 //! `Err(reason)`. Only a malformed `now` (the caller's own clock) is a
 //! [`CoreError`], raised by the verifiers before they look at the credential.
 
-use std::collections::{BTreeMap, HashSet};
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use crate::collections::HashSet;
+use alloc::collections::BTreeMap;
 
 use serde_json::Value;
 
@@ -276,7 +280,7 @@ pub fn pin_if_keyless<'a>(keys: Keys<'a>, did: Option<&'a str>) -> Keys<'a> {
 /// The Ed25519 key that belongs to `issuer`, or the reason there is none.
 /// With no key source this refuses every issuer; see
 /// [`resolve_issuer_key_trusted`] for the trusted-set rule.
-pub fn resolve_issuer_key(issuer: &str, keys: Keys<'_>) -> std::result::Result<Vec<u8>, String> {
+pub fn resolve_issuer_key(issuer: &str, keys: Keys<'_>) -> core::result::Result<Vec<u8>, String> {
     resolve_issuer_key_trusted(issuer, keys, None)
 }
 
@@ -289,7 +293,7 @@ pub fn resolve_issuer_key_trusted(
     issuer: &str,
     keys: Keys<'_>,
     trusted: Option<&HashSet<String>>,
-) -> std::result::Result<Vec<u8>, String> {
+) -> core::result::Result<Vec<u8>, String> {
     let is_did_key = issuer.starts_with("did:key:");
     let embedded = if is_did_key {
         match crate::keys::did_key_to_ed25519(issuer) {
@@ -439,7 +443,7 @@ pub fn verify_robotics_credential(
     expected_type: Option<&str>,
     now_ns: i128,
     opts: VerifyOptions<'_>,
-) -> std::result::Result<Verified, String> {
+) -> core::result::Result<Verified, String> {
     let obj = credential
         .as_object()
         .ok_or_else(|| "credential is not an object".to_string())?;

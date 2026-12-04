@@ -14,7 +14,10 @@
 //! and Python ports mirror it and share the interop vector in
 //! `test-vectors/authority-state/`.
 
-use std::collections::BTreeMap;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use alloc::collections::BTreeMap;
 
 use serde_json::{json, Map, Value};
 
@@ -156,7 +159,7 @@ fn epoch_of(v: &Value) -> Option<i64> {
 /// no epoch literal passes here and is refused by the later shape check.
 pub fn check_epoch_literal(credential_text: &str) -> Result<()> {
     use serde_json::value::RawValue;
-    type Raw = std::collections::HashMap<String, Box<RawValue>>;
+    type Raw = crate::collections::HashMap<String, Box<RawValue>>;
     let json_err = |e: serde_json::Error| CoreError::Json(e.to_string());
     let top: Raw = serde_json::from_str(credential_text).map_err(json_err)?;
     let Some(subject) = top.get("credentialSubject") else {
@@ -302,36 +305,36 @@ pub fn parse_json_no_duplicates(text: &str) -> Result<Value> {
     struct Visit;
     impl<'de> serde::de::Visitor<'de> for Visit {
         type Value = Value;
-        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        fn expecting(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
             f.write_str("JSON")
         }
-        fn visit_bool<E>(self, v: bool) -> std::result::Result<Value, E> {
+        fn visit_bool<E>(self, v: bool) -> core::result::Result<Value, E> {
             Ok(Value::Bool(v))
         }
-        fn visit_i64<E>(self, v: i64) -> std::result::Result<Value, E> {
+        fn visit_i64<E>(self, v: i64) -> core::result::Result<Value, E> {
             Ok(Value::from(v))
         }
-        fn visit_u64<E>(self, v: u64) -> std::result::Result<Value, E> {
+        fn visit_u64<E>(self, v: u64) -> core::result::Result<Value, E> {
             Ok(Value::from(v))
         }
-        fn visit_f64<E: serde::de::Error>(self, v: f64) -> std::result::Result<Value, E> {
+        fn visit_f64<E: serde::de::Error>(self, v: f64) -> core::result::Result<Value, E> {
             serde_json::Number::from_f64(v)
                 .map(Value::Number)
                 .ok_or_else(|| E::custom("a number that is not finite"))
         }
-        fn visit_str<E>(self, v: &str) -> std::result::Result<Value, E> {
+        fn visit_str<E>(self, v: &str) -> core::result::Result<Value, E> {
             Ok(Value::String(v.to_owned()))
         }
-        fn visit_string<E>(self, v: String) -> std::result::Result<Value, E> {
+        fn visit_string<E>(self, v: String) -> core::result::Result<Value, E> {
             Ok(Value::String(v))
         }
-        fn visit_unit<E>(self) -> std::result::Result<Value, E> {
+        fn visit_unit<E>(self) -> core::result::Result<Value, E> {
             Ok(Value::Null)
         }
         fn visit_seq<A: serde::de::SeqAccess<'de>>(
             self,
             mut seq: A,
-        ) -> std::result::Result<Value, A::Error> {
+        ) -> core::result::Result<Value, A::Error> {
             let mut out = Vec::new();
             while let Some(NoDup(v)) = seq.next_element()? {
                 out.push(v);
@@ -341,7 +344,7 @@ pub fn parse_json_no_duplicates(text: &str) -> Result<Value> {
         fn visit_map<A: serde::de::MapAccess<'de>>(
             self,
             mut map: A,
-        ) -> std::result::Result<Value, A::Error> {
+        ) -> core::result::Result<Value, A::Error> {
             let mut out = Map::new();
             while let Some(key) = map.next_key::<String>()? {
                 if out.contains_key(&key) {
@@ -354,7 +357,7 @@ pub fn parse_json_no_duplicates(text: &str) -> Result<Value> {
         }
     }
     impl<'de> serde::Deserialize<'de> for NoDup {
-        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> core::result::Result<Self, D::Error> {
             d.deserialize_any(Visit).map(NoDup)
         }
     }
@@ -784,7 +787,7 @@ pub fn check_attached_authority_state(
     caller: Option<&str>,
     now_iso: &str,
     clock_skew_seconds: i64,
-) -> Result<std::result::Result<AuthorityStatePassport, &'static str>> {
+) -> Result<core::result::Result<AuthorityStatePassport, &'static str>> {
     crate::time::check_clock_skew(clock_skew_seconds)?;
     if trusted_authorities.is_empty() {
         return Err(empty_trusted_authorities());
@@ -827,7 +830,7 @@ pub fn check_attached_authority_state_text(
     caller: Option<&str>,
     now_iso: &str,
     clock_skew_seconds: i64,
-) -> Result<std::result::Result<AuthorityStatePassport, &'static str>> {
+) -> Result<core::result::Result<AuthorityStatePassport, &'static str>> {
     crate::time::check_clock_skew(clock_skew_seconds)?;
     if trusted_authorities.is_empty() {
         return Err(empty_trusted_authorities());

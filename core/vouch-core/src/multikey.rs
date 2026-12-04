@@ -20,6 +20,9 @@
 //! 0x1300, mldsa-44-priv 0x1317, slhdsa-sha2-128s-priv 0x131d) are recognised
 //! only so they can be refused.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use crate::error::{CoreError, Result};
 
 /// Multicodec table codes.

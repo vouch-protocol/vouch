@@ -20,6 +20,9 @@
 //! proofs reproducible and interoperable with the Python and TypeScript SDKs
 //! (see `test-vectors/root-of-trust/vector.json`).
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use serde_json::{json, Map, Value};
 
 use crate::credentials::{PROTOCOL_VERSION, VC_CONTEXT_V2, VC_TYPE, VOUCH_CONTEXT_V1};
@@ -405,7 +408,7 @@ fn verify_trust_credential(
     expected_type: &str,
     now_iso: &str,
     clock_skew_seconds: i64,
-) -> std::result::Result<(), &'static str> {
+) -> core::result::Result<(), &'static str> {
     let obj = match credential.as_object() {
         Some(o) => o,
         None => return Err("not_a_credential"),

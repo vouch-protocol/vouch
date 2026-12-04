@@ -69,9 +69,13 @@
 //! name, a number outside +/-(2^53 - 1) and a lone surrogate, in the same
 //! order as the reference's reader.
 
-use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
-use std::fmt;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use crate::collections::HashSet;
+use alloc::collections::BTreeMap;
+use core::cell::RefCell;
+use core::fmt;
 
 use serde_json::{json, Map, Number, Value};
 use sha2::{Digest, Sha256};
@@ -174,10 +178,10 @@ impl fmt::Display for DidWebvhError {
     }
 }
 
-impl std::error::Error for DidWebvhError {}
+impl core::error::Error for DidWebvhError {}
 
 /// A result whose error is a did:webvh refusal.
-pub type Refusal<T> = std::result::Result<T, DidWebvhError>;
+pub type Refusal<T> = core::result::Result<T, DidWebvhError>;
 
 fn invalid(text: &'static str) -> DidWebvhError {
     DidWebvhError::new(INVALID_DID, text)
@@ -354,7 +358,7 @@ fn parse_domain(component: &str) -> Refusal<(String, Option<u16>)> {
     }
     let decoded = decode_once(host_part);
     if decoded.iter().any(|c| *c >= 0x80) {
-        if std::str::from_utf8(&decoded).is_err() {
+        if core::str::from_utf8(&decoded).is_err() {
             return Err(invalid("the domain does not decode to UTF-8 text"));
         }
         return Err(DidWebvhError::new(
@@ -963,7 +967,7 @@ impl<'a> LineReader<'a> {
         self.b.get(self.i).copied()
     }
 
-    fn literal(&mut self, word: &[u8], value: Value) -> std::result::Result<Value, JsonProblem> {
+    fn literal(&mut self, word: &[u8], value: Value) -> core::result::Result<Value, JsonProblem> {
         if self.b[self.i..].starts_with(word) {
             self.i += word.len();
             Ok(value)
@@ -972,7 +976,7 @@ impl<'a> LineReader<'a> {
         }
     }
 
-    fn value(&mut self, depth: usize) -> std::result::Result<Value, JsonProblem> {
+    fn value(&mut self, depth: usize) -> core::result::Result<Value, JsonProblem> {
         if depth > MAX_READER_DEPTH {
             return Err(JsonProblem::Invalid);
         }
@@ -991,7 +995,7 @@ impl<'a> LineReader<'a> {
         }
     }
 
-    fn object(&mut self, depth: usize) -> std::result::Result<Value, JsonProblem> {
+    fn object(&mut self, depth: usize) -> core::result::Result<Value, JsonProblem> {
         self.i += 1; // '{'
         let mut map = Map::new();
         let mut names: HashSet<Vec<u16>> = HashSet::new();
@@ -1038,7 +1042,7 @@ impl<'a> LineReader<'a> {
         Ok(Value::Object(map))
     }
 
-    fn array(&mut self, depth: usize) -> std::result::Result<Value, JsonProblem> {
+    fn array(&mut self, depth: usize) -> core::result::Result<Value, JsonProblem> {
         self.i += 1; // '['
         let mut items = Vec::new();
         self.skip_ws();
@@ -1067,7 +1071,7 @@ impl<'a> LineReader<'a> {
     /// A number, matched the way Python's scanner matches one (an integer
     /// part, then a fraction only when a digit follows the dot, then an
     /// exponent only when it has digits), and range-checked at once.
-    fn number(&mut self) -> std::result::Result<Value, JsonProblem> {
+    fn number(&mut self) -> core::result::Result<Value, JsonProblem> {
         let b = self.b;
         let n = b.len();
         let start = self.i;
@@ -1115,7 +1119,7 @@ impl<'a> LineReader<'a> {
         }
         self.i = i;
         // ASCII digits and signs only.
-        let text = std::str::from_utf8(&b[start..i]).map_err(|_| JsonProblem::Invalid)?;
+        let text = core::str::from_utf8(&b[start..i]).map_err(|_| JsonProblem::Invalid)?;
         if is_float {
             let value: f64 = text.parse().map_err(|_| JsonProblem::Invalid)?;
             // Also refuses infinity (1e400).
@@ -1141,7 +1145,7 @@ impl<'a> LineReader<'a> {
     /// A string after its opening quote: the text, and its UTF-16 code units
     /// (lone surrogates included, so member names compare exactly as the
     /// reference compares them).
-    fn string(&mut self) -> std::result::Result<(String, Vec<u16>), JsonProblem> {
+    fn string(&mut self) -> core::result::Result<(String, Vec<u16>), JsonProblem> {
         let b = self.b;
         let n = b.len();
         let mut units: Vec<u16> = Vec::new();
@@ -1152,7 +1156,7 @@ impl<'a> LineReader<'a> {
                 i += 1;
             }
             // The run ends at an ASCII byte, so it is whole UTF-8 text.
-            let text = std::str::from_utf8(&b[run..i]).map_err(|_| JsonProblem::Invalid)?;
+            let text = core::str::from_utf8(&b[run..i]).map_err(|_| JsonProblem::Invalid)?;
             units.extend(text.encode_utf16());
             if i >= n {
                 return Err(JsonProblem::Invalid); // no closing quote
@@ -1204,7 +1208,7 @@ impl<'a> LineReader<'a> {
 }
 
 /// One log line as JSON, and whether it held a lone surrogate.
-fn read_json_line(line: &[u8]) -> std::result::Result<(Value, bool), JsonProblem> {
+fn read_json_line(line: &[u8]) -> core::result::Result<(Value, bool), JsonProblem> {
     let mut reader = LineReader {
         b: line,
         i: 0,
@@ -1313,7 +1317,7 @@ fn read_log(log: &[u8], limits: &Limits) -> Refusal<Vec<Value>> {
     if log.starts_with(b"\xef\xbb\xbf") {
         return Err(invalid("the DID log starts with a byte order mark"));
     }
-    if std::str::from_utf8(log).is_err() {
+    if core::str::from_utf8(log).is_err() {
         return Err(invalid("the DID log is not UTF-8 text"));
     }
     // More than max_entries + 1 pieces always means too many entries, even
@@ -1551,7 +1555,7 @@ fn whole_ttl(value: &Value) -> Option<i64> {
         Some(i) => i,
         None => {
             let f = n.as_f64()?;
-            if f.fract() != 0.0 || !(0.0..=MAX_TTL as f64).contains(&f) {
+            if crate::float::fract(f) != 0.0 || !(0.0..=MAX_TTL as f64).contains(&f) {
                 return None;
             }
             f as i64
@@ -2261,7 +2265,10 @@ impl LogClock {
     }
 }
 
-#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+#[cfg(all(
+    feature = "std",
+    not(all(target_arch = "wasm32", target_os = "unknown"))
+))]
 fn system_now_ns() -> Option<i128> {
     use std::time::{SystemTime, UNIX_EPOCH};
     Some(match SystemTime::now().duration_since(UNIX_EPOCH) {
@@ -2270,7 +2277,10 @@ fn system_now_ns() -> Option<i128> {
     })
 }
 
-#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+#[cfg(any(
+    not(feature = "std"),
+    all(target_arch = "wasm32", target_os = "unknown")
+))]
 fn system_now_ns() -> Option<i128> {
     None
 }

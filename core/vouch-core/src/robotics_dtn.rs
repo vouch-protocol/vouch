@@ -12,9 +12,11 @@
 //! As elsewhere in the core, timestamps and nonces are caller-supplied so the output
 //! is deterministic and reproducible across SDKs.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use crate::collections::HashSet;
 use serde_json::{json, Map, Value};
-use std::collections::HashSet;
-use std::sync::OnceLock;
 
 use sha2::{Digest, Sha256};
 
@@ -465,6 +467,16 @@ pub fn verify_freshness_token(
     Ok(Some(subject))
 }
 
+/// The refusal a `no_std` build gives for a check that needs transcendental
+/// math (`powf`, `acos`, `sin`, `cosh`): `core` has none, and an approximation
+/// could decide a boundary case differently from the `std` build.
+#[cfg(not(feature = "std"))]
+fn needs_std_math(what: &str) -> CoreError {
+    CoreError::Json(format!(
+        "{what} needs the std feature of vouch-core (transcendental math)"
+    ))
+}
+
 /// Continuously-decaying trust weight in [0, 1] (PAD-119). `form`: "exponential"
 /// (half-life) or "linear" (zero at 2*half_life).
 pub fn decay_weight(elapsed_epochs: i64, half_life_epochs: f64, form: &str) -> Result<f64> {
@@ -478,7 +490,10 @@ pub fn decay_weight(elapsed_epochs: i64, half_life_epochs: f64, form: &str) -> R
     }
     let e = elapsed_epochs as f64;
     match form {
+        #[cfg(feature = "std")]
         "exponential" => Ok(0.5_f64.powf(e / half_life_epochs)),
+        #[cfg(not(feature = "std"))]
+        "exponential" => Err(needs_std_math("exponential decay")),
         "linear" => Ok((1.0 - e / (2.0 * half_life_epochs)).max(0.0)),
         _ => Err(CoreError::Json(format!("unknown decay form: {form}"))),
     }
@@ -519,7 +534,8 @@ fn vec3(v: &Value) -> Option<[f64; 3]> {
 }
 
 pub fn expected_range_m(a: [f64; 3], b: [f64; 3]) -> f64 {
-    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+    use crate::float::{powi, sqrt};
+    sqrt(powi(a[0] - b[0], 2) + powi(a[1] - b[1], 2) + powi(a[2] - b[2], 2))
 }
 
 /// Radial velocity of the peer along the line of sight from the verifier (positive
@@ -530,7 +546,8 @@ pub fn radial_velocity_mps(verifier: [f64; 3], peer: [f64; 3], peer_vel: [f64; 3
         peer[1] - verifier[1],
         peer[2] - verifier[2],
     ];
-    let dist = (los[0].powi(2) + los[1].powi(2) + los[2].powi(2)).sqrt();
+    use crate::float::{powi, sqrt};
+    let dist = sqrt(powi(los[0], 2) + powi(los[1], 2) + powi(los[2], 2));
     if dist == 0.0 {
         return 0.0;
     }
@@ -553,7 +570,7 @@ pub fn expected_doppler_hz(
 /// The widest presence tolerance a verifier accepts by default (metres).
 pub const DEFAULT_MAX_TOLERANCE_M: f64 = 10.0;
 /// The widest beam a verifier accepts by default (10 degrees, in radians).
-pub const DEFAULT_MAX_BEAMWIDTH_RAD: f64 = 10.0 * std::f64::consts::PI / 180.0;
+pub const DEFAULT_MAX_BEAMWIDTH_RAD: f64 = 10.0 * core::f64::consts::PI / 180.0;
 
 pub fn check_presence(
     verifier_position: [f64; 3],
@@ -864,6 +881,7 @@ pub const PROOF_OF_LOCATION_TYPE: &str = "ProofOfLocationCredential";
 pub const BEAM_PRESENCE_TYPE: &str = "BeamPresenceAttestation";
 pub const CONDITIONAL_REVOCATION_TYPE: &str = "ConditionalRevocationCredential";
 
+#[cfg(feature = "std")]
 fn stumpff_c(z: f64) -> f64 {
     if z > 1e-12 {
         let sz = z.sqrt();
@@ -876,6 +894,7 @@ fn stumpff_c(z: f64) -> f64 {
     }
 }
 
+#[cfg(feature = "std")]
 fn stumpff_s(z: f64) -> f64 {
     if z > 1e-12 {
         let sz = z.sqrt();
@@ -892,12 +911,28 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 fn norm(a: [f64; 3]) -> f64 {
-    dot(a, a).sqrt()
+    crate::float::sqrt(dot(a, a))
 }
 
 /// Propagate a state vector forward by `dt` seconds under two-body gravity `mu`,
 /// using the universal-variable formulation. Returns (position, velocity).
 pub fn propagate_two_body(
+    r0: [f64; 3],
+    v0: [f64; 3],
+    dt: f64,
+    mu: f64,
+) -> Result<([f64; 3], [f64; 3])> {
+    #[cfg(not(feature = "std"))]
+    {
+        let _ = (r0, v0, dt, mu);
+        Err(needs_std_math("two-body propagation"))
+    }
+    #[cfg(feature = "std")]
+    propagate_two_body_std(r0, v0, dt, mu)
+}
+
+#[cfg(feature = "std")]
+fn propagate_two_body_std(
     r0: [f64; 3],
     v0: [f64; 3],
     dt: f64,
@@ -1195,6 +1230,8 @@ pub fn build_proof_of_location(
 // ===========================================================================
 
 /// True if `peer_direction` lies within half the beamwidth of the `pointing` axis.
+/// Part of the `std` build only (it needs `acos`).
+#[cfg(feature = "std")]
 pub fn within_beam(pointing: [f64; 3], peer_direction: [f64; 3], beamwidth_rad: f64) -> bool {
     if beamwidth_rad < 0.0 {
         return false;
@@ -1206,6 +1243,19 @@ pub fn within_beam(pointing: [f64; 3], peer_direction: [f64; 3], beamwidth_rad: 
     }
     let cos = (dot(pointing, peer_direction) / (na * nb)).clamp(-1.0, 1.0);
     cos.acos() <= beamwidth_rad / 2.0
+}
+
+/// [`within_beam`], or a refusal in a `no_std` build (no `acos` there).
+fn beam_ok(pointing: [f64; 3], peer_direction: [f64; 3], beamwidth_rad: f64) -> Result<bool> {
+    #[cfg(feature = "std")]
+    {
+        Ok(within_beam(pointing, peer_direction, beamwidth_rad))
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        let _ = (pointing, peer_direction, beamwidth_rad);
+        Err(needs_std_math("the beam alignment check"))
+    }
 }
 
 pub fn build_beam_presence(
@@ -1263,7 +1313,7 @@ pub fn verify_beam_presence(
         return Ok(None);
     }
     // The signed beam never widens past the verifier's own limit.
-    if !within_beam(pointing, peer_direction, beamwidth.min(max_beamwidth_rad)) {
+    if !beam_ok(pointing, peer_direction, beamwidth.min(max_beamwidth_rad))? {
         return Ok(None);
     }
     replay.remember(&subject);
@@ -1442,7 +1492,7 @@ fn sorted_valid_ids(valid_ids: &[String]) -> Result<Vec<String>> {
     let mut ordered: Vec<String> = valid_ids
         .iter()
         .cloned()
-        .collect::<std::collections::BTreeSet<_>>()
+        .collect::<alloc::collections::BTreeSet<_>>()
         .into_iter()
         .collect();
     ordered.sort();
@@ -1622,16 +1672,45 @@ fn revoked_leaf() -> [u8; 32] {
 }
 
 /// Precomputed default (all-empty) subtree hash at each level, defaults[256]=empty.
+fn compute_defaults() -> [[u8; 32]; SMT_DEPTH + 1] {
+    let mut d = [[0u8; 32]; SMT_DEPTH + 1];
+    d[SMT_DEPTH] = empty_leaf();
+    for i in (0..SMT_DEPTH).rev() {
+        d[i] = sha256(&[&d[i + 1], &d[i + 1]]);
+    }
+    d
+}
+
+/// Computed once per process with `std`.
+#[cfg(feature = "std")]
 fn defaults() -> &'static [[u8; 32]; SMT_DEPTH + 1] {
+    use std::sync::OnceLock;
     static DEFAULTS: OnceLock<[[u8; 32]; SMT_DEPTH + 1]> = OnceLock::new();
-    DEFAULTS.get_or_init(|| {
-        let mut d = [[0u8; 32]; SMT_DEPTH + 1];
-        d[SMT_DEPTH] = empty_leaf();
-        for i in (0..SMT_DEPTH).rev() {
-            d[i] = sha256(&[&d[i + 1], &d[i + 1]]);
-        }
-        d
-    })
+    DEFAULTS.get_or_init(compute_defaults)
+}
+
+/// Without `std` (no once-cell on every board) the table is rebuilt per call:
+/// 256 SHA-256 hashes, the same values. Callers build it once per proof.
+#[cfg(not(feature = "std"))]
+fn defaults() -> [[u8; 32]; SMT_DEPTH + 1] {
+    compute_defaults()
+}
+
+/// The default subtree hash at one level.
+#[cfg(feature = "std")]
+fn default_at(level: usize) -> [u8; 32] {
+    defaults()[level]
+}
+
+/// The default subtree hash at one level, hashed up from the empty leaf, so
+/// the tree walk keeps no 8 KiB table in each of its 256 stack frames.
+#[cfg(not(feature = "std"))]
+fn default_at(level: usize) -> [u8; 32] {
+    let mut d = empty_leaf();
+    for _ in level..SMT_DEPTH {
+        d = sha256(&[&d, &d]);
+    }
+    d
 }
 
 fn smt_key(credential_id: &str) -> [u8; 32] {
@@ -1644,7 +1723,7 @@ fn smt_bit(key: &[u8; 32], level: usize) -> u8 {
 
 fn smt_node(level: usize, keys: &[[u8; 32]]) -> [u8; 32] {
     if keys.is_empty() {
-        return defaults()[level];
+        return default_at(level);
     }
     if level == SMT_DEPTH {
         return revoked_leaf();
@@ -1685,6 +1764,7 @@ impl SparseMerkleTree {
         let mut keys: Vec<[u8; 32]> = self.revoked.iter().copied().collect();
         let mut bitmap = [0u8; SMT_DEPTH / 8];
         let mut siblings: Vec<String> = Vec::new();
+        let defaults = defaults();
         for level in 0..SMT_DEPTH {
             let (left, right): (Vec<_>, Vec<_>) = keys.iter().partition(|k| smt_bit(k, level) == 0);
             let (sib, next) = if smt_bit(&key, level) == 0 {
@@ -1693,7 +1773,7 @@ impl SparseMerkleTree {
                 (smt_node(level + 1, &left), right)
             };
             keys = next;
-            if sib != defaults()[level + 1] {
+            if sib != defaults[level + 1] {
                 bitmap[level >> 3] |= 1 << (7 - (level & 7));
                 siblings.push(mb64(&sib));
             }
@@ -1733,6 +1813,7 @@ pub fn verify_non_revocation_proof(credential_id: &str, proof: &Value, root: &[u
     // Map siblings to levels (ascending), defaults where bitmap bit unset.
     let mut sib_by_level = [[0u8; 32]; SMT_DEPTH];
     let mut idx = 0usize;
+    let defaults = defaults();
     for (level, slot) in sib_by_level.iter_mut().enumerate() {
         if (bitmap[level >> 3] >> (7 - (level & 7))) & 1 == 1 {
             if idx >= sib_list.len() {
@@ -1741,7 +1822,7 @@ pub fn verify_non_revocation_proof(credential_id: &str, proof: &Value, root: &[u
             *slot = sib_list[idx];
             idx += 1;
         } else {
-            *slot = defaults()[level + 1];
+            *slot = defaults[level + 1];
         }
     }
     if idx != sib_list.len() {
@@ -1904,7 +1985,7 @@ pub fn verify_distress_attestation(
 /// with no key on file stands for itself.
 fn distinct_by_key(
     dids: &HashSet<&str>,
-    keys: Option<&std::collections::BTreeMap<String, Vec<u8>>>,
+    keys: Option<&alloc::collections::BTreeMap<String, Vec<u8>>>,
 ) -> usize {
     let keys = match keys {
         Some(k) => k,
@@ -1938,7 +2019,7 @@ pub fn is_quarantined(
     threshold: usize,
     member_dids: &HashSet<String>,
     window: (i64, i64),
-    keys: Option<&std::collections::BTreeMap<String, Vec<u8>>>,
+    keys: Option<&alloc::collections::BTreeMap<String, Vec<u8>>>,
 ) -> Result<bool> {
     if threshold == 0 {
         return Err(CoreError::Json(
@@ -2032,8 +2113,8 @@ pub fn accept_trust_state_update(
         ));
     }
     rv::require_now(now_iso)?;
-    let mut keys = std::collections::BTreeMap::new();
-    let mut domains_of = std::collections::BTreeMap::new();
+    let mut keys = alloc::collections::BTreeMap::new();
+    let mut domains_of = alloc::collections::BTreeMap::new();
     for a in anchors {
         if a.did.starts_with("did:") && !a.failure_domain.is_empty() {
             keys.insert(a.did.clone(), a.public_key.clone());
@@ -2180,7 +2261,7 @@ pub fn verify_key_continuity(
     reissuance_id: &str,
     supersedes: &str,
     approvals: &[Value],
-    member_keys: &std::collections::BTreeMap<String, Vec<u8>>,
+    member_keys: &alloc::collections::BTreeMap<String, Vec<u8>>,
     superseded_credential: &Value,
     reissued_credential: &Value,
     now_iso: &str,
@@ -2848,9 +2929,9 @@ fn value_distance(a: &Value, b: &Value) -> Option<f64> {
             for i in 0..x.len() {
                 let xi = rv::finite_number(Some(&x[i]))?;
                 let yi = rv::finite_number(Some(&y[i]))?;
-                sum += (xi - yi).powi(2);
+                sum += crate::float::powi(xi - yi, 2);
             }
-            let d = sum.sqrt();
+            let d = crate::float::sqrt(sum);
             return if d.is_finite() { Some(d) } else { None };
         }
     }
@@ -2889,7 +2970,8 @@ pub fn cross_check_perception(
     }
     let mut scene: Option<Option<Value>> = scene_nonce.map(|n| Some(json!(n)));
     let mut feat: Option<Option<Value>> = feature.map(|f| Some(json!(f)));
-    let mut by_node: std::collections::BTreeMap<&str, &Value> = std::collections::BTreeMap::new();
+    let mut by_node: alloc::collections::BTreeMap<&str, &Value> =
+        alloc::collections::BTreeMap::new();
     let mut equivocating: HashSet<&str> = HashSet::new();
     for (issuer, s) in rv::iter_pairs(verified) {
         if s.get("id").and_then(|v| v.as_str()) != Some(issuer) {
@@ -2998,7 +3080,9 @@ pub fn verify_interaction_attestation(
 /// interaction attestation from each DISTINCT neighbor. `verified` holds
 /// `(issuer, subject)` pairs (type `InteractionAttestation`); an attestation
 /// counts only when its signer is in `member_dids`, names itself as
-/// `attestor`, and is not the node itself (no self-attestation).
+/// `attestor`, and is not the node itself (no self-attestation). Part of the
+/// `std` build only (exponential decay needs `powf`).
+#[cfg(feature = "std")]
 pub fn node_standing(
     verified: &[VerifiedPair],
     node_did: &str,
@@ -3007,7 +3091,7 @@ pub fn node_standing(
     member_dids: &HashSet<String>,
     positive_outcomes: &[&str],
 ) -> f64 {
-    let mut freshest: std::collections::HashMap<&str, i64> = std::collections::HashMap::new();
+    let mut freshest: crate::collections::HashMap<&str, i64> = crate::collections::HashMap::new();
     for (issuer, s) in rv::iter_pairs(verified) {
         if s.get("id").and_then(|v| v.as_str()) != Some(node_did) || issuer == node_did {
             continue;
@@ -3439,6 +3523,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs transcendental math (std)")]
     fn decay_curve() {
         assert!((decay_weight(0, 10.0, "exponential").unwrap() - 1.0).abs() < 1e-9);
         assert!((decay_weight(10, 10.0, "exponential").unwrap() - 0.5).abs() < 1e-9);
@@ -3548,10 +3633,11 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs transcendental math (std)")]
     fn two_body_circular_orbit() {
         let radius = 7.0e6;
         let v = (MU_EARTH / radius).sqrt();
-        let period = 2.0 * std::f64::consts::PI * (radius.powi(3) / MU_EARTH).sqrt();
+        let period = 2.0 * core::f64::consts::PI * (radius.powi(3) / MU_EARTH).sqrt();
         let (r, _) =
             propagate_two_body([radius, 0.0, 0.0], [0.0, v, 0.0], period / 4.0, MU_EARTH).unwrap();
         // quarter period: +x rotates to +y, radius conserved
@@ -3561,6 +3647,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs transcendental math (std)")]
     fn kinematic_two_body_dispatch() {
         let radius = 7.0e6;
         let v = (MU_EARTH / radius).sqrt();
@@ -3633,6 +3720,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs transcendental math (std)")]
     fn beam_presence_roundtrip() {
         let (pk, did) = identity(&[13u8; 32]);
         let bw = 10.0_f64.to_radians();
@@ -3696,7 +3784,7 @@ mod tests {
         )
         .unwrap();
         let pairs = crate::robotics_verify::collect_verified(
-            std::slice::from_ref(&renewal),
+            core::slice::from_ref(&renewal),
             Keys::Bare(&pk),
             REVOCATION_RENEWAL_TYPE,
             crate::robotics_verify::require_now(TNOW).unwrap(),
@@ -3974,7 +4062,7 @@ mod tests {
             "credentialSubject": {"id": "did:web:robot", "tasks": ["a", "b"]}});
         let narrowed = json!({"id": "reissue-1", "type": ["VerifiableCredential", "Mission"],
             "credentialSubject": {"id": "did:web:robot", "tasks": ["a"]}});
-        let check = |a: &[Value], sup: &str, ks: &std::collections::BTreeMap<String, Vec<u8>>| {
+        let check = |a: &[Value], sup: &str, ks: &alloc::collections::BTreeMap<String, Vec<u8>>| {
             let mut orig = original.clone();
             orig["id"] = json!(sup);
             verify_key_continuity(
@@ -4247,6 +4335,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "std")]
     fn perception_and_mesh() {
         let claim = |i: &str, v: f64| -> VerifiedPair {
             VerifiedPair::for_test(

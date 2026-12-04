@@ -45,6 +45,7 @@ fn check(name: &str, request: &Value, expect: &Value) {
 }
 
 #[test]
+#[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
 fn slhdsa128_signature_cases() {
     let v = load("slhdsa128-jcs-2024/vector.json");
     assert_eq!(v["cryptosuite"], hybrid::SLHDSA128_CRYPTOSUITE_ID);

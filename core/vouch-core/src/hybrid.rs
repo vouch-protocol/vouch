@@ -16,6 +16,9 @@
 //! is refused by every verifier as of 4.0; such credentials are issued again
 //! as a proof set.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde_json::{Map, Value};
 
@@ -655,6 +658,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn dual_proof_roundtrip() {
         let seed = [4u8; 32];
         let ml = MlDsa44KeyPair::generate().unwrap();
@@ -673,6 +677,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn dual_proof_tamper_fails() {
         let seed = [4u8; 32];
         let ml = MlDsa44KeyPair::generate().unwrap();
@@ -693,6 +698,7 @@ mod tests {
     /// A failing proof cannot be masked by appending a second, valid proof of
     /// the same cryptosuite after it.
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn appended_valid_proof_cannot_mask_a_failing_one() {
         let seed = [4u8; 32];
         let ml = MlDsa44KeyPair::generate().unwrap();
@@ -725,6 +731,7 @@ mod tests {
     /// composite, no `eddsa-jcs-2022` proof or two of them, or two proofs of
     /// one post-quantum suite.
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn an_array_that_is_not_a_proof_set_is_refused() {
         let seed = [4u8; 32];
         let ml = MlDsa44KeyPair::generate().unwrap();
@@ -809,6 +816,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn proof_set_without_the_post_quantum_member_fails() {
         let seed = [4u8; 32];
         let ml = MlDsa44KeyPair::generate().unwrap();
@@ -837,6 +845,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn every_member_must_be_bound_to_the_issuer() {
         let (s, ed, ml) = signed(
             "did:web:agent.example.com#key-1",
@@ -857,6 +866,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn mldsa_member_type_and_proof_value_are_strict() {
         let (s, ed, ml) = signed(
             "did:web:agent.example.com#key-1",
@@ -916,6 +926,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_set_of_three_needs_every_key_and_every_proof() {
         let (s, ed, ml, slh_key) = three("did:web:agent.example.com");
         let (mlp, slhp) = (ml.public_key(), slh_key.public_key());
@@ -953,6 +964,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn set_shape_and_required_suites() {
         let (s, _, _, _) = three("did:web:agent.example.com");
         let p = s["proof"].as_array().unwrap().clone();
@@ -1011,6 +1023,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_valid_composite_credential_is_refused() {
         // Both signatures in the composite proof are valid; no verifier here
         // reads it.

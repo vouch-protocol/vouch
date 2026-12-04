@@ -20,6 +20,9 @@
 //! runs. This is a line-for-line port of the Python reference
 //! (`vouch/mldsa_check.py`); Go and TypeScript follow the same steps.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use sha3::digest::{ExtendableOutput, Update, XofReader};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -64,16 +67,27 @@ fn bit_reverse_8(mut m: u32) -> u32 {
 }
 
 /// zetas[m] = 1753^brv8(m) mod q, where 1753 is the 512th root of unity FIPS 204 uses.
+fn compute_zetas() -> Poly {
+    let mut z = [0u32; N];
+    for (m, slot) in z.iter_mut().enumerate() {
+        *slot = pow_mod(1753, bit_reverse_8(m as u32));
+    }
+    z
+}
+
+/// Computed once per process with `std`.
+#[cfg(feature = "std")]
 fn zetas() -> &'static Poly {
     use std::sync::OnceLock;
     static ZETAS: OnceLock<Poly> = OnceLock::new();
-    ZETAS.get_or_init(|| {
-        let mut z = [0u32; N];
-        for (m, slot) in z.iter_mut().enumerate() {
-            *slot = pow_mod(1753, bit_reverse_8(m as u32));
-        }
-        z
-    })
+    ZETAS.get_or_init(compute_zetas)
+}
+
+/// Without `std` there is no once-cell that works on every board (the
+/// Cortex-M0+ has no atomic compare-and-swap), so the table is computed per call.
+#[cfg(not(feature = "std"))]
+fn zetas() -> Poly {
+    compute_zetas()
 }
 
 fn n_inverse() -> u32 {
@@ -288,6 +302,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn fresh_keys_match() {
         for _ in 0..10 {
             let (pk, sk) = pair();
@@ -314,6 +329,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn another_keys_private_half_is_refused() {
         let (pk, sk) = pair();
         let (other_pk, other_sk) = pair();
@@ -322,6 +338,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn damage_anywhere_but_k_is_refused_every_time() {
         let (pk, sk) = pair();
         // rho, rho end, tr, tr end, s1, s1 end, s2, s2 end, t0, t0 middle, t0 end.
@@ -339,6 +356,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn every_byte_but_k_is_checked() {
         // One flipped bit in each byte of rho, tr, s1, s2 and t0.
         let (pk, sk) = pair();
@@ -352,6 +370,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn k_is_the_signing_seed_and_any_k_is_a_working_key() {
         let (pk, sk) = pair();
         assert!(mldsa44_keys_match(&pk, &flip(&sk, 40, 0xFF)));
@@ -361,6 +380,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn public_key_damage_is_refused() {
         let (pk, sk) = pair();
         for where_ in [0, 31, 32, 700, PUBLIC_KEY_BYTES - 1] {
@@ -373,6 +393,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn out_of_range_secret_coefficient_is_refused() {
         let (pk, sk) = pair();
         let mut damaged = sk.clone();

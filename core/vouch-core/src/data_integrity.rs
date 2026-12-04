@@ -15,6 +15,9 @@
 //! credentials issued before this alignment keep verifying. See
 //! [`legacy_proof_digest`].
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 

@@ -4,6 +4,8 @@
 //! ML-DSA-44 signature is randomized, so it is verified instead of compared,
 //! and the rest of the credential must match.
 
+mod common;
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
 use std::fs;
@@ -47,6 +49,9 @@ fn issuance_matches_reference() {
                     failures.push(format!("{name}: refusal {msg:?} != {want}"));
                 }
             }
+            // A post-quantum proof is signed with fresh randomness, which only
+            // the std build has.
+            (Err(e), _) if common::needs_std(&e.to_string()) => {}
             (Err(e), _) => failures.push(format!("{name}: error {e}, expected {expect}")),
             (Ok(got), Some(want)) => {
                 failures.push(format!("{name}: signed {got}, expected refusal {want}"))
