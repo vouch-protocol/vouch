@@ -4,11 +4,13 @@ The .NET SDK for the Vouch Protocol (#34). It P/Invokes the canonical Rust core
 (`vouch-core`) through its cbindgen C ABI, so .NET apps verify credentials with
 the exact same bytes as every other Vouch SDK. Apache-2.0.
 
+**Reference:** the public classes and methods of this package, with their doc comments, are in the [.NET, JVM and Swift reference](https://vouch-protocol.org/reference/sdks/). The policy file, refusal reasons and the other languages are in the [developer reference](https://vouch-protocol.org/reference/).
+
 ## What you get
 
 - JCS canonicalization, Ed25519, did:key/multikey
 - Data Integrity proofs (`eddsa-jcs-2022`): sign + verify, with validity-window checks
-- Post-quantum dual-proof and composite verification
+- Post-quantum proof set verification (Ed25519 with ML-DSA-44, SLH-DSA-SHA2-128s, or both), and SLH-DSA keygen, sign and verify. The earlier composite proof is refused
 - BitstringStatusList revocation checks
 
 ## Build

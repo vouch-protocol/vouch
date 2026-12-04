@@ -60,7 +60,7 @@ fn shares_to_json(shares: &[Vec<u8>]) -> String {
 /// any `threshold` of them reconstruct it. Returns a JSON array of
 /// base64-encoded shares.
 pub fn split_secret(secret_b64: &str, threshold: u16, shares: u16) -> Result<String> {
-    let secret = unb64(secret_b64)?;
+    let secret = zeroize::Zeroizing::new(unb64(secret_b64)?);
     let out = r::split_secret(&secret, threshold, shares)?;
     Ok(shares_to_json(&out))
 }
@@ -69,7 +69,7 @@ pub fn split_secret(secret_b64: &str, threshold: u16, shares: u16) -> Result<Str
 /// the base64-encoded secret.
 pub fn combine_shares(shares_json: &str) -> Result<String> {
     let shares = shares_from_json(shares_json)?;
-    let secret = r::combine_shares(&shares)?;
+    let secret = zeroize::Zeroizing::new(r::combine_shares(&shares)?);
     Ok(b64(&secret))
 }
 
@@ -78,7 +78,7 @@ pub fn combine_shares(shares_json: &str) -> Result<String> {
 /// Returns a JSON array of shares. Use [`split_identity_keys`] to carry the
 /// DID and further keys too.
 pub fn split_identity(seed_b64: &str, threshold: u16, shares: u16) -> Result<String> {
-    let seed = unb64(seed_b64)?;
+    let seed = zeroize::Zeroizing::new(unb64(seed_b64)?);
     let out = r::split_backup(&seed, None, &[], threshold, shares)?;
     Ok(json!(out).to_string())
 }
@@ -171,6 +171,7 @@ pub fn recover_identity(shares_json: &str, did: &str) -> Result<String> {
         (None, false) => did.to_string(),
         (None, true) => crate::keys::ed25519_to_did_key(&recovered.public_key)?,
     };
+    r::check_did_key(&chosen, &recovered.public_key)?;
     let keys: Vec<Value> = recovered
         .keys
         .iter()

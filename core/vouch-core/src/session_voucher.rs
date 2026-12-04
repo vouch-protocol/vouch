@@ -106,6 +106,17 @@ pub fn trust_inputs(voucher: &Value) -> Result<TrustInputs> {
         .ok_or_else(|| bad("credentialSubject is required"))?;
     let initial_trust = float_member(subject, "initialTrust")?;
     let decay_lambda = float_member(subject, "decayLambda")?;
+    for (name, value) in [
+        ("initialTrust", initial_trust),
+        ("decayLambda", decay_lambda),
+    ] {
+        if !value.is_finite() {
+            return Err(bad(format!(
+                "{name} must be a finite number, got {}",
+                py_repr_float(value)
+            )));
+        }
+    }
     if initial_trust < 0.0 {
         return Err(bad(format!(
             "initialTrust must be non-negative, got {}",
@@ -157,7 +168,106 @@ fn trust_of(inputs: &TrustInputs, elapsed: f64) -> f64 {
     if exponent < -700.0 {
         return 0.0;
     }
-    inputs.initial_trust * exponent.exp()
+    inputs.initial_trust * det_exp(exponent)
+}
+
+/// e^x computed the same way on every target.
+///
+/// `f64::exp` calls the platform's math library: the C library on native
+/// builds, a different implementation on wasm32, and the two can differ in
+/// the last bit. This is the FreeBSD / musl `exp` (fdlibm e_exp.c, under 1
+/// ulp of error), written with only IEEE 754 addition, subtraction,
+/// multiplication, division and exact bit operations, so every build of the
+/// core (Python, Go, the C ABI and the WebAssembly the TypeScript SDK runs)
+/// gets the same bits.
+fn det_exp(x: f64) -> f64 {
+    const HALF: [f64; 2] = [0.5, -0.5];
+    const LN2HI: f64 = 6.931_471_803_691_238_164_90e-01; // 0x3fe62e42 fee00000
+    const LN2LO: f64 = 1.908_214_929_270_587_700_02e-10; // 0x3dea39ef 35793c76
+    const INVLN2: f64 = 1.442_695_040_888_963_387_00e+00; // 0x3ff71547 652b82fe
+    const P1: f64 = 1.666_666_666_666_660_190_37e-01; // 0x3FC55555 5555553E
+    const P2: f64 = -2.777_777_777_701_559_338_42e-03; // 0xBF66C16C 16BEBD93
+    const P3: f64 = 6.613_756_321_437_934_361_17e-05; // 0x3F11566A AF25DE2C
+    const P4: f64 = -1.653_390_220_546_525_153_90e-06; // 0xBEBBBD41 C5D26BF1
+    const P5: f64 = 4.138_136_797_057_238_460_39e-08; // 0x3E663769 72BEA4D0
+    let x1p1023 = f64::from_bits(0x7fe0_0000_0000_0000);
+
+    let mut x = x;
+    let mut hx = (x.to_bits() >> 32) as u32;
+    let sign = (hx >> 31) as i32;
+    hx &= 0x7fff_ffff;
+
+    // Special cases: NaN, overflow, underflow.
+    if hx >= 0x4086_232b {
+        if x.is_nan() {
+            return x;
+        }
+        if x > 709.782_712_893_383_973_096 {
+            return x * x1p1023;
+        }
+        if x < -745.133_219_101_941_108_42 {
+            return 0.0;
+        }
+    }
+
+    // Argument reduction: x = k*ln2 + r, |r| <= 0.5*ln2.
+    let (hi, lo, k): (f64, f64, i32);
+    if hx > 0x3fd6_2e42 {
+        if hx >= 0x3ff0_a2b2 {
+            k = (INVLN2 * x + HALF[sign as usize]) as i32;
+        } else {
+            k = 1 - sign - sign;
+        }
+        hi = x - k as f64 * LN2HI;
+        lo = k as f64 * LN2LO;
+        x = hi - lo;
+    } else if hx > 0x3e30_0000 {
+        k = 0;
+        hi = x;
+        lo = 0.0;
+    } else {
+        return 1.0 + x;
+    }
+
+    let xx = x * x;
+    let c = x - xx * (P1 + xx * (P2 + xx * (P3 + xx * (P4 + xx * P5))));
+    let y = 1.0 + (x * c / (2.0 - c) - lo + hi);
+    if k == 0 {
+        y
+    } else {
+        det_scalbn(y, k)
+    }
+}
+
+/// x * 2^n, exactly as musl's scalbn does it.
+fn det_scalbn(x: f64, mut n: i32) -> f64 {
+    let x1p1023 = f64::from_bits(0x7fe0_0000_0000_0000);
+    let x1p53 = f64::from_bits(0x4340_0000_0000_0000);
+    let x1p_1022 = f64::from_bits(0x0010_0000_0000_0000);
+    let mut y = x;
+    if n > 1023 {
+        y *= x1p1023;
+        n -= 1023;
+        if n > 1023 {
+            y *= x1p1023;
+            n -= 1023;
+            if n > 1023 {
+                n = 1023;
+            }
+        }
+    } else if n < -1022 {
+        // Keep the final n below -53, so the subnormal range is not rounded twice.
+        y *= x1p_1022 * x1p53;
+        n += 1022 - 53;
+        if n < -1022 {
+            y *= x1p_1022 * x1p53;
+            n += 1022 - 53;
+            if n < -1022 {
+                n = -1022;
+            }
+        }
+    }
+    y * f64::from_bits(((0x3ff + n) as u64) << 52)
 }
 
 /// The voucher's trust at `at_us`: initialTrust * exp(-decayLambda *
@@ -906,6 +1016,39 @@ fn now_us(obj: &Map<String, Value>) -> Result<(String, i128)> {
     Ok((now.to_string(), micros_of(now)?))
 }
 
+/// A member that must be a JSON boolean when present.
+fn strict_bool(obj: &Map<String, Value>, name: &str) -> Result<Option<bool>> {
+    match obj.get(name) {
+        None => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
+        Some(_) => Err(bad(format!("{name} must be true or false"))),
+    }
+}
+
+/// A member that must be a finite JSON number when present.
+fn strict_number(obj: &Map<String, Value>, name: &str) -> Result<Option<f64>> {
+    match obj.get(name) {
+        None => Ok(None),
+        Some(Value::Number(n)) => match n.as_f64() {
+            Some(x) if x.is_finite() => Ok(Some(x)),
+            _ => Err(bad(format!("{name} must be a finite number"))),
+        },
+        Some(_) => Err(bad(format!("{name} must be a finite number"))),
+    }
+}
+
+/// A member that must be a JSON whole number (no fraction, so 2.0 is
+/// refused) when present.
+fn strict_whole(obj: &Map<String, Value>, name: &str) -> Result<Option<i64>> {
+    match obj.get(name) {
+        None => Ok(None),
+        Some(v) => v
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| bad(format!("{name} must be a whole number"))),
+    }
+}
+
 fn skew_of(obj: &Map<String, Value>) -> Result<i64> {
     match obj.get("clockSkewSeconds") {
         None => Ok(30),
@@ -945,17 +1088,26 @@ pub fn session_refusal_json(request: &Value) -> Result<Value> {
         Some(Value::Array(a)) if a.is_empty() => Vec::new(),
         Some(v) => validator_key_map(v)?,
     };
-    let threshold = obj
-        .get("trustThreshold")
-        .and_then(Value::as_f64)
-        .unwrap_or(0.0);
-    let quorum = obj.get("quorum").and_then(Value::as_i64).unwrap_or(1);
+    // With validators named, the threshold and the quorum decide whether a
+    // voucher counts, so each must be given; a wrong type is never read as
+    // a default.
+    let required = |name: &str| bad(format!("{name} is required when validators are named"));
+    let threshold = match strict_number(obj, "trustThreshold")? {
+        Some(t) => t,
+        None if validators.is_empty() => 0.0,
+        None => return Err(required("trustThreshold")),
+    };
+    let quorum = match strict_whole(obj, "quorum")? {
+        Some(q) if q >= 1 => q,
+        Some(_) => return Err(bad("quorum must be a whole number of at least 1")),
+        None if validators.is_empty() => 1,
+        None => return Err(required("quorum")),
+    };
+    let require_session = strict_bool(obj, "requireSession")?.unwrap_or(false);
     let issuer = obj.get("issuer").and_then(Value::as_str).unwrap_or("");
     let voucher = obj.get("voucher").filter(|v| !v.is_null());
     Ok(refusal_json(session_refusal(
-        obj.get("requireSession")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
+        require_session,
         threshold,
         voucher,
         issuer,
@@ -978,10 +1130,9 @@ pub fn authority_refusal_json(request: &Value) -> Result<Value> {
         .ok_or_else(|| bad("the request must be a JSON object"))?;
     let (now, _) = now_us(obj)?;
     let skew = skew_of(obj)?;
-    let flag = |name: &str| obj.get(name).and_then(Value::as_bool).unwrap_or(false);
     let rule = FreshnessRule {
-        enforce_epoch: flag("enforceEpoch"),
-        require_live_cosign: flag("requireLiveCosign"),
+        enforce_epoch: strict_bool(obj, "enforceEpoch")?.unwrap_or(false),
+        require_live_cosign: strict_bool(obj, "requireLiveCosign")?.unwrap_or(false),
     };
     let chain: Vec<(String, String)> = obj
         .get("chain")
@@ -1047,12 +1198,8 @@ pub fn verify_session_voucher_json(request: &Value) -> Result<Value> {
     let voucher = obj.get("voucher").cloned().unwrap_or(Value::Null);
     let subject = opt_key(obj, "subjectKey")?;
     let validators_value = obj.get("validators").cloned().unwrap_or(Value::Null);
-    let threshold = match obj.get("threshold") {
-        None | Some(Value::Null) => 1,
-        Some(v) => v
-            .as_i64()
-            .ok_or_else(|| bad("threshold must be a whole number"))?,
-    };
+    let threshold = strict_whole(obj, "threshold")?.unwrap_or(1);
+    let allow_self_issued = strict_bool(obj, "allowSelfIssued")?.unwrap_or(false);
     let single = match &validators_value {
         Value::String(_) => Some(validators_value.clone()),
         _ => None,
@@ -1063,9 +1210,7 @@ pub fn verify_session_voucher_json(request: &Value) -> Result<Value> {
             Some(&key),
             at,
             skew,
-            obj.get("allowSelfIssued")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
+            allow_self_issued,
             subject.as_deref(),
         )?
     } else {
@@ -1094,7 +1239,7 @@ pub fn evaluate_trust_json(request: &Value) -> Result<Value> {
         .ok_or_else(|| bad("the request must be a JSON object"))?;
     let (_, at) = now_us(obj)?;
     let voucher = obj.get("voucher").cloned().unwrap_or(Value::Null);
-    let threshold = obj.get("threshold").and_then(Value::as_f64).unwrap_or(0.0);
+    let threshold = strict_number(obj, "threshold")?.ok_or_else(|| bad("threshold is required"))?;
     let e = evaluate_trust(&voucher, threshold, at)?;
     Ok(json!({
         "trust": e.trust,
@@ -1243,5 +1388,210 @@ mod tests {
         let t = compute_trust_at(&doc, at("2026-01-01T00:01:40Z")).unwrap();
         assert!((t - 0.36787944117144233).abs() < 1e-15);
         assert!(compute_trust_at(&json!({"type": "X"}), 0).is_err());
+    }
+
+    #[test]
+    fn trust_parameters_must_be_finite() {
+        for (name, value) in [
+            ("initialTrust", json!("inf")),
+            ("initialTrust", json!("nan")),
+            ("decayLambda", json!("inf")),
+        ] {
+            let mut doc = json!({
+                "type": ["VerifiableCredential", "SessionVoucher"],
+                "validFrom": "2026-01-01T00:00:00Z",
+                "credentialSubject": {"initialTrust": 1.0, "decayLambda": 0.0},
+            });
+            doc["credentialSubject"][name] = value;
+            let err = compute_trust_at(&doc, at("2026-01-01T00:01:00Z")).unwrap_err();
+            assert!(err.to_string().contains("must be a finite number"), "{err}");
+            let request = json!({"voucher": doc, "threshold": 0.5, "now": "2026-01-01T00:01:00Z"});
+            assert!(evaluate_trust_json(&request).is_err());
+        }
+    }
+
+    #[test]
+    fn evaluate_trust_threshold_is_read_strictly() {
+        let doc = json!({
+            "type": ["VerifiableCredential", "SessionVoucher"],
+            "validFrom": "2026-01-01T00:00:00Z",
+            "credentialSubject": {"initialTrust": 1.0, "decayLambda": 0.01},
+        });
+        let ask = |threshold: Option<Value>| {
+            let mut request = json!({"voucher": doc.clone(), "now": "2026-01-01T00:01:00Z"});
+            if let Some(t) = threshold {
+                request["threshold"] = t;
+            }
+            evaluate_trust_json(&request)
+        };
+        assert_eq!(ask(Some(json!(0.5))).unwrap()["passed"], json!(true));
+        for bad_value in [
+            None,
+            Some(Value::Null),
+            Some(json!("0.5")),
+            Some(json!(true)),
+            Some(json!(-1.0)),
+        ] {
+            assert!(ask(bad_value.clone()).is_err(), "{bad_value:?}");
+        }
+    }
+
+    #[test]
+    fn quorum_threshold_is_read_strictly() {
+        let (v1, s1) = did_key(8);
+        let (v2, _) = did_key(9);
+        let (agent, _) = did_key(10);
+        let doc = voucher(&v1, &s1, &agent);
+        let ask = |threshold: Option<Value>| {
+            let mut request = json!({
+                "voucher": doc.clone(),
+                "validators": [v1.clone(), v2.clone()],
+                "now": "2026-01-01T00:01:00Z",
+            });
+            if let Some(t) = threshold {
+                request["threshold"] = t;
+            }
+            verify_session_voucher_json(&request)
+        };
+        assert_eq!(ask(None).unwrap()["ok"], json!(true));
+        assert_eq!(ask(Some(json!(2))).unwrap()["ok"], json!(false));
+        for bad_value in [json!(null), json!(2.5), json!(1.0), json!("2"), json!(true)] {
+            assert!(ask(Some(bad_value.clone())).is_err(), "{bad_value}");
+        }
+    }
+
+    #[test]
+    fn guard_session_options_are_read_strictly() {
+        let (v, vs) = did_key(11);
+        let (agent, _) = did_key(12);
+        let doc = voucher(&v, &vs, &agent);
+        let base = json!({
+            "requireSession": true,
+            "trustThreshold": 0.5,
+            "voucher": doc,
+            "issuer": agent,
+            "validators": [v],
+            "quorum": 1,
+            "now": "2026-01-01T00:01:00Z",
+            "clockSkewSeconds": 30,
+        });
+        assert_eq!(session_refusal_json(&base).unwrap()["refusal"], Value::Null);
+        let with = |name: &str, value: Option<Value>| {
+            let mut request = base.clone();
+            match value {
+                Some(v) => request[name] = v,
+                None => {
+                    request.as_object_mut().unwrap().remove(name);
+                }
+            }
+            session_refusal_json(&request)
+        };
+        for (name, value) in [
+            ("trustThreshold", None),
+            ("trustThreshold", Some(json!(null))),
+            ("trustThreshold", Some(json!("0.5"))),
+            ("quorum", None),
+            ("quorum", Some(json!(2.0))),
+            ("quorum", Some(json!(0))),
+            ("quorum", Some(json!("1"))),
+            ("requireSession", Some(json!("yes"))),
+            ("requireSession", Some(json!(1))),
+        ] {
+            assert!(with(name, value.clone()).is_err(), "{name} {value:?}");
+        }
+        // With no validators named, the threshold and quorum may be left out.
+        let mut none = base.clone();
+        let m = none.as_object_mut().unwrap();
+        m.remove("validators");
+        m.remove("trustThreshold");
+        m.remove("quorum");
+        m.remove("voucher");
+        m.insert("requireSession".into(), json!(false));
+        assert_eq!(session_refusal_json(&none).unwrap()["refusal"], Value::Null);
+    }
+
+    #[test]
+    fn guard_authority_flags_are_read_strictly() {
+        let request = |flag: Value| {
+            json!({
+                "tier": "critical",
+                "enforceEpoch": flag,
+                "voucher": null,
+                "issuer": "did:web:a.example",
+                "facts": {},
+                "now": "2026-01-01T00:01:00Z",
+                "clockSkewSeconds": 30,
+            })
+        };
+        assert!(authority_refusal_json(&request(json!(true))).is_ok());
+        for flag in [json!("true"), json!(1), json!(null)] {
+            assert!(
+                authority_refusal_json(&request(flag.clone())).is_err(),
+                "{flag}"
+            );
+        }
+    }
+
+    #[test]
+    fn det_exp_is_within_one_ulp_of_the_platform_exp() {
+        // Exact values first.
+        assert_eq!(det_exp(0.0), 1.0);
+        assert_eq!(det_exp(-0.0), 1.0);
+        assert!(det_exp(f64::NAN).is_nan());
+        assert_eq!(det_exp(f64::NEG_INFINITY), 0.0);
+        assert_eq!(det_exp(-800.0), 0.0);
+        assert!(det_exp(710.0).is_infinite());
+        // Then a sweep over the range trust decay uses (and past it).
+        let mut worst = 0u64;
+        let mut x = -745.0_f64;
+        while x < 709.0 {
+            for v in [x, x + 1e-9, x * 0.999_999_7] {
+                let (a, b) = (det_exp(v), v.exp());
+                if a == 0.0 || b == 0.0 || !a.is_normal() || !b.is_normal() {
+                    continue;
+                }
+                worst = worst.max(a.to_bits().abs_diff(b.to_bits()));
+            }
+            x += 0.013_7;
+        }
+        assert!(worst <= 1, "det_exp is {worst} ulp from exp");
+    }
+
+    #[test]
+    fn det_exp_constants_have_the_fdlibm_bits() {
+        // The decimal constants above must round to fdlibm's exact bits.
+        let bits = |v: f64| v.to_bits();
+        assert_eq!(
+            bits(6.931_471_803_691_238_164_90e-01),
+            0x3fe6_2e42_fee0_0000
+        );
+        assert_eq!(
+            bits(1.908_214_929_270_587_700_02e-10),
+            0x3dea_39ef_3579_3c76
+        );
+        assert_eq!(
+            bits(1.442_695_040_888_963_387_00e+00),
+            0x3ff7_1547_652b_82fe
+        );
+        assert_eq!(
+            bits(1.666_666_666_666_660_190_37e-01),
+            0x3fc5_5555_5555_553e
+        );
+        assert_eq!(
+            bits(-2.777_777_777_701_559_338_42e-03),
+            0xbf66_c16c_16be_bd93
+        );
+        assert_eq!(
+            bits(6.613_756_321_437_934_361_17e-05),
+            0x3f11_566a_af25_de2c
+        );
+        assert_eq!(
+            bits(-1.653_390_220_546_525_153_90e-06),
+            0xbebb_bd41_c5d2_6bf1
+        );
+        assert_eq!(
+            bits(4.138_136_797_057_238_460_39e-08),
+            0x3e66_3769_72be_a4d0
+        );
     }
 }

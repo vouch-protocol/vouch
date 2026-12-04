@@ -291,17 +291,9 @@ fn proof_fields_ok(proof: &Value, issuer: &str) -> Result<bool> {
     if p.get("type").and_then(|v| v.as_str()) != Some(data_integrity::PROOF_TYPE) {
         return Ok(false);
     }
-    // The earlier composite proof (hybrid-eddsa-mldsa44-jcs-2026) is no
-    // longer accepted: the post-quantum profile is the proof set of two
-    // separate proofs only.
-    let known = matches!(
-        p.get("cryptosuite").and_then(|v| v.as_str()),
-        Some(
-            crate::hybrid::EDDSA_CRYPTOSUITE_ID
-                | crate::hybrid::MLDSA44_CRYPTOSUITE_ID
-                | crate::hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID
-        )
-    );
+    // The earlier composite proof (hybrid-eddsa-mldsa44-jcs-2026) is refused:
+    // the post-quantum profile is a proof set of separate proofs only.
+    let known = crate::hybrid::Suite::of_proof(proof).is_some();
     if !known || !proof_bound_to_issuer(proof, issuer) {
         return Ok(false);
     }
@@ -461,12 +453,14 @@ pub fn verify_explained(
 ///
 /// * one `eddsa-jcs-2022` proof, verified with `ed25519_key` (refused when
 ///   post-quantum is required: a single classical proof does not meet it);
-/// * a proof set of exactly one `eddsa-jcs-2022` and one ML-DSA-44 proof,
-///   both verified ([`crate::hybrid::verify_dual`]; needs `mldsa44_key`);
+/// * a proof set of exactly one `eddsa-jcs-2022` proof and one proof of each
+///   post-quantum suite it carries (ML-DSA-44 and/or SLH-DSA-SHA2-128s), all
+///   verified ([`crate::hybrid::verify_set`]; needs `mldsa44_key` for an
+///   ML-DSA-44 member and `opts.slhdsa128_key` for an SLH-DSA member).
 ///
 /// The earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof is refused
-/// (proofValid false); [`crate::hybrid::verify_composite`] still checks one on
-/// its own for migration tooling.
+/// (proofValid false), as is every single proof object that is not
+/// `eddsa-jcs-2022`.
 ///
 /// Before any signature: the envelope ([`check_envelope`]), the version
 /// ([`check_vouch_version`]), the resource ([`check_intent_resource`]), an
@@ -483,10 +477,12 @@ pub fn verify_explained(
 /// string digest and no chain) verifies on its own; whether it was made under
 /// a trusted chain is checked with its grant chain.
 ///
-/// Supplying `mldsa44_key` means post-quantum is required for this
+/// Supplying `mldsa44_key` means the ML-DSA-44 proof is required for this
 /// credential: it must be 1312 bytes (else an `Err`), and a single classical
-/// proof is refused. The key applies to this credential only; grants follow
-/// `opts` (their own ML-DSA-44 keys, and `opts.require_pq`). Every trusted root
+/// proof, or a set without that proof, is refused. `opts.slhdsa128_key` (32
+/// bytes, else an `Err`) does the same for the SLH-DSA proof. The keys apply
+/// to this credential only; grants follow `opts` (their own post-quantum
+/// keys, and `opts.require_pq`). Every trusted root
 /// must be a DID or a domain name (else an `Err`). `credentialStatus` and replay
 /// are the caller's to check, as for [`verify`].
 pub fn verify_with_keys(
@@ -506,12 +502,25 @@ pub fn verify_with_keys(
             });
         }
     }
-    // A supplied ML-DSA-44 key means post-quantum is required.
+    if let Some(slh) = opts.slhdsa128_key {
+        if slh.len() != crate::slh::SLHDSA128_PUBLIC_LEN {
+            return Err(CoreError::InvalidKeyLength {
+                expected: crate::slh::SLHDSA128_PUBLIC_LEN,
+                got: slh.len(),
+            });
+        }
+    }
+    // A supplied post-quantum key means that suite's proof is required.
     verify_with_selected_keys(
         credential,
         Some(ed25519_key),
         mldsa44_key,
-        mldsa44_key.is_some(),
+        opts.slhdsa128_key,
+        crate::hybrid::Required {
+            post_quantum: false,
+            mldsa44: mldsa44_key.is_some(),
+            slhdsa128: opts.slhdsa128_key.is_some(),
+        },
         now_iso,
         clock_skew_seconds,
         opts,
@@ -520,13 +529,15 @@ pub fn verify_with_keys(
 
 /// The verifier behind [`verify_with_keys`] and
 /// [`verify_with_did_webvh_log`], once the issuer's keys are chosen: with no
-/// Ed25519 key the proof is not valid, and `issuer_requires_pq` refuses a
-/// single classical proof.
+/// Ed25519 key the proof is not valid, and `issuer_requires` refuses a proof
+/// that lacks a suite the issuer's keys require.
+#[allow(clippy::too_many_arguments)]
 fn verify_with_selected_keys(
     credential: &Value,
     ed25519_key: Option<&[u8]>,
     mldsa44_key: Option<&[u8]>,
-    issuer_requires_pq: bool,
+    slhdsa128_key: Option<&[u8]>,
+    issuer_requires: crate::hybrid::Required,
     now_iso: &str,
     clock_skew_seconds: i64,
     opts: &crate::delegation::ChainOptions,
@@ -564,7 +575,8 @@ fn verify_with_selected_keys(
                             proof,
                             ed,
                             mldsa44_key,
-                            issuer_requires_pq,
+                            slhdsa128_key,
+                            issuer_requires,
                             opts,
                         )?
                 }
@@ -612,53 +624,41 @@ pub struct DidWebvhVerifyOutcome {
     >,
 }
 
-/// The verificationMethods a credential's (or a grant's) proof names for its
-/// Ed25519 key and its ML-DSA-44 key (none for a single classical proof).
-pub(crate) fn proof_methods(credential: &Value) -> (Option<String>, Option<String>) {
-    let suite = |p: &Value| {
-        p.get("cryptosuite")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-    };
+/// The verificationMethods a credential's (or a grant's) proof names, by
+/// suite (only the Ed25519 one for a single classical proof).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ProofMethods {
+    pub ed25519: Option<String>,
+    pub mldsa44: Option<String>,
+    pub slhdsa128: Option<String>,
+}
+
+pub(crate) fn proof_methods(credential: &Value) -> ProofMethods {
+    use crate::hybrid::Suite;
     let vm = |p: &Value| {
         p.get("verificationMethod")
             .and_then(Value::as_str)
             .map(str::to_string)
     };
-    let is_mldsa = |s: &str| {
-        s == crate::hybrid::MLDSA44_CRYPTOSUITE_ID
-            || s == crate::hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID
-    };
     match credential.get("proof") {
-        Some(p @ Value::Object(_)) => match suite(p).as_deref() {
-            Some(crate::hybrid::EDDSA_CRYPTOSUITE_ID) => (vm(p), None),
-            Some(crate::hybrid::HYBRID_COMPOSITE_CRYPTOSUITE_ID) => {
-                // The composite convention: the ML-DSA-44 key sits at #key-2
-                // of the same DID.
-                let ed = vm(p);
-                let ml = ed.as_deref().map(|v| match v.strip_suffix("#key-1") {
-                    Some(base) => format!("{base}#key-2"),
-                    None => match v.split_once('#') {
-                        Some((base, _)) => format!("{base}#key-2"),
-                        None => format!("{v}#key-2"),
-                    },
-                });
-                (ed, ml)
-            }
-            _ => (None, None),
+        Some(p @ Value::Object(_)) if Suite::of_proof(p) == Some(Suite::Eddsa) => ProofMethods {
+            ed25519: vm(p),
+            ..Default::default()
         },
         Some(Value::Array(items)) => {
-            let ed = items
-                .iter()
-                .find(|p| suite(p).as_deref() == Some(crate::hybrid::EDDSA_CRYPTOSUITE_ID))
-                .and_then(vm);
-            let ml = items
-                .iter()
-                .find(|p| suite(p).as_deref().is_some_and(is_mldsa))
-                .and_then(vm);
-            (ed, ml)
+            let first = |suite: Suite| {
+                items
+                    .iter()
+                    .find(|p| Suite::of_proof(p) == Some(suite))
+                    .and_then(vm)
+            };
+            ProofMethods {
+                ed25519: first(Suite::Eddsa),
+                mldsa44: first(Suite::Mldsa44),
+                slhdsa128: first(Suite::Slhdsa128),
+            }
         }
-        _ => (None, None),
+        _ => ProofMethods::default(),
     }
 }
 
@@ -678,8 +678,9 @@ pub(crate) fn proof_methods(credential: &Value) -> (Option<String>, Option<Strin
 /// issuer, and the key the proof names is the issuer's own, listed in
 /// assertionMethod. When the state lists an ML-DSA-44 key for assertions,
 /// the post-quantum proof is required, so it cannot be dropped from a
-/// credential. A refused or deactivated log gives no key, so the proof is not
-/// valid.
+/// credential. The same holds for an SLH-DSA-SHA2-128s assertion key and the
+/// SLH-DSA proof. A refused or deactivated log gives no key, so the proof is
+/// not valid.
 ///
 /// The delegation chain's did:webvh grant issuers resolve the same way from
 /// `logs` (see [`crate::delegation::ChainOptions::grant_logs`]; the set given
@@ -709,12 +710,15 @@ pub fn verify_with_did_webvh_log(
         .ok_or_else(|| CoreError::Json("there is no log for the credential's issuer".into()))?;
     let keys = match &resolved {
         Ok(resolution) => {
-            let (ed_vm, ml_vm) = proof_methods(credential);
-            crate::did_document::proof_keys(
+            let methods = proof_methods(credential);
+            crate::did_document::proof_keys_for(
                 &resolution.document,
                 &issuer,
-                ed_vm.as_deref(),
-                ml_vm.as_deref(),
+                crate::did_document::ProofMethodRefs {
+                    ed25519: methods.ed25519.as_deref(),
+                    mldsa44: methods.mldsa44.as_deref(),
+                    slhdsa128: methods.slhdsa128.as_deref(),
+                },
             )
         }
         Err(_) => crate::did_document::ProofKeys::default(),
@@ -727,7 +731,8 @@ pub fn verify_with_did_webvh_log(
         credential,
         keys.ed25519.as_deref(),
         keys.mldsa44.as_deref(),
-        keys.requires_post_quantum,
+        keys.slhdsa128.as_deref(),
+        keys.required(),
         now_iso,
         clock_skew_seconds,
         &chain,
@@ -752,17 +757,20 @@ pub fn verify_request_json(request: &Value) -> Result<Value> {
 /// keys the caller already holds, with the delegation chain's grant keys kept
 /// apart from its trusted roots and the did:webvh logs of grant issuers.
 ///
-/// The request is `{"credential", "publicKey", "mldsa44PublicKey"}` plus the
-/// chain and log members every verify request shares (`now`,
-/// `clockSkewSeconds`, `trustedRoots`, `requirePostQuantum`, `grantKeys`,
-/// `grantMldsa44Keys`, `grantLogs`, `grantLogsB64`, `grantSeenVersionIds`,
+/// The request is `{"credential", "publicKey", "mldsa44PublicKey",
+/// "slhdsa128PublicKey"}` plus the chain and log members every verify request
+/// shares (`now`, `clockSkewSeconds`, `trustedRoots`, `requirePostQuantum`,
+/// `grantKeys`, `grantMldsa44Keys`, `grantSlhdsa128Keys`, `grantLogs`, `grantLogsB64`, `grantSeenVersionIds`,
 /// `limits`, `logNow`; see [`crate::did_webvh::verify_credential_json`]):
 ///
 /// - `credential`: the credential, a JSON object;
 /// - `publicKey`: the issuer's Ed25519 key (base64, 32 bytes);
 /// - `mldsa44PublicKey` (optional): the issuer's ML-DSA-44 key (base64,
-///   1312 bytes). Giving it requires the post-quantum proof on this
-///   credential, as for [`verify_with_keys`].
+///   1312 bytes). Giving it requires the ML-DSA-44 proof on this
+///   credential, as for [`verify_with_keys`];
+/// - `slhdsa128PublicKey` (optional): the issuer's SLH-DSA-SHA2-128s key
+///   (base64, 32 bytes). Giving it requires the SLH-DSA proof on this
+///   credential.
 ///
 /// A key in `grantKeys` resolves a grant's signature only: unlike the root
 /// keys of the fleet entry points, it never makes its DID a trusted root. A
@@ -781,7 +789,12 @@ pub fn verify_request_json_with_clock(
 ) -> Result<Value> {
     use crate::did_webvh::{base64_decode, grant_log_json, read_chain_request, request_object};
 
-    let mut allowed = vec!["credential", "publicKey", "mldsa44PublicKey"];
+    let mut allowed = vec![
+        "credential",
+        "publicKey",
+        "mldsa44PublicKey",
+        "slhdsa128PublicKey",
+    ];
     allowed.extend(crate::did_webvh::CHAIN_REQUEST_MEMBERS);
     let obj = request_object(request, &allowed)?;
     let credential = obj
@@ -802,11 +815,22 @@ pub fn verify_request_json_with_clock(
             ))
         }
     };
+    let slhdsa128_key = match obj.get("slhdsa128PublicKey") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(b64)) => Some(base64_decode(b64, "slhdsa128PublicKey")?),
+        Some(_) => {
+            return Err(CoreError::Json(
+                "slhdsa128PublicKey must be a base64 SLH-DSA-SHA2-128s key".into(),
+            ))
+        }
+    };
     let request = read_chain_request(obj, clock)?;
     let chain = crate::delegation::ChainOptions {
         trusted_roots: request.roots.as_deref(),
         grant_keys: request.grant_keys.as_ref(),
         mldsa_keys: request.grant_mldsa_keys.as_ref(),
+        slhdsa_keys: request.grant_slhdsa_keys.as_ref(),
+        slhdsa128_key: slhdsa128_key.as_deref(),
         require_pq: request.require_pq,
         grant_logs: Some(&request.logs),
         ..Default::default()
@@ -837,55 +861,33 @@ fn proof_shape_verifies(
     proof: &Value,
     ed25519_key: &[u8],
     mldsa44_key: Option<&[u8]>,
-    issuer_requires_pq: bool,
+    slhdsa128_key: Option<&[u8]>,
+    issuer_requires: crate::hybrid::Required,
     opts: &crate::delegation::ChainOptions,
 ) -> Result<bool> {
-    let suite = |p: &Value| {
-        p.get("cryptosuite")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_string()
+    use crate::hybrid::Suite;
+    let required = crate::hybrid::Required {
+        post_quantum: issuer_requires.post_quantum || opts.require_pq,
+        ..issuer_requires
     };
     match proof {
-        Value::Object(_) => match suite(proof).as_str() {
-            crate::hybrid::EDDSA_CRYPTOSUITE_ID => {
-                if opts.require_pq || issuer_requires_pq {
-                    return Ok(false);
-                }
-                data_integrity::verify_proof(credential, ed25519_key)
+        // One proof object is an eddsa-jcs-2022 proof or nothing: a
+        // post-quantum proof needs its eddsa-jcs-2022 partner in a set, and
+        // the earlier composite proof is refused.
+        Value::Object(_) => {
+            if Suite::of_proof(proof) != Some(Suite::Eddsa) || required.any() {
+                return Ok(false);
             }
-            crate::hybrid::HYBRID_COMPOSITE_CRYPTOSUITE_ID => match mldsa44_key {
-                Some(ml) => crate::hybrid::verify_composite(credential, ed25519_key, ml),
-                None => Ok(false),
-            },
-            // An ML-DSA-44 proof needs its eddsa-jcs-2022 partner in a set.
-            _ => Ok(false),
-        },
+            data_integrity::verify_proof(credential, ed25519_key)
+        }
         Value::Array(items) => {
-            let mut suites: Vec<String> = items
-                .iter()
-                .map(|p| {
-                    let s = suite(p);
-                    if s == crate::hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID {
-                        crate::hybrid::MLDSA44_CRYPTOSUITE_ID.to_string()
-                    } else {
-                        s
-                    }
-                })
-                .collect();
-            suites.sort();
-            if suites
-                != [
-                    crate::hybrid::EDDSA_CRYPTOSUITE_ID,
-                    crate::hybrid::MLDSA44_CRYPTOSUITE_ID,
-                ]
-            {
-                return Ok(false); // exactly one Ed25519 and one ML-DSA-44 proof
+            let Some(members) = crate::hybrid::set_members(items) else {
+                return Ok(false); // not one Ed25519 proof plus post-quantum proofs
+            };
+            if !required.met_by(&members.suites()) {
+                return Ok(false);
             }
-            match mldsa44_key {
-                Some(ml) => crate::hybrid::verify_dual(credential, ed25519_key, ml),
-                None => Ok(false),
-            }
+            crate::hybrid::verify_set(credential, ed25519_key, mldsa44_key, slhdsa128_key)
         }
         _ => Ok(false),
     }

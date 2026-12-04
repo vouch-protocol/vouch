@@ -11,12 +11,15 @@ Apache-2.0. Part of the Vouch Protocol (https://vouch-protocol.org).
 
 - **JCS canonicalization** (RFC 8785)
 - **Ed25519** keygen, sign, verify
-- **did:key** and **multikey** (Ed25519, ML-DSA-44) encode/decode
+- **did:key** and **multikey** (Ed25519, ML-DSA-44, SLH-DSA-SHA2-128s) encode/decode
 - **Data Integrity proofs**, cryptosuite `eddsa-jcs-2022` (build/verify)
 - **Vouch credentials** build and verify (with validity-window checks)
 - **Delegation** time-bound chain validation
-- **Post-quantum**: ML-DSA-44 (FIPS 204) and dual proofs (Ed25519 + ML-DSA, two
-  independent proofs), plus verification of the v1.6.x composite profile
+- **Post-quantum**: ML-DSA-44 (FIPS 204), SLH-DSA-SHA2-128s (FIPS 205) and
+  proof sets (one Ed25519 proof with an ML-DSA-44 proof, an SLH-DSA proof, or
+  both, each an independent proof). The earlier composite
+  `hybrid-eddsa-mldsa44-jcs-2026` proof is refused by every verifier as of
+  4.0; issue such credentials again as a proof set
 - **Revocation**: BitstringStatusList status checks
 
 ## Install
@@ -96,8 +99,12 @@ input. Highlights:
 - `verify(credentialJson, public_b64, nowIso, clockSkewSeconds) -> {proofValid, timeValid, valid}`
 - `verifyChainTimeBound(chainJson, nowIso, clockSkewSeconds) -> bool`
 - `generateMldsa44() -> {secret_b64, public_b64}`, `mldsa44Sign(...)`, `mldsa44Verify(...)`
-- `signDual(...)`, `verifyDual(...)`, `verifyComposite(...)`
+- `signDual(...)`, `verifyDual(...)`, `verifyProofSet(credentialJson, ed25519_b64, mldsa44_b64?, slhdsa128_b64?) -> bool`
+- `slhdsa128Generate()`, `slhdsa128PublicKey(requestJson)`, `slhdsa128Sign(requestJson)`, `slhdsa128Verify(requestJson)` (JSON in, JSON out)
 - `verifyStatus(credentialStatusJson, statusListCredentialJson) -> bool`
+- `statusListRules(requestJson)`: the status list rules (`keysNeeded`, `validate`, `bit`, `decode`)
+- `roboticsCall(name, requestJson)` and `roboticsCallLimited(name, requestJson, maxInputBytes, maxItems)`: every robotics check and builder, JSON in and out; the log and history checks read up to 64 MiB and 1,000,000 items by default, at most 256 MiB here
+- `verifyWithRootKeys`, `verifyDelegatedChain`, `presentedChainProblem`, `fleetRevocationCandidates` and the `recovery*` functions
 - `version() -> string`
 
 ## Interop

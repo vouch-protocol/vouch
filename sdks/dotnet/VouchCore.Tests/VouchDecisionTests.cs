@@ -1,0 +1,131 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using VouchProtocol.Core;
+using Xunit;
+
+namespace VouchProtocol.Core.Tests;
+
+/// <summary>The verifier's decision, the reference issuer, authority state, reasoned actions and
+/// the post-quantum proof set, through the same JSON entry points as every other SDK.</summary>
+public class VouchDecisionTests
+{
+    private static string Now() => DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
+
+    private static (string seed, string pub, string did) Key()
+    {
+        using var kp = JsonDocument.Parse(Vouch.GenerateEd25519());
+        var r = kp.RootElement;
+        return (r.GetProperty("seed_b64").GetString()!, r.GetProperty("public_b64").GetString()!, r.GetProperty("did_key").GetString()!);
+    }
+
+    private static string Issue(string seed, string did, string resource = "https://x/y")
+    {
+        var request = JsonSerializer.Serialize(new
+        {
+            issuer = did,
+            intent = new { action = "read", target = "t", resource },
+            now = Now(),
+            validSeconds = 300,
+            verificationMethod = did + "#key-1",
+            ed25519Seed = seed,
+        });
+        return Vouch.IssueCredential(request);
+    }
+
+    private static string Decide(string credential, object? extra = null)
+    {
+        var body = JsonSerializer.Serialize(new { credential, now = Now(), clockSkewSeconds = 30 });
+        return Vouch.VerifyDecision(body);
+    }
+
+    [Fact]
+    public void IssueThenDecide()
+    {
+        var (seed, _, did) = Key();
+        var credential = Issue(seed, did);
+        using var decision = JsonDocument.Parse(Decide(credential));
+        Assert.True(decision.RootElement.GetProperty("valid").GetBoolean());
+        Assert.True(decision.RootElement.GetProperty("replay").GetProperty("singleUse").GetBoolean());
+
+        var tampered = credential.Replace("https://x/y", "https://x/z");
+        using var refused = JsonDocument.Parse(Decide(tampered));
+        Assert.False(refused.RootElement.GetProperty("valid").GetBoolean());
+    }
+
+    [Fact]
+    public void InputsNeededAndReplayIdentity()
+    {
+        var (seed, _, did) = Key();
+        var credential = Issue(seed, did);
+        using var plan = JsonDocument.Parse(Vouch.VerifyInputsNeeded(JsonSerializer.Serialize(new { credential, now = Now(), phase = "documents" })));
+        Assert.Equal(JsonValueKind.Null, plan.RootElement.GetProperty("refusal").ValueKind);
+        // replay_identity takes the credential as a JSON object.
+        using var replay = JsonDocument.Parse(Vouch.ReplayIdentity("{\"credential\":" + credential + ",\"now\":\"" + Now() + "\",\"clockSkewSeconds\":30}"));
+        Assert.False(string.IsNullOrEmpty(replay.RootElement.GetProperty("key").GetString()));
+    }
+
+    [Fact]
+    public void MalformedRequestsThrow()
+    {
+        Assert.Throws<VouchException>(() => Vouch.VerifyDecision("{\"now\": 1}"));
+        Assert.Throws<VouchException>(() => Vouch.IssueCredential("not json"));
+        Assert.Throws<VouchException>(() => Vouch.ReasoningRules("{\"fn\": \"nope\"}"));
+        Assert.Throws<VouchException>(() => Vouch.SignAuthorityState("{}"));
+    }
+
+    [Fact]
+    public void AuthorityStateSignsAndVerifies()
+    {
+        var (seed, pub, did) = Key();
+        var request = JsonSerializer.Serialize(new
+        {
+            issuerDid = did, credentialId = "urn:uuid:00000000-0000-4000-8000-000000000001",
+            authorityEpoch = 3, status = "active",
+            validFrom = "2026-12-04T00:00:00Z", validUntil = "2026-12-04T01:00:00Z",
+            seed, verificationMethod = did + "#key-1", created = "2026-12-04T00:00:00Z",
+        });
+        var state = Vouch.SignAuthorityState(request);
+        var verify = JsonSerializer.Serialize(new { fn = "verify", credential = state, publicKey = pub, now = "2026-12-04T00:30:00Z", clockSkewSeconds = 30 });
+        using var verdict = JsonDocument.Parse(Vouch.AuthorityStateRules(verify));
+        Assert.True(verdict.RootElement.GetProperty("valid").GetBoolean());
+        Assert.Throws<VouchException>(() => Vouch.SignAuthorityState(request.Replace("\"authorityEpoch\":3", "\"authorityEpoch\":-1")));
+        using var problem = JsonDocument.Parse(Vouch.VoucherAuthorityProblem("{\"authorityStatus\":\"active\"}"));
+        Assert.Equal(JsonValueKind.String, problem.RootElement.GetProperty("problem").ValueKind);
+    }
+
+    [Fact]
+    public void ReasoningMatchesTheSharedVector()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "intent-recheck-vector.json");
+        using var vector = JsonDocument.Parse(File.ReadAllText(path));
+        var escrow = Convert.ToBase64String(Convert.FromHexString(vector.RootElement.GetProperty("escrow_public_key_hex").GetString()!));
+        foreach (var c in vector.RootElement.GetProperty("cases").EnumerateArray())
+        {
+            var request = "{\"fn\":\"recheckIntentFreshness\",\"credential\":" + c.GetProperty("credential").GetRawText() +
+                ",\"tier\":" + c.GetProperty("tier").GetRawText() + ",\"lastPulse\":" + c.GetProperty("last_pulse").GetRawText() +
+                ",\"now\":" + c.GetProperty("now").GetRawText() + ",\"clockSkewSeconds\":30,\"escrowPublicKey\":\"" + escrow + "\"}";
+            using var got = JsonDocument.Parse(Vouch.ReasoningRules(request));
+            Assert.Equal(c.GetProperty("expected_reason").GetRawText(), got.RootElement.GetProperty("reason").GetRawText());
+        }
+    }
+
+    [Fact]
+    public void Mldsa44AndTheProofSet()
+    {
+        var (seed, pub, did) = Key();
+        using var ml = JsonDocument.Parse(Vouch.GenerateMldsa44());
+        var secret = ml.RootElement.GetProperty("secret_b64").GetString()!;
+        var mlPub = ml.RootElement.GetProperty("public_b64").GetString()!;
+        var message = Convert.ToBase64String(Encoding.UTF8.GetBytes("hello"));
+        var sig = Vouch.Mldsa44Sign(secret, mlPub, message);
+        Assert.True(Vouch.Mldsa44Verify(mlPub, message, sig));
+        Assert.False(Vouch.Mldsa44Verify(mlPub, Convert.ToBase64String(Encoding.UTF8.GetBytes("hellp")), sig));
+
+        var credential = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\"" + did + "\",\"credentialSubject\":{\"id\":\"" + did + "\"}}";
+        var signed = Vouch.SignDual(credential, seed, secret, mlPub, did + "#key-1", did + "#key-2", "2026-12-04T00:00:00Z");
+        Assert.True(Vouch.VerifyDual(signed, pub, mlPub));
+        Assert.False(Vouch.VerifyDual(signed.Replace("VerifiableCredential", "VerifiableCredentiaX"), pub, mlPub));
+    }
+}

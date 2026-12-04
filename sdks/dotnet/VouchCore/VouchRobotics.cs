@@ -7,7 +7,7 @@ namespace VouchProtocol.Core;
 /// .NET SDK for the Vouch Protocol robotics surface. Wraps the robotics C ABI
 /// exposed by the canonical Rust core (<c>vouch-core</c>) through its cbindgen
 /// C ABI via P/Invoke, so .NET robot fleets mint, verify, and check credentials
-/// with the exact same bytes as every other Vouch SDK. Binary key values are
+/// with the exact same bytes as every other Vouch Protocol SDK. Binary key values are
 /// base64 strings; credentials, scopes, actions, and reports are JSON strings.
 /// </summary>
 public static class VouchRobotics
@@ -120,6 +120,8 @@ public static class VouchRobotics
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_embodiment([MarshalAs(UnmanagedType.LPUTF8Str)] string agentSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_embodiment([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string agentPublicKeyB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? nowIso, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_check_no_fork([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_call([MarshalAs(UnmanagedType.LPUTF8Str)] string name, [MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robotics_call_limited([MarshalAs(UnmanagedType.LPUTF8Str)] string name, [MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson, ulong maxInputBytes, ulong maxItems, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_handoff([MarshalAs(UnmanagedType.LPUTF8Str)] string receiverSeedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_handoff([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string receiverPublicKeyB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string? issuerDid, [MarshalAs(UnmanagedType.LPUTF8Str)] string? nowIso, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_holder_at([MarshalAs(UnmanagedType.LPUTF8Str)] string paramsJson, out IntPtr err);
@@ -656,6 +658,18 @@ public static class VouchRobotics
     /// <summary>Core <c>robotics_check_no_fork</c> over the C ABI.</summary>
     public static string CheckNoFork(string paramsJson)
         => Take(vouch_robotics_check_no_fork(paramsJson, out var err), err);
+
+    /// <summary>Any robotics facade by name (<c>vouch_robotics_call</c>), for example the segment
+    /// entry points <c>verify_log_segment</c>, <c>finish_log_segments</c>,
+    /// <c>finish_log_segments_head</c> and <c>check_no_fork_segment</c>. The request holds the
+    /// facade's arguments in camelCase.</summary>
+    public static string Call(string name, string requestJson)
+        => Take(vouch_robotics_call(name, requestJson, out var err), err);
+
+    /// <summary><see cref="Call"/> with the host's limits for the log and history facades
+    /// (0 keeps the default of 64 MiB and 1,000,000 items; refused above 1 GiB and 50,000,000).</summary>
+    public static string CallLimited(string name, string requestJson, ulong maxInputBytes, ulong maxItems)
+        => Take(vouch_robotics_call_limited(name, requestJson, maxInputBytes, maxItems, out var err), err);
 
     /// <summary>Core <c>robotics_build_handoff</c> over the C ABI.</summary>
     public static string BuildHandoff(string receiverSeedB64, string paramsJson)

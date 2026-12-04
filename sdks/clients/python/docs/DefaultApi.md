@@ -14,7 +14,7 @@ Method | HTTP request | Description
 
 Health
 
-Health check — no auth required.
+Health check (no auth required).
 
 ### Example
 

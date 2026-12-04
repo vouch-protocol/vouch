@@ -1,8 +1,8 @@
 /* tslint:disable */
 /* eslint-disable */
 /**
- * Vouch Bridge
- * C2PA image signing, QR badge overlay, and audio watermarking service
+ * Vouch Protocol media server
+ * C2PA image signing, QR badge overlay, and audio watermarking service (vouch media serve)
  *
  * The version of the OpenAPI document: 1.0.0
  * 
@@ -148,7 +148,7 @@ export class AudioApi extends runtime.BaseAPI {
     }
 
     /**
-     * Audio subsystem health check — no auth required.
+     * Audio subsystem health check (no auth required).
      * Audio Health
      */
     async audioHealthAudioHealthGetRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AudioHealthResponse>> {
@@ -167,7 +167,7 @@ export class AudioApi extends runtime.BaseAPI {
     }
 
     /**
-     * Audio subsystem health check — no auth required.
+     * Audio subsystem health check (no auth required).
      * Audio Health
      */
     async audioHealthAudioHealthGet(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AudioHealthResponse> {
@@ -176,7 +176,7 @@ export class AudioApi extends runtime.BaseAPI {
     }
 
     /**
-     * Full C2PA container signing with VouchCovenant + optional watermark.  The bridge must hold the DID's key. It uses that key to issue the Vouch Protocol credential that ties the identity in the manifest to that manifest (its signing certificate, title and claim generator), so a verifier can check who signed.
+     * Full C2PA container signing with VouchCovenant + optional watermark.  The bridge must hold the DID\'s key. It uses that key to issue the Vouch Protocol credential that ties the identity in the manifest to that manifest (its signing certificate, title and claim generator), so a verifier can check who signed.
      * Audio Sign
      */
     async audioSignAudioSignPostRaw(requestParameters: AudioSignAudioSignPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AudioSignResponse>> {
@@ -209,7 +209,7 @@ export class AudioApi extends runtime.BaseAPI {
     }
 
     /**
-     * Full C2PA container signing with VouchCovenant + optional watermark.  The bridge must hold the DID's key. It uses that key to issue the Vouch Protocol credential that ties the identity in the manifest to that manifest (its signing certificate, title and claim generator), so a verifier can check who signed.
+     * Full C2PA container signing with VouchCovenant + optional watermark.  The bridge must hold the DID\'s key. It uses that key to issue the Vouch Protocol credential that ties the identity in the manifest to that manifest (its signing certificate, title and claim generator), so a verifier can check who signed.
      * Audio Sign
      */
     async audioSignAudioSignPost(requestParameters: AudioSignAudioSignPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AudioSignResponse> {

@@ -1,8 +1,8 @@
 /* tslint:disable */
 /* eslint-disable */
 /**
- * Vouch Bridge
- * C2PA image signing, QR badge overlay, and audio watermarking service
+ * Vouch Protocol media server
+ * C2PA image signing, QR badge overlay, and audio watermarking service (vouch media serve)
  *
  * The version of the OpenAPI document: 1.0.0
  * 
@@ -14,7 +14,7 @@
 
 import { mapValues } from '../runtime';
 /**
- * Request body for POST /audio/sign — full C2PA container signing.
+ * Request body for POST /audio/sign (full C2PA container signing).
  * @export
  * @interface AudioSignRequest
  */

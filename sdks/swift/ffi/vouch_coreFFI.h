@@ -256,6 +256,11 @@ typedef void (*UniffiForeignFutureCompleteVoid)(uint64_t, UniffiForeignFutureStr
 RustBuffer uniffi_vouch_core_uniffi_fn_func_authority_state_digest(RustBuffer credential_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_AUTHORITY_STATE_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_AUTHORITY_STATE_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_authority_state_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_BUILD_DELEGATION_LINK
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_BUILD_DELEGATION_LINK
 RustBuffer uniffi_vouch_core_uniffi_fn_func_build_delegation_link(RustBuffer issuer, RustBuffer subject, RustBuffer intent_json, RustBuffer valid_from, RustBuffer valid_until, RustBuffer parent_proof_value, RustCallStatus *_Nonnull out_status
@@ -311,6 +316,16 @@ int8_t uniffi_vouch_core_uniffi_fn_func_ed25519_verify(RustBuffer public_key, Ru
 RustBuffer uniffi_vouch_core_uniffi_fn_func_encode_ed25519_multikey(RustBuffer public_key, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ENCODE_SLHDSA128_MULTIKEY
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ENCODE_SLHDSA128_MULTIKEY
+RustBuffer uniffi_vouch_core_uniffi_fn_func_encode_slhdsa128_multikey(RustBuffer public_key, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_EVALUATE_AUTHORITY_FRESHNESS_JSON
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_EVALUATE_AUTHORITY_FRESHNESS_JSON
+RustBuffer uniffi_vouch_core_uniffi_fn_func_evaluate_authority_freshness_json(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_FLEET_REVOCATION_CANDIDATES
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_FLEET_REVOCATION_CANDIDATES
 RustBuffer uniffi_vouch_core_uniffi_fn_func_fleet_revocation_candidates(RustBuffer credentials, RustCallStatus *_Nonnull out_status
@@ -328,9 +343,20 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_generate_mldsa44(RustCallStatus *_No
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_GENERATE_SLHDSA128
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_GENERATE_SLHDSA128
+RustBuffer uniffi_vouch_core_uniffi_fn_func_generate_slhdsa128(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_GRANT_DIGEST
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_GRANT_DIGEST
 RustBuffer uniffi_vouch_core_uniffi_fn_func_grant_digest(RustBuffer grant_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ISSUE_CREDENTIAL
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ISSUE_CREDENTIAL
+RustBuffer uniffi_vouch_core_uniffi_fn_func_issue_credential(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_MLDSA44_SIGN
@@ -351,6 +377,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_parse_did_webvh(RustBuffer did, Rust
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_PRESENTED_CHAIN_PROBLEM
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_PRESENTED_CHAIN_PROBLEM
 RustBuffer uniffi_vouch_core_uniffi_fn_func_presented_chain_problem(RustBuffer credentials, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_REASONING_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_REASONING_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_reasoning_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_RECOVERY_COMBINE_SHARES
@@ -376,6 +407,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_recovery_split_identity_keys(RustBuf
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_RECOVERY_SPLIT_SECRET
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_RECOVERY_SPLIT_SECRET
 RustBuffer uniffi_vouch_core_uniffi_fn_func_recovery_split_secret(RustBuffer secret_b64, uint16_t threshold, uint16_t shares, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_REPLAY_IDENTITY
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_REPLAY_IDENTITY
+RustBuffer uniffi_vouch_core_uniffi_fn_func_replay_identity(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_REPLAY_KEY
@@ -721,6 +757,16 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_robotics_build_validity_witness(Rust
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ROBOTICS_BUILD_WEAR_ATTESTATION
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ROBOTICS_BUILD_WEAR_ATTESTATION
 RustBuffer uniffi_vouch_core_uniffi_fn_func_robotics_build_wear_attestation(RustBuffer robot_seed, RustBuffer params_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ROBOTICS_CALL
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ROBOTICS_CALL
+RustBuffer uniffi_vouch_core_uniffi_fn_func_robotics_call(RustBuffer name, RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ROBOTICS_CALL_LIMITED
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ROBOTICS_CALL_LIMITED
+RustBuffer uniffi_vouch_core_uniffi_fn_func_robotics_call_limited(RustBuffer name, RustBuffer request_json, uint64_t max_input_bytes, uint64_t max_items, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ROBOTICS_CHECK_ACTION
@@ -1394,9 +1440,24 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_robotics_within_beam(RustBuffer para
 RustBuffer uniffi_vouch_core_uniffi_fn_func_sign(RustBuffer credential_json, RustBuffer seed, RustBuffer verification_method, RustBuffer created, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_SIGN_AUTHORITY_STATE
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_SIGN_AUTHORITY_STATE
+RustBuffer uniffi_vouch_core_uniffi_fn_func_sign_authority_state(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_SIGN_DUAL
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_SIGN_DUAL
 RustBuffer uniffi_vouch_core_uniffi_fn_func_sign_dual(RustBuffer credential_json, RustBuffer ed25519_seed, RustBuffer mldsa_secret, RustBuffer mldsa_public, RustBuffer ed25519_vm, RustBuffer mldsa_vm, RustBuffer created, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_SLHDSA128_SIGN
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_SLHDSA128_SIGN
+RustBuffer uniffi_vouch_core_uniffi_fn_func_slhdsa128_sign(RustBuffer secret, RustBuffer message, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_SLHDSA128_VERIFY
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_SLHDSA128_VERIFY
+int8_t uniffi_vouch_core_uniffi_fn_func_slhdsa128_verify(RustBuffer public_key, RustBuffer message, RustBuffer signature, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_THRESHOLD_AGGREGATE
@@ -1439,14 +1500,14 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_authority_state_bound(RustBuf
 int8_t uniffi_vouch_core_uniffi_fn_func_verify_chain_time_bound(RustBuffer chain_json, RustBuffer now_iso, int64_t clock_skew_seconds, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_COMPOSITE
-#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_COMPOSITE
-int8_t uniffi_vouch_core_uniffi_fn_func_verify_composite(RustBuffer credential_json, RustBuffer ed25519_public, RustBuffer mldsa_public, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_CREDENTIAL_REQUEST
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_CREDENTIAL_REQUEST
 RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_credential_request(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_DECISION
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_DECISION
+RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_decision(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_DELEGATED_CHAIN
@@ -1469,9 +1530,19 @@ int8_t uniffi_vouch_core_uniffi_fn_func_verify_dual(RustBuffer credential_json, 
 RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_equivocation_proof(RustBuffer proof_json, RustBuffer public_key, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_INPUTS_NEEDED
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_INPUTS_NEEDED
+RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_inputs_needed(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_PROOF
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_PROOF
 int8_t uniffi_vouch_core_uniffi_fn_func_verify_proof(RustBuffer credential_json, RustBuffer public_key, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_PROOF_SET
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_PROOF_SET
+int8_t uniffi_vouch_core_uniffi_fn_func_verify_proof_set(RustBuffer credential_json, RustBuffer ed25519_public, RustBuffer mldsa_public, RustBuffer slhdsa_public, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_STATUS
@@ -1486,7 +1557,7 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_with_did_webvh_log(RustBuffer
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_WITH_KEYS
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_WITH_KEYS
-RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_with_keys(RustBuffer credential_json, RustBuffer ed25519_public_key, RustBuffer mldsa44_public_key, RustBuffer now_iso, int64_t clock_skew_seconds, RustBuffer trusted_roots, int8_t require_post_quantum, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_with_keys(RustBuffer credential_json, RustBuffer ed25519_public_key, RustBuffer mldsa44_public_key, RustBuffer slhdsa128_public_key, RustBuffer now_iso, int64_t clock_skew_seconds, RustBuffer trusted_roots, int8_t require_post_quantum, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_WITH_ROOT_KEYS
@@ -1508,6 +1579,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_version(RustCallStatus *_Nonnull out
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VOUCHER_AUTHORITY
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VOUCHER_AUTHORITY
 RustBuffer uniffi_vouch_core_uniffi_fn_func_voucher_authority(RustBuffer voucher_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VOUCHER_AUTHORITY_PROBLEM
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VOUCHER_AUTHORITY_PROBLEM
+RustBuffer uniffi_vouch_core_uniffi_fn_func_voucher_authority_problem(RustBuffer subject_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_VOUCH_CORE_UNIFFI_RUSTBUFFER_ALLOC
@@ -1796,6 +1872,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_authority_state_digest(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_AUTHORITY_STATE_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_AUTHORITY_STATE_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_authority_state_rules(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_BUILD_DELEGATION_LINK
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_BUILD_DELEGATION_LINK
 uint16_t uniffi_vouch_core_uniffi_checksum_func_build_delegation_link(void
@@ -1862,6 +1944,18 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_encode_ed25519_multikey(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ENCODE_SLHDSA128_MULTIKEY
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ENCODE_SLHDSA128_MULTIKEY
+uint16_t uniffi_vouch_core_uniffi_checksum_func_encode_slhdsa128_multikey(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_EVALUATE_AUTHORITY_FRESHNESS_JSON
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_EVALUATE_AUTHORITY_FRESHNESS_JSON
+uint16_t uniffi_vouch_core_uniffi_checksum_func_evaluate_authority_freshness_json(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_FLEET_REVOCATION_CANDIDATES
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_FLEET_REVOCATION_CANDIDATES
 uint16_t uniffi_vouch_core_uniffi_checksum_func_fleet_revocation_candidates(void
@@ -1880,9 +1974,21 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_generate_mldsa44(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_GENERATE_SLHDSA128
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_GENERATE_SLHDSA128
+uint16_t uniffi_vouch_core_uniffi_checksum_func_generate_slhdsa128(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_GRANT_DIGEST
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_GRANT_DIGEST
 uint16_t uniffi_vouch_core_uniffi_checksum_func_grant_digest(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ISSUE_CREDENTIAL
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ISSUE_CREDENTIAL
+uint16_t uniffi_vouch_core_uniffi_checksum_func_issue_credential(void
     
 );
 #endif
@@ -1907,6 +2013,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_parse_did_webvh(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_PRESENTED_CHAIN_PROBLEM
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_PRESENTED_CHAIN_PROBLEM
 uint16_t uniffi_vouch_core_uniffi_checksum_func_presented_chain_problem(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_REASONING_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_REASONING_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_reasoning_rules(void
     
 );
 #endif
@@ -1937,6 +2049,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_recovery_split_identity_keys(voi
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_RECOVERY_SPLIT_SECRET
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_RECOVERY_SPLIT_SECRET
 uint16_t uniffi_vouch_core_uniffi_checksum_func_recovery_split_secret(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_REPLAY_IDENTITY
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_REPLAY_IDENTITY
+uint16_t uniffi_vouch_core_uniffi_checksum_func_replay_identity(void
     
 );
 #endif
@@ -2351,6 +2469,18 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_robotics_build_validity_witness(
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ROBOTICS_BUILD_WEAR_ATTESTATION
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ROBOTICS_BUILD_WEAR_ATTESTATION
 uint16_t uniffi_vouch_core_uniffi_checksum_func_robotics_build_wear_attestation(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ROBOTICS_CALL
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ROBOTICS_CALL
+uint16_t uniffi_vouch_core_uniffi_checksum_func_robotics_call(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ROBOTICS_CALL_LIMITED
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ROBOTICS_CALL_LIMITED
+uint16_t uniffi_vouch_core_uniffi_checksum_func_robotics_call_limited(void
     
 );
 #endif
@@ -3158,9 +3288,27 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_sign(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_SIGN_AUTHORITY_STATE
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_SIGN_AUTHORITY_STATE
+uint16_t uniffi_vouch_core_uniffi_checksum_func_sign_authority_state(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_SIGN_DUAL
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_SIGN_DUAL
 uint16_t uniffi_vouch_core_uniffi_checksum_func_sign_dual(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_SLHDSA128_SIGN
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_SLHDSA128_SIGN
+uint16_t uniffi_vouch_core_uniffi_checksum_func_slhdsa128_sign(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_SLHDSA128_VERIFY
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_SLHDSA128_VERIFY
+uint16_t uniffi_vouch_core_uniffi_checksum_func_slhdsa128_verify(void
     
 );
 #endif
@@ -3212,15 +3360,15 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_chain_time_bound(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_COMPOSITE
-#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_COMPOSITE
-uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_composite(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_CREDENTIAL_REQUEST
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_CREDENTIAL_REQUEST
 uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_credential_request(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_DECISION
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_DECISION
+uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_decision(void
     
 );
 #endif
@@ -3248,9 +3396,21 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_equivocation_proof(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_INPUTS_NEEDED
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_INPUTS_NEEDED
+uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_inputs_needed(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_PROOF
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_PROOF
 uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_proof(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_PROOF_SET
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VERIFY_PROOF_SET
+uint16_t uniffi_vouch_core_uniffi_checksum_func_verify_proof_set(void
     
 );
 #endif
@@ -3293,6 +3453,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_version(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VOUCHER_AUTHORITY
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VOUCHER_AUTHORITY
 uint16_t uniffi_vouch_core_uniffi_checksum_func_voucher_authority(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VOUCHER_AUTHORITY_PROBLEM
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_VOUCHER_AUTHORITY_PROBLEM
+uint16_t uniffi_vouch_core_uniffi_checksum_func_voucher_authority_problem(void
     
 );
 #endif

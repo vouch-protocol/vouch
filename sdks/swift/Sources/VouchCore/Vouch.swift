@@ -111,15 +111,18 @@ public enum Vouch {
         )
     }
 
-    /// Verify every proof shape: one eddsa-jcs-2022 proof or a proof set
-    /// (Ed25519 and ML-DSA-44; pass the ML-DSA-44 key, and a supplied key
-    /// means post-quantum is required). The earlier composite proof is
-    /// refused. `requirePostQuantum` also requires it of every grant. Status
-    /// and replay are the caller's.
+    /// Verify every proof shape: one eddsa-jcs-2022 proof or a proof set (the
+    /// Ed25519 proof with an ML-DSA-44 proof, an SLH-DSA proof, or both).
+    /// Pass the ML-DSA-44 key and the SLH-DSA-SHA2-128s key for the proofs
+    /// the set carries: a supplied key means that suite's proof is required,
+    /// and a set member with no key is refused. The earlier composite proof
+    /// is refused. `requirePostQuantum` also requires a post-quantum proof of
+    /// every grant. Status and replay are the caller's.
     public static func verifyWithKeys(
         _ credentialJson: String,
         ed25519PublicKey: Data,
         mldsa44PublicKey: Data? = nil,
+        slhdsa128PublicKey: Data? = nil,
         now: String,
         clockSkewSeconds: Int64 = 30,
         trustedRoots: [String] = [],
@@ -129,6 +132,7 @@ public enum Vouch {
             credentialJson: credentialJson,
             ed25519PublicKey: ed25519PublicKey,
             mldsa44PublicKey: mldsa44PublicKey,
+            slhdsa128PublicKey: slhdsa128PublicKey,
             nowIso: now,
             clockSkewSeconds: clockSkewSeconds,
             trustedRoots: trustedRoots,
@@ -219,8 +223,35 @@ public enum Vouch {
     public static func verifyDual(_ credentialJson: String, ed25519PublicKey: Data, mldsaPublicKey: Data) throws -> Bool {
         try VouchCore.verifyDual(credentialJson: credentialJson, ed25519Public: ed25519PublicKey, mldsaPublic: mldsaPublicKey)
     }
-    public static func verifyComposite(_ credentialJson: String, ed25519PublicKey: Data, mldsaPublicKey: Data) throws -> Bool {
-        try VouchCore.verifyComposite(credentialJson: credentialJson, ed25519Public: ed25519PublicKey, mldsaPublic: mldsaPublicKey)
+    /// Verify a proof set with the issuer's keys: the Ed25519 proof and every
+    /// post-quantum proof in it (ML-DSA-44, SLH-DSA-SHA2-128s) must verify.
+    /// Pass nil for a post-quantum key that is not known: a proof of that
+    /// suite then fails the set.
+    public static func verifyProofSet(_ credentialJson: String, ed25519PublicKey: Data, mldsaPublicKey: Data?, slhdsaPublicKey: Data?) throws -> Bool {
+        try VouchCore.verifyProofSet(credentialJson: credentialJson, ed25519Public: ed25519PublicKey, mldsaPublic: mldsaPublicKey, slhdsaPublic: slhdsaPublicKey)
+    }
+
+    /// Generate an SLH-DSA-SHA2-128s (FIPS 205) key pair, the signature of
+    /// the slhdsa128-jcs-2024 cryptosuite: a 64-byte secret key, a 32-byte
+    /// public key, and the public key's Multikey ("u" plus base64url).
+    public static func generateSlhdsa128() throws -> SlhDsaKeyPair { try VouchCore.generateSlhdsa128() }
+
+    /// Sign a message with an SLH-DSA-SHA2-128s secret key (64 bytes; it must
+    /// hold its own public key). Returns the 7856-byte signature. Signing is
+    /// hedged, so two signatures over one message differ.
+    public static func slhdsa128Sign(secretKey: Data, message: Data) throws -> Data {
+        try VouchCore.slhdsa128Sign(secret: secretKey, message: message)
+    }
+
+    /// Verify an SLH-DSA-SHA2-128s signature (7856 bytes) with a 32-byte
+    /// public key. A key or a signature of another length throws.
+    public static func slhdsa128Verify(publicKey: Data, message: Data, signature: Data) throws -> Bool {
+        try VouchCore.slhdsa128Verify(publicKey: publicKey, message: message, signature: signature)
+    }
+
+    /// An SLH-DSA-SHA2-128s public key as a Multikey ("u" plus base64url).
+    public static func encodeSlhdsa128Multikey(_ publicKey: Data) throws -> String {
+        try VouchCore.encodeSlhdsa128Multikey(publicKey: publicKey)
     }
 
     // MARK: Revocation
@@ -345,5 +376,50 @@ public enum Vouch {
     /// Returns JSON {did, seed, public_key, keys}.
     public static func recoveryRecoverIdentity(_ sharesJson: String, did: String) throws -> String {
         try VouchCore.recoveryRecoverIdentity(sharesJson: sharesJson, did: did)
+    }
+
+    // MARK: The verifier's decision and the reference issuer (JSON in, JSON out)
+    // The same entry points as the C ABI, WASM and the Go sidecar.
+
+    /// Decide whether to accept a credential, with everything the caller
+    /// fetched in one JSON request: {"valid", "reason", "passport", "replay"}.
+    public static func verifyDecision(_ requestJson: String) throws -> String {
+        try VouchCore.verifyDecision(requestJson: requestJson)
+    }
+    /// What to fetch before `verifyDecision` (the request plus "phase").
+    public static func verifyInputsNeeded(_ requestJson: String) throws -> String {
+        try VouchCore.verifyInputsNeeded(requestJson: requestJson)
+    }
+    /// The replay key and keep-until of a credential that has verified.
+    public static func replayIdentity(_ requestJson: String) throws -> String {
+        try VouchCore.replayIdentity(requestJson: requestJson)
+    }
+    /// Issue a Vouch Protocol credential as the reference Signer does.
+    public static func issueCredential(_ requestJson: String) throws -> String {
+        try VouchCore.issueCredential(requestJson: requestJson)
+    }
+
+    // MARK: Authority state and reasoned actions (JSON in, JSON out)
+
+    /// AuthorityState rules: {"fn": "build" | "verify" | "readEpoch" | "readStatus" | "freshnessRule", ...}.
+    public static func authorityStateRules(_ requestJson: String) throws -> String {
+        try VouchCore.authorityStateRules(requestJson: requestJson)
+    }
+    /// Authority Freshness: {"tier", "voucherEpoch", "lastSeenEpoch", "currentStatus", "liveCosignOk"}.
+    public static func evaluateAuthorityFreshness(_ requestJson: String) throws -> String {
+        try VouchCore.evaluateAuthorityFreshnessJson(requestJson: requestJson)
+    }
+    /// Build and sign an AuthorityState (the seed in the request is base64).
+    public static func signAuthorityState(_ requestJson: String) throws -> String {
+        try VouchCore.signAuthorityState(requestJson: requestJson)
+    }
+    /// Why a voucher's authority fields are not well formed, or nil.
+    public static func voucherAuthorityProblem(_ subjectJson: String) throws -> String? {
+        try VouchCore.voucherAuthorityProblem(subjectJson: subjectJson)
+    }
+    /// Reasoned actions and the event-triggered intent recheck:
+    /// {"fn": "checkReasonedAction" | "recheckIntentFreshness" | ..., ...}.
+    public static func reasoningRules(_ requestJson: String) throws -> String {
+        try VouchCore.reasoningRules(requestJson: requestJson)
     }
 }

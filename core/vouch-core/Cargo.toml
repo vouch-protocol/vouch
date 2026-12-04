@@ -19,6 +19,11 @@ ryu-js = "1"
 # "zeroize" wipes the SigningKey's secret seed from memory on drop.
 ed25519-dalek = { version = "2", features = ["zeroize"] }
 fips204 = "0.4"
+# SLH-DSA-SHA2-128s (FIPS 205), the stateless hash-based signature behind the
+# `slhdsa128-jcs-2024` cryptosuite (src/slh.rs). Pinned to one exact release:
+# 0.0.3 is the RustCrypto release line that builds on the `signature` 2 and
+# `sha2` 0.10 crates this core already uses.
+slh-dsa = "=0.0.3"
 sha2 = "0.10"
 # SHAKE-128 and SHAKE-256, to check that a saved ML-DSA-44 private key belongs to
 # its public key (src/mldsa_check.rs). Already built for fips204; listed here to
@@ -38,3 +43,12 @@ rand_core = { version = "0.6", features = ["getrandom"] }
 
 [dev-dependencies]
 hex = "0.4"
+
+# SLH-DSA signing is a few million SHA-256 calls. Unoptimized, one signature
+# takes most of a minute, so the hash-based signature and its hash are built
+# optimized in test and debug builds too.
+[profile.dev.package.slh-dsa]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3

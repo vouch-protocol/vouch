@@ -1,7 +1,7 @@
 {
   "name": "@vouch-protocol-official/api-client",
   "version": "3.0.0",
-  "description": "Typed HTTP client for the Vouch Protocol Bridge API (sign, verify, audio), generated from its OpenAPI spec.",
+  "description": "Typed HTTP client for the Vouch Protocol media server API (sign, verify, audio; vouch media serve), generated from its OpenAPI spec.",
   "author": "Ramprasad Anandam Gaddam",
   "license": "Apache-2.0",
   "homepage": "https://vouch-protocol.org",

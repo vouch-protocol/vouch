@@ -204,29 +204,52 @@ fn resolve_chain_key(did: &str, root_keys: &BTreeMap<String, Vec<u8>>) -> Option
 struct GrantIssuerKeys {
     ed25519: Vec<u8>,
     mldsa44: Option<Vec<u8>>,
-    /// The issuer's verified did:webvh state publishes an ML-DSA-44
-    /// assertion key, so the post-quantum proof is required on its grant.
-    requires_post_quantum: bool,
+    slhdsa128: Option<Vec<u8>>,
+    /// The proofs the issuer's document requires on its grant: one for each
+    /// post-quantum assertion key it publishes.
+    requires: hybrid::Required,
 }
 
 /// A grant issuer's keys, in the reference's order: the caller's key for the
 /// DID (`grant_keys`) or its did:key first; else, for a did:webvh issuer
 /// whose log the caller gave (`opts.grant_logs`), the keys the latest
 /// verified state lists for the verificationMethods the grant's proof names.
-/// An ML-DSA-44 key the caller gave (`opts.mldsa_keys`) comes before the
-/// state's. None when no Ed25519 key is found.
+/// A post-quantum key the caller gave (`opts.mldsa_keys`,
+/// `opts.slhdsa_keys`, a pinned key or a key resolver's answer) comes before
+/// the state's, and makes that suite's proof required on the grant, exactly
+/// as a key the issuer's document publishes does. None when no Ed25519 key
+/// is found.
 fn grant_issuer_keys(
     issuer: &str,
     grant: &Value,
     grant_keys: &BTreeMap<String, Vec<u8>>,
     opts: &ChainOptions,
 ) -> Option<GrantIssuerKeys> {
-    let given_mldsa = opts.mldsa_keys.and_then(|m| m.get(issuer)).cloned();
+    // A post-quantum key known for the grant issuer is a key whose proof the
+    // grant must carry: otherwise it could be stripped, and the grant would
+    // stand on its Ed25519 proof alone. An unusable answer (an empty key)
+    // keeps the requirement and checks nothing, so the grant is refused.
+    let given_requires = hybrid::Required {
+        post_quantum: false,
+        mldsa44: opts.mldsa_keys.is_some_and(|m| m.contains_key(issuer)),
+        slhdsa128: opts.slhdsa_keys.is_some_and(|m| m.contains_key(issuer)),
+    };
+    let given_mldsa = opts
+        .mldsa_keys
+        .and_then(|m| m.get(issuer))
+        .filter(|k| !k.is_empty())
+        .cloned();
+    let given_slhdsa = opts
+        .slhdsa_keys
+        .and_then(|m| m.get(issuer))
+        .filter(|k| !k.is_empty())
+        .cloned();
     if let Some(ed25519) = resolve_chain_key(issuer, grant_keys) {
         return Some(GrantIssuerKeys {
             ed25519,
             mldsa44: given_mldsa,
-            requires_post_quantum: false,
+            slhdsa128: given_slhdsa,
+            requires: given_requires,
         });
     }
     if grant_keys.contains_key(issuer) {
@@ -243,12 +266,27 @@ fn grant_issuer_keys(
         }
         None => return None,
     };
-    let (ed_vm, ml_vm) = crate::credentials::proof_methods(grant);
-    let keys = crate::did_document::proof_keys(&state, issuer, ed_vm.as_deref(), ml_vm.as_deref());
+    let methods = crate::credentials::proof_methods(grant);
+    let keys = crate::did_document::proof_keys_for(
+        &state,
+        issuer,
+        crate::did_document::ProofMethodRefs {
+            ed25519: methods.ed25519.as_deref(),
+            mldsa44: methods.mldsa44.as_deref(),
+            slhdsa128: methods.slhdsa128.as_deref(),
+        },
+    );
+    let published = keys.required();
+    let requires = hybrid::Required {
+        post_quantum: published.post_quantum,
+        mldsa44: published.mldsa44 || given_requires.mldsa44,
+        slhdsa128: published.slhdsa128 || given_requires.slhdsa128,
+    };
     Some(GrantIssuerKeys {
         ed25519: keys.ed25519?,
         mldsa44: given_mldsa.or(keys.mldsa44),
-        requires_post_quantum: keys.requires_post_quantum,
+        slhdsa128: given_slhdsa.or(keys.slhdsa128),
+        requires,
     })
 }
 
@@ -291,93 +329,56 @@ pub(crate) fn parent_proof_binding_value(grant: &Value) -> String {
 /// Every member is an object with type "DataIntegrityProof", a known
 /// cryptosuite, proofPurpose "assertionMethod", a verificationMethod of the
 /// grant issuer's DID, a proofValue, a valid `created` and an `expires` (when
-/// present) that has not passed. The shape is one `eddsa-jcs-2022` proof, the
-/// earlier composite proof (accepted only when the issuer's ML-DSA-44 key is
-/// known), or a set of exactly one `eddsa-jcs-2022` and one ML-DSA-44 member.
-/// The Ed25519 proof always verifies with `key`; the ML-DSA-44 member is
-/// checked whenever `mldsa_key` is known and is required when `require_pq` is
-/// set (a single classical proof then fails).
+/// present) that has not passed. The shape is one `eddsa-jcs-2022` proof, or
+/// a set of exactly one `eddsa-jcs-2022` member and one member of each
+/// post-quantum suite it carries ([`hybrid::set_members`]). The earlier
+/// composite proof is refused. The Ed25519 proof always verifies with `key`;
+/// a post-quantum member is checked whenever its key is known, and when
+/// `required` asks for anything post-quantum a single classical proof fails,
+/// every suite it names must be in the set, and every post-quantum member
+/// needs its key.
+#[allow(clippy::too_many_arguments)]
 fn verify_grant_proof(
     grant: &Value,
     issuer: &str,
     key: &[u8],
     mldsa_key: Option<&[u8]>,
-    require_pq: bool,
+    slhdsa_key: Option<&[u8]>,
+    required: hybrid::Required,
     now: i128,
     skew: i128,
 ) -> bool {
-    let Some(proof) = grant.get("proof") else {
-        return false;
-    };
-    let members: Vec<&Value> = match proof {
-        Value::Array(items) => items.iter().collect(),
-        other => vec![other],
-    };
-    if members.is_empty()
-        || !members
-            .iter()
-            .all(|m| crate::credentials::proof_member_ok(m, issuer, now, skew))
-    {
+    if !grant_proof_well_formed(grant, issuer, now, skew) {
         return false;
     }
-    let suite = |p: &Value| {
-        p.get("cryptosuite")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_string()
-    };
-    match proof {
-        Value::Object(_) => match suite(proof).as_str() {
-            data_integrity::CRYPTOSUITE_ID => {
-                !require_pq && matches!(data_integrity::verify_proof(grant, key), Ok(true))
-            }
-            hybrid::HYBRID_COMPOSITE_CRYPTOSUITE_ID => match mldsa_key {
-                Some(ml) => matches!(hybrid::verify_composite(grant, key, ml), Ok(true)),
-                None => false,
-            },
-            _ => false,
-        },
-        Value::Array(items) => {
-            let mut suites: Vec<String> = items
-                .iter()
-                .map(|p| {
-                    let s = suite(p);
-                    if s == hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID {
-                        hybrid::MLDSA44_CRYPTOSUITE_ID.to_string()
-                    } else {
-                        s
-                    }
-                })
-                .collect();
-            suites.sort();
-            if suites != [hybrid::EDDSA_CRYPTOSUITE_ID, hybrid::MLDSA44_CRYPTOSUITE_ID] {
+    match grant.get("proof") {
+        Some(Value::Object(_)) => {
+            !required.any() && matches!(data_integrity::verify_proof(grant, key), Ok(true))
+        }
+        Some(Value::Array(items)) => {
+            let Some(members) = hybrid::set_members(items) else {
+                return false;
+            };
+            if !required.met_by(&members.suites()) {
                 return false;
             }
-            match mldsa_key {
-                Some(ml) => matches!(hybrid::verify_dual(grant, key, ml), Ok(true)),
-                None if require_pq => false,
-                None => {
-                    // Only the Ed25519 member can be checked: it must verify.
-                    let Some(ed) = items
-                        .iter()
-                        .find(|p| suite(p) == data_integrity::CRYPTOSUITE_ID)
-                    else {
-                        return false;
-                    };
-                    let mut single = grant.clone();
-                    single["proof"] = (*ed).clone();
-                    matches!(data_integrity::verify_proof(&single, key), Ok(true))
-                }
-            }
+            let verdict = if required.any() {
+                hybrid::verify_set(grant, key, mldsa_key, slhdsa_key)
+            } else {
+                // Only the members whose key is known can be checked: they
+                // must verify, the Ed25519 one always.
+                hybrid::verify_set_known_keys(grant, key, mldsa_key, slhdsa_key)
+            };
+            matches!(verdict, Ok(true))
         }
         _ => false,
     }
 }
 
 /// The checks of [`verify_grant_proof`] that need no key: every member passes
-/// the top-level proof rules, and the shape is one `eddsa-jcs-2022` proof, the
-/// earlier composite proof, or a set of exactly one `eddsa-jcs-2022` and one
-/// ML-DSA-44 member.
+/// the top-level proof rules, and the shape is one `eddsa-jcs-2022` proof or
+/// a proof set ([`hybrid::set_members`]). The earlier composite proof, like
+/// every other single proof object, is refused.
 fn grant_proof_well_formed(grant: &Value, issuer: &str, now: i128, skew: i128) -> bool {
     let Some(proof) = grant.get("proof") else {
         return false;
@@ -393,27 +394,9 @@ fn grant_proof_well_formed(grant: &Value, issuer: &str, now: i128, skew: i128) -
     {
         return false;
     }
-    let suite = |p: &Value| {
-        let s = p
-            .get("cryptosuite")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default();
-        if s == hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID {
-            hybrid::MLDSA44_CRYPTOSUITE_ID.to_string()
-        } else {
-            s.to_string()
-        }
-    };
     match proof {
-        Value::Object(_) => matches!(
-            suite(proof).as_str(),
-            data_integrity::CRYPTOSUITE_ID | hybrid::HYBRID_COMPOSITE_CRYPTOSUITE_ID
-        ),
-        Value::Array(items) => {
-            let mut suites: Vec<String> = items.iter().map(suite).collect();
-            suites.sort();
-            suites == [hybrid::EDDSA_CRYPTOSUITE_ID, hybrid::MLDSA44_CRYPTOSUITE_ID]
-        }
+        Value::Object(_) => hybrid::Suite::of_proof(proof) == Some(hybrid::Suite::Eddsa),
+        Value::Array(items) => hybrid::set_members(items).is_some(),
         _ => false,
     }
 }
@@ -466,15 +449,22 @@ pub struct ChainOptions<'a> {
     /// resolves a grant's signature: it never makes its DID a trusted root.
     pub grant_keys: Option<&'a BTreeMap<String, Vec<u8>>>,
     /// ML-DSA-44 public keys by grant issuer DID. A grant whose issuer has a
-    /// key here has its ML-DSA-44 member checked (and the earlier composite
-    /// proof accepted).
+    /// key here has its ML-DSA-44 member checked.
     pub mldsa_keys: Option<&'a BTreeMap<String, Vec<u8>>>,
+    /// SLH-DSA-SHA2-128s public keys by grant issuer DID. A grant whose
+    /// issuer has a key here has its SLH-DSA member checked.
+    pub slhdsa_keys: Option<&'a BTreeMap<String, Vec<u8>>>,
+    /// The SLH-DSA-SHA2-128s public key of the credential's own issuer (not
+    /// of a grant issuer), for [`crate::credentials::verify_with_keys`]:
+    /// giving it requires the SLH-DSA proof on that credential. The chain
+    /// check does not read it.
+    pub slhdsa128_key: Option<&'a [u8]>,
     /// did:webvh logs of grant issuers, fetched by the caller. A did:webvh
     /// grant issuer with no key in `grant_keys` takes its keys from the
     /// latest verified state of its log here, with the rules of
     /// [`crate::did_document::assertion_key`] for the verificationMethods the
-    /// grant's proof names; a state that publishes an ML-DSA-44 assertion key
-    /// requires the post-quantum proof on that grant. A log that is missing,
+    /// grant's proof names; a state that publishes a post-quantum assertion
+    /// key requires that suite's proof on that grant. A log that is missing,
     /// refused or deactivated gives no key ("delegation_issuer_key_unresolved").
     /// The log is verified only when the chain check reaches a grant it signs.
     pub grant_logs: Option<&'a crate::did_webvh::LogSet>,
@@ -484,11 +474,24 @@ pub struct ChainOptions<'a> {
     /// here, before `grant_logs`, with the same rules.
     pub grant_documents: Option<&'a BTreeMap<String, Value>>,
     /// Require the post-quantum profile on every grant: each must carry a
-    /// valid dual proof (Ed25519 and ML-DSA-44), with its ML-DSA-44 key known.
+    /// valid proof set (Ed25519 and at least one post-quantum proof), with
+    /// the key of every post-quantum member known.
     pub require_pq: bool,
+    /// The cryptosuites every grant's proofs must include (the verifier's
+    /// `requireSuites` setting, which covers the credential and every grant
+    /// above it). A grant without one of them is refused before any key is
+    /// looked up, and a post-quantum suite named here needs its key, as
+    /// `require_pq` does.
+    pub require_suites: &'a [hybrid::Suite],
     /// An explicit depth budget chosen by the caller. `None` means no depth
     /// limit (there is no default one).
     pub max_depth: Option<usize>,
+    /// Check only the links before this index (their grants, keys,
+    /// signatures, bindings and windows) and answer None when they pass. A
+    /// host that looks keys up one grant at a time asks this before it
+    /// looks up the next grant issuer's key, so a DID that no verified
+    /// grant named is never looked up.
+    pub through_link: Option<usize>,
 }
 
 /// Verify a credential's embedded `delegationChain`. Returns `None` when the
@@ -657,7 +660,10 @@ pub fn verify_delegation_chain_with(
     let grant_keys = opts.grant_keys.unwrap_or(&empty);
 
     let mut grants: Vec<&Value> = Vec::with_capacity(chain.len());
-    for link in chain {
+    for (index, link) in chain.iter().enumerate() {
+        if opts.through_link == Some(index) {
+            return None;
+        }
         let link_issuer = link["issuer"].as_str().unwrap_or_default();
         let link_subject = link["subject"].as_str().unwrap_or_default();
         let Some(grant) = link.get("parentCredential").filter(|g| g.is_object()) else {
@@ -678,17 +684,38 @@ pub fn verify_delegation_chain_with(
         if !grant_proof_well_formed(grant, link_issuer, now, skew) {
             return Some("delegation_signature_invalid".into());
         }
+        // The verifier's requireSuites setting holds for every grant too:
+        // the grants are where the authority comes from.
+        if !opts.require_suites.is_empty() {
+            let carried = hybrid::proof_suites(grant);
+            if opts.require_suites.iter().any(|s| !carried.contains(s)) {
+                return Some("delegation_signature_invalid".into());
+            }
+        }
         let Some(keys) = grant_issuer_keys(link_issuer, grant, grant_keys, opts) else {
             return Some("delegation_issuer_key_unresolved".into());
         };
-        // With post-quantum required and no ML-DSA-44 key known, the grant's
-        // proof cannot meet it: verify_grant_proof refuses it.
+        // With post-quantum required and a post-quantum member's key not
+        // known, the grant's proof cannot meet it: verify_grant_proof refuses
+        // it.
         if !verify_grant_proof(
             grant,
             link_issuer,
             &keys.ed25519,
             keys.mldsa44.as_deref(),
-            opts.require_pq || keys.requires_post_quantum,
+            keys.slhdsa128.as_deref(),
+            hybrid::Required {
+                post_quantum: opts.require_pq
+                    || keys.requires.post_quantum
+                    || opts
+                        .require_suites
+                        .iter()
+                        .any(|s| *s != hybrid::Suite::Eddsa),
+                mldsa44: keys.requires.mldsa44
+                    || opts.require_suites.contains(&hybrid::Suite::Mldsa44),
+                slhdsa128: keys.requires.slhdsa128
+                    || opts.require_suites.contains(&hybrid::Suite::Slhdsa128),
+            },
             now,
             skew,
         ) {
@@ -1125,10 +1152,8 @@ mod tests {
         );
         // The earlier composite proof on a grant is refused, even with the
         // ML-DSA-44 key known: the post-quantum profile is the proof set only.
-        #[allow(deprecated)]
         let composite =
-            hybrid::sign_composite(&body, &root.seed, &ml, &vm(&root), "2026-04-26T09:00:00Z")
-                .unwrap();
+            hybrid::composite_for_tests(&body, &root.seed, &ml, &vm(&root), "2026-04-26T09:00:00Z");
         assert_eq!(
             verify_delegation_chain_with(&link(&composite), NOW, 30, &known),
             Some("delegation_signature_invalid".into())
@@ -1137,6 +1162,99 @@ mod tests {
             verify_delegation_chain_with(&link(&composite), NOW, 30, &opts_with(&roots)),
             Some("delegation_signature_invalid".into())
         );
+    }
+
+    #[test]
+    fn a_grant_may_carry_an_slhdsa_proof() {
+        let (root, leaf) = (party(21), party(22));
+        let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
+        let slh = crate::slh::SlhDsa128KeyPair::generate().unwrap();
+        let body = grant_body(&root, &leaf);
+        let ed_vm = vm(&root);
+        let sign = |with_ml: bool| {
+            hybrid::sign_set(
+                &body,
+                &root.seed,
+                &ed_vm,
+                with_ml.then_some(hybrid::PqSigner {
+                    key: &ml,
+                    verification_method: &crate::issuance::mldsa44_verification_method(&ed_vm),
+                }),
+                Some(hybrid::PqSigner {
+                    key: &slh,
+                    verification_method: &crate::issuance::slhdsa128_verification_method(&ed_vm),
+                }),
+                "2026-04-26T09:00:00Z",
+            )
+            .unwrap()
+        };
+        let roots = vec![root.did.clone()];
+        let ml_keys = BTreeMap::from([(root.did.clone(), ml.public_key().to_vec())]);
+        let slh_keys = BTreeMap::from([(root.did.clone(), slh.public_key().to_vec())]);
+        let link = |g: &Value| {
+            leaf_credential(
+                &leaf,
+                json!({"issuer": root.did, "subject": leaf.did, "parentCredential": g}),
+            )
+        };
+        let all = ChainOptions {
+            trusted_roots: Some(&roots),
+            mldsa_keys: Some(&ml_keys),
+            slhdsa_keys: Some(&slh_keys),
+            ..Default::default()
+        };
+        let slh_only = ChainOptions {
+            mldsa_keys: None,
+            ..all
+        };
+        let invalid = Some("delegation_signature_invalid".to_string());
+        for with_ml in [true, false] {
+            let grant = sign(with_ml);
+            // A known ML-DSA-44 key makes that proof required: a grant
+            // without it is refused, so the proof cannot be stripped.
+            if !with_ml {
+                assert_eq!(
+                    verify_delegation_chain_with(&link(&grant), NOW, 30, &all),
+                    invalid
+                );
+            }
+            let all = if with_ml { all } else { slh_only };
+            assert_eq!(
+                verify_delegation_chain_with(&link(&grant), NOW, 30, &all),
+                None
+            );
+            // Post-quantum required: every post-quantum member needs its key.
+            let required = ChainOptions {
+                require_pq: true,
+                ..all
+            };
+            assert_eq!(
+                verify_delegation_chain_with(&link(&grant), NOW, 30, &required),
+                None
+            );
+            let no_slh = ChainOptions {
+                slhdsa_keys: None,
+                ..required
+            };
+            assert_eq!(
+                verify_delegation_chain_with(&link(&grant), NOW, 30, &no_slh),
+                invalid
+            );
+            // A broken SLH-DSA member fails once its key is known.
+            let mut broken = grant.clone();
+            let last = broken["proof"].as_array().unwrap().len() - 1;
+            let value = broken["proof"][last]["proofValue"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let flipped = if value.ends_with('A') { "Q" } else { "A" };
+            broken["proof"][last]["proofValue"] =
+                json!(format!("{}{flipped}", &value[..value.len() - 1]));
+            assert_eq!(
+                verify_delegation_chain_with(&link(&broken), NOW, 30, &all),
+                invalid
+            );
+        }
     }
 
     #[test]

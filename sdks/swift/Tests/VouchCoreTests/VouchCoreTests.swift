@@ -74,6 +74,159 @@ final class VouchCoreTests: XCTestCase {
         XCTAssertThrowsError(try Vouch.verifyWithKeys(single, ed25519PublicKey: ed.publicKey, mldsa44PublicKey: ed.publicKey, now: now))
     }
 
+    private func resource(_ name: String) throws -> [String: Any] {
+        let url = Bundle.module.url(forResource: name, withExtension: "json")!
+        return try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+    }
+
+    private func jsonText(_ value: Any) throws -> String {
+        String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
+    }
+
+    private func bytes(_ value: Any?) -> Data { Data(base64Encoded: value as! String)! }
+
+    /// The composite refusal vector: the credential carries two valid
+    /// signatures, and the verifier refuses it with the ML-DSA-44 key or
+    /// without it. One proof object is an eddsa-jcs-2022 proof or it is
+    /// refused.
+    func testCompositeCredentialIsRefused() throws {
+        let vec = try resource("composite-refusal")
+        let expected = vec["expected"] as! [String: Any]
+        XCTAssertEqual(expected["valid"] as? Bool, false)
+        XCTAssertEqual(expected["reason"] as? String, "a proof uses an unsupported cryptosuite")
+        let credential = try jsonText(vec["signed_credential"]!)
+        let ed = bytes((vec["ed25519"] as! [String: Any])["public_key_b64"])
+        let ml = bytes((vec["mldsa44"] as! [String: Any])["public_key_b64"])
+        let now = vec["now"] as! String
+        let withKey = try Vouch.verifyWithKeys(credential, ed25519PublicKey: ed, mldsa44PublicKey: ml, now: now)
+        XCTAssertFalse(withKey.proofValid)
+        XCTAssertTrue(withKey.timeValid)
+        XCTAssertFalse(withKey.valid)
+        XCTAssertFalse(try Vouch.verifyWithKeys(credential, ed25519PublicKey: ed, now: now).proofValid)
+        // The proof set calls read arrays only.
+        XCTAssertThrowsError(try Vouch.verifyDual(credential, ed25519PublicKey: ed, mldsaPublicKey: ml))
+        XCTAssertThrowsError(try Vouch.verifyProofSet(credential, ed25519PublicKey: ed, mldsaPublicKey: ml, slhdsaPublicKey: nil))
+    }
+
+    func testSlhdsa128Vector() throws {
+        let vec = try resource("slhdsa128")
+        XCTAssertEqual(vec["cryptosuite"] as? String, "slhdsa128-jcs-2024")
+        let cases = vec["signatureCases"] as! [[String: Any]]
+        XCTAssertGreaterThanOrEqual(cases.count, 10)
+        for c in cases {
+            // A key or a signature of the wrong length throws: never valid.
+            let valid = (try? Vouch.slhdsa128Verify(
+                publicKey: bytes(c["publicKey_b64"]), message: bytes(c["message_b64"]),
+                signature: bytes(c["signature_b64"]))) ?? false
+            XCTAssertEqual(valid, c["valid"] as? Bool, c["name"] as! String)
+        }
+        let keys = vec["keys"] as! [String: Any]
+        let (publicKey, secretKey) = (bytes(keys["publicKey_b64"]), bytes(keys["secretKey_b64"]))
+        XCTAssertEqual(try Vouch.encodeSlhdsa128Multikey(publicKey), keys["publicKeyMultibase"] as? String)
+        let decoded = try VouchCore.decodeMultikey(multikey: keys["publicKeyMultibase"] as! String)
+        XCTAssertEqual(decoded.algorithm, "SLH-DSA-SHA2-128s")
+        XCTAssertEqual(decoded.rawKey, publicKey)
+        for c in vec["multikeyCases"] as! [[String: Any]] {
+            let ok = (try? VouchCore.decodeMultikey(multikey: c["multikey"] as! String)) != nil
+            XCTAssertEqual(ok, c["valid"] as? Bool, c["name"] as! String)
+        }
+        // The saved key signs; signing is hedged, so two signatures differ.
+        let message = Data("a new message".utf8)
+        let signature = try Vouch.slhdsa128Sign(secretKey: secretKey, message: message)
+        XCTAssertEqual(signature.count, 7856)
+        XCTAssertTrue(try Vouch.slhdsa128Verify(publicKey: publicKey, message: message, signature: signature))
+        XCTAssertFalse(try Vouch.slhdsa128Verify(publicKey: publicKey, message: Data("another".utf8), signature: signature))
+        XCTAssertNotEqual(try Vouch.slhdsa128Sign(secretKey: secretKey, message: message), signature)
+        // A secret key whose public half is another key's is refused.
+        let other = bytes((vec["otherKeys"] as! [String: Any])["publicKey_b64"])
+        XCTAssertThrowsError(try Vouch.slhdsa128Sign(secretKey: secretKey.prefix(32) + other, message: message))
+        // A fresh key pair.
+        let fresh = try Vouch.generateSlhdsa128()
+        XCTAssertEqual(fresh.publicKey.count, 32)
+        XCTAssertEqual(fresh.secretKey.count, 64)
+        XCTAssertTrue(fresh.multikey.hasPrefix("u"))
+        let freshSignature = try Vouch.slhdsa128Sign(secretKey: fresh.secretKey, message: message)
+        XCTAssertTrue(try Vouch.slhdsa128Verify(publicKey: fresh.publicKey, message: message, signature: freshSignature))
+        XCTAssertFalse(try Vouch.slhdsa128Verify(publicKey: publicKey, message: message, signature: freshSignature))
+    }
+
+    func testProofSetOfAllThreeSuites() throws {
+        let vec = try resource("all-suites")
+        let slh = try resource("slhdsa128")
+        let composite = try resource("composite-refusal")
+        let credential = try jsonText(vec["credential"]!)
+        // The keys behind the vector's Multikeys.
+        let ed = try VouchCore.decodeMultikey(multikey: vec["publicKey"] as! String).rawKey
+        let ml = try VouchCore.decodeMultikey(multikey: vec["mldsa44PublicKey"] as! String).rawKey
+        let slhKey = try VouchCore.decodeMultikey(multikey: vec["slhdsa128PublicKey"] as! String).rawKey
+        XCTAssertEqual(ml, bytes((composite["mldsa44"] as! [String: Any])["public_key_b64"]))
+        XCTAssertEqual(slhKey, bytes((slh["keys"] as! [String: Any])["publicKey_b64"]))
+
+        XCTAssertTrue(try Vouch.verifyProofSet(credential, ed25519PublicKey: ed, mldsaPublicKey: ml, slhdsaPublicKey: slhKey))
+        // A post-quantum proof with no key to check it fails the set.
+        XCTAssertFalse(try Vouch.verifyProofSet(credential, ed25519PublicKey: ed, mldsaPublicKey: ml, slhdsaPublicKey: nil))
+        XCTAssertFalse(try Vouch.verifyProofSet(credential, ed25519PublicKey: ed, mldsaPublicKey: nil, slhdsaPublicKey: slhKey))
+        XCTAssertFalse(try Vouch.verifyDual(credential, ed25519PublicKey: ed, mldsaPublicKey: ml))
+        let other = bytes((slh["otherKeys"] as! [String: Any])["publicKey_b64"])
+        XCTAssertFalse(try Vouch.verifyProofSet(credential, ed25519PublicKey: ed, mldsaPublicKey: ml, slhdsaPublicKey: other))
+        // The positional verifier takes the SLH-DSA key too. A set member with
+        // no key is refused, and so is another key.
+        let now = vec["now"] as! String
+        XCTAssertTrue(try Vouch.verifyWithKeys(
+            credential, ed25519PublicKey: ed, mldsa44PublicKey: ml, slhdsa128PublicKey: slhKey, now: now).valid)
+        XCTAssertFalse(try Vouch.verifyWithKeys(
+            credential, ed25519PublicKey: ed, mldsa44PublicKey: ml, now: now).proofValid)
+        XCTAssertFalse(try Vouch.verifyWithKeys(
+            credential, ed25519PublicKey: ed, mldsa44PublicKey: ml, slhdsa128PublicKey: other, now: now).proofValid)
+        XCTAssertThrowsError(try Vouch.verifyWithKeys(
+            credential, ed25519PublicKey: ed, mldsa44PublicKey: ml, slhdsa128PublicKey: ml, now: now))
+        // The request entry point takes the SLH-DSA key too, and gives the
+        // vector's verdicts wherever the keys are handed over.
+        for c in vec["cases"] as! [[String: Any]] {
+            let request = c["request"] as! [String: Any]
+            let expect = c["expect"] as! [String: Any]
+            guard request["documents"] == nil, expect["error"] == nil,
+                  request["mldsa44PublicKey"] != nil, request["slhdsa128PublicKey"] != nil else { continue }
+            let body: [String: Any] = [
+                "credential": request["credential"]!,
+                "now": request["now"]!,
+                "clockSkewSeconds": 30,
+                "publicKey": ed.base64EncodedString(),
+                "mldsa44PublicKey": ml.base64EncodedString(),
+                "slhdsa128PublicKey": slhKey.base64EncodedString(),
+            ]
+            let answer = try JSONSerialization.jsonObject(
+                with: Data(try Vouch.verifyCredentialRequest(try jsonText(body)).utf8)) as! [String: Any]
+            XCTAssertEqual(answer["valid"] as? Bool, expect["valid"] as? Bool, c["name"] as! String)
+        }
+
+        // The set cases: an array that is not a proof set is refused, whatever
+        // its good members say (a member of another suite, the composite
+        // proof, no eddsa-jcs-2022 proof or two, two proofs of one suite).
+        let base = vec["credential"] as! [String: Any]
+        let own = base["proof"] as! [[String: Any]]
+        let extra = vec["extraProofs"] as! [String: Any]
+        let setCases = vec["setCases"] as! [[String: Any]]
+        XCTAssertGreaterThanOrEqual(setCases.count, 20)
+        for c in setCases {
+            let name = c["name"] as! String
+            let members: [Any] = (c["members"] as! [String]).map { m in
+                own.first { $0["cryptosuite"] as? String == m } ?? extra[m]!
+            }
+            var candidate = base
+            candidate["proof"] = members
+            let text = try jsonText(candidate)
+            let keys = c["keys"] as! [String]
+            let got = try Vouch.verifyProofSet(
+                text, ed25519PublicKey: ed,
+                mldsaPublicKey: keys.contains("mldsa44-jcs-2024") ? ml : nil,
+                slhdsaPublicKey: keys.contains("slhdsa128-jcs-2024") ? slhKey : nil)
+            XCTAssertEqual(got, c["valid"] as? Bool, name)
+            XCTAssertEqual(
+                try Vouch.verifyDual(text, ed25519PublicKey: ed, mldsaPublicKey: ml), c["dual"] as? Bool, name)
+        }
+    }
+
     func testTrustedRootsAndChainReason() throws {
         let kp = try Vouch.generateEd25519()
         let chained = """

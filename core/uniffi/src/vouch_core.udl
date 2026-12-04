@@ -47,10 +47,11 @@ namespace vouch_core {
     VerifyResult verify(string credential_json, bytes public_key, string now_iso, i64 clock_skew_seconds);
     [Throws=CoreError]
     VerifyResult verify_with_roots(string credential_json, bytes public_key, string now_iso, i64 clock_skew_seconds, sequence<string> trusted_roots);
-    // Every proof shape: one eddsa-jcs-2022 proof, a proof set (Ed25519 and
-    // ML-DSA-44), or the earlier composite proof (both need the ML-DSA-44 key).
+    // Every proof shape: one eddsa-jcs-2022 proof, or a proof set (Ed25519 and
+    // ML-DSA-44, which needs the ML-DSA-44 key). The earlier composite proof
+    // is refused.
     [Throws=CoreError]
-    VerifyResult verify_with_keys(string credential_json, bytes ed25519_public_key, bytes? mldsa44_public_key, string now_iso, i64 clock_skew_seconds, sequence<string> trusted_roots, boolean require_post_quantum);
+    VerifyResult verify_with_keys(string credential_json, bytes ed25519_public_key, bytes? mldsa44_public_key, bytes? slhdsa128_public_key, string now_iso, i64 clock_skew_seconds, sequence<string> trusted_roots, boolean require_post_quantum);
     // verify_with_roots as a fleet verifier checks each presented credential:
     // root_keys maps each trusted root DID to its Ed25519 key; the DIDs are the
     // trusted starting points of an embedded chain, and the keys resolve its
@@ -103,8 +104,9 @@ namespace vouch_core {
     string verify_with_did_webvh_log(string request_json);
     // Verify a credential with the issuer's keys, grant keys kept apart from
     // trusted roots. Request JSON {"credential", "publicKey",
-    // "mldsa44PublicKey", "now", "clockSkewSeconds", "trustedRoots",
-    // "requirePostQuantum", "grantKeys", "grantMldsa44Keys", "grantLogs" or
+    // "mldsa44PublicKey", "slhdsa128PublicKey", "now", "clockSkewSeconds",
+    // "trustedRoots", "requirePostQuantum", "grantKeys", "grantMldsa44Keys",
+    // "grantSlhdsa128Keys", "grantLogs" or
     // "grantLogsB64", "grantSeenVersionIds", "limits", "logNow"}; JSON
     // {"proofValid", "timeValid", "chainValid", "valid", "chainReason",
     // "grantVersionIds", "grantLogErrors"}.
@@ -161,6 +163,28 @@ namespace vouch_core {
     [Throws=CoreError]
     string recovery_recover_identity(string shares_json, string did);
 
+    // The verifier's decision and the reference issuer (JSON in, JSON out).
+    [Throws=CoreError]
+    string verify_decision(string request_json);
+    [Throws=CoreError]
+    string verify_inputs_needed(string request_json);
+    [Throws=CoreError]
+    string replay_identity(string request_json);
+    [Throws=CoreError]
+    string issue_credential(string request_json);
+
+    // Authority state and reasoned actions (JSON in, JSON out).
+    [Throws=CoreError]
+    string authority_state_rules(string request_json);
+    [Throws=CoreError]
+    string evaluate_authority_freshness_json(string request_json);
+    [Throws=CoreError]
+    string sign_authority_state(string request_json);
+    [Throws=CoreError]
+    string? voucher_authority_problem(string subject_json);
+    [Throws=CoreError]
+    string reasoning_rules(string request_json);
+
     // Post-quantum ML-DSA-44 and dual proofs.
     [Throws=CoreError]
     MlDsaKeyPair generate_mldsa44();
@@ -172,8 +196,22 @@ namespace vouch_core {
     string sign_dual(string credential_json, bytes ed25519_seed, bytes mldsa_secret, bytes mldsa_public, string ed25519_vm, string mldsa_vm, string created);
     [Throws=CoreError]
     boolean verify_dual(string credential_json, bytes ed25519_public, bytes mldsa_public);
+    // Post-quantum SLH-DSA-SHA2-128s (FIPS 205), the signature of the
+    // slhdsa128-jcs-2024 cryptosuite. Secret key 64 bytes, public key 32,
+    // signature 7856. A proof set may carry its proof next to, or in place
+    // of, the ML-DSA-44 one; the Ed25519 proof is always required.
     [Throws=CoreError]
-    boolean verify_composite(string credential_json, bytes ed25519_public, bytes mldsa_public);
+    SlhDsaKeyPair generate_slhdsa128();
+    [Throws=CoreError]
+    bytes slhdsa128_sign(bytes secret, bytes message);
+    [Throws=CoreError]
+    boolean slhdsa128_verify(bytes public_key, bytes message, bytes signature);
+    [Throws=CoreError]
+    string encode_slhdsa128_multikey(bytes public_key);
+    // Verify a proof set with the issuer's keys: every proof in it must
+    // verify, and a post-quantum proof whose key is not given fails the set.
+    [Throws=CoreError]
+    boolean verify_proof_set(string credential_json, bytes ed25519_public, bytes? mldsa_public, bytes? slhdsa_public);
 
     // Revocation (BitstringStatusList).
     [Throws=CoreError]
@@ -339,6 +377,16 @@ namespace vouch_core {
     string robotics_verify_continuity_chain(string params_json, bytes agent_public_key);
     [Throws=CoreError]
     string robotics_check_no_fork(string params_json);
+
+    // Every robotics facade through one entry point (vouch_core::robotics_call):
+    // the facade's name and a JSON request with its arguments in camelCase.
+    [Throws=CoreError]
+    string robotics_call(string name, string request_json);
+    // The same with the host's limits for the log and history facades (the
+    // log checks, the fork check and their segment entry points). 0 keeps the
+    // default (64 MiB, 1,000,000 items); refused above 1 GiB, 50,000,000 items.
+    [Throws=CoreError]
+    string robotics_call_limited(string name, string request_json, u64 max_input_bytes, u64 max_items);
 
     // Physical custody handoff (Phase 5.16).
     [Throws=CoreError]
@@ -631,6 +679,12 @@ dictionary Ed25519KeyPair {
 dictionary MlDsaKeyPair {
     bytes secret_key;
     bytes public_key;
+};
+
+dictionary SlhDsaKeyPair {
+    bytes secret_key;
+    bytes public_key;
+    string multikey;
 };
 
 dictionary DecodedKey {

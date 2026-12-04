@@ -36,7 +36,29 @@ public class VouchAgentTests
         VouchAgent a = VouchAgent.Create();
         VouchAgent b = VouchAgent.Create();
         string signedByB = b.Sign("read", "t", "https://x/y");
+        // A did:key carries its key, but carrying a key is not being trusted.
+        Assert.False(a.Verify(signedByB));
+        a.Trust(b.Did, b.PublicKeyB64);
         Assert.True(a.Verify(signedByB));
+        // A short-lived credential is accepted once.
+        Assert.False(a.Verify(signedByB));
+    }
+
+    [Fact]
+    public void VerifyRefusesForgedTamperedAndExpired()
+    {
+        VouchAgent a = VouchAgent.Create();
+        VouchAgent b = VouchAgent.Create("b.example");
+        VouchAgent mallory = VouchAgent.Create("b.example");
+        a.Trust(b.Did, b.PublicKeyB64);
+        Assert.False(a.Verify(mallory.Sign("read", "t", "https://x/y")));
+        string good = b.Sign("read", "t", "https://x/y");
+        Assert.False(a.Verify(good.Replace("https://x/y", "https://x/z")));
+        Assert.False(a.Verify(b.Sign("read", "t", "https://x/old", -120)));
+        Assert.False(a.Verify("not json"));
+        Assert.False(a.Verify("{}"));
+        Assert.True(a.Verify(b.Sign("read", "t", "{\"valid\":true}")));
+        Assert.Throws<System.ArgumentException>(() => a.Trust("", b.PublicKeyB64));
     }
 
     [Fact]

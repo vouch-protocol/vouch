@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -287,18 +288,127 @@ class VouchTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void slhdsa128VectorCases() throws Exception {
+        Map<String, Object> vec = Json.parseObject(Files.readString(Path.of("../../test-vectors/slhdsa128-jcs-2024/vector.json")));
+        assertEquals("slhdsa128-jcs-2024", vec.get("cryptosuite"));
+        List<Object> cases = (List<Object>) vec.get("signatureCases");
+        assertTrue(cases.size() >= 10);
+        for (Object o : cases) {
+            Map<String, Object> c = (Map<String, Object>) o;
+            String answer = Vouch.slhdsa128Verify("{\"publicKey\":\"" + c.get("publicKey_b64") + "\",\"message\":\""
+                    + c.get("message_b64") + "\",\"signature\":\"" + c.get("signature_b64") + "\"}");
+            assertEquals("{\"valid\":" + c.get("valid") + "}", answer, (String) c.get("name"));
+        }
+
+        // The saved key: its secret half makes its public half, and it signs.
+        Map<String, Object> keys = (Map<String, Object>) vec.get("keys");
+        String secret = (String) keys.get("secretKey_b64");
+        String pub = (String) keys.get("publicKey_b64");
+        String made = Vouch.slhdsa128PublicKey("{\"secretKey\":\"" + secret + "\"}");
+        assertEquals(pub, field(made, "publicKey"));
+        assertEquals(keys.get("publicKeyMultibase"), field(made, "publicKeyMultibase"));
+        String message = java.util.Base64.getEncoder().encodeToString("a new message".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String signature = field(Vouch.slhdsa128Sign("{\"secretKey\":\"" + secret + "\",\"message\":\"" + message + "\"}"), "signature");
+        assertEquals(7856, java.util.Base64.getDecoder().decode(signature).length);
+        java.util.function.BiFunction<String, String, String> verify = (key, msg) -> Vouch.slhdsa128Verify(
+                "{\"publicKey\":\"" + key + "\",\"message\":\"" + msg + "\",\"signature\":\"" + signature + "\"}");
+        assertEquals("{\"valid\":true}", verify.apply(pub, message));
+        assertEquals("{\"valid\":false}", verify.apply(pub, "AQ=="));
+        String other = (String) ((Map<String, Object>) vec.get("otherKeys")).get("publicKey_b64");
+        assertEquals("{\"valid\":false}", verify.apply(other, message));
+        // A secret key whose public half is another key's is refused.
+        byte[] spliced = java.util.Base64.getDecoder().decode(secret);
+        System.arraycopy(java.util.Base64.getDecoder().decode(other), 0, spliced, 32, 32);
+        String bad = "{\"secretKey\":\"" + java.util.Base64.getEncoder().encodeToString(spliced) + "\"}";
+        assertThrows(Vouch.VouchException.class, () -> Vouch.slhdsa128PublicKey(bad));
+
+        // A fresh key pair.
+        String fresh = Vouch.slhdsa128Generate();
+        assertEquals(32, java.util.Base64.getDecoder().decode(field(fresh, "publicKey")).length);
+        assertEquals(64, java.util.Base64.getDecoder().decode(field(fresh, "secretKey")).length);
+        assertTrue(field(fresh, "publicKeyMultibase").startsWith("u"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void proofSetOfAllThreeSuites() throws Exception {
+        Map<String, Object> slh = Json.parseObject(Files.readString(Path.of("../../test-vectors/slhdsa128-jcs-2024/vector.json")));
+        String hybrid = Files.readString(Path.of("../../test-vectors/hybrid-eddsa-mldsa44/vector.json"));
+        String all = Files.readString(Path.of("../../test-vectors/proof-set/all-suites.json"));
+        // The credential is the vector's last top-level object before "cases".
+        String credential = extractObject(all, all.indexOf("\"credential\": {"));
+        String ed = field(extractObject(hybrid, hybrid.indexOf("\"ed25519\"")), "public_key_b64");
+        String ml = field(extractObject(hybrid, hybrid.indexOf("\"mldsa44\"")), "public_key_b64");
+        String slhKey = (String) ((Map<String, Object>) slh.get("keys")).get("publicKey_b64");
+        String other = (String) ((Map<String, Object>) slh.get("otherKeys")).get("publicKey_b64");
+
+        assertTrue(Vouch.verifyProofSet(credential, ed, ml, slhKey));
+        // A post-quantum proof with no key to check it fails the set.
+        assertFalse(Vouch.verifyProofSet(credential, ed, ml, null));
+        assertFalse(Vouch.verifyProofSet(credential, ed, null, slhKey));
+        assertFalse(Vouch.verifyDual(credential, ed, ml));
+        assertFalse(Vouch.verifyProofSet(credential, ed, ml, other));
+
+        // The positional verifier takes the SLH-DSA key too. A set member with
+        // no key is refused, and so is another key.
+        String now = field(all, "now");
+        assertTrue(Vouch.verifyWithKeys(credential, ed, ml, slhKey, now, 30, "[]", false).contains("\"valid\":true"));
+        assertTrue(Vouch.verifyWithKeys(credential, ed, ml, now, 30, "[]", false).contains("\"proofValid\":false"));
+        assertTrue(Vouch.verifyWithKeys(credential, ed, ml, other, now, 30, "[]", false).contains("\"proofValid\":false"));
+        assertThrows(Vouch.VouchException.class, () -> Vouch.verifyWithKeys(credential, ed, ml, ml, now, 30, "[]", false));
+
+        // The set cases: an array that is not a proof set is refused, whatever
+        // its good members say (a member of another suite, the composite
+        // proof, no eddsa-jcs-2022 proof or two, two proofs of one suite).
+        Map<String, Object> vec = Json.parseObject(all);
+        Map<String, Object> base = (Map<String, Object>) vec.get("credential");
+        Map<String, Object> extra = (Map<String, Object>) vec.get("extraProofs");
+        List<Object> setCases = (List<Object>) vec.get("setCases");
+        assertTrue(setCases.size() >= 20);
+        for (Object item : setCases) {
+            Map<String, Object> c = (Map<String, Object>) item;
+            String name = (String) c.get("name");
+            List<Object> members = new ArrayList<>();
+            for (Object m : (List<Object>) c.get("members")) {
+                Object found = extra.get(m);
+                for (Object p : (List<Object>) base.get("proof")) {
+                    if (m.equals(((Map<String, Object>) p).get("cryptosuite"))) found = p;
+                }
+                assertTrue(found != null, name);
+                members.add(found);
+            }
+            Map<String, Object> candidate = new java.util.LinkedHashMap<>(base);
+            candidate.put("proof", members);
+            String text = Json.write(candidate);
+            List<Object> keys = (List<Object>) c.get("keys");
+            boolean got = Vouch.verifyProofSet(text, ed,
+                    keys.contains("mldsa44-jcs-2024") ? ml : null,
+                    keys.contains("slhdsa128-jcs-2024") ? slhKey : null);
+            assertEquals(c.get("valid"), got, name);
+            assertEquals(c.get("dual"), Vouch.verifyDual(text, ed, ml), name + " (dual)");
+        }
+    }
+
+    @Test
     void verifyWithKeysCoversEveryProofShape() throws Exception {
         String vec = Files.readString(Path.of("../../test-vectors/hybrid-eddsa-mldsa44/vector.json"));
         String ed = field(extractObject(vec, vec.indexOf("\"ed25519\"")), "public_key_b64");
         String ml = field(extractObject(vec, vec.indexOf("\"mldsa44\"")), "public_key_b64");
         String composite = extractObject(vec, vec.indexOf("\"signed_credential\""));
-        String now = "2026-04-26T10:02:00Z";
-        // The earlier composite post-quantum proof is refused in 4.0, even with
-        // both keys: the profile is a proof set of two separate proofs only.
+        // The refusal vector: a composite credential whose two signatures are
+        // valid is refused in 4.0, with the ML-DSA-44 key or without it. One
+        // proof object is an eddsa-jcs-2022 proof or it is refused.
+        String now = field(vec, "now");
+        assertTrue(extractObject(vec, vec.indexOf("\"expected\"")).contains("a proof uses an unsupported cryptosuite"));
         String withBoth = Vouch.verifyWithKeys(composite, ed, ml, now, 30, "[]", false);
         assertTrue(withBoth.contains("\"proofValid\":false"), withBoth);
+        assertTrue(withBoth.contains("\"timeValid\":true"), withBoth);
         assertTrue(withBoth.contains("\"valid\":false"), withBoth);
         assertTrue(Vouch.verifyWithKeys(composite, ed, null, now, 30, "[]", false).contains("\"proofValid\":false"));
+        // The proof set calls read arrays only.
+        assertThrows(Vouch.VouchException.class, () -> Vouch.verifyDual(composite, ed, ml));
+        assertThrows(Vouch.VouchException.class, () -> Vouch.verifyProofSet(composite, ed, ml, null));
         // A single classical proof: fine alone, refused once post-quantum is required.
         String kp = Vouch.generateEd25519();
         String signed = Vouch.sign(CRED, field(kp, "seed_b64"), "did:web:a#key-1", "2026-04-26T10:00:00Z");

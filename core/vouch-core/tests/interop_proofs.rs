@@ -1,10 +1,10 @@
 //! Cross-implementation Data Integrity interop.
 //!
-//! The shared composite (v1.6.x) vector publishes `expected_canonical_sha256_b64`,
+//! The composite refusal vector publishes `expected_canonical_sha256_b64`,
 //! the base64 of SHA-256 over the JCS canonical form of the credential with its
-//! unsigned proof attached. That is the pre-alignment signing preimage the
-//! composite was signed over. Reproducing it in Rust proves the JCS + SHA-256
-//! pipeline matches the reference SDK on a real credential.
+//! unsigned proof attached. Reproducing it in Rust proves the JCS + SHA-256
+//! pipeline matches the reference SDK on a real credential. (The credential
+//! itself is refused by every verifier; see interop_pq.rs.)
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{Map, Value};

@@ -1,8 +1,8 @@
 /* tslint:disable */
 /* eslint-disable */
 /**
- * Vouch Bridge
- * C2PA image signing, QR badge overlay, and audio watermarking service
+ * Vouch Protocol media server
+ * C2PA image signing, QR badge overlay, and audio watermarking service (vouch media serve)
  *
  * The version of the OpenAPI document: 1.0.0
  * 
@@ -53,7 +53,7 @@ export interface VerifyImageVerifyPostRequest {
 export class DefaultApi extends runtime.BaseAPI {
 
     /**
-     * Health check — no auth required.
+     * Health check (no auth required).
      * Health
      */
     async healthHealthGetRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<HealthResponse>> {
@@ -72,7 +72,7 @@ export class DefaultApi extends runtime.BaseAPI {
     }
 
     /**
-     * Health check — no auth required.
+     * Health check (no auth required).
      * Health
      */
     async healthHealthGet(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<HealthResponse> {

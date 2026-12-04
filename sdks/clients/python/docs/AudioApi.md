@@ -159,7 +159,7 @@ No authorization required
 
 Audio Health
 
-Audio subsystem health check — no auth required.
+Audio subsystem health check (no auth required).
 
 ### Example
 

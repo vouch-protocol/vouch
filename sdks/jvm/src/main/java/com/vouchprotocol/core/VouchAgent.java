@@ -3,6 +3,8 @@ package com.vouchprotocol.core;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -11,7 +13,7 @@ import java.util.UUID;
  * Mirrors the Agent helper in the Python and TypeScript SDKs: one object that
  * holds an identity and signs and verifies, so callers do not build credential
  * JSON or pass seeds and public keys around by hand. The credential it produces
- * is the same wire format every Vouch SDK uses; this class only adds ergonomics
+ * is the same wire format every Vouch Protocol SDK uses; this class only adds ergonomics
  * over the existing core calls in {@link Vouch}.
  *
  * <pre>
@@ -34,6 +36,10 @@ public final class VouchAgent {
     private final String seedB64;
     private final String publicB64;
     private final int defaultExpirySeconds;
+    // Issuers this agent trusts (DID to base64 Ed25519 key), and the short-lived
+    // credentials it has accepted (replay key to keep-until, epoch seconds).
+    private final Map<String, String> trusted = new HashMap<>();
+    private final Map<String, Double> seen = new HashMap<>();
 
     private VouchAgent(String did, String seedB64, String publicB64, int defaultExpirySeconds) {
         this.did = did;
@@ -75,7 +81,7 @@ public final class VouchAgent {
         return seedB64;
     }
 
-    /** Sign an intent as a Vouch Credential, returning the signed credential JSON. */
+    /** Sign an intent as a Vouch Protocol credential, returning the signed credential JSON. */
     public String sign(String action, String target, String resource) {
         return sign(action, target, resource, defaultExpirySeconds);
     }
@@ -91,24 +97,81 @@ public final class VouchAgent {
     }
 
     /**
-     * Verify a credential. If it was issued by this agent, it is checked against
-     * this agent's own key; otherwise the issuer key is resolved from a did:key
-     * issuer. Returns true only when the proof and the validity window are valid.
+     * Trust another issuer: its DID and its Ed25519 public key (base64). Only this
+     * agent's own DID and the issuers named here are accepted; a did:key is
+     * accepted only once it is named here with its key.
      */
-    public boolean verify(String credentialJson) {
-        String issuer = new VouchCredentials.Credential(credentialJson).issuer();
-        String pub = did.equals(issuer) ? publicB64 : publicKeyForIssuer(issuer);
-        if (pub == null) {
-            return false;
+    public synchronized void trust(String issuerDid, String issuerPublicB64) {
+        if (issuerDid == null || issuerDid.isEmpty() || issuerPublicB64 == null || issuerPublicB64.isEmpty()) {
+            throw new IllegalArgumentException("trust needs a DID and its public key");
         }
-        return verifyWith(credentialJson, pub);
+        trusted.put(issuerDid, issuerPublicB64);
     }
 
-    /** Verify a credential against an explicit public key (base64). */
+    /**
+     * Verify a credential with the core's decision, the same rules as every other
+     * SDK: the issuer must be this agent or one it trusts ({@link #trust}), under
+     * the pinned key; the proof, the issuer binding and the validity window must
+     * hold; and a short-lived credential is accepted once.
+     */
+    @SuppressWarnings("unchecked")
+    public synchronized boolean verify(String credentialJson) {
+        StringBuilder keys = new StringBuilder("{");
+        keys.append(VouchCredentials.str(did)).append(':').append(VouchCredentials.str(jwkText(publicB64)));
+        for (Map.Entry<String, String> e : trusted.entrySet()) {
+            if (e.getKey().equals(did)) continue;
+            keys.append(',').append(VouchCredentials.str(e.getKey())).append(':')
+                    .append(VouchCredentials.str(jwkText(e.getValue())));
+        }
+        keys.append('}');
+        String request = "{\"credential\":" + VouchCredentials.str(credentialJson)
+                + ",\"now\":" + VouchCredentials.str(iso(Instant.now()))
+                + ",\"clockSkewSeconds\":30,\"trustedKeys\":" + keys
+                + ",\"requireTrustedIssuer\":true,\"checkStatus\":false}";
+        Map<String, Object> decision;
+        try {
+            decision = (Map<String, Object>) JsonReader.parse(Vouch.verifyDecision(request));
+        } catch (RuntimeException e) {
+            return false;
+        }
+        if (!Boolean.TRUE.equals(decision.get("valid"))) {
+            return false;
+        }
+        Object replayValue = decision.get("replay");
+        if (!(replayValue instanceof Map)) {
+            return true;
+        }
+        Map<String, Object> replay = (Map<String, Object>) replayValue;
+        if (!Boolean.TRUE.equals(replay.get("singleUse"))) {
+            return true;
+        }
+        String key = String.valueOf(replay.get("key"));
+        double expires = ((Number) replay.get("expiresAt")).doubleValue();
+        double now = Instant.now().getEpochSecond();
+        seen.values().removeIf(until -> until < now);
+        if (seen.containsKey(key)) {
+            return false;
+        }
+        seen.put(key, expires);
+        return true;
+    }
+
+    /**
+     * Check a credential's signature and validity window under one key (base64),
+     * with no issuer check and no replay memory. Prefer {@link #verify}, which
+     * pins the issuer.
+     */
+    @SuppressWarnings("unchecked")
     public static boolean verifyWith(String credentialJson, String publicB64) {
-        String result = Vouch.verify(
-                credentialJson, publicB64, iso(Instant.now()), 30);
-        return result.contains("\"valid\":true");
+        String result = Vouch.verify(credentialJson, publicB64, iso(Instant.now()), 30);
+        Object parsed = JsonReader.parse(result);
+        return parsed instanceof Map && Boolean.TRUE.equals(((Map<String, Object>) parsed).get("valid"));
+    }
+
+    // An Ed25519 key (base64) as JWK text, the form trustedKeys takes.
+    private static String jwkText(String publicKeyB64) {
+        String x = publicKeyB64.replace('+', '-').replace('/', '_').replaceAll("=+$", "");
+        return "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"" + x + "\"}";
     }
 
     /**

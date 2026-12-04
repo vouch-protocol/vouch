@@ -10,7 +10,7 @@ import com.sun.jna.ptr.PointerByReference;
  *
  * A thin JNA layer over the canonical Rust core's C ABI (the cbindgen-generated
  * {@code vouch_core.h}), so the JVM verifies credentials with the exact same
- * bytes as every other Vouch SDK. Binary values are base64 strings; credentials
+ * bytes as every other Vouch Protocol SDK. Binary values are base64 strings; credentials
  * and proofs are JSON strings.
  *
  * Kotlin users may prefer the generated UniFFI binding (vouch_core.kt) bundled
@@ -28,7 +28,11 @@ public final class Vouch {
         Pointer vouch_verify_proof(String cred, String pubB64, PointerByReference err);
         Pointer vouch_verify(String cred, String pubB64, String nowIso, long skew, PointerByReference err);
         Pointer vouch_verify_dual(String cred, String edPubB64, String mldsaPubB64, PointerByReference err);
-        Pointer vouch_verify_composite(String cred, String edPubB64, String mldsaPubB64, PointerByReference err);
+        Pointer vouch_verify_proof_set(String cred, String edPubB64, String mldsaPubB64, String slhdsaPubB64, PointerByReference err);
+        Pointer vouch_slhdsa128_generate(String requestJson, PointerByReference err);
+        Pointer vouch_slhdsa128_public_key(String requestJson, PointerByReference err);
+        Pointer vouch_slhdsa128_sign(String requestJson, PointerByReference err);
+        Pointer vouch_slhdsa128_verify(String requestJson, PointerByReference err);
         Pointer vouch_verify_status(String csJson, String slJson, PointerByReference err);
         Pointer vouch_replay_key(String issuer, String proofValue, PointerByReference err);
         Pointer vouch_grant_digest(String grantJson, PointerByReference err);
@@ -44,7 +48,7 @@ public final class Vouch {
         Pointer vouch_presented_chain_problem(String credentialsJson, PointerByReference err);
         Pointer vouch_verify_delegated_chain(String credentialsJson, String trustedRootsJson, String optionsJson, PointerByReference err);
         Pointer vouch_fleet_revocation_candidates(String credentialsJson, PointerByReference err);
-        Pointer vouch_verify_with_keys(String cred, String edPubB64, String mldsaPubB64, String nowIso, long skew, String rootsJson, int requirePq, PointerByReference err);
+        Pointer vouch_verify_with_keys(String cred, String edPubB64, String mldsaPubB64, String slhdsaPubB64, String nowIso, long skew, String rootsJson, int requirePq, PointerByReference err);
         Pointer vouch_verify_with_roots(String cred, String pubB64, String nowIso, long skew, String rootsJson, PointerByReference err);
         Pointer vouch_verify_with_root_keys(String cred, String pubB64, String nowIso, long skew, String rootKeysJson, PointerByReference err);
         Pointer vouch_check_credential_status(String cred, String listsJson, String issuerPubB64, String issuerMldsaPubB64, String nowIso, long skew, PointerByReference err);
@@ -59,6 +63,20 @@ public final class Vouch {
         Pointer vouch_recovery_split_identity(String seedB64, short threshold, short shares, PointerByReference err);
         Pointer vouch_recovery_split_identity_keys(String identityJson, short threshold, short shares, PointerByReference err);
         Pointer vouch_recovery_recover_identity(String sharesJson, String did, PointerByReference err);
+        Pointer vouch_verify_decision(String requestJson, PointerByReference err);
+        Pointer vouch_verify_inputs_needed(String requestJson, PointerByReference err);
+        Pointer vouch_issue_credential(String requestJson, PointerByReference err);
+        Pointer vouch_replay_identity(String requestJson, PointerByReference err);
+        Pointer vouch_authority_state_rules(String requestJson, PointerByReference err);
+        Pointer vouch_evaluate_authority_freshness(String requestJson, PointerByReference err);
+        Pointer vouch_sign_authority_state(String requestJson, PointerByReference err);
+        Pointer vouch_reasoning_rules(String requestJson, PointerByReference err);
+        Pointer vouch_lineage_rules(String requestJson, PointerByReference err);
+        Pointer vouch_voucher_authority_problem(String subjectJson, PointerByReference err);
+        Pointer vouch_generate_mldsa44(PointerByReference err);
+        Pointer vouch_mldsa44_sign(String secretB64, String publicB64, String messageB64, PointerByReference err);
+        Pointer vouch_mldsa44_verify(String publicB64, String messageB64, String signatureB64, PointerByReference err);
+        Pointer vouch_sign_dual(String cred, String ed25519SeedB64, String mldsaSecretB64, String mldsaPublicB64, String ed25519Vm, String mldsaVm, String created, PointerByReference err);
         void vouch_string_free(Pointer s);
     }
 
@@ -242,8 +260,13 @@ public final class Vouch {
 
     /** Verify every proof shape: one eddsa-jcs-2022 proof or a proof set (Ed25519 and ML-DSA-44; pass the ML-DSA-44 key, or null, and a supplied key means post-quantum is required). The earlier composite proof is refused. requirePostQuantum also requires it of every grant. Status and replay are the caller's. */
     public static String verifyWithKeys(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String nowIso, long clockSkewSeconds, String rootsJson, boolean requirePostQuantum) {
+        return verifyWithKeys(credentialJson, ed25519PublicB64, mldsaPublicB64, null, nowIso, clockSkewSeconds, rootsJson, requirePostQuantum);
+    }
+
+    /** {@link #verifyWithKeys(String, String, String, String, long, String, boolean)} with the issuer's SLH-DSA-SHA2-128s key (base64, 32 bytes, or null) for a proof set that carries an slhdsa128-jcs-2024 proof. A supplied post-quantum key means that suite's proof is required, and a set member with no key is refused. */
+    public static String verifyWithKeys(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String slhdsaPublicB64, String nowIso, long clockSkewSeconds, String rootsJson, boolean requirePostQuantum) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_verify_with_keys(credentialJson, ed25519PublicB64, mldsaPublicB64, nowIso, clockSkewSeconds, rootsJson, requirePostQuantum ? 1 : 0, err), err);
+        return take(LIB.vouch_verify_with_keys(credentialJson, ed25519PublicB64, mldsaPublicB64, slhdsaPublicB64, nowIso, clockSkewSeconds, rootsJson, requirePostQuantum ? 1 : 0, err), err);
     }
 
     /** Verify with the trusted starting points (root DIDs) a delegation chain must begin from. rootsJson is a JSON array, for example ["did:web:yourcompany.com"]. */
@@ -272,10 +295,34 @@ public final class Vouch {
         return asBool(take(LIB.vouch_verify_dual(credentialJson, ed25519PublicB64, mldsaPublicB64, err), err));
     }
 
-    /** Verify a v1.6.x composite hybrid proof. */
-    public static boolean verifyComposite(String credentialJson, String ed25519PublicB64, String mldsaPublicB64) {
+    /** Verify a proof set with the issuer's keys (base64): the Ed25519 proof and every post-quantum proof in it (ML-DSA-44, SLH-DSA-SHA2-128s) must verify. Pass null for a post-quantum key that is not known: a proof of that suite then fails the set. */
+    public static boolean verifyProofSet(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String slhdsaPublicB64) {
         PointerByReference err = new PointerByReference();
-        return asBool(take(LIB.vouch_verify_composite(credentialJson, ed25519PublicB64, mldsaPublicB64, err), err));
+        return asBool(take(LIB.vouch_verify_proof_set(credentialJson, ed25519PublicB64, mldsaPublicB64, slhdsaPublicB64, err), err));
+    }
+
+    /** Generate an SLH-DSA-SHA2-128s (FIPS 205) key pair, the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {"publicKey", "secretKey"} (base64: 32 and 64 bytes) and "publicKeyMultibase" (the Multikey: "u" plus base64url). */
+    public static String slhdsa128Generate() {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_slhdsa128_generate("{}", err), err);
+    }
+
+    /** The public key of a saved SLH-DSA-SHA2-128s secret key: request JSON {"secretKey"} (base64, 64 bytes) to JSON {"publicKey", "publicKeyMultibase"}. A secret key that does not hold its own public key is refused. */
+    public static String slhdsa128PublicKey(String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_slhdsa128_public_key(requestJson, err), err);
+    }
+
+    /** Sign a message with SLH-DSA-SHA2-128s: request JSON {"secretKey" (base64, 64 bytes), "message" (base64)} to JSON {"signature"} (base64, 7856 bytes). Signing is hedged, so two signatures over one message differ. */
+    public static String slhdsa128Sign(String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_slhdsa128_sign(requestJson, err), err);
+    }
+
+    /** Verify an SLH-DSA-SHA2-128s signature: request JSON {"publicKey" (base64, 32 bytes) or "publicKeyMultibase", "message", "signature" (base64)} to JSON {"valid"}. A key or a signature of the wrong length is not valid. */
+    public static String slhdsa128Verify(String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_slhdsa128_verify(requestJson, err), err);
     }
 
     /** Apply the strict status list profile and read the bit. A verifier must call checkCredentialStatus, which also checks the list's signature, issuer and window. */
@@ -385,5 +432,97 @@ public final class Vouch {
     public static String recoveryRecoverIdentity(String sharesJson, String did) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_recovery_recover_identity(sharesJson, did, err), err);
+    }
+
+    // -- The verifier's decision and the reference issuer, JSON in and out ----
+
+    /** Decide whether to accept a credential, with everything the caller fetched in one JSON request. Returns JSON {"valid", "reason", "passport", "replay"}. */
+    public static String verifyDecision(String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_verify_decision(requestJson, err), err);
+    }
+
+    /** What to fetch before verifyDecision: the same request plus "phase" ("documents" or "statusLists"). */
+    public static String verifyInputsNeeded(String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_verify_inputs_needed(requestJson, err), err);
+    }
+
+    /** Issue a Vouch Protocol credential as the reference Signer does; returns the signed credential. */
+    public static String issueCredential(String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_issue_credential(requestJson, err), err);
+    }
+
+    /** The replay key and keep-until of a credential that has verified: {"key", "expiresAt", "singleUse"}. */
+    public static String replayIdentity(String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_replay_identity(requestJson, err), err);
+    }
+
+    // -- Authority state, heartbeat lineage and reasoned actions ---------------
+
+    /** AuthorityState rules, {"fn": "build" | "verify" | "readEpoch" | "readStatus" | "freshnessRule", ...}. */
+    public static String authorityStateRules(String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_authority_state_rules(requestJson, err), err);
+    }
+
+    /** Authority Freshness: {"tier", "voucherEpoch", "lastSeenEpoch", "currentStatus", "liveCosignOk"} to {"allow", "tier", "reason"}. */
+    public static String evaluateAuthorityFreshness(String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_evaluate_authority_freshness(requestJson, err), err);
+    }
+
+    /** Build and sign an AuthorityState (seed base64). */
+    public static String signAuthorityState(String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_sign_authority_state(requestJson, err), err);
+    }
+
+    /** Why a voucher's authority fields are not well formed: {"problem"} (null when they are). */
+    public static String voucherAuthorityProblem(String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_voucher_authority_problem(requestJson, err), err);
+    }
+
+    /** Heartbeat lineage rules, {"fn", ...} to {"ok"}. */
+    public static String lineageRules(String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_lineage_rules(requestJson, err), err);
+    }
+
+    /** Reasoned actions and the event-triggered intent recheck, {"fn": "checkReasonedAction" | "recheckIntentFreshness" | ..., ...}. */
+    public static String reasoningRules(String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_reasoning_rules(requestJson, err), err);
+    }
+
+    // -- Post-quantum keys and the proof set ----------------------------------
+
+    /** Generate an ML-DSA-44 key pair as JSON {secret_b64, public_b64, multikey}. */
+    public static String generateMldsa44() {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_generate_mldsa44(err), err);
+    }
+
+    /** Sign bytes (base64) with an ML-DSA-44 key; returns the signature, base64. */
+    public static String mldsa44Sign(String secretB64, String publicB64, String messageB64) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_mldsa44_sign(secretB64, publicB64, messageB64, err), err);
+    }
+
+    /** Verify an ML-DSA-44 signature (all base64). */
+    public static boolean mldsa44Verify(String publicB64, String messageB64, String signatureB64) {
+        PointerByReference err = new PointerByReference();
+        return asBool(take(LIB.vouch_mldsa44_verify(publicB64, messageB64, signatureB64, err), err));
+    }
+
+    /** Attach the post-quantum proof set (an eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof). */
+    public static String signDual(String credentialJson, String ed25519SeedB64, String mldsaSecretB64, String mldsaPublicB64,
+            String ed25519VerificationMethod, String mldsaVerificationMethod, String created) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_sign_dual(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64,
+                ed25519VerificationMethod, mldsaVerificationMethod, created, err), err);
     }
 }

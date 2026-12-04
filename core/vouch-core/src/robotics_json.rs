@@ -34,19 +34,135 @@ pub const MAX_INPUT_BYTES: usize = 1024 * 1024;
 /// The most items any one JSON list in a facade input may hold.
 pub const MAX_LIST_ITEMS: usize = 10_000;
 
+/// The most items one list may hold in a log or history facade (a black-box
+/// log, a fork check over an agent's whole history).
+pub const MAX_LONG_LIST_ITEMS: usize = 1_000_000;
+
 fn check_lists(v: &Value) -> Result<()> {
+    check_lists_capped(v, MAX_LIST_ITEMS)
+}
+
+fn check_lists_capped(v: &Value, cap: usize) -> Result<()> {
     match v {
         Value::Array(a) => {
-            if a.len() > MAX_LIST_ITEMS {
+            if a.len() > cap {
                 return Err(CoreError::Json(format!(
-                    "json: a list holds more than {MAX_LIST_ITEMS} items"
+                    "json: a list holds more than {cap} items"
                 )));
             }
-            a.iter().try_for_each(check_lists)
+            a.iter().try_for_each(|x| check_lists_capped(x, cap))
         }
-        Value::Object(o) => o.values().try_for_each(check_lists),
+        Value::Object(o) => o.values().try_for_each(|x| check_lists_capped(x, cap)),
         _ => Ok(()),
     }
+}
+
+/// The hard ceiling a host may raise the log input limit to (1 GiB).
+pub const LOG_CEILING_BYTES: usize = 1 << 30;
+/// The hard ceiling a host may raise the log list limit to.
+pub const LOG_CEILING_ITEMS: usize = 50_000_000;
+/// The ceiling in WASM, where all memory is at most 4 GiB: a 1 GiB log
+/// parsed there could exhaust it.
+pub const WASM_LOG_CEILING_BYTES: usize = 256 << 20;
+/// The list ceiling in WASM.
+pub const WASM_LOG_CEILING_ITEMS: usize = 5_000_000;
+
+/// The host's limits for the log and history facades (the black-box,
+/// safety and perception log checks, the fork check, and their segment
+/// entry points): the largest input in bytes and the most items in one
+/// list. The default is 64 MiB and 1,000,000 items. An operator may raise
+/// them (vouch-policy.json `robotics.maxInputBytes` and `robotics.maxItems`)
+/// up to [`LOG_CEILING_BYTES`] and [`LOG_CEILING_ITEMS`]; a longer log is
+/// checked in segments, whose memory does not grow with the log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LogLimits {
+    pub max_bytes: usize,
+    pub max_items: usize,
+}
+
+impl Default for LogLimits {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+impl LogLimits {
+    /// 64 MiB and 1,000,000 items.
+    pub const DEFAULT: LogLimits = LogLimits {
+        max_bytes: r::MAX_LOG_BYTES,
+        max_items: MAX_LONG_LIST_ITEMS,
+    };
+
+    /// The host's limits, refused above the hard ceiling.
+    pub fn new(max_bytes: u64, max_items: u64) -> Result<Self> {
+        Self::within(
+            max_bytes,
+            max_items,
+            LOG_CEILING_BYTES,
+            LOG_CEILING_ITEMS,
+            "hard",
+        )
+    }
+
+    /// The host's limits in WASM, refused above the lower WASM ceiling.
+    pub fn new_wasm(max_bytes: u64, max_items: u64) -> Result<Self> {
+        Self::within(
+            max_bytes,
+            max_items,
+            WASM_LOG_CEILING_BYTES,
+            WASM_LOG_CEILING_ITEMS,
+            "WASM",
+        )
+    }
+
+    fn within(
+        max_bytes: u64,
+        max_items: u64,
+        ceiling_bytes: usize,
+        ceiling_items: usize,
+        which: &str,
+    ) -> Result<Self> {
+        let why = if which == "WASM" {
+            " (WASM memory is at most 4 GiB, so a larger log is not safe to load there)"
+        } else {
+            ""
+        };
+        if max_bytes == 0 {
+            return Err(CoreError::Json("maxInputBytes must be at least 1".into()));
+        }
+        if max_items == 0 {
+            return Err(CoreError::Json("maxItems must be at least 1".into()));
+        }
+        if max_bytes > ceiling_bytes as u64 {
+            return Err(CoreError::Json(format!(
+                "maxInputBytes is above the {which} ceiling of {ceiling_bytes} bytes{why}; check a longer log in segments"
+            )));
+        }
+        if max_items > ceiling_items as u64 {
+            return Err(CoreError::Json(format!(
+                "maxItems is above the {which} ceiling of {ceiling_items} items{why}; check a longer log in segments"
+            )));
+        }
+        Ok(Self {
+            max_bytes: max_bytes as usize,
+            max_items: max_items as usize,
+        })
+    }
+}
+
+/// Parse a log or history input: up to `limits.max_bytes` and lists of up
+/// to `limits.max_items` items. The checks these facades run are linear or
+/// n log n in the input.
+fn parse_long_with(s: &str, limits: LogLimits) -> Result<Value> {
+    if s.len() > limits.max_bytes {
+        return Err(CoreError::Json(format!(
+            "json: input is larger than {} bytes",
+            limits.max_bytes
+        )));
+    }
+    let v: Value = serde_json::from_str(s).map_err(|e| CoreError::Json(format!("json: {e}")))?;
+    check_lists_capped(&v, limits.max_items)?;
+    Ok(v)
 }
 
 /// Parse a facade input. Inputs over [`MAX_INPUT_BYTES`], or holding a list
@@ -243,7 +359,15 @@ pub fn verify_robot_identity(
     now_iso: &str,
 ) -> Result<String> {
     let pin = match hardware_root_mb.filter(|m| !m.is_empty()) {
-        Some(m) => Some(crate::multikey::decode(m)?.raw_key),
+        Some(m) => {
+            let decoded = crate::multikey::decode(m)?;
+            if decoded.algorithm != "Ed25519" {
+                return Err(CoreError::InvalidMultikey(
+                    "the hardware root key must be an Ed25519 Multikey".into(),
+                ));
+            }
+            Some(decoded.raw_key)
+        }
         None => None,
     };
     Ok(subj(r::verify_robot_identity(
@@ -421,12 +545,20 @@ pub fn build_accept(
         created: gs(&p, "created")?,
     };
     let hello_did = gos(&p, "helloFromDid")?;
-    Ok(r::build_accept(
+    let limits = r::HandshakeLimits {
+        clock_skew_seconds: oint(&p, "clockSkewSeconds")?
+            .unwrap_or(r::DEFAULT_HANDSHAKE_SKEW_SECONDS),
+        max_age_seconds: oint(&p, "maxHelloAgeSeconds")?
+            .unwrap_or(r::DEFAULT_MAX_HELLO_AGE_SECONDS),
+        ..r::HandshakeLimits::default()
+    };
+    Ok(r::build_accept_with(
         signer_seed,
         &parse(hello_json)?,
         keys_self(hello_public_key, hello_did.as_deref()),
         &pol,
         &params,
+        limits,
     )?
     .to_string())
 }
@@ -514,11 +646,19 @@ pub fn verify_blackbox_chain(
     entries_json: &str,
     genesis_prev_hash: Option<&str>,
 ) -> Result<String> {
-    let entries = parse(entries_json)?;
+    verify_blackbox_chain_with(entries_json, genesis_prev_hash, LogLimits::DEFAULT)
+}
+
+pub(crate) fn verify_blackbox_chain_with(
+    entries_json: &str,
+    genesis_prev_hash: Option<&str>,
+    limits: LogLimits,
+) -> Result<String> {
+    let entries = parse_long_with(entries_json, limits)?;
     let arr = entries
         .as_array()
         .ok_or_else(|| CoreError::Json("entries must be a JSON array".into()))?;
-    let res = r::verify_blackbox_chain(arr, genesis_prev_hash);
+    let res = r::verify_blackbox_chain_capped(arr, genesis_prev_hash, limits.max_bytes);
     Ok(json!({"ok": res.ok, "reason": res.reason}).to_string())
 }
 
@@ -561,15 +701,32 @@ pub fn verify_blackbox_head(
     issuer_did: Option<&str>,
     now_iso: &str,
 ) -> Result<String> {
-    let p = parse(params_json)?;
+    verify_blackbox_head_with(
+        params_json,
+        robot_pub,
+        issuer_did,
+        now_iso,
+        LogLimits::DEFAULT,
+    )
+}
+
+pub(crate) fn verify_blackbox_head_with(
+    params_json: &str,
+    robot_pub: &[u8],
+    issuer_did: Option<&str>,
+    now_iso: &str,
+    limits: LogLimits,
+) -> Result<String> {
+    let p = parse_long_with(params_json, limits)?;
     let head = p.get("head").cloned().unwrap_or(Value::Null);
     let entries = garr(&p, "entries")?;
     let genesis = gos(&p, "genesisPrevHash")?;
-    let res = r::verify_blackbox_head(
+    let mut progress = r::ChainProgress::start(genesis.as_deref());
+    r::verify_chain_segment(&mut progress, &entries, limits.max_bytes);
+    let res = r::finish_chain_against_head_credential(
         &head,
         keys_self(robot_pub, issuer_did),
-        &entries,
-        genesis.as_deref(),
+        &progress,
         now_iso,
     )?;
     Ok(json!({"ok": res.ok, "reason": res.reason}).to_string())
@@ -623,6 +780,7 @@ pub fn build_safety_evidence(signer_seed: &[u8], params_json: &str) -> Result<St
         },
         valid_from: gs(&p, "validFrom")?,
         created: gs(&p, "created")?,
+        robot_did: gos(&p, "robotDid")?,
     };
     Ok(r::build_safety_evidence(signer_seed, &params)?.to_string())
 }
@@ -837,7 +995,7 @@ pub fn check_credential_status(
 pub fn safety_append_entry(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     let prev = gs(&p, "prevHash")?;
-    let mut log = r::SafetyEventLog::new(Some(&prev));
+    let mut log = r::SafetyEventLog::resume(&prev, gseq(&p)?);
     let entry = log.append(
         &gs(&p, "eventType")?,
         &gs(&p, "severity")?,
@@ -849,12 +1007,15 @@ pub fn safety_append_entry(params_json: &str) -> Result<String> {
 }
 
 pub fn verify_safety_log(entries_json: &str, genesis_prev_hash: Option<&str>) -> Result<String> {
-    let entries = parse(entries_json)?;
-    let arr = entries
-        .as_array()
-        .ok_or_else(|| CoreError::Json("entries must be a JSON array".into()))?;
-    let res = r::verify_safety_log(arr, genesis_prev_hash);
-    Ok(json!({"ok": res.ok, "reason": res.reason}).to_string())
+    verify_safety_log_with(entries_json, genesis_prev_hash, LogLimits::DEFAULT)
+}
+
+pub(crate) fn verify_safety_log_with(
+    entries_json: &str,
+    genesis_prev_hash: Option<&str>,
+    limits: LogLimits,
+) -> Result<String> {
+    verify_blackbox_chain_with(entries_json, genesis_prev_hash, limits)
 }
 
 pub fn summarize_entries(entries_json: &str, head: Option<&str>) -> Result<String> {
@@ -919,7 +1080,7 @@ pub fn hash_frame(frame: &[u8]) -> String {
 pub fn perception_record_entry(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
     let prev = gs(&p, "prevHash")?;
-    let mut log = r::PerceptionLog::new(Some(&prev));
+    let mut log = r::PerceptionLog::resume(&prev, gseq(&p)?);
     let frame = match gos(&p, "frameMb")? {
         Some(mb) => Some(r::unmb64(&mb)?),
         None => None,
@@ -938,12 +1099,15 @@ pub fn verify_perception_log(
     entries_json: &str,
     genesis_prev_hash: Option<&str>,
 ) -> Result<String> {
-    let entries = parse(entries_json)?;
-    let arr = entries
-        .as_array()
-        .ok_or_else(|| CoreError::Json("entries must be a JSON array".into()))?;
-    let res = r::verify_perception_log(arr, genesis_prev_hash);
-    Ok(json!({"ok": res.ok, "reason": res.reason}).to_string())
+    verify_perception_log_with(entries_json, genesis_prev_hash, LogLimits::DEFAULT)
+}
+
+pub(crate) fn verify_perception_log_with(
+    entries_json: &str,
+    genesis_prev_hash: Option<&str>,
+    limits: LogLimits,
+) -> Result<String> {
+    verify_blackbox_chain_with(entries_json, genesis_prev_hash, limits)
 }
 
 pub fn build_perception_attestation(robot_seed: &[u8], params_json: &str) -> Result<String> {
@@ -1151,13 +1315,14 @@ pub fn verify_action_authorization(params_json: &str, host_now: &str) -> Result<
         gostrs(&p, "approverSet")?.map(|v| v.into_iter().collect());
     let now = now_or(&p, host_now)?;
 
-    let (authorized, approvers) = r::verify_action_authorization(
+    let (authorized, approvers) = r::verify_action_authorization_with(
         &approvals,
         &action_id,
         &robot_did,
         &keys,
         threshold,
         approver_set.as_ref(),
+        oint(&p, "maxApprovalSeconds")?.unwrap_or(r::MAX_APPROVAL_SECONDS),
         &now,
     )?;
     Ok(json!({"authorized": authorized, "approvers": approvers}).to_string())
@@ -1500,7 +1665,11 @@ pub fn verify_continuity_chain(
 /// overlapping active windows. `params_json` is `{embodiments: [...]}`. Returns
 /// `{ok, conflict}` where conflict, when present, is `{bodyA, bodyB}`.
 pub fn check_no_fork(params_json: &str) -> Result<String> {
-    let p = parse(params_json)?;
+    check_no_fork_with(params_json, LogLimits::DEFAULT)
+}
+
+pub(crate) fn check_no_fork_with(params_json: &str, limits: LogLimits) -> Result<String> {
+    let p = parse_long_with(params_json, limits)?;
     let embodiments: Vec<Value> = garr(&p, "embodiments")?;
     let (ok, conflict) = r::check_no_fork(&embodiments)?;
     let conflict_json = conflict
@@ -1720,6 +1889,12 @@ pub fn authorize_access(
         gostrs(&p, "trustedOperators")?.map(|v| v.into_iter().collect());
     let mut replay = r::RequestReplay::new(&mut seen);
     replay.trusted_operators = trusted.as_ref();
+    if let Some(age) = oint(&p, "maxRequestAgeSeconds")? {
+        replay.max_age_seconds = age;
+    }
+    if let Some(skew) = oint(&p, "clockSkewSeconds")? {
+        replay.clock_skew_seconds = skew;
+    }
     let res = r::authorize_access(
         &grant,
         &request,
@@ -2304,11 +2479,26 @@ pub fn verify_collective_action(params_json: &str, host_now: &str) -> Result<Str
     let p = parse(params_json)?;
     let map = pk_map(&p)?;
     let memberships = goarr(&p, "memberships")?;
+    let now = now_or(&p, host_now)?;
+    rvf::require_now(&now)?;
+    let credential = field(&p, "credential");
+    // With `coordinatorDid`, the action must come from that coordinator; with
+    // no key for it, a did:key coordinator verifies under its own key.
+    let coordinator = gos(&p, "coordinatorDid")?;
+    if let Some(c) = &coordinator {
+        if rvf::issuer_id(credential.get("issuer")) != Some(c.as_str()) {
+            return Ok(json!({"ok": false, "unverified": []}).to_string());
+        }
+    }
+    let keys = match &coordinator {
+        Some(c) if !map.contains_key(c) => Keys::Pinned(c),
+        _ => Keys::Map(&map),
+    };
     let (ok, unverified) = crate::robotics_domain::verify_collective_action(
-        &field(&p, "credential"),
-        Keys::Map(&map),
+        &credential,
+        keys,
         memberships.as_deref(),
-        &now_or(&p, host_now)?,
+        &now,
     )?;
     Ok(json!({"ok": ok, "unverified": unverified}).to_string())
 }
@@ -3361,11 +3551,10 @@ pub fn node_standing(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
     let k = KeyIn::from(&p, "publicKeys")?;
     let now = now_or(&p, host_now)?;
-    // The member list is the member set when no trustedIssuers is given.
-    let members = match trusted_of(&p)? {
-        Some(t) => t,
-        None => str_set(&p, "memberDids")?,
-    };
+    // Only a trustedIssuers set names issuers that verify without a key in
+    // publicKeys. With none, nothing is trusted on the member list's say-so
+    // (fail closed): an unkeyed did:key member counts for nobody.
+    let trusted = trusted_of(&p)?;
     let pairs = collect_with(
         &p,
         "attestations",
@@ -3373,7 +3562,7 @@ pub fn node_standing(params_json: &str, host_now: &str) -> Result<String> {
         dtn::INTERACTION_ATTESTATION_TYPE,
         None,
         &now,
-        Some(&members),
+        trusted.as_ref(),
     )?;
     let outcomes = gostrs(&p, "positiveOutcomes")?
         .unwrap_or_else(|| vec!["ok".into(), "success".into(), "authenticated".into()]);
@@ -3537,11 +3726,10 @@ pub fn is_quarantined(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
     let k = KeyIn::from(&p, "publicKeys")?;
     let now = now_or(&p, host_now)?;
-    // The member list is the member set when no trustedIssuers is given.
-    let members = match trusted_of(&p)? {
-        Some(t) => t,
-        None => str_set(&p, "members")?,
-    };
+    // Only a trustedIssuers set names issuers that verify without a key in
+    // publicKeys. With none, nothing is trusted on the member list's say-so
+    // (fail closed): an unkeyed did:key member counts for nobody.
+    let trusted = trusted_of(&p)?;
     let pairs = collect_with(
         &p,
         "credentials",
@@ -3549,7 +3737,7 @@ pub fn is_quarantined(params_json: &str, host_now: &str) -> Result<String> {
         dtn::DISTRESS_TYPE,
         Some("observer"),
         &now,
-        Some(&members),
+        trusted.as_ref(),
     )?;
     let threshold = usize::try_from(ri(&p, "threshold")?)
         .map_err(|_| wrong_type("threshold", "a non-negative whole number"))?;
@@ -3769,13 +3957,22 @@ pub fn verify_robot_identity_chain(params_json: &str, host_now: &str) -> Result<
 
 /// `{entries, head?, count?, genesisPrevHash?}` -> `{ok, reason}`: the chain
 /// checks out and ends at the signed head and count.
-pub fn verify_chain_against_head(params_json: &str, _host_now: &str) -> Result<String> {
-    let p = parse(params_json)?;
-    let res = r::verify_chain_against_head(
+pub fn verify_chain_against_head(params_json: &str, host_now: &str) -> Result<String> {
+    verify_chain_against_head_with(params_json, host_now, LogLimits::DEFAULT)
+}
+
+pub(crate) fn verify_chain_against_head_with(
+    params_json: &str,
+    _host_now: &str,
+    limits: LogLimits,
+) -> Result<String> {
+    let p = parse_long_with(params_json, limits)?;
+    let res = r::verify_chain_against_head_capped(
         &garr(&p, "entries")?,
         present(&p, "head"),
         present(&p, "count"),
         gos(&p, "genesisPrevHash")?.as_deref(),
+        limits.max_bytes,
     );
     Ok(json!({"ok": res.ok, "reason": res.reason}).to_string())
 }
@@ -3787,6 +3984,741 @@ pub fn validate_safety_summary(params_json: &str, _host_now: &str) -> Result<Str
         Ok(()) => json!({"ok": true, "reason": null}),
         Err(e) => json!({"ok": false, "reason": e.to_string()}),
     }
+    .to_string())
+}
+
+// ---- options and host helpers ---------------------------------------------
+
+/// An optional whole number.
+fn oint(v: &Value, k: &str) -> Result<Option<i64>> {
+    match present(v, k) {
+        None => Ok(None),
+        Some(x) => rvf::strict_int(Some(x))
+            .map(Some)
+            .ok_or_else(|| wrong_type(k, "a whole number")),
+    }
+}
+
+/// The optional `seq` of a one-entry log append (the number of the entry
+/// being appended; 0 when absent).
+fn gseq(p: &Value) -> Result<u64> {
+    match oint(p, "seq")? {
+        None => Ok(0),
+        Some(n) if n >= 0 => Ok(n as u64),
+        Some(_) => Err(wrong_type("seq", "a whole number from 0")),
+    }
+}
+
+fn opt_trusted(p: &Value, k: &str) -> Result<Option<HashSet<String>>> {
+    Ok(gostrs(p, k)?.map(|v| v.into_iter().collect()))
+}
+
+/// The key source of a params-style verifier: `publicKeys` (a {did: key}
+/// map, base64url), else the call's `public_key` for `issuerDid` (or a bare
+/// key for a did:key issuer), else `pinnedIssuer` (a self-attestation whose
+/// issuer the caller names), else no key from the caller.
+struct ParamKeys {
+    map: Option<std::collections::BTreeMap<String, Vec<u8>>>,
+    issuer: Option<String>,
+    pinned: Option<String>,
+}
+impl ParamKeys {
+    fn from(p: &Value) -> Result<Self> {
+        let map = match present(p, "publicKeys") {
+            Some(_) => Some(pk_map(p)?),
+            None => None,
+        };
+        Ok(Self {
+            map,
+            issuer: gos(p, "issuerDid")?,
+            pinned: gos(p, "pinnedIssuer")?,
+        })
+    }
+    fn keys<'a>(&'a self, key: &'a [u8]) -> Keys<'a> {
+        if let Some(m) = &self.map {
+            return Keys::Map(m);
+        }
+        if !key.is_empty() {
+            return keys_for(key, self.issuer.as_deref());
+        }
+        match &self.pinned {
+            Some(d) if !d.is_empty() => Keys::Pinned(d),
+            _ => Keys::Embedded,
+        }
+    }
+}
+
+fn window_of(p: &Value) -> Result<rvf::Window> {
+    Ok(match gos(p, "window")?.as_deref() {
+        None | Some("required") => rvf::Window::Required,
+        Some("fromRequired") => rvf::Window::FromRequired,
+        Some("ifPresent") => rvf::Window::IfPresent,
+        Some(_) => {
+            return Err(wrong_type(
+                "window",
+                "\"required\", \"fromRequired\" or \"ifPresent\"",
+            ))
+        }
+    })
+}
+
+/// The shared robotics verification kernel. `{credential, expectedType?,
+/// window? ("required" | "fromRequired" | "ifPresent"), publicKeys? |
+/// issuerDid? | pinnedIssuer?, trustedIssuers?, clockSkewSeconds?, maxBytes?,
+/// now?}` plus the call's `public_key` -> `{ok, issuer, subject, reason}`.
+pub fn verify_robotics_credential(
+    params_json: &str,
+    public_key: &[u8],
+    host_now: &str,
+) -> Result<String> {
+    let p = parse(params_json)?;
+    let now = rvf::require_now(&now_or(&p, host_now)?)?;
+    let pk = ParamKeys::from(&p)?;
+    let trusted = opt_trusted(&p, "trustedIssuers")?;
+    let mut opts = rvf::VerifyOptions::window(window_of(&p)?);
+    opts.trusted_issuers = trusted.as_ref();
+    if let Some(skew) = oint(&p, "clockSkewSeconds")? {
+        if !(0..=120).contains(&skew) {
+            return Err(CoreError::Json(
+                "clock skew must be between 0 and 120 seconds".into(),
+            ));
+        }
+        opts.clock_skew_seconds = skew;
+    }
+    if let Some(max) = oint(&p, "maxBytes")? {
+        if max < 1 {
+            return Err(wrong_type("maxBytes", "a positive whole number"));
+        }
+        opts.max_bytes = (max as usize).min(rvf::MAX_CREDENTIAL_BYTES);
+    }
+    let expected = gos(&p, "expectedType")?;
+    Ok(match rvf::verify_robotics_credential(
+        &field(&p, "credential"),
+        pk.keys(public_key),
+        expected.as_deref(),
+        now,
+        opts,
+    ) {
+        Ok(v) => json!({"ok": true, "issuer": v.issuer, "subject": v.subject, "reason": null}),
+        Err(why) => json!({"ok": false, "issuer": null, "subject": null, "reason": why}),
+    }
+    .to_string())
+}
+
+/// The credentials of `expectedType` that verify, as `[{issuer, subject}]`.
+/// `{credentials, expectedType, window?, roleField?, publicKeys? |
+/// issuerDid? | pinnedIssuer?, trustedIssuers?, now?}`.
+pub fn collect_verified(params_json: &str, public_key: &[u8], host_now: &str) -> Result<String> {
+    let p = parse(params_json)?;
+    let now = rvf::require_now(&now_or(&p, host_now)?)?;
+    let pk = ParamKeys::from(&p)?;
+    let trusted = opt_trusted(&p, "trustedIssuers")?;
+    let role = gos(&p, "roleField")?;
+    let pairs = rvf::collect_verified(
+        &garr(&p, "credentials")?,
+        pk.keys(public_key),
+        &gs(&p, "expectedType")?,
+        now,
+        window_of(&p)?,
+        role.as_deref(),
+        trusted.as_ref(),
+    );
+    Ok(Value::Array(
+        pairs
+            .iter()
+            .map(|v| json!({"issuer": v.issuer(), "subject": v.subject()}))
+            .collect(),
+    )
+    .to_string())
+}
+
+/// A safety record with every check: `{credential, entries?, issuerDid?,
+/// robotDid?, trustedIssuers?, publicKeys?, now?}` plus the call's key ->
+/// the subject or `null`.
+pub fn verify_safety_record_params(
+    params_json: &str,
+    public_key: &[u8],
+    host_now: &str,
+) -> Result<String> {
+    let p = parse(params_json)?;
+    let now = now_or(&p, host_now)?;
+    let pk = ParamKeys::from(&p)?;
+    let entries = goarr(&p, "entries")?;
+    let robot = gos(&p, "robotDid")?;
+    let trusted = opt_trusted(&p, "trustedIssuers")?;
+    Ok(subj(r::verify_safety_record(
+        &field(&p, "credential"),
+        pk.keys(public_key),
+        r::SafetyRecordCheck {
+            entries: entries.as_deref(),
+            robot_did: robot.as_deref(),
+            trusted_issuers: trusted.as_ref(),
+        },
+        &now,
+    )?))
+}
+
+/// A conformance attestation with every check: `{credential, issuerDid?,
+/// robotDid?, trustedIssuers?, publicKeys?, now?}` -> the subject or `null`.
+pub fn verify_conformance_attestation_params(
+    params_json: &str,
+    public_key: &[u8],
+    host_now: &str,
+) -> Result<String> {
+    let p = parse(params_json)?;
+    let now = now_or(&p, host_now)?;
+    let pk = ParamKeys::from(&p)?;
+    let robot = gos(&p, "robotDid")?;
+    let trusted = opt_trusted(&p, "trustedIssuers")?;
+    Ok(subj(r::verify_conformance_attestation(
+        &field(&p, "credential"),
+        pk.keys(public_key),
+        robot.as_deref(),
+        trusted.as_ref(),
+        &now,
+    )?))
+}
+
+/// A delegation lease with every check: `{credential, expectedRobot,
+/// parentScope?, issuerDid?, trustedIssuers?, publicKeys?, now?}` -> the
+/// subject or `null`.
+pub fn verify_delegation_lease_params(
+    params_json: &str,
+    public_key: &[u8],
+    host_now: &str,
+) -> Result<String> {
+    let p = parse(params_json)?;
+    let now = now_or(&p, host_now)?;
+    let pk = ParamKeys::from(&p)?;
+    let trusted = opt_trusted(&p, "trustedIssuers")?;
+    let parent = present(&p, "parentScope").cloned();
+    Ok(subj(r::verify_delegation_lease(
+        &field(&p, "credential"),
+        pk.keys(public_key),
+        &gs(&p, "expectedRobot")?,
+        parent.as_ref(),
+        trusted.as_ref(),
+        &now,
+    )?))
+}
+
+/// A decommission with every check: `{credential, trustedAuthorities?,
+/// robotDid?, issuerDid?, publicKeys?, now?}` -> the subject or `null`.
+pub fn verify_decommission_params(
+    params_json: &str,
+    public_key: &[u8],
+    host_now: &str,
+) -> Result<String> {
+    let p = parse(params_json)?;
+    let now = now_or(&p, host_now)?;
+    let pk = ParamKeys::from(&p)?;
+    let trusted = opt_trusted(&p, "trustedAuthorities")?;
+    let robot = gos(&p, "robotDid")?;
+    Ok(subj(r::verify_decommission(
+        &field(&p, "credential"),
+        pk.keys(public_key),
+        trusted.as_ref(),
+        robot.as_deref(),
+        &now,
+    )?))
+}
+
+fn body_roots(p: &Value) -> Result<Option<std::collections::BTreeMap<String, String>>> {
+    match present(p, "bodyHardwareRoots") {
+        None => Ok(None),
+        Some(Value::Object(o)) => Ok(Some(
+            o.iter()
+                .map(|(k, v)| {
+                    v.as_str()
+                        .map(|s| (k.clone(), s.to_string()))
+                        .ok_or_else(|| wrong_type("bodyHardwareRoots", "an object of strings"))
+                })
+                .collect::<Result<_>>()?,
+        )),
+        Some(_) => Err(wrong_type("bodyHardwareRoots", "an object")),
+    }
+}
+
+/// An embodiment with every check: `{credential, issuerDid?, pinnedIssuer?,
+/// publicKeys?, bodyHardwareRoots?, now?}` -> the subject or `null`.
+pub fn verify_embodiment_params(
+    params_json: &str,
+    public_key: &[u8],
+    host_now: &str,
+) -> Result<String> {
+    let p = parse(params_json)?;
+    let now = now_or(&p, host_now)?;
+    let pk = ParamKeys::from(&p)?;
+    let roots = body_roots(&p)?;
+    Ok(subj(r::verify_embodiment(
+        &field(&p, "credential"),
+        pk.keys(public_key),
+        roots.as_ref(),
+        &now,
+    )?))
+}
+
+/// A custody handoff with every check: `{credential, issuerDid?,
+/// pinnedIssuer?, publicKeys?, taskId?, releaserKeys? ({did: key},
+/// base64url), requireRelease?, fromActor?, now?}` -> the subject or `null`.
+pub fn verify_handoff_params(
+    params_json: &str,
+    public_key: &[u8],
+    host_now: &str,
+) -> Result<String> {
+    let p = parse(params_json)?;
+    let now = now_or(&p, host_now)?;
+    let pk = ParamKeys::from(&p)?;
+    let task = gos(&p, "taskId")?;
+    let from_actor = gos(&p, "fromActor")?;
+    let releaser = match present(&p, "releaserKeys") {
+        Some(v) => Some(Keys::map_of(
+            owner_keys(v)?.into_iter().map(|k| (k.did, k.public_key)),
+        )),
+        None => None,
+    };
+    Ok(subj(r::verify_handoff(
+        &field(&p, "credential"),
+        pk.keys(public_key),
+        r::HandoffCheck {
+            task_id: task.as_deref(),
+            releaser_keys: releaser.as_ref().map(Keys::Map),
+            require_release: gbool(&p, "requireRelease")?,
+            from_actor: from_actor.as_deref(),
+        },
+        &now,
+    )?))
+}
+
+/// Verify an ACCEPT with the caller's limits: `{accept, hello,
+/// expectedNonce?, policy?, responderDid?, clockSkewSeconds?,
+/// maxAcceptAgeSeconds?, maxSessionSeconds?, now?}` plus the call's
+/// `accept_public_key` -> the session or `null`.
+pub fn verify_accept_params(
+    params_json: &str,
+    accept_public_key: &[u8],
+    host_now: &str,
+) -> Result<String> {
+    let p = parse(params_json)?;
+    let now = now_or(&p, host_now)?;
+    let pol = match present(&p, "policy") {
+        Some(v) => Some(r::TrustPolicy::new(
+            gstrs(v, "trustedDomains")?,
+            gbool(v, "acceptUnknown")?,
+        )),
+        None => None,
+    };
+    let responder = gos(&p, "responderDid")?;
+    let nonce = gos(&p, "expectedNonce")?;
+    let limits = r::HandshakeLimits {
+        clock_skew_seconds: oint(&p, "clockSkewSeconds")?
+            .unwrap_or(r::DEFAULT_HANDSHAKE_SKEW_SECONDS),
+        max_age_seconds: oint(&p, "maxAcceptAgeSeconds")?
+            .unwrap_or(r::DEFAULT_MAX_HELLO_AGE_SECONDS),
+        max_session_seconds: oint(&p, "maxSessionSeconds")?
+            .unwrap_or(r::DEFAULT_MAX_SESSION_SECONDS),
+    };
+    let session = r::verify_accept_with(
+        &field(&p, "accept"),
+        keys_self(accept_public_key, responder.as_deref()),
+        &field(&p, "hello"),
+        nonce.as_deref().filter(|n| !n.is_empty()),
+        pol.as_ref(),
+        limits,
+        &now,
+    )?;
+    Ok(session
+        .map(|s| session_to_json(&s))
+        .unwrap_or(Value::Null)
+        .to_string())
+}
+
+/// `{policy: {trustedDomains, acceptUnknown}, did}` -> whether the trust
+/// policy accepts that DID.
+pub fn trust_policy_is_trusted(params_json: &str) -> Result<bool> {
+    let p = parse(params_json)?;
+    let v = field(&p, "policy");
+    let pol = r::TrustPolicy::new(gstrs(&v, "trustedDomains")?, gbool(&v, "acceptUnknown")?);
+    Ok(pol.is_trusted(&gs(&p, "did")?))
+}
+
+/// Liveness with every option: `{credential, intervalSeconds?,
+/// graceIntervals?, maxIntervalSeconds?, now?}` -> true or false.
+pub fn is_live_params(params_json: &str, host_now: &str) -> Result<bool> {
+    let p = parse(params_json)?;
+    let now = now_or(&p, host_now)?;
+    r::is_live_capped(
+        &field(&p, "credential"),
+        &now,
+        oint(&p, "intervalSeconds")?,
+        oint(&p, "graceIntervals")?.unwrap_or(3),
+        oint(&p, "maxIntervalSeconds")?.unwrap_or(r::MAX_INTERVAL_SECONDS),
+    )
+}
+
+/// `{digest}` -> `{ok, reason}`: why a motion digest is malformed.
+pub fn motion_digest_problem(params_json: &str) -> Result<String> {
+    let p = parse(params_json)?;
+    Ok(match r::validate_motion_digest(&field(&p, "digest")) {
+        Ok(()) => json!({"ok": true, "reason": null}),
+        Err(e) => json!({"ok": false, "reason": e.to_string()}),
+    }
+    .to_string())
+}
+
+/// Append one black-box entry with an optional host nonce: `key` (32 bytes),
+/// `nonce` (12 bytes, optional), `{seq, event, payload, timestamp,
+/// prevHash}` -> the entry.
+pub fn blackbox_append(key: &[u8], nonce: Option<&[u8]>, params_json: &str) -> Result<String> {
+    let p = parse(params_json)?;
+    let seq = match oint(&p, "seq")? {
+        Some(n) if n >= 0 => n as u64,
+        _ => return Err(wrong_type("seq", "a whole number from 0")),
+    };
+    Ok(r::blackbox_append_entry_with_nonce(
+        key,
+        seq,
+        &gs(&p, "event")?,
+        &field(&p, "payload"),
+        &gs(&p, "timestamp")?,
+        &gs(&p, "prevHash")?,
+        nonce,
+    )?
+    .to_string())
+}
+
+/// `{scope}` -> the list of reasons the physical scope is malformed.
+pub fn scope_problems(params_json: &str) -> Result<String> {
+    let p = parse(params_json)?;
+    Ok(json!(r::scope_problems(&field(&p, "scope"))).to_string())
+}
+
+/// `{value}` -> minutes after midnight for an "HH:MM" time, or `null`.
+pub fn parse_hm(params_json: &str) -> Result<String> {
+    let p = parse(params_json)?;
+    Ok(json!(r::parse_hm(&gs(&p, "value")?)).to_string())
+}
+
+/// `{forceN, speedMps, scope}` -> whether a human handover is inside the scope.
+pub fn handover_in_envelope(params_json: &str) -> Result<bool> {
+    let p = parse(params_json)?;
+    Ok(crate::robotics_domain::handover_in_envelope(
+        &field(&p, "forceN"),
+        &field(&p, "speedMps"),
+        &field(&p, "scope"),
+    ))
+}
+
+/// `{tier}` -> the tier's default budgets: `{tier, stalenessBudgetSeconds,
+/// maxEpochGap, weightThreshold, timeUncertaintyBudget}`.
+pub fn tier_defaults(params_json: &str) -> Result<String> {
+    let p = parse(params_json)?;
+    let tier = gs(&p, "tier")?;
+    Ok(json!({
+        "tier": tier,
+        "stalenessBudgetSeconds": dtn::default_staleness_budget_seconds(&tier),
+        "maxEpochGap": dtn::default_max_epoch_gap(&tier),
+        "weightThreshold": dtn::default_weight_threshold(&tier),
+        "timeUncertaintyBudget": dtn::default_time_uncertainty_budget(&tier),
+    })
+    .to_string())
+}
+
+/// Freshness of an unsigned snapshot: `{tier, snapshot?, budgetSeconds?,
+/// now?}` -> `{allow, tier, reason, stalenessSeconds, budgetSeconds}`. The
+/// caller has already checked the snapshot's proof and status bit.
+pub fn evaluate_freshness(params_json: &str, host_now: &str) -> Result<String> {
+    let p = parse(params_json)?;
+    let now = now_or(&p, host_now)?;
+    let v = dtn::evaluate_freshness(
+        &gs(&p, "tier")?,
+        present(&p, "snapshot"),
+        &now,
+        oint(&p, "budgetSeconds")?,
+    )?;
+    Ok(json!({
+        "allow": v.allow,
+        "tier": v.tier,
+        "reason": v.reason,
+        "stalenessSeconds": v.staleness_seconds,
+        "budgetSeconds": v.budget_seconds,
+    })
+    .to_string())
+}
+
+/// `{statusList, publicKeys, clockSkewSeconds?, now?}` -> whether the status
+/// list is signed by the issuer it names (see
+/// `robotics_dtn::verify_status_list_signature`).
+pub fn verify_status_list_signature(params_json: &str, host_now: &str) -> Result<bool> {
+    let p = parse(params_json)?;
+    let now = now_or(&p, host_now)?;
+    let map = pk_map(&p)?;
+    dtn::verify_status_list_signature(
+        &field(&p, "statusList"),
+        Keys::Map(&map),
+        &now,
+        oint(&p, "clockSkewSeconds")?.unwrap_or(0),
+    )
+}
+
+/// `{profileId}` -> the built-in conformance profile with every requirement,
+/// or `null` for an unknown id.
+pub fn conformance_profile(params_json: &str) -> Result<String> {
+    let p = parse(params_json)?;
+    Ok(r::conformance_profile_json(&gs(&p, "profileId")?).to_string())
+}
+
+// ---- segmented verification -------------------------------------------------
+
+fn opt_state(state_json: Option<&str>) -> Result<Option<Value>> {
+    match state_json {
+        None => Ok(None),
+        Some(t) => {
+            let v = parse(t)?;
+            Ok(if v.is_null() { None } else { Some(v) })
+        }
+    }
+}
+
+/// Check the next segment of a hash-linked log (black box, safety ledger,
+/// perception log). `state_json` is the state the previous segment
+/// returned, or absent / `null` for the first segment, which starts at
+/// `genesis_prev_hash` (the default genesis when absent). Returns `{ok,
+/// reason, state}`: the verdict over every entry so far (the verdict the
+/// whole-log check gives for the same entries) and the state to pass with
+/// the next segment. A state that was changed answers `{ok: false, reason,
+/// state: null}`.
+pub fn verify_log_segment(
+    entries_json: &str,
+    state_json: Option<&str>,
+    genesis_prev_hash: Option<&str>,
+    state_key: Option<&[u8]>,
+) -> Result<String> {
+    verify_log_segment_with(
+        entries_json,
+        state_json,
+        genesis_prev_hash,
+        state_key,
+        None,
+        LogLimits::DEFAULT,
+    )
+}
+
+fn refused_state(reason: String) -> String {
+    json!({"ok": false, "reason": reason, "state": null}).to_string()
+}
+
+pub(crate) fn verify_log_segment_with(
+    entries_json: &str,
+    state_json: Option<&str>,
+    genesis_prev_hash: Option<&str>,
+    state_key: Option<&[u8]>,
+    history: Option<&str>,
+    limits: LogLimits,
+) -> Result<String> {
+    let key = crate::robotics_segment::key_for(state_key)?;
+    let state = opt_state(state_json)?;
+    let entries = parse_long_with(entries_json, limits)?;
+    let arr = entries
+        .as_array()
+        .ok_or_else(|| CoreError::Json("entries must be a JSON array".into()))?;
+    let mut progress = match &state {
+        None => r::ChainProgress::start(genesis_prev_hash),
+        Some(s) => match crate::robotics_segment::read_chain_state(s, &key)
+            .and_then(|p| crate::robotics_segment::check_history(s, history).map(|()| p))
+        {
+            Ok(p) => p,
+            Err(why) => return Ok(refused_state(why)),
+        },
+    };
+    if state.is_some() {
+        if let Some(g) = genesis_prev_hash {
+            if g != progress.genesis {
+                return Ok(refused_state(
+                    "genesisPrevHash is not the genesis of this state".into(),
+                ));
+            }
+        }
+    }
+    r::verify_chain_segment(&mut progress, arr, limits.max_bytes);
+    let res = progress.result();
+    Ok(json!({
+        "ok": res.ok,
+        "reason": res.reason,
+        "state": crate::robotics_segment::chain_state_for(&progress, history, &key),
+    })
+    .to_string())
+}
+
+/// Finish a segmented log check against a signed `head` and `count` (from
+/// a head credential, a safety-record summary, a perception attestation):
+/// `{ok, reason}`, the verdict `verify_chain_against_head` gives for the
+/// whole log.
+pub fn finish_log_segments(
+    state_json: &str,
+    head_json: Option<&str>,
+    count_json: Option<&str>,
+    state_key: Option<&[u8]>,
+) -> Result<String> {
+    finish_log_segments_with(
+        state_json,
+        head_json,
+        count_json,
+        state_key,
+        None,
+        LogLimits::DEFAULT,
+    )
+}
+
+pub(crate) fn finish_log_segments_with(
+    state_json: &str,
+    head_json: Option<&str>,
+    count_json: Option<&str>,
+    state_key: Option<&[u8]>,
+    history: Option<&str>,
+    _limits: LogLimits,
+) -> Result<String> {
+    let key = crate::robotics_segment::key_for(state_key)?;
+    let state = parse(state_json)?;
+    let progress = match crate::robotics_segment::read_chain_state(&state, &key)
+        .and_then(|p| crate::robotics_segment::check_history(&state, history).map(|()| p))
+    {
+        Ok(p) => p,
+        Err(why) => return Ok(json!({"ok": false, "reason": why}).to_string()),
+    };
+    let head = opt_obj(head_json)?;
+    let count = opt_obj(count_json)?;
+    let res = r::finish_chain_against_head(&progress, head.as_ref(), count.as_ref());
+    Ok(json!({"ok": res.ok, "reason": res.reason}).to_string())
+}
+
+/// Finish a segmented black-box check against the robot's signed head
+/// credential `head`: `{ok, reason}`, the verdict `verify_blackbox_head`
+/// gives for the whole log.
+pub fn finish_log_segments_head(
+    state_json: &str,
+    head_json: &str,
+    robot_pub: &[u8],
+    issuer_did: Option<&str>,
+    state_key: Option<&[u8]>,
+    now_iso: &str,
+) -> Result<String> {
+    finish_log_segments_head_with(
+        state_json,
+        head_json,
+        robot_pub,
+        issuer_did,
+        state_key,
+        None,
+        now_iso,
+        LogLimits::DEFAULT,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn finish_log_segments_head_with(
+    state_json: &str,
+    head_json: &str,
+    robot_pub: &[u8],
+    issuer_did: Option<&str>,
+    state_key: Option<&[u8]>,
+    history: Option<&str>,
+    now_iso: &str,
+    _limits: LogLimits,
+) -> Result<String> {
+    let key = crate::robotics_segment::key_for(state_key)?;
+    let state = parse(state_json)?;
+    let head = parse(head_json)?;
+    let progress = match crate::robotics_segment::read_chain_state(&state, &key)
+        .and_then(|p| crate::robotics_segment::check_history(&state, history).map(|()| p))
+    {
+        Ok(p) => p,
+        Err(why) => return Ok(json!({"ok": false, "reason": why}).to_string()),
+    };
+    let res = r::finish_chain_against_head_credential(
+        &head,
+        keys_self(robot_pub, issuer_did),
+        &progress,
+        now_iso,
+    )?;
+    Ok(json!({"ok": res.ok, "reason": res.reason}).to_string())
+}
+
+/// Check the next segment of an embodiment history for forks. The history
+/// must be in `validFrom` order. `state_json` is the state the previous
+/// segment returned (absent / `null` for the first). Returns `{ok,
+/// conflict, reason, state}`: the verdict over every embodiment so far (for
+/// a history in `validFrom` order, the `{ok, conflict}` `check_no_fork`
+/// gives for the same list) and the state for the next segment. The state
+/// carries `count` and `digest` (a running hash of every embodiment), so a
+/// host can confirm it checked the whole history. Through the JSON entry,
+/// `historyId` names the history: it is sealed into the first state and a
+/// later segment naming another one is refused.
+pub fn check_no_fork_segment(
+    embodiments_json: &str,
+    state_json: Option<&str>,
+    state_key: Option<&[u8]>,
+) -> Result<String> {
+    check_no_fork_segment_with(
+        embodiments_json,
+        state_json,
+        state_key,
+        None,
+        LogLimits::DEFAULT,
+    )
+}
+
+pub(crate) fn check_no_fork_segment_with(
+    embodiments_json: &str,
+    state_json: Option<&str>,
+    state_key: Option<&[u8]>,
+    history: Option<&str>,
+    limits: LogLimits,
+) -> Result<String> {
+    use crate::robotics_segment as seg;
+    let key = seg::key_for(state_key)?;
+    let state = opt_state(state_json)?;
+    let embodiments = parse_long_with(embodiments_json, limits)?;
+    let arr = embodiments
+        .as_array()
+        .ok_or_else(|| CoreError::Json("embodiments must be a JSON array".into()))?;
+    let (mut progress, digest) = match &state {
+        None => (r::ForkProgress::start(), seg::fork_digest_start()),
+        Some(s) => match seg::read_fork_state(s, &key)
+            .and_then(|p| seg::check_history(s, history).map(|()| p))
+        {
+            Ok(p) => p,
+            Err(why) => {
+                return Ok(
+                    json!({"ok": false, "conflict": null, "reason": why, "state": null})
+                        .to_string(),
+                )
+            }
+        },
+    };
+    let mut d = match r::unmb64(&digest) {
+        Ok(d) if d.len() == 32 => d,
+        _ => {
+            return Ok(json!({
+                "ok": false,
+                "conflict": null,
+                "reason": "the segment state is malformed",
+                "state": null,
+            })
+            .to_string())
+        }
+    };
+    for e in arr {
+        d = seg::fork_digest_step(&d, e);
+    }
+    r::check_no_fork_segment(&mut progress, arr);
+    let (ok, conflict, reason) = progress.result();
+    Ok(json!({
+        "ok": ok,
+        "conflict": conflict.map(|c| json!({"bodyA": c.body_a, "bodyB": c.body_b})),
+        "reason": reason,
+        "state": seg::fork_state_for(&progress, &r::mb64(&d), history, &key),
+    })
     .to_string())
 }
 

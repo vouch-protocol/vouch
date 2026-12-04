@@ -22,6 +22,9 @@ public struct VouchAgent {
     public let publicKey: Data
     private let seed: Data
     private let defaultExpirySeconds: Int64
+    // Issuers this agent trusts and the credentials it has accepted, shared by
+    // copies of this value.
+    private let state = VerifierState()
 
     /// The raw seed, for same-module ergonomic layers (e.g. ``VouchFleet``).
     var seedData: Data { seed }
@@ -56,7 +59,7 @@ public struct VouchAgent {
         VouchAgent(did: did, seed: seed, publicKey: publicKey, defaultExpirySeconds: 300)
     }
 
-    /// Sign an intent as a Vouch Credential, returning the signed credential JSON.
+    /// Sign an intent as a Vouch Protocol credential, returning the signed credential JSON.
     public func sign(
         action: String,
         target: String,
@@ -76,14 +79,58 @@ public struct VouchAgent {
         )
     }
 
-    /// Verify a credential. If it was issued by this agent, it is checked against
-    /// this agent's own key; otherwise the issuer key is resolved from a did:key
-    /// issuer. Returns true only when the proof and the validity window are valid.
+    /// Trust another issuer: its DID and its Ed25519 public key. Only this
+    /// agent's own DID and the issuers named here are accepted; a did:key is
+    /// accepted only once it is named here with its key.
+    public func trust(did issuerDid: String, publicKey issuerKey: Data) {
+        state.lock.lock()
+        defer { state.lock.unlock() }
+        state.trusted[issuerDid] = issuerKey
+    }
+
+    /// Verify a credential with the core's decision, the same rules as every
+    /// other SDK: the issuer must be this agent or one it trusts (``trust(did:publicKey:)``),
+    /// under the pinned key; the proof, the issuer binding and the validity
+    /// window must hold; and a short-lived credential is accepted once.
     public func verify(_ credentialJson: String) throws -> Bool {
-        let issuer = VouchCredentials.Credential(credentialJson).issuer
-        let pub = issuer == did ? publicKey : VouchAgent.publicKeyForIssuer(issuer)
-        guard let publicKey = pub else { return false }
-        return try VouchAgent.verifyWith(credentialJson, publicKey: publicKey)
+        state.lock.lock()
+        defer { state.lock.unlock() }
+        var keys: [String: String] = [did: VouchAgent.jwkText(publicKey)]
+        for (issuerDid, key) in state.trusted where issuerDid != did {
+            keys[issuerDid] = VouchAgent.jwkText(key)
+        }
+        let request: [String: Any] = [
+            "credential": credentialJson,
+            "now": VouchAgent.iso(Date()),
+            "clockSkewSeconds": 30,
+            "trustedKeys": keys,
+            "requireTrustedIssuer": true,
+            "checkStatus": false,
+        ]
+        let text = String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)
+        guard let answer = try? Vouch.verifyDecision(text),
+              let decision = try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any],
+              decision["valid"] as? Bool == true
+        else { return false }
+        guard let replay = decision["replay"] as? [String: Any],
+              replay["singleUse"] as? Bool == true,
+              let key = replay["key"] as? String,
+              let expires = (replay["expiresAt"] as? NSNumber)?.doubleValue
+        else { return true }
+        let now = Date().timeIntervalSince1970
+        state.seen = state.seen.filter { $0.value >= now }
+        if state.seen[key] != nil { return false }
+        state.seen[key] = expires
+        return true
+    }
+
+    // An Ed25519 key as JWK text, the form trustedKeys takes.
+    static func jwkText(_ key: Data) -> String {
+        let x = key.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        return "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"\(x)\"}"
     }
 
     /// Verify a credential against an explicit public key.
@@ -110,7 +157,7 @@ public struct VouchAgent {
     }
 }
 
-/// Builds the unsigned Vouch Credential body in-language and reads it back. The
+/// Builds the unsigned Vouch Protocol credential body in-language and reads it back. The
 /// shape matches the Rust core and the Python/TypeScript/Go SDKs; only the crypto
 /// goes through the core, so credentials verify identically across SDKs.
 public enum VouchCredentials {
@@ -214,4 +261,12 @@ public enum VouchCredentials {
 /// Errors from the ergonomic layer.
 public enum VouchAgentError: Error {
     case invalidIntent(String)
+}
+
+/// The verifier state a ``VouchAgent`` keeps: trusted issuers and accepted
+/// credentials (replay key to keep-until, epoch seconds).
+final class VerifierState {
+    let lock = NSLock()
+    var trusted: [String: Data] = [:]
+    var seen: [String: Double] = [:]
 }

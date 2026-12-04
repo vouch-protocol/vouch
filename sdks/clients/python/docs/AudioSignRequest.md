@@ -1,6 +1,6 @@
 # AudioSignRequest
 
-Request body for POST /audio/sign — full C2PA container signing.
+Request body for POST /audio/sign (full C2PA container signing).
 
 ## Properties
 

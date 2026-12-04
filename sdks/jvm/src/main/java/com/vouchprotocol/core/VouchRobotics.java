@@ -15,7 +15,7 @@ import com.sun.jna.ptr.PointerByReference;
  * conformance, and signs and verifies post-quantum robot credentials. As with
  * {@link Vouch}, binary values (keys, seeds) are base64 strings and credentials,
  * scopes, actions, and reports are JSON strings; the JVM operates on exactly the
- * same bytes as every other Vouch SDK.
+ * same bytes as every other Vouch Protocol SDK.
  */
 public final class VouchRobotics {
 
@@ -126,6 +126,8 @@ public final class VouchRobotics {
         Pointer vouch_robotics_build_embodiment(String agentSeedB64, String paramsJson, PointerByReference err);
         Pointer vouch_robotics_verify_embodiment(String credentialJson, String agentPublicKeyB64, String issuerDid, String nowIso, PointerByReference err);
         Pointer vouch_robotics_check_no_fork(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_call(String name, String requestJson, PointerByReference err);
+        Pointer vouch_robotics_call_limited(String name, String requestJson, long maxInputBytes, long maxItems, PointerByReference err);
         Pointer vouch_robotics_build_handoff(String receiverSeedB64, String paramsJson, PointerByReference err);
         Pointer vouch_robotics_verify_handoff(String credentialJson, String receiverPublicKeyB64, String issuerDid, String nowIso, PointerByReference err);
         Pointer vouch_robotics_holder_at(String paramsJson, PointerByReference err);
@@ -956,6 +958,25 @@ public final class VouchRobotics {
     public static String checkNoFork(String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_check_no_fork(paramsJson, err), err);
+    }
+
+    /**
+     * Any robotics facade by name ({@code vouch_robotics_call}), for example the segment entry
+     * points {@code verify_log_segment}, {@code finish_log_segments}, {@code finish_log_segments_head}
+     * and {@code check_no_fork_segment}. The request holds the facade's arguments in camelCase.
+     */
+    public static String call(String name, String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_robotics_call(name, requestJson, err), err);
+    }
+
+    /**
+     * {@link #call} with the host's limits for the log and history facades (0 keeps the default of
+     * 64 MiB and 1,000,000 items; refused above 1 GiB and 50,000,000 items).
+     */
+    public static String callLimited(String name, String requestJson, long maxInputBytes, long maxItems) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_robotics_call_limited(name, requestJson, maxInputBytes, maxItems, err), err);
     }
 
     /** Core {@code robotics_build_handoff} over the C ABI. */

@@ -27,7 +27,25 @@ final class VouchAgentTests: XCTestCase {
         let a = try VouchAgent.create()
         let b = try VouchAgent.create()
         let signedByB = try b.sign(action: "read", target: "t", resource: "https://x/y")
+        // A did:key carries its key, but carrying a key is not being trusted.
+        XCTAssertFalse(try a.verify(signedByB))
+        a.trust(did: b.did, publicKey: b.publicKey)
         XCTAssertTrue(try a.verify(signedByB))
+        // A short-lived credential is accepted once.
+        XCTAssertFalse(try a.verify(signedByB))
+    }
+
+    func testVerifyRefusesForgedTamperedAndExpired() throws {
+        let a = try VouchAgent.create()
+        let b = try VouchAgent.create(domain: "b.example")
+        let mallory = try VouchAgent.create(domain: "b.example")
+        a.trust(did: b.did, publicKey: b.publicKey)
+        XCTAssertFalse(try a.verify(try mallory.sign(action: "read", target: "t", resource: "https://x/y")))
+        let good = try b.sign(action: "read", target: "t", resource: "https://x/y")
+        XCTAssertFalse(try a.verify(good.replacingOccurrences(of: "https://x/y", with: "https://x/z")))
+        XCTAssertFalse(try a.verify(try b.sign(action: "read", target: "t", resource: "https://x/old", validSeconds: -120)))
+        XCTAssertFalse(try a.verify("not json"))
+        XCTAssertFalse(try a.verify("{}"))
     }
 
     func testWrongKeyFails() throws {
