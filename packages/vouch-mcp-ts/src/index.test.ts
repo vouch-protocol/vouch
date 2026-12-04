@@ -3,7 +3,7 @@
  *
  * Ported from tests/test_vouch_mcp.py. The property under test is that the tool
  * body is not entered unless a verified credential authorises exactly that call
- * and Shield permits it, so most tests assert on a spy rather than only on the
+ * and the policy's rules permit it, so most tests assert on a spy rather than only on the
  * returned value: a refusal that still ran the tool would be worthless.
  */
 
@@ -13,28 +13,33 @@ import { join } from 'node:path';
 
 import * as crypto from 'node:crypto';
 
-import { Signer, encodeEd25519Public } from '@vouch-protocol-official/sdk';
+import { Guard, MemoryReplayStore, Signer, encodeEd25519Public, policyFromObject } from '@vouch-protocol-official/sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
-import { McpServer, VouchMcpConfigError, VouchRefusedError } from './index.js';
+import { McpServer, PolicyError, VouchRefusedError } from './index.js';
 
 const TARGET = 'files';
 
 interface Fixture {
   did: string;
   signer: Signer;
-  rulesPath: string;
+  allow: unknown[];
 }
 
-function writeRules(dir: string, did: string, allow?: unknown[]): string {
-  const rules = allow ?? [{ action: 'read_file', target: TARGET, resource: 'reports/**' }];
-  const path = join(dir, 'rules.json');
-  writeFileSync(
-    path,
-    JSON.stringify({ version: 2, rules: [{ did, allow: rules }], deny_default: true }),
+/** A guard trusting the fixture's DID with its rules (target: the server's unless given). */
+function guardOpts(fx: Fixture, target: string | undefined = TARGET): { guard: Guard } {
+  const policy = policyFromObject(
+    {
+      version: 1,
+      ...(target ? { target } : {}),
+      trust: { issuers: [fx.did] },
+      checks: { revocation: false },
+      rules: [{ did: fx.did, allow: fx.allow }],
+    },
+    { env: {} },
   );
-  return path;
+  return { guard: new Guard(policy, { replayStore: new MemoryReplayStore() }) };
 }
 
 // Node needs DER-wrapped keys; a raw Ed25519 seed gets this fixed PKCS8 prefix.
@@ -62,15 +67,14 @@ function makeIdentity(): { did: string; signer: Signer } {
 
 async function makeFixture(allow?: unknown[]): Promise<Fixture> {
   const { did, signer } = makeIdentity();
-  const dir = mkdtempSync(join(tmpdir(), 'vouch-mcp-'));
-  return { did, signer, rulesPath: writeRules(dir, did, allow) };
+  return { did, signer, allow: allow ?? [{ action: 'read_file', target: TARGET, resource: 'reports/**' }] };
 }
 
 function server(fx: Fixture, register: (s: McpServer, spy: string[]) => void) {
   const spy: string[] = [];
   const s = new McpServer(
     { name: 'files', version: '1.0.0' },
-    { rulesPath: fx.rulesPath, trustedIssuers: [fx.did], target: TARGET },
+    guardOpts(fx),
   );
   register(s, spy);
   return { server: s, spy };
@@ -89,7 +93,7 @@ async function call(
     return { status: 'ok' };
   } catch (error) {
     if (error instanceof VouchRefusedError) {
-      return { status: 'refused', payload: error.refusal as unknown as Record<string, unknown> };
+      return { status: 'refused', payload: { reason: error.decision.reason, detail: error.decision.detail, tool: error.tool } };
     }
     throw error;
   }
@@ -123,7 +127,9 @@ function registerReadFile(s: McpServer, spy: string[]) {
 }
 
 describe('the default is protected', () => {
-  beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => undefined));
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
 
   it('refuses a call with no credential, without asking', async () => {
     const fx = await makeFixture();
@@ -135,7 +141,7 @@ describe('the default is protected', () => {
     expect(spy).toEqual([]);
   });
 
-  it('declares credential as a required argument', async () => {
+  it('declares a credential argument (optional, so _meta can carry it)', async () => {
     const fx = await makeFixture();
     const { server: s } = server(fx, registerReadFile);
     // The SDK compiles inputSchema into a Zod object, so read the shape back
@@ -146,12 +152,23 @@ describe('the default is protected', () => {
     expect(Object.keys(shape ?? {})).toContain('credential');
   });
 
+  it('accepts the credential from the request _meta, not the arguments', async () => {
+    const fx = await makeFixture();
+    const { server: s, spy } = server(fx, registerReadFile);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const registered = (s as any)._registeredTools.read_file;
+    const credential = await credentialFor(fx, 'reports/q3.txt');
+    await registered.handler({ path: 'reports/q3.txt' }, { _meta: { 'com.vouch-protocol/credential': credential } });
+    expect(spy).toEqual(['reports/q3.txt']);
+    await expect(registered.handler({ path: 'reports/q3.txt' }, { _meta: {} })).rejects.toBeInstanceOf(VouchRefusedError);
+  });
+
   it('lets an unprotected tool through and says so', async () => {
     const fx = await makeFixture();
     const spy: string[] = [];
     const s = new McpServer(
       { name: 'files', version: '1.0.0' },
-      { rulesPath: fx.rulesPath, trustedIssuers: [fx.did], target: TARGET },
+      guardOpts(fx),
     );
     s.registerTool('health', { unprotected: true }, async () => {
       spy.push('health');
@@ -176,7 +193,9 @@ describe('the default is protected', () => {
 });
 
 describe('verification', () => {
-  beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => undefined));
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
 
   it('runs an in-scope call', async () => {
     const fx = await makeFixture();
@@ -233,7 +252,9 @@ describe('verification', () => {
 });
 
 describe('the credential must be for this call', () => {
-  beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => undefined));
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
 
   it('refuses a credential minted for a different file', async () => {
     const fx = await makeFixture();
@@ -276,7 +297,9 @@ describe('the credential must be for this call', () => {
 });
 
 describe('Shield', () => {
-  beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => undefined));
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
 
   it('never reaches the tool for an out-of-scope resource', async () => {
     const fx = await makeFixture();
@@ -304,14 +327,16 @@ describe('Shield', () => {
 });
 
 describe('resource binding', () => {
-  beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => undefined));
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
 
   it('binds a credential to exact arguments by default', async () => {
     const fx = await makeFixture([{ action: 'run_query', target: TARGET, resource: '**' }]);
     const spy: string[] = [];
     const s = new McpServer(
       { name: 'files', version: '1.0.0' },
-      { rulesPath: fx.rulesPath, trustedIssuers: [fx.did], target: TARGET },
+      guardOpts(fx),
     );
     s.registerTool(
       'run_query',
@@ -340,7 +365,7 @@ describe('resource binding', () => {
     const spy: string[] = [];
     const s = new McpServer(
       { name: 'files', version: '1.0.0' },
-      { rulesPath: fx.rulesPath, trustedIssuers: [fx.did], target: TARGET },
+      guardOpts(fx),
     );
     s.registerTool(
       'run_query',
@@ -362,7 +387,7 @@ describe('resource binding', () => {
     expect((await call(s, 'run_query', { table: 'a', where: 'x', credential })).status).toBe('ok');
     const again = await call(s, 'run_query', { table: 'a', where: 'x', credential });
     expect(again.status).toBe('refused');
-    expect(again.payload?.reason).toBe('credential did not verify');
+    expect(again.payload?.reason).toBe('credential already used');
     expect(spy).toEqual(['a|x']);
   });
 
@@ -371,7 +396,7 @@ describe('resource binding', () => {
     const spy: string[] = [];
     const s = new McpServer(
       { name: 'files', version: '1.0.0' },
-      { rulesPath: fx.rulesPath, trustedIssuers: [fx.did], target: TARGET },
+      guardOpts(fx),
     );
     s.registerTool(
       'run_query',
@@ -403,65 +428,70 @@ describe('resource binding', () => {
 });
 
 describe('configuration', () => {
-  beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => undefined));
-
-  it('refuses to start without rules', async () => {
-    expect(
-      () =>
-        new McpServer(
-          { name: 'files', version: '1.0.0' },
-          { trustedIssuers: ['did:key:z6Mk'], env: {} },
-        ),
-    ).toThrow(VouchMcpConfigError);
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
-  it('refuses to start without trusted issuers', async () => {
-    const fx = await makeFixture();
-    expect(
-      () =>
-        new McpServer({ name: 'files', version: '1.0.0' }, { rulesPath: fx.rulesPath, env: {} }),
-    ).toThrow(VouchMcpConfigError);
+  it('refuses to start without a policy file, or with a policy that trusts nobody', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'vouch-mcp-nopolicy-'));
+    const before = process.env.VOUCH_POLICY;
+    process.env.VOUCH_POLICY = join(dir, 'missing.json');
+    try {
+      expect(() => new McpServer({ name: 'files', version: '1.0.0' })).toThrow(/missing\.json: cannot read the policy file \(ENOENT\)/);
+    } finally {
+      if (before === undefined) delete process.env.VOUCH_POLICY;
+      else process.env.VOUCH_POLICY = before;
+    }
+    const policy = policyFromObject({ version: 1, rules: [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }] }, { env: {} });
+    expect(() => new McpServer({ name: 'files', version: '1.0.0' }, { policy })).toThrow(/who may call/);
   });
 
-  it('defaults the target to the server name', async () => {
-    const fx = await makeFixture();
-    const s = new McpServer(
-      { name: 'crm-tools', version: '1.0.0' },
-      { rulesPath: fx.rulesPath, trustedIssuers: [fx.did], env: {} },
-    );
-    expect(s.vouchGuard.config.target).toBe('crm-tools');
+  it('reads the policy file VOUCH_POLICY names, and the target defaults to the server name', async () => {
+    const fx = await makeFixture([{ action: 'read_file', target: 'crm-tools', resource: 'reports/**' }]);
+    const dir = mkdtempSync(join(tmpdir(), 'vouch-mcp-policy-'));
+    const path = join(dir, 'vouch-policy.json');
+    writeFileSync(path, JSON.stringify({ version: 1, trust: { issuers: [fx.did] }, checks: { revocation: false }, rules: [{ did: fx.did, allow: fx.allow }] }));
+    const before = process.env.VOUCH_POLICY;
+    process.env.VOUCH_POLICY = path;
+    try {
+      const spy: string[] = [];
+      const s = new McpServer({ name: 'crm-tools', version: '1.0.0' });
+      registerReadFile(s, spy);
+      const credential = await credentialFor(fx, 'reports/q3.txt', { target: 'crm-tools' });
+      expect((await call(s, 'read_file', { path: 'reports/q3.txt', credential })).status).toBe('ok');
+    } finally {
+      if (before === undefined) delete process.env.VOUCH_POLICY;
+      else process.env.VOUCH_POLICY = before;
+    }
   });
 
-  it('refuses everything when the rules will not load', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'vouch-mcp-bad-'));
-    const rulesPath = join(dir, 'rules.json');
-    writeFileSync(rulesPath, JSON.stringify({ version: 1, rules: [] }));
-    const identity = makeIdentity();
-
+  it('takes the path of a policy file, and a bad file stops the server with every problem', async () => {
+    const fx = await makeFixture([{ action: 'read_file', target: 'crm-tools', resource: 'reports/**' }]);
+    const dir = mkdtempSync(join(tmpdir(), 'vouch-mcp-policy-path-'));
+    const path = join(dir, 'vouch-policy.json');
+    writeFileSync(path, JSON.stringify({ version: 1, trust: { issuers: [fx.did] }, checks: { revocation: false }, rules: [{ did: fx.did, allow: fx.allow }] }), { mode: 0o600 });
     const spy: string[] = [];
-    const s = new McpServer(
-      { name: 'files', version: '1.0.0' },
-      { rulesPath, trustedIssuers: [identity.did], target: TARGET },
-    );
-    s.registerTool(
-      'read_file',
-      { inputSchema: { path: z.string() }, resource: (a: Record<string, unknown>) => a.path as string },
-      async ({ path }: { path: string }) => {
-        spy.push(path);
-        return { content: [] };
-      },
-    );
+    const s = new McpServer({ name: 'crm-tools', version: '1.0.0' }, { policy: path });
+    registerReadFile(s, spy);
+    const credential = await credentialFor(fx, 'reports/q3.txt', { target: 'crm-tools' });
+    expect((await call(s, 'read_file', { path: 'reports/q3.txt', credential })).status).toBe('ok');
+    const bad = join(dir, 'bad.json');
+    writeFileSync(bad, '{"version": 1, "trust": {"isuers": []}, "rules": "x", "rules": []}', { mode: 0o600 });
+    let message = '';
+    try {
+      new McpServer({ name: 'crm-tools', version: '1.0.0' }, { policy: bad });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message.split('\n')).toEqual([
+      `${bad}: /: duplicate key "rules"`,
+      `${bad}: /trust: unknown key "isuers"`,
+    ]);
+  });
 
-    const credential = JSON.stringify(
-      await identity.signer.sign({
-        action: 'read_file',
-        target: TARGET,
-        resource: 'reports/q3.txt',
-      }),
-    );
-    const result = await call(s, 'read_file', { path: 'reports/q3.txt', credential });
-    expect(result.status).toBe('refused');
-    expect(result.payload?.reason).toBe('malformed rules');
-    expect(spy).toEqual([]);
+  it('a policy with rules that do not load does not load', () => {
+    expect(() =>
+      policyFromObject({ version: 1, trust: { allowAnyIssuer: true }, rules: [{ did: 'x', allow: [] }] }, { env: {} }),
+    ).toThrow(PolicyError);
   });
 });

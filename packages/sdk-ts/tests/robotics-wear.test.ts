@@ -24,6 +24,8 @@ import {
   RoboticsError,
   WEAR_ATTESTATION_TYPE,
 } from '../src';
+import { kd } from './robotics-test-keys';
+import { anyDid } from '../src/robotics/verify';
 
 const VECTOR = JSON.parse(
   fs.readFileSync(
@@ -57,7 +59,7 @@ const SCOPE: Record<string, unknown> = {
 describe('wear attestation (cross-language interop)', () => {
   it('verifies the Python-signed wear chain under the robot key', () => {
     const robotKey = publicKeyFromJwk(VECTOR.robot_public_key_jwk);
-    const res = verifyWearChain(VECTOR.wear_chain, robotKey);
+    const res = verifyWearChain(VECTOR.wear_chain, anyDid(robotKey));
     expect(res.ok).toBe(true);
     expect(res.latest?.wearLevel).toBe(0.3);
   });
@@ -87,7 +89,7 @@ describe('wear attestation round-trip', () => {
     const robot = await newRobot();
     const att = await attest(robot, 0.2);
     expect(att.type as string[]).toContain(WEAR_ATTESTATION_TYPE);
-    const res = verifyWearAttestation(att, robot.pub);
+    const res = verifyWearAttestation(att, kd(att, robot.pub));
     expect(res.ok).toBe(true);
     expect(res.subject?.wearLevel).toBe(0.2);
     expect((res.subject?.metrics as Record<string, unknown>).cycleCount).toBe(120000);
@@ -97,7 +99,7 @@ describe('wear attestation round-trip', () => {
     const robot = await newRobot();
     const other = await newRobot();
     const att = await attest(robot);
-    const res = verifyWearAttestation(att, other.pub);
+    const res = verifyWearAttestation(att, kd(att, other.pub));
     expect(res.ok).toBe(false);
   });
 
@@ -110,7 +112,7 @@ describe('wear attestation round-trip', () => {
     const robot = await newRobot();
     const att = await attest(robot, 0.2);
     (att.credentialSubject as Record<string, unknown>).wearLevel = 0.9;
-    const res = verifyWearAttestation(att, robot.pub);
+    const res = verifyWearAttestation(att, kd(att, robot.pub));
     expect(res.ok).toBe(false);
   });
 });
@@ -129,7 +131,7 @@ describe('wear chain', () => {
       prevProof: (a.proof as Record<string, unknown>).proofValue as string,
       attestedAt: T1,
     });
-    const res = verifyWearChain([a, b], robot.pub);
+    const res = verifyWearChain([a, b], anyDid(robot.pub));
     expect(res.ok).toBe(true);
     expect(res.latest?.wearLevel).toBe(0.3);
   });
@@ -147,7 +149,7 @@ describe('wear chain', () => {
       prevProof: 'uWRONG',
       attestedAt: T1,
     });
-    const res = verifyWearChain([a, b], robot.pub);
+    const res = verifyWearChain([a, b], anyDid(robot.pub));
     expect(res.ok).toBe(false);
   });
 });

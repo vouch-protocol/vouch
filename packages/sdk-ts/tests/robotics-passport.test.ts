@@ -17,6 +17,7 @@ import {
   PASSPORT_URI_SCHEME,
   STATUS_SUSPENDED,
 } from '../src';
+import { anyDid } from '../src/robotics/verify';
 
 async function authority(domain = 'owner.example.com') {
   const keys = await generateIdentity(domain);
@@ -53,8 +54,8 @@ describe('scannable robot passport', () => {
     });
     const uri = encodePassport(passport);
 
-    const fromCred = verifyPassport(passport, pub);
-    const fromUri = verifyPassport(uri, pub);
+    const fromCred = verifyPassport(passport, anyDid(pub));
+    const fromUri = verifyPassport(uri, anyDid(pub));
     expect(fromCred.ok).toBe(true);
     expect(fromUri.ok).toBe(true);
     // A suspended passport still verifies, but the scanner sees the status.
@@ -73,7 +74,7 @@ describe('scannable robot passport', () => {
       validSeconds: 60,
     });
     // A scan far in the future sees it expired.
-    expect(verifyPassport(passport, pub, { now: new Date('2099-01-01T00:00:00Z') }).ok).toBe(false);
-    expect(verifyPassport('not-a-passport-uri', pub).ok).toBe(false);
+    expect(verifyPassport(passport, anyDid(pub), { now: new Date('2099-01-01T00:00:00Z') }).ok).toBe(false);
+    expect(verifyPassport('not-a-passport-uri', anyDid(pub)).ok).toBe(false);
   });
 });

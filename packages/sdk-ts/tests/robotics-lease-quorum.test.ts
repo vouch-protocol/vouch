@@ -22,6 +22,7 @@ import {
   verifyActionAuthorization,
   ACTION_APPROVAL_TYPE,
 } from '../src';
+import { kd } from './robotics-test-keys';
 
 const VECTOR = JSON.parse(
   fs.readFileSync(
@@ -51,7 +52,7 @@ async function newSigner(did: string) {
 describe('delegation lease', () => {
   it('verifies the Python-generated interop vector (cross-language)', () => {
     const robotPub = publicKeyFromJwk(VECTOR.robot_public_key_jwk);
-    const res = verifyDelegationLease(VECTOR.delegation_lease_credential, robotPub);
+    const res = verifyDelegationLease(VECTOR.delegation_lease_credential, kd(VECTOR.delegation_lease_credential, robotPub), { expectedRobot: (VECTOR.delegation_lease_credential.credentialSubject as any).id });
     expect(res.ok).toBe(true);
     expect(res.subject?.leaseId).toBe('lease-vector-1');
   });
@@ -65,10 +66,11 @@ describe('delegation lease', () => {
       validSeconds: 3600,
     });
     expect(cred.type as string[]).toContain(DELEGATION_LEASE_TYPE);
-    const res = verifyDelegationLease(cred, pub);
+    const res = verifyDelegationLease(cred, kd(cred, pub), { expectedRobot: (cred.credentialSubject as any).id });
     expect(res.ok).toBe(true);
-    expect(leasePermits(res.subject!, { forceN: 50, zone: 'cell-3' }, cred)).toBe(true);
-    expect(leasePermits(res.subject!, { zone: 'cell-9' }, cred)).toBe(false);
+    const k = { keys: kd(cred, pub) };
+    expect(leasePermits(res.subject!, { forceN: 50, zone: 'cell-3' }, cred, k)).toBe(true);
+    expect(leasePermits(res.subject!, { zone: 'cell-9' }, cred, k)).toBe(false);
   });
 
   it('rejects an expired lease', async () => {
@@ -83,7 +85,7 @@ describe('delegation lease', () => {
     });
     // One hour after the 60-second window closed.
     const now = new Date('2026-01-01T01:00:00Z');
-    expect(verifyDelegationLease(cred, pub, { now }).ok).toBe(false);
+    expect(verifyDelegationLease(cred, kd(cred, pub), { expectedRobot: (cred.credentialSubject as any).id, now }).ok).toBe(false);
   });
 
   it('rejects a not-yet-valid lease', async () => {
@@ -98,7 +100,7 @@ describe('delegation lease', () => {
     });
     // Well before validFrom.
     const now = new Date('2026-01-01T00:00:00Z');
-    expect(verifyDelegationLease(cred, pub, { now }).ok).toBe(false);
+    expect(verifyDelegationLease(cred, kd(cred, pub), { expectedRobot: (cred.credentialSubject as any).id, now }).ok).toBe(false);
   });
 
   it('accepts a sub-lease that attenuates its parent scope', async () => {
@@ -117,7 +119,7 @@ describe('delegation lease', () => {
       parentLeaseId: 'lease-1',
     });
     expect((cred.credentialSubject as Record<string, unknown>).parentLeaseId).toBe('lease-1');
-    expect(verifyDelegationLease(cred, pub, { parentScope: SCOPE }).ok).toBe(true);
+    expect(verifyDelegationLease(cred, kd(cred, pub), { expectedRobot: (cred.credentialSubject as any).id, parentScope: SCOPE }).ok).toBe(true);
   });
 
   it('rejects a sub-lease that broadens its parent scope', async () => {
@@ -135,7 +137,7 @@ describe('delegation lease', () => {
       validSeconds: 3600,
       parentLeaseId: 'lease-1',
     });
-    expect(verifyDelegationLease(cred, pub, { parentScope: SCOPE }).ok).toBe(false);
+    expect(verifyDelegationLease(cred, kd(cred, pub), { expectedRobot: (cred.credentialSubject as any).id, parentScope: SCOPE }).ok).toBe(false);
   });
 });
 
@@ -146,6 +148,7 @@ describe('physical quorum', () => {
       approverKeys[did] = publicKeyFromJwk(jwk);
     }
     const [authorized, approvers] = verifyActionAuthorization(VECTOR.quorum_approvals, {
+      now: VECTOR.quorum_now,
       actionId: VECTOR.quorum_action_id,
       robotDid: 'did:web:robot.example.com',
       approverKeys,
@@ -275,7 +278,8 @@ describe('physical quorum', () => {
       approverKeys,
       threshold: 2,
     });
+    // An approver's latest reject vetoes the action outright.
     expect(authorized).toBe(false);
-    expect(approvers).toEqual(['did:web:a1.example.com']);
+    expect(approvers).toEqual([]);
   });
 });

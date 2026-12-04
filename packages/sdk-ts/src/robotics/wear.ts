@@ -25,13 +25,13 @@
  * for the open layer.
  */
 
-import * as crypto from 'crypto';
-
-import { verifyProof } from '../data-integrity';
 import type { Signer } from '../signer';
 import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
+import { scopeProblems } from './capability';
 import { RoboticsError } from './identity';
+import { type Keys, selfAttested, timeNs, verifyBound } from './verify';
+import { lifetimeMs } from '../lifetime';
 
 export const WEAR_ATTESTATION_TYPE = 'RobotWearAttestation';
 
@@ -93,57 +93,64 @@ export async function buildWearAttestation(
     credentialSubject: subject,
   };
   if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + opts.validSeconds * 1000));
+    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
   }
   return signer.attachProof(credential);
 }
 
 /**
- * Verify a RobotWearAttestation: the robot's proof, that the issuer is the
- * robot, and that the wear level is in range. Returns { ok, subject }.
+ * Verify a RobotWearAttestation: the proof bound to the robot as issuer (who
+ * must also be credentialSubject.id), validFrom present and the window current
+ * at `now`, and a finite wear level in [0, 1]. Returns { ok, subject }.
  */
 export function verifyWearAttestation(
   credential: Record<string, unknown>,
-  publicKey: crypto.KeyObject
+  keys: Keys,
+  opts: { now?: Date | string } = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const typeField = credential.type;
-  const types = Array.isArray(typeField) ? typeField : [typeField];
-  if (!types.includes(WEAR_ATTESTATION_TYPE)) return { ok: false };
-
-  if (publicKey === null || publicKey === undefined) return { ok: false };
-  try {
-    if (!verifyProof(credential, publicKey)) return { ok: false };
-  } catch {
+  const r = verifyBound(credential, keys, WEAR_ATTESTATION_TYPE, 'from_required', opts.now);
+  if (!selfAttested(r)) return { ok: false };
+  const level = r.subject.wearLevel;
+  if (typeof level !== 'number' || !Number.isFinite(level) || level < 0.0 || level > 1.0) {
     return { ok: false };
   }
-
-  const subject = (credential.credentialSubject ?? {}) as Record<string, unknown>;
-  if (credential.issuer !== subject.id) return { ok: false };
-  const level = subject.wearLevel;
-  if (typeof level !== 'number' || level < 0.0 || level > 1.0) return { ok: false };
-  return { ok: true, subject };
+  return { ok: true, subject: r.subject };
 }
 
 /**
- * Verify an ordered wear history: each attestation verifies under the robot's
- * key, and each one after the first links to the previous by its proof value.
- * Returns { ok, latest }.
+ * Verify an ordered wear history: each attestation verifies under the same
+ * robot, each one after the first links to the previous by its proof value,
+ * and they are in time order. Each earlier attestation must still have been
+ * valid when the next was made, and the last at `now`. Returns { ok, latest }.
  */
 export function verifyWearChain(
   attestations: Array<Record<string, unknown>>,
-  publicKey: crypto.KeyObject
+  keys: Keys,
+  opts: { now?: Date | string } = {}
 ): { ok: boolean; latest?: Record<string, unknown> } {
-  if (!attestations || attestations.length === 0) return { ok: false };
-  let prevProof: string | undefined;
+  if (!Array.isArray(attestations) || attestations.length === 0) return { ok: false };
+  let prevProof: unknown;
+  let robot: unknown;
+  let prevTime: bigint | null = null;
   let latest: Record<string, unknown> | undefined;
-  for (const att of attestations) {
-    const res = verifyWearAttestation(att, publicKey);
-    if (!res.ok || res.subject === undefined) return { ok: false };
-    if (prevProof !== undefined && res.subject.prevProof !== prevProof) {
-      return { ok: false };
+  for (let i = 0; i < attestations.length; i++) {
+    const att = attestations[i];
+    let at: Date | string | undefined = opts.now;
+    if (i + 1 < attestations.length) {
+      const next = attestations[i + 1].validFrom;
+      if (typeof next !== 'string' || timeNs(next) === null) return { ok: false };
+      at = next;
     }
+    const res = verifyWearAttestation(att, keys, { now: at });
+    if (!res.ok || res.subject === undefined) return { ok: false };
+    if (i === 0) robot = res.subject.id;
+    else if (res.subject.id !== robot) return { ok: false };
+    if (i > 0 && res.subject.prevProof !== prevProof) return { ok: false };
+    const t = timeNs(att.validFrom);
+    if (t === null || (prevTime !== null && t < prevTime)) return { ok: false };
+    prevTime = t;
     const proof = (att.proof ?? {}) as Record<string, unknown>;
-    prevProof = proof.proofValue as string | undefined;
+    prevProof = proof.proofValue;
     latest = res.subject;
   }
   return { ok: true, latest };
@@ -160,18 +167,26 @@ export function attenuateForWear(
   scope: Record<string, unknown>,
   wearLevel: number
 ): Record<string, unknown> {
-  if (wearLevel < 0.0 || wearLevel > 1.0) {
-    throw new RoboticsError('wearLevel must be between 0.0 and 1.0');
+  // A real number from 0 to 1 only: a string such as "0.5", null, or NaN is
+  // refused (NaN would turn every cap into NaN, which a NaN-unaware check
+  // would then ignore).
+  if (typeof wearLevel !== 'number' || !(wearLevel >= 0.0 && wearLevel <= 1.0)) {
+    throw new RoboticsError('wearLevel must be a number between 0.0 and 1.0');
   }
+  const problems = scopeProblems(scope);
+  if (problems.length > 0) throw new RoboticsError(problems.join('; '));
   const factor = 1.0 - wearLevel;
   const narrowed: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(scope)) {
     if (DERATED_CAPS.includes(key) && typeof value === 'number') {
       narrowed[key] = value * factor;
-    } else if (key === 'allowedZones') {
-      narrowed[key] = [...(value as unknown[])];
-    } else if (key === 'shiftWindows') {
-      narrowed[key] = (value as Array<Record<string, unknown>>).map((w) => ({ ...w }));
+    } else if (key === 'allowedZones' && Array.isArray(value)) {
+      narrowed[key] = [...value];
+    } else if (key === 'shiftWindows' && Array.isArray(value)) {
+      // A malformed window is copied as is, so the scope check still refuses it.
+      narrowed[key] = value.map((w) =>
+        w !== null && typeof w === 'object' && !Array.isArray(w) ? { ...w } : w
+      );
     } else {
       narrowed[key] = value;
     }

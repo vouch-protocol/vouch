@@ -41,6 +41,7 @@ interface FreshnessCase {
   current_status: string | null;
   live_cosign_ok: boolean | null;
   expected_allow: boolean;
+  expected_error?: boolean;
   expected_reason?: string;
 }
 
@@ -52,6 +53,11 @@ interface AuthorityStateVector {
   signed_credential: Record<string, unknown>;
   proofValue: string;
   freshness: { cases: FreshnessCase[] };
+  verify_cases: {
+    now: string;
+    skew: number;
+    cases: { name: string; credential_text: string; expected_valid: boolean }[];
+  };
 }
 
 const VECTOR_PATH = path.resolve(
@@ -165,13 +171,19 @@ describe('AuthorityState interop vector', () => {
 
   for (const c of vector.freshness.cases) {
     test(`freshness: ${c.name}`, () => {
-      const verdict = evaluateAuthorityFreshness(
-        c.tier,
-        c.voucher_epoch,
-        c.last_seen_epoch,
-        c.current_status,
-        c.live_cosign_ok
-      );
+      const run = () =>
+        evaluateAuthorityFreshness(
+          c.tier,
+          c.voucher_epoch,
+          c.last_seen_epoch,
+          c.current_status,
+          c.live_cosign_ok
+        );
+      if (c.expected_error) {
+        expect(run).toThrow(RangeError);
+        return;
+      }
+      const verdict = run();
       expect(verdict.allow).toBe(c.expected_allow);
       if (c.expected_reason !== undefined) {
         expect(verdict.reason).toBe(c.expected_reason);
@@ -181,6 +193,25 @@ describe('AuthorityState interop vector', () => {
 });
 
 describe('AuthorityState unit behavior', () => {
+  it('refuses epochs that are not whole numbers from 0 to 2^53-1 on every tier', () => {
+    for (const tier of ['routine', 'sensitive', 'critical']) {
+      for (const bad of [NaN, Infinity, -Infinity, -1, 2 ** 53, 5.5]) {
+        expect(() => evaluateAuthorityFreshness(tier, bad, 5)).toThrow(RangeError);
+        expect(() => evaluateAuthorityFreshness(tier, 5, bad)).toThrow(RangeError);
+      }
+    }
+  });
+
+  it('refuses a type array with a non-string entry', () => {
+    const base = JSON.parse(JSON.stringify(vector.signed_credential)) as Record<string, unknown>;
+    const key = new Uint8Array(Buffer.from(vector.ed25519.public_key_b64, 'base64'));
+    for (const type of [[1, 'AuthorityState'], ['AuthorityState', null]]) {
+      expect(() =>
+        verifyAuthorityState({ ...base, type }, key, '2026-07-26T10:02:00Z', 30)
+      ).toThrow();
+    }
+  });
+
   it('builds the expected shape', () => {
     const cred = buildAuthorityState({
       issuerDid: 'did:web:treasury.example.com',
@@ -245,5 +276,59 @@ describe('AuthorityState unit behavior', () => {
     const v = evaluateAuthorityFreshness('made-up', 9, 9, null, null);
     expect(v.tier).toBe('critical');
     expect(v.allow).toBe(false);
+  });
+});
+
+describe('AuthorityState verify cases from the shared vector', () => {
+  const rawPublicKey = new Uint8Array(
+    Buffer.from(vector.ed25519.public_key_b64, 'base64')
+  );
+  const group = vector.verify_cases;
+
+  test.each(group.cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
+    // The JSON text goes in, so a float epoch such as 5.0 is seen as written.
+    let valid = false;
+    try {
+      const r = verifyAuthorityState(c.credential_text, rawPublicKey, group.now, group.skew);
+      valid = r.proofValid && r.timeValid;
+    } catch {
+      valid = false; // a refusal by error counts as not valid
+    }
+    expect(valid).toBe(c.expected_valid);
+  });
+
+  it('refuses a null validity window and a non-string one', () => {
+    const base = JSON.parse(JSON.stringify(vector.signed_credential)) as Record<string, unknown>;
+    for (const field of ['validFrom', 'validUntil']) {
+      for (const bad of [null, 5, {}]) {
+        const cred = { ...base, [field]: bad };
+        const r = verifyAuthorityState(cred, rawPublicKey, group.now, group.skew);
+        expect(r.proofValid && r.timeValid).toBe(false);
+      }
+    }
+  });
+
+  it('holds epochs to whole numbers from 0 to 2^53-1', () => {
+    const withEpoch = (e: unknown): Record<string, unknown> => ({
+      credentialSubject: { authorityEpoch: e, status: 'active' },
+    });
+    expect(readAuthorityEpoch(withEpoch(0))).toBe(0);
+    expect(readAuthorityEpoch(withEpoch(-0))).toBe(0);
+    expect(readAuthorityEpoch(withEpoch(Number.MAX_SAFE_INTEGER))).toBe(Number.MAX_SAFE_INTEGER);
+    for (const bad of [5.5, -1, 2 ** 53, 2 ** 63, 1e21, NaN, Infinity, '5', true, null]) {
+      expect(() => readAuthorityEpoch(withEpoch(bad))).toThrow();
+    }
+    // From text the literal is read: 5.0, 1e2 and 5E0 are floats.
+    const text = (lit: string) =>
+      `{"credentialSubject":{"authorityEpoch":${lit},"status":"active"}}`;
+    expect(readAuthorityEpoch(text('5'))).toBe(5);
+    expect(readAuthorityEpoch(text('-0'))).toBe(0);
+    for (const lit of ['5.0', '1e2', '5E0', '9007199254740993', '5.5']) {
+      expect(() => readAuthorityEpoch(text(lit))).toThrow();
+    }
+    // Last duplicate wins, as JSON.parse reads it.
+    expect(() =>
+      readAuthorityEpoch('{"credentialSubject":{"authorityEpoch":5,"authorityEpoch":5.0}}')
+    ).toThrow();
   });
 });

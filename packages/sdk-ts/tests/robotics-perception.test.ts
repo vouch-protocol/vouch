@@ -24,6 +24,7 @@ import {
   PERCEPTION_TYPE,
   RoboticsError,
 } from '../src';
+import { kd } from './robotics-test-keys';
 
 const VECTOR = JSON.parse(
   fs.readFileSync(path.join(__dirname, '../../../test-vectors/robotics/vector.json'), 'utf8')
@@ -88,7 +89,7 @@ describe('robot perception attestation', () => {
       frameHash,
     });
     expect(cred.type as string[]).toContain(PERCEPTION_TYPE);
-    const res = verifyPerceptionAttestation(cred, robotPub);
+    const res = verifyPerceptionAttestation(cred, kd(cred, robotPub));
     expect(res.ok).toBe(true);
     expect((res.subject as Record<string, unknown>).frameHash).toBe(frameHash);
   });
@@ -101,7 +102,7 @@ describe('robot perception attestation', () => {
       modality: 'camera',
       frameHash: hashFrame(SAMPLE_FRAME),
     });
-    expect(verifyPerceptionAttestation(cred, robotPub, { frame: SAMPLE_FRAME }).ok).toBe(true);
+    expect(verifyPerceptionAttestation(cred, kd(cred, robotPub), { frame: SAMPLE_FRAME }).ok).toBe(true);
   });
 
   it('rejects a wrong frame', async () => {
@@ -113,7 +114,7 @@ describe('robot perception attestation', () => {
       frameHash: hashFrame(SAMPLE_FRAME),
     });
     const wrongFrame = Uint8Array.from(Array.from({ length: 64 }, (_, i) => i + 1));
-    expect(verifyPerceptionAttestation(cred, robotPub, { frame: wrongFrame }).ok).toBe(false);
+    expect(verifyPerceptionAttestation(cred, kd(cred, robotPub), { frame: wrongFrame }).ok).toBe(false);
   });
 
   it('rejects a tampered attestation', async () => {
@@ -125,7 +126,7 @@ describe('robot perception attestation', () => {
       frameHash: hashFrame(SAMPLE_FRAME),
     })) as Record<string, any>;
     cred.credentialSubject.frameHash = hashFrame(Buffer.from('other'));
-    expect(verifyPerceptionAttestation(cred, robotPub).ok).toBe(false);
+    expect(verifyPerceptionAttestation(cred, kd(cred, robotPub)).ok).toBe(false);
   });
 
   it('anchors a log segment via logHead when supplied', async () => {
@@ -139,7 +140,7 @@ describe('robot perception attestation', () => {
       frameHash: hashFrame(SAMPLE_FRAME),
       logHead: plog.head(),
     });
-    const res = verifyPerceptionAttestation(cred, robotPub);
+    const res = verifyPerceptionAttestation(cred, kd(cred, robotPub));
     expect(res.ok).toBe(true);
     expect((res.subject as Record<string, unknown>).logHead).toBe(plog.head());
   });

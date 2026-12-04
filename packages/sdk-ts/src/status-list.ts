@@ -26,6 +26,7 @@ import { decode as decodeMultikey } from './multikey';
 import { safeFetchJson, type JsonFetcher } from './safe-fetch';
 import { checkClockSkew, isProtocolTime, resolveNowNs, windowState, ProtocolTimeError } from './timefmt';
 import { VC_CONTEXT_V2, VC_TYPE } from './vc';
+import { lifetimeMs } from './lifetime';
 
 // BitstringStatusList §4.2: minimum bitstring length is 131,072 bits (16 KiB).
 export const DEFAULT_BITSTRING_LENGTH = 131_072;
@@ -330,7 +331,7 @@ export function buildStatusListCredential(
 ): BitstringStatusListCredential {
   const issuedAt = opts.validFrom ?? new Date();
   const validSeconds = opts.validSeconds ?? 30 * 24 * 60 * 60;
-  const expiresAt = new Date(issuedAt.getTime() + validSeconds * 1000);
+  const expiresAt = new Date(issuedAt.getTime() + lifetimeMs(validSeconds));
   const listId = opts.credentialId ?? opts.statusList.statusListId;
 
   return {

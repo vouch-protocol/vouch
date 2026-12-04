@@ -33,6 +33,7 @@ import {
 import type { Signer } from '../signer';
 
 import { verifyRobotIdentity } from './identity';
+import { anyDid } from './verify';
 
 export { ACTION_ISSUE_ROBOT_IDENTITY };
 
@@ -71,6 +72,13 @@ export interface BuildRobotIdentityOptions {
   /** Optional W3C `credentialStatus` entry for revocation. */
   credentialStatus?: Record<string, unknown>;
   credentialId?: string;
+  /**
+   * The public key of the robot's secure element as the manufacturer recorded
+   * it. Bound as `hardwareRootKey`, it lets a verifier tell the robot's
+   * hardware attestation comes from that exact hardware; without it the chain
+   * verifies but is never hardware-rooted.
+   */
+  hardwareRootKeyMultibase?: string;
 }
 
 export interface VerifyRobotIdentityChainOptions {
@@ -88,6 +96,8 @@ export interface VerifyRobotIdentityChainOptions {
   clockSkewSeconds?: number;
   /** Optional callback returning true if a credential is revoked. */
   isRevoked?: (credential: Record<string, unknown>) => boolean;
+  /** The instant the robot's own credential is checked at (default: now). */
+  now?: Date | string;
 }
 
 /**
@@ -121,6 +131,10 @@ export async function buildRobotIdentity(
   const bound: Record<string, unknown> = { ...opts.attributes };
   bound.kind = 'robot';
   bound.hardwareKey = opts.hardwareKeyMultibase;
+  if (opts.hardwareRootKeyMultibase !== undefined) {
+    if (!opts.hardwareRootKeyMultibase) throw new Error('hardwareRootKeyMultibase must be a multikey string');
+    bound.hardwareRootKey = opts.hardwareRootKeyMultibase;
+  }
 
   return buildAgentIdentity(issuerSigner, {
     subjectDid: opts.robotDid,
@@ -143,9 +157,12 @@ export async function buildRobotIdentity(
  *    pinned root for the `issueRobotIdentity` action, and the authority identity
  *    must be signed by that manufacturer (via the shared identity-chain verify).
  * 2. The vouched key: the authority identity must carry a hardware key.
- * 3. The hardware root: the robot's own RobotIdentityCredential must verify under
- *    `robotPublicKey` and its secure-element attestation, name the same robot,
- *    and its key must equal the key the manufacturer vouched for.
+ * 3. The robot credential: the robot's own RobotIdentityCredential must verify
+ *    under `robotPublicKey` and its secure-element attestation, name the same
+ *    robot, and its key must equal the key the manufacturer vouched for.
+ * 4. The hardware root: when the manufacturer bound a `hardwareRootKey`, the
+ *    attestation's hardware key must be exactly that key (else
+ *    `hardware_root_mismatch`), and only then is `hardwareRooted` true.
  *
  * Returns a {@link RobotIdentityChainResult} with a reason code on any failure,
  * matching the anchor-once, reason-code style of the underlying root_of_trust.
@@ -185,7 +202,10 @@ export async function verifyRobotIdentityChain(
     };
   }
 
-  const hw = verifyRobotIdentity(robotHardwareCredential, opts.robotPublicKey);
+  // The robot's own credential must verify under the supplied key, accepted
+  // for whatever DID the credential names; the next two checks pin that DID
+  // to the manufacturer's subject and the key to the vouched key.
+  const hw = verifyRobotIdentity(robotHardwareCredential, anyDid(opts.robotPublicKey), { now: opts.now });
   if (!hw.ok || !hw.subject) {
     return {
       ok: false,
@@ -223,13 +243,24 @@ export async function verifyRobotIdentityChain(
     };
   }
 
+  // Hardware-rooted only when the manufacturer bound the hardware-root key and
+  // the robot's attestation was made by exactly that key.
+  let hardwareRooted = false;
+  if (attributes.hardwareRootKey !== undefined) {
+    const claimed = ((hw.subject.hardwareRoot ?? {}) as Record<string, unknown>).publicKeyMultibase;
+    if (typeof attributes.hardwareRootKey !== 'string' || claimed !== attributes.hardwareRootKey) {
+      return { ok: false, reason: 'hardware_root_mismatch', rootDid: trustedRoot, hardwareRooted: false };
+    }
+    hardwareRooted = true;
+  }
+
   return {
     ok: true,
     robotDid: chain.agentDid,
     issuerDid: chain.issuerDid,
     rootDid: trustedRoot,
     attributes,
-    hardwareRooted: true,
+    hardwareRooted,
   };
 }
 

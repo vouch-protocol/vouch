@@ -1,7 +1,7 @@
 {
-  "name": "@vouch-protocol-official/mcp",
-  "version": "3.1.0",
-  "description": "Vouch-protected MCP servers. Change one import and every tool checks a credential before it acts.",
+  "name": "@vouch-protocol-official/mcp-guard",
+  "version": "4.0.0",
+  "description": "Vouch Protocol guarded MCP servers: change one import and every tool checks a credential before it acts. A thin adapter over the SDK's guard engine.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -44,12 +44,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
-  "dependencies": {
-    "yaml": "^2.4.0"
-  },
   "peerDependencies": {
     "@modelcontextprotocol/sdk": ">=1.10.0",
-    "@vouch-protocol-official/sdk": ">=3.0.0",
+    "@vouch-protocol-official/sdk": ">=5.0.0",
     "zod": "^3.23.0 || ^4.0.0"
   },
   "devDependencies": {

@@ -568,22 +568,12 @@ describe('delegation chains: trusted starting points, budget and passport', () =
     expect(await verifyDelegationChain(valid.credential, opts(valid))).toBe('untrusted_principal');
   });
 
-  it('roots from the call, the environment or the saved file', async () => {
+  it('roots come only from the call: never the environment or a saved file', async () => {
     const root = valid.trustedRoots[0];
     expect((await verify(valid.credential, undefined, { ...opts(valid), trustedRoots: [root] })).isValid).toBe(true);
     process.env.VOUCH_TRUSTED_ROOTS = `did:web:someone.example,${root}`;
-    expect((await verify(valid.credential, undefined, opts(valid))).isValid).toBe(true);
-    process.env.VOUCH_TRUSTED_ROOTS = '';
     fs.mkdirSync(path.join(home, '.vouch'));
     fs.writeFileSync(path.join(home, '.vouch', 'trusted_roots'), `# mine\n${root}\n`, { mode: 0o600 });
-    // An empty variable replaces the saved list.
-    expect((await verify(valid.credential, undefined, opts(valid))).error).toBe(
-      untrustedRootReason(chainStart(valid.credential), false)
-    );
-    delete process.env.VOUCH_TRUSTED_ROOTS;
-    expect((await verify(valid.credential, undefined, opts(valid))).isValid).toBe(true);
-    // A file others can change is ignored.
-    fs.chmodSync(path.join(home, '.vouch', 'trusted_roots'), 0o666);
     expect((await verify(valid.credential, undefined, opts(valid))).error).toBe(
       untrustedRootReason(chainStart(valid.credential), false)
     );
@@ -753,5 +743,124 @@ describe('the untrusted-root refusal names a plain DID only', () => {
       expect(untrustedRootReason(odd, false)).toBe(REASON_UNTRUSTED_START);
       expect(untrustedRootReason(odd, true)).toBe(REASON_START_NOT_LISTED);
     }
+  });
+});
+
+describe('a delegation chain is checked from its root before the issuer is resolved', () => {
+  const leafDid = 'did:web:agent.example';
+  const leafVm = `${leafDid}#key-1`;
+
+  /** A did:web leaf under a one-link chain from `root`; `signer` signs the grant. */
+  function chained(root: Key, signer: Key, leafKey: Key): Obj {
+    const grant = sign(
+      unsigned(root.didKey, {}, {}, { resource: 'https://mail.example.com', delegatee: leafDid }),
+      signer,
+      `${root.didKey}#key-1`
+    );
+    const link = { issuer: root.didKey, subject: leafDid, parentCredential: grant };
+    return sign(unsigned(leafDid, {}, { delegationChain: [link] }), leafKey, leafVm);
+  }
+
+  /** Serves the leaf's DID document and records every DID document asked for. */
+  function server(leafKey: Key) {
+    const fetched: string[] = [];
+    const resolved: string[] = [];
+    const doc = {
+      id: leafDid,
+      verificationMethod: [{ id: leafVm, type: 'Multikey', controller: leafDid, publicKeyMultibase: leafKey.multikey }],
+      assertionMethod: [leafVm],
+    };
+    return {
+      fetched,
+      resolved,
+      fetchDidDocument: async (url: string) => {
+        fetched.push(url);
+        return doc;
+      },
+      keyResolver: (did: string) => {
+        resolved.push(did);
+        return null;
+      },
+    };
+  }
+
+  it('fetches nothing for a did:web issuer whose root grant does not verify, and gives the chain reason', async () => {
+    const root = newKey();
+    const forger = newKey();
+    const leafKey = newKey();
+    const forged = chained(root, forger, leafKey);
+    const s = server(leafKey);
+    const options = {
+      now: NOW,
+      trustedRoots: [root.didKey],
+      fetchDidDocument: s.fetchDidDocument,
+      keyResolver: s.keyResolver,
+      replayStore: false as const,
+    };
+    const r = await Verifier.verify(forged, undefined, 30, options);
+    expect(r.isValid).toBe(false);
+    expect(r.error).toBe('delegation_signature_invalid');
+    expect((await verify(forged, undefined, options)).error).toBe('delegation_signature_invalid');
+    expect((await new Verifier().checkVouchCredential(forged, options)).error).toBe('delegation_signature_invalid');
+    expect(s.fetched).toEqual([]);
+    // Only the trusted root was looked up; the issuer it never signed for was not.
+    expect(new Set(s.resolved)).toEqual(new Set([root.didKey]));
+  });
+
+  it('resolves the did:web issuer once its root grant has verified', async () => {
+    const root = newKey();
+    const leafKey = newKey();
+    const genuine = chained(root, root, leafKey);
+    const s = server(leafKey);
+    const r = await Verifier.verify(genuine, undefined, 30, {
+      now: NOW,
+      trustedRoots: [root.didKey],
+      fetchDidDocument: s.fetchDidDocument,
+      keyResolver: s.keyResolver,
+      replayStore: false,
+    });
+    expect(r.isValid).toBe(true);
+    expect(s.resolved).toEqual([root.didKey, leafDid]);
+    expect(s.fetched).toEqual(['https://agent.example/.well-known/did.json']);
+  });
+
+  it('a broken chain and a broken issuer proof give the chain reason', async () => {
+    const VECTOR = path.join(__dirname, '..', '..', '..', 'test-vectors', 'delegation-chain', 'vector.json');
+    const cases = JSON.parse(fs.readFileSync(VECTOR, 'utf8')).cases as Array<{
+      name: string;
+      now: string;
+      credential: Obj;
+      trustedRoots: string[];
+    }>;
+    const base = cases.find((c) => c.name === 'forged_grant_signature')!;
+    const both = JSON.parse(JSON.stringify(base.credential)) as Obj;
+    both.id = 'urn:uuid:00000000-0000-4000-8000-0000000000ff';
+    const issuer = both.issuer as string;
+    const options = { now: new Date(base.now), trustedRoots: base.trustedRoots, replayStore: false as const };
+    // With the issuer's key handed over, and with the key read from its did:key.
+    expect((await Verifier.verify(both, issuer.slice('did:key:'.length), 30, options)).error).toBe(
+      'delegation_signature_invalid'
+    );
+    expect((await Verifier.verify(both, undefined, 30, options)).error).toBe('delegation_signature_invalid');
+    // The issuer proof alone is broken: the issuer's reason.
+    const fixedChain = JSON.parse(JSON.stringify(cases.find((c) => c.name === 'valid_two_hop')!.credential)) as Obj;
+    fixedChain.id = 'urn:uuid:00000000-0000-4000-8000-0000000000fe';
+    expect((await Verifier.verify(fixedChain, undefined, 30, options)).error).toBe('the signature does not verify');
+  });
+
+  it('a broken chain under an issuer with no key gives the chain reason', async () => {
+    const root = newKey();
+    const forger = newKey();
+    const leafKey = newKey();
+    const forged = chained(root, forger, leafKey);
+    const r = await Verifier.verify(forged, undefined, 30, {
+      now: NOW,
+      trustedRoots: [root.didKey],
+      fetchDidDocument: async () => {
+        throw new Error('offline');
+      },
+      replayStore: false,
+    });
+    expect(r.error).toBe('delegation_signature_invalid');
   });
 });

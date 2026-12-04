@@ -114,6 +114,7 @@ async function buildScenario(
     robotDid: robot.getDid(),
     hardwareKeyMultibase: robotKeyMb,
     attributes: ATTRS,
+    hardwareRootKeyMultibase: hwRoot.publicKeyMultibase(),
   });
   return { root, manufacturer, robot, robotPub, robotKeyMb, recognized, robotHwCred, authority };
 }

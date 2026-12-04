@@ -22,57 +22,17 @@
  * migration are out of scope for the open layer.
  */
 
-import * as crypto from 'crypto';
-
-import { verifyProof } from '../data-integrity';
 import type { Signer } from '../signer';
 import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
 import { RoboticsError } from './identity';
+import { type Keys, selfAttested, timeNs, verifyBound } from './verify';
+import { lifetimeMs } from '../lifetime';
 
 export const EMBODIMENT_TYPE = 'AgentEmbodimentCredential';
 
 function iso(d: Date): string {
   return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
-
-function parseIso(value: unknown): Date | undefined {
-  if (typeof value !== 'string' || !value) return undefined;
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/.exec(value);
-  if (!m) return undefined;
-  const ms = Date.UTC(
-    Number(m[1]),
-    Number(m[2]) - 1,
-    Number(m[3]),
-    Number(m[4]),
-    Number(m[5]),
-    Number(m[6])
-  );
-  if (Number.isNaN(ms)) return undefined;
-  return new Date(ms);
-}
-
-/**
- * Verify a typed embodiment credential: the expected type is present and the
- * proof verifies under `publicKey`. Returns { ok, subject }.
- */
-function verifyTyped(
-  credential: Record<string, unknown>,
-  publicKey: crypto.KeyObject,
-  expectedType: string
-): { ok: boolean; subject: Record<string, unknown> } {
-  const typeField = credential.type;
-  const types = Array.isArray(typeField) ? typeField : [typeField];
-  if (!types.includes(expectedType)) return { ok: false, subject: {} };
-
-  if (publicKey === null || publicKey === undefined) return { ok: false, subject: {} };
-  try {
-    if (!verifyProof(credential, publicKey)) return { ok: false, subject: {} };
-  } catch {
-    return { ok: false, subject: {} };
-  }
-  const subject = (credential.credentialSubject ?? {}) as Record<string, unknown>;
-  return { ok: true, subject };
 }
 
 // ---------------------------------------------------------------------------
@@ -121,51 +81,87 @@ export async function buildEmbodiment(
     credentialSubject: subject,
   };
   if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + opts.validSeconds * 1000));
+    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
   }
   return agentSigner.attachProof(credential);
 }
 
+export interface VerifyEmbodimentOptions {
+  /** Pins each body DID to its hardware root. */
+  bodyHardwareRoots?: Record<string, string>;
+  now?: Date | string;
+}
+
 /**
- * Verify an embodiment credential: the agent's proof and that the issuer is the
- * agent itself (a mind authorizes its own embodiment). Returns { ok, subject }.
+ * Verify an embodiment credential: the proof bound to the agent as issuer (a
+ * mind authorizes its own embodiment, so the issuer is credentialSubject.id),
+ * validFrom present and the window current, and body and bodyHardwareRoot
+ * non-empty (and pinned, when `bodyHardwareRoots` is given). Returns
+ * { ok, subject }.
  */
 export function verifyEmbodiment(
   credential: Record<string, unknown>,
-  agentPublicKey: crypto.KeyObject
+  agentKeys: Keys,
+  opts: VerifyEmbodimentOptions = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const { ok, subject } = verifyTyped(credential, agentPublicKey, EMBODIMENT_TYPE);
-  if (!ok) return { ok: false };
-  if (!subject.body || !subject.bodyHardwareRoot) return { ok: false };
-  if (credential.issuer !== subject.id) return { ok: false };
-  return { ok: true, subject };
+  const r = verifyBound(credential, agentKeys, EMBODIMENT_TYPE, 'from_required', opts.now);
+  if (!selfAttested(r)) return { ok: false };
+  const body = r.subject.body;
+  const root = r.subject.bodyHardwareRoot;
+  if (typeof body !== 'string' || !body || typeof root !== 'string' || !root) return { ok: false };
+  if (opts.bodyHardwareRoots !== undefined && opts.bodyHardwareRoots[body] !== root) {
+    return { ok: false };
+  }
+  return { ok: true, subject: r.subject };
 }
 
 export interface VerifyContinuityChainOptions {
   originBody?: string;
+  bodyHardwareRoots?: Record<string, string>;
+  now?: Date | string;
 }
 
 /**
  * Verify an ordered list of embodiment credentials forms a valid continuity
- * chain for one agent: every link verifies under the SAME agent key (the
- * persistent mind), each link's `fromBody` matches the previous link's `body`,
- * and (when given) the first `fromBody` is `originBody`. Returns
+ * chain: every link verifies under the same agent (the persistent mind), each
+ * link's `fromBody` matches the previous link's `body`, and (when given) the
+ * first `fromBody` is `originBody`. Links start in order; each earlier link
+ * must still have been valid when the next one started, and the last link at
+ * `now`. The verified links are then checked for forks. Returns
  * { ok, currentBody }.
  */
 export function verifyContinuityChain(
   embodiments: Array<Record<string, unknown>>,
-  agentPublicKey: crypto.KeyObject,
+  agentKeys: Keys,
   opts: VerifyContinuityChainOptions = {}
 ): { ok: boolean; currentBody?: string } {
   let expectedFrom = opts.originBody;
   let currentBody: string | undefined = opts.originBody;
-  for (const embodiment of embodiments) {
-    const { ok, subject } = verifyEmbodiment(embodiment, agentPublicKey);
+  let agent: string | undefined;
+  let prevStart: bigint | null = null;
+  for (let i = 0; i < embodiments.length; i++) {
+    const embodiment = embodiments[i];
+    let at: Date | string | undefined = opts.now;
+    if (i + 1 < embodiments.length) {
+      const next = embodiments[i + 1].validFrom;
+      if (typeof next !== 'string' || timeNs(next) === null) return { ok: false };
+      at = next;
+    }
+    const { ok, subject } = verifyEmbodiment(embodiment, agentKeys, {
+      bodyHardwareRoots: opts.bodyHardwareRoots,
+      now: at,
+    });
     if (!ok || subject === undefined) return { ok: false };
+    if (agent === undefined) agent = subject.id as string;
+    else if (subject.id !== agent) return { ok: false };
+    const t = timeNs(embodiment.validFrom);
+    if (t === null || (prevStart !== null && t < prevStart)) return { ok: false };
+    prevStart = t;
     if (expectedFrom !== undefined && subject.fromBody !== expectedFrom) return { ok: false };
     currentBody = subject.body as string;
     expectedFrom = currentBody;
   }
+  if (!checkNoFork(embodiments).ok) return { ok: false };
   return { ok: true, currentBody };
 }
 
@@ -183,13 +179,13 @@ export interface CheckNoForkConflict {
  * sets one window's end to the next window's start, which does not overlap.
  */
 function overlaps(
-  startA: Date,
-  endA: Date | undefined,
-  startB: Date,
-  endB: Date | undefined
+  startA: bigint,
+  endA: bigint | undefined,
+  startB: bigint,
+  endB: bigint | undefined
 ): boolean {
-  const aBeforeB = endA !== undefined && endA.getTime() <= startB.getTime();
-  const bBeforeA = endB !== undefined && endB.getTime() <= startA.getTime();
+  const aBeforeB = endA !== undefined && endA <= startB;
+  const bBeforeA = endB !== undefined && endB <= startA;
   return !(aBeforeB || bBeforeA);
 }
 
@@ -204,13 +200,19 @@ function overlaps(
 export function checkNoFork(
   embodiments: Array<Record<string, unknown>>
 ): { ok: boolean; conflict?: CheckNoForkConflict } {
-  const windows: Array<{ body: string; start: Date; end: Date | undefined }> = [];
+  const windows: Array<{ body: string; start: bigint; end: bigint | undefined }> = [];
   for (const embodiment of embodiments) {
     const subject = (embodiment.credentialSubject ?? {}) as Record<string, unknown>;
     const body = subject.body;
-    const start = parseIso(embodiment.validFrom);
-    if (typeof body !== 'string' || start === undefined) return { ok: false };
-    const end = parseIso(embodiment.validUntil); // undefined -> open-ended
+    const start = timeNs(embodiment.validFrom);
+    if (typeof body !== 'string' || !body || start === null) return { ok: false };
+    // A present end must be a strict time; only an absent end is open-ended.
+    let end: bigint | undefined;
+    if (embodiment.validUntil !== undefined) {
+      const e = timeNs(embodiment.validUntil);
+      if (e === null) return { ok: false };
+      end = e;
+    }
     windows.push({ body, start, end });
   }
 

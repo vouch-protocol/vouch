@@ -17,6 +17,7 @@ import {
   buildKillswitchCredential,
   verifyKillswitchCredential,
 } from '../src';
+import { kd } from './robotics-test-keys';
 
 describe('robot black box', () => {
   it('logs encrypted, hash-linked entries that verify and decrypt', () => {
@@ -59,15 +60,15 @@ describe('robot black box', () => {
       target: 'did:web:robot.example.com',
       reason: 'fault detected',
     });
-    expect(verifyKillswitchCredential(cred, pub).ok).toBe(true);
+    expect(verifyKillswitchCredential(cred, kd(cred, pub)).ok).toBe(true);
     expect(
-      verifyKillswitchCredential(cred, pub, {
+      verifyKillswitchCredential(cred, kd(cred, pub), {
         trustedAuthorities: new Set(['did:web:authority.example.com']),
       }).ok
     ).toBe(true);
     // An issuer outside the allowlist cannot trigger the stop.
     expect(
-      verifyKillswitchCredential(cred, pub, {
+      verifyKillswitchCredential(cred, kd(cred, pub), {
         trustedAuthorities: new Set(['did:web:other.example.com']),
       }).ok
     ).toBe(false);

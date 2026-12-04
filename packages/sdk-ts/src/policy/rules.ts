@@ -1,11 +1,15 @@
 /**
- * Vouch Shield rules: action / target / resource, with globs on resource.
+ * Policy rules: action / target / resource, with globs on resource.
  *
- * Faithful port of vouch/shield/rules.py; the two MUST agree verdict for
+ * Faithful port of vouch/policy/rules.py; the two MUST agree verdict for
  * verdict, and reason string for reason string, against
  * test-vectors/shield/cases.json.
  *
- * Shield matches on the same three fields a Vouch Credential binds in
+ * A rule block's `did` may be `"*"` (any issuer the policy's trust section
+ * accepted), and a rule's `action` or `target` may be `"*"` (any). Each rule
+ * may carry a consequence `tier`.
+ *
+ * The rules match on the same three fields a Vouch Credential binds in
  * `credentialSubject.intent`. The policy asks the question the evidence
  * answers, so there is no translation step in between where authority can
  * quietly widen.
@@ -38,7 +42,13 @@ export const REASON_MALFORMED_RULES = 'malformed rules';
 /** A pattern deeper than this is past legible, and bounds the backtracking. */
 const MAX_PATTERN_SEGMENTS = 64;
 
-const RULE_KEYS = new Set(['id', 'action', 'target', 'resource']);
+const RULE_KEYS = new Set(['id', 'action', 'target', 'resource', 'tier']);
+
+/** The wildcard a rule block's did, or a rule's action or target, may take. */
+export const ANY = '*';
+
+/** The consequence tiers a rule may name. */
+export const TIERS = ['routine', 'sensitive', 'critical'] as const;
 
 /** Raised when a rules document cannot be loaded. */
 export class RuleError extends Error {
@@ -48,19 +58,21 @@ export class RuleError extends Error {
   }
 }
 
-/** The result of a Shield check. `allow` is the whole answer. */
-export interface Decision {
+/** The rules' answer for one call. `allow` is the whole answer. */
+export interface RuleDecision {
   allow: boolean;
   reason: string;
   ruleId?: string;
+  tier?: string;
 }
 
-/** One allow entry. `action` and `target` match exactly; `resource` globs. */
+/** One allow entry. `action` and `target` match exactly (or `*`); `resource` globs. */
 export interface Rule {
   action: string;
   target: string;
   resource: string;
   id: string;
+  tier?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -211,7 +223,7 @@ export class RuleSet {
   }
 
   /** Decide one call. See the module comment for glob semantics. */
-  check(did: string, action: string, target: string, resource: string): Decision {
+  check(did: string, action: string, target: string, resource: string): RuleDecision {
     if (this.malformedReason !== undefined) {
       return { allow: false, reason: REASON_MALFORMED_RULES };
     }
@@ -221,8 +233,8 @@ export class RuleSet {
       return { allow: false, reason: REASON_INVALID_RESOURCE };
     }
 
-    const rules = this.byDid.get(did);
-    if (rules === undefined || rules.length === 0) {
+    const rules = [...(did !== ANY ? this.byDid.get(did) ?? [] : []), ...(this.byDid.get(ANY) ?? [])];
+    if (rules.length === 0) {
       return { allow: false, reason: REASON_UNKNOWN_DID };
     }
 
@@ -231,10 +243,10 @@ export class RuleSet {
     // not there".
     let actMatched = false;
     for (const rule of rules) {
-      if (rule.action !== action || rule.target !== target) continue;
+      if ((rule.action !== ANY && rule.action !== action) || (rule.target !== ANY && rule.target !== target)) continue;
       actMatched = true;
       if (resourceMatches(rule.resource, normalised)) {
-        return { allow: true, reason: ALLOWED, ruleId: rule.id };
+        return { allow: true, reason: ALLOWED, ruleId: rule.id, tier: rule.tier };
       }
     }
 
@@ -247,7 +259,7 @@ export class RuleSet {
 
 function denyAll(reason: string): RuleSet {
   // eslint-disable-next-line no-console
-  console.error(`Vouch Shield: denying all calls - ${reason}`);
+  console.error(`Vouch Protocol rules: denying all calls - ${reason}`);
   return new RuleSet(new Map(), reason);
 }
 
@@ -278,14 +290,13 @@ function loadRulesStrict(document: unknown, source: string): RuleSet {
 
   if (document.version !== 2) {
     throw new RuleError(
-      `unsupported rules version ${JSON.stringify(document.version)}; this Shield reads ` +
-        'version 2. See docs/design/shield-v2-and-protected-mcp.md for the format.',
+      `unsupported rules version ${JSON.stringify(document.version)}; this loader reads version 2`,
     );
   }
 
   const denyDefault = document.deny_default === undefined ? true : document.deny_default;
   if (denyDefault !== true) {
-    throw new RuleError('deny_default must be true; Shield has no allow-by-default mode');
+    throw new RuleError('deny_default must be true; there is no allow-by-default mode');
   }
 
   const rawRules = document.rules === undefined || document.rules === null ? [] : document.rules;
@@ -293,6 +304,22 @@ function loadRulesStrict(document: unknown, source: string): RuleSet {
     throw new RuleError('rules must be a list');
   }
 
+  return parseBlocks(rawRules, undefined, false);
+}
+
+/**
+ * The `rules` section of a policy: a list of `{did, allow}` blocks. An entry
+ * without `target` takes `defaultTarget`.
+ *
+ * @throws RuleError the section is malformed (a policy that does not load
+ *   stops the component, so nothing degrades to deny-all silently).
+ */
+export function loadPolicyRules(blocks: unknown, defaultTarget?: string): RuleSet {
+  if (!Array.isArray(blocks)) throw new RuleError('rules must be a list');
+  return parseBlocks(blocks, defaultTarget, true);
+}
+
+function parseBlocks(rawRules: unknown[], defaultTarget: string | undefined, strictDid: boolean): RuleSet {
   const byDid = new Map<string, Rule[]>();
   rawRules.forEach((block, blockIndex) => {
     if (!isPlainObject(block)) {
@@ -306,6 +333,9 @@ function loadRulesStrict(document: unknown, source: string): RuleSet {
     if (typeof did !== 'string' || did.length === 0) {
       throw new RuleError(`rules[${blockIndex}].did must be a non-empty string`);
     }
+    if (strictDid && did !== ANY && !did.startsWith('did:')) {
+      throw new RuleError(`rules[${blockIndex}].did must be a DID or "*"`);
+    }
 
     const allow = block.allow;
     if (!Array.isArray(allow)) {
@@ -313,16 +343,24 @@ function loadRulesStrict(document: unknown, source: string): RuleSet {
     }
 
     const parsed: Rule[] = [];
-    allow.forEach((entry, entryIndex) => {
+    allow.forEach((raw, entryIndex) => {
       const where = `rules[${blockIndex}].allow[${entryIndex}]`;
-      if (!isPlainObject(entry)) {
+      if (!isPlainObject(raw)) {
         throw new RuleError(`${where} must be a mapping`);
       }
-      const unknown = Object.keys(entry).filter((k) => !RULE_KEYS.has(k));
+      const unknown = Object.keys(raw).filter((k) => !RULE_KEYS.has(k));
       if (unknown.length > 0) {
         // A typo like 'resourse:' must not become an allow-anything rule by
         // having its constraint silently ignored.
         throw new RuleError(`${where} has unknown keys: ${unknown.sort()}`);
+      }
+      const entry: Record<string, unknown> = { ...raw };
+      if (!Object.prototype.hasOwnProperty.call(entry, 'target')) {
+        if (defaultTarget === undefined) {
+          if (strictDid) throw new RuleError(`${where} has no target and the policy has no top-level target`);
+        } else {
+          entry.target = defaultTarget;
+        }
       }
       for (const required of ['action', 'target', 'resource'] as const) {
         const value = entry[required];
@@ -334,11 +372,16 @@ function loadRulesStrict(document: unknown, source: string): RuleSet {
       if (rawId !== undefined && typeof rawId !== 'string') {
         throw new RuleError(`${where}.id must be a string`);
       }
+      const tier = entry.tier;
+      if (tier !== undefined && !(TIERS as readonly unknown[]).includes(tier)) {
+        throw new RuleError(`${where}.tier must be one of ${TIERS.join(', ')}`);
+      }
       parsed.push({
         action: entry.action as string,
         target: entry.target as string,
         resource: normalizePattern(entry.resource),
         id: (rawId as string) || `${did}#${entryIndex}`,
+        tier: tier as string | undefined,
       });
     });
 
@@ -370,7 +413,13 @@ export function parseRules(
   yamlParse?: (text: string) => unknown,
 ): RuleSet {
   const trimmed = text.trimStart();
-  const looksJson = trimmed.startsWith('{') || trimmed.startsWith('[');
+  // The file's extension, when `source` is a path, is a declaration of intent:
+  // .json is JSON and nothing else, .yaml and .yml are YAML. Anything else is
+  // read as JSON when it looks like JSON, else as YAML.
+  const lower = source.toLowerCase();
+  const asJson = lower.endsWith('.json');
+  const asYaml = lower.endsWith('.yaml') || lower.endsWith('.yml');
+  const looksJson = asJson || (!asYaml && (trimmed.startsWith('{') || trimmed.startsWith('[')));
 
   if (!looksJson) {
     if (!yamlParse) {
@@ -387,10 +436,21 @@ export function parseRules(
     }
   }
 
+  let parsed: unknown;
   try {
-    return loadRules(JSON.parse(text), source);
+    parsed = JSON.parse(text);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    // A name that does not declare JSON may still hold YAML (a flow mapping
+    // that is not valid JSON), as in the Python loader.
+    if (!asJson && yamlParse) {
+      try {
+        return loadRules(yamlParse(text), source);
+      } catch {
+        return denyAll(`${source}: parsed as neither JSON (${message}) nor YAML`);
+      }
+    }
     return denyAll(`${source}: invalid JSON: ${message}`);
   }
+  return loadRules(parsed, source);
 }

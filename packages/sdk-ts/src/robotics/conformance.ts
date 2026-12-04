@@ -23,12 +23,14 @@
 
 import * as crypto from 'crypto';
 
-import { verifyProof } from '../data-integrity';
 import { canonicalize } from '../jcs';
 import type { Signer } from '../signer';
 import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
+import { type Keys, sameJson, verifyRoboticsCredential } from './verify';
+
 import { RoboticsError } from './identity';
+import { lifetimeMs } from '../lifetime';
 
 export const CONFORMANCE_ATTESTATION_TYPE = 'RobotConformanceAttestation';
 
@@ -411,6 +413,8 @@ export interface ConformanceReport {
   /** How many requirements carry each citation provenance. */
   citations: Record<CitationStatus, number>;
   requirements: RequirementResult[];
+  /** The robot the report is about, when checkConformance was given one. */
+  robotDid?: string;
 }
 
 function types(credential: Record<string, unknown>): string[] {
@@ -469,9 +473,23 @@ function credentialSatisfies(
  */
 export function checkConformance(
   credentials: Array<Record<string, unknown>>,
-  profileId: string
+  profileId: string,
+  opts: { robotDid?: string } = {}
 ): ConformanceReport {
   const prof = profile(profileId);
+  const robotDid = opts.robotDid;
+  if (robotDid !== undefined && (typeof robotDid !== 'string' || !robotDid)) {
+    throw new RoboticsError('robotDid must be a non-empty DID string');
+  }
+  if (!Array.isArray(credentials)) throw new RoboticsError('credentials must be a list');
+  // With robotDid, only credentials about that robot count, so another robot's
+  // credential mixed into the set cannot fill a gap.
+  const presented = credentials.filter((c) => {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return false;
+    if (robotDid === undefined) return true;
+    const s = c.credentialSubject;
+    return !!s && typeof s === 'object' && !Array.isArray(s) && (s as Record<string, unknown>).id === robotDid;
+  });
   const results: RequirementResult[] = [];
   let satisfied = 0;
   const citations = {
@@ -480,7 +498,7 @@ export function checkConformance(
     [CITATION_DESCRIPTIVE]: 0,
   } as Record<CitationStatus, number>;
   for (const requirement of prof.requirements) {
-    const ok = credentials.some((c) => credentialSatisfies(c, requirement));
+    const ok = presented.some((c) => credentialSatisfies(c, requirement));
     if (ok) satisfied += 1;
     const citation = requirement.citation ?? CITATION_UNVERIFIED_SECONDARY;
     citations[citation] += 1;
@@ -497,7 +515,7 @@ export function checkConformance(
     results.push(result);
   }
   const total = prof.requirements.length;
-  return {
+  const report: ConformanceReport = {
     profileId,
     regime: prof.regime,
     version: prof.version,
@@ -507,6 +525,8 @@ export function checkConformance(
     citations,
     requirements: results,
   };
+  if (robotDid !== undefined) report.robotDid = robotDid;
+  return report;
 }
 
 /** Multibase SHA-256 of the JCS-canonical report, for binding into an attestation. */
@@ -571,29 +591,31 @@ export async function buildConformanceAttestation(
     credentialSubject: subject,
   };
   if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + opts.validSeconds * 1000));
+    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
   }
   return signer.attachProof(credential);
 }
 
 /**
- * Verify a conformance attestation: the issuer's proof and that the embedded
- * report matches its bound digest. Returns { ok, subject }.
+ * Verify a conformance attestation: the proof bound to the issuer, validFrom
+ * present and the window current, the embedded report matches its bound
+ * digest, the summary fields (profileId, regime, conforms, satisfiedCount,
+ * totalCount) equal the embedded report's, and conforms is a boolean. When
+ * given, the attestation must be about `robotDid` and from a trusted issuer.
+ * Returns { ok, subject }.
  */
 export function verifyConformanceAttestation(
   credential: Record<string, unknown>,
-  publicKey: crypto.KeyObject
+  keys: Keys,
+  opts: { robotDid?: string; trustedIssuers?: Set<string>; now?: Date | string } = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  if (!types(credential).includes(CONFORMANCE_ATTESTATION_TYPE)) return { ok: false };
-  if (publicKey === null || publicKey === undefined) return { ok: false };
-
-  try {
-    if (!verifyProof(credential, publicKey)) return { ok: false };
-  } catch {
-    return { ok: false };
-  }
-
-  const subject = (credential.credentialSubject ?? {}) as Record<string, unknown>;
+  const r = verifyRoboticsCredential(credential, keys, CONFORMANCE_ATTESTATION_TYPE, {
+    window: 'from_required',
+    now: opts.now,
+    trustedIssuers: opts.trustedIssuers,
+  });
+  if (!r.ok) return { ok: false };
+  const subject = r.subject;
   const embedded = subject.report;
   if (embedded === null || typeof embedded !== 'object' || Array.isArray(embedded)) {
     return { ok: false };
@@ -601,8 +623,13 @@ export function verifyConformanceAttestation(
   if (subject.reportDigest !== reportDigest(embedded as unknown as ConformanceReport)) {
     return { ok: false };
   }
-  if (subject.conforms !== (embedded as Record<string, unknown>).conforms) {
-    return { ok: false };
+  const e = embedded as Record<string, unknown>;
+  for (const name of ['profileId', 'regime', 'conforms', 'satisfiedCount', 'totalCount']) {
+    if (!sameJson(subject[name], e[name])) return { ok: false };
   }
+  if (typeof subject.conforms !== 'boolean') return { ok: false };
+  // A report bound to one robot cannot be attested as being about another.
+  if (Object.prototype.hasOwnProperty.call(e, 'robotDid') && e.robotDid !== subject.id) return { ok: false };
+  if (opts.robotDid !== undefined && subject.id !== opts.robotDid) return { ok: false };
   return { ok: true, subject };
 }

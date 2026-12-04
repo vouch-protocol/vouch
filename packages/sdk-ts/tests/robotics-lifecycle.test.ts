@@ -27,6 +27,7 @@ import {
   KEY_ROTATION_TYPE,
   DECOMMISSION_TYPE,
 } from '../src';
+import { kd } from './robotics-test-keys';
 
 const VECTOR = JSON.parse(
   fs.readFileSync(
@@ -52,7 +53,7 @@ const ROBOT = 'did:web:robot.example.com';
 describe('ownership transfer (cross-language interop)', () => {
   it('verifies the Python-generated ownership transfer credential', () => {
     const ownerKey = publicKeyFromJwk(VECTOR.ownership_transfer_owner_key);
-    const res = verifyOwnershipTransfer(VECTOR.ownership_transfer_credential, ownerKey);
+    const res = verifyOwnershipTransfer(VECTOR.ownership_transfer_credential, kd(VECTOR.ownership_transfer_credential, ownerKey));
     expect(res.ok).toBe(true);
     expect(res.subject?.fromOwner).toBe('did:web:owner-a.example.com');
     expect(res.subject?.toOwner).toBe('did:web:owner-b.example.com');
@@ -73,7 +74,7 @@ describe('key rotation (cross-language interop)', () => {
 describe('decommission (cross-language interop)', () => {
   it('verifies the Python-generated decommission credential', () => {
     const authorityKey = publicKeyFromJwk(VECTOR.decommission_authority_key);
-    const res = verifyDecommission(VECTOR.decommission_credential, authorityKey);
+    const res = verifyDecommission(VECTOR.decommission_credential, kd(VECTOR.decommission_credential, authorityKey));
     expect(res.ok).toBe(true);
     expect(res.subject?.reason).toBe('end of service life');
     expect(res.subject?.finalDisposition).toBe('recycled');
@@ -91,7 +92,7 @@ describe('ownership transfer round-trip', () => {
     const subject = cred.credentialSubject as Record<string, unknown>;
     expect(subject.fromOwner).toBe('did:web:owner-a.example.com');
     expect(subject.toOwner).toBe('did:web:owner-b.example.com');
-    const res = verifyOwnershipTransfer(cred, ownerA.pub);
+    const res = verifyOwnershipTransfer(cred, kd(cred, ownerA.pub));
     expect(res.ok).toBe(true);
   });
 
@@ -104,7 +105,7 @@ describe('ownership transfer round-trip', () => {
       toOwner: 'did:web:owner-b.example.com',
       fromOwner: 'did:web:owner-x.example.com',
     });
-    const res = verifyOwnershipTransfer(cred, ownerA.pub);
+    const res = verifyOwnershipTransfer(cred, kd(cred, ownerA.pub));
     expect(res.ok).toBe(false);
   });
 });
@@ -120,13 +121,14 @@ describe('custody chain', () => {
     const t2 = await buildOwnershipTransfer(ownerB.signer, {
       robotDid: ROBOT,
       toOwner: 'did:web:owner-c.example.com',
-      prevTransferId: 'transfer-1',
+      prevTransferId: t1.id as string,
     });
     const publicKeys: Record<string, crypto.KeyObject> = {
       'did:web:owner-a.example.com': ownerA.pub,
       'did:web:owner-b.example.com': ownerB.pub,
     };
     const res = verifyCustodyChain([t1, t2], publicKeys, {
+      robotDid: ROBOT,
       originOwner: 'did:web:owner-a.example.com',
     });
     expect(res.ok).toBe(true);
@@ -154,6 +156,7 @@ describe('custody chain', () => {
     };
     // t1.toOwner is owner-x, but t2.fromOwner is owner-b: the links do not join.
     const res = verifyCustodyChain([t1, t2], publicKeys, {
+      robotDid: ROBOT,
       originOwner: 'did:web:owner-a.example.com',
     });
     expect(res.ok).toBe(false);
@@ -194,7 +197,7 @@ describe('key rotation round-trip and history', () => {
       [k0.multikey]: k0.pub,
       [k1.multikey]: k1.pub,
     };
-    const res = verifyKeyHistory([r1, r2], k0.multikey, publicKeys);
+    const res = verifyKeyHistory([r1, r2], k0.multikey);
     expect(res.ok).toBe(true);
     expect(res.currentKey).toBe(k2.multikey);
   });
@@ -218,7 +221,7 @@ describe('key rotation round-trip and history', () => {
       [k1.multikey]: k1.pub,
       [k2.multikey]: k2.pub,
     };
-    const res = verifyKeyHistory([r1, r2], k0.multikey, publicKeys);
+    const res = verifyKeyHistory([r1, r2], k0.multikey);
     expect(res.ok).toBe(false);
   });
 });
@@ -232,7 +235,7 @@ describe('decommission round-trip and trusted authorities', () => {
       finalDisposition: 'recycled',
     });
     expect(cred.type as string[]).toContain(DECOMMISSION_TYPE);
-    const res = verifyDecommission(cred, authority.pub);
+    const res = verifyDecommission(cred, kd(cred, authority.pub));
     expect(res.ok).toBe(true);
     expect(res.subject?.decommissionedBy).toBe('did:web:authority.example.com');
   });
@@ -243,7 +246,7 @@ describe('decommission round-trip and trusted authorities', () => {
       robotDid: ROBOT,
       reason: 'end of service life',
     });
-    const res = verifyDecommission(cred, authority.pub, {
+    const res = verifyDecommission(cred, kd(cred, authority.pub), {
       trustedAuthorities: new Set(['did:web:authority.example.com']),
     });
     expect(res.ok).toBe(true);
@@ -255,7 +258,7 @@ describe('decommission round-trip and trusted authorities', () => {
       robotDid: ROBOT,
       reason: 'unauthorized retirement',
     });
-    const res = verifyDecommission(cred, rogue.pub, {
+    const res = verifyDecommission(cred, kd(cred, rogue.pub), {
       trustedAuthorities: new Set(['did:web:authority.example.com']),
     });
     expect(res.ok).toBe(false);

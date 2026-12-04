@@ -24,11 +24,12 @@
 
 import * as crypto from 'crypto';
 
-import { verifyProof } from '../data-integrity';
 import type { Signer } from '../signer';
 import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
 import { RoboticsError } from './identity';
+import { type Keys, timeNs, verifyBound } from './verify';
+import { lifetimeMs } from '../lifetime';
 
 export const CUSTODY_HANDOFF_TYPE = 'CustodyHandoffCredential';
 
@@ -36,48 +37,35 @@ function iso(d: Date): string {
   return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-function parseIso(value: unknown): Date | undefined {
-  if (typeof value !== 'string' || !value) return undefined;
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/.exec(value);
-  if (!m) return undefined;
-  const ms = Date.UTC(
-    Number(m[1]),
-    Number(m[2]) - 1,
-    Number(m[3]),
-    Number(m[4]),
-    Number(m[5]),
-    Number(m[6])
-  );
-  if (Number.isNaN(ms)) return undefined;
-  return new Date(ms);
-}
-
-/**
- * Verify a typed custody credential: the expected type is present and the proof
- * verifies under `publicKey`. Returns { ok, subject }.
- */
-function verifyTyped(
-  credential: Record<string, unknown>,
-  publicKey: crypto.KeyObject,
-  expectedType: string
-): { ok: boolean; subject: Record<string, unknown> } {
-  const typeField = credential.type;
-  const types = Array.isArray(typeField) ? typeField : [typeField];
-  if (!types.includes(expectedType)) return { ok: false, subject: {} };
-
-  if (publicKey === null || publicKey === undefined) return { ok: false, subject: {} };
-  try {
-    if (!verifyProof(credential, publicKey)) return { ok: false, subject: {} };
-  } catch {
-    return { ok: false, subject: {} };
-  }
-  const subject = (credential.credentialSubject ?? {}) as Record<string, unknown>;
-  return { ok: true, subject };
+function nonEmpty(v: unknown): v is string {
+  return typeof v === 'string' && v.length > 0;
 }
 
 // ---------------------------------------------------------------------------
 // Handoff credential + custody chain
 // ---------------------------------------------------------------------------
+
+/** The releasing actor's signed release of a task. */
+export const CUSTODY_RELEASE_TYPE = 'CustodyReleaseCredential';
+
+/**
+ * Build a signed custody release by the signer (the releasing actor) of
+ * `taskId` to `toActor`, dated `releasedAt` (default now).
+ */
+export async function buildRelease(
+  releaserSigner: Signer,
+  opts: { taskId: string; toActor: string; releasedAt?: Date }
+): Promise<Record<string, unknown>> {
+  if (!opts.taskId || !opts.toActor) throw new RoboticsError('taskId and toActor are required');
+  const did = releaserSigner.getDid();
+  return releaserSigner.attachProof({
+    '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
+    type: ['VerifiableCredential', CUSTODY_RELEASE_TYPE],
+    issuer: did,
+    validFrom: iso(opts.releasedAt ?? new Date()),
+    credentialSubject: { id: opts.taskId, fromActor: did, toActor: opts.toActor },
+  });
+}
 
 export interface BuildHandoffOptions {
   taskId: string;
@@ -86,15 +74,19 @@ export interface BuildHandoffOptions {
   condition?: string;
   handoffAt?: Date;
   validSeconds?: number;
+  /** The releasing actor's signed {@link buildRelease} (a chain verifier requires it). */
+  release?: Record<string, unknown>;
+  /** The previous handoff's `id`. */
+  prevHandoffId?: string;
+  /** This handoff's `id`; a urn:uuid is generated when omitted. */
+  credentialId?: string;
 }
 
 /**
  * Build a signed custody handoff: the receiving actor `toActor` accepts custody
  * of `taskId` from `fromActor`, signed by the receiver (the party taking
  * responsibility). `condition` optionally attests the state of the task or
- * object as received (for example a status, a quantity, or a hash of an
- * inspection), which lets a later state change be localized to a hop.
- * `fromActor` and `toActor` may be human or robot DIDs.
+ * object as received, which lets a later state change be localized to a hop.
  */
 export async function buildHandoff(
   receiverSigner: Signer,
@@ -109,63 +101,157 @@ export async function buildHandoff(
     fromActor: opts.fromActor,
     toActor: opts.toActor,
   };
-  if (opts.condition !== undefined) {
-    subject.condition = opts.condition;
-  }
-
+  if (opts.condition !== undefined) subject.condition = opts.condition;
+  if (opts.release !== undefined) subject.release = opts.release;
+  if (opts.prevHandoffId !== undefined) subject.prevHandoffId = opts.prevHandoffId;
   const credential: Record<string, unknown> = {
     '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
+    id: opts.credentialId ?? `urn:uuid:${crypto.randomUUID()}`,
     type: ['VerifiableCredential', CUSTODY_HANDOFF_TYPE],
     issuer: opts.toActor,
     validFrom: iso(issued),
     credentialSubject: subject,
   };
   if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + opts.validSeconds * 1000));
+    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
   }
   return receiverSigner.attachProof(credential);
 }
 
+function releaseOk(
+  subject: Record<string, unknown>,
+  releaserKeys: Keys,
+  now: Date | string | undefined,
+  fromActor?: string
+): boolean {
+  const r = verifyBound(subject.release, releaserKeys, CUSTODY_RELEASE_TYPE, 'from_required', now, {
+    issuerDid: fromActor ?? null,
+  });
+  if (!r.ok) return false;
+  return (
+    subject.fromActor === r.issuer &&
+    r.subject.fromActor === r.issuer &&
+    r.subject.id === subject.id &&
+    r.subject.toActor === subject.toActor
+  );
+}
+
+export interface VerifyHandoffOptions {
+  /** When given, the handoff must be for this task. */
+  taskId?: string;
+  /** Key source for the releasing actor; giving one requires the release. */
+  releaserKeys?: Keys;
+  /** Require the releasing actor's signed release. */
+  requireRelease?: boolean;
+  now?: Date | string;
+  /**
+   * The releasing actor the caller expects. The release must be signed by it;
+   * with no releaser key a did:key releaser verifies only when this names it.
+   */
+  fromActor?: string;
+  /**
+   * The receiver the caller expects. With no receiver key, a did:key receiver
+   * verifies only when it is this DID or (with `fromActor`) the receiver the
+   * pinned releaser's verified release names.
+   */
+  toActor?: string;
+}
+
 /**
- * Verify a custody handoff: the receiver's proof and that the issuer is the
- * receiving actor (a party attests its own acceptance of custody). Returns
- * { ok, subject }.
+ * Verify a custody handoff: the receiver's proof bound to the issuer, the
+ * issuer is the receiving actor (toActor), id / fromActor / toActor are
+ * non-empty strings, and the window is current (validFrom required). With
+ * options, the task is pinned and the embedded release must be signed by the
+ * fromActor and name the same task and receiver. Returns { ok, subject }.
  */
 export function verifyHandoff(
   credential: Record<string, unknown>,
-  receiverPublicKey: crypto.KeyObject
+  receiverKeys: Keys,
+  opts: VerifyHandoffOptions = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const { ok, subject } = verifyTyped(credential, receiverPublicKey, CUSTODY_HANDOFF_TYPE);
-  if (!ok) return { ok: false };
-  if (!subject.fromActor || !subject.toActor) return { ok: false };
-  if (credential.issuer !== subject.toActor) return { ok: false };
-  return { ok: true, subject };
+  const releaserKeys = opts.releaserKeys !== undefined ? opts.releaserKeys : receiverKeys;
+  let receiverPin: string | undefined = opts.toActor;
+  if (receiverPin === undefined && opts.fromActor !== undefined && credential && typeof credential === 'object') {
+    const raw = credential.credentialSubject;
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const rel = verifyBound((raw as Record<string, unknown>).release, releaserKeys, CUSTODY_RELEASE_TYPE, 'from_required', opts.now, {
+        issuerDid: opts.fromActor,
+      });
+      if (rel.ok && rel.subject.fromActor === rel.issuer && typeof rel.subject.toActor === 'string') {
+        receiverPin = rel.subject.toActor;
+      }
+    }
+  }
+  const r = verifyBound(credential, receiverKeys, CUSTODY_HANDOFF_TYPE, 'from_required', opts.now, {
+    issuerDid: receiverPin ?? null,
+  });
+  if (!r.ok) return { ok: false };
+  const s = r.subject;
+  if (!nonEmpty(s.id) || !nonEmpty(s.fromActor) || !nonEmpty(s.toActor)) return { ok: false };
+  if (s.toActor !== r.issuer) return { ok: false };
+  if (opts.taskId !== undefined && s.id !== opts.taskId) return { ok: false };
+  if (opts.fromActor !== undefined && s.fromActor !== opts.fromActor) return { ok: false };
+  if (opts.requireRelease || opts.releaserKeys !== undefined || opts.fromActor !== undefined) {
+    if (!releaseOk(s, releaserKeys, opts.now, opts.fromActor)) return { ok: false };
+  }
+  return { ok: true, subject: s };
 }
 
 export interface VerifyHandoffChainOptions {
+  /** Required: the chain must be for this task. */
+  taskId: string;
+  /** Required: the first holder. Without it the chain proves nothing. */
   originActor?: string;
+  requireRelease?: boolean;
+  now?: Date | string;
 }
 
 /**
- * Verify an ordered list of handoff credentials forms a valid custody chain:
- * each handoff verifies under its receiver's key, every link's toActor matches
- * the next link's fromActor, and (when given) the first fromActor is
- * `originActor`. `publicKeys` maps an actor DID (human or robot) to its key.
- * Returns { ok, currentHolder }.
+ * Verify an ordered list of handoff credentials forms a valid custody chain for
+ * `taskId`: every handoff verifies under its receiver's key and (with
+ * `requireRelease`) carries a release signed by its releasing actor (keys for
+ * both from `publicKeys`); each toActor matches the next link's fromActor; each
+ * link after the first names the previous link's `id` as `prevHandoffId`;
+ * links are in time order; and the first fromActor is `originActor`
+ * (required: with no known first holder anyone could hand the task from
+ * themselves). Each earlier link must still have been valid when the next
+ * began, and the last at `now`. Each link's releaser is pinned (the origin,
+ * then each toActor), so did:key actors verify under their own keys even when
+ * `publicKeys` has no entry for them. Returns { ok, currentHolder }.
  */
 export function verifyHandoffChain(
   handoffs: Array<Record<string, unknown>>,
-  publicKeys: Record<string, crypto.KeyObject>,
-  opts: VerifyHandoffChainOptions = {}
+  publicKeys: Keys,
+  opts: VerifyHandoffChainOptions
 ): { ok: boolean; currentHolder?: string } {
-  let expectedFrom = opts.originActor;
+  if (!opts || !nonEmpty(opts.taskId) || !Array.isArray(handoffs)) return { ok: false };
+  if (!nonEmpty(opts.originActor)) return { ok: false };
+  let expectedFrom: string = opts.originActor;
   let currentHolder: string | undefined = opts.originActor;
-  for (const handoff of handoffs) {
-    const receiver = handoff.issuer;
-    if (typeof receiver !== 'string' || !(receiver in publicKeys)) return { ok: false };
-    const { ok, subject } = verifyHandoff(handoff, publicKeys[receiver]);
+  let prevId: string | null = null;
+  let prevTime: bigint | null = null;
+  for (let i = 0; i < handoffs.length; i++) {
+    const handoff = handoffs[i];
+    let at: Date | string | undefined = opts.now;
+    if (i + 1 < handoffs.length) {
+      const next = handoffs[i + 1].validFrom;
+      if (typeof next !== 'string' || timeNs(next) === null) return { ok: false };
+      at = next;
+    }
+    const { ok, subject } = verifyHandoff(handoff, publicKeys, {
+      taskId: opts.taskId,
+      releaserKeys: opts.requireRelease ? publicKeys : undefined,
+      requireRelease: opts.requireRelease,
+      now: at,
+      fromActor: opts.requireRelease ? expectedFrom : undefined,
+    });
     if (!ok || subject === undefined) return { ok: false };
-    if (expectedFrom !== undefined && subject.fromActor !== expectedFrom) return { ok: false };
+    if (subject.fromActor !== expectedFrom) return { ok: false };
+    const t = timeNs(handoff.validFrom);
+    if (t === null || (prevTime !== null && t < prevTime)) return { ok: false };
+    prevTime = t;
+    if (i > 0 && (prevId === null || subject.prevHandoffId !== prevId)) return { ok: false };
+    prevId = nonEmpty(handoff.id) ? handoff.id : null;
     currentHolder = subject.toActor as string;
     expectedFrom = currentHolder;
   }
@@ -185,13 +271,13 @@ export function holderAt(
   handoffs: Array<Record<string, unknown>>,
   at: string
 ): string | null {
-  const when = parseIso(at);
-  if (when === undefined) return null;
+  const when = timeNs(at);
+  if (when === null) return null;
   let holder: string | null = null;
   for (const handoff of handoffs) {
-    const start = parseIso(handoff.validFrom);
+    const start = timeNs(handoff.validFrom);
     const subject = (handoff.credentialSubject ?? {}) as Record<string, unknown>;
-    if (start !== undefined && start.getTime() <= when.getTime()) {
+    if (start !== null && start <= when) {
       holder = (subject.toActor as string | undefined) ?? null;
     }
   }

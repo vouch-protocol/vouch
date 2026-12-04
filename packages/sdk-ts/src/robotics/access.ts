@@ -21,65 +21,18 @@
 
 import * as crypto from 'crypto';
 
-import { verifyProof } from '../data-integrity';
 import type { Signer } from '../signer';
 import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
 import { RoboticsError } from './identity';
+import { type Keys, noKeySource, nowNs, selfAttested, timeNs, verifyBound, verifyRoboticsCredential } from './verify';
+import { lifetimeMs } from '../lifetime';
 
 export const ACCESS_GRANT_TYPE = 'InfrastructureAccessGrant';
 export const ACCESS_REQUEST_TYPE = 'InfrastructureAccessRequest';
 
 function iso(d: Date): string {
   return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
-
-function parseIso(value: unknown): Date | undefined {
-  if (typeof value !== 'string' || !value) return undefined;
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/.exec(value);
-  if (!m) return undefined;
-  const ms = Date.UTC(
-    Number(m[1]),
-    Number(m[2]) - 1,
-    Number(m[3]),
-    Number(m[4]),
-    Number(m[5]),
-    Number(m[6])
-  );
-  if (Number.isNaN(ms)) return undefined;
-  return new Date(ms);
-}
-
-/**
- * Verify a typed access credential: the expected type is present and the proof
- * verifies under `publicKey`. Returns { ok, subject }.
- */
-function verifyTyped(
-  credential: Record<string, unknown>,
-  publicKey: crypto.KeyObject,
-  expectedType: string
-): { ok: boolean; subject: Record<string, unknown> } {
-  const typeField = credential.type;
-  const types = Array.isArray(typeField) ? typeField : [typeField];
-  if (!types.includes(expectedType)) return { ok: false, subject: {} };
-
-  if (publicKey === null || publicKey === undefined) return { ok: false, subject: {} };
-  try {
-    if (!verifyProof(credential, publicKey)) return { ok: false, subject: {} };
-  } catch {
-    return { ok: false, subject: {} };
-  }
-  const subject = (credential.credentialSubject ?? {}) as Record<string, unknown>;
-  return { ok: true, subject };
-}
-
-function withinWindow(credential: Record<string, unknown>, now?: Date): boolean {
-  const at = now ?? new Date();
-  const start = parseIso(credential.validFrom);
-  const end = parseIso(credential.validUntil);
-  if (start !== undefined && at.getTime() < start.getTime()) return false;
-  if (end !== undefined && at.getTime() > end.getTime()) return false;
-  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -125,25 +78,34 @@ export async function buildAccessGrant(
     type: ['VerifiableCredential', ACCESS_GRANT_TYPE],
     issuer: operatorSigner.getDid(),
     validFrom: iso(issued),
-    validUntil: iso(new Date(issued.getTime() + opts.validSeconds * 1000)),
+    validUntil: iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds))),
     credentialSubject: subject,
   };
   return operatorSigner.attachProof(credential);
 }
 
 /**
- * Verify an access grant: the operator's proof and that the grant is within its
- * validity window at `now`. Returns { ok, subject }.
+ * Verify an access grant: the proof bound to the operator as issuer, both
+ * window bounds present and current at `now`, a non-empty resource and a
+ * non-empty list of string operations. Returns { ok, subject }.
  */
 export function verifyAccessGrant(
   grant: Record<string, unknown>,
-  operatorPublicKey: crypto.KeyObject,
-  opts: { now?: Date } = {}
+  operatorKeys: Keys,
+  opts: { now?: Date | string; trustedOperators?: Set<string> } = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const { ok, subject } = verifyTyped(grant, operatorPublicKey, ACCESS_GRANT_TYPE);
-  if (!ok) return { ok: false };
-  if (!subject.resource || !subject.operations) return { ok: false };
-  if (!withinWindow(grant, opts.now)) return { ok: false };
+  const r = verifyRoboticsCredential(grant, operatorKeys, ACCESS_GRANT_TYPE, {
+    window: 'required',
+    now: opts.now,
+    trustedIssuers: opts.trustedOperators,
+  });
+  if (!r.ok) return { ok: false };
+  const subject = r.subject;
+  if (typeof subject.resource !== 'string' || !subject.resource) return { ok: false };
+  const ops = subject.operations;
+  if (!Array.isArray(ops) || ops.length === 0 || !ops.every((o) => typeof o === 'string')) {
+    return { ok: false };
+  }
   return { ok: true, subject };
 }
 
@@ -155,12 +117,14 @@ export interface BuildAccessRequestOptions {
   robotDid: string;
   resource: string;
   operation: string;
+  /** A one-time value the resource remembers to refuse a replay (default: a UUID). */
+  nonce?: string;
   requestedAt?: Date;
 }
 
 /**
  * Build a signed access request: the robot requests to perform `operation` on
- * `resource`. Signed by the robot.
+ * `resource`. Signed by the robot. The request carries a one-time nonce.
  */
 export async function buildAccessRequest(
   robotSigner: Signer,
@@ -174,6 +138,7 @@ export async function buildAccessRequest(
     id: opts.robotDid,
     resource: opts.resource,
     operation: opts.operation,
+    nonce: opts.nonce ?? crypto.randomUUID(),
   };
   const credential: Record<string, unknown> = {
     '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
@@ -194,35 +159,69 @@ export interface AuthorizeResult {
   reasons: string[];
 }
 
+/** How old an access request may be by default (seconds). */
+export const DEFAULT_MAX_REQUEST_AGE_SECONDS = 60;
+
+export interface AuthorizeAccessOptions {
+  now?: Date | string;
+  /** Required: nonces already used; the request's nonce is added on allow. */
+  seenNonces: Set<string>;
+  maxRequestAgeSeconds?: number;
+  clockSkewSeconds?: number;
+  /** With no operator key, the grant verifies only when its did:key operator is in this set. */
+  trustedOperators?: Set<string>;
+}
+
 /**
- * Decide, offline, whether to allow the requested access. The grant must verify
- * under the operator's key and be in window, the request must verify under the
- * robot's key, the grant and request must name the same robot and resource, and
- * the requested operation must be permitted by the grant. Returns an
- * AuthorizeResult with the reasons for any refusal.
+ * Decide, offline, whether to allow the requested access. The grant must
+ * verify bound to the operator and be in window; the request must verify bound
+ * to the robot as issuer (and name it as subject), be no older than the age
+ * limit and not from the future, and carry an unseen nonce; the grant and
+ * request must name the same robot and resource; and the requested operation
+ * must be permitted by the grant. Returns an AuthorizeResult with the reasons
+ * for any refusal.
  */
 export function authorizeAccess(
   grant: Record<string, unknown>,
   request: Record<string, unknown>,
-  operatorPublicKey: crypto.KeyObject,
-  robotPublicKey: crypto.KeyObject,
-  opts: { now?: Date } = {}
+  operatorKeys: Keys,
+  robotKeys: Keys,
+  opts: AuthorizeAccessOptions
 ): AuthorizeResult {
   const reasons: string[] = [];
-
-  const grantRes = verifyAccessGrant(grant, operatorPublicKey, { now: opts.now });
+  if (!opts || !(opts.seenNonces instanceof Set)) {
+    throw new RoboticsError('seenNonces is required (replay protection)');
+  }
+  const now = nowNs(opts.now);
+  const grantRes = verifyAccessGrant(grant, operatorKeys, {
+    now: opts.now ?? new Date(Number(now / 1_000_000n)),
+    trustedOperators: opts.trustedOperators,
+  });
   if (!grantRes.ok || grantRes.subject === undefined) {
     reasons.push('grant invalid or out of window');
     return { ok: false, reasons };
   }
   const grantSubject = grantRes.subject;
-
-  const req = verifyTyped(request, robotPublicKey, ACCESS_REQUEST_TYPE);
-  if (!req.ok || request.issuer !== req.subject.id) {
+  // With no robot key, only the robot the verified grant names may sign the request.
+  const granted = grantSubject.id;
+  const req = verifyBound(request, robotKeys, ACCESS_REQUEST_TYPE, 'from_required', opts.now, {
+    issuerDid: typeof granted === 'string' && noKeySource(robotKeys) ? granted : null,
+  });
+  if (!selfAttested(req)) {
     reasons.push('request invalid');
     return { ok: false, reasons };
   }
   const reqSubject = req.subject;
+  const second = 1_000_000_000n;
+  const skew = BigInt(opts.clockSkewSeconds ?? 30) * second;
+  const maxAge = BigInt(opts.maxRequestAgeSeconds ?? DEFAULT_MAX_REQUEST_AGE_SECONDS) * second;
+  const issued = timeNs(request.validFrom);
+  if (issued === null || issued > now + skew) reasons.push('request is dated in the future');
+  else if (now - issued > maxAge + skew) reasons.push('request is too old');
+  const nonce = reqSubject.nonce;
+  if (typeof nonce !== 'string' || !nonce) reasons.push('request carries no nonce');
+  else if (opts.seenNonces.has(nonce)) reasons.push('request was already used (replay)');
+  if (reasons.length > 0) return { ok: false, reasons };
 
   if (grantSubject.id !== reqSubject.id) {
     reasons.push('grant and request name different robots');
@@ -231,10 +230,10 @@ export function authorizeAccess(
     reasons.push('grant and request name different resources');
   }
   const operations = (grantSubject.operations as string[] | undefined) ?? [];
-  if (!operations.includes(reqSubject.operation as string)) {
+  if (typeof reqSubject.operation !== 'string' || !operations.includes(reqSubject.operation)) {
     reasons.push('operation not permitted by the grant');
   }
-
+  if (reasons.length === 0) opts.seenNonces.add(nonce as string);
   return { ok: reasons.length === 0, reasons };
 }
 

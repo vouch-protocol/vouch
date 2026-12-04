@@ -26,11 +26,12 @@
 
 import * as crypto from 'crypto';
 
-import { verifyProof } from '../data-integrity';
 import type { Signer } from '../signer';
 import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
 import { RoboticsError } from './identity';
+import { type Keys, selfAttested, verifyBound } from './verify';
+import { lifetimeMs } from '../lifetime';
 
 export const CONSENT_EVIDENCE_TYPE = 'BystanderConsentEvidence';
 export const CONSENT_TOKEN_TYPE = 'BystanderConsentToken';
@@ -52,22 +53,6 @@ function iso(d: Date): string {
   return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-function parseIso(value: unknown): Date | undefined {
-  if (typeof value !== 'string' || !value) return undefined;
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/.exec(value);
-  if (!m) return undefined;
-  const ms = Date.UTC(
-    Number(m[1]),
-    Number(m[2]) - 1,
-    Number(m[3]),
-    Number(m[4]),
-    Number(m[5]),
-    Number(m[6])
-  );
-  if (Number.isNaN(ms)) return undefined;
-  return new Date(ms);
-}
-
 /** Return the multibase (base64url) SHA-256 of a raw capture. */
 export function hashCapture(capture: Uint8Array): string {
   if (!(capture instanceof Uint8Array) && !Buffer.isBuffer(capture)) {
@@ -86,38 +71,6 @@ function tokenRef(token: Record<string, unknown>): string {
     throw new RoboticsError('consent token is missing a proof value');
   }
   return ref;
-}
-
-function withinWindow(credential: Record<string, unknown>, now?: Date): boolean {
-  const at = now ?? new Date();
-  const start = parseIso(credential.validFrom);
-  const end = parseIso(credential.validUntil);
-  if (start !== undefined && at.getTime() < start.getTime()) return false;
-  if (end !== undefined && at.getTime() > end.getTime()) return false;
-  return true;
-}
-
-/**
- * Verify a typed consent credential: the expected type is present and the proof
- * verifies under `publicKey`. Returns { ok, subject }.
- */
-function verifyTyped(
-  credential: Record<string, unknown>,
-  publicKey: crypto.KeyObject,
-  expectedType: string
-): { ok: boolean; subject: Record<string, unknown> } {
-  const typeField = credential.type;
-  const types = Array.isArray(typeField) ? typeField : [typeField];
-  if (!types.includes(expectedType)) return { ok: false, subject: {} };
-
-  if (publicKey === null || publicKey === undefined) return { ok: false, subject: {} };
-  try {
-    if (!verifyProof(credential, publicKey)) return { ok: false, subject: {} };
-  } catch {
-    return { ok: false, subject: {} };
-  }
-  const subject = (credential.credentialSubject ?? {}) as Record<string, unknown>;
-  return { ok: true, subject };
 }
 
 // ---------------------------------------------------------------------------
@@ -165,29 +118,28 @@ export async function buildConsentToken(
     credentialSubject: subject,
   };
   if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + opts.validSeconds * 1000));
+    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
   }
   return bystanderSigner.attachProof(credential);
 }
 
 /**
- * Verify a BystanderConsentToken: the bystander's proof, that the issuer is the
- * bystander, and that the token is bound to this capture and this robot and is
- * within its window. Returns { ok, subject }.
+ * Verify a BystanderConsentToken: the proof bound to the bystander as issuer
+ * (who must also be credentialSubject.id), validFrom present and the window
+ * current at `now`, and the token bound to this capture and this robot.
+ * Returns { ok, subject }.
  */
 export function verifyConsentToken(
   token: Record<string, unknown>,
-  bystanderPublicKey: crypto.KeyObject,
-  opts: { captureHash: string; robotDid: string; now?: Date }
+  bystanderKeys: Keys,
+  opts: { captureHash: string; robotDid: string; now?: Date | string }
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const { ok, subject } = verifyTyped(token, bystanderPublicKey, CONSENT_TOKEN_TYPE);
-  if (!ok) return { ok: false };
-  if (token.issuer !== subject.id) return { ok: false };
-  if (subject.captureHash !== opts.captureHash || subject.robotDid !== opts.robotDid) {
+  const r = verifyBound(token, bystanderKeys, CONSENT_TOKEN_TYPE, 'from_required', opts.now);
+  if (!selfAttested(r)) return { ok: false };
+  if (r.subject.captureHash !== opts.captureHash || r.subject.robotDid !== opts.robotDid) {
     return { ok: false };
   }
-  if (!withinWindow(token, opts.now)) return { ok: false };
-  return { ok: true, subject };
+  return { ok: true, subject: r.subject };
 }
 
 // ---------------------------------------------------------------------------
@@ -250,39 +202,39 @@ export async function buildConsentEvidence(
     credentialSubject: subject,
   };
   if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(start.getTime() + opts.validSeconds * 1000));
+    credential.validUntil = iso(new Date(start.getTime() + lifetimeMs(opts.validSeconds)));
   }
   return robotSigner.attachProof(credential);
 }
 
 /**
- * Verify a BystanderConsentEvidence credential: the robot's proof, that the
- * issuer is the robot, and that the basis is accepted. When `capture` is
- * supplied, its hash must reproduce the attested capture hash. When
- * `consentTokens` and `bystanderKeys` (a map of bystander DID to key) are
- * supplied, every token must verify, be bound to this capture and this robot,
- * and match a committed reference, and an explicit-consent evidence must carry
- * at least one token. Returns { ok, subject }.
+ * Verify a BystanderConsentEvidence credential: the proof bound to the robot as
+ * issuer (who must also be credentialSubject.id), validFrom present and the
+ * window current, and an accepted basis. When `capture` is supplied, its hash
+ * must reproduce the attested capture hash. Explicit consent needs
+ * `consentTokens` and `bystanderKeys`: every token must verify bound to its
+ * bystander, be bound to this capture and this robot, match a committed
+ * reference, and together the tokens must cover every reference. Returns
+ * { ok, subject }.
  */
 export function verifyConsentEvidence(
   evidence: Record<string, unknown>,
-  robotPublicKey: crypto.KeyObject,
+  robotKeys: Keys,
   opts: {
     capture?: Uint8Array;
     consentTokens?: Array<Record<string, unknown>>;
-    bystanderKeys?: Record<string, crypto.KeyObject>;
-    now?: Date;
+    bystanderKeys?: Record<string, crypto.KeyObject | Uint8Array>;
+    now?: Date | string;
   } = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const { ok, subject } = verifyTyped(evidence, robotPublicKey, CONSENT_EVIDENCE_TYPE);
-  if (!ok) return { ok: false };
-  if (evidence.issuer !== subject.id) return { ok: false };
+  const r = verifyBound(evidence, robotKeys, CONSENT_EVIDENCE_TYPE, 'from_required', opts.now);
+  if (!selfAttested(r)) return { ok: false };
+  const subject = r.subject;
   if (typeof subject.basis !== 'string' || !CONSENT_BASES.has(subject.basis)) {
     return { ok: false };
   }
   const captureHash = subject.captureHash;
   if (!captureHash || typeof captureHash !== 'string') return { ok: false };
-
   if (opts.capture !== undefined) {
     try {
       if (hashCapture(opts.capture) !== captureHash) return { ok: false };
@@ -291,23 +243,36 @@ export function verifyConsentEvidence(
       throw e;
     }
   }
-
-  const refs = (subject.consentTokenRefs as string[] | undefined) ?? [];
-  if (subject.basis === 'explicit-consent' && refs.length === 0) return { ok: false };
-
+  let refs: string[] = [];
+  if (subject.consentTokenRefs !== undefined) {
+    const raw = subject.consentTokenRefs;
+    if (!Array.isArray(raw) || !raw.every((x) => typeof x === 'string')) return { ok: false };
+    refs = raw as string[];
+  }
+  const explicit = subject.basis === 'explicit-consent';
+  if (explicit && (refs.length === 0 || !opts.consentTokens || !opts.bystanderKeys)) {
+    return { ok: false };
+  }
   if (opts.consentTokens !== undefined && opts.bystanderKeys !== undefined) {
+    const matched = new Set<string>();
     for (const token of opts.consentTokens) {
-      const issuer = token.issuer;
-      const key = typeof issuer === 'string' ? opts.bystanderKeys[issuer] : undefined;
-      if (key === undefined) return { ok: false };
-      const tokRes = verifyConsentToken(token, key, {
+      if (Object.keys(opts.bystanderKeys).length === 0) return { ok: false };
+      const tokRes = verifyConsentToken(token, opts.bystanderKeys, {
         captureHash,
-        robotDid: subject.id as string,
+        robotDid: r.issuer,
         now: opts.now,
       });
-      if (!tokRes.ok || !refs.includes(tokenRef(token))) return { ok: false };
+      if (!tokRes.ok) return { ok: false };
+      let ref: string;
+      try {
+        ref = tokenRef(token);
+      } catch {
+        return { ok: false };
+      }
+      if (!refs.includes(ref)) return { ok: false };
+      matched.add(ref);
     }
+    if (explicit && !refs.every((x) => matched.has(x))) return { ok: false };
   }
-
   return { ok: true, subject };
 }

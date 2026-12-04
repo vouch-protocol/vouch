@@ -30,7 +30,7 @@ import os
 import sys
 import tempfile
 
-from vouch import multikey
+from vouch.crypto import multikey
 from vouch.keys import KeyManager, generate_identity, new_post_quantum_key
 
 HERE = os.path.dirname(os.path.abspath(__file__))

@@ -21,10 +21,12 @@
  *   1. the credential's shape: contexts, types, issuer, vouchVersion, intent
  *      and its resource, the validity window, and every proof's type,
  *      cryptosuite, purpose and verificationMethod;
- *   2. for a delegation chain, the encoded-size guard (1 MiB) and the trusted
- *      starting points (trusted roots), before any signature is checked;
- *   3. the issuer's keys, then the proof (or both proofs of a proof set);
- *   4. the delegation chain's grants;
+ *   2. for a delegation chain, the encoded-size guard (1 MiB), the trusted
+ *      starting points (trusted roots), and that every grant is bound to the
+ *      grant before it, before any signature is checked;
+ *   3. the delegation chain's grants, from the trusted root down: each DID in
+ *      the chain is resolved only after the grant that names it has verified;
+ *   4. the issuer's keys, then the proof (or both proofs of a proof set);
  *   5. the credential's status (credentialStatus), on by default;
  *   6. replay, when a replay store is given.
  */
@@ -78,7 +80,7 @@ import {
   tryParseProtocolTimeNs,
   windowState,
 } from './timefmt';
-import { defaultTrustedRoots, normalizeRoot } from './trusted-roots';
+import { normalizeRoot } from './trusted-roots';
 import type { CredentialPassport, CredentialVerificationResult, JWKKey, VerifierConfig } from './types';
 import type { DelegationLink, Intent, VouchCredential } from './vc';
 
@@ -160,9 +162,8 @@ export interface VerifyOptions {
    * domain means its did:web, so `yourcompany.com` is
    * `did:web:yourcompany.com`; a did:webvh root is always the exact DID), or a
    * `{did: key}` map whose keys are also used for those issuers. When
-   * omitted, `VOUCH_TRUSTED_ROOTS` or the list saved
-   * with `vouch trust` (Node only) is used. A credential carrying a chain is
-   * refused when none are known; a credential with no chain needs none.
+   * omitted there are none: a credential carrying a chain is then refused; a
+   * credential with no chain needs none.
    */
   trustedRoots?: Record<string, PublicKeyInput> | string[];
   /** Evaluation time (default: now). A Date, or a protocol-time string with an offset. */
@@ -842,10 +843,12 @@ function normalizeTrustedRoots(
   throw new TypeError('trustedRoots must be a {did: key} map or a list of DIDs');
 }
 
-/** The caller's trusted roots, else VOUCH_TRUSTED_ROOTS or the saved list. */
+/** The caller's trusted roots. */
 function resolveRoots(roots: VerifyOptions['trustedRoots']): [Map<string, PublicKeyInput>, string[] | null] {
   const [keys, dids] = normalizeTrustedRoots(roots);
-  return [keys, dids ?? defaultTrustedRoots()];
+  // Only the roots the caller names count: a verifier never reads the
+  // environment or a personal list.
+  return [keys, dids];
 }
 
 // ---------------------------------------------------------------------------
@@ -943,24 +946,28 @@ export class Verifier {
    *   2. For a delegation chain: refuse one larger than 1 MiB, require
    *      trusted starting points, and require every grant to be bound to the
    *      grant before it, before any signature is checked.
-   *   3. Find the issuer's key: `publicKey` when given; otherwise the issuer's
+   *   3. Verify the delegation chain (Specification §9.3), from the trusted
+   *      root down. Each grant issuer's key is looked up only after the grant
+   *      before it, which names that issuer, has verified.
+   *   4. Find the issuer's key: `publicKey` when given; otherwise the issuer's
    *      did:key, or the key its did:web document (or the latest state of its
    *      verified did:webvh log) lists under assertionMethod for the
    *      verificationMethod the proof names. No key means "not valid".
-   *   4. Verify the proof. A proof set (eddsa-jcs-2022 plus mldsa44-jcs-2024)
+   *      For a chained credential this happens only after the whole chain has
+   *      verified.
+   *   5. Verify the proof. A proof set (eddsa-jcs-2022 plus mldsa44-jcs-2024)
    *      needs both to verify; so does the earlier composite
    *      `hybrid-eddsa-mldsa44-jcs-2026` proof. When the caller supplies an
    *      ML-DSA-44 key or sets `requirePostQuantum`, or the issuer's DID
    *      document publishes an ML-DSA-44 key, a classical proof alone is
    *      refused.
-   *   5. Verify the delegation chain (Specification §9.3).
    *   6. Check credentialStatus, when present (unless `checkStatus: false`).
    *   7. With a `replayStore`, accept the credential only once.
    *
    * @param credential A Vouch Credential object OR a JSON-encoded string.
    * @param publicKey The issuer's Ed25519 key (KeyObject, JWK string or
    *   object, or Multikey string), for offline verification. When omitted the
-   *   key is found as in step 3.
+   *   key is found as in step 4.
    * @param clockSkewSeconds Allowed clock drift, 0 to 120 (default 30).
    * @throws ProtocolTimeError `now` or the skew is not acceptable.
    * @throws TypeError / TrustedRootError `trustedRoots` is malformed.
@@ -1004,7 +1011,7 @@ export class Verifier {
    * document, using the verificationMethod each proof names.
    *
    * The chain's trusted starting points are `options.trustedRoots`, else this
-   * verifier's trusted roots, else `VOUCH_TRUSTED_ROOTS` or the saved list.
+   * verifier's trusted roots.
    */
   async checkVouchCredential(
     credential: VouchCredential | Record<string, unknown> | string,
@@ -1122,6 +1129,26 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
       }
     }
 
+    // The delegation chain, from its trusted root down, before the issuer's
+    // own key is looked up: each DID is resolved only after the grant that
+    // names it has verified, so a DID that no trusted party named is never
+    // fetched.
+    if (chain !== null) {
+      const [chainReason, verified] = await checkChain(cred, chain, {
+        source,
+        rootDids: rootDids!,
+        nowNs,
+        skew,
+        requirePostQuantum: requirePq,
+      });
+      if (chainReason !== null) {
+        return refuse(
+          chainReason === 'untrusted_principal' ? untrustedRootReason(chainRoot(chain), true) : chainReason
+        );
+      }
+      grants = verified;
+    }
+
     // The issuer's keys.
     if (ctx.explicitKey !== undefined && ctx.explicitKey !== null) {
       const ed = coerceEd25519PublicKey(ctx.explicitKey);
@@ -1151,22 +1178,6 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
       explicit: ctx.explicitKey !== undefined && ctx.explicitKey !== null,
     });
     if (reason !== null) return refuse(reason);
-
-    if (chain !== null) {
-      const [chainReason, verified] = await checkChain(cred, chain, {
-        source,
-        rootDids: rootDids!,
-        nowNs,
-        skew,
-        requirePostQuantum: requirePq,
-      });
-      if (chainReason !== null) {
-        return refuse(
-          chainReason === 'untrusted_principal' ? untrustedRootReason(chainRoot(chain), true) : chainReason
-        );
-      }
-      grants = verified;
-    }
   } catch (e) {
     if (e instanceof ProtocolTimeError) throw e;
     return refuse(`the credential is malformed (${e instanceof Error ? e.name : 'Error'})`);
@@ -1372,8 +1383,7 @@ export function parentProofBinding(grant: Obj): string {
  * - the chain is a list of links, encoded no larger than 1 MiB (and no longer
  *   than `maxDepth` links when given; there is no fixed depth limit)
  *   -> verifier_budget_exceeded
- * - trusted starting points are known: `trustedRoots`, else
- *   VOUCH_TRUSTED_ROOTS or the list saved with `vouch trust` -> untrusted_principal
+ * - trusted starting points are known: `trustedRoots` -> untrusted_principal
  * - every link names an issuer and a subject, each link's issuer is the
  *   previous link's subject, the last subject is the credential's issuer
  *   -> delegation_subject_issuer_mismatch, and the first issuer is a trusted

@@ -35,6 +35,7 @@ import {
   buildStatusListCredential,
   RoboticsError,
 } from '../src';
+import { kd } from './robotics-test-keys';
 
 const VECTOR = JSON.parse(
   fs.readFileSync(
@@ -106,7 +107,7 @@ describe('robot liveness', () => {
       intervalSeconds: 30,
     });
     expect(cred.type as string[]).toContain(ROBOT_HEARTBEAT_TYPE);
-    const res = verifyRobotHeartbeat(cred, robotPub);
+    const res = verifyRobotHeartbeat(cred, kd(cred, robotPub));
     expect(res.ok).toBe(true);
     expect((res.subject as Record<string, unknown>).sessionId).toBe('sess-1');
   });
@@ -122,7 +123,7 @@ describe('robot liveness', () => {
       intervalSeconds: 30,
     })) as Record<string, any>;
     cred.credentialSubject.sessionId = 'tampered';
-    expect(verifyRobotHeartbeat(cred, robotPub).ok).toBe(false);
+    expect(verifyRobotHeartbeat(cred, kd(cred, robotPub)).ok).toBe(false);
   });
 
   it('counts breaches against the physical scope', () => {
@@ -196,7 +197,7 @@ describe('robot safety record', () => {
       summary: log.summarize(),
     });
     expect(cred.type as string[]).toContain(SAFETY_RECORD_TYPE);
-    expect(verifySafetyRecord(cred, robotPub).ok).toBe(true);
+    expect(verifySafetyRecord(cred, kd(cred, robotPub)).ok).toBe(true);
   });
 
   it('rejects a tampered safety-record credential', async () => {
@@ -208,7 +209,7 @@ describe('robot safety record', () => {
       summary: log.summarize(),
     })) as Record<string, any>;
     cred.credentialSubject.totalEvents = 99;
-    expect(verifySafetyRecord(cred, robotPub).ok).toBe(false);
+    expect(verifySafetyRecord(cred, kd(cred, robotPub)).ok).toBe(false);
   });
 
   it('detects ledger tampering via the hash chain', () => {
@@ -271,7 +272,7 @@ describe('robot credential revocation', () => {
       statusListIndex: 7,
     });
     // The new proof covers the status binding, so it still verifies.
-    expect(verifyRobotHeartbeat(withStatus, robotPub).ok).toBe(true);
+    expect(verifyRobotHeartbeat(withStatus, kd(withStatus, robotPub)).ok).toBe(true);
     const status = withStatus.credentialStatus as Record<string, unknown>;
     expect(status.statusListIndex).toBe('7');
   });

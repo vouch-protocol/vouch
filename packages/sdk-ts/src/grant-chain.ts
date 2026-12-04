@@ -54,6 +54,10 @@ import { pyDeepCopy, pyEqual, pyPrefix, pyRepr, pyTruthy } from './pycompat';
 export const REASON_PARENT_MISMATCH = 'delegation_parent_mismatch';
 /** The reason a binding field is present but malformed, or cannot be hashed. */
 export const REASON_MALFORMED = 'malformed_delegation';
+/** A chain that goes on past a replica grant: a replica cannot hand its authority on. */
+export const REASON_REPLICA_CHAIN_TOO_LONG = 'replica_chain_too_long';
+/** The intent field that marks a replica grant. */
+export const REPLICA_OF = 'replicaOf';
 
 /** The credentialSubject field where a sub-grant names its direct parent grant. */
 export const PARENT_GRANT_DIGEST = 'parentGrantDigest';
@@ -254,6 +258,10 @@ function bindingFailure(chain: readonly unknown[]): [number, string] | null {
  *   the links before this one; neither                   -> delegation_parent_mismatch
  * - a grant or the chain has no JCS form                 -> malformed_delegation
  *
+ * Then, once every link is bound: a replica grant (its intent carries
+ * `replicaOf`) anywhere but in the last link -> replica_chain_too_long (a
+ * replica cannot hand its authority on).
+ *
  * Verifiers run it at the end of the pre-filter, before any key is resolved,
  * and only when every link's `parentCredential` is an object. A link without
  * one is malformed here.
@@ -262,7 +270,24 @@ function bindingFailure(chain: readonly unknown[]): [number, string] | null {
  */
 export function chainBindingProblem(chain: readonly unknown[]): string | null {
   const failure = bindingFailure(chain);
-  return failure === null ? null : failure[1];
+  if (failure !== null) return failure[1];
+  return replicaFailure(chain) === null ? null : REASON_REPLICA_CHAIN_TOO_LONG;
+}
+
+/** True when a grant's intent marks it as a replica grant (`replicaOf`). */
+export function isReplicaGrant(grant: unknown): boolean {
+  const intent = subjectOf(grant).intent;
+  return intent !== null && typeof intent === 'object' && !Array.isArray(intent) && REPLICA_OF in (intent as Obj);
+}
+
+/** The index of the first link before the last whose grant is a replica grant, or null. */
+function replicaFailure(chain: readonly unknown[]): number | null {
+  for (let i = 0; i + 1 < chain.length; i++) {
+    const link = chain[i];
+    const grant = link !== null && typeof link === 'object' ? (link as Obj).parentCredential : undefined;
+    if (isReplicaGrant(grant)) return i;
+  }
+  return null;
 }
 
 /**
@@ -601,6 +626,16 @@ export function checkGrantChain(grants: readonly Obj[], intent: Obj): Obj[] {
     throw new Error(
       `Delegation refused: grant ${index + 1} of the grant chain is not bound to the ` +
         `grant before it (${reason})`
+    );
+  }
+  let replica = replicaFailure(links);
+  if (replica === null && grants.length > 0 && isReplicaGrant(grants[grants.length - 1]) && isGrantIntent(intent)) {
+    replica = grants.length - 1;
+  }
+  if (replica !== null) {
+    throw new Error(
+      `Delegation refused: grant ${replica + 1} of the grant chain is a replica grant, and a replica ` +
+        'cannot hand its authority on (replica_chain_too_long)'
     );
   }
   // A single grant has no grant before it; the signer checks the new intent

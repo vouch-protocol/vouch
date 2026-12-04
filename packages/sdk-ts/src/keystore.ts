@@ -1423,18 +1423,17 @@ function writeNewFile(file: string, bytes: Buffer, did: string): void {
  * Pick the best available store for secure-by-default persistence.
  *
  * Order:
- *   1. `VOUCH_KEYSTORE` = `memory` | `file` (explicit).
+ *   1. `VOUCH_KEY=ephemeral` (or `ephemeral:<domain>`): memory only.
  *   2. The encrypted file store, if a password is available (argument or
- *      `VOUCH_KEY_PASSWORD`).
+ *      `VOUCH_KEY_PASSPHRASE`).
  *   3. `null` (no secure persistence available; the caller should keep the
  *      identity in memory and tell the user).
  */
 export function resolveDefaultStore(password?: string): KeyStore | null {
-  const choice = (process.env.VOUCH_KEYSTORE ?? '').trim().toLowerCase();
-  const pw = password ?? process.env.VOUCH_KEY_PASSWORD;
+  const key = (process.env.VOUCH_KEY ?? '').trim();
+  const pw = password ?? process.env.VOUCH_KEY_PASSPHRASE;
 
-  if (choice === 'memory') return new MemoryKeyStore();
-  if (choice === 'file') return new EncryptedFileKeyStore({ password: pw });
+  if (key === 'ephemeral' || key.startsWith('ephemeral:')) return new MemoryKeyStore();
 
   if (pw) return new EncryptedFileKeyStore({ password: pw });
   return null;

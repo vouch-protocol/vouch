@@ -1,0 +1,198 @@
+/**
+ * The sidecar client against the real Go sidecar (run when the binary can be
+ * found: VOUCH_SIDECAR_BIN, the PATH, or ~/go/bin), and the public
+ * delegationLinks helper for agents that hold no key.
+ */
+
+import { spawn, type ChildProcess } from 'child_process';
+import * as crypto from 'crypto';
+import * as fs from 'fs';
+import * as net from 'net';
+import * as os from 'os';
+import * as path from 'path';
+
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { SidecarClient, SidecarError, Signer, delegationLinks, encodeEd25519Public, resolveSidecarToken } from '../src';
+import { findSidecarBinary } from '../src/sidecar/launcher';
+
+type Obj = Record<string, unknown>;
+
+const AGENT = 'did:web:agent.example.com';
+const RS = 'https://api.example.com/reports';
+
+function rootParty(): { did: string; signer: Signer } {
+  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  const jwk = privateKey.export({ format: 'jwk' }) as { x: string };
+  const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')))}`;
+  return { did, signer: new Signer({ privateKey: jwk as never, did }) };
+}
+
+async function readGrant(root: Signer, delegatee: string): Promise<Obj> {
+  return (await root.sign({
+    intent: { action: 'read', target: 'reports', resource: RS, delegatee },
+    validSeconds: 3600,
+  } as never)) as unknown as Obj;
+}
+
+describe('delegationLinks', () => {
+  it('builds the links signing builds, with the same checks', async () => {
+    const root = rootParty();
+    const grant = await readGrant(root.signer, AGENT);
+    const intent = { action: 'read', target: 'reports', resource: `${RS}/1` };
+    const links = delegationLinks(grant, intent, AGENT);
+    expect(links).toHaveLength(1);
+    expect(links[0].issuer).toBe(root.did);
+    expect(links[0].subject).toBe(AGENT);
+    // The same links an agent holding its key gets from Signer.sign.
+    const { privateKey } = crypto.generateKeyPairSync('ed25519');
+    const agent = new Signer({ privateKey: privateKey.export({ format: 'jwk' }) as never, did: AGENT });
+    const cred = (await agent.sign({ intent, parentCredential: grant } as never)) as unknown as Obj;
+    const subject = cred.credentialSubject as Obj;
+    expect(JSON.stringify(links)).toBe(JSON.stringify(subject.delegationChain));
+    expect(() => delegationLinks(grant, { ...intent, action: 'update' }, AGENT)).toThrow(/non-expansion rule/);
+    expect(() => delegationLinks(grant, { ...intent, resource: 'https://api.example.com/payroll' }, AGENT)).toThrow(
+      /resource-narrowing rule/
+    );
+    expect(() => delegationLinks(grant, intent, 'did:web:someone.else')).toThrow(/not this signer/);
+  });
+});
+
+describe('SidecarClient requests', () => {
+  it('sends the grant as parentCredential and the token as a bearer header', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"id":"urn:x"}', { status: 200 }));
+    const original = globalThis.fetch;
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      const client = new SidecarClient({ url: 'http://127.0.0.1:9/', token: 'tok' });
+      await client.sign({ action: 'read' }, { parentCredential: [{ a: 1 }], validSeconds: 60, hybrid: true });
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit & { headers: Obj }];
+      expect(url).toBe('http://127.0.0.1:9/sign/hybrid');
+      expect(init.headers.Authorization).toBe('Bearer tok');
+      expect(JSON.parse(init.body as string)).toEqual({
+        intent: { action: 'read' },
+        validSeconds: 60,
+        parentCredential: [{ a: 1 }],
+      });
+      fetchMock.mockResolvedValueOnce(new Response('signature request denied by user\n', { status: 403 }));
+      await expect(client.signContent('x')).rejects.toMatchObject({ status: 403, reason: 'signature request denied by user' });
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('reads VOUCH_SIDECAR_TOKEN, and an explicit token wins', () => {
+    const old = process.env.VOUCH_SIDECAR_TOKEN;
+    process.env.VOUCH_SIDECAR_TOKEN = 'env-tok';
+    try {
+      expect(resolveSidecarToken()).toBe('env-tok');
+      expect(resolveSidecarToken('given')).toBe('given');
+    } finally {
+      if (old === undefined) delete process.env.VOUCH_SIDECAR_TOKEN;
+      else process.env.VOUCH_SIDECAR_TOKEN = old;
+    }
+  });
+
+  it('says plainly when the sidecar cannot be reached', async () => {
+    const client = new SidecarClient({ url: 'http://127.0.0.1:1', timeout: 2000 });
+    await expect(client.health()).rejects.toBeInstanceOf(SidecarError);
+  });
+});
+
+function findBinary(): string | undefined {
+  try {
+    return findSidecarBinary();
+  } catch {
+    return undefined;
+  }
+}
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.listen(0, '127.0.0.1', () => {
+      const port = (server.address() as net.AddressInfo).port;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+const binary = findBinary();
+
+describe.skipIf(!binary)('SidecarClient against the Go sidecar', () => {
+  let child: ChildProcess;
+  let client: SidecarClient;
+  let url: string;
+
+  beforeAll(async () => {
+    const port = await freePort();
+    url = `http://127.0.0.1:${port}`;
+    // The sidecar needs a policy file: this one lets it sign any action.
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-sidecar-'));
+    const policy = path.join(home, 'vouch-policy.json');
+    fs.writeFileSync(policy, JSON.stringify({ version: 1, signing: { allowAnyAction: true } }), {
+      mode: 0o600,
+    });
+    child = spawn(binary as string, ['--did', AGENT, '--dev', '--port', String(port)], {
+      stdio: 'ignore',
+      env: { PATH: process.env.PATH ?? '', HOME: home, VOUCH_POLICY: policy },
+    });
+    client = new SidecarClient({ url, token: '' });
+    for (let i = 0; i < 100; i++) {
+      try {
+        await client.health();
+        return;
+      } catch {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+    throw new Error('the Go sidecar did not start');
+  }, 20000);
+
+  afterAll(() => {
+    child?.kill('SIGTERM');
+  });
+
+  it('signs under a grant the TypeScript SDK issued, building the links itself', async () => {
+    const root = rootParty();
+    const grant = await readGrant(root.signer, AGENT);
+    const cred = await client.sign({ action: 'read', target: 'reports', resource: `${RS}/9` }, { parentCredential: grant });
+    const chain = (cred.credentialSubject as Obj).delegationChain as Obj[];
+    expect(chain).toHaveLength(1);
+    expect(chain[0].issuer).toBe(root.did);
+    expect(chain[0].parentCredential).toEqual(grant);
+  });
+
+  it('refuses an update and a resource outside a read-only grant', async () => {
+    const root = rootParty();
+    const grant = await readGrant(root.signer, AGENT);
+    await expect(
+      client.sign({ action: 'update', target: 'reports', resource: `${RS}/9` }, { parentCredential: grant })
+    ).rejects.toMatchObject({ status: 403, reason: expect.stringMatching(/non-expansion rule/) });
+    await expect(
+      client.sign({ action: 'read', target: 'reports', resource: 'https://api.example.com/payroll' }, { parentCredential: grant })
+    ).rejects.toMatchObject({ status: 403, reason: expect.stringMatching(/resource-narrowing rule/) });
+  });
+
+  it('takes the default only when the lifetime is left out', async () => {
+    const intent = { action: 'read', target: 'reports', resource: RS };
+    expect((await client.sign(intent)).validUntil).toBeTruthy();
+    for (const bad of [0, -5, 1.5]) {
+      await expect(client.sign(intent, { validSeconds: bad })).rejects.toMatchObject({
+        status: 400,
+        reason: expect.stringMatching(/greater than zero/),
+      });
+    }
+  });
+
+  it('refuses unknown fields and hand-built chains', async () => {
+    for (const extra of [{ parent_credentials: {} }, { delegationChain: [] }, { did: AGENT }]) {
+      const res = await fetch(`${url}/sign`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ intent: { action: 'read', target: 'reports', resource: RS }, ...extra }),
+      });
+      expect(res.status).toBe(400);
+    }
+  });
+});

@@ -42,7 +42,7 @@ describe('Agent persistence', () => {
     );
     const run = () => {
       const out = spawnSync(path.join(__dirname, '..', 'node_modules', '.bin', 'vite-node'), [script], {
-        env: { ...process.env, HOME: home, VOUCH_KEYSTORE: '', VOUCH_KEY_PASSWORD: '' },
+        env: { ...process.env, HOME: home, VOUCH_KEY: '', VOUCH_KEY_PASSPHRASE: '' },
         encoding: 'utf8',
       });
       expect(out.status, out.stderr).toBe(0);

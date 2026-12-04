@@ -27,6 +27,7 @@ import {
   verifyConsentEvidence,
   RoboticsError,
 } from '../src';
+import { kd } from './robotics-test-keys';
 
 const VECTOR = JSON.parse(
   fs.readFileSync(
@@ -61,7 +62,7 @@ describe('bystander consent (cross-language interop)', () => {
     const bystanderKey = publicKeyFromJwk(VECTOR.consent_bystander_key);
     const evidence = VECTOR.consent_evidence_credential;
     const robotDid = evidence.credentialSubject.id;
-    const res = verifyConsentToken(VECTOR.consent_token_credential, bystanderKey, {
+    const res = verifyConsentToken(VECTOR.consent_token_credential, kd(VECTOR.consent_token_credential, bystanderKey), {
       captureHash: VECTOR.expected_consent_capture_hash,
       robotDid,
     });
@@ -72,7 +73,7 @@ describe('bystander consent (cross-language interop)', () => {
     const robotKey = publicKeyFromJwk(VECTOR.robot_public_key_jwk);
     const bystanderKey = publicKeyFromJwk(VECTOR.consent_bystander_key);
     const token = VECTOR.consent_token_credential;
-    const res = verifyConsentEvidence(VECTOR.consent_evidence_credential, robotKey, {
+    const res = verifyConsentEvidence(VECTOR.consent_evidence_credential, kd(VECTOR.consent_evidence_credential, robotKey), {
       consentTokens: [token],
       bystanderKeys: { [token.issuer]: bystanderKey },
     });
@@ -109,7 +110,7 @@ describe('consent token round-trip', () => {
     const captureHash = hashCapture(Buffer.from('frame-0'));
     const tok = await token(bystander, robot.did, captureHash);
     expect(tok.type as string[]).toContain(CONSENT_TOKEN_TYPE);
-    const res = verifyConsentToken(tok, bystander.pub, {
+    const res = verifyConsentToken(tok, kd(tok, bystander.pub), {
       captureHash,
       robotDid: robot.did,
       now: IN_WINDOW,
@@ -123,7 +124,7 @@ describe('consent token round-trip', () => {
     const robot = await newParty('robot-a.example.com');
     const captureHash = hashCapture(Buffer.from('frame-0'));
     const tok = await token(bystander, robot.did, captureHash);
-    const res = verifyConsentToken(tok, bystander.pub, {
+    const res = verifyConsentToken(tok, kd(tok, bystander.pub), {
       captureHash: hashCapture(Buffer.from('different-frame')),
       robotDid: robot.did,
       now: IN_WINDOW,
@@ -136,7 +137,7 @@ describe('consent token round-trip', () => {
     const robot = await newParty('robot-a.example.com');
     const captureHash = hashCapture(Buffer.from('frame-0'));
     const tok = await token(bystander, robot.did, captureHash);
-    const res = verifyConsentToken(tok, bystander.pub, {
+    const res = verifyConsentToken(tok, kd(tok, bystander.pub), {
       captureHash,
       robotDid: 'did:web:robot-z.example.com',
       now: IN_WINDOW,
@@ -149,7 +150,7 @@ describe('consent token round-trip', () => {
     const robot = await newParty('robot-a.example.com');
     const captureHash = hashCapture(Buffer.from('frame-0'));
     const tok = await token(bystander, robot.did, captureHash);
-    const res = verifyConsentToken(tok, bystander.pub, {
+    const res = verifyConsentToken(tok, kd(tok, bystander.pub), {
       captureHash,
       robotDid: robot.did,
       now: AFTER,
@@ -179,7 +180,7 @@ describe('consent evidence round-trip', () => {
       validFrom: T0,
     });
     expect(ev.type as string[]).toContain(CONSENT_EVIDENCE_TYPE);
-    const res = verifyConsentEvidence(ev, robot.pub, {
+    const res = verifyConsentEvidence(ev, kd(ev, robot.pub), {
       capture,
       consentTokens: [tok],
       bystanderKeys: { [bystander.did]: bystander.pub },
@@ -213,7 +214,7 @@ describe('consent evidence round-trip', () => {
       redactionHash: hashCapture(Buffer.from('blurred-frame')),
       validFrom: T0,
     });
-    const res = verifyConsentEvidence(ev, robot.pub, { capture });
+    const res = verifyConsentEvidence(ev, kd(ev, robot.pub), { capture });
     expect(res.ok).toBe(true);
     expect(res.subject?.basis).toBe('redacted');
   });
@@ -227,7 +228,7 @@ describe('consent evidence round-trip', () => {
       basis: 'posted-notice',
       validFrom: T0,
     });
-    const res = verifyConsentEvidence(ev, robot.pub, {
+    const res = verifyConsentEvidence(ev, kd(ev, robot.pub), {
       capture: Buffer.from('a-different-capture'),
     });
     expect(res.ok).toBe(false);
@@ -265,7 +266,7 @@ describe('consent evidence round-trip', () => {
       consentTokens: [stray],
       validFrom: T0,
     });
-    const res = verifyConsentEvidence(ev, robot.pub, {
+    const res = verifyConsentEvidence(ev, kd(ev, robot.pub), {
       capture,
       consentTokens: [stray],
       bystanderKeys: { [bystander.did]: bystander.pub },

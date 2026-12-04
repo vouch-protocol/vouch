@@ -25,6 +25,7 @@ import {
   verifyFusionInputs,
   FUSED_PERCEPTION_TYPE,
 } from '../src';
+import { kd } from './robotics-test-keys';
 
 const VECTOR = JSON.parse(
   fs.readFileSync(
@@ -61,14 +62,17 @@ async function attest(robot: { signer: Signer }, robotDid: string, inputs = INPU
 
 describe('fused-sensor provenance (cross-language interop)', () => {
   it('reproduces the pinned inputs digest byte for byte', () => {
-    expect(fusionInputsDigest(VECTOR.fused_input_frame_hashes)).toBe(
+    expect(fusionInputsDigest(VECTOR.fused_input_frame_hashes, '1')).toBe(
       VECTOR.expected_fusion_inputs_digest
+    );
+    expect(fusionInputsDigest(VECTOR.fused_input_frame_hashes)).toBe(
+      VECTOR.expected_fusion_inputs_digest_v2
     );
   });
 
   it('verifies the Python-signed attestation under the robot key', () => {
     const robotKey = publicKeyFromJwk(VECTOR.robot_public_key_jwk);
-    const res = verifyFusedAttestation(VECTOR.fused_perception_attestation, robotKey);
+    const res = verifyFusedAttestation(VECTOR.fused_perception_attestation, kd(VECTOR.fused_perception_attestation, robotKey));
     expect(res.ok).toBe(true);
     expect(res.subject?.inputFrameHashes).toEqual(VECTOR.fused_input_frame_hashes);
     expect(res.subject?.fusedOutputHash).toBe(VECTOR.expected_fused_output_hash);
@@ -80,7 +84,7 @@ describe('fused attestation round-trip', () => {
     const robot = await newRobot();
     const att = await attest(robot, robot.did);
     expect(att.type as string[]).toContain(FUSED_PERCEPTION_TYPE);
-    const res = verifyFusedAttestation(att, robot.pub);
+    const res = verifyFusedAttestation(att, kd(att, robot.pub));
     expect(res.ok).toBe(true);
     expect(res.subject?.fusionMethod).toBe('occupancy-grid-v1');
     expect(res.subject?.inputFrameHashes).toEqual(INPUT_HASHES);
@@ -90,14 +94,14 @@ describe('fused attestation round-trip', () => {
   it('verifies with the raw fused output supplied', async () => {
     const robot = await newRobot();
     const att = await attest(robot, robot.did);
-    const res = verifyFusedAttestation(att, robot.pub, { fusedOutput: FUSED_OUTPUT });
+    const res = verifyFusedAttestation(att, kd(att, robot.pub), { fusedOutput: FUSED_OUTPUT });
     expect(res.ok).toBe(true);
   });
 
   it('rejects a wrong raw fused output', async () => {
     const robot = await newRobot();
     const att = await attest(robot, robot.did);
-    const res = verifyFusedAttestation(att, robot.pub, {
+    const res = verifyFusedAttestation(att, kd(att, robot.pub), {
       fusedOutput: Buffer.from('tampered-world-model'),
     });
     expect(res.ok).toBe(false);
@@ -107,7 +111,7 @@ describe('fused attestation round-trip', () => {
     const robot = await newRobot();
     const other = await newRobot();
     const att = await attest(robot, robot.did);
-    const res = verifyFusedAttestation(att, other.pub);
+    const res = verifyFusedAttestation(att, kd(att, other.pub));
     expect(res.ok).toBe(false);
   });
 
@@ -116,7 +120,7 @@ describe('fused attestation round-trip', () => {
     const att = await attest(robot, robot.did);
     const subject = att.credentialSubject as Record<string, unknown>;
     (subject.inputFrameHashes as string[])[0] = hashFrame(Buffer.from('substituted-frame'));
-    const res = verifyFusedAttestation(att, robot.pub);
+    const res = verifyFusedAttestation(att, kd(att, robot.pub));
     expect(res.ok).toBe(false);
   });
 });

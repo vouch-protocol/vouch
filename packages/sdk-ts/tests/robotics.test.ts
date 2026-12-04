@@ -19,6 +19,7 @@ import {
   verifyRobotIdentity,
   ROBOT_IDENTITY_TYPE,
 } from '../src';
+import { kd } from './robotics-test-keys';
 
 const VECTOR = JSON.parse(
   fs.readFileSync(
@@ -41,7 +42,7 @@ async function newRobot(did = 'did:web:robot.example.com') {
 describe('robot identity', () => {
   it('verifies the Python-generated interop vector (cross-language)', () => {
     const robotPub = publicKeyFromJwk(VECTOR.robot_public_key_jwk);
-    const res = verifyRobotIdentity(VECTOR.robot_identity_credential, robotPub);
+    const res = verifyRobotIdentity(VECTOR.robot_identity_credential, kd(VECTOR.robot_identity_credential, robotPub));
     expect(res.ok).toBe(true);
     expect(res.subject?.make).toBe('Acme Robotics');
     expect(res.subject?.serial).toBe('SN-000123');
@@ -57,7 +58,7 @@ describe('robot identity', () => {
       owner: 'did:web:owner.example.com',
     });
     expect(cred.type as string[]).toContain(ROBOT_IDENTITY_TYPE);
-    expect(verifyRobotIdentity(cred, robotPub).ok).toBe(true);
+    expect(verifyRobotIdentity(cred, kd(cred, robotPub)).ok).toBe(true);
   });
 
   it('rejects a forged hardware root', async () => {
@@ -77,6 +78,6 @@ describe('robot identity', () => {
     delete cred.proof;
     const resigned = await signer.attachProof(cred);
 
-    expect(verifyRobotIdentity(resigned, robotPub).ok).toBe(false);
+    expect(verifyRobotIdentity(resigned, kd(resigned, robotPub)).ok).toBe(false);
   });
 });

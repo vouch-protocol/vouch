@@ -24,6 +24,7 @@ import {
   PQ_CRYPTOSUITE,
   DATA_INTEGRITY_CRYPTOSUITE,
 } from '../src';
+import { kd } from './robotics-test-keys';
 
 const VECTOR = JSON.parse(
   fs.readFileSync(
@@ -71,11 +72,7 @@ function robotCredentialBody(): Record<string, unknown> {
 
 describe('post-quantum robot credential (cross-language interop)', () => {
   it('verifies the Python-generated hybrid robot identity credential', () => {
-    const ok = verifyRobotCredential(
-      VECTOR.pq_robot_identity_credential,
-      VECTOR.robot_public_key_jwk,
-      { mldsa44PublicKey: VECTOR.robot_mldsa44_public_multikey }
-    );
+    const ok = verifyRobotCredential(VECTOR.pq_robot_identity_credential, kd(VECTOR.pq_robot_identity_credential, VECTOR.robot_public_key_jwk), { mldsa44PublicKey: VECTOR.robot_mldsa44_public_multikey });
     expect(ok).toBe(true);
   });
 
@@ -112,7 +109,7 @@ describe('post-quantum signing round-trip', () => {
     expect((proofs[1].proofValue as string).startsWith('u')).toBe(true);
     expect(isPq(signed)).toBe(true);
 
-    const ok = verifyRobotCredential(signed, edJwk, {
+    const ok = verifyRobotCredential(signed, kd(signed, edJwk), {
       mldsa44PublicKey: mldsa44Multikey,
     });
     expect(ok).toBe(true);
@@ -124,7 +121,7 @@ describe('post-quantum signing round-trip', () => {
     const classical = await signer.attachProof(robotCredentialBody());
     const signed = await signPq(classical, signer);
     expect(isPq(signed)).toBe(true);
-    const ok = verifyRobotCredential(signed, edJwk, {
+    const ok = verifyRobotCredential(signed, kd(signed, edJwk), {
       mldsa44PublicKey: mldsa44Multikey,
     });
     expect(ok).toBe(true);
@@ -137,7 +134,7 @@ describe('hybrid verification rejects invalid inputs', () => {
     const signed = await signPq(robotCredentialBody(), signer);
     // Tamper with the subject after signing.
     (signed.credentialSubject as Record<string, unknown>).serial = 'SN-999999';
-    const ok = verifyRobotCredential(signed, edJwk, {
+    const ok = verifyRobotCredential(signed, kd(signed, edJwk), {
       mldsa44PublicKey: mldsa44Multikey,
     });
     expect(ok).toBe(false);
@@ -147,7 +144,7 @@ describe('hybrid verification rejects invalid inputs', () => {
     const { signer, edJwk } = await newRobotSigner();
     const other = await newRobotSigner();
     const signed = await signPq(robotCredentialBody(), signer);
-    const ok = verifyRobotCredential(signed, edJwk, {
+    const ok = verifyRobotCredential(signed, kd(signed, edJwk), {
       mldsa44PublicKey: other.mldsa44Multikey,
     });
     expect(ok).toBe(false);
@@ -156,7 +153,7 @@ describe('hybrid verification rejects invalid inputs', () => {
   it('returns false for a hybrid credential without an ML-DSA-44 key', async () => {
     const { signer, edJwk } = await newRobotSigner();
     const signed = await signPq(robotCredentialBody(), signer);
-    expect(verifyRobotCredential(signed, edJwk)).toBe(false);
+    expect(verifyRobotCredential(signed, kd(signed, edJwk))).toBe(false);
   });
 });
 
@@ -176,13 +173,13 @@ describe('post-quantum downgrade by extraction is rejected', () => {
     // proof: the stripped classical credential must be rejected, never
     // silently accepted under Ed25519 alone.
     expect(
-      verifyRobotCredential(stripped, edJwk, {
+      verifyRobotCredential(stripped, kd(stripped, edJwk), {
         mldsa44PublicKey: mldsa44Multikey,
       })
     ).toBe(false);
 
     // A caller that passes no ML-DSA key accepts classical credentials.
-    expect(verifyRobotCredential(stripped, edJwk)).toBe(true);
+    expect(verifyRobotCredential(stripped, kd(stripped, edJwk))).toBe(true);
   });
 });
 
@@ -191,7 +188,7 @@ describe('backward-compatible dual verify', () => {
     const { signer, edPub } = await newRobotSigner();
     const classical = await signer.attachProof(robotCredentialBody());
     expect(isPq(classical)).toBe(false);
-    expect(verifyRobotCredential(classical, edPub)).toBe(true);
+    expect(verifyRobotCredential(classical, kd(classical, edPub))).toBe(true);
   });
 });
 
@@ -203,7 +200,7 @@ describe('migration to post-quantum', () => {
 
     const migrated = await migrateToPq(classical, signer);
     expect(isPq(migrated)).toBe(true);
-    const ok = verifyRobotCredential(migrated, edJwk, {
+    const ok = verifyRobotCredential(migrated, kd(migrated, edJwk), {
       mldsa44PublicKey: mldsa44Multikey,
     });
     expect(ok).toBe(true);
