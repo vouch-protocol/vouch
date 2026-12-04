@@ -97,10 +97,12 @@ jobs:
         env:
           CARGO_BUILD_TARGET: ${{ matrix.target }}
           RUSTFLAGS: --print native-static-libs
+          # Colour codes in the log would end up in CGO_LDFLAGS below.
+          CARGO_TERM_COLOR: never
         run: |
           if [ -z "$CARGO_BUILD_TARGET" ]; then unset CARGO_BUILD_TARGET; fi
           bash build-native.sh 2>&1 | tee core-build.log
-          libs="$(sed -n 's/.*native-static-libs: //p' core-build.log | tail -1)"
+          libs="$(sed -e 's/\x1b\[[0-9;]*m//g' -n -e 's/.*native-static-libs: //p' core-build.log | tail -1)"
           echo "native libraries: ${libs}"
           echo "CGO_LDFLAGS=${libs}" >> "$GITHUB_ENV"
 
