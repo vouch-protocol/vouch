@@ -50,7 +50,7 @@
           "name": "--policy",
           "description": "The policy file (vouch-policy.json): the rules for this server's DID and who it trusts.",
           "isRequired": true,
-          "format": "file_path"
+          "format": "filepath"
         }
       ]
     }
