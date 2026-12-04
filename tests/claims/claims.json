@@ -3353,6 +3353,68 @@
         "rust",
         "typescript"
       ]
+    },
+    {
+      "id": "cl-fence-r7-leftover",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "When the agent ends, `vouch run` stops every process the agent started that is still running (it is the tree's child subreaper), and the agent cannot signal the launcher.",
+      "tests": [
+        "tests/test_fence.py::test_processes_the_agent_leaves_behind_are_stopped",
+        "tests/test_fence.py::test_the_agent_cannot_signal_the_launcher"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-fence-r7-git-redirects",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "The git check also covers the folders `.git` files and `commondir` name, submodule git folders, `core.hooksPath` and included files in the workspace, and repositories nested in it.",
+      "tests": [
+        "tests/test_fence.py::test_git_redirects_and_nested_repositories_are_watched",
+        "tests/test_fence.py::test_a_rewritten_git_file_is_watched"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-fence-r7-stdio-socket",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "A socket on the agent's standard streams is refused unless local services are allowed.",
+      "tests": [
+        "tests/test_fence.py::test_a_socket_on_standard_input_is_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-fence-r7-no-filter",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "On machines the system call filter is not written for, `vouch run` stops unless `--allow-local-services` is given.",
+      "tests": [
+        "tests/test_fence.py::test_without_a_filter_local_services_must_be_allowed"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-fence-r7-etc-readable",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "`/etc/passwd`, `/etc/group`, `/etc/os-release` and `/etc/debian_version` are readable inside the fence.",
+      "tests": [
+        "tests/test_fence.py::test_who_the_user_is_and_which_system_this_is_can_be_read"
+      ],
+      "languages": [
+        "python"
+      ]
     }
   ]
 }
