@@ -3538,6 +3538,71 @@
       "languages": [
         "python"
       ]
+    },
+    {
+      "id": "cl-159-did-key-from-public-jwk-reads-a-jwk-s-x",
+      "source": "CHANGELOG.md",
+      "line": 159,
+      "text": "`did_key_from_public_jwk` reads a JWK's `x` with no padding or exactly the padding its length needs, as the verifier and the Rust core do, and refuses any other padding.",
+      "tests": [
+        "tests/test_verifier_hardening_41.py::test_did_key_from_public_jwk_takes_the_padding_the_verifier_takes",
+        "tests/test_verifier_hardening_41.py::test_a_jwk_x_takes_only_its_own_padding"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "cl-160-a-span-carries-a-credential-id-or-a-sess",
+      "source": "CHANGELOG.md",
+      "line": 160,
+      "text": "A span carries a credential id or a session id only as plain printable text of at most 160 characters, as it does an action or a delegatee.",
+      "tests": [
+        "tests/test_telemetry.py::test_credential_and_session_ids_on_spans_are_filtered",
+        "tests/test_telemetry.py::test_caller_chosen_text_on_spans_is_filtered"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-160-anything-else-goes-on-the-span-as-credent",
+      "source": "CHANGELOG.md",
+      "line": 160,
+      "text": "Anything else goes on the span as `<credential>` or `<session>`.",
+      "tests": [
+        "tests/test_telemetry.py::test_credential_and_session_ids_on_spans_are_filtered"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-161-given-a-signer-s-ml-dsa-44-key-vouch-hist",
+      "source": "CHANGELOG.md",
+      "line": 161,
+      "text": "Given a signer's ML-DSA-44 key (`vouch history --key DID=mldsa44:MULTIKEY`, `mldsa44_keys` in Python), `vouch history` checks that signer's post-quantum proof set whole, and fails a grant, log entry or session opening from it that carries no ML-DSA-44 proof.",
+      "tests": [
+        "tests/test_history.py::test_with_the_mldsa44_key_history_checks_the_whole_proof_set",
+        "tests/test_history.py::test_with_another_mldsa44_key_the_proof_set_fails",
+        "tests/test_history.py::test_the_command_takes_an_mldsa44_key"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-161-without-that-key-it-cannot-know-a-post-q",
+      "source": "CHANGELOG.md",
+      "line": 161,
+      "text": "Without that key it cannot know a post-quantum proof was expected, so a proof set cut down to its Ed25519 proof reads as a plain signed record.",
+      "tests": [
+        "tests/test_history.py::test_without_the_mldsa44_key_history_cannot_tell_a_proof_was_cut"
+      ],
+      "languages": [
+        "python"
+      ]
     }
   ]
 }
