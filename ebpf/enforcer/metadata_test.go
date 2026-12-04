@@ -129,7 +129,7 @@ func metadataStep(s step) error {
 		defer unix.Close(fd)
 		return unix.Fchown(fd, -1, os.Getgid())
 	}
-	return fmt.Errorf("unknown step %q", s.Op)
+	return egressStep(s)
 }
 
 // io_uring's SETXATTR and FSETXATTR (and POSIX ACLs through them, which
