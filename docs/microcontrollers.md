@@ -47,7 +47,7 @@ Read JSON with `vouch_core::nesting::parse`, so it gets the depth check below. I
 
 Reading JSON is recursive: every level of `[` or `{` takes another slice of stack. A laptop has megabytes of stack and a guard page under it. A microcontroller has a few kilobytes and nothing under it, so running off the end quietly overwrites other memory.
 
-So the no_std build refuses JSON that nests more than 32 levels deep (`vouch_core::nesting::NO_STD_MAX_NESTING`). It checks with a plain scan of the text, before anything recursive reads it. It does the same for a `Value` you hand to the credential and proof checks. The error says `nested more than 32 levels deep, the limit of the no_std build`.
+So the no_std build refuses JSON that nests more than 32 levels deep (`vouch_core::nesting::NO_STD_MAX_NESTING`). It checks with a plain scan of the text, before anything recursive reads it. Every public function that takes a `Value` checks it the same way before it does anything else, so a value you built yourself gets the same limit. The error says `nested more than 32 levels deep, the limit of the no_std build`.
 
 A credential nests 3 to 12 levels, even with a flat delegation chain of any length, so this does not get in the way of normal use. The one thing to know: a delegation chain in the older nested form gets 4 levels deeper with every link, so a nested chain of more than seven links is refused here. Use the flat form on a chip.
 
@@ -55,19 +55,20 @@ JCS itself walks a value with its own stack, so canonicalizing needs the same sm
 
 ## How much stack it needs
 
-I measured the deepest stack each check touches, in a release build of the no_std library (`opt-level = "s"`), by filling the stack with a pattern first and looking at how much of it was overwritten:
+I measured how much stack each check uses, in a release build of the no_std library (`opt-level = "s"`). The method: run the check on its own thread, fill that thread's whole stack with a known pattern first, then find the deepest byte the pattern no longer holds, and count from the very top of the stack. So each number includes the thread's own start-up cost, about 6 KiB here, the way a board's runtime also uses some stack before your code runs. I took the largest of three runs, rounded up, and checked one of them by shrinking the thread's stack until it failed.
 
 | Check | Stack |
 | --- | --- |
-| Parse a credential (`nesting::parse`) | 4 KiB |
-| Parse JSON nested right at the 32-level limit | 21 KiB |
-| Canonicalize a credential (JCS) | 2 KiB |
-| Verify a proof (`data_integrity::verify_proof`) | 14 KiB |
-| Verify a credential (`credentials::verify`) | 15 KiB |
-| Verify a six-link delegation chain | 16 KiB |
-| Check a robot command (`check_physical_action`) | 2 KiB |
-| Check a non-revocation proof | 2 KiB |
-| Build a revocation tree root over 64 ids (issuer side) | 50 KiB |
+| Nothing (the thread's own start-up) | 6 KiB |
+| Parse a credential (`nesting::parse`) | 9 KiB |
+| Parse JSON nested right at the 32-level limit | 20 KiB |
+| Canonicalize a credential (JCS) | 8 KiB |
+| Verify a proof (`data_integrity::verify_proof`) | 20 KiB |
+| Verify a credential (`credentials::verify`) | 20 KiB |
+| Verify a six-link delegation chain | 21 KiB |
+| Check a robot command (`check_physical_action`) | 7 KiB |
+| Check a non-revocation proof | 8 KiB |
+| Build a revocation tree root over 64 ids (issuer side) | 56 KiB |
 
 These numbers come from an x86-64 host. Arm and RISC-V frames are a bit different, so give your main stack about twice the largest number for the checks you run: 48 KiB covers everything a verifier does, including input at the nesting limit. Building a revocation tree is issuer work and needs more.
 
@@ -83,7 +84,7 @@ Some things need an operating system, so they are only in the default `std` buil
 
 Each of those errors says what is missing, so nothing fails silently.
 
-Both builds keep object members in the order they were written, so the JSON the core hands back reads the same too.
+One small difference to know about: JSON text the no_std build hands back lists object members in sorted order, where the std build keeps the order they were written in. Keeping that order without std would mean hashing keys with a fixed seed on chips that have no atomics, and crafted keys could then collide on purpose, so the no_std build keeps them sorted. The canonical bytes, and so every signature, are the same.
 
 ## How big is it
 
@@ -91,8 +92,8 @@ The `core/embedded-verify` example verifies one signed credential and links for 
 
 | What it checks | Raspberry Pi Pico (`thumbv6m-none-eabi`) | ESP32-C3 (`riscv32imc-unknown-none-elf`) |
 | --- | --- | --- |
-| The proof only (`data_integrity::verify_proof`) | 152 KiB | 194 KiB |
-| The full credential (`credentials::verify`: proof, issuer, time window, chain) | 279 KiB | 347 KiB |
+| The proof only (`data_integrity::verify_proof`) | 148 KiB | 189 KiB |
+| The full credential (`credentials::verify`: proof, issuer, time window, chain) | 278 KiB | 347 KiB |
 
 The Pico has 2 MiB of flash and ESP32-C3 boards usually have 4 MiB, so both fit with room to spare. The heap holds the parsed credential while it is checked; the example sets aside 96 KiB for it.
 

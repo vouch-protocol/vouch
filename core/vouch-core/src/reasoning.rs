@@ -109,6 +109,7 @@ fn artifact_bytes(artifact: &Value) -> Result<Vec<u8>> {
 
 /// Multibase SHA-256 of an evidence artifact (JSON object or string).
 pub fn artifact_digest(artifact: &Value) -> Result<String> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); artifact);
     Ok(mb64(&Sha256::digest(&artifact_bytes(artifact)?)))
 }
 
@@ -158,6 +159,7 @@ pub fn evidence_anchor(
     evidence_hash: Option<&str>,
     anchor_type: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); evidence);
     if claim.is_empty() || reference.is_empty() {
         return Err(CoreError::Json(
             "an evidence anchor needs a claim and a ref".into(),
@@ -189,6 +191,7 @@ pub fn build_justification(
     anchors: &[Value],
     commitment_level: Option<i64>,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent, anchors);
     if !intent.is_object()
         || intent.get("action").and_then(|v| v.as_str()).is_none()
         || intent.get("target").and_then(|v| v.as_str()).is_none()
@@ -213,6 +216,7 @@ pub fn build_justification(
 
 /// Multibase SHA-256 over the JCS-canonical justification.
 pub fn justification_digest(justification: &Value) -> Result<String> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); justification);
     if !justification.is_object() {
         return Err(CoreError::Json(
             "justification must be a JSON object".into(),
@@ -286,6 +290,7 @@ pub fn build_escrow_receipt(
 /// refused: an escrow never writes one, and with one the same signed receipt
 /// would have a second form with different bytes. Returns `(ok, subject)`.
 pub fn verify_escrow_receipt(receipt: &Value, escrow_public_key: &[u8]) -> (bool, Option<Value>) {
+    crate::nesting::deep_guard!((false, None); receipt);
     if !type_list(receipt).iter().any(|t| t == ESCROW_RECEIPT_TYPE) {
         return (false, None);
     }
@@ -377,6 +382,7 @@ pub fn sign_reasoned_action(
     credential_id: &str,
     opts: &SignReasonedActionOptions,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent, justification);
     if !intent.is_object()
         || intent.get("action").and_then(|v| v.as_str()).is_none()
         || intent.get("target").and_then(|v| v.as_str()).is_none()
@@ -584,6 +590,7 @@ pub fn check_reasoned_action(
     escrow_public_key: Option<&[u8]>,
     require_escrow: bool,
 ) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential);
     check_reasoned_action_inner(
         credential,
         public_key,
@@ -605,6 +612,7 @@ pub fn check_reasoned_action_at(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<Option<String>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let skew = check_clock_skew(clock_skew_seconds)?;
     let now = parse_protocol_time_ns(now_iso)?;
     Ok(check_reasoned_action_inner(
@@ -624,6 +632,7 @@ pub fn verify_reasoned_action(
     escrow_public_key: Option<&[u8]>,
     require_escrow: bool,
 ) -> (bool, Option<Value>) {
+    crate::nesting::deep_guard!((false, None); credential);
     if check_reasoned_action(credential, public_key, escrow_public_key, require_escrow).is_some() {
         return (false, None);
     }
@@ -642,6 +651,7 @@ pub fn verify_justification<F>(
 where
     F: Fn(&str) -> Option<Value>,
 {
+    crate::nesting::deep_guard!((false, Some(crate::nesting::TOO_DEEP.into())); presented_justification, credential_subject);
     let committed = credential_subject
         .get("justification")
         .and_then(|j| j.get("commitment"))
@@ -767,6 +777,7 @@ pub fn default_requirement(tier: i64) -> FreshnessRequirement {
 /// This reads the receipt without verifying it; [`recheck_intent_freshness`]
 /// verifies the receipt first and is what a verifier should call.
 pub fn seal_timestamp(credential: &Value) -> Option<String> {
+    crate::nesting::deep_guard!(None; credential);
     let jblock = credential
         .get("credentialSubject")
         .and_then(|s| s.get("justification"))?;
@@ -836,6 +847,7 @@ pub fn verify_intent_freshness(
     last_pulse: &str,
     requirement: FreshnessRequirement,
 ) -> Result<Option<String>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     if !requirement.require_fresh_seal {
         return Ok(None);
     }
@@ -885,6 +897,7 @@ pub fn recheck_intent_freshness(
     clock_skew_seconds: i64,
     escrow_public_key: Option<&[u8]>,
 ) -> Result<Option<String>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     if !requirement.require_fresh_seal {
         return Ok(None);
     }
@@ -976,6 +989,7 @@ pub fn reseal_intent(
     credential_id: &str,
     include_reasoning: bool,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent, anchors);
     let justification = build_justification(intent, anchors, commitment_level)?;
     let opts = SignReasonedActionOptions {
         include_reasoning,

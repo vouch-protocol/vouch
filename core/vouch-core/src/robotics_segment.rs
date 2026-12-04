@@ -154,6 +154,7 @@ fn set_history(body: &mut Map<String, Value>, history: Option<&str>) {
 /// segment must be the one the host names now. A state with an id is
 /// refused when the host names none, and the other way round.
 pub fn check_history(state: &Value, history: Option<&str>) -> core::result::Result<(), String> {
+    crate::nesting::deep_guard!(Err(crate::nesting::TOO_DEEP.into()); state);
     let sealed = state.get("history").and_then(Value::as_str);
     if sealed != history {
         return Err(STATE_OTHER_HISTORY.into());
@@ -191,6 +192,7 @@ pub fn chain_state_for(progress: &ChainProgress, history: Option<&str>, key: &[u
 
 /// A log state read back, or the reason it is refused.
 pub fn read_chain_state(state: &Value, key: &[u8]) -> core::result::Result<ChainProgress, String> {
+    crate::nesting::deep_guard!(Err(crate::nesting::TOO_DEEP.into()); state);
     let body = open(state, key, "log")?;
     let text = |k: &str| body.get(k).and_then(Value::as_str).map(String::from);
     let bad = || "the segment state is malformed".to_string();
@@ -269,6 +271,7 @@ pub fn read_fork_state(
     state: &Value,
     key: &[u8],
 ) -> core::result::Result<(ForkProgress, String), String> {
+    crate::nesting::deep_guard!(Err(crate::nesting::TOO_DEEP.into()); state);
     let body = open(state, key, "fork")?;
     let bad = || "the segment state is malformed".to_string();
     let opt_time = |k: &str| -> core::result::Result<Option<i128>, String> {
@@ -354,6 +357,7 @@ pub fn fork_digest_start() -> String {
 /// digest's bytes and the SHA-256 of the embodiment's JCS form. Two hosts
 /// that checked the same history in any segments end at the same digest.
 pub fn fork_digest_step(digest: &[u8], embodiment: &Value) -> Vec<u8> {
+    crate::nesting::deep_guard!(Vec::new(); embodiment);
     let leaf = Sha256::digest(jcs::canonicalize(embodiment));
     Sha256::new()
         .chain_update(digest)

@@ -59,6 +59,7 @@ fn no(reason: &str) -> EquivocationVerdict {
 
 /// Why a `predecessor` value is not well formed, or None.
 pub fn predecessor_problem(value: &Value) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); value);
     if value.as_str() == Some(GENESIS) {
         return None;
     }
@@ -78,6 +79,7 @@ pub fn predecessor_problem(value: &Value) -> Option<String> {
 
 /// A stable text for a well-formed predecessor.
 pub fn predecessor_key(value: &Value) -> String {
+    crate::nesting::deep_guard!(String::new(); value);
     match value.as_str() {
         Some(GENESIS) => GENESIS.to_string(),
         _ => format!(
@@ -92,6 +94,7 @@ pub fn predecessor_key(value: &Value) -> String {
 
 /// The heartbeat without the fields that ride outside its signed body.
 pub fn strip_sidecars(heartbeat: &Map<String, Value>) -> Map<String, Value> {
+    crate::nesting::deep_guard!(Map::new(); heartbeat);
     heartbeat
         .iter()
         .filter(|(k, _)| !SIDECAR_FIELDS.contains(&k.as_str()))
@@ -204,6 +207,7 @@ fn is_authority_digest(s: &str) -> bool {
 /// Why a heartbeat request (its signed body, sidecars left out) is not well
 /// formed, or None: the reference's wire-format rules (§11.3), in its order.
 pub fn heartbeat_request_problem(d: &Value) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); d);
     let Some(d) = d.as_object() else {
         return Some("heartbeat request must be a dict".into());
     };
@@ -339,6 +343,7 @@ pub fn heartbeat_request_problem(d: &Value) -> Option<String> {
 /// name "genesis" are what an honest agent sends when it starts again
 /// without its lineage file); `equivocation_proven` when it holds.
 pub fn verify_equivocation_proof(proof: &Value, public_key: &[u8]) -> EquivocationVerdict {
+    crate::nesting::deep_guard!(EquivocationVerdict { valid: false, reason: crate::nesting::TOO_DEEP.into() }; proof);
     let Some(p) = proof
         .as_object()
         .filter(|p| p.get("type").and_then(Value::as_str) == Some(EQUIVOCATION_TYPE))
@@ -431,6 +436,7 @@ pub fn public_key_from_text(key: &str) -> Option<Vec<u8>> {
 /// ([`public_key_from_text`]): a key that is neither is `proof_key_unusable`,
 /// after the proof's own shape is checked, as the reference orders it.
 pub fn verify_equivocation_proof_text_key(proof: &Value, public_key: &str) -> EquivocationVerdict {
+    crate::nesting::deep_guard!(EquivocationVerdict { valid: false, reason: crate::nesting::TOO_DEEP.into() }; proof);
     let key = public_key_from_text(public_key).unwrap_or_default();
     verify_equivocation_proof(proof, &key)
 }
@@ -453,6 +459,7 @@ pub fn proof_applies_to<'a>(
     did: &str,
     public_key: &[u8],
 ) -> Option<&'a Value> {
+    crate::nesting::deep_guard!(None; proofs);
     proofs
         .iter()
         .filter(|proof| proof.get("agent").and_then(Value::as_str) == Some(did))
@@ -475,6 +482,7 @@ pub fn proof_applies_to<'a>(
 /// - `proofAppliesTo` (`proofs`, `did`, `publicKey`): the index of the first
 ///   proof that holds for `did`, or -1.
 pub fn rules_json(request: &Value) -> crate::error::Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     use serde_json::json;
     let arg = |name: &str| request.get(name).unwrap_or(&Value::Null);
     let text = |name: &str| arg(name).as_str().unwrap_or("").to_string();

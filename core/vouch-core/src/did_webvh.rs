@@ -2449,6 +2449,7 @@ fn request_text<'a>(obj: &'a Map<String, Value>, name: &str) -> Result<&'a str> 
 /// of the right type); then the log; and only then the form of the version
 /// seen before, and the rest of step 3.
 pub fn verify_log_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request_object(request, &["did", "log", "logB64", "now", "options"])?;
     let did = request_text(obj, "did")?;
     let log = log_bytes(obj, "log", "logB64")?;
@@ -2674,6 +2675,7 @@ pub(crate) fn grant_log_json(outcomes: &BTreeMap<String, Refusal<String>>) -> (V
 /// [`crate::credentials::verify_with_did_webvh_log`] as JSON, with the logs
 /// checked against the system clock (see [`verify_credential_json_with_clock`]).
 pub fn verify_credential_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     verify_credential_json_with_clock(request, LogClock::System)
 }
 
@@ -2702,6 +2704,7 @@ pub fn verify_credential_json(request: &Value) -> Result<Value> {
 /// not valid); `grantVersionIds` and `grantLogErrors` say the same, by DID,
 /// for the grant issuers' logs the chain needed.
 pub fn verify_credential_json_with_clock(request: &Value, clock: LogClock) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let mut allowed = vec!["credential", "issuerLog", "issuerLogB64", "seenVersionId"];
     allowed.extend(CHAIN_REQUEST_MEMBERS);
     let obj = request_object(request, &allowed)?;

@@ -294,6 +294,7 @@ fn parse_index(s: &str) -> Option<usize> {
 /// its `id` equals the entry's `statusListCredential`; and `encodedList`
 /// follows [`decode_bitstring`].
 pub fn verify_status(credential_status: &Value, status_list_credential: &Value) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential_status, status_list_credential);
     let cs = credential_status
         .as_object()
         .ok_or_else(|| CoreError::Json("credentialStatus must be an object".into()))?;
@@ -592,6 +593,7 @@ pub fn check_credential_status(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<StatusCheck> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, status_lists);
     check_credential_status_required(
         credential,
         status_lists,
@@ -616,6 +618,7 @@ pub fn check_credential_status_required(
     clock_skew_seconds: i64,
     required: crate::hybrid::Required,
 ) -> Result<StatusCheck> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, status_lists);
     let skew = check_clock_skew(clock_skew_seconds)?;
     let now = parse_protocol_time_ns(now_iso)?;
     let Some(obj) = credential.as_object() else {
@@ -801,6 +804,7 @@ fn b64_key(request: &Value, name: &str) -> Result<Option<Vec<u8>>> {
 ///   bit (an error says why the entry and list do not fit).
 /// * `decode` `{encodedList}` -> `{bits}`: the raw bitstring, standard base64.
 pub fn rules_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     use serde_json::json;
     let op = request
         .get("op")

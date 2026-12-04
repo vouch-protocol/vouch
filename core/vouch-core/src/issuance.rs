@@ -142,6 +142,7 @@ pub fn did_key_mismatch(did: &str, public_key: &[u8]) -> Option<String> {
 /// `target`, unless the intent is a grant that names a delegatee) present and
 /// neither null nor ""; and `resource` a string.
 pub fn validate_intent(intent: &Value) -> Result<()> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent);
     let Some(obj) = intent.as_object() else {
         return Err(refused("intent must be a dict"));
     };
@@ -188,6 +189,7 @@ fn truthy(v: Option<&Value>) -> bool {
 /// names this signer, a chain whose grants follow on from and are bound to
 /// each other, and the non-expansion rule.
 pub fn links_from_parent(parent: &Value, intent: &Value, signer_did: &str) -> Result<Vec<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); parent, intent);
     let grants = grant_chain::parent_grants(parent)?;
     let last = grants.last().expect("parent_grants is never empty");
     let Some(parent_intent) = last
@@ -548,6 +550,7 @@ fn b64(obj: &Map<String, Value>, name: &str) -> Result<Option<Vec<u8>>> {
 
 /// Read an issuance request (see [`issue_json`]).
 pub fn issue_request_from_json(obj: &Map<String, Value>) -> Result<IssueRequest> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); obj);
     if let Some(name) = obj.keys().find(|k| !REQUEST_MEMBERS.contains(&k.as_str())) {
         return Err(refused(format!(
             "the request holds an unknown member {:?}",
@@ -602,6 +605,7 @@ pub fn issue_request_from_json(obj: &Map<String, Value>) -> Result<IssueRequest>
 /// signed credential. With `"prepare": true` and no key, returns
 /// [`prepare_signing`] instead.
 pub fn issue_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
         .as_object()
         .ok_or_else(|| refused("the request must be a JSON object"))?;
@@ -674,6 +678,7 @@ pub fn issue_json_text(mut request: String) -> Result<Value> {
 /// [`links_from_parent`] as JSON: `{"parentCredential", "intent",
 /// "signerDid"}` to the list of links.
 pub fn delegation_links_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
         .as_object()
         .ok_or_else(|| refused("the request must be a JSON object"))?;

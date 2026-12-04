@@ -107,6 +107,7 @@ impl SetMembers<'_> {
 /// one proof of each post-quantum suite and no proof of any other suite.
 /// None for every other array.
 pub fn set_members(items: &[Value]) -> Option<SetMembers<'_>> {
+    crate::nesting::deep_guard!(None; items);
     let (mut eddsa, mut mldsa44, mut slhdsa128) = (None, None, None);
     for p in items {
         let slot = match Suite::of_proof(p)? {
@@ -132,6 +133,7 @@ pub fn set_members(items: &[Value]) -> Option<SetMembers<'_>> {
 /// them: one `eddsa-jcs-2022` proof object is that one suite, a well-formed
 /// proof set is its members' suites, anything else is none.
 pub fn proof_suites(credential: &Value) -> Vec<Suite> {
+    crate::nesting::deep_guard!(Vec::new(); credential);
     match credential.get("proof") {
         Some(p @ Value::Object(_)) if Suite::of_proof(p) == Some(Suite::Eddsa) => {
             vec![Suite::Eddsa]
@@ -192,6 +194,7 @@ impl Required {
 /// identifiers (`eddsa-jcs-2022`, `mldsa44-jcs-2024`, `slhdsa128-jcs-2024`),
 /// each at most once. Anything else is an error.
 pub fn required_suites_from_json(v: &Value) -> Result<Vec<Suite>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); v);
     let bad = || {
         CoreError::Json(
             "requireSuites must be a list of eddsa-jcs-2022, mldsa44-jcs-2024 or slhdsa128-jcs-2024, each at most once"
@@ -269,6 +272,7 @@ pub fn build_proof_set(
     slhdsa: Option<PqSigner<'_, SlhDsa128KeyPair>>,
     created: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     if mldsa.is_none() && slhdsa.is_none() {
         return Err(CoreError::Crypto(
             "a proof set needs at least one post-quantum key".into(),
@@ -314,6 +318,7 @@ pub fn sign_set(
     slhdsa: Option<PqSigner<'_, SlhDsa128KeyPair>>,
     created: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let proof = build_proof_set(
         credential,
         ed25519_seed,
@@ -340,6 +345,7 @@ pub fn build_dual_proof(
     mldsa_verification_method: &str,
     created: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     build_proof_set(
         credential,
         ed25519_seed,
@@ -362,6 +368,7 @@ pub fn sign_dual(
     mldsa_verification_method: &str,
     created: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     sign_set(
         credential,
         ed25519_seed,
@@ -558,6 +565,7 @@ pub fn verify_set(
     mldsa_public: Option<&[u8]>,
     slhdsa_public: Option<&[u8]>,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     Ok(verify_members(
         credential,
         ed25519_public,
@@ -579,6 +587,7 @@ pub fn verify_set_known_keys(
     mldsa_public: Option<&[u8]>,
     slhdsa_public: Option<&[u8]>,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     Ok(verify_members(
         credential,
         ed25519_public,
@@ -594,6 +603,7 @@ pub fn verify_set_known_keys(
 /// that also carries an SLH-DSA proof fails here, because this call has no
 /// key to check it with; use [`verify_set`] for such a set.
 pub fn verify_dual(credential: &Value, ed25519_public: &[u8], mldsa_public: &[u8]) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     // Both members of the set must be present, so a credential cannot drop the
     // post-quantum proof and still be accepted as a proof set.
     Ok(

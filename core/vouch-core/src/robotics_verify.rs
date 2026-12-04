@@ -232,6 +232,7 @@ pub fn approx_size(value: &Value, limit: usize) -> usize {
 
 /// A reason when `value` nests too deeply or is too large, else `None`.
 pub fn input_too_large(value: &Value, max_bytes: usize) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); value);
     if json_nesting_exceeds(value, MAX_NESTING) {
         return Some(format!("input nests more than {MAX_NESTING} levels"));
     }
@@ -243,6 +244,7 @@ pub fn input_too_large(value: &Value, max_bytes: usize) -> Option<String> {
 
 /// Why `proof` is not an assertion by `issuer`, or `None` when it is.
 pub fn proof_unbound_reason(proof: &Value, issuer: &str) -> Option<&'static str> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP); proof);
     let p = match proof.as_object() {
         Some(p) => p,
         None => return Some("proof is not an object"),
@@ -369,6 +371,7 @@ pub fn window_reason(
     now_ns: i128,
     skew_seconds: i64,
 ) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential);
     let obj = credential.as_object()?;
     let vf_present = obj.contains_key("validFrom");
     let vu_present = obj.contains_key("validUntil");
@@ -444,6 +447,7 @@ pub fn verify_robotics_credential(
     now_ns: i128,
     opts: VerifyOptions<'_>,
 ) -> core::result::Result<Verified, String> {
+    crate::nesting::deep_guard!(Err(crate::nesting::TOO_DEEP.into()); credential);
     let obj = credential
         .as_object()
         .ok_or_else(|| "credential is not an object".to_string())?;
@@ -520,6 +524,7 @@ pub fn collect_verified(
     role_field: Option<&str>,
     trusted: Option<&HashSet<String>>,
 ) -> Vec<VerifiedPair> {
+    crate::nesting::deep_guard!(Vec::new(); credentials);
     let mut out = Vec::new();
     if no_key_source(&keys) && !matches!(keys, Keys::Pinned(_)) && trusted.is_none() {
         return out;

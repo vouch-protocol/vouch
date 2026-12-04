@@ -326,6 +326,7 @@ pub fn structure_problem(
     skew: i128,
     expected_resource: Option<&str>,
 ) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential);
     let Some(cred) = credential.as_object() else {
         return Some("the credential is not a JSON object".into());
     };
@@ -506,6 +507,7 @@ pub fn read_proofs(
     now: i128,
     skew: i128,
 ) -> core::result::Result<Proofs, &'static str> {
+    crate::nesting::deep_guard!(Err(crate::nesting::TOO_DEEP); cred);
     match cred.get("proof") {
         Some(raw @ Value::Object(_)) => {
             if let Some(problem) = proof_problem(raw, issuer, now, skew) {
@@ -698,6 +700,7 @@ fn jwk_base64url_decode(text: &str) -> Option<Vec<u8>> {
 /// Every form is checked with the strict Ed25519 rules. Anything else is
 /// [`KeyEntry::Unusable`].
 pub fn key_entry_from_json(v: &Value) -> KeyEntry {
+    crate::nesting::deep_guard!(KeyEntry::Unusable; v);
     let jwk = match v {
         Value::String(s) if s.starts_with('z') => {
             return match multikey::decode(s) {
@@ -732,6 +735,7 @@ pub fn key_entry_from_json(v: &Value) -> KeyEntry {
 /// An ML-DSA-44 key as the reference reads one in text: a Multikey string of
 /// the ML-DSA-44 codec. None for anything else.
 pub fn mldsa44_key_from_json(v: &Value) -> Option<Vec<u8>> {
+    crate::nesting::deep_guard!(None; v);
     let s = v.as_str().filter(|s| s.starts_with('z'))?;
     let d = multikey::decode(s).ok()?;
     (d.algorithm == "ML-DSA-44").then_some(d.raw_key)
@@ -740,6 +744,7 @@ pub fn mldsa44_key_from_json(v: &Value) -> Option<Vec<u8>> {
 /// An SLH-DSA-SHA2-128s key in text: a Multikey string of the
 /// SLH-DSA-SHA2-128s codec ("u", base64url). None for anything else.
 pub fn slhdsa128_key_from_json(v: &Value) -> Option<Vec<u8>> {
+    crate::nesting::deep_guard!(None; v);
     let s = v.as_str().filter(|s| s.starts_with('u'))?;
     let d = multikey::decode(s).ok()?;
     (d.algorithm == multikey::SLHDSA128).then_some(d.raw_key)
@@ -1114,6 +1119,7 @@ fn window_seconds(cred: &Value) -> Result<f64> {
 /// True when a credential's validity window is longer than the replay
 /// window: it is meant to be shown many times, so it is not tracked.
 pub fn replay_window_too_long(credential: &Value, max_replay_window_seconds: f64) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     Ok(window_seconds(credential)? > check_replay_window(max_replay_window_seconds)?)
 }
 
@@ -1152,6 +1158,7 @@ pub fn replay_identity(
     clock_skew_seconds: i64,
     max_replay_window_seconds: f64,
 ) -> Result<ReplayIdentity> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let skew = check_clock_skew(clock_skew_seconds)?;
     let now = parse_protocol_time_ns(now_iso)?.div_euclid(1000) * 1000;
     check_replay_window(max_replay_window_seconds)?;
@@ -1173,6 +1180,7 @@ pub fn replay_identity(
 /// The verified passport: who signed what, for how long, and the grants of
 /// its delegation chain, each read from the signed grant itself.
 pub fn passport(cred: &Value, grants: &[&Value]) -> Value {
+    crate::nesting::deep_guard!(Value::Null; cred, grants);
     let chain: Vec<Value> = grants
         .iter()
         .map(|g| {
@@ -1834,6 +1842,7 @@ fn string_list(v: &Value, name: &str) -> Result<Vec<String>> {
 /// them, or a `{did: key}` map (its keys are also used for those issuers).
 /// Every root is normalized ([`crate::did_web::normalize_root`]).
 pub fn trusted_roots_from_json(v: &Value) -> Result<Option<TrustedRoots>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); v);
     let norm = crate::did_web::normalize_root;
     match v {
         Value::Null => Ok(None),
@@ -1933,6 +1942,7 @@ fn key_map(obj: &Map<String, Value>, name: &str) -> Result<BTreeMap<String, KeyE
 /// "singleUse"}, "didLogVersions", "didLogErrors"}`. Errors on a malformed
 /// request and as [`decide`] does.
 pub fn decide_json_with_clock(request: &Value, clock: crate::did_webvh::LogClock) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
         .as_object()
         .ok_or_else(|| bad("the request must be a JSON object"))?;
@@ -2154,6 +2164,7 @@ fn read_request(
 /// [`decide_json_with_clock`] with did:webvh logs checked against the system
 /// clock.
 pub fn decide_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     decide_json_with_clock(request, crate::did_webvh::LogClock::System)
 }
 
@@ -2165,6 +2176,7 @@ pub fn fetch_plan_json_with_clock(
     request: &Value,
     clock: crate::did_webvh::LogClock,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
         .as_object()
         .ok_or_else(|| bad("the request must be a JSON object"))?;
@@ -2186,6 +2198,7 @@ pub fn fetch_plan_json_with_clock(
 /// [`fetch_plan_json_with_clock`] with did:webvh logs checked against the
 /// system clock.
 pub fn fetch_plan_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     fetch_plan_json_with_clock(request, crate::did_webvh::LogClock::System)
 }
 
@@ -2193,6 +2206,7 @@ pub fn fetch_plan_json(request: &Value) -> Result<Value> {
 /// (default 30), "maxReplayWindowSeconds" (default 43200)}` to `{"key",
 /// "expiresAt", "singleUse"}`.
 pub fn replay_identity_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
         .as_object()
         .ok_or_else(|| bad("the request must be a JSON object"))?;
@@ -2224,6 +2238,7 @@ pub fn replay_identity_json(request: &Value) -> Result<Value> {
 /// never says who made the credential; it is for rejecting junk early or
 /// showing a credential, never for trusting one.
 pub fn structure_only_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
         .as_object()
         .ok_or_else(|| bad("the request must be a JSON object"))?;
@@ -2274,6 +2289,7 @@ pub fn delegation_chain_json_with_clock(
     request: &Value,
     clock: crate::did_webvh::LogClock,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
         .as_object()
         .ok_or_else(|| bad("the request must be a JSON object"))?;
@@ -2342,6 +2358,7 @@ pub fn delegation_chain_json_with_clock(
 /// a bare domain as its did:web. Errors with the reference's refusal when it
 /// is neither.
 pub fn normalize_root_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let root = request
         .get("root")
         .and_then(Value::as_str)

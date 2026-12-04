@@ -148,6 +148,7 @@ pub fn build_recognized_issuer(
     credential_status: Option<Value>,
     credential_id: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential_status);
     if issuer_did.is_empty() {
         return Err(CoreError::Json("issuer_did is required".into()));
     }
@@ -189,6 +190,7 @@ pub fn build_agent_identity(
     credential_status: Option<Value>,
     credential_id: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attributes);
     if subject_did.is_empty() {
         return Err(CoreError::Json("subject_did is required".into()));
     }
@@ -242,6 +244,7 @@ pub fn verify_identity_chain(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> IdentityChainResult {
+    crate::nesting::deep_guard!(IdentityChainResult::fail(crate::nesting::TOO_DEEP); identity_credential, recognized_issuer_credential, root_credential, action_credential);
     // A skew outside 0..120 is a caller error: the chain is refused.
     if crate::time::check_clock_skew(clock_skew_seconds).is_err() {
         return IdentityChainResult::fail("invalid_clock_skew");

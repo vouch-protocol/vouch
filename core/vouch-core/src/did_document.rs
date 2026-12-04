@@ -95,6 +95,7 @@ pub fn assertion_key(
     verification_method: &str,
     algorithm: &str,
 ) -> Result<Vec<u8>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); document);
     if document_id(document) != did {
         return Err(refuse("the DID document's id is not the DID"));
     }
@@ -173,6 +174,7 @@ pub struct ProofMethodRefs<'a> {
 /// [`publishes_slhdsa128_assertion_key`]). A key the document does not allow
 /// is None.
 pub fn proof_keys_for(document: &Value, did: &str, methods: ProofMethodRefs<'_>) -> ProofKeys {
+    crate::nesting::deep_guard!(ProofKeys::default(); document);
     let key = |vm: Option<&str>, algorithm: &str| {
         vm.and_then(|vm| assertion_key(document, did, vm, algorithm).ok())
     };
@@ -193,6 +195,7 @@ pub fn proof_keys(
     ed25519_method: Option<&str>,
     mldsa44_method: Option<&str>,
 ) -> ProofKeys {
+    crate::nesting::deep_guard!(ProofKeys::default(); document);
     proof_keys_for(
         document,
         did,
@@ -224,6 +227,7 @@ fn assertion_methods<'a>(document: &'a Value, did: &str) -> Vec<&'a Map<String, 
 /// Multikey names the ML-DSA-44 codec. A verifier then requires the
 /// post-quantum proof, so it cannot be dropped from a credential.
 pub fn publishes_mldsa44_assertion_key(document: &Value, did: &str) -> bool {
+    crate::nesting::deep_guard!(true; document);
     assertion_methods(document, did).into_iter().any(|vm| {
         let Some(body) = vm
             .get("publicKeyMultibase")
@@ -242,6 +246,7 @@ pub fn publishes_mldsa44_assertion_key(document: &Value, did: &str) -> bool {
 /// written). A verifier then requires the SLH-DSA proof, so it cannot be
 /// dropped from a credential.
 pub fn publishes_slhdsa128_assertion_key(document: &Value, did: &str) -> bool {
+    crate::nesting::deep_guard!(true; document);
     assertion_methods(document, did).into_iter().any(|vm| {
         let Some(body) = vm
             .get("publicKeyMultibase")

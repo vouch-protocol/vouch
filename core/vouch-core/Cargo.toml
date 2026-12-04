@@ -23,6 +23,7 @@ std = [
     "alloc",
     "serde/std",
     "serde_json/std",
+    "serde_json/preserve_order",
     "ed25519-dalek/std",
     "ed25519-dalek/fast",
     "fips204/default-rng",
@@ -40,9 +41,12 @@ std = [
 
 [dependencies]
 serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
-# 1.0.154 is the first release whose preserve_order (insertion-ordered maps)
-# works without std, so both builds keep object members in the order written.
-serde_json = { version = "1.0.154", default-features = false, features = ["alloc", "preserve_order", "float_roundtrip", "raw_value"] }
+# preserve_order (insertion-ordered maps) is on with std only. Without std
+# serde_json would hash map keys with foldhash, and on a chip with no atomics
+# that hasher has a fixed seed, so crafted keys could collide on purpose. The
+# no_std build keeps keys in a B-tree (sorted) instead; JCS sorts keys itself,
+# so canonical bytes are the same either way.
+serde_json = { version = "1.0.154", default-features = false, features = ["alloc", "float_roundtrip", "raw_value"] }
 # ECMAScript-compliant float formatting (RFC 8785 number serialization), so JCS
 # matches JavaScript's Number.prototype.toString byte-for-byte.
 ryu-js = "1"
