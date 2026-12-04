@@ -408,21 +408,25 @@ impl Proofs {
 
     /// The verificationMethod of the Ed25519 proof.
     pub fn ed_vm(&self) -> Option<String> {
+        crate::nesting::deep_guard!(None; self);
         Self::vm_of(self.eddsa.as_ref())
     }
 
     /// The verificationMethod of the ML-DSA-44 proof of a set.
     pub fn ml_vm(&self) -> Option<String> {
+        crate::nesting::deep_guard!(None; self);
         Self::vm_of(self.mldsa.as_ref())
     }
 
     /// The verificationMethod of the SLH-DSA proof of a set.
     pub fn slh_vm(&self) -> Option<String> {
+        crate::nesting::deep_guard!(None; self);
         Self::vm_of(self.slhdsa.as_ref())
     }
 
     /// The suites of the proofs, in a fixed order.
     pub fn suites(&self) -> Vec<hybrid::Suite> {
+        crate::nesting::deep_guard!(Vec::new(); self);
         let mut out = Vec::new();
         if self.eddsa.is_some() {
             out.push(hybrid::Suite::Eddsa);
@@ -438,6 +442,7 @@ impl Proofs {
 
     /// The proofValue the replay key is made from: the Ed25519 proof's.
     pub fn replay_proof_value(&self) -> String {
+        crate::nesting::deep_guard!(String::new(); self);
         self.eddsa
             .as_ref()
             .and_then(|p| p.get("proofValue"))
@@ -1368,6 +1373,7 @@ fn precheck(input: &DecisionInput) -> Result<core::result::Result<Precheck<'_>, 
 /// key, the credential carries a post-quantum proof, and no ML-DSA-44 key is
 /// known.
 pub fn decide(input: &DecisionInput) -> Result<Decision> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); input);
     let input = &at_microseconds(input)?;
     let (proofs, chain, root_dids) = match precheck(input)? {
         Ok(pre) => pre,
@@ -1657,6 +1663,7 @@ fn status_urls(c: &Value) -> Vec<&str> {
 /// fetch that fails or runs out of time is left out of the input, which the
 /// decision reads as "no key" or "status_unavailable".
 pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); input);
     let input = &at_microseconds(input)?;
     let mut plan = FetchPlan::default();
     match phase {
@@ -2365,6 +2372,10 @@ pub fn normalize_root_json(request: &Value) -> Result<Value> {
         .ok_or_else(|| bad("a trusted root is a DID or a domain name"))?;
     Ok(json!({ "did": crate::did_web::normalize_root(root)? }))
 }
+
+// What the no_std depth guard checks in the JSON these types carry.
+crate::nesting::nested_fields!(DecisionInput; credential, documents, status_lists);
+crate::nesting::nested_fields!(Proofs; eddsa, mldsa, slhdsa);
 
 #[cfg(test)]
 mod tests {

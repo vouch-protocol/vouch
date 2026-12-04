@@ -73,6 +73,7 @@ impl Suite {
 
     /// The suite of one proof, from its `cryptosuite` member.
     pub fn of_proof(proof: &Value) -> Option<Suite> {
+        crate::nesting::deep_guard!(None; proof);
         proof
             .get("cryptosuite")
             .and_then(Value::as_str)
@@ -91,6 +92,7 @@ pub struct SetMembers<'a> {
 impl SetMembers<'_> {
     /// The suites of the set, in a fixed order.
     pub fn suites(&self) -> Vec<Suite> {
+        crate::nesting::deep_guard!(Vec::new(); self);
         let mut out = vec![Suite::Eddsa];
         if self.mldsa44.is_some() {
             out.push(Suite::Mldsa44);
@@ -649,6 +651,9 @@ pub(crate) fn composite_for_tests(
     signed["proof"] = Value::Object(proof);
     signed
 }
+
+// What the no_std depth guard checks in the JSON these types carry.
+crate::nesting::nested_fields!(SetMembers<'_>; eddsa, mldsa44, slhdsa128);
 
 #[cfg(test)]
 mod tests {

@@ -357,7 +357,6 @@ pub fn fork_digest_start() -> String {
 /// digest's bytes and the SHA-256 of the embodiment's JCS form. Two hosts
 /// that checked the same history in any segments end at the same digest.
 pub fn fork_digest_step(digest: &[u8], embodiment: &Value) -> Vec<u8> {
-    crate::nesting::deep_guard!(Vec::new(); embodiment);
     let leaf = Sha256::digest(jcs::canonicalize(embodiment));
     Sha256::new()
         .chain_update(digest)

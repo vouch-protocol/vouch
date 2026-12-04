@@ -111,6 +111,7 @@ impl FleetResult {
 
     /// The result as JSON: `{"ok", "reason", "leaf", "rootDid"}`.
     pub fn to_json(&self) -> Value {
+        crate::nesting::deep_guard!(Value::Null; self);
         json!({
             "ok": self.ok,
             "reason": self.reason,
@@ -214,8 +215,13 @@ fn window_within(child: &Value, parent: &Value) -> bool {
 /// Every identifier the revocation check asks about, in the order it asks:
 /// each credential's issuer and id, and each credential's delegatee. A caller
 /// with a revocation callback passes the ones it reports as revoked.
+///
+/// In a `no_std` build a credential nested past
+/// [`crate::nesting::NO_STD_MAX_NESTING`] adds no candidates, and the others
+/// still do. That is safe because the chain check
+/// ([`verify_delegated_chain`]) refuses such a credential outright, so an
+/// empty or short list never lets it through.
 pub fn revocation_candidates(credentials: &[Value]) -> Vec<String> {
-    crate::nesting::deep_guard!(Vec::new(); credentials);
     let mut out: Vec<String> = Vec::new();
     let mut push = |s: Option<String>| {
         if let Some(s) = s.filter(|s| !s.is_empty()) {
@@ -225,10 +231,16 @@ pub fn revocation_candidates(credentials: &[Value]) -> Vec<String> {
         }
     };
     for cred in credentials {
+        if crate::nesting::too_deep_here(cred) {
+            continue;
+        }
         push(issuer_of(cred));
         push(cred.get("id").and_then(Value::as_str).map(String::from));
     }
     for cred in credentials {
+        if crate::nesting::too_deep_here(cred) {
+            continue;
+        }
         push(
             intent_of(cred)
                 .and_then(|i| i.get("delegatee"))
@@ -242,7 +254,7 @@ pub fn revocation_candidates(credentials: &[Value]) -> Vec<String> {
 /// Verify a fleet chain: credentials presented one by one, root grant first,
 /// leaf action last. See the module documentation for every check, in order.
 pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> FleetResult {
-    crate::nesting::deep_guard!(FleetResult::fail(crate::nesting::TOO_DEEP.into()); credentials);
+    crate::nesting::deep_guard!(FleetResult::fail(crate::nesting::TOO_DEEP.into()); credentials, opts);
     if credentials.is_empty() {
         return FleetResult::fail("empty chain".into());
     }
@@ -415,6 +427,10 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
         root_did: Some(issuers[0].clone()),
     }
 }
+
+// What the no_std depth guard checks in the JSON these types carry.
+crate::nesting::nested_fields!(FleetOptions<'_>; status_lists);
+crate::nesting::nested_fields!(FleetResult; leaf);
 
 #[cfg(test)]
 mod tests {

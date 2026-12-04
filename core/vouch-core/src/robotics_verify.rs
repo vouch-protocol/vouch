@@ -524,12 +524,16 @@ pub fn collect_verified(
     role_field: Option<&str>,
     trusted: Option<&HashSet<String>>,
 ) -> Vec<VerifiedPair> {
-    crate::nesting::deep_guard!(Vec::new(); credentials);
     let mut out = Vec::new();
     if no_key_source(&keys) && !matches!(keys, Keys::Pinned(_)) && trusted.is_none() {
         return out;
     }
     for c in credentials {
+        // A credential nested past the no_std limit is skipped on its own,
+        // like any other that does not verify; the rest of the batch counts.
+        if crate::nesting::too_deep_here(c) {
+            continue;
+        }
         let v = match verify_robotics_credential(
             c,
             keys,

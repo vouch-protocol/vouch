@@ -35,6 +35,7 @@ pub struct DelegationLinkInput {
 
 /// Build a delegation link object (field order matches the SDK).
 pub fn build_delegation_link(input: &DelegationLinkInput) -> Value {
+    crate::nesting::deep_guard!(Value::Null; input);
     let mut link = Map::new();
     link.insert("issuer".into(), json!(input.issuer));
     link.insert("subject".into(), json!(input.subject));
@@ -536,7 +537,7 @@ pub fn chain_links_problem(
     clock_skew_seconds: i64,
     opts: &ChainOptions,
 ) -> Option<String> {
-    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential);
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential, opts);
     let malformed = || Some("malformed_delegation".to_string());
     if !credential.is_object() {
         return malformed();
@@ -647,7 +648,7 @@ pub fn verify_delegation_chain_with(
     clock_skew_seconds: i64,
     opts: &ChainOptions,
 ) -> Option<String> {
-    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential);
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential, opts);
     let malformed = || Some("malformed_delegation".to_string());
     if let Some(reason) = chain_links_problem(credential, now_iso, clock_skew_seconds, opts) {
         return Some(reason);
@@ -786,6 +787,10 @@ pub fn verify_delegation_chain_with(
     }
     None
 }
+
+// What the no_std depth guard checks in the JSON these types carry.
+crate::nesting::nested_fields!(DelegationLinkInput; intent);
+crate::nesting::nested_fields!(ChainOptions<'_>; grant_documents);
 
 #[cfg(test)]
 mod tests {

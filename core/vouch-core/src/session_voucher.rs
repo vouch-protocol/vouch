@@ -924,7 +924,7 @@ pub fn authority_refusal(
     now: &str,
     clock_skew_seconds: i64,
 ) -> Result<Refusal> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher, facts);
     if let Some(proofs) = facts.equivocations.as_ref().filter(|p| truthy(p)) {
         if let Some(problem) =
             equivocated(proofs, issuer, issuer_key, chain, &facts.equivocation_keys)
@@ -1266,6 +1266,9 @@ pub fn evaluate_trust_json(request: &Value) -> Result<Value> {
         "decayLambda": e.decay_lambda,
     }))
 }
+
+// What the no_std depth guard checks in the JSON these types carry.
+crate::nesting::nested_fields!(AuthorityFacts; last_seen_epoch, state, trusted_authorities, voucher_epoch, equivocations, equivocation_keys);
 
 #[cfg(test)]
 mod tests {

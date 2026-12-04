@@ -248,3 +248,226 @@ fn robot_command_scope() {
     assert!(answer.starts_with("false "), "{answer}");
     refused(&answer);
 }
+
+// ---------------------------------------------------------------------------
+// Typed entry points, batches and digests. The inputs are built on the test's
+// own stack, and only the call runs on the 32 KiB thread.
+// ---------------------------------------------------------------------------
+
+/// Run `call` on a 32 KiB stack, borrowing what the test built.
+fn call_on_small_stack<'a, F>(call: F) -> String
+where
+    F: FnOnce() -> String + Send + 'a,
+{
+    call_on_stack(32 * 1024, call)
+}
+
+/// Run `call` on a stack of `bytes`, borrowing what the test built.
+fn call_on_stack<'a, F>(bytes: usize, call: F) -> String
+where
+    F: FnOnce() -> String + Send + 'a,
+{
+    std::thread::scope(|s| {
+        std::thread::Builder::new()
+            .stack_size(bytes)
+            .spawn_scoped(s, call)
+            .unwrap()
+            .join()
+            .unwrap()
+    })
+}
+
+#[test]
+fn decide_and_fetch_plan_on_a_typed_input() {
+    let input = decision::DecisionInput::new(deep_credential(), NOW);
+    let answer = call_on_small_stack(|| {
+        format!(
+            "{:?} {:?}",
+            decision::decide(&input).map(|d| d.valid),
+            decision::fetch_plan(&input, decision::FetchPhase::Documents).map(|_| ())
+        )
+    });
+    std::mem::forget(input);
+    assert_eq!(answer.matches(TOO_DEEP).count(), 2, "{answer}");
+}
+
+#[test]
+fn issue_request_functions() {
+    let base = json!({"issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "intent": {"action": "read", "target": "did:web:x", "resource": "https://x/a"},
+        "now": NOW});
+    let mut req = vouch_core::issuance::issue_request_from_json(base.as_object().unwrap()).unwrap();
+    req.intent = deep_intent();
+    let answer = call_on_small_stack(|| {
+        format!(
+            "{:?} {:?} {:?}",
+            vouch_core::issuance::prepare_credential(&req).is_ok(),
+            vouch_core::issuance::issue_credential(&req, &[7u8; 32]).map(|_| ()),
+            vouch_core::issuance::prepare_signing(&req).map(|_| ())
+        )
+    });
+    std::mem::forget(req);
+    assert!(answer.starts_with("false "), "{answer}");
+    assert_eq!(answer.matches(TOO_DEEP).count(), 2, "{answer}");
+}
+
+#[test]
+fn credential_and_link_builders() {
+    let pair = vouch_core::keys::Ed25519KeyPair::from_seed(&[7u8; 32]);
+    let did = pair.did_key();
+    let opts = credentials::BuildCredentialOptions {
+        issuer_did: did.clone(),
+        credential_id: "urn:uuid:1".into(),
+        intent: deep_intent(),
+        valid_from: NOW.into(),
+        valid_until: "2026-05-01T00:05:00Z".into(),
+        reputation_score: None,
+        delegation_chain: None,
+        credential_status: None,
+    };
+    let proof = data_integrity::BuildProofOptions::new(format!("{did}#key-1"), NOW);
+    let link = delegation::DelegationLinkInput {
+        issuer: did.clone(),
+        subject: did.clone(),
+        intent: deep_intent(),
+        valid_from: None,
+        valid_until: None,
+        parent_proof_value: None,
+    };
+    let answer = call_on_small_stack(|| {
+        format!(
+            "{:?} {}",
+            credentials::sign_vouch_credential(&opts, &pair.seed(), &proof).map(|_| ()),
+            delegation::build_delegation_link(&link)
+        )
+    });
+    std::mem::forget((opts, link));
+    refused(&answer);
+    assert!(answer.ends_with(" null"), "{answer}");
+}
+
+#[test]
+fn robotics_builders_refuse_deep_fields() {
+    let seed = [7u8; 32];
+    let did = vouch_core::keys::Ed25519KeyPair::from_seed(&seed).did_key();
+    let provenance = robotics::BuildProvenance {
+        issuer_did: did.clone(),
+        robot_did: did.clone(),
+        model_name: "m".into(),
+        weights_hash: "w".into(),
+        safety_policy: "p".into(),
+        config: Some(deep_intent()),
+        version: None,
+        supersedes: None,
+        valid_from: NOW.into(),
+        valid_until: None,
+    };
+    let mint = robotics::MintRobotIdentity {
+        robot_did: did.clone(),
+        make: "a".into(),
+        model: "b".into(),
+        serial: "c".into(),
+        owner: None,
+        root_kind: "tpm".into(),
+        root_public_multibase: "z".into(),
+        attestation: vec![1],
+        lifecycle: Some(deep_intent()),
+        valid_from: NOW.into(),
+        valid_until: None,
+    };
+    let answer = call_on_small_stack(|| {
+        format!(
+            "{:?} {:?}",
+            robotics::build_provenance_attestation(&seed, &provenance).map(|_| ()),
+            robotics::mint_robot_identity(&seed, &mint).map(|_| ())
+        )
+    });
+    std::mem::forget((provenance, mint));
+    assert_eq!(answer.matches(TOO_DEEP).count(), 2, "{answer}");
+}
+
+/// The digest helpers hash the JCS form, which needs no deep stack, so a deep
+/// value gets its true digest (never an empty one) on a small stack.
+#[test]
+fn digests_of_deep_values_are_real() {
+    use sha2::{Digest, Sha256};
+    let value = deep_intent();
+    let want_hex: String = Sha256::digest(vouch_core::jcs::canonicalize(&value))
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let answer = call_on_small_stack(|| {
+        let config = robotics::config_hash(&value);
+        let report = robotics::report_digest(&value);
+        let integrity = vouch_core::robotics_dtn::integrity_attestation_hash(&value);
+        format!("{config} {report} {integrity}")
+    });
+    std::mem::forget(value);
+    let parts: Vec<&str> = answer.split(' ').collect();
+    assert!(
+        parts.iter().all(|d| d.len() > 40 && *d == parts[0]),
+        "{answer}"
+    );
+    // multibase base64url of the SHA-256: decode and compare.
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    let raw = URL_SAFE_NO_PAD
+        .decode(parts[0].trim_start_matches('u'))
+        .unwrap();
+    let got_hex: String = raw.iter().map(|b| format!("{b:02x}")).collect();
+    assert!(got_hex.ends_with(&want_hex), "{got_hex} vs {want_hex}");
+}
+
+/// One deep credential in a batch is skipped on its own; the others still
+/// count. (Before, the whole batch came back empty, which dropped negative
+/// evidence such as a quarantine vote.)
+#[test]
+fn a_deep_element_is_skipped_alone_in_a_batch() {
+    let seed = [9u8; 32];
+    let did = vouch_core::keys::Ed25519KeyPair::from_seed(&seed).did_key();
+    let good = robotics::build_killswitch_credential(
+        &seed,
+        &robotics::BuildKillswitch {
+            issuer_did: did.clone(),
+            target: "did:web:robot.example".into(),
+            reason: "x".into(),
+            command: None,
+            scope: None,
+            valid_from: "2026-01-01T00:00:00Z".into(),
+            valid_until: None,
+        },
+    )
+    .unwrap();
+    let mut deep = good.clone();
+    deep["credentialSubject"]
+        .as_object_mut()
+        .unwrap()
+        .insert("extra".into(), deep_intent());
+    let batch = vec![deep, good];
+    let now = vouch_core::time::parse_protocol_time_ns(NOW).unwrap();
+    let mut fleet_good = deep_credential();
+    fleet_good["issuer"] = json!(did.clone());
+    fleet_good["id"] = json!("urn:uuid:9");
+    let shallow = json!({"issuer": "did:example:shallow", "id": "urn:uuid:shallow"});
+    let fleet_batch = vec![fleet_good, shallow];
+    // Verifying the good credential needs more than 32 KiB in this debug
+    // build; 256 KiB is still far less than walking the deep one would take.
+    let answer = call_on_stack(256 * 1024, || {
+        let pairs = vouch_core::robotics_verify::collect_verified(
+            &batch,
+            vouch_core::robotics_verify::Keys::Pinned(&did),
+            robotics::KILLSWITCH_TYPE,
+            now,
+            vouch_core::robotics_verify::Window::FromRequired,
+            None,
+            None,
+        );
+        let n = pairs.len();
+        let candidates = vouch_core::fleet::revocation_candidates(&fleet_batch);
+        format!("{n} {candidates:?}")
+    });
+    std::mem::forget((batch, fleet_batch));
+    assert_eq!(
+        answer, "1 [\"did:example:shallow\", \"urn:uuid:shallow\"]",
+        "the shallow element still counts"
+    );
+}

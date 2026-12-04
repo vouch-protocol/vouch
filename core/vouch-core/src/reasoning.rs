@@ -382,7 +382,7 @@ pub fn sign_reasoned_action(
     credential_id: &str,
     opts: &SignReasonedActionOptions,
 ) -> Result<Value> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent, justification);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent, justification, opts);
     if !intent.is_object()
         || intent.get("action").and_then(|v| v.as_str()).is_none()
         || intent.get("target").and_then(|v| v.as_str()).is_none()
@@ -1007,6 +1007,9 @@ pub fn reseal_intent(
         &opts,
     )
 }
+
+// What the no_std depth guard checks in the JSON these types carry.
+crate::nesting::nested_fields!(SignReasonedActionOptions; escrow_receipt);
 
 #[cfg(test)]
 mod tests {

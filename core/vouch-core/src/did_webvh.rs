@@ -606,6 +606,7 @@ impl Limits {
     /// `maxLineBytes`, `maxProofs`, `maxUpdateKeys` and `maxNextKeyHashes`;
     /// the rest keep their defaults.
     pub fn from_json(value: &Value) -> Result<Self> {
+        crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
         let obj = value
             .as_object()
             .ok_or_else(|| CoreError::Json("limits must be a JSON object".into()))?;
@@ -753,6 +754,7 @@ impl VerifyOptions {
     /// number), and optionally `seenVersionId` and `limits` (see
     /// [`Limits::from_json`]). A null member counts as absent.
     pub fn from_json(value: &Value) -> Result<Self> {
+        crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
         let obj = value
             .as_object()
             .ok_or_else(|| CoreError::Json("options must be a JSON object".into()))?;
@@ -853,6 +855,7 @@ pub struct Resolution {
 impl Resolution {
     /// `{"document", "metadata", "versionNumber", "latestVersionId"}`.
     pub fn to_json(&self) -> Value {
+        crate::nesting::deep_guard!(Value::Null; self);
         json!({
             "document": self.document,
             "metadata": self.metadata,
@@ -2760,6 +2763,9 @@ pub fn verify_credential_json_with_clock(request: &Value, clock: LogClock) -> Re
         "grantLogErrors": grant_errors,
     }))
 }
+
+// What the no_std depth guard checks in the JSON these types carry.
+crate::nesting::nested_fields!(Resolution; document, metadata);
 
 #[cfg(test)]
 mod tests {

@@ -79,7 +79,6 @@ pub fn predecessor_problem(value: &Value) -> Option<String> {
 
 /// A stable text for a well-formed predecessor.
 pub fn predecessor_key(value: &Value) -> String {
-    crate::nesting::deep_guard!(String::new(); value);
     match value.as_str() {
         Some(GENESIS) => GENESIS.to_string(),
         _ => format!(

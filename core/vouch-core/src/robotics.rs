@@ -87,6 +87,7 @@ pub struct MintRobotIdentity {
 /// Ed25519 seed. The hardware-root attestation is embedded as
 /// `credentialSubject.hardwareRoot.attestation`.
 pub fn mint_robot_identity(robot_seed: &[u8], params: &MintRobotIdentity) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); params);
     let lifecycle = params
         .lifecycle
         .clone()
@@ -312,7 +313,7 @@ pub fn build_robot_identity(
     credential_id: &str,
     hardware_root_key_multibase: Option<&str>,
 ) -> Result<Value> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attributes);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attributes, credential_status);
     if robot_did.is_empty() {
         return Err(CoreError::Json("robot_did is required".into()));
     }
@@ -474,7 +475,6 @@ pub const MODEL_PROVENANCE_TYPE: &str = "ModelProvenanceAttestation";
 /// and Rust all canonicalize identically, so the digest is the same byte string
 /// in every language.
 pub fn config_hash(config: &Value) -> String {
-    crate::nesting::deep_guard!(String::new(); config);
     let digest = Sha256::digest(jcs::canonicalize(config));
     mb64(&digest)
 }
@@ -498,6 +498,7 @@ pub struct BuildProvenance {
 
 /// Build a signed `ModelProvenanceAttestation` for the software on a robot.
 pub fn build_provenance_attestation(signer_seed: &[u8], params: &BuildProvenance) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); params);
     let mut vla = Map::new();
     vla.insert("modelName".into(), json!(params.model_name));
     vla.insert("weightsHash".into(), json!(params.weights_hash));
@@ -574,7 +575,6 @@ pub fn verify_provenance_attestation(
 /// The reference a superseding attestation uses: multibase SHA-256 of the JCS
 /// form of the whole signed attestation (proof included).
 pub fn provenance_attestation_id(attestation: &Value) -> String {
-    crate::nesting::deep_guard!(String::new(); attestation);
     mb64(&Sha256::digest(jcs::canonicalize(attestation)))
 }
 
@@ -1585,6 +1585,7 @@ impl BlackBoxLog {
 
     /// Encrypt `payload`, link it to the chain head, and return the new entry.
     pub fn append(&mut self, event: &str, payload: &Value, timestamp: &str) -> Result<Value> {
+        crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); payload);
         let entry = blackbox_append_entry(
             &self.key,
             self.entries.len() as u64,
@@ -1620,6 +1621,7 @@ impl BlackBoxLog {
     }
 
     pub fn open(&self, entry: &Value) -> Result<Value> {
+        crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); entry);
         open_entry(entry, &self.key)
     }
 }
@@ -2120,6 +2122,7 @@ pub struct BuildSafetyEvidence {
 /// black-box chain head and entry count to its identity, to the Halos stack
 /// elements it ran on, and to the time window.
 pub fn build_safety_evidence(signer_seed: &[u8], params: &BuildSafetyEvidence) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); params);
     match params.halos_stack.as_object() {
         Some(o) if !o.is_empty() => {}
         _ => return Err(CoreError::Json("halos_stack is required".into())),
@@ -2184,7 +2187,7 @@ pub fn verify_safety_evidence(
     entries: Option<&[Value]>,
     now_iso: &str,
 ) -> Result<(bool, Option<Value>)> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, entries);
     let v = match bound(
         credential,
         robot_keys,
@@ -2286,7 +2289,6 @@ pub fn build_passport(signer_seed: &[u8], params: &BuildPassport) -> Result<Valu
 
 /// Encode a passport into a compact `vouch-passport:` URI for a QR or NFC tag.
 pub fn encode_passport(passport: &Value) -> String {
-    crate::nesting::deep_guard!(String::new(); passport);
     format!(
         "{}{}",
         PASSPORT_URI_SCHEME,
@@ -2448,6 +2450,7 @@ impl MotionCollector {
     /// Record a single observed motion sample, updating the running aggregates and
     /// (when a scope is set) the breach counts.
     pub fn record(&mut self, sample: &MotionSample) -> Result<()> {
+        crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); self);
         if let Some(f) = sample.force_n {
             if !f.is_finite() || f < 0.0 {
                 return Err(CoreError::Json(format!(
@@ -2499,6 +2502,7 @@ impl MotionCollector {
 
     /// Return the `motionDigest` object for embedding in a heartbeat credential.
     pub fn digest(&self) -> Value {
+        crate::nesting::deep_guard!(Value::Null; self);
         json!({
             "samples": self.samples,
             "maxForceN": self.max_force,
@@ -2605,6 +2609,7 @@ pub struct BuildRobotHeartbeat {
 
 /// Build a signed `RobotHeartbeatCredential`.
 pub fn build_robot_heartbeat(robot_seed: &[u8], params: &BuildRobotHeartbeat) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); params);
     if params.interval_index < 0 {
         return Err(CoreError::Json(
             "interval_index must be non-negative".into(),
@@ -3011,6 +3016,7 @@ impl SafetyEventLog {
         actor: Option<&str>,
         timestamp: &str,
     ) -> Result<Value> {
+        crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); details);
         if !EVENT_TYPES.contains(&event_type) {
             return Err(CoreError::Json(format!(
                 "event_type must be one of {EVENT_TYPES:?}, got {event_type:?}"
@@ -3163,6 +3169,7 @@ pub struct BuildSafetyRecord {
 /// Build a signed `RobotSafetyRecordCredential` summarizing a robot's safety
 /// ledger.
 pub fn build_safety_record(signer_seed: &[u8], params: &BuildSafetyRecord) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); params);
     validate_safety_summary(&params.summary)?;
 
     let mut subject = Map::new();
@@ -3222,7 +3229,7 @@ pub fn verify_safety_record(
     check: SafetyRecordCheck<'_>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, check);
     let now = rv::require_now(now_iso)?;
     let opts = VerifyOptions {
         trusted_issuers: check.trusted_issuers,
@@ -3554,6 +3561,7 @@ pub struct BuildDelegationLease {
 /// Build a signed `DelegationLeaseCredential` granting `robot_did` a bounded
 /// physical scope for a fixed window. The window is verifiable entirely offline.
 pub fn build_delegation_lease(signer_seed: &[u8], params: &BuildDelegationLease) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); params);
     if params.lease_id.is_empty() {
         return Err(CoreError::Json("lease_id is required".into()));
     }
@@ -4967,7 +4975,6 @@ pub fn check_conformance_for(
 /// attestation. Every language canonicalizes identically, so the digest is the
 /// same byte string everywhere.
 pub fn report_digest(report: &Value) -> String {
-    crate::nesting::deep_guard!(String::new(); report);
     mb64(&Sha256::digest(jcs::canonicalize(report)))
 }
 
@@ -4991,6 +4998,7 @@ pub fn build_conformance_attestation(
     signer_seed: &[u8],
     params: &BuildConformanceAttestation,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); params);
     if params.robot_did.is_empty() {
         return Err(CoreError::Json("robot_did is required".into()));
     }
@@ -6021,6 +6029,7 @@ pub struct BuildHandoff {
 /// of `task_id` from `from_actor`, signed by the receiver. The issuer is the
 /// receiver, so a party attests its own acceptance of custody.
 pub fn build_handoff(receiver_seed: &[u8], params: &BuildHandoff) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); params);
     if params.task_id.is_empty() || params.from_actor.is_empty() || params.to_actor.is_empty() {
         return Err(CoreError::Json(
             "task_id, from_actor, and to_actor are required".into(),
@@ -6981,6 +6990,7 @@ pub struct BuildWearAttestation {
 /// `prev_proof` is the proof value of the previous attestation, the new one links
 /// to it, forming a tamper-evident wear history. Signed by the robot.
 pub fn build_wear_attestation(robot_seed: &[u8], params: &BuildWearAttestation) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); params);
     if params.robot_did.is_empty() {
         return Err(CoreError::Json("robot_did is required".into()));
     }
@@ -7306,6 +7316,7 @@ fn consent_token_ref(token: &Value) -> Result<String> {
 /// proof value (never embedding a bystander's identifying data). Signed by the
 /// robot.
 pub fn build_consent_evidence(robot_seed: &[u8], params: &BuildConsentEvidence) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); params);
     if params.robot_did.is_empty() || params.capture_hash.is_empty() {
         return Err(CoreError::Json(
             "robot_did and capture_hash are required".into(),
@@ -7382,7 +7393,7 @@ pub fn verify_consent_evidence(
     bystander_keys: Option<&[BystanderKey]>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); evidence);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); evidence, consent_tokens);
     let v = match bound(
         evidence,
         robot_keys,
@@ -7450,6 +7461,20 @@ pub fn verify_consent_evidence(
 
     Ok(Some(subject))
 }
+
+// What the no_std depth guard checks in the JSON these types carry.
+crate::nesting::nested_fields!(MintRobotIdentity; lifecycle);
+crate::nesting::nested_fields!(BuildProvenance; config);
+crate::nesting::nested_fields!(BuildSafetyEvidence; halos_stack);
+crate::nesting::nested_fields!(BuildRobotHeartbeat; motion_digest);
+crate::nesting::nested_fields!(BuildSafetyRecord; summary);
+crate::nesting::nested_fields!(BuildDelegationLease; scope);
+crate::nesting::nested_fields!(BuildConformanceAttestation; report);
+crate::nesting::nested_fields!(BuildHandoff; release);
+crate::nesting::nested_fields!(BuildWearAttestation; metrics);
+crate::nesting::nested_fields!(BuildConsentEvidence; consent_tokens);
+crate::nesting::nested_fields!(SafetyRecordCheck<'_>; entries);
+crate::nesting::nested_fields!(MotionCollector; scope);
 
 #[cfg(test)]
 mod tests {

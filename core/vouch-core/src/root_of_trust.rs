@@ -190,7 +190,7 @@ pub fn build_agent_identity(
     credential_status: Option<Value>,
     credential_id: &str,
 ) -> Result<Value> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attributes);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attributes, credential_status);
     if subject_did.is_empty() {
         return Err(CoreError::Json("subject_did is required".into()));
     }
