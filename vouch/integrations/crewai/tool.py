@@ -4,69 +4,109 @@ Vouch Protocol CrewAI Integration - deterministic signing.
 Every tool call is signed in Python before it runs. There is nothing for the
 model to remember and no prompt to write. Three tiers of effort:
 
-  * ``protect([...])``  - wrap a list of tools (one line)
+  * ``sign_tools([...])``  - wrap a list of tools (one line)
   * ``@signed``         - annotate a single tool (one decorator)
   * ``autosign()``      - sign every ``@tool`` framework-wide (near-zero)
+
+Sync and async tools are both signed, under the tool's own name.
 
 See :mod:`vouch.autosign` for the framework-agnostic core.
 """
 
 import inspect
-from typing import Any, List, Optional, Sequence
+from typing import Any, Callable, List, Optional, Sequence
 
 from vouch import Signer
 
 # Framework-agnostic primitives, re-exported for convenience.
 from vouch.autosign import (  # noqa: F401
+    SigningRefusedError,
     current_credential,
     install_decorator_autosign,
     sign_intent,
+    has_options,
     signed,
+    to_wrap,
 )
-from vouch.autosign import protect as _protect_callables
+from vouch.autosign import sign_tools as _protect_callables
+from vouch.signer import ParentCredential
 
 
-def _inner_attr(obj: Any) -> Optional[str]:
-    """Attribute holding a CrewAI tool's underlying callable, or ``None`` for a
-    plain function (which the core wrapper handles directly)."""
-    if inspect.isfunction(obj) or inspect.ismethod(obj):
-        return None
-    for attr in ("func", "_run", "run"):
-        if callable(getattr(obj, attr, None)):
-            return attr
-    return None
+def _is_crewai_tool(obj: Any) -> bool:
+    """A CrewAI tool object: a ``BaseTool``, or anything holding the tool's
+    function as ``func`` under a ``name`` (``CrewStructuredTool`` and the like)."""
+    if inspect.isroutine(obj) or inspect.isclass(obj):
+        return False
+    for cls in type(obj).__mro__:
+        if cls.__name__ == "BaseTool" and (cls.__module__ or "").startswith("crewai"):
+            return True
+    return callable(getattr(obj, "func", None)) and isinstance(getattr(obj, "name", None), str)
 
 
-def protect(
+def _set(obj: Any, attr: str, value: Any) -> None:
+    try:
+        setattr(obj, attr, value)
+    except Exception:
+        object.__setattr__(obj, attr, value)  # a private attribute on a pydantic model
+
+
+def sign_tools(
     tools: Sequence[Any],
     *,
     signer: Optional[Signer] = None,
+    parent: Optional[ParentCredential] = None,
     **signed_kwargs: Any,
 ) -> List[Any]:
     """Sign-wrap a list of CrewAI tools (or plain functions).
 
-    Plain callables are wrapped and returned. CrewAI tool objects produced by
-    the ``@tool`` decorator have their underlying function wrapped in place, so
-    every invocation the agent makes is signed and the ``tools=[...]`` list
-    keeps its shape.
+    Plain callables are wrapped and returned. CrewAI tool objects made by the
+    ``@tool`` decorator have their function wrapped in place; a ``BaseTool``
+    subclass has its ``_run`` (and its own ``_arun``) wrapped. Every call the
+    agent makes is then signed under the tool's name, sync or async, and the
+    ``tools=[...]`` list keeps its shape. Takes ``parent``, ``target``,
+    ``resource``, ``on_signed`` and ``valid_seconds`` like
+    :func:`vouch.autosign.signed`.
 
     Example::
 
-        from vouch.integrations.crewai import protect
+        from vouch.integrations.crewai import sign_tools
 
-        agent = Agent(role=..., goal=..., tools=protect([charge_invoice]))
+        agent = Agent(role=..., goal=..., tools=sign_tools([charge_invoice]))
     """
+    action = signed_kwargs.pop("action", None)
+    options = has_options(signer, parent, action, **signed_kwargs)
     out: List[Any] = []
     for t in tools:
-        attr = _inner_attr(t)
-        if attr is None:
-            out.append(_protect_callables([t], signer=signer, **signed_kwargs)[0])
+        if not _is_crewai_tool(t):
+            if action:
+                signed_kwargs["action"] = action
+            out.append(_protect_callables([t], signer=signer, parent=parent, **signed_kwargs)[0])
+            signed_kwargs.pop("action", None)
             continue
-        original = getattr(t, attr)
-        if getattr(original, "__vouch_signed__", False):
-            out.append(t)  # idempotent
+        name = action or getattr(t, "name", None)
+
+        def wrap(fn: Callable[..., Any], name: Optional[str] = name) -> Callable[..., Any]:
+            return signed(fn, action=name, signer=signer, parent=parent, **signed_kwargs)
+
+        fn = getattr(t, "func", None)
+        if callable(fn):
+            # A tool made by @tool: the function it was made from.
+            target = to_wrap(fn, options)
+            if target is not None:
+                _set(t, "func", wrap(target))
+            out.append(t)
             continue
-        setattr(t, attr, signed(original, signer=signer, **signed_kwargs))
+
+        from crewai.tools import BaseTool
+
+        cls = type(t)
+        for attr in ("_run", "_arun"):
+            if getattr(cls, attr, None) is getattr(BaseTool, attr, None):
+                continue
+            fn = getattr(t, attr, None)
+            target = to_wrap(fn, options) if callable(fn) else None
+            if target is not None:
+                object.__setattr__(t, attr, wrap(target))
         out.append(t)
     return out
 
@@ -74,17 +114,30 @@ def protect(
 def autosign(*, signer: Optional[Signer] = None) -> bool:
     """Near-zero setup: sign **every** CrewAI tool defined after this call.
 
-    Monkeypatches ``crewai.tools.tool`` so any tool created with ``@tool`` is
-    automatically sign-wrapped::
+    Patches the ``@tool`` decorator (``crewai.tools.tool`` and the places
+    CrewAI re-exports it) so any tool it makes is signed under the tool's
+    name, sync or async::
 
         import vouch.integrations.crewai as vc
         vc.autosign()
 
+        from crewai.tools import tool
+
         @tool("Charge Invoice")          # signed transparently
         def charge_invoice(...): ...
+
+    A module that imported ``tool`` before this call keeps the original
+    decorator; autosign() names it in a warning.
     """
     try:
         import crewai.tools as crewai_tools
     except ImportError as e:  # pragma: no cover - optional dep
         raise RuntimeError("crewai is not installed; cannot autosign") from e
-    return install_decorator_autosign(crewai_tools, "tool", signer=signer)
+    return install_decorator_autosign(
+        crewai_tools,
+        "tool",
+        signer=signer,
+        wrap_tool=lambda t: sign_tools([t], signer=signer)[0],
+        is_tool=_is_crewai_tool,
+        family=("crewai",),
+    )

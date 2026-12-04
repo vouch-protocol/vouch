@@ -4,11 +4,22 @@ Vouch Protocol LangGraph Integration.
 LangGraph builds agent workflows as graphs. The tool calls inside a graph run
 through the same LangChain tool objects, so tool-level signing is shared with
 the LangChain integration: wrap the tools you hand to a ToolNode or to
-``create_react_agent`` and every tool call is signed before it runs.
+``langchain.agents.create_agent`` and every tool call is signed before it runs,
+sync and async alike. MCP tools loaded with langchain-mcp-adapters send their
+credential in the MCP request's ``_meta`` (see :class:`SignEachCall`).
 
 On top of that, :func:`sign_node` wraps a graph node (a ``state -> state``
-callable) so each node step issues its own Vouch Credential, giving a signed
-trail across the whole graph rather than only at the leaf tools.
+callable, sync or ``async def``) so each node step issues its own Vouch
+Credential, giving a signed trail across the whole graph rather than only at
+the leaf tools.
+
+LangGraph runs tools and nodes in contexts of its own, so
+:func:`vouch.current_credential` read after the graph step does not see the
+credential. Pass ``on_signed=`` to receive each one. (A protected tool called
+directly with ``tool.invoke(...)`` does publish its credential there.)
+
+A call outside the grant passed as ``parent=`` raises
+:class:`SigningRefusedError`, importable from here.
 """
 
 from __future__ import annotations
@@ -17,31 +28,42 @@ import functools
 from typing import Any, Callable, List, Optional, Sequence
 
 from vouch import Signer
-from vouch.autosign import sign_intent
-from vouch.integrations.langchain import protect as _protect_tools
+from vouch.autosign import (
+    OnSigned,
+    SigningRefusedError,
+    is_async_callable,
+    mark_signed,
+    sign_intent,
+)
+from vouch.integrations.langchain import SignEachCall
+from vouch.integrations.langchain import sign_tools as _protect_tools
+from vouch.signer import ParentCredential
 
-__all__ = ["protect", "sign_node"]
+__all__ = ["sign_tools", "sign_node", "SignEachCall", "SigningRefusedError"]
 
 
-def protect(
+def sign_tools(
     tools: Sequence[Any],
     *,
     signer: Optional[Signer] = None,
+    parent: Optional[ParentCredential] = None,
     **signed_kwargs: Any,
 ) -> List[Any]:
-    """Sign-wrap the tools handed to a ToolNode or ``create_react_agent``.
+    """Sign-wrap the tools handed to a ToolNode or ``create_agent``.
 
     LangGraph tools are LangChain tools (or plain callables), so this delegates
-    to the LangChain integration. Every tool call is signed before it runs.
+    to the LangChain integration. Every tool call is signed before it runs,
+    under the tool's name. Takes ``parent``, ``target``, ``resource``,
+    ``on_signed`` and ``valid_seconds`` like :func:`vouch.autosign.signed`.
 
     Example::
 
-        from langgraph.prebuilt import create_react_agent
-        from vouch.integrations.langgraph import protect
+        from langchain.agents import create_agent
+        from vouch.integrations.langgraph import sign_tools
 
-        agent = create_react_agent(llm, tools=protect([search, send_email]))
+        agent = create_agent(model, tools=sign_tools([search, send_email]))
     """
-    return _protect_tools(tools, signer=signer, **signed_kwargs)
+    return _protect_tools(tools, signer=signer, parent=parent, **signed_kwargs)
 
 
 def sign_node(
@@ -49,13 +71,15 @@ def sign_node(
     *,
     signer: Optional[Signer] = None,
     action: Optional[str] = None,
+    on_signed: Optional[OnSigned] = None,
 ) -> Callable[..., Any]:
     """Wrap a LangGraph node so each execution issues a Vouch Credential.
 
-    Use as a decorator on a node callable (``state -> state``). The credential
-    records the node running, under the node's function name unless ``action``
-    is given. The node runs whether or not an identity is resolved; when none
-    is, signing is skipped and the step proceeds unsigned.
+    Use as a decorator on a node callable (``state -> state``). An ``async
+    def`` node stays async. The credential records the node running, under the
+    node's function name unless ``action`` is given, and is passed to
+    ``on_signed`` when given. The node runs whether or not an identity is
+    resolved; when none is, signing is skipped and the step proceeds unsigned.
 
     Example::
 
@@ -63,23 +87,40 @@ def sign_node(
         def plan(state): ...
 
         @sign_node(action="charge_card")
-        def bill(state): ...
+        async def bill(state): ...
     """
 
     def decorate(func: Callable[..., Any]) -> Callable[..., Any]:
         node_action = action or getattr(func, "__name__", "node")
 
-        @functools.wraps(func)
-        def wrapper(*args: Any, **kwargs: Any) -> Any:
-            sign_intent(
+        def sign_step() -> None:
+            credential = sign_intent(
                 node_action,
                 target="langgraph:node",
                 resource="langgraph:node",
                 signer=signer,
             )
-            return func(*args, **kwargs)
+            if credential is not None and on_signed is not None:
+                on_signed(credential)
 
-        wrapper.__vouch_signed__ = True
+        if is_async_callable(func):
+
+            @functools.wraps(func)
+            async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
+                sign_step()
+                return await func(*args, **kwargs)
+
+            wrapper: Callable[..., Any] = async_wrapper
+        else:
+
+            @functools.wraps(func)
+            def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
+                sign_step()
+                return func(*args, **kwargs)
+
+            wrapper = sync_wrapper
+
+        mark_signed(wrapper, func)
         return wrapper
 
     if fn is not None:

@@ -9,7 +9,7 @@ badge traces back to the root authority without the root key ever touching CI.
 
 Set the ROOT identity in the environment before running:
   $env:VOUCH_DID = "did:web:vouch-protocol.com"
-  $env:VOUCH_PRIVATE_KEY = '<root private-key JWK JSON>'
+  $env:VOUCH_KEY = '<root private-key JWK JSON>'
   python scripts/mint_delegation.py
 
 Post-quantum mode signs the delegation with a proof set (Ed25519 and
@@ -80,8 +80,8 @@ def mldsa44_keys(secret_out: Optional[str]) -> Tuple[bytes, bytes, bool]:
       ValueError: the saved secret is not an ML-DSA-44 secret key, or a new key
         is needed and no file was named for it (or the file already exists).
     """
-    from vouch.data_integrity_hybrid import generate_mldsa44_keypair
-    from vouch.mldsa_check import mldsa44_public_from_secret
+    from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair
+    from vouch.crypto.mldsa_check import mldsa44_public_from_secret
 
     encoded = os.getenv(MLDSA44_SECRET_ENV)
     if encoded:
@@ -106,7 +106,7 @@ def mldsa44_keys(secret_out: Optional[str]) -> Tuple[bytes, bytes, bool]:
 
 def did_json_entry(did: str, public: bytes) -> Dict[str, Any]:
     """The verification method to publish, and its assertionMethod reference."""
-    from vouch import multikey
+    from vouch.crypto import multikey
 
     vm_id = did + MLDSA44_KEY_ID
     return {
@@ -141,10 +141,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--out", default="delegation.json", help="output file")
     args = parser.parse_args(argv)
 
-    private_key = os.getenv("VOUCH_PRIVATE_KEY")
+    private_key = os.getenv("VOUCH_KEY")
     did = os.getenv("VOUCH_DID")
     if not private_key or not did:
-        print("Set VOUCH_PRIVATE_KEY and VOUCH_DID to the ROOT identity.", file=sys.stderr)
+        print("Set VOUCH_KEY and VOUCH_DID to the ROOT identity.", file=sys.stderr)
         return 1
 
     if args.post_quantum:

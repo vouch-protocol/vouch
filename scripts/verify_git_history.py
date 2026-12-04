@@ -70,7 +70,7 @@ def verify_vouch_trailer(message: str) -> tuple[bool, str | None]:
     Returns:
         Tuple of (has_trailer, did_value)
     """
-    from vouch.verification import extract_vouch_did_from_message
+    from vouch.tools.git_verify import extract_vouch_did_from_message
 
     did = extract_vouch_did_from_message(message)
     return (did is not None), did
@@ -89,7 +89,7 @@ def check_commit(commit_hash: str, did: str | None) -> tuple[str, str]:
     trailer is accepted as legacy: it is a hash of a key, so it cannot be
     bound to the signature.
     """
-    from vouch.verification import (
+    from vouch.tools.git_verify import (
         commit_signature,
         is_legacy_trailer,
         resolve_commit,

@@ -1,11 +1,10 @@
-"""vouch-langchain: a LangChain tool that issues Vouch Credentials.
+"""vouch-langchain is retired.
 
-Thin distribution wrapping vouch.integrations.langchain. It exists so the tool
-can be installed and listed on its own while the implementation stays
-single-sourced in the vouch-protocol package.
+Its code now ships in the main package: install ``vouch-protocol[langchain]``
+and import from vouch.integrations.langchain. This last release contains no code.
 """
 
-from vouch.integrations.langchain.tool import VouchSignerInput, VouchSignerTool
-
-__all__ = ["VouchSignerTool", "VouchSignerInput"]
-__version__ = "0.1.0"
+raise ImportError(
+    'vouch-langchain is retired: pip install "vouch-protocol[langchain]" and import from '
+    "vouch.integrations.langchain"
+)

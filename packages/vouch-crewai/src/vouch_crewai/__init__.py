@@ -1,11 +1,10 @@
-"""vouch-crewai: a CrewAI tool that issues Vouch Credentials.
+"""vouch-crewai is retired.
 
-Thin distribution wrapping vouch.integrations.crewai. It exists so the tool can
-be installed and listed on its own while the implementation stays
-single-sourced in the vouch-protocol package.
+Its code now ships in the main package: install ``vouch-protocol[crewai]``
+and import from vouch.integrations.crewai. This last release contains no code.
 """
 
-from vouch.integrations.crewai.tool import VouchCrewTools, sign_request
-
-__all__ = ["sign_request", "VouchCrewTools"]
-__version__ = "0.1.0"
+raise ImportError(
+    'vouch-crewai is retired: pip install "vouch-protocol[crewai]" and import from '
+    "vouch.integrations.crewai"
+)

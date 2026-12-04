@@ -20,10 +20,22 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from jwcrypto import jwk, jws
 from jwcrypto.common import json_encode
 
-from . import data_integrity, data_integrity_hybrid, multikey, vc
+from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
+from vouch import credential as vc
+from vouch._lifetime import INVALID_VALID_SECONDS, check_valid_seconds  # noqa: F401 (re-exported)
 
 #: A parent for signing: one grant, or a grant chain (a list of grants, root first).
 ParentCredential = Union[Dict[str, Any], List[Dict[str, Any]]]
+
+
+#: The refusal for a signer whose DID is not a DID.
+NOT_A_DID = "Vouch Signer requires 'did' to be a DID (did:<method>:...)"
+
+
+def _check_did(did: Any) -> None:
+    """Refuse a signer DID that does not start "did:" and name a method."""
+    if not (isinstance(did, str) and did.startswith("did:") and len(did) > 4):
+        raise ValueError(NOT_A_DID)
 
 
 def did_key_mismatch(did: str, public_key: Union[bytes, str]) -> Optional[str]:
@@ -95,8 +107,10 @@ class Signer:
             raise ValueError("Vouch Signer requires 'private_key' (JWK JSON string)")
         if not did:
             raise ValueError("Vouch Signer requires 'did' (Decentralized Identifier)")
+        _check_did(did)
 
         self.did = did
+        check_valid_seconds(default_expiry_seconds)
         self.default_expiry = default_expiry_seconds
 
         try:
@@ -174,6 +188,7 @@ class Signer:
         """
         if not did:
             raise ValueError("Signer.from_backend requires a 'did'")
+        _check_did(did)
         if not public_key:
             raise ValueError("Signer.from_backend requires the agent 'public_key'")
         if not callable(sign):
@@ -181,6 +196,7 @@ class Signer:
 
         self = cls.__new__(cls)
         self.did = did
+        check_valid_seconds(default_expiry_seconds)
         self.default_expiry = default_expiry_seconds
         self._key = None
         self._raw_priv = None
@@ -265,12 +281,13 @@ class Signer:
           target: Optional intent target (alternative to `intent["target"]`).
           resource: Optional intent resource (alternative to
             `intent["resource"]`).
-          valid_seconds: Optional validity window override.
+          valid_seconds: Optional validity window override, a whole number of
+            seconds above zero (zero, negative or fractional is refused).
           reputation_score: Optional self-reported score in [0, 100].
           delegation_chain: Pre-built delegation chain to attach (advanced).
           parent_credential: The grant this credential is signed under, naming
             this Signer as its delegatee: a root grant (a dict), or a grant
-            chain (a list of grants, root first, as :func:`vouch.grant_chain`
+            chain (a list of grants, root first, as :func:`vouch.delegation.grants`
             returns). A credential gets one delegation link per grant. A new
             grant (its intent names a delegatee) is a sub-grant instead: it
             carries no links, only `parentGrantDigest`, the digest of the
@@ -278,7 +295,7 @@ class Signer:
           valid_from: Optional override for the credential's `validFrom`.
           credential_id: Optional credential ID. Defaults to a fresh UUID URN.
           credential_status: Optional W3C `credentialStatus` entry (typically
-            from `vouch.status_list.build_status_list_entry`) so a credential
+            from `vouch.status.list.build_status_list_entry`) so a credential
             can be revoked later. The proof covers it, so it must be set at
             signing time.
 
@@ -291,13 +308,14 @@ class Signer:
             parent is refused (see :meth:`_extend_delegation_chain_from_parent`),
             or no signing key/backend is available.
         """
+        check_valid_seconds(valid_seconds)
         signer = self._credential_signer()
 
         intent = _merge_intent(intent, action=action, target=target, resource=resource)
 
         chain = delegation_chain or []
         parent_digest: Optional[str] = None
-        valid_seconds = valid_seconds or self.default_expiry
+        valid_seconds = self.default_expiry if valid_seconds is None else valid_seconds
         if parent_credential is not None:
             chain, parent_digest, valid_from, valid_seconds = self._delegation_from_parent(
                 parent_credential, intent, valid_from, valid_seconds
@@ -374,6 +392,7 @@ class Signer:
         Lazily generates the agent's ML-DSA-44 keypair on first call.
         Requires the `pqcrypto` package to be installed.
         """
+        check_valid_seconds(valid_seconds)
         if self._raw_priv is None:
             # The hybrid profile needs both an Ed25519 and an ML-DSA-44 signature.
             # A backend Signer only exposes the Ed25519 sign callback, so the
@@ -392,7 +411,7 @@ class Signer:
 
         chain = delegation_chain or []
         parent_digest: Optional[str] = None
-        valid_seconds = valid_seconds or self.default_expiry
+        valid_seconds = self.default_expiry if valid_seconds is None else valid_seconds
         if parent_credential is not None:
             chain, parent_digest, valid_from, valid_seconds = self._delegation_from_parent(
                 parent_credential, intent, valid_from, valid_seconds
@@ -462,7 +481,7 @@ class Signer:
             published = signer.sign_status_list(lst)
 
         Args:
-          status_list: a :class:`vouch.status_list.StatusList`.
+          status_list: a :class:`vouch.status.list.StatusList`.
           valid_seconds: how long the list stays valid (default 30 days).
           valid_from: start of its validity (default: now, UTC).
           credential_id: the list credential's ``id`` (default: the list's URL).
@@ -479,7 +498,7 @@ class Signer:
         Returns:
           The signed status list credential.
         """
-        from . import status_list as status_list_module
+        from vouch.status import list as status_list_module
 
         unsigned = status_list_module.build_status_list_credential(
             issuer_did=self.did,
@@ -570,7 +589,7 @@ class Signer:
         cannot name it: "Delegation refused: the parent grant is not plain
         JSON, so it has no digest".
         """
-        from .grant_chain import (
+        from vouch.delegation.grants import (
             PARENT_NOT_PLAIN_JSON,
             GrantDigestError,
             grant_digest,
@@ -596,90 +615,9 @@ class Signer:
         parent_credential: ParentCredential,
         current_intent: Dict[str, Any],
     ) -> List[Dict[str, Any]]:
-        """
-        Check `parent_credential` and build the delegation links for
-        `current_intent` signed under it by this signer.
-
-        Implements Specification §9.2 link structure and enforces the v1.7
-        non-expansion rule (§9.3-9.5): the new step must not broaden the chain
-        on any dimension. The fixed depth limit is removed; verifiers bound
-        chain cost with their own budgets.
-
-        The parent is a signed grant that names this signer as its
-        `delegatee` (a root grant, or an older grant that embeds its chain),
-        or a grant chain: a list of grants, root first, whose last grant names
-        this signer. Each link embeds its grant (`parentCredential`) so a
-        verifier can check the grant's signature, the linkage, and narrowing
-        from the credential alone (`verifier.verify_delegation_chain`).
-
-        Raises:
-          ValueError: the parent is unsigned, names no delegatee or a different
-            one, is a grant that names a parent grant without its ancestors, is
-            a chain whose grants do not follow on from each other, are not
-            bound to each other, are not issued by a DID string, or widen on
-            any dimension (time included) from one grant to the next, embeds
-            an older nested link that names another issuer or subject than its
-            grant, or the child would broaden it on any dimension
-            (`check_grant_chain` in the `vouch.grant_chain` module).
-        """
-        from .attenuation import capability_view, non_expansion
-        from .grant_chain import chain_capability, check_grant_chain, parent_grants
-
-        grants = parent_grants(parent_credential)
-        parent_credential = grants[-1]
-        parent_subject = parent_credential.get("credentialSubject")
-        parent_intent = parent_subject.get("intent") if isinstance(parent_subject, dict) else None
-        if not isinstance(parent_intent, dict):
-            raise ValueError("Delegation refused: the parent grant carries no intent object")
-
-        # Resource first, so the long-standing error message is unchanged.
-        parent_resource = parent_intent.get("resource", "")
-        child_resource = current_intent.get("resource", "")
-        if (
-            isinstance(parent_resource, str)
-            and isinstance(child_resource, str)
-            and parent_resource
-            and child_resource
-            and not _is_sub_resource(child_resource, parent_resource)
-        ):
-            raise ValueError(
-                "Delegation violates resource-narrowing rule: child resource "
-                f"{child_resource!r} is not a sub-resource of parent "
-                f"{parent_resource!r}"
-            )
-
-        if not parent_credential.get("issuer") or not isinstance(
-            parent_credential.get("proof"), (dict, list)
-        ):
-            raise ValueError("Delegation refused: the parent grant is not a signed credential")
-
-        delegatee = parent_intent.get("delegatee")
-        if not delegatee:
-            raise ValueError(
-                "Delegation refused: the parent grant names no delegatee; issue it "
-                "with the delegatee's DID (for example vouch.delegate(..., to=did))"
-            )
-        if delegatee != self.did:
-            raise ValueError(
-                f"Delegation refused: the parent grant names delegatee {delegatee!r}, "
-                f"not this signer {self.did!r}"
-            )
-
-        # The chain from its link fields: every grant signed by a DID, each
-        # delegatee the next grant's issuer, every grant bound to the one
-        # before it and no broader than it. The links are deep copies.
-        links = check_grant_chain(grants, current_intent)
-
-        child_view = capability_view(
-            {"credentialSubject": {"intent": current_intent}}, include_time=False
-        )
-        dimension = non_expansion(chain_capability(grants, include_time=False), child_view)
-        if dimension is not None:
-            raise ValueError(
-                "Delegation violates the non-expansion rule: the child is broader "
-                f"than the parent grant on {dimension!r}"
-            )
-        return links
+        """The delegation links for `current_intent` signed by this signer
+        under `parent_credential` (see `_delegation_links`)."""
+        return _delegation_links(self.did, parent_credential, current_intent)
 
     # ------------------------------------------------------------------
     # Key/identity helpers
@@ -721,9 +659,100 @@ class Signer:
         return self.did
 
 
+def _delegation_links(
+    agent_did: Optional[str],
+    parent_credential: ParentCredential,
+    current_intent: Dict[str, Any],
+) -> List[Dict[str, Any]]:
+    """
+    Check `parent_credential` and build the delegation links for
+    `current_intent` signed under it by `agent_did`.
+
+    Implements Specification §9.2 link structure and enforces the v1.7
+    non-expansion rule (§9.3-9.5): the new step must not broaden the chain
+    on any dimension. The fixed depth limit is removed; verifiers bound
+    chain cost with their own budgets.
+
+    The parent is a signed grant that names this signer as its
+    `delegatee` (a root grant, or an older grant that embeds its chain),
+    or a grant chain: a list of grants, root first, whose last grant names
+    this signer. Each link embeds its grant (`parentCredential`) so a
+    verifier can check the grant's signature, the linkage, and narrowing
+    from the credential alone (`verifier.verify_delegation_chain`).
+
+    Raises:
+      ValueError: the parent is unsigned, names no delegatee or a different
+        one, is a grant that names a parent grant without its ancestors, is
+        a chain whose grants do not follow on from each other, are not
+        bound to each other, are not issued by a DID string, or widen on
+        any dimension (time included) from one grant to the next, embeds
+        an older nested link that names another issuer or subject than its
+        grant, or the child would broaden it on any dimension
+        (`check_grant_chain` in the `vouch.delegation.grants` module).
+    """
+    from vouch.delegation.attenuation import capability_view, non_expansion
+    from vouch.delegation.grants import chain_capability, check_grant_chain, parent_grants
+
+    grants = parent_grants(parent_credential)
+    parent_credential = grants[-1]
+    parent_subject = parent_credential.get("credentialSubject")
+    parent_intent = parent_subject.get("intent") if isinstance(parent_subject, dict) else None
+    if not isinstance(parent_intent, dict):
+        raise ValueError("Delegation refused: the parent grant carries no intent object")
+
+    # Resource first, so the long-standing error message is unchanged.
+    parent_resource = parent_intent.get("resource", "")
+    child_resource = current_intent.get("resource", "")
+    if (
+        isinstance(parent_resource, str)
+        and isinstance(child_resource, str)
+        and parent_resource
+        and child_resource
+        and not _is_sub_resource(child_resource, parent_resource)
+    ):
+        raise ValueError(
+            "Delegation violates resource-narrowing rule: child resource "
+            f"{child_resource!r} is not a sub-resource of parent "
+            f"{parent_resource!r}"
+        )
+
+    if not parent_credential.get("issuer") or not isinstance(
+        parent_credential.get("proof"), (dict, list)
+    ):
+        raise ValueError("Delegation refused: the parent grant is not a signed credential")
+
+    delegatee = parent_intent.get("delegatee")
+    if not delegatee:
+        raise ValueError(
+            "Delegation refused: the parent grant names no delegatee; issue it "
+            "with the delegatee's DID (for example vouch.delegate(..., to=did))"
+        )
+    if delegatee != agent_did:
+        raise ValueError(
+            f"Delegation refused: the parent grant names delegatee {delegatee!r}, "
+            f"not this signer {agent_did!r}"
+        )
+
+    # The chain from its link fields: every grant signed by a DID, each
+    # delegatee the next grant's issuer, every grant bound to the one
+    # before it and no broader than it. The links are deep copies.
+    links = check_grant_chain(grants, current_intent)
+
+    child_view = capability_view(
+        {"credentialSubject": {"intent": current_intent}}, include_time=False
+    )
+    dimension = non_expansion(chain_capability(grants, include_time=False), child_view)
+    if dimension is not None:
+        raise ValueError(
+            "Delegation violates the non-expansion rule: the child is broader "
+            f"than the parent grant on {dimension!r}"
+        )
+    return links
+
+
 def _parse_vc_time(value: Any) -> Optional[datetime]:
     """A grant's protocol time (`vouch.timefmt`), or None when malformed."""
-    from .timefmt import ProtocolTimeError, parse_protocol_time
+    from vouch.timefmt import ProtocolTimeError, parse_protocol_time
 
     try:
         return parse_protocol_time(value)
@@ -742,7 +771,7 @@ def _clamp_to_parent_window(
     Raises ValueError if the grant has no usable window or has expired, or if
     `valid_from` has no timezone.
     """
-    from .timefmt import resolve_now
+    from vouch.timefmt import resolve_now
 
     parent_from = _parse_vc_time(parent_credential.get("validFrom"))
     parent_until = _parse_vc_time(parent_credential.get("validUntil"))
@@ -792,11 +821,11 @@ def _parent_proof_binding_value(parent_credential: dict) -> str:
 def _is_sub_resource(child: str, parent: str) -> bool:
     """
     True if `child` is a sub-resource of `parent`: the same rule the verifier
-    applies (`vouch.attenuation.resource_within`). The child must equal the
+    applies (`vouch.delegation.attenuation.resource_within`). The child must equal the
     parent or extend it after a path separator, trailing slashes are ignored,
     and a child with a dot segment, a backslash, %2F or %5C is refused.
     """
-    from .attenuation import resource_within
+    from vouch.delegation.attenuation import resource_within
 
     return resource_within(child, parent)
 

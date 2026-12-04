@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     BlackBoxLog,
     PhysicalAction,
     build_physical_scope_credential,
@@ -301,8 +301,9 @@ class ActionGateCore:
         )
         self.provenance_verified = False
         if public_key_jwk:
+            # The key is accepted only for this robot's DID, the attestation's issuer.
             self.provenance_verified, _subject = verify_provenance_attestation(
-                self.provenance, public_key_jwk, config=self.model_config
+                self.provenance, {signer.get_did(): public_key_jwk}, config=self.model_config
             )
 
         self.blackbox = BlackBoxLog(key=blackbox_key or os.urandom(32))

@@ -4,7 +4,7 @@ Vouch Protocol AutoGPT Integration - deterministic signing.
 AutoGPT exposes commands through the ``@command`` decorator, so all three tiers
 apply:
 
-  * ``protect([...])``  - wrap a list of commands (one line)
+  * ``sign_tools([...])``  - wrap a list of commands (one line)
   * ``@signed``         - annotate a single command (one decorator)
   * ``autosign()``      - sign every ``@command`` framework-wide (near-zero)
 
@@ -17,7 +17,7 @@ from vouch import Signer
 from vouch.autosign import (  # noqa: F401
     current_credential,
     install_decorator_autosign,
-    protect,
+    sign_tools,
     sign_intent,
     signed,
 )

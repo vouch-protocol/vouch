@@ -35,7 +35,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey 
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat  # noqa: E402
 from jwcrypto import jwk  # noqa: E402
 
-from vouch import data_integrity, multikey, vc  # noqa: E402
+from vouch.crypto import data_integrity, multikey
+from vouch import credential as vc
 from vouch.signer import Signer, _clamp_to_parent_window  # noqa: E402
 from vouch.verifier import verify_delegation_chain  # noqa: E402
 
@@ -909,7 +910,7 @@ def pq_vector() -> Dict[str, Any]:
     comparing bytes."""
     import base64
 
-    from vouch import data_integrity_hybrid as hybrid
+    from vouch.crypto import data_integrity_hybrid as hybrid
     from vouch.signer import _parent_proof_binding_value
 
     keys = json.loads(
@@ -1222,7 +1223,7 @@ def _spellings(grant: Dict[str, Any]) -> List[Tuple[str, str, str]]:
     """The right SHA-256 hash of `grant`, spelled every way but the right one."""
     import base64
 
-    from vouch.jcs import canonicalize
+    from vouch.crypto.jcs import canonicalize
 
     raw = hashlib.sha256(canonicalize(grant)).digest()
     multihash = b"\x12\x20" + raw
@@ -1250,9 +1251,9 @@ def _spellings(grant: Dict[str, Any]) -> List[Tuple[str, str, str]]:
 def flat_vector() -> Dict[str, Any]:
     """Flat delegation chains: grant digests, sub-grants that name their parent
     by digest, and the binding rule every verifier applies."""
-    from vouch.attenuation import encoded_size
-    from vouch.fleet import verify_delegated_chain
-    from vouch.grant_chain import grant_chain, grant_digest, presented_chain_problem
+    from vouch.delegation.attenuation import encoded_size
+    from vouch.identity.fleet import verify_delegated_chain
+    from vouch.delegation.grants import grant_chain, grant_digest, presented_chain_problem
 
     at_now = datetime.fromisoformat(NOW.replace("Z", "+00:00"))
     root, root2, a, b, c = (_signer(n) for n in ("root", "root-2", "a", "b", "c"))

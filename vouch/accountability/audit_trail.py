@@ -1,0 +1,891 @@
+"""
+Tamper-evident audit trail and human-oversight attestation (Specification §15).
+
+The Shield flight recorder writes plain JSONL: useful, but any line can be
+edited or removed without trace. This module formalizes that output into an
+append-only, hash-chained audit trail where each entry commits to the previous
+one, so any edit or reorder breaks the chain, and so does deleting an entry from
+the middle. Deleting entries from the END of the trail (or the whole trail)
+leaves a shorter chain that still verifies by itself; to detect that, keep a
+signed head (``signed_head``) somewhere the writer cannot rewrite and verify the
+trail against it. It adds a signed export that binds the whole trail to one Data
+Integrity proof, and a human-oversight attestation credential. The attestation
+shows that its signer named a reviewer and a decision for a specific action; it
+does not prove that the named person reviewed anything (the signer can name any
+reviewer).
+
+These are open formats and reference implementations. Per-regime compliance
+packs and hosted report generators are out of scope here.
+"""
+
+from __future__ import annotations
+
+import errno
+import hashlib
+import json
+import os
+import stat
+import threading
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+from vouch.crypto import data_integrity, jcs
+
+GENESIS_HASH = "0" * 64
+
+CONTEXT = "https://vouch-protocol.com/audit/v1"
+TRAIL_EXPORT_TYPE = "VouchAuditTrailExport"
+OVERSIGHT_TYPE = "VouchHumanOversightAttestation"
+TRAIL_HEAD_TYPE = "VouchAuditTrailHead"
+
+try:  # POSIX append lock; absent on Windows
+    import fcntl as _fcntl
+except ImportError:  # pragma: no cover
+    _fcntl = None  # type: ignore[assignment]
+
+_PATH_LOCK = threading.Lock()
+
+_O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
+_O_CLOEXEC = getattr(os, "O_CLOEXEC", 0)
+
+
+def _open_regular(path: str, flags: int) -> Tuple[int, os.stat_result]:
+    """
+    Open ``path`` without following a symbolic link, and check it is a regular file.
+
+    Returns the descriptor and its ``fstat``. Raises ValueError for a symbolic
+    link, a FIFO, a directory or any other non-regular file, and the usual
+    OSError (FileNotFoundError when it does not exist) otherwise. Where the OS
+    has no ``O_NOFOLLOW``, a link is refused by an ``lstat`` before the open.
+
+    On POSIX it also refuses a file with more than one hard link (another name
+    could change it behind the writer's back) and a file owned by any user
+    other than the one running the writer (``os.geteuid()``). Only the last
+    component of the path is protected this way: a symbolic link in a parent
+    directory is followed, so keep the trail in a directory only its writer
+    can change.
+    """
+    if not _O_NOFOLLOW and os.path.islink(path):
+        raise ValueError("audit trail path is a symbolic link; refusing to follow it")
+    try:
+        fd = os.open(path, flags | _O_NOFOLLOW | _O_CLOEXEC, 0o600)
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.EMLINK) or os.path.islink(path):
+            raise ValueError("audit trail path is a symbolic link; refusing to follow it") from exc
+        raise
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("audit trail path is not a regular file")
+        _check_owner_and_links(info)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd, info
+
+
+def _check_owner_and_links(info: os.stat_result) -> None:
+    """On POSIX, refuse a file with more than one hard link or owned by another user."""
+    geteuid = getattr(os, "geteuid", None)
+    if geteuid is None:  # pragma: no cover - Windows has neither check
+        return
+    if info.st_nlink != 1:
+        raise ValueError("audit trail file has more than one hard link; refusing it")
+    if info.st_uid != geteuid():
+        raise ValueError("audit trail file is owned by another user; refusing it")
+
+
+def _identity(info: os.stat_result) -> Tuple[int, int, int]:
+    """Which file this is: device, inode and owner.
+
+    A file deleted and recreated by the same user can be given the same inode
+    number back; the owner at least tells another user's file apart.
+    """
+    return (info.st_dev, info.st_ino, info.st_uid)
+
+
+def _fingerprint(info: os.stat_result) -> Tuple[int, int, int, int, int]:
+    """What a file looked like: device, inode, size, and modification and change times."""
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def _last_line(data: bytes) -> bytes:
+    """The final line of ``data``, with its newline when it has one."""
+    if not data:
+        return b""
+    end = len(data) - 1 if data.endswith(b"\n") else len(data)
+    return data[data.rfind(b"\n", 0, end) + 1 :]
+
+
+def _read_at(fd: int, offset: int, length: int) -> bytes:
+    """Read up to ``length`` bytes from ``offset``."""
+    os.lseek(fd, offset, os.SEEK_SET)
+    chunks = []
+    while length > 0:
+        chunk = os.read(fd, min(1 << 20, length))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        length -= len(chunk)
+    return b"".join(chunks)
+
+
+def _pubkey(key: Any) -> Any:
+    """Accept an Ed25519 key object, Multikey string or JWK, like the rest of the library."""
+    from vouch.verifier import _coerce_ed25519_public_key
+
+    return _coerce_ed25519_public_key(key)
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _hash_entry(content: Dict[str, Any]) -> str:
+    """SHA-256 over the JCS-canonical bytes of the entry content."""
+    return hashlib.sha256(jcs.canonicalize(content)).hexdigest()
+
+
+@dataclass
+class AuditEntry:
+    """
+    One link in the audit chain. `entry_hash` commits to every field above it,
+    including `prev_hash`, so the chain is tamper-evident: change any field and
+    the hash no longer matches, and every later entry's prev_hash is wrong too.
+    """
+
+    seq: int
+    timestamp: str
+    action: str
+    actor: Optional[str] = None
+    resource: Optional[str] = None
+    decision: Optional[str] = None
+    metadata: Optional[Dict[str, Any]] = None
+    prev_hash: str = GENESIS_HASH
+    entry_hash: str = ""
+
+    def content(self) -> Dict[str, Any]:
+        """The hashed content: every field except entry_hash, no None values."""
+        c = {
+            "seq": self.seq,
+            "timestamp": self.timestamp,
+            "action": self.action,
+            "actor": self.actor,
+            "resource": self.resource,
+            "decision": self.decision,
+            "metadata": self.metadata,
+            "prev_hash": self.prev_hash,
+        }
+        return {k: v for k, v in c.items() if v is not None}
+
+    def compute_hash(self) -> str:
+        return _hash_entry(self.content())
+
+    def to_dict(self) -> Dict[str, Any]:
+        d = self.content()
+        d["entry_hash"] = self.entry_hash
+        return d
+
+    @classmethod
+    def from_dict(cls, d: Any) -> "AuditEntry":
+        """Build an entry from a dict. Raises ValueError("entry_malformed: ...") on bad input."""
+        if not isinstance(d, dict):
+            raise ValueError("entry_malformed: not an object")
+        seq = d.get("seq")
+        if isinstance(seq, bool) or not isinstance(seq, int):
+            raise ValueError("entry_malformed: seq")
+        for name in ("timestamp", "action"):
+            if not isinstance(d.get(name), str):
+                raise ValueError(f"entry_malformed: {name}")
+        for name in ("actor", "resource", "decision"):
+            if d.get(name) is not None and not isinstance(d.get(name), str):
+                raise ValueError(f"entry_malformed: {name}")
+        if d.get("metadata") is not None and not isinstance(d.get("metadata"), dict):
+            raise ValueError("entry_malformed: metadata")
+        for name in ("prev_hash", "entry_hash"):
+            if name in d and not isinstance(d[name], str):
+                raise ValueError(f"entry_malformed: {name}")
+        return cls(
+            seq=seq,
+            timestamp=d["timestamp"],
+            action=d["action"],
+            actor=d.get("actor"),
+            resource=d.get("resource"),
+            decision=d.get("decision"),
+            metadata=d.get("metadata"),
+            prev_hash=d.get("prev_hash", GENESIS_HASH),
+            entry_hash=d.get("entry_hash", ""),
+        )
+
+
+class AuditTrail:
+    """
+    An append-only, hash-chained audit trail. Optionally persists to a JSONL
+    file (one entry per line). The chain head (`head`) is the hash of the most
+    recent entry and is what a signed export commits to.
+
+    Opening a path that already holds a trail loads it, verifies the chain
+    (raising ValueError if it does not verify) and continues from its head. Pass
+    ``head`` (a document from ``signed_head``) and ``head_public_key`` to also
+    refuse a file that was truncated. New files are created owner-only (0600),
+    appends take an exclusive file lock where the OS has one, and each entry is
+    flushed and fsynced.
+
+    The path must name a regular file. It is opened without following a
+    symbolic link, and every append checks that the file is still the one this
+    writer opened (same device, inode and owner), so a link planted at the path
+    or a file swapped in under it is refused with ValueError. On POSIX the file
+    must also have exactly one hard link and belong to the user running the
+    writer, at open and at every append. Only the last component of the path is
+    protected: a symbolic link in a parent directory is followed, so keep the
+    trail in a directory only its writer can change.
+
+    Every line must be exactly the canonical serialisation of its entry (the
+    line the writer writes for it), so a line with an extra key, a repeated key
+    or any other change of form is refused even when the hash chain would still
+    verify.
+
+    Before each append the writer checks whether the file changed since it last
+    left it: its inode, size, modification time and change time, and its last
+    line. When nothing changed it appends at once, without reading the whole
+    file. Otherwise it re-reads the file and adopts
+    entries another writer added, but only when the file still holds this
+    writer's whole chain as a prefix: the bytes it verified must hash the same,
+    the entry at this writer's last index must carry the same hash as this
+    writer's head, and the head seen at open must still be there. A file that
+    was truncated, rewritten or forked behind the writer's back is refused with
+    ValueError, and nothing is written.
+
+    A crash in the middle of a write can leave a torn last line, and the file
+    then no longer opens. :func:`truncate_torn_tail` removes it; it is never run
+    automatically.
+    """
+
+    def __init__(
+        self,
+        path: Optional[str] = None,
+        *,
+        head: Optional[Dict[str, Any]] = None,
+        head_public_key: Any = None,
+    ) -> None:
+        self._entries: List[AuditEntry] = []
+        self._path = path
+        self._lock = threading.RLock()
+        # The bytes of the file this writer has verified: their length and hash,
+        # and whether they end with a newline.
+        self._size = 0
+        self._hasher = hashlib.sha256()
+        self._ends_newline = True
+        self._last = b""
+        # The file this writer opened (device, inode, owner), and how it looked when
+        # this writer last left it (see _fingerprint).
+        self._identity: Optional[Tuple[int, int, int]] = None
+        self._seen: Optional[Tuple[int, int, int, int, int]] = None
+        data = b""
+        if path:
+            try:
+                fd, info = _open_regular(path, os.O_RDONLY | _O_NONBLOCK)
+            except FileNotFoundError:
+                fd = -1
+            if fd >= 0:
+                try:
+                    data = _read_all(fd)
+                    after = os.fstat(fd)
+                finally:
+                    os.close(fd)
+                self._identity = _identity(info)
+                if after.st_size == len(data):
+                    self._seen = _fingerprint(after)
+        if data:
+            entries = _parse_entries(data)
+            if head is not None:
+                ok, reasons = verify_against_head(entries, head, head_public_key)
+                if not ok:
+                    raise ValueError(f"audit trail does not match its signed head: {reasons}")
+            ok, broken = verify_entries(entries)
+            if not ok:
+                raise ValueError(f"audit trail file does not verify (broken at seq {broken})")
+            self._entries = entries
+            self._size = len(data)
+            self._hasher = hashlib.sha256(data)
+            self._ends_newline = data.endswith(b"\n")
+            self._last = _last_line(data)
+        elif head is not None:
+            ok, reasons = verify_against_head([], head, head_public_key)
+            if not ok:
+                raise ValueError(f"audit trail file is missing or empty: {reasons}")
+        self._opened_count = len(self._entries)
+        self._opened_head = self.head
+
+    @property
+    def head(self) -> str:
+        return self._entries[-1].entry_hash if self._entries else GENESIS_HASH
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+    @property
+    def entries(self) -> List[AuditEntry]:
+        return list(self._entries)
+
+    @property
+    def opened_head(self) -> Tuple[int, str]:
+        """The entry count and head hash this writer saw when it opened the file."""
+        return self._opened_count, self._opened_head
+
+    def _check_identity(self, info: os.stat_result) -> None:
+        """Refuse a file that is not the one this writer opened."""
+        if self._identity is not None and _identity(info) != self._identity:
+            raise ValueError(
+                "audit trail file was replaced: the path no longer names the file this "
+                "writer opened"
+            )
+
+    def _resync_from_disk(self, fd: int, size_on_disk: int) -> None:
+        """
+        Under the file lock: adopt entries another writer appended since we looked.
+
+        The file must still hold this writer's whole chain as a prefix. When the
+        bytes we verified hash the same, only the new tail is read, parsed and
+        checked to link onto our head. Otherwise the whole file is parsed and
+        verified, and it is adopted only if the entry at our last index carries
+        our head hash and the entry at the open-time index carries the open-time
+        head. Anything else is a truncated, rewritten or forked file, and raises
+        ValueError before anything is written.
+        """
+        mine = len(self._entries)
+        unchanged = False
+        if size_on_disk >= self._size:
+            os.lseek(fd, 0, os.SEEK_SET)
+            prefix = hashlib.sha256()
+            remaining = self._size
+            last = b""
+            while remaining:
+                chunk = os.read(fd, min(1 << 20, remaining))
+                if not chunk:
+                    break
+                prefix.update(chunk)
+                remaining -= len(chunk)
+                last = chunk[-1:]
+            unchanged = (
+                remaining == 0
+                and prefix.hexdigest() == self._hasher.hexdigest()
+                and (self._size == 0 or last == b"\n" or size_on_disk == self._size)
+            )
+        if unchanged:
+            os.lseek(fd, self._size, os.SEEK_SET)
+            chunks = []
+            while True:
+                chunk = os.read(fd, 1 << 20)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+            appended = b"".join(chunks)
+            if not appended:
+                return
+            tail = _parse_entries(appended, label="appended line")
+            ok, broken = _verify_continuation(tail, mine, self.head)
+            if not ok:
+                raise ValueError(f"audit trail file does not verify (broken at seq {broken})")
+            self._entries = self._entries + tail
+            self._hasher.update(appended)
+            self._size += len(appended)
+            self._ends_newline = appended.endswith(b"\n")
+            self._last = _last_line(appended)
+            return
+        data = _read_all(fd)
+        disk = _parse_entries(data)
+        ok, broken = verify_entries(disk)
+        if not ok:
+            raise ValueError(f"audit trail file does not verify (broken at seq {broken})")
+        if len(disk) < mine:
+            raise ValueError(
+                f"audit trail file was truncated: it holds {len(disk)} entries, "
+                f"this writer holds {mine}"
+            )
+        if mine and disk[mine - 1].entry_hash != self.head:
+            raise ValueError(
+                f"audit trail file was rewritten or forked: entry {mine - 1} no "
+                "longer carries this writer's head hash"
+            )
+        opened_count, opened_head = self.opened_head
+        if opened_count and disk[opened_count - 1].entry_hash != opened_head:
+            raise ValueError("audit trail file was rewritten: the head seen at open is gone")
+        self._entries = disk
+        self._size = len(data)
+        self._hasher = hashlib.sha256(data)
+        self._ends_newline = not data or data.endswith(b"\n")
+        self._last = _last_line(data)
+
+    def _unchanged_since_last_write(self, fd: int, info: os.stat_result) -> bool:
+        """
+        True when the file is as this writer left it, judged without reading it all.
+
+        Its inode, size, modification time and change time must match what this
+        writer saw after its last write, and its last line must still be the
+        line this writer last knew. A rewrite that leaves the file a valid chain
+        has to change the last line, because every entry's hash feeds the next
+        one, so the second check catches one made within the clock tick of the
+        last write, when the times cannot show it.
+        """
+        if self._seen is None or _fingerprint(info) != self._seen:
+            return False
+        if not self._last:
+            return True
+        return _read_at(fd, self._size - len(self._last), len(self._last)) == self._last
+
+    def append(
+        self,
+        action: str,
+        actor: Optional[str] = None,
+        resource: Optional[str] = None,
+        decision: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+        timestamp: Optional[str] = None,
+    ) -> AuditEntry:
+        with self._lock:
+            if not self._path:
+                return self._append_locked(action, actor, resource, decision, metadata, timestamp)
+            fd, info = _open_regular(self._path, os.O_RDWR | os.O_APPEND | os.O_CREAT)
+            try:
+                if _fcntl is not None:
+                    _fcntl.flock(fd, _fcntl.LOCK_EX)
+                try:
+                    info = os.fstat(fd)
+                    self._check_identity(info)
+                    if self._identity is None:
+                        self._identity = _identity(info)
+                    if not self._unchanged_since_last_write(fd, info):
+                        self._resync_from_disk(fd, info.st_size)
+                    entry = self._build(action, actor, resource, decision, metadata, timestamp)
+                    line = (_serialise(entry) + "\n").encode("utf-8")
+                    if self._size and not self._ends_newline:
+                        line = b"\n" + line
+                    _write_all(fd, line)
+                    os.fsync(fd)
+                    self._size += len(line)
+                    self._hasher.update(line)
+                    self._ends_newline = True
+                    self._last = line.lstrip(b"\n")
+                    after = os.fstat(fd)
+                    self._seen = _fingerprint(after) if after.st_size == self._size else None
+                finally:
+                    if _fcntl is not None:
+                        _fcntl.flock(fd, _fcntl.LOCK_UN)
+            finally:
+                os.close(fd)
+            self._entries.append(entry)
+            return entry
+
+    def _build(self, action, actor, resource, decision, metadata, timestamp) -> AuditEntry:
+        entry = AuditEntry(
+            seq=len(self._entries),
+            timestamp=timestamp or _now_iso(),
+            action=action,
+            actor=actor,
+            resource=resource,
+            decision=decision,
+            metadata=metadata,
+            prev_hash=self.head,
+        )
+        entry.entry_hash = entry.compute_hash()
+        return entry
+
+    def _append_locked(self, action, actor, resource, decision, metadata, timestamp) -> AuditEntry:
+        entry = self._build(action, actor, resource, decision, metadata, timestamp)
+        self._entries.append(entry)
+        return entry
+
+    def verify(self) -> Tuple[bool, Optional[int]]:
+        """
+        Recompute the chain. Returns (ok, first_broken_seq). ok=True means every
+        entry's hash matches its content and links to the prior entry.
+        """
+        return verify_entries(self._entries)
+
+    @classmethod
+    def from_flight_recorder(cls, log_entries: Iterable[Any]) -> "AuditTrail":
+        """
+        Build a tamper-evident trail from existing flight-recorder LogEntry
+        objects (or their dicts). This formalizes the plain JSONL output.
+        """
+        trail = cls()
+        for le in log_entries:
+            d = le.to_dict() if hasattr(le, "to_dict") else dict(le)
+            trail.append(
+                action=d.get("event", d.get("action", "UNKNOWN")),
+                actor=d.get("did") or d.get("actor"),
+                resource=d.get("tool") or d.get("resource"),
+                decision=d.get("reason"),
+                metadata=d.get("metadata"),
+                timestamp=d.get("timestamp"),
+            )
+        return trail
+
+
+def _read_all(fd: int) -> bytes:
+    """Read a file descriptor from its start to its end."""
+    os.lseek(fd, 0, os.SEEK_SET)
+    chunks = []
+    while True:
+        chunk = os.read(fd, 1 << 20)
+        if not chunk:
+            break
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    """Write every byte; os.write may write fewer than asked."""
+    view = memoryview(data)
+    while view:
+        written = os.write(fd, view)
+        view = view[written:]
+
+
+def _serialise(entry: AuditEntry) -> str:
+    """The one line a writer puts in the file for ``entry``, without its newline."""
+    return json.dumps(entry.to_dict())
+
+
+def _parse_line(line: str) -> AuditEntry:
+    """
+    Parse one trail line, which must be exactly the writer's serialisation of its entry.
+
+    The line is parsed, rebuilt into an entry, and serialised again, and the
+    two must match byte for byte. So a line with a key the entry does not have,
+    a key given twice, a null field, different spacing or a different number
+    form is refused, even when its hash chain would still verify. Raises
+    ValueError("entry_malformed: ...").
+    """
+    entry = AuditEntry.from_dict(json.loads(line))
+    try:
+        canonical = _serialise(entry)
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise ValueError("entry_malformed: the entry cannot be serialised") from exc
+    if canonical != line:
+        raise ValueError("entry_malformed: the line is not the canonical form of its entry")
+    return entry
+
+
+def _parse_entries(data: bytes, label: str = "line") -> List[AuditEntry]:
+    """
+    Parse JSONL bytes into entries. Raises ValueError("line N: entry_malformed: ...").
+
+    Every line must be exactly the canonical serialisation of its entry (see
+    :func:`_parse_line`). Empty lines are skipped.
+    """
+    entries: List[AuditEntry] = []
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError("entry_malformed: the file is not UTF-8") from exc
+    for n, line in enumerate(text.split("\n"), 1):
+        if not line:
+            continue
+        try:
+            entries.append(_parse_line(line))
+        except (ValueError, RecursionError) as exc:
+            raise ValueError(f"{label} {n}: {exc}") from exc
+    return entries
+
+
+def _verify_continuation(
+    tail: List[AuditEntry], start: int, prev: str
+) -> Tuple[bool, Optional[int]]:
+    """Check that ``tail`` continues a verified chain of ``start`` entries ending at ``prev``."""
+    for offset, e in enumerate(tail):
+        i = start + offset
+        if e.seq != i or e.prev_hash != prev:
+            return False, i
+        try:
+            computed = e.compute_hash()
+        except (TypeError, ValueError, RecursionError):
+            return False, i
+        if computed != e.entry_hash:
+            return False, i
+        prev = e.entry_hash
+    return True, None
+
+
+def verify_entries(entries: List[AuditEntry]) -> Tuple[bool, Optional[int]]:
+    prev = GENESIS_HASH
+    for i, e in enumerate(entries):
+        if e.seq != i:
+            return False, i
+        if e.prev_hash != prev:
+            return False, i
+        try:
+            computed = e.compute_hash()
+        except (TypeError, ValueError, RecursionError):
+            return False, i
+        if computed != e.entry_hash:
+            return False, i
+        prev = e.entry_hash
+    return True, None
+
+
+def load_trail(
+    path: str, *, head: Optional[Dict[str, Any]] = None, head_public_key: Any = None
+) -> AuditTrail:
+    """Load a trail from a JSONL file without re-hashing (call ``verify`` on it).
+
+    Raises ValueError("entry_malformed: ...") on a line that is not a valid
+    entry. With ``head`` (from ``signed_head``) and ``head_public_key``, also
+    raises ValueError when the file is shorter than, or disagrees with, the
+    signed head.
+    """
+    trail = AuditTrail()
+    with open(path, "rb") as fh:
+        data = fh.read()
+    trail._entries = _parse_entries(data)
+    if head is not None:
+        ok, reasons = verify_against_head(trail._entries, head, head_public_key)
+        if not ok:
+            raise ValueError(f"audit trail does not match its signed head: {reasons}")
+    return trail
+
+
+def truncate_torn_tail(path: str) -> int:
+    """
+    Remove a torn last line from an audit trail file. Returns the bytes removed.
+
+    A crash in the middle of a write can leave the file ending in part of a
+    line, and then the file no longer opens. This cuts the file back to the end
+    of its last complete line. It touches nothing else: when the last line is
+    complete, or is a whole entry that only lacks its newline, it removes
+    nothing and returns 0. Call it on purpose, after looking at the file; no
+    writer runs it by itself. It takes the same lock as a writer and refuses a
+    symbolic link or a file that is not a regular file (ValueError).
+    """
+    fd, _ = _open_regular(path, os.O_RDWR)
+    try:
+        if _fcntl is not None:
+            _fcntl.flock(fd, _fcntl.LOCK_EX)
+        try:
+            data = _read_all(fd)
+            if not data or data.endswith(b"\n"):
+                return 0
+            cut = data.rfind(b"\n") + 1
+            last = data[cut:]
+            try:
+                if last.strip():
+                    AuditEntry.from_dict(json.loads(last.decode("utf-8")))
+                    return 0
+            except (ValueError, RecursionError):
+                pass
+            os.ftruncate(fd, cut)
+            os.fsync(fd)
+            return len(data) - cut
+        finally:
+            if _fcntl is not None:
+                _fcntl.flock(fd, _fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+# ---------------------------------------------------------------------------
+# Signed export
+# ---------------------------------------------------------------------------
+
+
+def _raw_priv(signer: Any):
+    raw = getattr(signer, "_raw_priv", None)
+    if raw is None:
+        raise ValueError("signed export requires a Signer with an Ed25519 key")
+    return raw
+
+
+def signed_export(trail: AuditTrail, signer: Any) -> Dict[str, Any]:
+    """
+    Produce a signed export that commits to the whole trail. The export binds
+    the entry count, the genesis prev_hash, and the chain head; signing it makes
+    the entire chain non-repudiable. Verifiers recompute the chain and check the
+    head matches before trusting the proof.
+    """
+    entries = trail.entries
+    manifest = {
+        "@context": CONTEXT,
+        "type": TRAIL_EXPORT_TYPE,
+        "count": len(entries),
+        "head": trail.head,
+        "exportedBy": signer.get_did(),
+        "exportedAt": _now_iso(),
+        "entries": [e.to_dict() for e in entries],
+    }
+    manifest["proof"] = data_integrity.build_proof(
+        manifest, _raw_priv(signer), signer.verification_method_id()
+    )
+    return manifest
+
+
+def verify_export(manifest: Dict[str, Any], public_key) -> Tuple[bool, List[str]]:
+    """
+    Verify a signed audit-trail export: the Data Integrity proof, the chain
+    integrity, and that the declared head matches the recomputed head. The key
+    may be an Ed25519 key object, a Multikey string or a JWK. A malformed
+    manifest or entry gives a reason (``manifest_malformed``,
+    ``entry_malformed:<i>``), never an exception.
+    """
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("entries", []), list):
+        return False, ["manifest_malformed"]
+    reasons: List[str] = []
+    key = _pubkey(public_key)
+    if key is None:
+        reasons.append("proof_invalid")
+    else:
+        try:
+            if not data_integrity.verify_proof(manifest, key):
+                reasons.append("proof_invalid")
+        except Exception as exc:
+            reasons.append(f"proof_error:{type(exc).__name__}")
+
+    entries: List[AuditEntry] = []
+    for i, d in enumerate(manifest.get("entries", [])):
+        try:
+            entries.append(AuditEntry.from_dict(d))
+        except ValueError:
+            reasons.append(f"entry_malformed:{i}")
+            return False, reasons
+    ok, broken = verify_entries(entries)
+    if not ok:
+        reasons.append(f"chain_broken_at_seq:{broken}")
+
+    declared_head = manifest.get("head", GENESIS_HASH)
+    actual_head = entries[-1].entry_hash if entries else GENESIS_HASH
+    if declared_head != actual_head:
+        reasons.append("head_mismatch")
+    if manifest.get("count") != len(entries):
+        reasons.append("count_mismatch")
+
+    return (not reasons), reasons
+
+
+def signed_head(trail: AuditTrail, signer: Any) -> Dict[str, Any]:
+    """
+    Sign the trail's current length and head hash. Store the result somewhere
+    the trail's writer cannot rewrite (another system, a transparency log, a
+    printed page). A trail that later loses entries from its end no longer
+    matches it, which is the only way tail truncation shows up.
+    """
+    doc = {
+        "@context": CONTEXT,
+        "type": TRAIL_HEAD_TYPE,
+        "count": len(trail),
+        "head": trail.head,
+        "signedBy": signer.get_did(),
+        "signedAt": _now_iso(),
+    }
+    doc["proof"] = data_integrity.build_proof(
+        doc, _raw_priv(signer), signer.verification_method_id()
+    )
+    return doc
+
+
+def verify_against_head(
+    entries: List[AuditEntry], head_doc: Dict[str, Any], public_key: Any
+) -> Tuple[bool, List[str]]:
+    """
+    Check a trail against a signed head: the head's proof, the chain itself, that
+    the trail is not shorter than the head's count (``truncated``), and that the
+    entry at that count still hashes to the head (``head_mismatch``). Entries
+    appended after the head was signed are fine.
+    """
+    if not isinstance(head_doc, dict) or head_doc.get("type") != TRAIL_HEAD_TYPE:
+        return False, ["head_malformed"]
+    count = head_doc.get("count")
+    declared = head_doc.get("head")
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        return False, ["head_malformed"]
+    if not isinstance(declared, str):
+        return False, ["head_malformed"]
+    reasons: List[str] = []
+    key = _pubkey(public_key) if public_key is not None else None
+    if key is None:
+        reasons.append("head_proof_invalid")
+    else:
+        try:
+            if not data_integrity.verify_proof(head_doc, key):
+                reasons.append("head_proof_invalid")
+        except Exception as exc:
+            reasons.append(f"head_proof_error:{type(exc).__name__}")
+    ok, broken = verify_entries(entries)
+    if not ok:
+        reasons.append(f"chain_broken_at_seq:{broken}")
+    if len(entries) < count:
+        reasons.append("truncated")
+    else:
+        actual = entries[count - 1].entry_hash if count > 0 else GENESIS_HASH
+        if actual != declared:
+            reasons.append("head_mismatch")
+    return (not reasons), reasons
+
+
+# ---------------------------------------------------------------------------
+# Human-oversight attestation credential
+# ---------------------------------------------------------------------------
+
+
+def build_human_oversight_attestation(
+    signer: Any,
+    *,
+    reviewer: str,
+    action_ref: str,
+    decision: str,
+    note: Optional[str] = None,
+    reviewed_at: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    A signed credential in which the signer states that a named reviewer reached
+    a decision (for example "approved" or "rejected") on a specific action.
+
+    This is a statement by the signer, not proof about the reviewer: nothing
+    here checks that the named reviewer exists, saw the action, or agreed. A
+    relying party should require that the issuer is the reviewer (or an
+    authority it trusts to speak for them).
+
+    Args:
+      signer: the reviewer's (or the system's) Signer.
+      reviewer: DID or identifier of the human who reviewed.
+      action_ref: what was reviewed: an audit entry_hash, a credential id, or a
+        URL identifying the action.
+      decision: the reviewer's decision, e.g. "approved" or "rejected".
+      note: optional free-text rationale.
+    """
+    credential = {
+        "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            CONTEXT,
+        ],
+        "type": ["VerifiableCredential", OVERSIGHT_TYPE],
+        "issuer": signer.get_did(),
+        "validFrom": reviewed_at or _now_iso(),
+        "credentialSubject": {
+            "reviewer": reviewer,
+            "actionRef": action_ref,
+            "decision": decision,
+        },
+    }
+    if note:
+        credential["credentialSubject"]["note"] = note
+    credential["proof"] = data_integrity.build_proof(
+        credential, _raw_priv(signer), signer.verification_method_id()
+    )
+    return credential
+
+
+def verify_human_oversight_attestation(credential: Dict[str, Any], public_key) -> bool:
+    """Verify the Data Integrity proof on a human-oversight attestation.
+
+    A True result means the issuer signed it. It does not mean the named
+    reviewer reviewed anything. The key may be a key object, Multikey or JWK.
+    """
+    key = _pubkey(public_key)
+    if key is None:
+        return False
+    try:
+        return data_integrity.verify_proof(credential, key)
+    except Exception:
+        return False

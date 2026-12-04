@@ -60,13 +60,15 @@ unshare -rn python3 integrations/aat/demo_setup.py --out /tmp/aat-demo-offline
 Point at the two lines: root grants `read_file, write_file`; leaf grants
 `read_file`. The narrowing is the whole scene.
 
-## 3. Start `vouch-mcp` with the leaf
+## 3. Start the MCP signer with the leaf
 
 ```bash
 VOUCH_DID=did:web:demo-agent.example.com \
-VOUCH_PRIVATE_KEY="$(cat your-key.jwk)" \
-vouch-mcp --aat-chain /tmp/aat-demo/leaf.json \
-          --aat-holder-key /tmp/aat-demo/holder.pem
+VOUCH_KEY=/path/to/your-key-file.json \
+vouch-mcp-signer --policy vouch-policy.json \
+          --aat-chain /tmp/aat-demo/leaf.json \
+          --aat-holder-key /tmp/aat-demo/holder.pem \
+          --aat-root-key /tmp/aat-demo/root.pub.pem
 ```
 
 For Claude Desktop, use this in `claude_desktop_config.json` instead:
@@ -75,14 +77,16 @@ For Claude Desktop, use this in `claude_desktop_config.json` instead:
 {
   "mcpServers": {
     "vouch": {
-      "command": "vouch-mcp",
+      "command": "vouch-mcp-signer",
       "args": [
+        "--policy", "/path/to/vouch-policy.json",
         "--aat-chain", "/tmp/aat-demo/leaf.json",
-        "--aat-holder-key", "/tmp/aat-demo/holder.pem"
+        "--aat-holder-key", "/tmp/aat-demo/holder.pem",
+        "--aat-root-key", "/tmp/aat-demo/root.pub.pem"
       ],
       "env": {
         "VOUCH_DID": "did:web:your-agent.example.com",
-        "VOUCH_PRIVATE_KEY": "PASTE_YOUR_PRIVATE_KEY_JWK_JSON_STRING",
+        "VOUCH_KEY": "/path/to/your-key-file.json",
         "PYTHONPATH": "/path/to/vouch-protocol"
       }
     }
@@ -112,6 +116,7 @@ To show the credential carrying the AAT `jti`, run in the terminal:
 python3 integrations/aat/demo_call.py \
   --chain /tmp/aat-demo/leaf.json \
   --holder-key /tmp/aat-demo/holder.pem \
+  --root-key /tmp/aat-demo/root.pub.pem \
   --tool read_file --path reports/q3.txt
 ```
 
@@ -147,6 +152,7 @@ Then in the terminal, to show the tool never ran:
 python3 integrations/aat/demo_call.py \
   --chain /tmp/aat-demo/leaf.json \
   --holder-key /tmp/aat-demo/holder.pem \
+  --root-key /tmp/aat-demo/root.pub.pem \
   --tool write_file --path reports/q3.txt
 ```
 
@@ -174,6 +180,7 @@ is not.
 python3 integrations/aat/demo_call.py \
   --chain /tmp/aat-demo/leaf.json \
   --holder-key /tmp/aat-demo/holder.pem \
+  --root-key /tmp/aat-demo/root.pub.pem \
   --tool read_file --path /etc/passwd
 ```
 
@@ -191,7 +198,7 @@ before execution.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `DENY: AAT authority is not available (VOUCH_AAT_CHAIN is not set)` | The flag did not reach the server. | Check `--aat-chain`, or set `VOUCH_AAT_CHAIN` in `env`. |
+| `DENY: AAT authority is not available (...)` with a note that the chain is not set | The flag did not reach the server. | Check `--aat-chain` and `--aat-root-key` in the server's `args`. |
 | `DENY: AAT authority is not available (AAT adapter unavailable ...)` | `integrations/` is not importable. | Set `PYTHONPATH` to the repo root. |
 | `AAT chain did not verify: AatExpired` | The demo chain aged out. | Re-run `demo_setup.py`; it mints a fresh hour-long chain. |
 | Everything denies, including `read_file` | No holder key, so no proof-of-possession. | Pass `--aat-holder-key /tmp/aat-demo/holder.pem`. |

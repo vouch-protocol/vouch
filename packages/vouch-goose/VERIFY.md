@@ -1,37 +1,38 @@
-# vouch-goose: verification checklist (do this before publishing)
+# vouch-goose (retired): your verification checklist
 
-Nothing here has been published. Run these yourself, confirm each, then decide.
+This package is retired. Its code now ships in the main Vouch Protocol package as the
+`goose` extra, and its tests moved into the main suite (`tests/test_integration_goose_smoke.py`).
 
-## 1. Clean install
+## 1. Clean install of the replacement
 
 ```bash
 python -m venv /tmp/vouch-goose-test && source /tmp/vouch-goose-test/bin/activate
-pip install -e packages/vouch-goose   # pulls vouch-protocol and vouch-mcp
+pip install "vouch-protocol[goose]"
+python -c "import vouch.integrations.goose"
 ```
 
-## 2. Smoke tests
+Expect: the import succeeds.
+
+## 2. The retired package
 
 ```bash
-pip install pytest pyyaml
-pytest packages/vouch-goose/tests -q
+pip install packages/vouch-goose
+python -c "import vouch_goose"
 ```
 
-Expect: 5 passed. They check exports, the extension config shape, that install
-creates the file and registers the extension, that it preserves existing config,
-and that `--keep-existing` leaves an existing entry intact.
+Expect: the install pulls in `vouch-protocol[goose]`, and the import raises an `ImportError`
+that names the extra and the new import path. The package holds no code.
 
-## 3. Real Goose (recommended)
+## 3. Smoke tests
 
 ```bash
-vouch-goose
+pip install pytest
+pytest tests/test_integration_goose_smoke.py -q
 ```
-
-Confirm a `vouch` extension appears under `extensions:` in
-`~/.config/goose/config.yaml`, then start Goose and check the Vouch tools are
-listed and callable.
 
 ## 4. Build
 
 ```bash
-python -m build packages/vouch-goose
+pip install build && python -m build packages/vouch-goose
+unzip -l packages/vouch-goose/dist/*.whl   # confirm only the stub module is packaged
 ```

@@ -9,7 +9,7 @@ Example:
     >>> from vouch.integrations.adk import VouchIntegrator, RiskPolicy
     >>>
     >>> integrator = VouchIntegrator()
-    >>> protected_tools = integrator.protect([transfer_funds, get_balance])
+    >>> protected_tools = integrator.sign_tools([transfer_funds, get_balance])
     >>>
     >>> # Now use protected_tools with your ADK agent
 """
@@ -17,15 +17,19 @@ Example:
 from __future__ import annotations
 
 import functools
+import hashlib
+import inspect
 import logging
 import os
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Dict, Optional, Tuple
 
+from vouch.crypto import jcs
+from vouch.autosign import call_arguments, is_async_callable, resolve_signer, sign_intent
 from vouch.signer import Signer
 
 # Configure module logger
@@ -246,18 +250,26 @@ class AuditLogEntry:
     risk_reason: str
     timestamp: str
     agent_id: str
-    vouch_signature: str
+    vouch_signature: Any
     execution_allowed: bool
     error: Optional[str] = None
+    args_hash: Optional[str] = None
 
 
 class VouchIntegrator:
     """Security middleware for Google ADK agents.
 
     Wraps tool functions to provide:
-    - Cryptographic signing of every tool call
+    - Cryptographic signing of every tool call: a Vouch Credential whose
+      intent is the tool's name (action), ``target``, and the JCS form of the
+      call's arguments, named by parameter (resource)
     - Risk-based policy enforcement
     - Immutable audit logging to Google Cloud Logging
+
+    The tool gets ``_vouch_signature`` (the credential) and
+    ``_vouch_risk_level`` only when it declares those parameters (or
+    ``**kwargs``); any other tool is called with its own arguments only.
+    ``async def`` tools stay async.
 
     Example:
         >>> integrator = VouchIntegrator(
@@ -268,7 +280,7 @@ class VouchIntegrator:
         >>> def transfer_funds(amount: int, to_account: str) -> str:
         ...     return f"Transferred ${amount} to {to_account}"
         >>>
-        >>> protected = integrator.protect([transfer_funds])
+        >>> protected = integrator.sign_tools([transfer_funds])
     """
 
     def __init__(
@@ -279,31 +291,45 @@ class VouchIntegrator:
         log_name: str = "agent-audit-log",
         enable_cloud_logging: bool = True,
         block_high_risk: bool = False,
+        target: str = "adk:tool",
+        signer: Optional[Signer] = None,
     ):
         """Initialize the Vouch integrator.
 
         Args:
-            private_key: JWK JSON string. Falls back to VOUCH_PRIVATE_KEY env var.
+            private_key: JWK JSON string. Falls back to the key VOUCH_KEY names.
             did: Agent DID. Falls back to VOUCH_DID env var.
             risk_policy: Custom risk policy. Uses default if not provided.
             log_name: Google Cloud Logging log name.
             enable_cloud_logging: Whether to send logs to GCP.
             block_high_risk: If True, HIGH risk actions are blocked (not just logged).
+            target: The ``intent.target`` each call is signed for.
+            signer: A Signer to use. Without one (and without a key), the
+                identity ``vouch init`` saved is used.
         """
-        self._private_key = private_key or os.getenv("VOUCH_PRIVATE_KEY")
-        self._did = did or os.getenv("VOUCH_DID", "did:vouch:unknown")
+        if private_key is None:
+            from vouch.integrations._common import _key_from_env
+
+            private_key, env_did = _key_from_env(did)
+            did = did or env_did
+        self._private_key = private_key
+        did = did or os.getenv("VOUCH_DID")
         self._policy = risk_policy or RiskPolicy()
         self._log_name = log_name
         self._enable_cloud_logging = enable_cloud_logging
         self._block_high_risk = block_high_risk
+        self._target = target
 
         # Initialize signer
-        self._signer: Optional[Signer] = None
-        if self._private_key and self._did:
+        self._signer: Optional[Signer] = signer
+        if self._signer is None and self._private_key and did:
             try:
-                self._signer = Signer(private_key=self._private_key, did=self._did)
+                self._signer = Signer(private_key=self._private_key, did=did)
             except Exception as e:
                 logger.warning(f"Failed to initialize Vouch signer: {e}")
+        if self._signer is None and not self._private_key:
+            self._signer = resolve_signer()
+        self._did = self._signer.get_did() if self._signer is not None else (did or "unsigned")
 
         # Initialize Google Cloud Logging (lazy)
         self._cloud_logger = None
@@ -331,30 +357,31 @@ class VouchIntegrator:
             logger.warning(f"Failed to initialize Cloud Logging: {e}")
             return None
 
-    def protect(self, tools: list[Callable]) -> list[Callable]:
+    def sign_tools(self, tools: list[Callable]) -> list[Callable]:
         """Wrap a list of tool functions with Vouch security.
 
         Args:
-            tools: List of tool functions to protect
+            tools: List of tool functions to sign
 
         Returns:
             List of wrapped tool functions with same signatures
+
+        Raises:
+            TypeError: a tool is not callable.
         """
         return [self._wrap_tool(tool) for tool in tools]
 
     def _wrap_tool(self, tool: Callable) -> Callable:
         """Wrap a single tool function with security middleware."""
+        if not callable(tool):
+            raise TypeError(f"cannot protect a {type(tool).__name__}: it is not callable")
+        tool_name = getattr(tool, "__name__", None) or getattr(tool, "name", None) or "tool"
+        accepts = _accepted_injections(tool)
 
-        @functools.wraps(tool)
-        def wrapper(*args, **kwargs) -> Any:
-            tool_name = tool.__name__
-
-            # Combine positional and keyword args for logging
-            # (positional args are harder to log meaningfully)
-            call_args = {
-                "_positional": list(args) if args else [],
-                **kwargs,
-            }
+        def before(args: tuple, kwargs: Dict[str, Any]) -> Tuple[Dict[str, Any], RiskLevel]:
+            """Evaluate, sign and log one call; raise when it must not run.
+            Returns the extra keyword arguments to inject."""
+            call_args = call_arguments(tool, args, kwargs, skip=_INJECTED)
 
             # Step 1: Evaluate risk
             risk_eval = self._policy.evaluate(tool_name, call_args)
@@ -376,23 +403,26 @@ class VouchIntegrator:
                         f"High-risk action in cooldown. Wait {risk_eval.cooldown_remaining:.0f}s"
                     )
 
-            # Step 3: Build and sign payload
+            # Step 3: Sign this exact call: the tool, the target, and the
+            # arguments by name (their JCS form is the resource).
             timestamp = datetime.now(timezone.utc).isoformat()
-            payload = {
-                "type": "tool_call",
-                "tool": tool_name,
-                "args_hash": hash(str(call_args)) & 0xFFFFFFFF,  # Don't log full args
-                "risk_level": risk_eval.level.value,
-                "timestamp": timestamp,
-                "agent_id": self._did,
-            }
-
-            vouch_signature = "unsigned"
-            if self._signer:
+            canonical = _canonical_args(call_args)
+            args_hash = "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+            vouch_signature: Any = "unsigned"
+            if self._signer is not None and execution_allowed:
                 try:
-                    vouch_signature = self._signer.sign(payload)
+                    credential = sign_intent(
+                        tool_name,
+                        target=self._target,
+                        resource=canonical,
+                        signer=self._signer,
+                        extra={"riskLevel": risk_eval.level.value},
+                    )
                 except Exception as e:
-                    logger.warning(f"Failed to sign payload: {e}")
+                    logger.warning(f"Failed to sign the call to {tool_name}: {e}")
+                else:
+                    if credential is not None:
+                        vouch_signature = credential
 
             # Step 4: Create audit log entry
             log_entry = AuditLogEntry(
@@ -405,6 +435,7 @@ class VouchIntegrator:
                 vouch_signature=vouch_signature,
                 execution_allowed=execution_allowed,
                 error=error_msg,
+                args_hash=args_hash,
             )
 
             # Step 5: Send to Cloud Logging
@@ -418,12 +449,27 @@ class VouchIntegrator:
             if risk_eval.level == RiskLevel.HIGH:
                 self._policy.record_high_risk_call(tool_name)
 
-            # Step 7: Inject signature into kwargs for downstream use
-            kwargs["_vouch_signature"] = vouch_signature
-            kwargs["_vouch_risk_level"] = risk_eval.level.value
+            # Step 7: Hand the signature to a tool that asks for it, and only then.
+            extra: Dict[str, Any] = {}
+            if "_vouch_signature" in accepts:
+                extra["_vouch_signature"] = vouch_signature
+            if "_vouch_risk_level" in accepts:
+                extra["_vouch_risk_level"] = risk_eval.level.value
+            return extra, risk_eval.level
 
-            # Execute the actual tool
-            return tool(*args, **kwargs)
+        if is_async_callable(tool):
+
+            @functools.wraps(tool)
+            async def async_wrapper(*args, **kwargs) -> Any:
+                extra, _ = before(args, kwargs)
+                return await tool(*args, **{**kwargs, **extra})
+
+            return async_wrapper
+
+        @functools.wraps(tool)
+        def wrapper(*args, **kwargs) -> Any:
+            extra, _ = before(args, kwargs)
+            return tool(*args, **{**kwargs, **extra})
 
         return wrapper
 
@@ -461,6 +507,7 @@ class VouchIntegrator:
 
         # Prepare structured log
         struct = {
+            "args_hash": entry.args_hash,
             "tool_name": entry.tool_name,
             "risk_level": entry.risk_level,
             "risk_reason": entry.risk_reason,
@@ -487,6 +534,37 @@ class VouchIntegrator:
                     time.sleep(0.1 * (attempt + 1))  # Exponential backoff
 
 
+_INJECTED = ("_vouch_signature", "_vouch_risk_level")
+
+
+def _accepted_injections(tool: Callable) -> frozenset:
+    """Which of the injected keywords ``tool`` accepts by name (or through **kwargs)."""
+    try:
+        params = inspect.signature(tool).parameters
+    except (TypeError, ValueError):
+        return frozenset()
+    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return frozenset(_INJECTED)
+    return frozenset(name for name in _INJECTED if name in params)
+
+
+def _canonical_args(call_args: Dict[str, Any]) -> str:
+    """The JCS form of a call's arguments. A value JCS cannot hold (an object)
+    is put in as its ``repr``, so the hash still changes when it does."""
+    try:
+        return jcs.canonicalize_str(call_args)
+    except (TypeError, ValueError):
+        return jcs.canonicalize_str({k: _plain(v) for k, v in call_args.items()})
+
+
+def _plain(value: Any) -> Any:
+    try:
+        jcs.canonicalize_str(value)
+        return value
+    except (TypeError, ValueError):
+        return repr(value)
+
+
 # Convenience function for quick setup
 def protect_tools(
     tools: list[Callable],
@@ -496,7 +574,11 @@ def protect_tools(
 
     Args:
         tools: List of tool functions
-        block_high_risk: Whether to block HIGH risk actions
+        block_high_risk: Whether to block HIGH risk actions. Risk comes from
+            the tool's name (``RiskPolicy`` patterns: names containing
+            transfer, payment, delete, update and the like are HIGH) and from
+            sensitive words in its arguments, so with this on such a tool is
+            refused with ``PermissionError``.
 
     Returns:
         Protected tool list ready for ADK agent
@@ -506,4 +588,4 @@ def protect_tools(
         >>> protected = protect_tools([my_tool_1, my_tool_2])
     """
     integrator = VouchIntegrator(block_high_risk=block_high_risk)
-    return integrator.protect(tools)
+    return integrator.sign_tools(tools)

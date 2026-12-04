@@ -7,7 +7,8 @@ and token derivation are the reference implementation's job -- see
 Section 7 (the seven-step verification algorithm). Nothing here reimplements
 either. What this module adds is:
 
-- a file format for carrying a chain plus its root trust anchor;
+- a file format for carrying a chain and the root key it claims (the verifier
+  compares that with the operator's own expected root; the file is no anchor);
 - typed, fail-closed failures a caller can branch on;
 - an explicit expiry check, because the reference implementation's
   ``Authorizer.verify_chain()`` does not enforce expiry on its own (see
@@ -269,21 +270,57 @@ def _assert_not_expired(warrants: Sequence[Any], as_of: Optional[datetime]) -> N
             )
 
 
+def _expected_root_key(expected_root: Any) -> Any:
+    """The operator's trust anchor as a key: a PEM string, PEM or raw bytes, or
+    a ``PublicKey``. Anything else, or nothing, is refused."""
+    if expected_root is None or expected_root == "" or expected_root == b"":
+        raise AatUntrustedRoot(
+            "no expected root key was given: the chain file's own root is not a "
+            "trust anchor, so the operator must supply the root key they trust"
+        )
+    try:
+        if isinstance(expected_root, PublicKey):
+            return expected_root
+        if isinstance(expected_root, (bytes, bytearray)):
+            raw = bytes(expected_root)
+            if raw.lstrip().startswith(b"-----BEGIN"):
+                return PublicKey.from_pem(raw.decode("ascii"))
+            return PublicKey.from_bytes(raw)
+        return PublicKey.from_pem(str(expected_root))
+    except Exception as exc:
+        raise AatMalformedChain(f"expected_root is not a usable key: {exc}") from exc
+
+
 def verify_chain(
     document: ChainDocument,
     *,
+    expected_root: Any,
     as_of: Optional[datetime] = None,
 ) -> VerifiedChain:
-    """Verify a chain against its root trust anchor.
+    """Verify a chain against the root trust anchor the operator configured.
+
+    ``expected_root`` is the root public key the operator trusts (a PEM string,
+    PEM or raw bytes, or a ``PublicKey``), read from the operator's own
+    configuration. It is required: a chain file names a root of its own, but
+    whoever writes the file picks that, so it is only compared with
+    ``expected_root`` and refused when it differs. The chain is verified against
+    ``expected_root``, never against the file's key.
 
     Returns a :class:`VerifiedChain` ordered root -> leaf, or raises one of the
     typed failures in this module. There is no partial success: a chain either
     verifies whole or yields nothing.
     """
+    trusted_key = _expected_root_key(expected_root)
     try:
         root_key = PublicKey.from_pem(document.root_public_key_pem)
     except Exception as exc:
         raise AatMalformedChain(f"root_public_key_pem is not a usable key: {exc}") from exc
+    if root_key.to_bytes() != trusted_key.to_bytes():
+        raise AatUntrustedRoot(
+            "the chain file's root key is not the expected root key; the file "
+            "cannot supply its own trust anchor"
+        )
+    root_key = trusted_key
 
     warrants: List[Any] = []
     for index, encoded in enumerate(document.warrants_b64):
@@ -321,7 +358,9 @@ def verify_chain(
 def verify_chain_file(
     path: Union[str, Path],
     *,
+    expected_root: Any,
     as_of: Optional[datetime] = None,
 ) -> VerifiedChain:
-    """Load and verify a chain file in one call."""
-    return verify_chain(load_chain_document(path), as_of=as_of)
+    """Load and verify a chain file in one call, against ``expected_root`` (the
+    root key from the operator's configuration, see :func:`verify_chain`)."""
+    return verify_chain(load_chain_document(path), expected_root=expected_root, as_of=as_of)

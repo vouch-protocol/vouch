@@ -4,7 +4,7 @@
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install-all build-all build-ts clean run-bridge test test-all-sdks lint dev-setup publish-all
+.PHONY: help install-all build-all build-ts clean run-sidecar test test-all-sdks lint dev-setup publish-all
 
 # Default target
 help: ## Show this help message
@@ -19,15 +19,12 @@ help: ## Show this help message
 install-all: ## Install all Python packages in editable mode
 	@echo "📦 Installing Python packages in editable mode..."
 	python -m pip install -e ".[dev]"
-	python -m pip install -e ./packages/bridge[dev]
-	python -m pip install -e ./packages/sdk-py[dev]
 	@echo "✅ All packages installed!"
 
 # Build all packages
 build-all: build-ts ## Build all packages (Python + TypeScript)
-	@echo "📦 Building Python packages..."
-	cd packages/bridge && python -m build
-	cd packages/sdk-py && python -m build
+	@echo "📦 Building the Python package..."
+	python -m build
 	@echo "✅ All packages built!"
 
 # Build TypeScript SDK only
@@ -49,24 +46,21 @@ clean: ## Remove build artifacts and caches
 	rm -rf packages/sdk-ts/dist 2>/dev/null || true
 	@echo "✅ Clean complete!"
 
-# Run the Vouch Bridge daemon
-run-bridge: ## Start the Vouch Bridge daemon
-	@echo "🚀 Starting Vouch Bridge daemon..."
-	python -m vouch_bridge.main
+# Run the signing sidecar (the Go binary) with a throwaway key
+run-sidecar: ## Start the signing sidecar with a throwaway key
+	cd go-sidecar && go run ./cmd/vouch-sidecar --did did:web:localhost --dev
 
 # Run all tests
 test: ## Run all tests
 	@echo "🧪 Running tests..."
 	pytest tests/ -v
-	cd packages/bridge && pytest tests/ -v 2>/dev/null || echo "No bridge tests yet"
-	cd packages/sdk-py && pytest tests/ -v 2>/dev/null || echo "No SDK tests yet"
 	@echo "✅ Tests complete!"
 
 # Run every SDK's test suite.
 #
 # `make test` covers Python only. Conformance behaviour is asserted separately
 # in each wrapper SDK's suite -- the shared interop vector pins the report
-# FORMAT, not the BEHAVIOUR -- so a change to vouch/robotics/conformance.py can
+# FORMAT, not the BEHAVIOUR -- so a change to vouch/profiles/robotics/conformance.py can
 # pass every Python test and still break JVM, .NET or C++. Run this before
 # changing anything the profiles depend on.
 test-all-sdks: ## Run the test suite of every SDK (needs each toolchain)
@@ -91,17 +85,13 @@ dev-setup: clean install-all build-ts ## Prepare a local development environment
 	@echo ""
 	@echo "🎉 Development environment ready!"
 	@echo ""
-	@echo "Start the daemon:  vouch-bridge"
-	@echo "Use the CLI:       vouch status"
+	@echo "Start the sidecar: make run-sidecar"
+	@echo "Use the CLI:       vouch --help"
 	@echo ""
 
 # Publish all packages (use with caution!)
 publish-all: ## Publish all packages (maintainers only)
 	@echo "📤 Publishing packages..."
-	@echo "Publishing vouch-bridge to PyPI..."
-	cd packages/bridge && python -m build && twine upload dist/*
-	@echo "Publishing vouch-sdk to PyPI..."
-	cd packages/sdk-py && python -m build && twine upload dist/*
 	@echo "Publishing @vouch-protocol/sdk to npm..."
 	cd packages/sdk-ts && npm publish --access public
 	@echo "✅ All packages published!"

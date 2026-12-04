@@ -1,17 +1,10 @@
-"""vouch-goose: make Block's Goose agent Vouch-aware.
+"""vouch-goose is retired.
 
-Thin distribution wrapping ``vouch.integrations.goose``. It registers the
-vouch-mcp server as a Goose extension so Goose can create identities, sign, and
-verify through the same MCP tools every other client uses. The implementation
-stays single-sourced in the vouch-protocol package.
+Its code now ships in the main package: install ``vouch-protocol[goose]``
+and import from vouch.integrations.goose. This last release contains no code.
 """
 
-from vouch.integrations.goose import (
-    EXTENSION_NAME,
-    extension_config,
-    goose_config_path,
-    install,
+raise ImportError(
+    'vouch-goose is retired: pip install "vouch-protocol[goose]" and import from '
+    "vouch.integrations.goose"
 )
-
-__all__ = ["install", "extension_config", "goose_config_path", "EXTENSION_NAME"]
-__version__ = "0.1.0"

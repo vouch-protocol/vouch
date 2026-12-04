@@ -17,12 +17,12 @@ Two kinds of contribution can be attested, and the credential says which:
           maintainer, because no automatic signal identifies this contribution.
 
 The issuer key is read from the environment:
-  VOUCH_PRIVATE_KEY  Ed25519 private key JWK (JSON string)
+  VOUCH_KEY  Ed25519 private key JWK (JSON string)
   VOUCH_DID          Issuer DID, e.g. did:web:vouch-protocol.com
 
 Examples:
   export VOUCH_DID='did:web:vouch-protocol.com'
-  export VOUCH_PRIVATE_KEY='{"kty":"OKP","crv":"Ed25519",...}'
+  export VOUCH_KEY='{"kty":"OKP","crv":"Ed25519",...}'
 
   # A merged pull request's author.
   python scripts/mint_contributor_credential.py \\
@@ -157,11 +157,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    private_key = os.getenv("VOUCH_PRIVATE_KEY")
+    private_key = os.getenv("VOUCH_KEY")
     did = os.getenv("VOUCH_DID")
     if not private_key or not did:
         print(
-            "VOUCH_PRIVATE_KEY and VOUCH_DID must be set to mint a credential.",
+            "VOUCH_KEY and VOUCH_DID must be set to mint a credential.",
             file=sys.stderr,
         )
         return 1

@@ -86,7 +86,9 @@ def verified_chain(keys):
     root_key, holder_key = keys
     root = make_root(root_key, holder_key)
     leaf = narrow_to_read_only(root, holder_key)
-    return verify_chain(document(root_key, [root, leaf])), holder_key
+    return verify_chain(
+        document(root_key, [root, leaf]), expected_root=root_key.public_key
+    ), holder_key
 
 
 # ---------------------------------------------------------------------------
@@ -100,7 +102,7 @@ def test_valid_chain_leaf_rules_extracted(keys):
     root = make_root(root_key, holder_key)
     leaf = narrow_to_read_only(root, holder_key)
 
-    chain = verify_chain(document(root_key, [root, leaf]))
+    chain = verify_chain(document(root_key, [root, leaf]), expected_root=root_key.public_key)
 
     assert chain.depth == 1
     assert chain.tools == ["read_file"]
@@ -151,7 +153,7 @@ def test_widened_scope_rejected(keys):
     )
 
     with pytest.raises(AatError) as caught:
-        verify_chain(document(root_key, [root, forged]))
+        verify_chain(document(root_key, [root, forged]), expected_root=root_key.public_key)
 
     # Fail closed: the failure is typed, and nothing usable came back.
     assert isinstance(caught.value, AatError)
@@ -176,7 +178,7 @@ def test_broken_signature_rejected(keys):
     )
 
     with pytest.raises(AatError) as caught:
-        verify_chain(doc)
+        verify_chain(doc, expected_root=root_key.public_key)
     assert isinstance(caught.value, (AatBadSignature, AatBrokenChain))
 
 
@@ -193,7 +195,7 @@ def test_untrusted_root_rejected(keys):
     )
 
     with pytest.raises(AatError):
-        verify_chain(doc)
+        verify_chain(doc, expected_root=root_key.public_key)
 
 
 def test_expired_leaf_rejected(keys):
@@ -215,7 +217,7 @@ def test_expired_leaf_rejected(keys):
     authorizer.verify_chain([root])  # does not raise
 
     with pytest.raises(AatExpired):
-        verify_chain(document(root_key, [root]))
+        verify_chain(document(root_key, [root]), expected_root=root_key.public_key)
 
 
 # ---------------------------------------------------------------------------
@@ -336,13 +338,12 @@ def test_missing_proof_of_possession_is_denied(verified_chain):
 
 def test_external_shield_and_aat_must_both_allow(verified_chain):
     """An external Shield's verdict is combined with the AAT verdict."""
-    from vouch.shield import Shield, ShieldConfig
+    from vouch.policy.rules import RuleSet
 
     chain, holder_key = verified_chain
     did = "did:vouch:test-agent"
 
-    shield = Shield(ShieldConfig(require_signature=False, strict_mode=True))
-    shield.trust_did(did)
+    shield = RuleSet()
     # The external Shield grants nothing, so it must veto even though both the
     # AAT and the AAT-derived rules permit the call.
     gate = AatGate(chain, holder_key=holder_key, shield=shield, did=did)
@@ -357,11 +358,17 @@ def test_external_shield_and_aat_must_both_allow(verified_chain):
 # ---------------------------------------------------------------------------
 
 
+def _fixture_root():
+    """The root key the fixtures are anchored to, as an operator would hold it."""
+    raw = json.loads((VECTORS / "valid-narrowing-chain.json").read_text())
+    return raw["root_public_key_pem"]
+
+
 def _fixture_expired(path):
     from integrations.aat import AatExpired as _Expired
 
     try:
-        verify_chain_file(path)
+        verify_chain_file(path, expected_root=_fixture_root())
         return False
     except _Expired:
         return True
@@ -378,7 +385,7 @@ def test_valid_fixture_verifies():
             "regenerate with: python3 test-vectors/aat/generate.py"
         )
 
-    chain = verify_chain_file(path)
+    chain = verify_chain_file(path, expected_root=_fixture_root())
     assert chain.tools == ["read_file"]
     assert leaf_to_shield_rules(chain, did=DID).allowed_tools == frozenset({"read_file"})
 
@@ -390,7 +397,7 @@ def test_widening_fixture_is_rejected():
     fixture has aged out.
     """
     with pytest.raises(AatError):
-        verify_chain_file(VECTORS / "widening-chain.json")
+        verify_chain_file(VECTORS / "widening-chain.json", expected_root=_fixture_root())
 
 
 def test_fixture_files_carry_no_private_material():
@@ -407,7 +414,7 @@ def test_fixture_files_carry_no_private_material():
 
 
 def _mcp_server():
-    return pytest.importorskip("vouch.integrations.mcp.server", reason="MCP SDK not installed")
+    return pytest.importorskip("vouch.servers.mcp_signer", reason="MCP SDK not installed")
 
 
 def test_mcp_denies_when_no_aat_chain_configured(monkeypatch):
@@ -424,6 +431,8 @@ def test_mcp_denies_when_no_aat_chain_configured(monkeypatch):
 def test_mcp_sources_rules_from_aat_leaf(tmp_path, monkeypatch, keys):
     """--aat-chain makes the MCP gate enforce the leaf's authority."""
     server = _mcp_server()
+    if not hasattr(server, "_AAT_ROOT_KEY"):
+        pytest.skip("the MCP AAT loader does not take an operator root key yet")
     root_key, holder_key = keys
 
     root = make_root(root_key, holder_key)
@@ -434,7 +443,11 @@ def test_mcp_sources_rules_from_aat_leaf(tmp_path, monkeypatch, keys):
     key_path = tmp_path / "holder.pem"
     key_path.write_text(holder_key.to_pem())
 
+    root_path = tmp_path / "root.pub.pem"
+    root_path.write_text(root_key.public_key.to_pem())
+
     monkeypatch.setattr(server, "_AAT_CHAIN", str(chain_path))
+    monkeypatch.setattr(server, "_AAT_ROOT_KEY", str(root_path))
     monkeypatch.setattr(server, "_AAT_HOLDER_KEY", str(key_path))
     server._aat_gate_cache.clear()
 
@@ -502,7 +515,7 @@ def test_shield_glob_is_never_wider_than_the_tenuo_constraint(verified_chain):
     from tenuo import Pattern
 
     from integrations.aat.aat_to_shield import tenuo_glob_to_shield
-    from vouch.shield.rules import normalize_pattern, normalize_resource, resource_matches
+    from vouch.policy.rules import normalize_pattern, normalize_resource, resource_matches
 
     resources = [
         "reports",
@@ -549,7 +562,7 @@ def test_untranslatable_constraints_fall_back_and_stay_with_tenuo(keys):
         .holder(holder_key.public_key)
         .mint(root_key)
     )
-    chain = verify_chain(document(root_key, [root]))
+    chain = verify_chain(document(root_key, [root]), expected_root=root_key.public_key)
     rules = leaf_to_shield_rules(chain, did=DID, target="payments")
 
     assert rules.unmapped_tools == ("charge",)
@@ -569,7 +582,7 @@ def test_numeric_constraint_still_enforced_by_tenuo(keys):
         .holder(holder_key.public_key)
         .mint(root_key)
     )
-    chain = verify_chain(document(root_key, [root]))
+    chain = verify_chain(document(root_key, [root]), expected_root=root_key.public_key)
     gate = AatGate(chain, holder_key=holder_key, did=DID, target="payments")
 
     # Shield allows it (its rule is '**'), so the refusal must come from Tenuo.
@@ -584,7 +597,7 @@ def test_numeric_constraint_still_enforced_by_tenuo(keys):
 
 def test_rules_render_as_a_v2_document(verified_chain):
     """The derived rules load back through Shield's own loader."""
-    from vouch.shield.rules import load_rules
+    from vouch.policy.rules import load_rules
 
     chain, _ = verified_chain
     rules = leaf_to_shield_rules(chain, did=DID)

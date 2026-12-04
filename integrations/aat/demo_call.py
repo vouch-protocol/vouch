@@ -45,6 +45,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--chain", required=True)
     parser.add_argument("--holder-key", required=True)
+    parser.add_argument(
+        "--root-key",
+        required=True,
+        help="PEM file with the root public key you trust (not taken from the chain file)",
+    )
     parser.add_argument("--tool", required=True)
     parser.add_argument("--path", required=True)
     parser.add_argument("--base", default=None, help="defaults to the chain's directory")
@@ -53,7 +58,7 @@ def main() -> int:
     base = Path(args.base) if args.base else Path(args.chain).resolve().parent
 
     try:
-        chain = verify_chain_file(args.chain)
+        chain = verify_chain_file(args.chain, expected_root=Path(args.root_key).read_text())
     except AatError as exc:
         print(f"BLOCKED: the AAT chain did not verify -- {type(exc).__name__}: {exc}")
         return 1

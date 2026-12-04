@@ -1,0 +1,2875 @@
+"""
+Vouch Protocol MCP Server.
+
+A Model Context Protocol server, built on the official MCP Python SDK,
+that lets MCP-compatible clients (Claude Desktop, Cursor, agent
+frameworks in any language) both *issue* and *verify* Vouch Credentials.
+
+Works with both major lines of the official SDK: mcp 1.x (protocol
+revisions up to 2025-11-25, FastMCP class) and mcp 2.x (the stateless
+2026-07-28 revision, MCPServer class). All tools here are stateless
+request/response functions, and session vouchers are explicit signed
+handles the client passes back in, which is exactly the state model the
+2026-07-28 revision prescribes.
+
+Relationship to ``vouch.autosign``:
+
+    ``autosign`` is the in-process, Python-native path: it wraps a tool so
+    every call is signed deterministically, before the tool body runs, with
+    no LLM cooperation. This MCP server is the out-of-process, cross-language
+    path: any MCP client calls ``sign`` / ``verify`` over
+    the wire, and the private key stays in this server's process, never in
+    the model's context. Both share one signing primitive: ``sign_intent``.
+
+Tools:
+    sign        Issue a credential authorizing one action (PQC optional).
+    verify  Verify a credential someone else presented.
+    create_session     Issue a trust-decaying session voucher (Heartbeat).
+    check_revocation   Check a credential's BitstringStatusList entry.
+    get_identity       Return this agent's DID.
+    evaluate_freshness Bounded-staleness revocation gate for offline/DTN use.
+    verify_disconnected_edge  Authenticate a disconnected-edge (DTN) credential.
+    scan               Scan text for leaked private keys and key material.
+    decode_did         Decode a DID key / Multikey and report its algorithm.
+    delegate           Issue a narrowed sub-delegation grant to another agent.
+    check_action       Decide if a DID may act on a resource (the policy rules).
+    check_action_aat   Decide if an AAT delegation chain permits a tool call.
+    check_trust        Recompute a session voucher's decayed trust vs a threshold.
+    disclose_ai_origin Sign a disclosure that content is AI-generated.
+    create_authority_state    Publish this authority's signed epoch and status.
+    verify_authority_state    Verify an AuthorityState credential someone published.
+    check_authority_freshness Apply the Authority Freshness gate to an action.
+    reputation         Compute an agent's reputation score from its outcomes.
+    attribute          Attribute authorship from a signed attribution manifest.
+
+The server reads one policy file, ``vouch-policy.json`` (``--policy``, else
+VOUCH_POLICY, else ``./vouch-policy.json``). Every tool that signs (sign,
+delegate, create_session, disclose_ai_origin, create_authority_state) signs
+only what the policy's ``rules`` allow this server's DID, and never for longer
+than ``signing.maxValidity`` (default 1h). With no rules for its DID (and
+``signing.allowAnyAction`` off) the server will not start. delegate also hands
+a grant only to a delegatee the rules allow the same action, and the values
+the model picks inside a session voucher or an authority state are bounded.
+The verify tool accepts only issuers in ``trust.issuers``, ``trust.keys``,
+``trust.roots``, or this server itself, and takes an issuer's key from the
+issuer, never from the caller.
+
+Run (stdio, for Claude Desktop / Cursor):
+    VOUCH_KEY=... VOUCH_DID=... vouch-mcp-signer --policy vouch-policy.json
+
+Run (Streamable HTTP, for remote / hosted use):
+    VOUCH_MCP_TRANSPORT=http VOUCH_MCP_HOST=127.0.0.1 VOUCH_MCP_PORT=8080 \
+        VOUCH_KEY=... VOUCH_DID=... vouch-mcp-signer --policy vouch-policy.json
+
+    The HTTP transport has no authentication of its own: anyone who can reach
+    the port can call every tool, the signing tools included. It listens on
+    127.0.0.1 by default. To serve other machines, keep it there and put a
+    proxy that authenticates callers in front of it. The server logs a warning
+    when VOUCH_MCP_HOST is anything other than a loopback address.
+
+The server keeps the last authority epoch it published in ``$VOUCH_DIR/mcp``
+(default ``~/.vouch/mcp``), so it survives a restart.
+
+Run (sourcing authority from an AAT delegation chain):
+    VOUCH_KEY=... VOUCH_DID=... vouch-mcp-signer --aat-chain leaf.json --aat-root-key root.pub.pem
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import logging
+import math
+import os
+import re
+import secrets
+import stat
+import sys
+import threading
+from typing import Any, Iterator, List, Optional
+
+# The official MCP Python SDK renamed its high-level server class for the
+# 2026-07-28 protocol revision: mcp>=2.0 ships ``mcp.server.MCPServer``
+# (stateless core, no initialize handshake, server/discover), while mcp 1.x
+# ships ``mcp.server.fastmcp.FastMCP``. The tool decorator API is identical,
+# so we support both and let the installed SDK determine the protocol
+# revisions spoken on the wire.
+try:
+    from mcp.server import MCPServer as _ServerClass  # mcp >= 2.0
+
+    _MCP_SDK_V2 = True
+except ImportError:
+    try:
+        from mcp.server.fastmcp import FastMCP as _ServerClass  # mcp 1.x
+
+        _MCP_SDK_V2 = False
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(
+            'the MCP signer server needs the MCP SDK: pip install "vouch-protocol[mcp-signer]"'
+            f" (import error: {exc})"
+        ) from exc
+
+from vouch.autosign import (
+    NO_IDENTITY_PROBLEM,
+    identity_problem,
+    resolve_signer,
+    sign_intent,
+)
+
+_HOST = os.getenv("VOUCH_MCP_HOST", "127.0.0.1")
+_PORT = int(os.getenv("VOUCH_MCP_PORT", "8080"))
+
+# Optional AAT delegation source. When --aat-chain points at a verified
+# Attenuating Authorization Token chain, ``check_action_aat`` sources its rules
+# from that chain's leaf. See integrations/aat/README.md.
+_AAT_CHAIN: Optional[str] = None
+_AAT_HOLDER_KEY: Optional[str] = None
+# The operator's AAT root public key (a path to its PEM). The chain is checked
+# against this key, never against the key the chain file names.
+_AAT_ROOT_KEY: Optional[str] = None
+_aat_gate_cache: dict = {}
+
+# The policy file (--policy; else VOUCH_POLICY, else ./vouch-policy.json).
+# Without one the server holds no authority and signs nothing.
+_POLICY_PATH: Optional[str] = None
+_policy_cache: dict = {}
+# --allow-caller-time: a tool caller's now_iso stands even when it is far from
+# this server's clock.
+_ALLOW_CALLER_TIME = False
+# The folder where create_authority_state keeps the last epoch it published:
+# $VOUCH_DIR/mcp once the server is started with main(); None (in memory)
+# when the tools are used as a library.
+_STATE_DIR: Optional[str] = None
+
+logger = logging.getLogger(__name__)
+
+# A DID the signing tools accept as a delegatee or a subject: a method name and
+# a method-specific id, with no path, query, fragment or spaces.
+_DID_SHAPE = re.compile(r"did:[a-z0-9]+:[A-Za-z0-9._:%-]{1,256}")
+
+
+def _is_did(value: object) -> bool:
+    return isinstance(value, str) and _DID_SHAPE.fullmatch(value) is not None
+
+
+_NO_IDENTITY = (
+    "Error: no Vouch identity configured. Set VOUCH_KEY (and VOUCH_DID), or run 'vouch init'."
+)
+
+
+def _no_identity_message() -> str:
+    """Why this server has no identity to sign with, and what to do. With
+    nothing saved at all, the answer also names the environment settings an
+    MCP client can pass instead."""
+    problem = identity_problem()
+    if problem and problem != NO_IDENTITY_PROBLEM:
+        return f"Error: {problem}."
+    return _NO_IDENTITY
+
+
+def _rules_example(did: str, action: str, target: str, resource: str) -> str:
+    """A minimal policy file that allows exactly this one action, as JSON."""
+    return json.dumps(
+        {
+            "version": 1,
+            "rules": [
+                {
+                    "did": did,
+                    "allow": [{"action": action, "target": target, "resource": resource}],
+                }
+            ],
+        },
+        separators=(",", ":"),
+    )
+
+
+def _rules_fix(
+    decision, did: str, action: str, target: str, resource: str, *, own_did: bool = False
+) -> Optional[str]:
+    """What to do about a refusal that comes from the policy setup rather than
+    the rules themselves, or None.
+
+    With no policy the server signs nothing (deny by default), so the fix
+    names --policy and VOUCH_POLICY and gives a minimal file for this action.
+    A policy that could not be loaded gives its cause. With ``own_did`` (the
+    sign tool), a policy with no rules for the DID this server signs as names
+    that DID and the entry to add.
+    """
+    from vouch.policy.rules import REASON_MALFORMED_RULES, REASON_UNKNOWN_DID
+
+    problem = _policy_cache.get("problem")
+    if problem:
+        return problem
+    if not _policy_cache.get("loaded"):
+        return (
+            "no policy file is loaded, so this server signs nothing: start it with --policy "
+            "or set VOUCH_POLICY to a vouch-policy.json; minimal JSON example: "
+            + _rules_example(did, action, target, resource)
+        )
+    if decision.reason == REASON_MALFORMED_RULES:
+        cause = _shield().rules.malformed_reason
+        if cause:
+            return cause
+    if decision.reason == REASON_UNKNOWN_DID and own_did:
+        return (
+            f"the policy ({_policy().source}) has no rules for {did}, the DID this server "
+            "signs as: add an entry for it; minimal JSON example: "
+            + _rules_example(did, action, target, resource)
+        )
+    return None
+
+
+def _policy():
+    """The server's policy, loaded once (--policy, VOUCH_POLICY or
+    ./vouch-policy.json). When the tools are used as a library and no policy
+    file exists, an empty policy: no rules (sign nothing) and no trusted
+    issuers."""
+    from vouch.exceptions import PolicyError
+    from vouch.policy import Policy, load_policy
+
+    if "policy" not in _policy_cache:
+        try:
+            _policy_cache["policy"] = load_policy(_POLICY_PATH)
+            _policy_cache["loaded"] = True
+        except PolicyError as exc:
+            _policy_cache["policy"] = Policy.from_dict({"version": 1}, env={})
+            _policy_cache["loaded"] = False
+            if not str(exc).startswith("no policy file"):
+                _policy_cache["problem"] = str(exc).splitlines()[0]
+    return _policy_cache["policy"]
+
+
+def _use_policy(policy: Any) -> None:
+    """Set the policy the tools read: a Policy, a dict, a path, or None for
+    none at all. For tests and embedding; the command reads --policy."""
+    from vouch.policy import resolve_policy
+
+    _policy_cache.clear()
+    if policy is None:
+        from vouch.policy import Policy
+
+        _policy_cache["policy"] = Policy.from_dict({"version": 1}, env={})
+        _policy_cache["loaded"] = False
+        return
+    _policy_cache["policy"] = resolve_policy(policy, env={})
+    _policy_cache["loaded"] = True
+
+
+def _amend_policy(**sections: Any) -> None:
+    """Change sections of the current policy (for tests and embedding): each
+    dict is merged into its section. ``trust`` lists may be given as
+    comma-separated text."""
+    doc = _policy().to_dict()
+    for name, value in sections.items():
+        if name == "trust" and isinstance(value, dict):
+            value = {
+                k: ([x.strip() for x in v.split(",") if x.strip()] if isinstance(v, str) else v)
+                for k, v in value.items()
+            }
+            if "acceptDelegates" not in value:
+                doc["trust"].pop("acceptDelegates", None)
+        if isinstance(value, dict) and isinstance(doc.get(name), dict):
+            doc[name] = {**doc[name], **value}
+        else:
+            doc[name] = value
+    _use_policy(doc)
+
+
+class _Rules:
+    """The policy's rules (none: deny all)."""
+
+    def __init__(self, rules: Any) -> None:
+        self.rules = rules
+
+    def check(self, did: str, action: str, target: str, resource: str):
+        return self.rules.check(did, action, target, resource)
+
+
+def _shield() -> _Rules:
+    """The server's rules, from the policy."""
+    return _Rules(_policy().rules)
+
+
+#: The default ``signing.maxValidity``: the longest validity window, in
+#: seconds, of anything this server signs. A protected MCP server accepts at
+#: most this much by default too.
+DEFAULT_MAX_CREDENTIAL_SECONDS = 3600
+
+
+def _max_credential_seconds() -> int:
+    """The longest validity window this server signs (``signing.maxValidity``)."""
+    return int(_policy().signing.max_validity)
+
+
+def _default_validity() -> int:
+    """The validity of a credential when the caller names none
+    (``signing.defaultValidity``)."""
+    return int(_policy().signing.default_validity)
+
+
+def _lifetime(valid_seconds: Optional[int], default: int) -> "tuple[Optional[int], Optional[str]]":
+    """``(seconds to sign for, None)``, or ``(None, error message)``.
+
+    A requested lifetime longer than ``signing.maxValidity`` is refused,
+    never quietly shortened, so the caller knows what it got. With none
+    requested, ``default`` is used, capped at the limit.
+    """
+    limit = _max_credential_seconds()
+    if valid_seconds is None:
+        return min(default, limit), None
+    if isinstance(valid_seconds, bool) or not isinstance(valid_seconds, int) or valid_seconds < 1:
+        return None, "Error: valid_seconds must be a whole number of seconds, at least 1."
+    if valid_seconds > limit:
+        return None, (
+            f"Error: valid_seconds may be at most {limit} on this server "
+            "(signing.maxValidity in its policy)."
+        )
+    return valid_seconds, None
+
+
+def _subtree_of(resource: str) -> str:
+    """The resource that stands for everything under ``resource``."""
+    return resource.rstrip("/") + "/**"
+
+
+def _rules_cover_subtree(did: str, action: str, target: str, resource: str) -> bool:
+    """True when one rule for ``did`` allows ``resource`` and everything under
+    it, at any depth.
+
+    A grant for ``r`` covers ``r/a``, ``r/a/b`` and so on, so the rules must
+    hold a pattern that ends in ``**`` after a part that matches ``r`` or a
+    parent of it. A one-level pattern such as ``r/*`` is not enough, even
+    though it matches the text ``r/**`` as a single segment.
+    """
+    from vouch.policy.rules import normalize_resource, resource_matches
+
+    rules = _shield().rules
+    if not rules.ok:
+        return False
+    normalised = normalize_resource(resource)
+    if normalised is None:
+        return False
+    segments = normalised.split("/")
+    for rule in rules.by_did.get(did) or []:
+        if not rule.matches_act(action, target):
+            continue
+        pattern = rule.resource.split("/")
+        if pattern[-1] != "**":
+            continue
+        head = pattern[:-1]
+        if not head:
+            return True
+        for depth in range(1, len(segments) + 1):
+            if resource_matches("/".join(head), "/".join(segments[:depth])):
+                return True
+    return False
+
+
+def _rules_refusal(
+    did: str, action: str, target: str, resource: str, *, subtree: bool
+) -> Optional[tuple]:
+    """``(decision reason, checked resource, decision)`` when the rules do not
+    allow ``did`` the action, else None.
+
+    With ``subtree`` the rules must also allow everything under the resource
+    (see :func:`_rules_cover_subtree`). ``decision`` is None when the only
+    problem is that the rules cover the resource but not everything under it.
+    """
+    from vouch.policy.rules import REASON_RESOURCE_OUTSIDE_SCOPE
+
+    checked_resources = (resource, _subtree_of(resource)) if subtree else (resource,)
+    for checked in checked_resources:
+        decision = _shield().check(did, action=action, target=target, resource=checked)
+        if not decision.allow:
+            return decision.reason, checked, decision
+    if subtree and not _rules_cover_subtree(did, action, target, resource):
+        return REASON_RESOURCE_OUTSIDE_SCOPE, _subtree_of(resource), None
+    return None
+
+
+def _signing_refusal(
+    signer_did: str, action: str, target: str, resource: str, *, subtree: bool = False
+) -> Optional[str]:
+    """The JSON refusal when the rules do not let this server sign the
+    statement, else None. Every tool that signs asks this first.
+
+    With ``subtree`` the rules must also allow everything under the resource
+    (a delegation grant for ``r`` also covers everything under ``r/``).
+    """
+    problem = _rules_refusal(signer_did, action, target, resource, subtree=subtree)
+    if problem is None:
+        return None
+    reason, checked, decision = problem
+    refusal = {
+        "error": "refused",
+        "reason": reason,
+        "action": action,
+        "target": target,
+        "resource": checked,
+    }
+    fix = (
+        _rules_fix(decision, signer_did, action, target, checked, own_did=True)
+        if decision is not None
+        else None
+    )
+    if fix:
+        refusal["fix"] = fix
+    return json.dumps(refusal, separators=(",", ":"))
+
+
+def _delegatee_refusal(delegatee: str, action: str, target: str, resource: str) -> Optional[str]:
+    """The JSON refusal when the rules do not let ``delegatee`` hold a grant
+    for ``action`` on ``target``/``resource`` (and everything under it), else
+    None.
+
+    The delegate tool hands authority only to a DID the rules file already
+    allows to do the same thing, so the model cannot pick who receives it.
+    """
+    problem = _rules_refusal(delegatee, action, target, resource, subtree=True)
+    if problem is None:
+        return None
+    reason, checked, _decision = problem
+    refusal = {
+        "error": "refused",
+        "reason": reason,
+        "action": action,
+        "target": target,
+        "resource": checked,
+        "delegatee": delegatee,
+        "fix": (
+            f"the policy ({_policy().source}) does not allow {delegatee}, the delegatee, this "
+            "action on this resource and everything under it: add an entry for that DID; "
+            "minimal JSON example: "
+            + _rules_example(delegatee, action, target, _subtree_of(resource))
+        ),
+    }
+    return json.dumps(refusal, separators=(",", ":"))
+
+
+def _tool_trusted_roots() -> Optional[list]:
+    """The trusted starting points for a delegation chain: the policy's
+    ``trust.roots``, else its issuers and pinned keys. None when the policy
+    names none, in which case a chained credential is refused."""
+    roots = _policy().trust.chain_roots()
+    return list(roots) or None
+
+
+def _policy_trusted_issuers() -> list:
+    """The policy's ``trust.issuers`` and the DIDs of ``trust.keys``."""
+    trust = _policy().trust
+    return sorted(set(trust.issuers) | set(trust.keys))
+
+
+def _tool_trusted_issuers() -> frozenset:
+    """Issuers the verify, status and freshness tools accept and will fetch
+    anything for: the policy's issuers, pinned keys and roots, and this
+    server's own DID."""
+    trusted = set(_tool_trusted_roots() or [])
+    trusted.update(_policy_trusted_issuers())
+    own = resolve_signer()
+    if own is not None and getattr(own, "did", None):
+        trusted.add(own.did)
+    return frozenset(trusted)
+
+
+def _claimed_issuer(credential: object) -> Optional[str]:
+    issuer = credential.get("issuer") if isinstance(credential, dict) else None
+    if isinstance(issuer, dict):
+        issuer = issuer.get("id")
+    return issuer if isinstance(issuer, str) and issuer else None
+
+
+def _load_json(text: str):
+    """``json.loads`` that refuses deeply nested text before parsing it.
+
+    Raises:
+        json.JSONDecodeError: the text is not JSON, or nests too deeply for the
+            verify code to walk.
+    """
+    from vouch.keys import _json_too_deep
+    from vouch._limits import MAX_NESTING
+
+    if _json_too_deep(text, MAX_NESTING):
+        raise json.JSONDecodeError("nested too deeply", text if isinstance(text, str) else "", 0)
+    try:
+        return json.loads(text)
+    except RecursionError:
+        raise json.JSONDecodeError("nested too deeply", "", 0) from None
+
+
+def _parse_now(now_iso: Optional[str]):
+    """The caller's clock in the strict protocol time grammar, or None for now.
+
+    Raises:
+        ValueError: ``now_iso`` is not a protocol time.
+    """
+    if not now_iso:
+        return None
+    from vouch.timefmt import parse_protocol_time
+
+    return parse_protocol_time(now_iso)
+
+
+#: The flag that lets a tool caller's ``now_iso`` stand even when it is far
+#: from this server's clock.
+ALLOW_CALLER_TIME_FLAG = "--allow-caller-time"
+
+#: What a tool answer says when it used this server's clock instead.
+CALLER_TIME_IGNORED = (
+    "now_iso was ignored: a caller's time may not be earlier than this server's clock "
+    "or more than {skew} seconds ahead of it, so this server's own time was used "
+    "(the operator can start the server with " + ALLOW_CALLER_TIME_FLAG + " to allow a "
+    "caller's time)"
+)
+
+#: How far behind this server's clock a caller's time may be and still be
+#: taken as the same moment (the round trip of the call itself).
+_CALLER_TIME_LAG_SECONDS = 1
+
+
+def _tool_clock(now_iso: Optional[str]) -> "tuple[Optional[object], str]":
+    """``(the time a verifier tool decides at, a note for the answer)``.
+
+    A tool caller (the model) does not decide how old something is. Its
+    ``now_iso`` may only make a check stricter: it is used when it falls
+    between this server's clock and the usual clock skew ahead of it. A time
+    earlier than this server's clock (which would make a voucher or a
+    snapshot look younger) or further ahead is replaced by this server's
+    clock, and the note says so, unless the operator started the server with
+    --allow-caller-time. None means this server's clock.
+
+    Raises:
+        ValueError: ``now_iso`` is not a protocol time.
+    """
+    from datetime import datetime, timezone
+
+    from vouch.timefmt import MAX_CLOCK_SKEW_SECONDS
+
+    claimed = _parse_now(now_iso)
+    if claimed is None:
+        return None, ""
+    if _ALLOW_CALLER_TIME:
+        return claimed, ""
+    ahead = (claimed - datetime.now(timezone.utc)).total_seconds()
+    if 0 <= ahead <= MAX_CLOCK_SKEW_SECONDS:
+        return claimed, ""
+    if -_CALLER_TIME_LAG_SECONDS <= ahead < 0:
+        return None, ""
+    return None, CALLER_TIME_IGNORED.format(skew=MAX_CLOCK_SKEW_SECONDS)
+
+
+if _MCP_SDK_V2:
+    # mcp>=2.0 takes host/port per transport at run() time, not here.
+    mcp = _ServerClass("vouch")
+else:
+    mcp = _ServerClass("vouch", host=_HOST, port=_PORT)
+
+
+@mcp.tool()
+def sign(
+    action: str,
+    target: str,
+    resource: str = "",
+    post_quantum: bool = False,
+    valid_seconds: Optional[int] = None,
+) -> str:
+    """Issue a Vouch Credential authorizing a single sensitive action.
+
+    Call this before any authenticated request to an external service. The
+    returned credential binds this agent's identity to this exact action and
+    resource, so a downstream service can confirm the call was authorized.
+
+    Args:
+        action: The verb, e.g. 'read', 'write', 'execute', 'send'.
+        target: The service or URL being called.
+        resource: The specific object, e.g. 'customer:123'. Defaults to target.
+            Signed exactly as given, so it can be the JCS text of a tool
+            call's arguments.
+        post_quantum: If true, sign under the hybrid post-quantum profile
+            (hybrid-eddsa-mldsa44-jcs-2026) for regulated deployments.
+            The post-quantum proof is part of every install (pqcrypto is required).
+        valid_seconds: How long the credential stays valid, in seconds.
+            Leave it out for the default of five minutes. At most
+            signing.maxValidity (default 3600).
+
+    Signing needs policy rules that allow the action. Without
+    one every request is refused, and the refusal carries a "fix" with a
+    minimal rules file for the action asked for.
+
+    Returns:
+        A compact JSON Vouch Credential to attach as a 'Vouch-Credential' header.
+    """
+    signer = resolve_signer()
+    if signer is None:
+        return _no_identity_message()
+    resolved_resource = resource or target
+    requested = valid_seconds
+    valid_seconds, problem = _lifetime(valid_seconds, _default_validity())
+    if problem is not None:
+        return problem
+
+    # Consult the policy rules before signing. A credential is a statement this agent
+    # authorised the action; if policy says it may not, there is nothing to
+    # attest and no credential is issued. The refusal is structured so a caller
+    # can tell it apart from a signing error.
+    refusal = _signing_refusal(signer.get_did(), action, target, resolved_resource)
+    if refusal is not None:
+        return refusal
+
+    intent = {"action": action, "target": target, "resource": resolved_resource}
+    try:
+        if post_quantum:
+            credential = signer.sign_hybrid(intent, valid_seconds=valid_seconds)
+        elif requested is not None or valid_seconds != getattr(signer, "default_expiry", 300):
+            # The caller chose how long this credential lasts, or the limit
+            # is shorter than the default.
+            credential = signer.sign(intent=intent, valid_seconds=valid_seconds)
+        else:
+            credential = sign_intent(
+                action,
+                target=target,
+                resource=resolved_resource,
+                signer=signer,
+                publish=False,
+            )
+        return json.dumps(credential, separators=(",", ":"))
+    except Exception as e:
+        return f"Error issuing Vouch Credential: {e}"
+
+
+@mcp.tool()
+def verify(
+    credential_json: str,
+    public_key: Optional[str] = None,
+    trusted_issuers: str = "",
+    expected_action: str = "",
+    expected_target: str = "",
+    expected_resource: str = "",
+) -> str:
+    """Verify a Vouch Credential that another agent or service presented.
+
+    This is the receiving side: given a credential (the JSON another party's
+    sign produced), confirm the issuer is one this server trusts, then the
+    signature, validity window, and intent binding. Any MCP client can call
+    this without installing an SDK.
+
+    Only trusted issuers verify: the policy's trust.issuers, trust.keys and
+    trust.roots, and this server's own DID, or a
+    credential whose delegation chain starts at a trusted root. Anyone can
+    make a key and sign with it, so a valid signature from anyone else
+    answers "UNTRUSTED ISSUER" and nothing about it is fetched or checked.
+
+    Each short-lived credential (valid 12 hours or less) verifies once per
+    server: this server remembers every such credential it accepts until it
+    expires, so presenting the same one again answers "this credential was
+    already used". Verify a credential when you
+    are about to act on it, not as a preview.
+
+    The issuer's key never comes from the caller. This server takes it from
+    the issuer itself: a did:key encodes its key, a did:web issuer's key is
+    read from its DID document, and for this server's own DID it uses its own
+    key. A key that cannot be found means the credential is rejected.
+
+    Args:
+        credential_json: The credential as a JSON string.
+        public_key: Optional Multikey or JWK. It is used only when the issuer
+            is a did:key that encodes exactly this key, where it changes
+            nothing. For any other issuer it is ignored, and the answer says
+            so: the key comes from the issuer's DID document or this server's
+            trust settings, never from this argument.
+        trusted_issuers: Optional comma-separated DIDs that narrow this check.
+            A credential is then accepted only when its issuer (or, for a
+            delegated credential, the start of its chain) is trusted here and
+            is also named in this list. It never adds an issuer this server
+            does not already trust.
+        expected_action: Optional; refuse unless intent.action is exactly this.
+        expected_target: Optional; refuse unless intent.target is exactly this.
+        expected_resource: Optional; refuse unless intent.resource is exactly
+            this (it can be the JCS text of a call's arguments).
+
+    Returns:
+        A human-readable verdict: the issuer DID and authorized intent when
+        valid, "UNTRUSTED ISSUER" for an issuer this server does not trust, or
+        a rejection reason. A credential with no issuer DID is rejected as
+        malformed. A credential that names a parent grant
+        (a sub-grant) adds the line "This is a sub-grant: verify it with its
+        grant chain." A JSON list (such as a grant chain) is rejected with a
+        line that says to pass one grant or one credential instead.
+    """
+    # The module-level verify() finds the issuer's key from its DID (or this
+    # server's own key for its own DID) and fails closed: a key it cannot
+    # find rejects the credential instead of passing it on its shape alone.
+    from vouch import verify as verify_credential
+
+    try:
+        credential = _load_json(credential_json)
+    except json.JSONDecodeError as e:
+        return f"REJECTED: not valid JSON ({e})"
+    if isinstance(credential, list):
+        # A grant chain, most likely: say what to pass instead.
+        from vouch.delegation.grants import JSON_LIST_HINT
+
+        return f"REJECTED: the credential must be a JSON object\n  {JSON_LIST_HINT}"
+    if not isinstance(credential, dict):
+        return "REJECTED: the credential must be a JSON object"
+
+    # A credential with no issuer DID is malformed; there is no issuer to
+    # trust or distrust.
+    issuer = _claimed_issuer(credential)
+    if issuer is None or not issuer.startswith("did:") or len(issuer) <= len("did:"):
+        return "REJECTED: the credential is malformed (it names no issuer DID)"
+
+    # Trust first: verifying may fetch the issuer's DID document or a status
+    # list, and remembers the credential as used. Nothing is fetched,
+    # checked or remembered for an issuer this server does not trust.
+    if not _verify_trusts(issuer, credential, trusted_issuers):
+        return _untrusted_issuer(issuer)
+
+    # The intent the caller expects, on the claimed values first, so a
+    # credential for some other call is refused without being used up.
+    expected = {
+        "action": expected_action,
+        "target": expected_target,
+        "resource": expected_resource,
+    }
+    subject = credential.get("credentialSubject")
+    claimed_intent = subject.get("intent") if isinstance(subject, dict) else None
+    mismatch = _intent_mismatch(claimed_intent, expected)
+    if mismatch is not None:
+        return mismatch
+
+    pinned, key_note = _verify_key(issuer, public_key)
+    note = f"\n  note: {key_note}" if key_note else ""
+    try:
+        outcome = verify_credential(
+            credential,
+            public_key=pinned,
+            key_resolver=_own_key_resolver(),
+            trusted_roots=_tool_trusted_roots(),
+        )
+    except Exception as e:
+        # The error type only: an error message may carry fetched data.
+        return f"REJECTED: verification error ({type(e).__name__}){note}"
+
+    is_valid, passport = outcome
+    if not is_valid or passport is None:
+        reason = getattr(outcome, "reason", None)
+        if reason:
+            return f"REJECTED: {reason}{note}"
+        return f"REJECTED: signature, validity window, or schema check failed.{note}"
+
+    intent = getattr(passport, "intent", {}) or {}
+    issuer = getattr(passport, "iss", None) or getattr(passport, "sub", "(unknown)")
+    mismatch = _intent_mismatch(intent, expected)
+    if mismatch is not None:
+        return mismatch + note
+    verdict = (
+        "VERIFIED\n"
+        f"  issuer:   {issuer}\n"
+        f"  action:   {intent.get('action')}\n"
+        f"  target:   {intent.get('target')}\n"
+        f"  resource: {intent.get('resource')}"
+    )
+    if getattr(passport, "parent_grant_digest", None) is not None:
+        # A sub-grant (any digest, an empty string included) verifies on its
+        # own; its chain is checked apart.
+        from vouch.delegation.grants import SUB_GRANT_NOTE
+
+        verdict += f"\n  {SUB_GRANT_NOTE}"
+    return verdict + note
+
+
+#: What the verify tool says when it does not use the caller's public_key.
+KEY_NOT_USED_NOTE = (
+    "the public_key given was not used. This server takes an issuer's key from "
+    "the issuer's DID document or from its own trust settings, and uses "
+    "public_key only for a did:key issuer that encodes exactly that key."
+)
+
+
+def _did_key_encodes(issuer: object, key: object) -> bool:
+    """True when ``issuer`` is a did:key that encodes exactly ``key``."""
+    if not isinstance(issuer, str) or not issuer.startswith("did:key:"):
+        return False
+    from vouch.verifier import _coerce_ed25519_public_key, _matching_did_key, _resolve_did_key
+
+    try:
+        given = _coerce_ed25519_public_key(key)
+    except Exception:  # noqa: BLE001 - an unusable key encodes nothing
+        return False
+    encoded = _resolve_did_key(issuer)
+    if given is None or encoded is None:
+        return False
+    return _matching_did_key(given, encoded) is not None
+
+
+def _verify_key(issuer: str, public_key: Optional[str]) -> "tuple[Optional[str], Optional[str]]":
+    """``(key to pass to the verifier, note)`` for the tools that check a
+    credential from an issuer (verify, check_intent_freshness).
+
+    The caller's key is passed on only when the issuer is a did:key that
+    encodes exactly that key. Any other key is dropped, with a note saying so,
+    and the issuer's key is found from the issuer itself.
+    """
+    if public_key is None or (isinstance(public_key, str) and not public_key.strip()):
+        return None, None
+    if _did_key_encodes(issuer, public_key):
+        return public_key, None
+    return None, KEY_NOT_USED_NOTE
+
+
+#: What verify_authority_state and verify_disconnected_edge add when the key
+#: they were given is not one the issuer's DID shows to be its own.
+KEY_NOT_BOUND_LINE = (
+    "the signature was checked under the given public_key only; that key was not "
+    "checked against the issuer, so this does not show the issuer signed it"
+)
+
+
+def _own_key_resolver():
+    """A ``did -> key`` resolver that knows only this server's own DID.
+
+    It answers for a DID other than a did:key (which encodes its own key), so
+    a credential this server signed under a did:web it has not published yet
+    still verifies here. Every other DID is left to DID resolution.
+    """
+    own = resolve_signer()
+    own_did = getattr(own, "did", None) if own is not None else None
+    if not own_did or own_did.startswith("did:key:"):
+        return None
+    try:
+        own_key = own.get_public_key_multikey()
+    except Exception:  # noqa: BLE001 - no usable own key: resolve as usual
+        return None
+
+    def resolve(did: str) -> Optional[str]:
+        return own_key if did == own_did else None
+
+    return resolve
+
+
+def _named_issuers(explicit: object) -> Optional[set]:
+    """The DIDs a caller named in ``trusted_issuers``, or None when it named
+    none. A bare domain means its did:web, as in the policy's trust.roots."""
+    if not isinstance(explicit, str) or not explicit.strip():
+        return None
+    from vouch.trusted_roots import TrustedRootError, normalize_root
+
+    named = set()
+    for raw in explicit.split(","):
+        entry = raw.strip()
+        if not entry:
+            continue
+        try:
+            named.add(normalize_root(entry))
+        except TrustedRootError:
+            named.add(entry)
+    return named
+
+
+def _verify_trusts(issuer: Optional[str], credential: dict, explicit: str) -> bool:
+    """True when ``verify`` may check a credential from ``issuer``.
+
+    The trusted set is the policy's issuers, pinned keys and roots, and this
+    server's DID. A credential with a delegation chain also counts when the
+    chain starts at a trusted root (the verifier then checks the whole chain
+    against those roots). An explicit list only narrows: the issuer, or the
+    start of the chain, must be trusted here and also named in the list. It
+    never adds trust.
+    """
+    if issuer is None:
+        return False
+    allowed = set(_tool_trusted_issuers())
+    roots = set(_tool_trusted_roots() or [])
+    named = _named_issuers(explicit)
+    if named is not None:
+        allowed &= named
+        roots &= named
+    if issuer in allowed:
+        return True
+    subject = credential.get("credentialSubject")
+    chain = subject.get("delegationChain") if isinstance(subject, dict) else None
+    if isinstance(chain, list) and chain and isinstance(chain[0], dict):
+        root = chain[0].get("issuer")
+        return isinstance(root, str) and root in roots
+    return False
+
+
+def _untrusted_issuer(issuer: Optional[str]) -> str:
+    shown = issuer if issuer and len(issuer) <= 256 and issuer.isprintable() else "(unnamed)"
+    return (
+        f"UNTRUSTED ISSUER: {shown} is not a trusted issuer here, so the credential was "
+        "not checked. Add it to trust.issuers in the policy (or trust.roots) to accept it."
+    )
+
+
+def _intent_mismatch(intent: object, expected: dict) -> Optional[str]:
+    """A rejection when ``intent`` differs from a non-empty expected field."""
+    intent = intent if isinstance(intent, dict) else {}
+    for field in ("action", "target", "resource"):
+        want = expected.get(field)
+        if want and intent.get(field) != want:
+            return f"REJECTED: intent.{field} is not the expected {field}"
+    return None
+
+
+@mcp.tool()
+def create_session(
+    purpose: str,
+    valid_seconds: int = 3600,
+    decay_lambda: float = 0.0005,
+    initial_trust: float = 1.0,
+) -> str:
+    """Issue a trust-decaying session voucher (Heartbeat Protocol).
+
+    Unlike a plain long-lived credential, a session voucher carries a trust
+    value that decays over time (Trust Entropy). A verifier recomputes the
+    current trust with compute_trust_at and can refuse a high-stakes action
+    once trust falls below a threshold, unless the session is refreshed.
+
+    Args:
+        purpose: What the session is for, e.g. 'calendar_access'.
+        valid_seconds: Voucher lifetime in seconds (default 3600, at most
+            signing.maxValidity).
+        decay_lambda: Trust decay rate per second (default 0.0005). It must
+            be greater than 0 and at most 1, so trust always decays.
+        initial_trust: Starting trust, from 0 to 1 (default 1.0).
+
+    Issuing needs policy rules that allow this server's DID the
+    action 'create_session' on target 'session' with the purpose as the
+    resource.
+
+    Returns:
+        A compact JSON session voucher with an eddsa-jcs-2022 proof.
+    """
+    signer = resolve_signer()
+    if signer is None:
+        return _no_identity_message()
+    valid_seconds, problem = _lifetime(valid_seconds, 3600)
+    if problem is not None:
+        return problem
+    problem = _session_values_problem(decay_lambda, initial_trust)
+    if problem is not None:
+        return problem
+    refusal = _signing_refusal(signer.get_did(), "create_session", "session", purpose)
+    if refusal is not None:
+        return refusal
+    try:
+        from vouch.crypto import data_integrity
+        from vouch.credential import build_session_voucher
+
+        voucher = build_session_voucher(
+            subject_did=signer.did,
+            validator_dids=[signer.did],
+            decay_lambda=decay_lambda,
+            initial_trust=initial_trust,
+            max_ttl_seconds=valid_seconds,
+            scope=[purpose],
+            valid_seconds=valid_seconds,
+        )
+        proof = data_integrity.build_proof(
+            voucher,
+            private_key=signer._raw_priv,
+            verification_method=signer.verification_method_id(),
+        )
+        voucher["proof"] = proof
+        return json.dumps(voucher, separators=(",", ":"))
+    except Exception as e:
+        return f"Error creating session: {e}"
+
+
+#: The fastest trust decay create_session signs, per second. At this rate
+#: trust falls to about a third of its start in one second.
+MAX_DECAY_LAMBDA = 1.0
+
+
+def _finite_number(value: object) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:
+        return False
+
+
+def _session_values_problem(decay_lambda: object, initial_trust: object) -> Optional[str]:
+    """The error for a decay rate or starting trust create_session must not
+    sign, else None. Trust starts from 0 to 1 and always decays."""
+    if not _finite_number(initial_trust) or not 0 <= float(initial_trust) <= 1:
+        return "Error: initial_trust must be a number from 0 to 1."
+    if not _finite_number(decay_lambda) or not 0 < float(decay_lambda) <= MAX_DECAY_LAMBDA:
+        return (
+            "Error: decay_lambda must be a number greater than 0 and at most "
+            f"{MAX_DECAY_LAMBDA:g} (per second), so trust decays."
+        )
+    return None
+
+
+@mcp.tool()
+def check_revocation(credential_json: str) -> str:
+    """Check whether a credential has been revoked via its status list.
+
+    Reads the credential's BitstringStatusList entry (credentialStatus) and,
+    only for an issuer this server trusts (the policy's trust section, the trusted
+    roots, or this server itself), verifies the credential, fetches the status
+    list through the guarded fetcher, checks that the list is signed by the
+    credential's issuer and is inside its validity window, and reads the bit.
+    Anything that cannot be checked is reported as UNAVAILABLE, never ACTIVE.
+
+    Args:
+        credential_json: The credential as a JSON string.
+
+    Returns:
+        'ACTIVE', 'REVOKED', 'SUSPENDED', 'UNAVAILABLE', 'UNTRUSTED ISSUER',
+        'INVALID', or a note that the credential is not individually revocable
+        (no credentialStatus attached).
+    """
+    try:
+        credential = _load_json(credential_json)
+    except json.JSONDecodeError:
+        return "Error: not valid JSON"
+    if not isinstance(credential, dict):
+        return "Error: the credential must be a JSON object"
+
+    if "credentialStatus" not in credential:
+        return "NOT REVOCABLE: credential has no credentialStatus entry."
+
+    # Trust first: nothing is fetched for an issuer this server does not trust.
+    issuer = _claimed_issuer(credential)
+    if issuer is None or issuer not in _tool_trusted_issuers():
+        return (
+            "UNTRUSTED ISSUER: this server only checks credentials from issuers in "
+            "trust.issuers or trust.roots in the policy."
+        )
+
+    try:
+        from vouch.verifier import Verifier
+
+        outcome = Verifier(allow_did_resolution=True).check_vouch_credential(
+            credential, trusted_roots=_tool_trusted_roots(), check_status=True
+        )
+    except Exception:  # noqa: BLE001 - fixed answer; never echo what was fetched
+        return "UNAVAILABLE: revocation status could not be checked."
+    is_valid, _passport = outcome
+    if is_valid:
+        return "ACTIVE"
+    reason = getattr(outcome, "reason", None)
+    if reason == "revoked":
+        return "REVOKED"
+    if reason == "suspended":
+        return "SUSPENDED"
+    if reason == "status_unavailable":
+        return "UNAVAILABLE: revocation status could not be checked."
+    return "INVALID: the credential did not verify, so its status was not trusted."
+
+
+@mcp.tool()
+def get_identity() -> str:
+    """Return this agent's DID (Decentralized Identifier)."""
+    signer = resolve_signer()
+    if signer is None:
+        return _no_identity_message()
+    return f"Agent DID: {signer.did}"
+
+
+# Disconnected-edge / DTN trust surface (PAD-106 to PAD-124). These let an MCP
+# client make offline-first trust decisions: the bounded-staleness revocation gate,
+# and authenticity checks for the disconnected-edge credential types.
+
+_DISCONNECTED_EDGE_TYPES = {
+    "FreshnessToken",
+    "ChannelGeometryPresenceAttestation",
+    "EphemerisScopedGrantCredential",
+    "RangeObservationCredential",
+    "ProofOfLocationCredential",
+    "BeamPresenceAttestation",
+    "ConditionalRevocationCredential",
+    "RevocationAccumulatorRoot",
+    "ValiditySetRootCredential",
+    "DistressAttestation",
+    "TrustStateUpdate",
+    "KeyContinuityPredelegation",
+    "ContinuityApproval",
+    "TimeQualityAttestation",
+    "AutonomyDecaySchedule",
+    "IntegrityRiskAttestation",
+    "SharedPerceptionClaim",
+    "InteractionAttestation",
+    "BundleTrustCredential",
+    "BundleCustodyTransfer",
+}
+
+
+@mcp.tool()
+def evaluate_freshness(
+    tier: str = "critical",
+    snapshot_json: Optional[str] = None,
+    now_iso: Optional[str] = None,
+) -> str:
+    """Decide if a revocation snapshot is fresh enough for a disconnected action.
+
+    Bounded-staleness revocation gate (PAD-106) for delay-tolerant / offline use:
+    a verifier that cannot fetch a live status list weighs the age of the snapshot
+    it holds against the consequence of the action, and fails closed when the view
+    is too old. A routine beacon tolerates a 30-day-old snapshot; a critical
+    maneuver does not (1-hour default budget).
+
+    Args:
+        tier: Consequence tier: 'routine', 'sensitive', or 'critical' (default).
+            An unknown tier is treated as 'critical' (fail-closed).
+        snapshot_json: The last-synced BitstringStatusListCredential as a JSON
+            string, or omitted if no snapshot is held (allows only 'routine').
+            It is used only when its issuer is trusted here
+            (the policy's trust section, or this server) and its
+            signature verifies; otherwise it counts as no snapshot.
+        now_iso: The verifier's clock as 'YYYY-MM-DDTHH:MM:SSZ'. Defaults to
+            now. A time earlier than this server's clock, or more than two
+            minutes ahead of it, is ignored (and the answer says so) unless
+            the operator started the server with --allow-caller-time.
+
+    Returns:
+        'ALLOW' or 'DENY' with the reason (snapshot age vs. the tier budget).
+    """
+    from vouch.status.list import evaluate_freshness as _eval
+
+    from vouch.status.list import verify_status_list_signature
+
+    snapshot = None
+    if snapshot_json:
+        try:
+            snapshot = _load_json(snapshot_json)
+        except json.JSONDecodeError as e:
+            return f"Error: snapshot_json is not valid JSON ({e})"
+
+    try:
+        now, clock_note = _tool_clock(now_iso)
+    except ValueError:
+        return "Error: now_iso must be a time like 'YYYY-MM-DDTHH:MM:SSZ'"
+
+    # A snapshot only counts when a trusted issuer signed it. Anything else is
+    # treated as no snapshot at all (so only 'routine' can still be allowed).
+    note = ""
+    if snapshot is not None:
+        issuer = _claimed_issuer(snapshot)
+        if issuer is None or issuer not in _tool_trusted_issuers():
+            snapshot, note = None, "the snapshot's issuer is not trusted, so it was not used"
+        elif not verify_status_list_signature(snapshot, now=now):
+            snapshot, note = None, "the snapshot is not signed by its issuer, so it was not used"
+
+    verdict = _eval(tier=tier, snapshot=snapshot, now=now)
+    mark = "ALLOW" if verdict.allow else "DENY"
+    reason = f"{verdict.reason} ({note})" if note else verdict.reason
+    clock = f"\n  note: {clock_note}" if clock_note else ""
+    return f"{mark} (tier={verdict.tier}): {reason}{clock}"
+
+
+@mcp.tool()
+def check_intent_freshness(
+    credential_json: str,
+    last_pulse: str,
+    tier: str = "high",
+    escrow_public_key: Optional[str] = None,
+    public_key: Optional[str] = None,
+    now_iso: Optional[str] = None,
+) -> str:
+    """Decide if a reasoned action's intent seal is fresh enough for its tier.
+
+    Event-triggered intent recheck (the secondary seal). A heartbeat proves an
+    agent is still running; it does not prove the agent's intent is current at the
+    moment of a sensitive action. Someone who knows the pulse interval could time a
+    sensitive action to land in the gap between two heartbeats, riding on an intent
+    sealed earlier.
+
+    The credential's own signature is checked first, under the issuer's own
+    key: the key a did:key issuer encodes, the DID document of a did:web
+    issuer this server trusts, or this server's own key for its own DID. For
+    a sensitive tier the seal must be one an escrow witnessed: the
+    escrow receipt must verify with ``escrow_public_key`` and name this agent,
+    its deposit time must come after the last heartbeat boundary and recently
+    enough, and the action's time must be the verifier's current time.
+
+    Args:
+        credential_json: A ReasonedActionCredential as a JSON string, carrying
+            an escrow receipt in its justification block.
+        last_pulse: The most recent heartbeat boundary as 'YYYY-MM-DDTHH:MM:SSZ'.
+        tier: Consequence tier: 'routine', 'low', 'medium', 'high' (default), or
+            'critical'. Routine, low, and medium do not require a fresh seal.
+        escrow_public_key: The escrow's Ed25519 key (Multikey or JWK). Required
+            for 'high' and 'critical'.
+        public_key: Optional Multikey or JWK. It is used only when the issuer
+            is a did:key that encodes exactly this key. For any other issuer
+            it is ignored, and the answer says so, as in ``verify``.
+        now_iso: The verifier's clock as 'YYYY-MM-DDTHH:MM:SSZ'. Defaults to
+            now. A time earlier than this server's clock, or more than two
+            minutes ahead of it, is ignored (and the answer says so) unless
+            the operator started the server with --allow-caller-time.
+
+    Returns:
+        'FRESH' when the seal is current for the tier, 'STALE' with the stable
+        reason string (for example 'intent_seal_stale:...'), or 'REJECTED' when
+        the credential does not verify.
+    """
+    from vouch.heartbeat.intent import (
+        TIER_CRITICAL,
+        TIER_HIGH,
+        TIER_LOW,
+        TIER_MEDIUM,
+        TIER_ROUTINE,
+        verify_intent_freshness,
+    )
+    from vouch.profiles.reasoning import ReasonedActionError, check_reasoned_action
+
+    tiers = {
+        "routine": TIER_ROUTINE,
+        "low": TIER_LOW,
+        "medium": TIER_MEDIUM,
+        "high": TIER_HIGH,
+        "critical": TIER_CRITICAL,
+    }
+    tier_value = tiers.get(tier.lower(), TIER_HIGH)
+
+    try:
+        credential = _load_json(credential_json)
+    except json.JSONDecodeError as e:
+        return f"Error: credential_json is not valid JSON ({e})"
+    if not isinstance(credential, dict):
+        return "Error: the credential must be a JSON object"
+    try:
+        now, clock_note = _tool_clock(now_iso)
+    except ValueError:
+        return "Error: now_iso must be a time like 'YYYY-MM-DDTHH:MM:SSZ'"
+
+    issuer = _claimed_issuer(credential)
+    proof = credential.get("proof")
+    vm = proof.get("verificationMethod") if isinstance(proof, dict) else None
+    if issuer is None or not isinstance(vm, str):
+        return "REJECTED: invalid_proof"
+    # The agent's key comes from the issuer, never from the caller: the
+    # caller's key counts only for a did:key that encodes exactly that key.
+    agent_key, key_note = _verify_key(issuer, public_key)
+    note = f"\n  note: {key_note}" if key_note else ""
+    if clock_note:
+        note += f"\n  note: {clock_note}"
+    if agent_key is None:
+        own_resolver = _own_key_resolver()
+        agent_key = own_resolver(issuer) if own_resolver is not None else None
+    if agent_key is None:
+        # Nothing is fetched for a did:web issuer this server does not trust.
+        if not issuer.startswith("did:key:") and issuer not in _tool_trusted_issuers():
+            return f"REJECTED: {NO_ISSUER_KEY}{note}"
+        from vouch.status.list import default_key_resolver
+
+        agent_key = default_key_resolver(issuer, vm)
+        if agent_key is None:
+            return f"REJECTED: {NO_ISSUER_KEY}{note}"
+
+    try:
+        reason = check_reasoned_action(
+            credential,
+            agent_key,
+            escrow_public_key=escrow_public_key,
+            require_escrow=tier_value >= TIER_HIGH,
+            now=now,
+        )
+        if reason is not None:
+            return f"REJECTED (tier={tier}): {reason}{note}"
+        reason = verify_intent_freshness(
+            credential, tier_value, last_pulse, escrow_public_key=escrow_public_key, now=now
+        )
+    except (ReasonedActionError, ValueError):
+        return "Error: last_pulse must be a time like 'YYYY-MM-DDTHH:MM:SSZ'"
+    if reason is None:
+        return f"FRESH (tier={tier}): intent seal is current for this action{note}"
+    return f"STALE (tier={tier}): {reason}{note}"
+
+
+#: Why check_intent_freshness has no key for the credential's issuer.
+NO_ISSUER_KEY = (
+    "no key for this issuer: the key comes from a did:key issuer, or from the "
+    "DID document of a did:web issuer this server trusts"
+)
+
+
+@mcp.tool()
+def verify_disconnected_edge(
+    credential_json: str, public_key: str, issuer_did: Optional[str] = None
+) -> str:
+    """Authenticate a disconnected-edge (DTN) credential and bind it to its issuer.
+
+    Verifies the eddsa-jcs-2022 proof of any disconnected-edge credential type
+    (PAD-106 to PAD-124): freshness tokens, channel-geometry presence,
+    ephemeris-scoped grants, dead-man and accumulator revocation, distress and
+    trust-state updates, time-quality, autonomy schedules, integrity risk,
+    perception claims, DTN bundle custody, and more. The proof must use
+    proofPurpose assertionMethod and a key of the issuer DID, and the key must
+    belong to that issuer: for a did:key issuer it is the key inside the DID;
+    for any other issuer pass `issuer_did` too, and the key is accepted only
+    for that DID. Any validFrom / validUntil the credential carries must hold
+    now. This confirms authenticity and returns the credential's type, its
+    verified issuer, and its subject; the geometry, epoch-gap, region, and
+    staleness *predicates* are applied by the holder with its own local state
+    (position, epoch, clock), so they are not evaluated here.
+
+    Only for a did:key issuer is the key checked against the issuer (the key
+    the DID encodes). For any other issuer the key is taken for the
+    `issuer_did` you name and is not checked against that DID's document, so
+    you must already know it is the issuer's key; the answer says so.
+
+    Args:
+        credential_json: The disconnected-edge credential as a JSON string.
+        public_key: The issuer's Ed25519 public key (Multikey or JWK).
+        issuer_did: The DID this key belongs to. Required for a non-did:key
+            issuer.
+
+    Returns:
+        'VERIFIED' with the credential type, verified issuer and subject, or a
+        rejection reason. A 'key:' line says when the key was not checked
+        against the issuer.
+    """
+    from vouch.profiles.robotics._verify import WINDOW_IF_PRESENT, verify_robotics_credential
+
+    try:
+        credential = _load_json(credential_json)
+    except (json.JSONDecodeError, RecursionError) as e:
+        return f"REJECTED: not valid JSON ({e})"
+    if not isinstance(credential, dict):
+        return "REJECTED: the credential must be a JSON object."
+
+    type_field = credential.get("type") or []
+    if isinstance(type_field, str):
+        types = [type_field]
+    elif isinstance(type_field, list):
+        types = [t for t in type_field if isinstance(t, str)]
+    else:
+        types = []
+    edge_type = next((t for t in types if t in _DISCONNECTED_EDGE_TYPES), None)
+    if edge_type is None:
+        return (
+            "REJECTED: not a disconnected-edge credential type. Use 'verify' for "
+            "general Vouch credentials."
+        )
+
+    keys: Any = {issuer_did: public_key} if issuer_did else public_key
+    res = verify_robotics_credential(credential, keys, edge_type, window=WINDOW_IF_PRESENT)
+    if not res.ok:
+        return f"REJECTED: {res.reason}"
+
+    verdict = (
+        "VERIFIED\n"
+        f"  type:    {edge_type}\n"
+        f"  issuer:  {res.issuer} (bound to the proof and key)\n"
+        f"  subject: {json.dumps(res.subject, separators=(',', ':'))}\n"
+        "  note:    authenticity only; apply freshness/geometry/region predicates "
+        "with your local state."
+    )
+    if not _did_key_encodes(_claimed_issuer(credential), public_key):
+        verdict += f"\n  key:     {KEY_NOT_BOUND_LINE}."
+    return verdict
+
+
+# Key-hygiene and DID tools. These back the two capabilities README.md
+# advertises out of the box ("scan for leaked keys" and "decode DIDs") but the
+# server did not previously expose.
+
+
+@mcp.tool()
+def scan(text: str) -> str:
+    """Scan text for leaked Vouch private keys and other key material.
+
+    Run this over anything about to leave a trust boundary -- a diff, a log
+    line, a chat message, a file the agent is about to paste or commit -- to
+    catch an Ed25519 private JWK, a private multibase key, a hybrid
+    post-quantum secret, a seed env var, or a DID document that embeds a
+    private key, before it is exposed.
+
+    Args:
+        text: The text to scan (source, config, log output, message body).
+
+    Returns:
+        'CLEAN' when nothing sensitive is found, or a list of findings with
+        their kind, severity, line, and remediation.
+    """
+    from vouch.tools.scan import scan_text
+
+    try:
+        findings = scan_text(text)
+    except Exception as e:
+        return f"Error scanning: {e}"
+
+    if not findings:
+        return "CLEAN: no leaked key material detected."
+
+    lines = [f"LEAK RISK: {len(findings)} finding(s)."]
+    for f in findings:
+        lines.append(
+            f"  [{f.severity.name}] {f.kind.name} at line {f.line}: "
+            f"{f.description} -- {f.remediation}"
+        )
+    return "\n".join(lines)
+
+
+@mcp.tool()
+def decode_did(key: str) -> str:
+    """Decode a DID key or Multikey and report its algorithm.
+
+    Accepts a ``did:key:z...`` identifier or a bare ``z...`` Multikey and
+    reports the key algorithm and raw public-key size. Use it to inspect an
+    identifier before trusting it -- for example to confirm a peer's key is an
+    Ed25519 (``ed25519-pub``) key and not an unexpected algorithm.
+
+    Args:
+        key: A ``did:key:z...`` DID or a bare ``z...`` Multikey string.
+
+    Returns:
+        The decoded algorithm and public-key length, or a rejection reason.
+    """
+    from vouch.crypto.multikey import decode
+
+    multikey = key.strip()
+    if multikey.startswith("did:key:"):
+        multikey = multikey[len("did:key:") :]
+    # did:key can carry a fragment (did:key:z...#z...); the identifier is the
+    # part before the fragment.
+    multikey = multikey.split("#", 1)[0]
+
+    try:
+        algorithm, raw = decode(multikey)
+    except Exception as e:
+        return f"REJECTED: not a valid Multikey ({e})"
+
+    return (
+        "DECODED\n"
+        f"  algorithm: {algorithm}\n"
+        f"  key bytes: {len(raw)}\n"
+        f"  multikey:  {multikey[:16]}...{multikey[-6:]}"
+    )
+
+
+# Authority tools: narrowed sub-delegation and the capability/permission gate.
+
+
+@mcp.tool()
+def delegate(
+    action: str,
+    target: str,
+    resource: str,
+    to: Optional[str] = None,
+    valid_seconds: Optional[int] = None,
+    reputation_score: Optional[int] = None,
+    parent: Optional[str] = None,
+) -> str:
+    """Issue a narrowed delegation grant to another agent.
+
+    The principal (this server's identity) authorizes ``action`` on
+    ``target``/``resource`` and hands the grant to a sub-agent. Every action the
+    sub-agent signs is chained under this grant and can only *narrow* the
+    authority, never widen it (Specification 9.3). Use this to give a worker
+    agent exactly one scoped capability with an optional expiry.
+
+    Args:
+        action: The verb being delegated, e.g. 'charge', 'read', 'send'.
+        target: The service or URL the grant applies to.
+        resource: The specific object the grant is scoped to.
+        to: Optional DID of the intended sub-agent (audience binding). The
+            rules must allow this DID the same action (see below).
+        valid_seconds: Optional lifetime of the grant in seconds, at most
+            signing.maxValidity.
+        reputation_score: Optional reputation score that this server (the
+            issuer) states about itself on the grant. It is the issuer's own
+            claim; nothing checks it, and it does not limit the sub-agent.
+        parent: Optional JSON of a grant this server's identity was handed, or
+            the grant chain it was handed (a list of grants, root first). With
+            it, the new grant is a sub-grant that names its parent by digest,
+            and ``to`` is required. An empty string is refused; leave it out
+            for a root grant.
+
+    This server only hands on authority its policy rules give
+    its own DID: the rules must allow ``action`` on ``target`` for
+    ``resource`` and for everything under it, because a grant for a resource
+    also covers what is under it. That takes a rule whose resource ends in
+    ``**`` (for example ``resource/**``); a one-level ``resource/*`` is not
+    enough. With ``to``, the rules must allow that DID the same: the server
+    hands a grant only to a delegatee the rules already allow to do it.
+
+    Returns:
+        A compact JSON delegation grant to pass to the sub-agent as its
+        parent. With ``parent``, a compact JSON grant chain (a list of
+        grants, root first) to hand on instead.
+    """
+    signer = resolve_signer()
+    if signer is None:
+        return _no_identity_message()
+    valid_seconds, problem = _lifetime(valid_seconds, _default_validity())
+    if problem is not None:
+        return problem
+    try:
+        from vouch import delegate as _delegate
+        from vouch import grant_chain as _grant_chain
+
+        parent_value = None
+        if parent is not None:
+            # Given means given: an empty parent is refused, never read as
+            # "no parent" (which would issue a root grant instead).
+            if not isinstance(parent, str) or not parent.strip():
+                return "Error issuing delegation: 'parent' must be a grant or a list of grants."
+            if not to:
+                return "Error issuing delegation: 'to' is required when 'parent' is given."
+            parent_value = _load_json(parent)
+            if not isinstance(parent_value, (dict, list)):
+                return "Error issuing delegation: 'parent' must be a grant or a list of grants."
+        if to and not _is_did(to):
+            return "Error issuing delegation: 'to' must be a DID."
+
+        # Hand on only what the rules give this server's own DID, for the
+        # resource and everything under it (a grant covers both).
+        refusal = _signing_refusal(signer.get_did(), action, target, resource, subtree=True)
+        if refusal is not None:
+            return refusal
+        # And only to a delegatee the rules allow the same.
+        if to:
+            refusal = _delegatee_refusal(to, action, target, resource)
+            if refusal is not None:
+                return refusal
+
+        grant = _delegate(
+            action=action,
+            target=target,
+            resource=resource,
+            to=to,
+            signer=signer,
+            valid_seconds=valid_seconds,
+            reputation_score=reputation_score,
+            parent=parent_value,
+        )
+        if grant is None:
+            return "Error: delegation could not be issued."
+        if parent_value is not None:
+            return json.dumps(_grant_chain(parent_value, grant), separators=(",", ":"))
+        return json.dumps(grant, separators=(",", ":"))
+    except Exception as e:
+        return f"Error issuing delegation: {e}"
+
+
+@mcp.tool()
+def check_action(
+    action: str,
+    target: str,
+    resource: str,
+    did: str,
+) -> str:
+    """Decide whether a DID may take one action on one resource (the policy rules).
+
+    A pure authorization check against this server's rules file. It matches on
+    the same three fields a Vouch Credential binds in ``credentialSubject.intent``,
+    so the policy asks exactly the question the evidence answers.
+
+    Reads the policy's rules. Without a policy the rules
+    holds no authority and everything is denied.
+
+    Args:
+        action: The verb being gated, e.g. 'read_file'. Matched exactly.
+        target: The service or surface, e.g. 'filesystem'. Matched exactly.
+        resource: The specific object, e.g. 'reports/q3.txt'. Glob-matched:
+            '*' is one path segment, '**' is any depth.
+        did: The DID asking to act.
+
+    Returns:
+        'ALLOW' or 'DENY' with the reason. Reasons are stable strings:
+        'no matching rule', 'resource outside scope', 'unknown did',
+        'invalid resource', 'malformed rules'.
+    """
+    decision = _shield().check(did, action=action, target=target, resource=resource)
+    if decision.allow:
+        return f"ALLOW: {action} on {resource} (rule {decision.rule_id})."
+    fix = _rules_fix(decision, did, action, target, resource)
+    if fix:
+        return f"DENY: {decision.reason}. {fix[0].upper()}{fix[1:]}"
+    return f"DENY: {decision.reason}"
+
+
+def _load_aat_gate():
+    """Build the AAT gate from --aat-chain, or return a reason it is off.
+
+    Returns ``(gate, None)`` on success or ``(None, reason)`` on failure.
+    Any failure is fail-closed: no gate means no AAT-sourced authority, and
+    ``check_action_aat`` denies rather than falling back to something laxer.
+    """
+    if "result" in _aat_gate_cache:
+        return _aat_gate_cache["result"]
+
+    if not _AAT_CHAIN:
+        result = (None, "--aat-chain is not set")
+        _aat_gate_cache["result"] = result
+        return result
+    if not _AAT_ROOT_KEY:
+        result = (None, "--aat-root-key is not set")
+        _aat_gate_cache["result"] = result
+        return result
+
+    try:
+        from integrations.aat import AatGate, verify_chain_file
+    except ImportError as exc:
+        result = (None, f"AAT adapter unavailable ({exc})")
+        _aat_gate_cache["result"] = result
+        return result
+
+    try:
+        with open(_AAT_ROOT_KEY, encoding="utf-8") as handle:
+            root_pem = handle.read()
+    except (OSError, ValueError) as exc:
+        result = (None, f"AAT root key could not be loaded ({type(exc).__name__})")
+        _aat_gate_cache["result"] = result
+        return result
+
+    try:
+        # An integrations.aat without the expected_root parameter cannot pin
+        # the root; the call then fails, and so does the gate.
+        chain = verify_chain_file(_AAT_CHAIN, expected_root=root_pem)
+    except Exception as exc:
+        result = (None, f"AAT chain did not verify: {type(exc).__name__}: {exc}")
+        _aat_gate_cache["result"] = result
+        return result
+
+    holder_key = None
+    if _AAT_HOLDER_KEY:
+        try:
+            from tenuo import SigningKey
+
+            holder_key = SigningKey.from_pem(open(_AAT_HOLDER_KEY).read())
+        except Exception as exc:
+            result = (None, f"AAT holder key could not be loaded: {exc}")
+            _aat_gate_cache["result"] = result
+            return result
+
+    result = (AatGate(chain, holder_key=holder_key), None)
+    _aat_gate_cache["result"] = result
+    return result
+
+
+@mcp.tool()
+def check_action_aat(tool: str, args_json: str = "{}") -> str:
+    """Decide whether an AAT delegation chain permits a tool call (the AAT rules).
+
+    The counterpart to ``check_action`` for deployments that carry authority as
+    an Attenuating Authorization Token chain. Rules come from the verified
+    chain's **leaf** -- the authority after all narrowing -- rather than from a
+    static capability grant.
+
+    Unlike ``check_action``, this evaluates the call's *arguments* too: an AAT
+    leaf can restrict ``path`` to ``reports/*``, and a call outside that is
+    denied even though the tool itself is permitted.
+
+    Requires ``--aat-chain`` to point at a chain file and
+    ``--aat-root-key`` at the root public key (PEM) the chain must start
+    at. Denies if either is unset or if the chain does not verify -- there is
+    no lax fallback.
+
+    Precedence: when a static allow-list is also in force, both must allow.
+    An AAT chain narrows what this server will do; it never widens it.
+
+    Args:
+        tool: The tool name being gated, e.g. 'read_file'.
+        args_json: The call's arguments as a JSON object, e.g.
+            '{"path": "reports/q3.txt"}'.
+
+    Returns:
+        'ALLOW' or 'DENY' with the reason.
+    """
+    gate, reason = _load_aat_gate()
+    if gate is None:
+        return f"DENY: AAT authority is not available ({reason})."
+
+    try:
+        args = _load_json(args_json) if args_json else {}
+    except json.JSONDecodeError as e:
+        return f"Error: args_json is not valid JSON ({e})"
+    if not isinstance(args, dict):
+        return "Error: args_json must be a JSON object"
+
+    decision = gate.check(tool, args)
+    if decision.allowed:
+        return (
+            f"ALLOW: '{tool}' is permitted by AAT leaf {decision.leaf_jti} "
+            f"(chain root {decision.root_jti})."
+        )
+    return f"DENY: {decision.reason}"
+
+
+# Trust-over-time and transparency tools.
+
+
+@mcp.tool()
+def check_trust(
+    voucher_json: str,
+    threshold: float = 0.5,
+    now_iso: Optional[str] = None,
+    validator_public_key: Optional[str] = None,
+) -> str:
+    """Recompute a session voucher's live trust and compare it to a threshold.
+
+    A session voucher's trust decays over time (Trust Entropy). Before honoring
+    a high-stakes action, recompute the *current* trust and refuse if it has
+    fallen below the threshold you require -- unless the session is refreshed.
+    Pair this with create_session, which issues the voucher.
+
+    The voucher must also be authentic and current: its proof must verify and
+    it must be inside its validity window, otherwise the answer is DENY with a
+    reason, whatever its trust value.
+
+    Args:
+        voucher_json: The session voucher (from create_session) as a JSON string.
+        threshold: Minimum trust in [0, 1] the action requires (default 0.5).
+        now_iso: The verifier's clock as 'YYYY-MM-DDTHH:MM:SSZ'. Defaults to
+            now. A time earlier than this server's clock, or more than two
+            minutes ahead of it, is ignored (and the answer says so) unless
+            the operator started the server with --allow-caller-time.
+        validator_public_key: The issuing validator's Ed25519 key (Multikey or
+            JWK). Defaults to this server's own key, which verifies vouchers
+            issued by this server's create_session. A voucher checked against
+            a key given here is refused as self-issued when that key is the
+            voucher subject's own key.
+
+    Returns:
+        'ALLOW' or 'DENY' with the current trust, threshold, and elapsed age.
+    """
+    from vouch.heartbeat.trust import evaluate_trust
+    from vouch.heartbeat.voucher import verify_session_voucher
+
+    try:
+        voucher = _load_json(voucher_json)
+    except json.JSONDecodeError as e:
+        return f"Error: voucher_json is not valid JSON ({e})"
+
+    try:
+        at_time, clock_note = _tool_clock(now_iso)
+    except ValueError:
+        return "Error: now_iso must be a time like 'YYYY-MM-DDTHH:MM:SSZ'"
+    clock = f"\n  note:      {clock_note}" if clock_note else ""
+
+    key = validator_public_key
+    own_vouchers = key is None
+    own = resolve_signer()
+    subject_key = None
+    if own_vouchers:
+        key = own.get_public_key_multikey() if own is not None else None
+    elif own is not None:
+        # A voucher about this server's own agent, checked against a key the
+        # caller named, must not be signed with this agent's own key, under
+        # whatever DID its proof names.
+        subject = voucher.get("credentialSubject") if isinstance(voucher, dict) else None
+        if isinstance(subject, dict) and subject.get("id") == own.did:
+            subject_key = own.get_public_key_multikey()
+    # This server's create_session vouches for its own sessions, so with no
+    # key given it checks a voucher it issued itself. A voucher checked
+    # against someone else's key must come from a separate validator: its
+    # issuer is not its subject, and the key it verifies under is not the
+    # subject's own key (for a did:key subject, the key its DID carries).
+    voucher_ok, voucher_reason = verify_session_voucher(
+        voucher,
+        key,
+        at_time=at_time,
+        allow_self_issued=own_vouchers,
+        subject_public_key=subject_key,
+    )
+    if not voucher_ok:
+        return f"DENY\n  reason:    {voucher_reason}{clock}"
+
+    try:
+        result = evaluate_trust(voucher, threshold=threshold, at_time=at_time)
+    except Exception as e:
+        return f"Error evaluating trust: {e}"
+
+    mark = "ALLOW" if result.passed else "DENY"
+    return (
+        f"{mark}\n"
+        f"  trust:     {result.trust:.4f}\n"
+        f"  threshold: {result.threshold}\n"
+        f"  elapsed:   {result.elapsed_seconds:.0f}s{clock}"
+    )
+
+
+@mcp.tool()
+def disclose_ai_origin(content_hash: str, content_ref: Optional[str] = None) -> str:
+    """Sign a disclosure that a piece of content is AI-generated.
+
+    Issues a Vouch Credential attesting that this agent produced the content
+    identified by ``content_hash``. Attach it alongside generated text, images,
+    or code so any downstream party can verify the AI-origin claim
+    cryptographically rather than trusting an unsigned label.
+
+    Args:
+        content_hash: A content digest, e.g. 'sha256:ab12...'.
+        content_ref: Optional locator for the content (URL or path). Defaults to
+            the generic label 'ai-generated-content'.
+
+    Signing needs policy rules that allow this server's DID
+    the action 'disclose' on the target (``content_ref``, or
+    'ai-generated-content') for the content hash.
+
+    Returns:
+        A compact JSON Vouch Credential disclosing AI origin.
+    """
+    signer = resolve_signer()
+    if signer is None:
+        return _no_identity_message()
+    target = content_ref or "ai-generated-content"
+    valid_seconds, problem = _lifetime(None, _default_validity())
+    if problem is not None:
+        return problem
+    refusal = _signing_refusal(signer.get_did(), "disclose", target, content_hash)
+    if refusal is not None:
+        return refusal
+    try:
+        credential = signer.sign(
+            intent={"action": "disclose", "target": target, "resource": content_hash},
+            valid_seconds=valid_seconds,
+        )
+        return json.dumps(credential, separators=(",", ":"))
+    except Exception as e:
+        return f"Error signing disclosure: {e}"
+
+
+# Authority Freshness tools. Time-decay trust answers "how long ago was this
+# trust established". These answer "has the authority changed state since", by
+# publishing a signed monotonic epoch and refusing a voucher minted under an
+# older one when the action's consequence tier calls for it.
+
+
+def _canonical_subject(did: str) -> str:
+    """One spelling for each did:web subject, so the rules check and the epoch
+    record see one subject however it is written: the host in lower case and
+    a default port (``%3A443``) left out. Any other DID is kept as it is.
+
+    Raises:
+        ValueError: a did:web this cannot put in one spelling: not a valid
+            did:web, or a path segment with a percent-escape.
+    """
+    if not did.startswith("did:web:"):
+        return did
+    from vouch.did import web as did_web
+
+    try:
+        host, port, segments = did_web.parse_did_web(did)
+    except ValueError as e:
+        raise ValueError(f"is not a usable did:web identifier ({e})") from None
+    if any("%" in segment for segment in segments):
+        raise ValueError(
+            "is a did:web with a percent-escape in its path; write the path without one"
+        )
+    out = "did:web:" + host.lower()
+    if port is not None and port != 443:
+        out += f"%3A{port}"
+    return out + "".join(":" + segment for segment in segments)
+
+
+@mcp.tool()
+def create_authority_state(
+    authority_epoch: int,
+    status: str = "active",
+    valid_seconds: int = 300,
+    subject_did: Optional[str] = None,
+) -> str:
+    """Publish this authority's current epoch and status as a signed credential.
+
+    An AuthorityState credential carries a monotonic ``authorityEpoch`` counter
+    and a status. Bump the epoch on every authority-relevant transition (a
+    mandate suspended, an incident opened, a key exposure, a revocation) and
+    publish a fresh state. Verifiers that track the highest epoch they have seen
+    can then refuse a session voucher minted under an older epoch.
+
+    Args:
+        authority_epoch: The monotonic epoch counter, a whole number from 0 to
+            2**53 - 1. Once this server has published a state for a subject,
+            the next epoch for it must be greater than the last one, and at
+            most the last one plus freshness.authorityEpochMaxStep (default 1).
+            When the server runs as a command, the last epoch is kept in a file in
+            that folder and survives a restart. Without it, it is kept in
+            memory, so the first state for a subject after a start is bounded
+            only by the range.
+        status: One of 'active', 'suspended', 'incident', 'exposure_breached',
+            or 'revoked'. Default 'active', the only status under which a
+            state-freshness action may proceed.
+        valid_seconds: Validity window of the published state in seconds
+            (default 300, at most signing.maxValidity).
+        subject_did: The DID the state is about. Defaults to this server's DID,
+            an authority publishing its own state. A did:web subject is
+            written one way (host in lower case, no default port 443) before
+            the rules are checked and the epoch is recorded, and one with a
+            percent-escape in its path is refused.
+
+    Publishing needs policy rules that allow this server's DID
+    the action 'create_authority_state' on target 'authority-state' for the
+    resource '<subject DID>/<status>'. For example 'did:web:example.com/*'
+    allows every status for that subject, and 'did:web:example.com/suspended'
+    allows only suspending it.
+
+    Returns:
+        A compact JSON AuthorityState credential with an eddsa-jcs-2022 proof.
+    """
+    from vouch.status.authority import VALID_AUTHORITY_STATUSES
+
+    signer = resolve_signer()
+    if signer is None:
+        return _no_identity_message()
+    valid_seconds, problem = _lifetime(valid_seconds, 300)
+    if problem is not None:
+        return problem
+    if (
+        isinstance(authority_epoch, bool)
+        or not isinstance(authority_epoch, int)
+        or not 0 <= authority_epoch <= MAX_AUTHORITY_EPOCH
+    ):
+        return f"Error: authority_epoch must be a whole number from 0 to {MAX_AUTHORITY_EPOCH}."
+    if status not in VALID_AUTHORITY_STATUSES:
+        return "Error: status must be one of " + ", ".join(VALID_AUTHORITY_STATUSES) + "."
+    if subject_did and not _is_did(subject_did):
+        return "Error: subject_did must be a DID."
+    if subject_did:
+        try:
+            subject_did = _canonical_subject(subject_did)
+        except ValueError as e:
+            return f"Error: subject_did {e}."
+    max_step = _authority_epoch_max_step()
+    subject = subject_did or signer.did
+    refusal = _signing_refusal(
+        signer.get_did(), "create_authority_state", "authority-state", f"{subject}/{status}"
+    )
+    if refusal is not None:
+        return refusal
+    key = (signer.get_did(), subject)
+    folder = _state_dir()
+    try:
+        if folder is not None:
+            _prepare_state_dir(folder)
+        with _epochs_locked(folder):
+            # With a state folder the file is the record, read under the lock
+            # every time; without one, the in-memory record.
+            epochs = _read_epochs_file(folder) if folder is not None else _authority_epochs
+            last = epochs.get(key)
+            if last is not None and authority_epoch <= last:
+                return (
+                    f"Error: authority_epoch must be greater than {last}, the last epoch this "
+                    f"server published for {subject}."
+                )
+            if last is not None and authority_epoch > last + max_step:
+                return (
+                    f"Error: authority_epoch may be at most {last + max_step}: the last epoch "
+                    f"this server published for {subject} ({last}) plus "
+                    f"freshness.authorityEpochMaxStep ({max_step})."
+                )
+            try:
+                from vouch.status.authority import sign_authority_state
+
+                credential = sign_authority_state(
+                    signer,
+                    authority_epoch,
+                    status=status,
+                    valid_seconds=valid_seconds,
+                    subject_did=subject_did,
+                )
+            except Exception as e:
+                return f"Error publishing authority state: {e}"
+            # The state is handed out only once its epoch is on record.
+            if folder is not None:
+                updated = dict(epochs)
+                updated[key] = authority_epoch
+                _write_epochs_file(folder, updated)
+            else:
+                _authority_epochs[key] = authority_epoch
+    except _StateError as e:
+        return f"Error: {e}; nothing was published."
+    except OSError as e:
+        return (
+            f"Error: the authority epoch could not be saved in {_STATE_LABEL} "
+            f"({type(e).__name__}); nothing was published."
+        )
+    return json.dumps(credential, separators=(",", ":"))
+
+
+#: The largest epoch create_authority_state signs: the largest integer every
+#: language binding reads exactly from JSON.
+MAX_AUTHORITY_EPOCH = 2**53 - 1
+
+#: The last epoch this server published, per (issuer DID, subject DID), when
+#: the tools run without a state folder (as a library). Kept in memory.
+_authority_epochs: dict = {}
+_authority_epochs_lock = threading.Lock()
+
+#: How messages name the folder where the server keeps state across restarts.
+_STATE_LABEL = "the MCP state folder ($VOUCH_DIR/mcp)"
+_EPOCHS_FILE = "authority-epochs.json"
+_EPOCHS_LOCK_FILE = "authority-epochs.lock"
+_MAX_STATE_BYTES = 1024 * 1024
+
+#: What is logged when the tools run without a state folder.
+EPOCHS_IN_MEMORY_NOTE = (
+    "create_authority_state keeps the last epoch it published in memory, so it resets on restart."
+)
+
+
+class _StateError(Exception):
+    """The state folder or a file in it cannot be used safely."""
+
+
+def _state_dir() -> Optional[str]:
+    """The state folder, as an absolute path, or None (in memory)."""
+    return os.path.abspath(_STATE_DIR) if _STATE_DIR else None
+
+
+def _prepare_state_dir(folder: str) -> None:
+    """Create the state folder (owner-only) if it is missing, then check it.
+
+    Raises:
+        _StateError: it is not a directory, or (on POSIX) it belongs to another
+            user or other users can write to it.
+    """
+    try:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        info = os.stat(folder)
+    except OSError as e:
+        raise _StateError(f"the MCP state folder ({folder}) cannot be used ({type(e).__name__})")
+    if not stat.S_ISDIR(info.st_mode):
+        raise _StateError(f"the MCP state folder ({folder}) is not a directory")
+    if os.name == "posix":
+        if info.st_uid != os.getuid():
+            raise _StateError(f"the MCP state folder ({folder}) belongs to another user")
+        if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            raise _StateError(
+                f"the MCP state folder ({folder}) can be changed by other users "
+                f"(run: chmod 700 {folder})"
+            )
+
+
+@contextlib.contextmanager
+def _epochs_locked(folder: Optional[str]) -> Iterator[None]:
+    """Hold the epoch lock: the in-process lock, and with a state folder also
+    an advisory lock on a file in it, so two servers sharing the folder take
+    turns."""
+    with _authority_epochs_lock:
+        if folder is None:
+            yield
+            return
+        flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(os.path.join(folder, _EPOCHS_LOCK_FILE), flags, 0o600)
+        try:
+            try:
+                import fcntl
+            except ImportError:  # pragma: no cover - not POSIX
+                fcntl = None
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
+
+
+def _read_epochs_file(folder: str) -> dict:
+    """The saved record, ``{(issuer, subject): epoch}``; empty when there is
+    no file yet.
+
+    The file is opened without following a link and checked on the open
+    handle: a regular file, owned by this user, not writable by others, at
+    most 1 MiB, in the shape this server writes.
+
+    Raises:
+        _StateError: the file cannot be used. Nothing is signed then.
+    """
+    path = os.path.join(folder, _EPOCHS_FILE)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except FileNotFoundError:
+        return {}
+    except OSError:
+        raise _StateError(f"{path} cannot be opened (is it a link?)")
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise _StateError(f"{path} is not a regular file")
+        if os.name == "posix":
+            if info.st_uid != os.getuid():
+                raise _StateError(f"{path} belongs to another user")
+            if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+                raise _StateError(f"{path} can be changed by other users (run: chmod 600 {path})")
+        if info.st_size > _MAX_STATE_BYTES:
+            raise _StateError(f"{path} is too large")
+        with os.fdopen(fd, "rb") as handle:
+            fd = -1
+            data = handle.read(_MAX_STATE_BYTES + 1)
+    except OSError:
+        raise _StateError(f"{path} cannot be read")
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    epochs = _parse_epochs(data)
+    if epochs is None:
+        raise _StateError(f"{path} is not a record this server wrote")
+    return epochs
+
+
+def _parse_epochs(data: bytes) -> Optional[dict]:
+    """``{(issuer, subject): epoch}`` from the file's bytes, or None when they
+    are not exactly the shape :func:`_write_epochs_file` writes."""
+    try:
+        document = json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(document, dict) or document.get("version") != 1:
+        return None
+    entries = document.get("epochs")
+    if set(document) != {"version", "epochs"} or not isinstance(entries, list):
+        return None
+    epochs: dict = {}
+    for entry in entries:
+        if not isinstance(entry, dict) or set(entry) != {"issuer", "subject", "epoch"}:
+            return None
+        issuer, subject, epoch = entry["issuer"], entry["subject"], entry["epoch"]
+        if not (isinstance(issuer, str) and issuer and isinstance(subject, str) and subject):
+            return None
+        if isinstance(epoch, bool) or not isinstance(epoch, int):
+            return None
+        if not 0 <= epoch <= MAX_AUTHORITY_EPOCH or (issuer, subject) in epochs:
+            return None
+        epochs[(issuer, subject)] = epoch
+    return epochs
+
+
+def _write_epochs_file(folder: str, epochs: dict) -> None:
+    """Replace the saved record in one step: write an owner-only temporary
+    file in the same folder, flush it to disk, then rename it over the file.
+
+    Raises:
+        OSError: the record could not be written; the old file is untouched.
+    """
+    entries = [
+        {"issuer": issuer, "subject": subject, "epoch": epoch}
+        for (issuer, subject), epoch in sorted(epochs.items())
+    ]
+    body = json.dumps({"version": 1, "epochs": entries}, separators=(",", ":"), sort_keys=True)
+    path = os.path.join(folder, _EPOCHS_FILE)
+    temporary = os.path.join(folder, f".{_EPOCHS_FILE}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(temporary, flags, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(body + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)
+        raise
+    if os.name == "posix":
+        # The rename itself reaches the disk with the folder's entry.
+        with contextlib.suppress(OSError):
+            dir_fd = os.open(folder, os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+
+
+def _check_config_at_startup() -> None:
+    """At startup: load the policy and refuse to start on one that cannot be
+    used, saying in one line per problem what to fix.
+
+    Checked: the policy file is found and loads (every problem at once), and
+    its rules name this server's DID (or a ``"*"`` block), unless
+    ``signing.allowAnyAction`` is set, since otherwise every signing tool
+    would refuse.
+
+    Raises:
+        PolicyError: the policy cannot be used.
+    """
+    from vouch.policy import check_signer, load_policy
+
+    _policy_cache.clear()
+    policy = load_policy(_POLICY_PATH)
+    _policy_cache["policy"] = policy
+    _policy_cache["loaded"] = True
+    own = resolve_signer()
+    if own is not None and getattr(own, "did", None):
+        check_signer(policy, own.did)
+
+
+def _check_state_at_startup() -> None:
+    """At startup: check the state folder and the saved record, and refuse to
+    start when either cannot be used safely.
+
+    Raises:
+        SystemExit: the state folder or its record cannot be used.
+    """
+    folder = _state_dir()
+    if folder is None:
+        logger.info(EPOCHS_IN_MEMORY_NOTE)
+        return
+    try:
+        _prepare_state_dir(folder)
+        with _epochs_locked(folder):
+            _read_epochs_file(folder)
+    except _StateError as e:
+        raise SystemExit(f"vouch-mcp-signer will not start: {e}.")
+    except OSError as e:
+        raise SystemExit(
+            f"vouch-mcp-signer will not start: the MCP state folder ({folder}) cannot be used "
+            f"({type(e).__name__})."
+        )
+
+
+def _authority_epoch_max_step() -> int:
+    """How far one published epoch may move past the last one
+    (``freshness.authorityEpochMaxStep``, default 1)."""
+    return int(_policy().freshness.authority_epoch_max_step)
+
+
+@mcp.tool()
+def verify_authority_state(
+    credential_json: str, public_key: str, issuer_did: Optional[str] = None
+) -> str:
+    """Verify an AuthorityState credential an authority published.
+
+    Confirms the eddsa-jcs-2022 proof under the key you give, that the proof
+    names a key of the issuer's DID for assertionMethod, that the validity
+    window covers now, and that the epoch and status are well formed. On
+    success it reports the epoch and status, which is what a verifier records
+    as the highest epoch it has seen for that authority.
+
+    The key is used as you give it. Only for a did:key issuer is it checked
+    against the issuer (the key the DID encodes); for any other issuer the
+    answer says the key was not checked against the issuer, so you must
+    already know it is the authority's key.
+
+    Args:
+        credential_json: The AuthorityState credential as a JSON string.
+        public_key: The issuing authority's Ed25519 public key (Multikey or JWK).
+        issuer_did: The DID that key belongs to. Give it: the state must then
+            name that issuer, so a state signed by one authority cannot pass
+            as another's. A did:key issuer is always checked against its own
+            key.
+
+    Returns:
+        'VERIFIED' with the issuer, subject, epoch, and status, or a rejection
+        reason. A 'key:' line says when the key was not checked against the
+        issuer.
+    """
+    from vouch.status.authority import verify_authority_state as _verify_authority_state
+
+    try:
+        credential = _load_json(credential_json)
+    except json.JSONDecodeError as e:
+        return f"REJECTED: not valid JSON ({e})"
+
+    try:
+        is_valid, passport = _verify_authority_state(credential, public_key, issuer_did=issuer_did)
+    except Exception as e:
+        return f"REJECTED: verification error ({e})"
+
+    if not is_valid or passport is None:
+        return "REJECTED: signature, issuer binding, validity window, or state shape check failed."
+
+    verdict = (
+        "VERIFIED\n"
+        f"  issuer:  {passport.issuer_did}\n"
+        f"  subject: {passport.subject_did}\n"
+        f"  epoch:   {passport.authority_epoch}\n"
+        f"  status:  {passport.status}\n"
+        f"  valid:   {passport.valid_from.isoformat()} to {passport.valid_until.isoformat()}"
+    )
+    if not _did_key_encodes(passport.issuer_did, public_key):
+        verdict += f"\n  key:     {KEY_NOT_BOUND_LINE}."
+    return verdict
+
+
+@mcp.tool()
+def check_authority_freshness(
+    tier: str = "critical",
+    voucher_epoch: Optional[int] = None,
+    last_seen_epoch: Optional[int] = None,
+    current_status: Optional[str] = None,
+    live_cosign_ok: bool = False,
+) -> str:
+    """Decide whether an action passes the Authority Freshness gate.
+
+    Compares the epoch a session voucher was minted under against the highest
+    epoch this verifier has learned for the authority, and weighs the result
+    against the action's consequence tier:
+
+    - 'routine': time-decay trust only, so this gate always allows.
+    - 'sensitive': the epoch comparison, applied locally against the epoch the
+      verifier already holds. No network call at action time.
+    - 'critical': the epoch comparison plus a live M-of-N quorum co-sign read at
+      action time. Verify that co-sign separately and pass the outcome in as
+      live_cosign_ok; this tool does not fetch or check one itself.
+
+    This is the authority-state judgement alone. Fold it in with identity,
+    revocation, and time-decay trust before honoring an action.
+
+    Args:
+        tier: Consequence tier: 'routine', 'sensitive', or 'critical' (default).
+            An unknown tier is treated as 'critical' (fail-closed).
+        voucher_epoch: The authorityEpoch the caller's session voucher was
+            minted under. Omit if the voucher carries no epoch.
+        last_seen_epoch: The highest epoch this verifier has learned for the
+            authority. Omit if it has never seen one.
+        current_status: The authority's current status if known, from a verified
+            AuthorityState. Any value other than 'active' fails closed on a tier
+            that enforces state freshness.
+        live_cosign_ok: For the 'critical' tier: whether a live quorum co-sign
+            was supplied and verified fresh. False fails closed on that tier.
+
+    Returns:
+        'ALLOW' or 'DENY' with the tier and a stable reason code, for example
+        'authority_epoch_stale:seen=7,voucher=5'.
+    """
+    from vouch.status.authority import evaluate_authority_freshness
+
+    try:
+        verdict = evaluate_authority_freshness(
+            tier=tier,
+            voucher_epoch=voucher_epoch,
+            last_seen_epoch=last_seen_epoch,
+            current_status=current_status,
+            live_cosign_ok=live_cosign_ok,
+        )
+    except Exception as e:
+        return f"Error evaluating authority freshness: {e}"
+
+    mark = "ALLOW" if verdict.allow else "DENY"
+    return f"{mark} (tier={verdict.tier}): {verdict.reason}"
+
+
+# Accountability tools: reputation scoring and post-hoc attribution.
+
+
+@mcp.tool()
+async def reputation(did: str, events_json: str) -> str:
+    """Compute an agent's reputation score from a history of outcomes.
+
+    Replays a sequence of recorded outcomes for ``did`` and returns the current
+    reputation score and success rate. Use it to weigh how much to trust a peer
+    agent that has a track record, or to gate a sensitive action on a minimum
+    standing.
+
+    Args:
+        did: The DID whose reputation to compute.
+        events_json: A JSON array of events, each
+            '{"outcome":"success"|"failure","reason":"..."}', or a
+            '{"boost"|"slash": <amount>, "reason":"..."}' adjustment.
+
+    Returns:
+        The computed score, total actions, and success rate.
+    """
+    try:
+        events = _load_json(events_json)
+    except json.JSONDecodeError as e:
+        return f"Error: events_json is not valid JSON ({e})"
+    if not isinstance(events, list):
+        return "Error: events_json must be a JSON array."
+
+    try:
+        from vouch.profiles.reputation.engine import MemoryReputationStore, ReputationEngine
+
+        engine = ReputationEngine(store=MemoryReputationStore())
+        for event in events:
+            reason = event.get("reason", "")
+            if "boost" in event:
+                await engine.boost(did, int(event["boost"]), reason or "boost")
+            elif "slash" in event:
+                await engine.slash(did, int(event["slash"]), reason or "slash")
+            elif event.get("outcome") == "failure":
+                await engine.record_failure(did, reason or "Action failed")
+            else:
+                await engine.record_success(did, reason or "Action completed")
+        score = await engine.get_score(did)
+    except Exception as e:
+        return f"Error computing reputation: {e}"
+
+    return (
+        "REPUTATION\n"
+        f"  did:           {score.did}\n"
+        f"  score:         {score.score}\n"
+        f"  total actions: {score.total_actions}\n"
+        f"  success rate:  {score.success_rate:.2%}"
+    )
+
+
+@mcp.tool()
+def attribute(manifest_json: str, path: Optional[str] = None) -> str:
+    """Attribute authorship from a signed attribution manifest.
+
+    Given an attribution manifest (which records, per file, what a human wrote
+    versus what an AI agent generated), summarize the human/AI/pre-existing
+    split across the whole manifest, or -- when ``path`` is given -- report the
+    per-region authorship of that one file.
+
+    Args:
+        manifest_json: The attribution manifest as a JSON string.
+        path: Optional file path to blame; omit for a whole-manifest summary.
+
+    Returns:
+        A per-file blame breakdown, or a manifest-wide authorship summary.
+    """
+    from vouch.profiles.media.attribution import blame, summarize
+
+    try:
+        manifest = _load_json(manifest_json)
+    except json.JSONDecodeError as e:
+        return f"Error: manifest_json is not valid JSON ({e})"
+
+    try:
+        if path:
+            regions = blame(manifest, path)
+            if not regions:
+                return f"No attribution recorded for '{path}'."
+            lines = [f"BLAME {path}:"]
+            for r in regions:
+                lines.append(f"  {json.dumps(r, separators=(',', ':'))}")
+            return "\n".join(lines)
+        summary = summarize(manifest)
+        return "SUMMARY\n" + json.dumps(summary, indent=2)
+    except Exception as e:
+        return f"Error attributing: {e}"
+
+
+# Robotics tools: the verify-side surface of the vouch.profiles.robotics primitives.
+
+
+@mcp.tool()
+def robot_check_action(
+    scope_json: str,
+    action_json: str,
+    issuer_public_key: str,
+    issuer_did: Optional[str] = None,
+    robot_did: Optional[str] = None,
+) -> str:
+    """Check a robot's proposed physical action against its signed capability scope.
+
+    The pre-actuation gate of the VLA accountability loop. The scope must come
+    from a signed PhysicalCapabilityScope credential, which is verified first:
+    the proof must be bound to its issuer (the key inside a did:key issuer, or
+    `issuer_public_key` for `issuer_did` otherwise), the credential must be in
+    date, its scope well-formed with no unknown dimension, and (when given) for
+    `robot_did`. Then the proposed action is checked: an over-speed motion near
+    a human or a move outside an allowed zone is denied with the exact reason.
+
+    The action must be a JSON object with only the keys forceN, speedMps,
+    nearHumans, zone and timeHm. Numbers must be finite (NaN and Infinity are
+    refused), nearHumans must be true or false, and timeHm must be "HH:MM".
+    Anything else is refused rather than ignored.
+
+    Args:
+        scope_json: The signed PhysicalCapabilityScope credential as JSON.
+        action_json: The proposed action as JSON, e.g. '{"forceN":20,
+            "speedMps":0.3,"nearHumans":true,"zone":"cell-3"}'.
+        issuer_public_key: The scope issuer's Ed25519 public key (JWK or Multikey).
+        issuer_did: The issuer DID the key belongs to. Required for a
+            non-did:key issuer.
+        robot_did: When given, the scope must be granted to this robot.
+
+    Returns:
+        'ALLOW' when the action is inside the verified scope, 'DENY' with the
+        reasons, or 'REJECTED' when the scope credential or the action is unusable.
+    ALLOW and DENY name the verified issuer of the scope.
+
+    Trust model: this tool trusts the key the caller supplies. It proves the
+    scope was signed by the holder of that key, never that the holder may
+    grant this robot anything. Anyone can mint a did:key and sign a scope for
+    itself, so ALLOW is only as good as the caller's choice of
+    `issuer_public_key`: pass the key of an authority you already trust (from
+    your own configuration), never a key that arrived with the scope.
+    """
+    from vouch.profiles.robotics import PhysicalAction, check_physical_action
+    from vouch.profiles.robotics._verify import issuer_id
+    from vouch.profiles.robotics.capability import verify_physical_scope_credential
+
+    def _no_constants(name: str):
+        raise ValueError(f"{name} is not allowed")
+
+    try:
+        credential = _load_json(scope_json)
+    except (json.JSONDecodeError, RecursionError) as e:
+        return f"Error: scope_json is not valid JSON ({e})"
+    if not isinstance(credential, dict):
+        return "REJECTED: the scope must be a signed PhysicalCapabilityScope credential."
+    keys: Any = {issuer_did: issuer_public_key} if issuer_did else issuer_public_key
+    ok, scope = verify_physical_scope_credential(credential, keys, subject_did=robot_did)
+    if not ok or scope is None:
+        return (
+            "REJECTED: the scope credential does not verify (signature, issuer, date, "
+            "robot, or a malformed or unknown scope field)."
+        )
+
+    try:
+        raw = json.loads(action_json, parse_constant=_no_constants)
+    except (ValueError, RecursionError) as e:
+        return f"REJECTED: action_json is not valid strict JSON ({e})"
+    if not isinstance(raw, dict):
+        return "REJECTED: action_json must be a JSON object"
+    unknown = set(raw) - {"forceN", "speedMps", "nearHumans", "zone", "timeHm"}
+    if unknown:
+        return f"REJECTED: unknown action field(s): {', '.join(sorted(unknown))}"
+    near = raw.get("nearHumans", False)
+    if type(near) is not bool:
+        return "REJECTED: nearHumans must be true or false"
+
+    action = PhysicalAction(
+        force_n=raw.get("forceN"),
+        speed_mps=raw.get("speedMps"),
+        near_humans=near,
+        zone=raw.get("zone"),
+        time_hm=raw.get("timeHm"),
+    )
+    result = check_physical_action(scope, action)
+    granted_by = issuer_id(credential.get("issuer"))
+    if result.ok:
+        return (
+            "ALLOW: the action is inside the physical capability scope signed by "
+            f"{granted_by} (trusted because you supplied its key)."
+        )
+    return f"DENY (scope signed by {granted_by}): " + "; ".join(result.reasons)
+
+
+@mcp.tool()
+def robot_check_conformance(
+    credentials_json: str, profile_id: str, robot_did: Optional[str] = None
+) -> str:
+    """Check a robot's credentials against a regulatory conformance profile.
+
+    The evidence-pack check: given the credentials a robot presents (a JSON
+    array) and a built-in profile id (eu-ai-act-high-risk, iso-10218,
+    iso-ts-15066, eu-machinery-2023-1230, or ul-3300), report per clause
+    whether the set satisfies the regulation, CONFORMS or the exact gaps.
+    The caller is expected to have verified the credentials' signatures; this
+    checks structure and coverage.
+
+    Args:
+        credentials_json: A JSON array of the robot's credentials.
+        profile_id: One of the built-in profile ids listed above.
+        robot_did: The robot the report is about. When given, only
+            credentials whose subject is this robot count, so another robot's
+            credential mixed into the array cannot fill a gap.
+
+    Returns:
+        'CONFORMS' or 'GAPS' with the satisfied count, how well-sourced the
+        profile's clause references are, and one line per requirement clause.
+    """
+    from vouch.profiles.robotics import check_conformance
+
+    try:
+        credentials = _load_json(credentials_json)
+    except json.JSONDecodeError as e:
+        return f"Error: credentials_json is not valid JSON ({e})"
+    if not isinstance(credentials, list):
+        return "Error: credentials_json must be a JSON array of credentials"
+
+    try:
+        report = check_conformance(credentials, profile_id, robot_did=robot_did)
+    except Exception as e:
+        return f"Error checking conformance: {e}"
+
+    verdict = "CONFORMS" if report["conforms"] else "GAPS"
+    lines = [
+        f"{verdict}: {report['satisfiedCount']}/{report['totalCount']} requirements "
+        f"of {report['regime']} ({report['profileId']})."
+    ]
+    # CONFORMS means the evidence covers the clauses this profile maps, which is
+    # weaker than compliance with the regulation. Reporting how well-sourced the
+    # clause references are keeps a model from overstating the result.
+    citations = report.get("citations") or {}
+    summary = ", ".join(
+        f"{citations[status]} {status}"
+        for status in ("descriptive", "unverified-secondary", "verified-primary")
+        if citations.get(status)
+    )
+    if summary:
+        lines.append(f"Clause citations: {summary}.")
+    for req in report["requirements"]:
+        mark = "satisfied" if req["satisfied"] else "GAP"
+        lines.append(f"  [{mark}] {req['clause']}: {req['title']}")
+    return "\n".join(lines)
+
+
+@mcp.tool()
+def robot_verify_conformance_attestation(
+    attestation_json: str, issuer_public_key_jwk: str, issuer_did: Optional[str] = None
+) -> str:
+    """Verify a signed robot conformance attestation offline.
+
+    Checks the assessor's proof over a RobotConformanceAttestation, bound to
+    the issuer (proofPurpose assertionMethod, a key of the issuer DID, and the
+    key inside a did:key issuer, or the key given for `issuer_did` otherwise),
+    that it is in date, and that the embedded report matches its bound digest
+    and summary, so a tampered report (for example a flipped 'conforms') is
+    rejected.
+
+    Args:
+        attestation_json: The RobotConformanceAttestation credential as JSON.
+        issuer_public_key_jwk: The assessor's Ed25519 public key as a JWK JSON
+            string.
+        issuer_did: The assessor DID the key belongs to. Required for a
+            non-did:key assessor.
+
+    Returns:
+        'VALID' with the profile and verdict, or 'INVALID'.
+    """
+    from vouch.profiles.robotics import verify_conformance_attestation
+
+    try:
+        attestation = _load_json(attestation_json)
+    except (json.JSONDecodeError, RecursionError) as e:
+        return f"Error: attestation_json is not valid JSON ({e})"
+    if not isinstance(attestation, dict):
+        return "INVALID: the attestation must be a JSON object."
+
+    keys: Any = {issuer_did: issuer_public_key_jwk} if issuer_did else issuer_public_key_jwk
+    try:
+        ok, subject = verify_conformance_attestation(attestation, keys)
+    except Exception as e:
+        return f"Error verifying attestation: {e}"
+    if not ok or subject is None:
+        return (
+            "INVALID: the attestation does not verify (wrong key or issuer, out of date, "
+            "tampered report, or wrong type)."
+        )
+    verdict = "conforms" if subject.get("conforms") else "does not conform"
+    return (
+        f"VALID: {subject.get('id')} {verdict} to {subject.get('regime')} "
+        f"({subject.get('profileId')}), {subject.get('satisfiedCount')}/{subject.get('totalCount')} "
+        f"requirements, report digest {subject.get('reportDigest')}."
+    )
+
+
+@mcp.tool()
+def robot_verify_credential(
+    credential_json: str,
+    ed25519_public_key_jwk: str,
+    mldsa44_public_key: Optional[str] = None,
+    issuer_did: Optional[str] = None,
+) -> str:
+    """Check a robot credential's signature, bound to its issuer, classical or post-quantum.
+
+    The provenance-on-load check of the VLA accountability loop. It confirms
+    who signed a vouch.profiles.robotics credential and that it is in date:
+
+    - every proof uses proofPurpose assertionMethod and a verification method
+      of the issuer DID;
+    - the key belongs to that issuer: for a did:key issuer it is the key inside
+      the DID (any other key is refused); for any other issuer pass
+      `issuer_did`, and the key is accepted only for that DID;
+    - the proof (or post-quantum proof set) verifies under that key;
+    - any validFrom / validUntil is a strict time and holds now.
+
+    It does not apply the rules of a particular credential type (a kill
+    switch's authority list, a chain's links, a quorum's threshold). Use the
+    type's own verify function for those. A post-quantum credential requires
+    the ML-DSA-44 public key; a classical credential must be checked without
+    one.
+
+    Trust model: VALID means the holder of the key you supplied signed the
+    credential, and the reply names that verified issuer. It does not mean the
+    issuer is entitled to make the claim: a freshly minted did:key can sign
+    anything about itself. Decide whether to trust the named issuer from your
+    own configuration, never from the credential.
+
+    Args:
+        credential_json: The robot credential as JSON.
+        ed25519_public_key_jwk: The issuer's Ed25519 public key as a JWK JSON
+            string (or a Multikey).
+        mldsa44_public_key: Optional ML-DSA-44 public key (multikey string)
+            for a post-quantum proof set.
+        issuer_did: The DID the key belongs to. Required for a non-did:key
+            issuer.
+
+    Returns:
+        'VALID' with the credential type and verified issuer, or 'INVALID'.
+    """
+    from vouch.profiles.robotics import verify_robot_credential
+    from vouch.profiles.robotics._verify import issuer_id
+
+    try:
+        credential = _load_json(credential_json)
+    except (json.JSONDecodeError, RecursionError) as e:
+        return f"Error: credential_json is not valid JSON ({e})"
+    if not isinstance(credential, dict):
+        return "INVALID: the credential must be a JSON object."
+
+    keys: Any = {issuer_did: ed25519_public_key_jwk} if issuer_did else ed25519_public_key_jwk
+    try:
+        ok = verify_robot_credential(credential, keys, mldsa44_public_key=mldsa44_public_key)
+    except Exception as e:
+        return f"Error verifying credential: {e}"
+
+    types = credential.get("type") or []
+    if isinstance(types, str):
+        types = [types]
+    if not isinstance(types, list):
+        types = []
+    label = next(
+        (t for t in types if isinstance(t, str) and t != "VerifiableCredential"), "credential"
+    )
+    if ok:
+        return (
+            f"VALID: the {label} was signed by its issuer {issuer_id(credential.get('issuer'))} "
+            "and is in date."
+        )
+    return (
+        f"INVALID: the {label} does not verify as signed by its issuer under the supplied "
+        "key(s), or is out of date."
+    )
+
+
+#: What the server logs when its HTTP transport listens beyond this machine.
+HTTP_EXPOSED_WARNING = (
+    "vouch-mcp-signer is serving HTTP on {host}:{port}, which is not a loopback address. "
+    "The HTTP transport has no authentication of its own: anyone who can reach this "
+    "port can call every tool, the signing tools included. Put it behind a proxy that "
+    "authenticates callers, or set VOUCH_MCP_HOST=127.0.0.1."
+)
+
+
+def _is_loopback(host: str) -> bool:
+    """True when ``host`` is a loopback address or ``localhost``."""
+    import ipaddress
+
+    name = host.strip().strip("[]").lower()
+    if name == "localhost" or name.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
+
+
+def _warn_if_http_exposed(host: str, port: int) -> bool:
+    """Log a warning when the HTTP transport listens on a non-loopback host.
+
+    Returns:
+        True when it warned.
+    """
+    if _is_loopback(host):
+        return False
+    logger.warning(HTTP_EXPOSED_WARNING.format(host=host, port=port))
+    return True
+
+
+def main(argv: Optional[List[str]] = None) -> None:
+    """Entry point of ``vouch-mcp-signer`` and ``vouch mcp-signer``; see
+    :func:`_main`. A configuration error ends the process with one line per
+    problem on stderr (``--traceback`` shows the traceback)."""
+    from vouch.exceptions import PolicyError
+
+    args = list(sys.argv[1:] if argv is None else argv)
+    try:
+        _main(args)
+    except PolicyError as exc:
+        if "--traceback" in args:
+            raise
+        print(f"Vouch Protocol: the MCP server cannot start: {exc}", file=sys.stderr)
+        raise SystemExit(2) from None
+
+
+def _main(argv: Optional[List[str]] = None) -> None:
+    """Entry point. Transport is selected by VOUCH_MCP_TRANSPORT.
+
+    - 'stdio' (default): for local clients like Claude Desktop and Cursor.
+    - 'http' / 'streamable-http': for remote / hosted deployments. It has no
+      authentication of its own, so it listens on 127.0.0.1 by default, and
+      the server logs a warning when VOUCH_MCP_HOST is anything else.
+    - 'sse': the HTTP+SSE transport, deprecated by the MCP specification;
+      kept for existing clients during the deprecation window. Use
+      Streamable HTTP for anything new. It carries the same warning.
+
+    ``--policy`` names the policy file (else VOUCH_POLICY, else
+    ``./vouch-policy.json``). The server will not start without one.
+
+    create_authority_state keeps the last epoch it published in
+    ``$VOUCH_DIR/mcp``, so it survives a restart. The server creates the
+    folder owner-only if it is missing, and will not start when the folder or
+    its record cannot be used safely (on POSIX: owned by another user, or
+    writable by others).
+
+    ``--aat-chain`` points at an AAT delegation chain; ``check_action_aat``
+    then sources its rules from that chain's leaf, once ``--aat-root-key``
+    names the root public key it must start at.
+    """
+    global _AAT_CHAIN, _AAT_HOLDER_KEY, _AAT_ROOT_KEY, _POLICY_PATH, _ALLOW_CALLER_TIME
+    global _STATE_DIR
+
+    import argparse
+
+    from vouch.policy import vouch_dir
+
+    parser = argparse.ArgumentParser(
+        prog="vouch-mcp-signer", description="Vouch Protocol MCP signer server."
+    )
+    parser.add_argument(
+        "--policy",
+        metavar="PATH",
+        default=None,
+        help="The policy file (default: VOUCH_POLICY, else ./vouch-policy.json).",
+    )
+    parser.add_argument(
+        "--allow-caller-time",
+        dest="allow_caller_time",
+        action="store_true",
+        help="Let a tool caller's now_iso stand even when it is far from this server's clock.",
+    )
+    parser.add_argument(
+        "--traceback",
+        action="store_true",
+        help="Show the full traceback when the server cannot start.",
+    )
+    parser.add_argument(
+        "--aat-chain",
+        metavar="PATH",
+        default=None,
+        help="Path to an AAT delegation chain. Rules are then sourced from the chain's leaf.",
+    )
+    parser.add_argument(
+        "--aat-holder-key",
+        metavar="PATH",
+        default=None,
+        help=(
+            "Path to the PEM holder key matching the AAT leaf, used to mint "
+            "proof-of-possession locally."
+        ),
+    )
+    parser.add_argument(
+        "--aat-root-key",
+        metavar="PATH",
+        default=None,
+        help="Path to the PEM root public key the AAT chain must start at. Without it the "
+        "AAT gate denies.",
+    )
+    args, _ = parser.parse_known_args(argv)
+
+    _POLICY_PATH = args.policy
+    _ALLOW_CALLER_TIME = bool(args.allow_caller_time)
+    _AAT_CHAIN = args.aat_chain
+    _AAT_HOLDER_KEY = args.aat_holder_key
+    _AAT_ROOT_KEY = args.aat_root_key
+    _STATE_DIR = os.path.join(vouch_dir(), "mcp")
+    _aat_gate_cache.clear()
+    _check_config_at_startup()
+    _check_state_at_startup()
+
+    transport = os.getenv("VOUCH_MCP_TRANSPORT", "stdio").lower().replace("_", "-")
+    if transport in ("http", "streamable-http", "sse"):
+        _warn_if_http_exposed(_HOST, _PORT)
+    if transport in ("http", "streamable-http"):
+        if _MCP_SDK_V2:
+            mcp.run(transport="streamable-http", host=_HOST, port=_PORT)
+        else:
+            mcp.run(transport="streamable-http")
+    elif transport == "sse":
+        if _MCP_SDK_V2:
+            mcp.run(transport="sse", host=_HOST, port=_PORT)
+        else:
+            mcp.run(transport="sse")
+    else:
+        mcp.run()
+
+
+if __name__ == "__main__":
+    main()

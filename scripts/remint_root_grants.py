@@ -30,7 +30,7 @@ The root key comes from the first of these that is given:
                      private JWK file
   --identity [DID]   a saved identity in the local keystore (default DID:
                      did:web:vouch-protocol.com)
-  VOUCH_PRIVATE_KEY  the private JWK, in the environment
+  VOUCH_KEY  the private JWK, in the environment
 
 A locked identity is opened with VOUCH_KEY_PASSPHRASE, or a prompt. The
 ML-DSA-44 secret for --post-quantum comes from --mldsa44-secret FILE (base64,
@@ -160,7 +160,7 @@ def _from_keypair(keypair: Any, source: str) -> RootKey:
 
 
 def load_root_key(key_file: Optional[str], identity: Optional[str]) -> RootKey:
-    """The root key from --key-file, --identity or VOUCH_PRIVATE_KEY.
+    """The root key from --key-file, --identity or VOUCH_KEY.
 
     Raises:
       RemintError: no key was given, or it cannot be read.
@@ -186,7 +186,7 @@ def load_root_key(key_file: Optional[str], identity: Optional[str]) -> RootKey:
         except FileNotFoundError:
             raise RemintError(f"no identity {identity} is saved in the local keystore") from None
         return _from_keypair(keypair, f"saved identity {identity}")
-    env_key = os.environ.get("VOUCH_PRIVATE_KEY")
+    env_key = os.environ.get("VOUCH_KEY")
     if env_key:
         env_did = os.environ.get("VOUCH_DID")
         if env_did and env_did != ROOT_DID:
@@ -197,15 +197,13 @@ def load_root_key(key_file: Optional[str], identity: Optional[str]) -> RootKey:
         try:
             private = jwk.JWK.from_json(env_key)
         except Exception:  # noqa: BLE001 - the text is a secret; never echo it
-            raise RemintError("VOUCH_PRIVATE_KEY is not a JWK") from None
+            raise RemintError("VOUCH_KEY is not a JWK") from None
         if private.get("kty") != "OKP" or private.get("crv") != "Ed25519" or not private.get("d"):
-            raise RemintError("VOUCH_PRIVATE_KEY is not an Ed25519 private key")
-        return RootKey(
-            private_jwk=private.export_private(), source="VOUCH_PRIVATE_KEY", did=env_did
-        )
+            raise RemintError("VOUCH_KEY is not an Ed25519 private key")
+        return RootKey(private_jwk=private.export_private(), source="VOUCH_KEY", did=env_did)
     raise RemintError(
         "No root key given. Pass --key-file FILE, or --identity for the saved root "
-        "identity, or set VOUCH_PRIVATE_KEY."
+        "identity, or set VOUCH_KEY."
     )
 
 
@@ -216,7 +214,7 @@ def check_root_key(key: RootKey, root_document: Dict[str, Any]) -> None:
       RemintError: the key is another key, or the document lists no usable
         #key-1.
     """
-    from vouch import did_web
+    from vouch.did import web as did_web
 
     try:
         published = did_web.DIDDocument.from_json(root_document).assertion_key(
@@ -256,7 +254,7 @@ def _save_secret(path: str, secret: bytes) -> None:
 
 
 def _decode_secret(text: str, label: str) -> Tuple[bytes, bytes]:
-    from vouch.mldsa_check import mldsa44_public_from_secret
+    from vouch.crypto.mldsa_check import mldsa44_public_from_secret
 
     try:
         secret = base64.b64decode(text.strip(), validate=True)
@@ -292,7 +290,7 @@ def load_mldsa44(
     if key.mldsa44 is not None:
         return key.mldsa44, f"the post-quantum key saved with the {key.source}"
     if secret_out:
-        from vouch.data_integrity_hybrid import generate_mldsa44_keypair
+        from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair
 
         path = os.path.abspath(os.path.expanduser(secret_out))
         if os.path.exists(path):
@@ -309,7 +307,7 @@ def load_mldsa44(
 
 def _mldsa44_methods(document: Dict[str, Any]) -> List[Tuple[str, bytes]]:
     """(id, raw key) for every ML-DSA-44 Multikey in the document."""
-    from vouch import multikey
+    from vouch.crypto import multikey
 
     found: List[Tuple[str, bytes]] = []
     for vm in document.get("verificationMethod") or []:
@@ -340,7 +338,7 @@ def updated_did_document(
     Raises:
       RemintError: the document already lists another key at #key-2.
     """
-    from vouch import multikey
+    from vouch.crypto import multikey
 
     doc = copy.deepcopy(document)
     notes: List[str] = []
@@ -434,7 +432,7 @@ def verify_existing_status_list(status_list: Any, root_document: Dict[str, Any])
       RemintError: it is not the root's list, or its signature does not verify
         (its bits cannot be trusted, so they are not carried over).
     """
-    from vouch.status_list import verify_status_list_signature
+    from vouch.status.list import verify_status_list_signature
 
     if not isinstance(status_list, dict):
         raise RemintError("the published status list is not a JSON object")
@@ -473,7 +471,7 @@ def resign_status_list(
     Raises:
       RemintError: an index is outside the list, or a bit did not survive.
     """
-    from vouch.status_list import StatusList, StatusListError
+    from vouch.status.list import StatusList, StatusListError
 
     if days < 1:
         raise RemintError("the status list must last at least one day")
@@ -514,8 +512,8 @@ def _load_script(name: str) -> Any:
 
 
 def _issuer_document(did: str, ed_jwk: str, mldsa44_public: Optional[bytes]) -> Dict[str, Any]:
-    from vouch import multikey
-    from vouch.ed25519_check import raw_public_key
+    from vouch.crypto import multikey
+    from vouch.crypto.ed25519_check import raw_public_key
     from vouch.verifier import _coerce_ed25519_public_key
 
     raw = raw_public_key(_coerce_ed25519_public_key(ed_jwk))
@@ -557,11 +555,11 @@ def mint_test_badge(
     the real one must.
     """
     from vouch import generate_identity
-    from vouch.data_integrity_hybrid import generate_mldsa44_keypair
+    from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair
 
     issuer = generate_identity()
     published = documents.raw(spec.delegatee)
-    from vouch import did_web
+    from vouch.did import web as did_web
 
     needs_pq = did_web.DIDDocument.from_json(published).publishes_mldsa44_assertion_key(
         spec.delegatee
@@ -907,8 +905,8 @@ def dry_run(repo: str, post_quantum: bool, keep: bool = False) -> int:
     """Everything a real run does, into a temporary folder, with throwaway
     keys. The repository is never written."""
     from vouch import generate_identity
-    from vouch.data_integrity_hybrid import generate_mldsa44_keypair
-    from vouch.status_list import StatusList
+    from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair
+    from vouch.status.list import StatusList
 
     repo = os.path.abspath(repo)
     now = datetime.now(timezone.utc).replace(microsecond=0)

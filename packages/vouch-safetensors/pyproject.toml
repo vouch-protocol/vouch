@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vouch-safetensors"
-version = "0.1.0"
-description = "Embed Vouch Credentials in .safetensors model headers for verifiable agent/principal provenance."
+version = "0.2.0"
+description = "Retired: install vouch-protocol[safetensors] instead. Embed Vouch Protocol credentials in .safetensors headers."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "Apache-2.0" }
@@ -17,10 +17,8 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Security :: Cryptography",
 ]
-dependencies = ["vouch-protocol>=2.0.2"]
+dependencies = ["vouch-protocol[safetensors]>=4.0.0"]
 
-[project.optional-dependencies]
-dev = ["pytest>=7.0"]
 
 [project.urls]
 Homepage = "https://vouch-protocol.org"

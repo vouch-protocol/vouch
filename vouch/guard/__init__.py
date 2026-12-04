@@ -1,0 +1,56 @@
+"""The receiving side: one guard engine and thin adapters.
+
+``Guard(policy).check(credential, call)`` decides whether one call may run.
+The adapters find the credential, build the :class:`Call`, and turn a
+refusal into what their framework expects:
+
+- ``vouch.guard.require`` / ``require_all``: plain functions;
+- ``vouch.guard.mcp``: MCP servers (``FastMCP``, ``guard_server``);
+- ``vouch.guard.fastapi``: FastAPI and Starlette routes (``RouteGuard``);
+- ``vouch.guard.hasura``: the Hasura auth webhook (``HasuraWebhook``);
+- ``vouch.guard.a2a``: A2A agent cards (``check_agent_card``);
+- ``vouch.guard.openai``: OpenAI tool calls (``check_tool_call``).
+
+Importing this package loads no framework; each adapter imports its own when
+it is first imported.
+"""
+
+from __future__ import annotations
+
+from vouch.exceptions import PolicyError, Refused
+from vouch.policy import Policy, load_policy
+
+from vouch.guard._engine import REASONS, Call, Decision, Guard
+from vouch.guard._freshness import AuthorityFacts, AuthoritySource
+from vouch.guard._resource import (
+    BODY_BOUND_METHODS,
+    CREDENTIAL_ARG,
+    CREDENTIAL_META_KEY,
+    SESSION_VOUCHER_META_KEY,
+    call_resource,
+    http_resource,
+)
+from vouch.guard.function import current_passport, incoming_credential, require, require_all
+
+__all__ = [
+    "Guard",
+    "Call",
+    "Decision",
+    "Policy",
+    "PolicyError",
+    "Refused",
+    "AuthorityFacts",
+    "AuthoritySource",
+    "load_policy",
+    "require",
+    "require_all",
+    "current_passport",
+    "incoming_credential",
+    "call_resource",
+    "http_resource",
+    "CREDENTIAL_ARG",
+    "CREDENTIAL_META_KEY",
+    "SESSION_VOUCHER_META_KEY",
+    "BODY_BOUND_METHODS",
+    "REASONS",
+]

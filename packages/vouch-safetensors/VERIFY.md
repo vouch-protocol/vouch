@@ -1,43 +1,38 @@
-# vouch-safetensors: your verification checklist (do this before publishing)
+# vouch-safetensors (retired): your verification checklist
 
-Nothing here has been published. Run these yourself, confirm each, then decide.
+This package is retired. Its code now ships in the main Vouch Protocol package as the
+`safetensors` extra, and its tests moved into the main suite (`tests/test_integration_safetensors_smoke.py`).
 
-## 1. Clean install
+## 1. Clean install of the replacement
 
 ```bash
-python -m venv /tmp/vouch-st-test && source /tmp/vouch-st-test/bin/activate
-pip install -e packages/vouch-safetensors   # pulls vouch-protocol
+python -m venv /tmp/vouch-safetensors-test && source /tmp/vouch-safetensors-test/bin/activate
+pip install "vouch-protocol[safetensors]"
+python -c "import vouch.integrations.safetensors"
 ```
 
-## 2. Smoke tests
+Expect: the import succeeds.
+
+## 2. The retired package
+
+```bash
+pip install packages/vouch-safetensors
+python -c "import vouch_safetensors"
+```
+
+Expect: the install pulls in `vouch-protocol[safetensors]`, and the import raises an `ImportError`
+that names the extra and the new import path. The package holds no code.
+
+## 3. Smoke tests
 
 ```bash
 pip install pytest
-pytest packages/vouch-safetensors/tests -q
-```
-
-Expect: 4 passed. They build a minimal safetensors file, sign and verify it,
-confirm tampered weights fail closed, and confirm an unsigned file fails closed.
-
-## 3. Real model + Hugging Face load (recommended)
-
-Sign a real `.safetensors` file, then load it with the `safetensors` library or
-`transformers` and confirm it still loads normally (the extra `__metadata__`
-key is ignored by standard loaders). Then `verify_safetensors` it.
-
-```bash
-pip install safetensors
+pytest tests/test_integration_safetensors_smoke.py -q
 ```
 
 ## 4. Build
 
 ```bash
 pip install build && python -m build packages/vouch-safetensors
-unzip -l packages/vouch-safetensors/dist/*.whl   # confirm only vouch_safetensors is packaged
+unzip -l packages/vouch-safetensors/dist/*.whl   # confirm only the stub module is packaged
 ```
-
-## 5. Only after the above
-
-- [ ] Publish to PyPI under your account.
-- [ ] Engage the OpenSSF AI/ML Working Group to position the Vouch credential as
-      an identity payload alongside OMS, rather than a competing signature.

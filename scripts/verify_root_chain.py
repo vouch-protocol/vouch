@@ -183,8 +183,8 @@ class LocalDocuments:
         return document
 
     def resolve(self, did: str, *args: Any, **kwargs: Any) -> Any:
-        """Stands in for ``vouch.did_web.resolve_did_web_sync``."""
-        from vouch import did_web
+        """Stands in for ``vouch.did.web.resolve_did_web_sync``."""
+        from vouch.did import web as did_web
 
         return did_web.DIDDocument.from_json(self.raw(did))
 
@@ -204,7 +204,7 @@ class LocalDocuments:
 def offline_resolution(documents: LocalDocuments) -> Iterator[None]:
     """Answer every did:web lookup inside vouch from ``documents``, so nothing
     is fetched from the network while the block runs."""
-    from vouch import did_web
+    from vouch.did import web as did_web
 
     real = did_web.resolve_did_web_sync
     did_web.resolve_did_web_sync = documents.resolve
@@ -246,7 +246,7 @@ def lists_post_quantum_key(root_document: Dict[str, Any]) -> bool:
     """True when the root DID document lists an ML-DSA-44 key under
     assertionMethod. Every verifier then requires a post-quantum proof on
     everything the root signs (the downgrade rule)."""
-    from vouch import did_web
+    from vouch.did import web as did_web
 
     return did_web.DIDDocument.from_json(root_document).publishes_mldsa44_assertion_key(ROOT_DID)
 
@@ -254,7 +254,7 @@ def lists_post_quantum_key(root_document: Dict[str, Any]) -> bool:
 def status_key_resolver(document: Dict[str, Any]) -> Callable[[str, str], Any]:
     """Keys for a status list proof: the assertionMethod key the proof names,
     under the same rules every verifier applies."""
-    from vouch import did_web
+    from vouch.did import web as did_web
 
     parsed = did_web.DIDDocument.from_json(document)
 
@@ -275,7 +275,7 @@ def revoked_indexes(status_list: Dict[str, Any]) -> List[int]:
     Raises:
       CheckError: the encoded list is malformed.
     """
-    from vouch.status_list import StatusListError, decode_bitstring
+    from vouch.status.list import StatusListError, decode_bitstring
 
     subject = status_list.get("credentialSubject") if isinstance(status_list, dict) else None
     encoded = subject.get("encodedList") if isinstance(subject, dict) else None
@@ -370,7 +370,7 @@ def status_list_problems(
     status_list: Any, root_document: Dict[str, Any], now: datetime
 ) -> List[str]:
     """Why the root status list is not good; empty when it is."""
-    from vouch.status_list import verify_status_list_signature
+    from vouch.status.list import verify_status_list_signature
 
     if not isinstance(status_list, dict):
         return ["it is not a JSON object"]
@@ -404,7 +404,7 @@ def status_list_problems(
 def did_document_problems(root_document: Any, grants: Sequence[Any], status_list: Any) -> List[str]:
     """Whether the root DID document fits what the root signed; empty when it
     does."""
-    from vouch import did_web
+    from vouch.did import web as did_web
 
     if not isinstance(root_document, dict) or root_document.get("id") != ROOT_DID:
         return [f"it is not the DID document of {ROOT_DID}"]

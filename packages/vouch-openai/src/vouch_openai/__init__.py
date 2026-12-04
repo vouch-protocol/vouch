@@ -1,15 +1,10 @@
-"""Sign OpenAI agent tool calls with Vouch Credentials.
+"""vouch-openai is retired.
 
-Thin re-export of :mod:`vouch.integrations.openai` so the integration installs
-as a standalone package that pulls in both ``vouch-protocol`` and ``openai``.
+Its code now ships in the main package: install ``vouch-protocol[openai]``
+and import from vouch.integrations.openai (signing) and vouch.guard.openai (checking). This last release contains no code.
 """
 
-from vouch.integrations.openai import (
-    protect,
-    sign_tool_call,
-    signed_tool,
-    verify_tool_call,
+raise ImportError(
+    'vouch-openai is retired: pip install "vouch-protocol[openai]" and import from '
+    "vouch.integrations.openai (signing) and vouch.guard.openai (checking)"
 )
-
-__all__ = ["protect", "signed_tool", "sign_tool_call", "verify_tool_call"]
-__version__ = "0.1.0"

@@ -3,7 +3,7 @@ Vouch Protocol Goose (Block) Integration.
 
 Goose is an MCP client: its tools come from MCP servers registered as
 "extensions" in ``~/.config/goose/config.yaml``. Vouch already ships an MCP
-server (the ``vouch-mcp`` package), so making Goose Vouch-aware means
+server (the ``vouch-mcp-signer`` command, from ``pip install "vouch-protocol[goose]"``), so making Goose Vouch-aware means
 registering that server as a Goose extension. Then any Goose session can create
 an identity, sign and verify credentials, scan for leaked keys, and decode DIDs
 through the same tools every other MCP client uses.
@@ -34,11 +34,11 @@ def goose_config_path() -> Path:
 
 def extension_config(
     *,
-    cmd: str = "vouch-mcp",
+    cmd: str = "vouch-mcp-signer",
     args: Optional[List[str]] = None,
     timeout: int = 300,
 ) -> Dict[str, Any]:
-    """Return the Goose config entry that runs vouch-mcp as a stdio extension.
+    """Return the Goose config entry that runs vouch-mcp-signer as a stdio extension.
 
     The shape matches Goose's stdio extension schema: ``enabled``, ``type``,
     ``cmd``, ``args``, and ``timeout``.
@@ -56,12 +56,12 @@ def install(
     *,
     name: str = EXTENSION_NAME,
     config_path: Optional[Path] = None,
-    cmd: str = "vouch-mcp",
+    cmd: str = "vouch-mcp-signer",
     args: Optional[List[str]] = None,
     timeout: int = 300,
     overwrite: bool = True,
 ) -> Path:
-    """Register vouch-mcp as a Goose extension in the Goose config file.
+    """Register vouch-mcp-signer as a Goose extension in the Goose config file.
 
     Merges an ``extensions.<name>`` entry into ``~/.config/goose/config.yaml``
     (or ``config_path``), creating the file and parent directories if needed and
@@ -107,13 +107,15 @@ def _main() -> int:
     """Entry point for the ``vouch-goose`` command."""
     parser = argparse.ArgumentParser(
         prog="vouch-goose",
-        description="Register the vouch-mcp server as a Goose extension.",
+        description="Register the vouch-mcp-signer server as a Goose extension.",
     )
     parser.add_argument(
         "--config", help="Path to the Goose config.yaml (default: ~/.config/goose/config.yaml)"
     )
     parser.add_argument("--name", default=EXTENSION_NAME, help="Extension name to use in Goose")
-    parser.add_argument("--cmd", default="vouch-mcp", help="Command Goose runs for the extension")
+    parser.add_argument(
+        "--cmd", default="vouch-mcp-signer", help="Command Goose runs for the extension"
+    )
     parser.add_argument(
         "--keep-existing",
         action="store_true",

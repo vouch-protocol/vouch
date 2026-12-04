@@ -1,6 +1,6 @@
-# vouch_ros2 — the Vouch accountability loop as a ROS 2 node
+# vouch_ros2 - the Vouch accountability loop as a ROS 2 node
 
-> **Status: unbuilt — not yet verified against a ROS runtime.** The package is
+> **Status: unbuilt - not yet verified against a ROS runtime.** The package is
 > complete and its decision logic is covered by tests that need neither ROS nor
 > a robot, but `colcon build`, `ros2 launch` and `ros2 run` have not been
 > executed against it. A first real build should confirm: dotted parameter
@@ -40,8 +40,8 @@ actuators. It is the ROS 2 packaging of
 ## Why ROS 2 Jazzy
 
 This package targets **ROS 2 Jazzy Jalisco**. Jazzy's Tier 1 platform is Ubuntu
-24.04 Noble, which is what this repository's container runs. Humble Hawksbill —
-the previous LTS — targets Ubuntu 22.04 Jammy and is not installable on Noble
+24.04 Noble, which is what this repository's container runs. Humble Hawksbill -
+the previous LTS - targets Ubuntu 22.04 Jammy and is not installable on Noble
 without building from source, so Jazzy is the right target here. The package is
 pure `ament_python` with no C++ or `rosidl` code generation and depends only on
 `rclpy` and `std_msgs`, so it should also build unchanged on Humble (22.04) and
@@ -54,7 +54,7 @@ keeps the package a pure `ament_python` build with no interface generation, and
 lets you bridge to whatever action type your stack already uses with a small
 adapter node rather than adopting a new `.msg`.
 
-A proposed action (`proposed_action_topic`) — every field optional; `snake_case`
+A proposed action (`proposed_action_topic`) - every field optional; `snake_case`
 or `camelCase` both accepted:
 
 ```json
@@ -126,8 +126,8 @@ scope would allow everything, so the node refuses to start rather than pretend
 to enforce.
 
 Leaving `identity.*`, `blackbox.*` or `model.weights_*` empty is allowed for a
-bench run — the node generates ephemeral key material and logs a warning for
-each — but nothing signed with an ephemeral key is verifiable once the process
+bench run - the node generates ephemeral key material and logs a warning for
+each - but nothing signed with an ephemeral key is verifiable once the process
 exits. Configure them for anything real.
 
 ## Build
@@ -195,7 +195,7 @@ without the encryption key:
 
 ```python
 import json
-from vouch.robotics import open_entry, verify_blackbox_chain
+from vouch.profiles.robotics import open_entry, verify_blackbox_chain
 
 entries = [json.loads(line) for line in open("blackbox.jsonl")]
 print(verify_blackbox_chain(entries))          # (True, None) unless tampered
@@ -209,7 +209,7 @@ for entry in entries:
 
 The gating, provenance, black-box and parameter logic lives in
 `vouch_ros2/core.py` and `vouch_ros2/params.py`, both plain Python with no ROS
-imports — `vouch_ros2/node.py` is a thin rclpy shell over them and imports
+imports - `vouch_ros2/node.py` is a thin rclpy shell over them and imports
 rclpy guarded. So the loop is testable with pytest alone, with no ROS install
 and no physical robot:
 
@@ -221,7 +221,7 @@ python -m pytest tests/test_ros2_action_gate.py -v
 The tests live in the repository's top-level `tests/` directory, matching the
 rest of this repo (`pyproject.toml` sets `testpaths = ["tests"]`). They cover
 the allow/deny decisions, the signed attestation, the hash chain and its
-tamper-detection, the parameter surface, and — statically — the manifest,
+tamper-detection, the parameter surface, and - statically - the manifest,
 entry point and launch file that only a real `colcon build` could exercise.
 
 ## Using the core without ROS

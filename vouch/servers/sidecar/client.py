@@ -1,0 +1,153 @@
+"""
+A small client for a running signing sidecar.
+
+The agent keeps no key: it asks the sidecar to sign what it is about to do,
+and sends the credential with the call. To act under a grant, pass the grant
+(or the grant chain, root first) as ``parent_credential``; the sidecar checks
+the intent against it and builds the delegation links itself::
+
+    from vouch.servers.sidecar import SidecarClient
+
+    sidecar = SidecarClient()                       # http://127.0.0.1:8877
+    credential = sidecar.sign(
+        {"action": "read", "target": "reports", "resource": "https://api.example.com/reports/1"},
+        parent_credential=grant,
+    )
+
+The token comes from ``VOUCH_SIDECAR_TOKEN``, else from ``~/.vouch/sidecar-token``
+when that file exists (the sidecar saves it there when it lets the browser
+extension in).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.request
+from typing import Any, Dict, List, Optional
+
+from vouch.delegation.grants import ParentCredential
+from vouch.delegation.grants import delegation_links as delegation_links
+
+DEFAULT_URL = "http://127.0.0.1:8877"
+TOKEN_ENV = "VOUCH_SIDECAR_TOKEN"
+URL_ENV = "VOUCH_SIDECAR_URL"
+
+
+class SidecarError(RuntimeError):
+    """The sidecar refused a request, or could not be reached.
+
+    Attributes:
+      status: the HTTP status (0 when the sidecar could not be reached).
+      reason: the sidecar's reason, in its own words.
+    """
+
+    def __init__(self, status: int, reason: str) -> None:
+        super().__init__(f"sidecar answered {status}: {reason}" if status else reason)
+        self.status = status
+        self.reason = reason
+
+
+def _saved_token() -> Optional[str]:
+    path = os.path.join(os.path.expanduser("~"), ".vouch", "sidecar-token")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
+
+
+class SidecarClient:
+    """Talks to one sidecar.
+
+    Args:
+      url: the sidecar's address (default ``VOUCH_SIDECAR_URL``, else
+        http://127.0.0.1:8877).
+      token: the bearer token (default ``VOUCH_SIDECAR_TOKEN``, else the saved
+        token file, else none).
+      timeout: seconds to wait for an answer. A sidecar started with
+        ``--consent`` waits for a person, so give it longer.
+    """
+
+    def __init__(
+        self,
+        url: Optional[str] = None,
+        token: Optional[str] = None,
+        timeout: float = 10.0,
+    ) -> None:
+        self.url = (url or os.environ.get(URL_ENV) or DEFAULT_URL).rstrip("/")
+        self.token = token if token is not None else (os.environ.get(TOKEN_ENV) or _saved_token())
+        self.timeout = timeout
+
+    def sign(
+        self,
+        intent: Dict[str, Any],
+        *,
+        valid_seconds: Optional[int] = None,
+        parent_credential: Optional[ParentCredential] = None,
+        reputation_score: Optional[int] = None,
+        credential_status: Optional[Dict[str, Any]] = None,
+        hybrid: bool = False,
+    ) -> Dict[str, Any]:
+        """Ask the sidecar to sign ``intent``; returns the credential.
+
+        ``hybrid`` asks for the post-quantum proof set (``/sign/hybrid``).
+
+        Raises:
+          SidecarError: the sidecar refused (for example 403 with the reason
+            an intent falls outside the grant), or could not be reached.
+        """
+        body: Dict[str, Any] = {"intent": intent}
+        if valid_seconds is not None:
+            body["validSeconds"] = valid_seconds
+        if parent_credential is not None:
+            body["parentCredential"] = (
+                list(parent_credential)
+                if isinstance(parent_credential, (list, tuple))
+                else parent_credential
+            )
+        if reputation_score is not None:
+            body["reputationScore"] = reputation_score
+        if credential_status is not None:
+            body["credentialStatus"] = credential_status
+        return self._call("POST", "/sign/hybrid" if hybrid else "/sign", body)
+
+    def sign_content(self, content: str) -> Dict[str, Any]:
+        """Ask the sidecar to sign a piece of text (a sidecar started with
+        ``--consent`` asks the person first). Returns the signature, the
+        public key, the DID, the origin, the time and the content's hash."""
+        return self._call("POST", "/sign/content", {"content": content})
+
+    def health(self) -> Dict[str, Any]:
+        """Readiness, the DID and the last signature time."""
+        return self._call("GET", "/health")
+
+    def did(self) -> Dict[str, Any]:
+        """The DID and its verification method."""
+        return self._call("GET", "/did")
+
+    def public_keys(self) -> Dict[str, Any]:
+        """The public keys in Multikey form."""
+        return self._call("GET", "/pubkey")
+
+    def _call(self, method: str, path: str, body: Optional[Dict[str, Any]] = None) -> Any:
+        headers = {"Accept": "application/json"}
+        data = None
+        if body is not None:
+            data = json.dumps(body, separators=(",", ":"), allow_nan=False).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        request = urllib.request.Request(self.url + path, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:  # noqa: S310
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            reason = e.read().decode("utf-8", "replace").strip() or e.reason
+            raise SidecarError(e.code, str(reason)) from None
+        except (urllib.error.URLError, OSError) as e:
+            raise SidecarError(0, f"cannot reach the sidecar at {self.url}: {e}") from None
+
+
+__all__: List[str] = ["DEFAULT_URL", "SidecarClient", "SidecarError", "delegation_links"]
