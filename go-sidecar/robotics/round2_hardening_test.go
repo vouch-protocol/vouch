@@ -54,7 +54,7 @@ func TestR2NoKeySourceRefusesAuthority(t *testing.T) {
 	}
 }
 
-// H1 + L2: thresholds need a key map or member set; hand-built pairs count for nobody.
+// H1 + L2: thresholds need a key map or member set; forged evidence counts for nobody.
 func TestR2ThresholdsNeedKnownParties(t *testing.T) {
 	var claims []map[string]any
 	var members []string
@@ -74,13 +74,25 @@ func TestR2ThresholdsNeedKnownParties(t *testing.T) {
 	if len(p) != 3 {
 		t.Fatalf("named members: collected %d, want 3", len(p))
 	}
-	forged := []VerifiedPair{
-		{Issuer: "did:web:a", Subject: map[string]any{"id": "did:web:bad", "observer": "did:web:a", "epoch": 5.0}},
-		{Issuer: "did:web:b", Subject: map[string]any{"id": "did:web:bad", "observer": "did:web:b", "epoch": 5.0}},
+	// Distress written by hand, with no valid proof, from named members.
+	forge := func(issuer string) map[string]any {
+		return map[string]any{
+			"@context":          []any{"https://www.w3.org/ns/credentials/v2"},
+			"type":              []any{"VerifiableCredential", DistressType},
+			"issuer":            issuer,
+			"credentialSubject": map[string]any{"id": "did:web:bad", "observer": issuer, "epoch": 5.0},
+			"proof": map[string]any{"type": "DataIntegrityProof", "cryptosuite": "eddsa-jcs-2022",
+				"proofPurpose": "assertionMethod", "verificationMethod": issuer + "#key-1", "proofValue": "z1111"},
+		}
 	}
-	q, _ := IsQuarantined(forged, "did:web:bad", 2, map[string]bool{"did:web:a": true, "did:web:b": true}, [2]int64{0, 10}, nil)
+	forged := Evidence{
+		Credentials:    []map[string]any{forge("did:web:a"), forge("did:web:b")},
+		TrustedIssuers: map[string]bool{"did:web:a": true, "did:web:b": true},
+		Now:            bindNow,
+	}
+	q, _ := IsQuarantined(forged, "did:web:bad", 2, map[string]bool{"did:web:a": true, "did:web:b": true}, [2]int64{0, 10}, false)
 	if q {
-		t.Fatal("hand-built pairs quarantined a node")
+		t.Fatal("forged distress quarantined a node")
 	}
 }
 
@@ -179,8 +191,7 @@ func TestR2CrossCheckNeedsScene(t *testing.T) {
 		creds = append(creds, r2resign(t, s, c))
 		set[s.DID()] = true
 	}
-	p := CollectVerified(creds, Keys{}, PerceptionClaimType, bindNow, WindowIfPresent, "id", set)
-	corr, flag, err := CrossCheckPerception(p, 1, 1, "", "")
+	corr, flag, err := CrossCheckPerception(Evidence{Credentials: creds, TrustedIssuers: set, Now: bindNow}, 1, 1, "", "")
 	if err != nil || len(corr) != 0 || len(flag) != 0 {
 		t.Fatalf("claims with a null scene took part: %v %v %v", corr, flag, err)
 	}

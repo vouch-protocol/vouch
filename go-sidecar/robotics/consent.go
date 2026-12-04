@@ -25,8 +25,6 @@ package robotics
 
 import (
 	"crypto/ed25519"
-	"crypto/sha256"
-	"errors"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -49,8 +47,8 @@ var ConsentBases = []string{
 
 // HashCapture returns the multibase (base64url) SHA-256 of a raw capture.
 func HashCapture(capture []byte) string {
-	sum := sha256.Sum256(capture)
-	return mb64(sum[:])
+	h, _ := rcallString("hash_capture", map[string]any{"capture": b64(capture)})
+	return h
 }
 
 // ---------------------------------------------------------------------------
@@ -74,38 +72,14 @@ type BuildConsentTokenOptions struct {
 // means it cannot be replayed to a different recording. Scope optionally records
 // what the consent covers. The issuer is BystanderDID.
 func BuildConsentToken(bystanderSigner *signer.Signer, opts BuildConsentTokenOptions) (map[string]any, error) {
-	if opts.BystanderDID == "" || opts.CaptureHash == "" || opts.RobotDID == "" {
-		return nil, errors.New("robotics: bystander_did, capture_hash, and robot_did are required")
+	p := map[string]any{
+		"bystanderDid": opts.BystanderDID, "captureHash": opts.CaptureHash, "robotDid": opts.RobotDID,
+		"scope": optStr(opts.Scope),
 	}
-
-	issued := opts.GrantedAt
-	if issued.IsZero() {
-		issued = time.Now().UTC()
-	}
-
-	subject := map[string]any{
-		"id":          opts.BystanderDID,
-		"captureHash": opts.CaptureHash,
-		"robotDid":    opts.RobotDID,
-	}
-	if opts.Scope != "" {
-		subject["scope"] = opts.Scope
-	}
-
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"type":              []any{"VerifiableCredential", ConsentTokenType},
-		"issuer":            opts.BystanderDID,
-		"validFrom":         iso(issued),
-		"credentialSubject": subject,
-	}
-	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+	if _, err := windowArgs(p, opts.GrantedAt, opts.ValidSeconds, "grantedAt"); err != nil {
 		return nil, err
 	}
-	if opts.ValidSeconds > 0 {
-		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
-	}
-	return bystanderSigner.AttachProof(cred)
+	return build(bystanderSigner, "build_consent_token", withParams(p))
 }
 
 // VerifyConsentToken verifies a BystanderConsentToken: the proof bound to the
@@ -113,14 +87,17 @@ func BuildConsentToken(bystanderSigner *signer.Signer, opts BuildConsentTokenOpt
 // present and the window current at now (zero = host clock), and the token
 // bound to this capture and this robot. Returns (ok, credentialSubject).
 func VerifyConsentToken(token map[string]any, bystanderKeys Keys, captureHash, robotDID string, now time.Time) (bool, map[string]any) {
-	r := verifyBound(token, bystanderKeys, ConsentTokenType, WindowFromRequired, now)
-	if !selfAttested(r) {
+	req, ok := singleKey(token, bystanderKeys, "bystanderPublicKey")
+	if !ok || token == nil {
 		return false, nil
 	}
-	if r.Subject["captureHash"] != captureHash || r.Subject["robotDid"] != robotDID {
-		return false, nil
+	params := map[string]any{"token": token, "captureHash": captureHash, "robotDid": robotDID}
+	if did, ok := req["issuerDid"]; ok {
+		params["bystanderDid"] = did
 	}
-	return true, r.Subject
+	return verifiedSubject("verify_consent_token", map[string]any{
+		"params": params, "bystanderPublicKey": req["bystanderPublicKey"], "now": nowArg(now),
+	}, token)
 }
 
 // ---------------------------------------------------------------------------
@@ -149,58 +126,18 @@ type BuildConsentEvidenceOptions struct {
 // optionally records that a redacted output was produced. Signed by the robot.
 // The issuer is RobotDID.
 func BuildConsentEvidence(robotSigner *signer.Signer, opts BuildConsentEvidenceOptions) (map[string]any, error) {
-	if opts.RobotDID == "" || opts.CaptureHash == "" {
-		return nil, errors.New("robotics: robot_did and capture_hash are required")
-	}
-	if !isConsentBasis(opts.Basis) {
-		return nil, errors.New("robotics: basis must be one of the accepted consent bases")
-	}
-	if opts.Basis == "explicit-consent" && len(opts.ConsentTokens) == 0 {
-		return nil, errors.New("robotics: explicit-consent basis requires at least one consent token")
-	}
-
-	subject := map[string]any{
-		"id":          opts.RobotDID,
-		"captureHash": opts.CaptureHash,
-		"basis":       opts.Basis,
-	}
-	if len(opts.ConsentTokens) > 0 {
-		refs := make([]any, len(opts.ConsentTokens))
-		for i, tok := range opts.ConsentTokens {
-			ref, err := tokenRef(tok)
-			if err != nil {
-				return nil, err
-			}
-			refs[i] = ref
-		}
-		subject["consentTokenRefs"] = refs
-	}
-	if opts.RedactionHash != "" {
-		subject["redactionHash"] = opts.RedactionHash
-	}
-
 	issued := opts.ValidFrom
 	if issued.IsZero() {
 		issued = opts.AttestedAt
 	}
-	if issued.IsZero() {
-		issued = time.Now().UTC()
+	p := map[string]any{
+		"robotDid": opts.RobotDID, "captureHash": opts.CaptureHash, "basis": opts.Basis,
+		"consentTokens": anyMaps(opts.ConsentTokens), "redactionHash": optStr(opts.RedactionHash),
 	}
-
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"type":              []any{"VerifiableCredential", ConsentEvidenceType},
-		"issuer":            opts.RobotDID,
-		"validFrom":         iso(issued),
-		"credentialSubject": subject,
-	}
-	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+	if _, err := windowArgs(p, issued, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	if opts.ValidSeconds > 0 {
-		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
-	}
-	return robotSigner.AttachProof(cred)
+	return build(robotSigner, "build_consent_evidence", withParams(p))
 }
 
 // VerifyConsentEvidenceOptions configures VerifyConsentEvidence. When Capture is
@@ -224,90 +161,32 @@ type VerifyConsentEvidenceOptions struct {
 // reference, and together the tokens must cover every reference. Returns
 // (ok, credentialSubject).
 func VerifyConsentEvidence(evidence map[string]any, robotKeys Keys, opts VerifyConsentEvidenceOptions) (bool, map[string]any) {
-	r := verifyBound(evidence, robotKeys, ConsentEvidenceType, WindowFromRequired, opts.Now)
-	if !selfAttested(r) {
+	req, ok := singleKey(evidence, robotKeys, "robotPublicKey")
+	if !ok || evidence == nil {
 		return false, nil
 	}
-	subject := r.Subject
-	basis, _ := subject["basis"].(string)
-	if !isConsentBasis(basis) {
-		return false, nil
+	params := map[string]any{"evidence": evidence}
+	if did, ok := req["issuerDid"]; ok {
+		params["robotDid"] = did
 	}
-	captureHash := nonEmptyStr(subject, "captureHash")
-	if captureHash == "" {
-		return false, nil
+	if opts.Capture != nil {
+		params["captureMb"] = mb64(opts.Capture)
 	}
-	if opts.Capture != nil && HashCapture(opts.Capture) != captureHash {
-		return false, nil
+	if opts.ConsentTokens != nil {
+		params["consentTokens"] = anyMaps(opts.ConsentTokens)
 	}
-	var refs []string
-	if raw, present := subject["consentTokenRefs"]; present {
-		list, ok := raw.([]any)
-		if !ok {
-			return false, nil
+	if opts.BystanderKeys != nil {
+		bk := map[string]any{}
+		for d, k := range opts.BystanderKeys {
+			bk[d] = mb64(k)
 		}
-		for _, x := range list {
-			s, ok := x.(string)
-			if !ok {
-				return false, nil
-			}
-			refs = append(refs, s)
-		}
+		params["bystanderKeys"] = bk
 	}
-	explicit := basis == "explicit-consent"
-	if explicit && (len(refs) == 0 || opts.ConsentTokens == nil || opts.BystanderKeys == nil) {
-		return false, nil
-	}
-	if opts.ConsentTokens != nil && opts.BystanderKeys != nil {
-		keys := KeyMap(opts.BystanderKeys)
-		matched := map[string]bool{}
-		for _, token := range opts.ConsentTokens {
-			if len(opts.BystanderKeys) == 0 {
-				return false, nil
-			}
-			if ok, _ := VerifyConsentToken(token, keys, captureHash, r.Issuer, opts.Now); !ok {
-				return false, nil
-			}
-			ref, err := tokenRef(token)
-			if err != nil || !containsString(refs, ref) {
-				return false, nil
-			}
-			matched[ref] = true
-		}
-		if explicit {
-			for _, ref := range refs {
-				if !matched[ref] {
-					return false, nil
-				}
-			}
-		}
-	}
-	return true, subject
+	return verifiedSubject("verify_consent_evidence", map[string]any{
+		"params": params, "robotPublicKey": req["robotPublicKey"], "now": nowArg(opts.Now),
+	}, evidence)
 }
 
 // ---------------------------------------------------------------------------
 // Shared helpers
 // ---------------------------------------------------------------------------
-
-// tokenRef returns a privacy-preserving reference to a token: its proof value.
-func tokenRef(token map[string]any) (string, error) {
-	proof, _ := token["proof"].(map[string]any)
-	ref, _ := proof["proofValue"].(string)
-	if ref == "" {
-		return "", errors.New("robotics: consent token is missing a proof value")
-	}
-	return ref, nil
-}
-
-func isConsentBasis(basis string) bool {
-	return containsString(ConsentBases, basis)
-}
-
-func containsString(list []string, want string) bool {
-	for _, s := range list {
-		if s == want {
-			return true
-		}
-	}
-	return false
-}

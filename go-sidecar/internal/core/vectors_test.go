@@ -2,9 +2,8 @@ package core
 
 // The shared vectors the Rust core is held to, run from Go through the same
 // C ABI calls the Go SDK makes: the verifier decision
-// (test-vectors/verify-decision), issuance (test-vectors/issuance), the
-// default trusted roots (test-vectors/trusted-roots-list) and SessionVoucher
-// trust decay (test-vectors/trust_entropy).
+// (test-vectors/verify-decision), issuance (test-vectors/issuance) and
+// SessionVoucher trust decay (test-vectors/trust_entropy).
 
 import (
 	"bytes"
@@ -162,35 +161,6 @@ func TestIssuanceVector(t *testing.T) {
 			}
 			if !sameJSON(got, want) {
 				t.Fatalf("credential differs:\n got %s", answer)
-			}
-		})
-	}
-}
-
-func TestTrustedRootsListVector(t *testing.T) {
-	var v struct {
-		Cases []struct {
-			Name  string   `json:"name"`
-			Env   *string  `json:"env"`
-			Saved *string  `json:"saved"`
-			Roots []string `json:"roots"`
-		} `json:"cases"`
-	}
-	loadVector(t, "trusted-roots-list/vector.json", &v)
-	for _, c := range v.Cases {
-		t.Run(c.Name, func(t *testing.T) {
-			answer, err := DefaultTrustedRoots(map[string]any{"env": c.Env, "saved": c.Saved})
-			if err != nil {
-				t.Fatal(err)
-			}
-			var got struct {
-				Roots []string `json:"roots"`
-			}
-			if err := Into(answer, &got); err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(got.Roots, c.Roots) {
-				t.Fatalf("roots %v, want %v", got.Roots, c.Roots)
 			}
 		})
 	}

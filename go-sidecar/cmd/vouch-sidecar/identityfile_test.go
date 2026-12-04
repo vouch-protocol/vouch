@@ -192,7 +192,7 @@ func TestEnvironmentJWKIsRefused(t *testing.T) {
 		{"VOUCH_PRIVATE_KEY={}"},
 		{"VOUCH_PRIVATE_KEY={}", "VOUCH_DID=did:web:env.example"},
 	} {
-		out, err := runMainWithEnv(t, home, env, "--dev", "--did", testDID)
+		out, err := runMainWithEnv(t, home, env, "--key", "ephemeral", "--did", testDID)
 		if err == nil || !strings.Contains(out, want) {
 			t.Fatalf("must refuse to start (%v): %v %s", env, err, out)
 		}
@@ -215,8 +215,8 @@ func TestNestingLimitIsShared(t *testing.T) {
 
 func TestDIDKeyOfAnotherKeyIsRefusedForLocalKeys(t *testing.T) {
 	other, _ := signer.DIDKeyFromEd25519(ed25519.NewKeyFromSeed(seedOf(9)).Public().(ed25519.PublicKey))
-	if _, err := resolveIdentity(keyOptions{did: other, dev: true, random: rand.Reader}); err == nil || !strings.Contains(err.Error(), "different key") {
-		t.Fatalf("--dev with another key's did:key: %v", err)
+	if _, err := resolveIdentity(keyOptions{did: other, ephemeral: true, random: rand.Reader}); err == nil || !strings.Contains(err.Error(), "different key") {
+		t.Fatalf("an ephemeral key with another key's did:key: %v", err)
 	}
 	if _, err := resolveIdentity(keyOptions{did: other, inlineKey: secretMultikey(t, seedOf(5))}); err == nil {
 		t.Fatal("an inline key with another key's did:key was accepted")

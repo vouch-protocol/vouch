@@ -16,7 +16,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 	"strconv"
 	"time"
 )
@@ -220,46 +220,17 @@ func DecodeStatusList(encoded, statusListID, statusPurpose string) (*StatusList,
 // after it; at most 16 MiB once decompressed (the limit is enforced while
 // decompressing); and at least 131,072 bits.
 func DecodeBitstring(encoded string) ([]byte, error) {
-	if len(encoded) == 0 || encoded[:1] != MultibaseBase64URLPrefix {
-		return nil, fmt.Errorf(
-			"encoded list must use multibase prefix %q (base64url)",
-			MultibaseBase64URLPrefix,
-		)
-	}
-	compressed, err := decodeBase64URLStrict(encoded[1:])
+	out, err := core.StatusListRules(map[string]any{"op": "decode", "encodedList": encoded})
 	if err != nil {
-		return nil, fmt.Errorf("encodedList is not base64url without padding: %w", err)
+		return nil, coreError(err)
 	}
-	if len(compressed) < 10 {
-		return nil, errors.New("encodedList is not a gzip member")
+	var answer struct {
+		Bits string `json:"bits"`
 	}
-	if compressed[3]&0xe0 != 0 {
-		return nil, errors.New("encodedList gzip header sets reserved flag bits")
+	if err := core.Into(out, &answer); err != nil {
+		return nil, err
 	}
-	src := bytes.NewReader(compressed)
-	gz, err := gzip.NewReader(src)
-	if err != nil {
-		return nil, fmt.Errorf("encodedList is not a valid gzip member: %w", err)
-	}
-	defer gz.Close()
-	gz.Multistream(false)
-	raw, err := io.ReadAll(io.LimitReader(gz, MaxDecodedBitstringBytes+1))
-	if err != nil {
-		return nil, fmt.Errorf("encodedList is not a valid gzip member: %w", err)
-	}
-	if len(raw) > MaxDecodedBitstringBytes {
-		return nil, fmt.Errorf("decoded bitstring is larger than %d bytes", MaxDecodedBitstringBytes)
-	}
-	if src.Len() != 0 {
-		return nil, errors.New("encodedList has data after its gzip member")
-	}
-	if len(raw)*8 < DefaultBitstringLength {
-		return nil, fmt.Errorf(
-			"decoded bitstring length %d is below the protocol minimum (%d)",
-			len(raw)*8, DefaultBitstringLength,
-		)
-	}
-	return raw, nil
+	return base64.StdEncoding.DecodeString(answer.Bits)
 }
 
 func (s *StatusList) checkIndex(index int) error {
@@ -449,109 +420,31 @@ func BuildStatusListEntry(opts BuildStatusListEntryOptions) (map[string]any, err
 // BitstringStatusListCredential; its id equals statusListCredential; and
 // encodedList follows DecodeBitstring; and statusSize, when present, is 1.
 func VerifyStatus(credentialStatus, statusListCredential map[string]any) (bool, error) {
-	bits, index, err := locateStatusBit(credentialStatus, statusListCredential)
-	if err != nil {
-		return false, err
-	}
-	return bits[index/8]&(1<<uint(7-index%8)) != 0, nil
-}
-
-func validStatusIndex(s string) bool {
-	if s == "" || len(s) > 10 {
-		return false
-	}
-	if s == "0" {
-		return true
-	}
-	if s[0] < '1' || s[0] > '9' {
-		return false
-	}
-	for i := 1; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
-func locateStatusBit(credentialStatus, statusListCredential map[string]any) ([]byte, int, error) {
 	if credentialStatus == nil {
-		return nil, 0, errors.New("credentialStatus is required")
+		return false, errors.New("credentialStatus is required")
 	}
 	if statusListCredential == nil {
-		return nil, 0, errors.New("statusListCredential is required")
+		return false, errors.New("statusListCredential is required")
 	}
-	if csType, _ := credentialStatus["type"].(string); csType != BitstringStatusListEntryType {
-		return nil, 0, fmt.Errorf("credentialStatus.type must be %s", BitstringStatusListEntryType)
+	if err := checkUTF8(credentialStatus); err != nil {
+		return false, err
 	}
-	referenced, _ := credentialStatus["statusListCredential"].(string)
-	if referenced == "" {
-		return nil, 0, errors.New("credentialStatus.statusListCredential must be a non-empty string")
+	if err := checkUTF8(statusListCredential); err != nil {
+		return false, err
 	}
-	actualID, ok := statusListCredential["id"].(string)
-	if !ok || actualID != referenced {
-		return nil, 0, errors.New("status list credential id does not match the credential's statusListCredential")
-	}
-	typeField, ok := statusListCredential["type"].([]any)
-	if !ok || !containsString(typeField, BitstringStatusListCredentialType) {
-		return nil, 0, fmt.Errorf("status list type must be an array containing %s", BitstringStatusListCredentialType)
-	}
-	subject, ok := statusListCredential["credentialSubject"].(map[string]any)
-	if !ok {
-		return nil, 0, errors.New("status list credentialSubject must be an object")
-	}
-	if subjType, _ := subject["type"].(string); subjType != BitstringStatusListSubjectType {
-		return nil, 0, fmt.Errorf("credentialSubject.type must be %s", BitstringStatusListSubjectType)
-	}
-	declaredPurpose, ok := credentialStatus["statusPurpose"].(string)
-	if _, known := validStatusPurposes[declaredPurpose]; !ok || !known {
-		return nil, 0, errors.New("credentialStatus.statusPurpose must be one of revocation/suspension/message")
-	}
-	if actualPurpose, _ := subject["statusPurpose"].(string); actualPurpose != declaredPurpose {
-		return nil, 0, errors.New("statusPurpose of the credential entry and of the status list do not match")
-	}
-	// statusSize, when present, must be 1: this profile reads one bit (D38).
-	if !statusSizeIsOne(credentialStatus) || !statusSizeIsOne(subject) {
-		return nil, 0, errors.New("statusSize other than 1 is not supported")
-	}
-	rawIndex, ok := credentialStatus["statusListIndex"].(string)
-	if !ok || !validStatusIndex(rawIndex) {
-		return nil, 0, errors.New("statusListIndex must be a decimal string with no sign, spaces or leading zeros")
-	}
-	index, err := strconv.Atoi(rawIndex)
+	out, err := core.StatusListRules(map[string]any{
+		"op": "bit", "credentialStatus": credentialStatus, "list": statusListCredential,
+	})
 	if err != nil {
-		return nil, 0, errors.New("statusListIndex is out of range")
+		return false, coreError(err)
 	}
-	encoded, ok := subject["encodedList"].(string)
-	if !ok {
-		return nil, 0, errors.New("credentialSubject.encodedList must be a string")
+	var answer struct {
+		Set bool `json:"set"`
 	}
-	bits, err := DecodeBitstring(encoded)
-	if err != nil {
-		return nil, 0, err
+	if err := core.Into(out, &answer); err != nil {
+		return false, err
 	}
-	if index >= len(bits)*8 {
-		return nil, 0, fmt.Errorf("statusListIndex %d is out of range [0, %d)", index, len(bits)*8)
-	}
-	return bits, index, nil
-}
-
-// statusSizeIsOne reports whether m has no statusSize or a statusSize of the
-// JSON number 1.
-func statusSizeIsOne(m map[string]any) bool {
-	raw, present := m["statusSize"]
-	if !present {
-		return true
-	}
-	switch v := raw.(type) {
-	case float64:
-		return v == 1
-	case int:
-		return v == 1
-	case int64:
-		return v == 1
-	}
-	return false
+	return answer.Set, nil
 }
 
 func containsString(arr []any, target string) bool {

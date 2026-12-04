@@ -85,3 +85,8 @@ func groupHasOthers(gid uint32, me string) bool {
 	// The group cannot be resolved, so nobody can say who is in it.
 	return true
 }
+
+// OthersCanWrite reports whether a user other than the file's owner (and
+// root) can change it, by the rule the policy file is held to. The sidecar
+// holds its private key file to the same rule.
+func OthersCanWrite(info os.FileInfo) bool { return othersCanWrite(info) }

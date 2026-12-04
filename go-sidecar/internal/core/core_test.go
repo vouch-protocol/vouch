@@ -51,3 +51,13 @@ func TestVersion(t *testing.T) {
 		t.Fatal("no version")
 	}
 }
+
+func TestRoboticsCall(t *testing.T) {
+	out, err := Robotics("genesis_prev_hash", map[string]any{})
+	if err != nil || string(out) != `"uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"` {
+		t.Fatalf("genesis: %s %v", out, err)
+	}
+	if _, err := Robotics("no_such_facade", map[string]any{}); err == nil {
+		t.Fatal("an unknown facade must be refused")
+	}
+}

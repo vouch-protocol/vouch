@@ -1,0 +1,667 @@
+// Package spiffe ties SPIFFE workload identity to Vouch Protocol agent DIDs.
+//
+// A workload that SPIRE (or a service mesh) gives an X.509-SVID or JWT-SVID
+// through the SPIFFE Workload API can bind that identity to its agent DID:
+//
+//  1. The agent signs a binding credential (VouchSpiffeBinding) with its own
+//     key. It names the agent's DID and the workload's SPIFFE ID. Anyone can
+//     verify it with the agent's public key.
+//  2. A guard given Bindings (signer.WithGuardPeerCheck) then accepts a
+//     Vouch Protocol credential only when the caller's mTLS peer SPIFFE ID is
+//     the one a valid binding names for the credential's verified issuer.
+//
+// The binding format and every reason code are word for word those of the
+// Python reference (vouch/identity/spiffe.py), so a binding made in one
+// language verifies in the other. SVID parsing and chain checks use
+// go-spiffe.
+package spiffe
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/spiffe/go-spiffe/v2/bundle/jwtbundle"
+	"github.com/spiffe/go-spiffe/v2/bundle/x509bundle"
+	"github.com/spiffe/go-spiffe/v2/spiffeid"
+	"github.com/spiffe/go-spiffe/v2/svid/jwtsvid"
+	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
+	"github.com/spiffe/go-spiffe/v2/workloadapi"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
+	"github.com/vouch-protocol/vouch/go-sidecar/signer"
+)
+
+// BindingType is the credential type of a binding.
+const BindingType = "VouchSpiffeBinding"
+
+const (
+	vcContextV2    = "https://www.w3.org/ns/credentials/v2"
+	vouchContextV1 = "https://vouch-protocol.com/contexts/v1"
+
+	// DefaultBindingLifetime is a binding's lifetime when none is given.
+	DefaultBindingLifetime = 24 * time.Hour
+	// MaxBindingLifetime is the longest binding made or accepted by default.
+	MaxBindingLifetime = 30 * 24 * time.Hour
+)
+
+// Reason codes, the same words as the Python reference.
+const (
+	ReasonSpiffeIDMalformed  = "spiffe_id_malformed"
+	ReasonSVIDMalformed      = "svid_malformed"
+	ReasonSVIDExpired        = "svid_expired"
+	ReasonSVIDNotYetValid    = "svid_not_yet_valid"
+	ReasonSVIDUntrusted      = "svid_untrusted"
+	ReasonSVIDUnavailable    = "svid_unavailable"
+	ReasonTrustDomain        = "trust_domain_not_accepted"
+	ReasonBindingMalformed   = "binding_malformed"
+	ReasonBindingKey         = "binding_key_unresolved"
+	ReasonBindingSignature   = "binding_signature_invalid"
+	ReasonBindingExpired     = "binding_expired"
+	ReasonBindingNotYetValid = "binding_not_yet_valid"
+	ReasonBindingTooLong     = "binding_lifetime_too_long"
+	ReasonBindingWrongAgent  = "binding_names_another_agent"
+)
+
+// The guard's details (under "untrusted issuer"), word for word Python's.
+const (
+	DetailNoPeer         = "no SPIFFE ID from the mTLS peer"
+	DetailPeerMalformed  = "the mTLS peer SPIFFE ID is malformed"
+	DetailTrustDomain    = "the mTLS peer trust domain is not accepted"
+	DetailNoBinding      = "no SPIFFE binding for this issuer"
+	DetailBindingInvalid = "the SPIFFE binding did not verify"
+	DetailMismatch       = "the mTLS peer SPIFFE ID does not match the binding"
+)
+
+// Error is a refusal with a fixed reason code.
+type Error struct{ Reason string }
+
+func (e *Error) Error() string { return e.Reason }
+
+func refuse(reason string) error { return &Error{Reason: reason} }
+
+// ReasonOf returns the reason code of an error from this package, or "".
+func ReasonOf(err error) string {
+	var e *Error
+	if errors.As(err, &e) {
+		return e.Reason
+	}
+	return ""
+}
+
+// ---------------------------------------------------------------------------
+// SPIFFE IDs and SVIDs
+// ---------------------------------------------------------------------------
+
+// ParseWorkloadID parses a SPIFFE ID that names a workload (it has a path).
+func ParseWorkloadID(text string) (spiffeid.ID, error) {
+	id, err := spiffeid.FromString(text)
+	if err != nil || id.Path() == "" {
+		return spiffeid.ID{}, refuse(ReasonSpiffeIDMalformed)
+	}
+	return id, nil
+}
+
+// SVIDFacts is what a checked SVID says.
+type SVIDFacts struct {
+	ID        spiffeid.ID
+	Kind      string // "x509" or "jwt"
+	NotBefore time.Time
+	NotAfter  time.Time
+}
+
+// X509SVIDFacts checks an X.509-SVID chain (leaf first) at now: the leaf
+// names one SPIFFE ID with a path and is no CA, every certificate is inside
+// its window, and, with a bundle source, the chain leads to that trust
+// domain's authorities. trustDomain, when not zero, is the only trust domain
+// accepted.
+func X509SVIDFacts(chain []*x509.Certificate, bundles x509bundle.Source, trustDomain spiffeid.TrustDomain, now time.Time) (SVIDFacts, error) {
+	if len(chain) == 0 || chain[0] == nil {
+		return SVIDFacts{}, refuse(ReasonSVIDMalformed)
+	}
+	leaf := chain[0]
+	// An X.509-SVID leaf names one SPIFFE ID, is no CA, and its key signs
+	// (digitalSignature), as the SPIFFE X.509-SVID specification requires.
+	if len(leaf.URIs) != 1 || leaf.IsCA || leaf.KeyUsage&x509.KeyUsageDigitalSignature == 0 {
+		return SVIDFacts{}, refuse(ReasonSVIDMalformed)
+	}
+	id, err := x509svid.IDFromCert(leaf)
+	if err != nil || id.Path() == "" {
+		return SVIDFacts{}, refuse(ReasonSVIDMalformed)
+	}
+	for _, cert := range chain {
+		if now.Before(cert.NotBefore) {
+			return SVIDFacts{}, refuse(ReasonSVIDNotYetValid)
+		}
+		if now.After(cert.NotAfter) {
+			return SVIDFacts{}, refuse(ReasonSVIDExpired)
+		}
+	}
+	if !trustDomain.IsZero() && id.TrustDomain() != trustDomain {
+		return SVIDFacts{}, refuse(ReasonTrustDomain)
+	}
+	if bundles != nil {
+		if _, err := bundles.GetX509BundleForTrustDomain(id.TrustDomain()); err != nil {
+			return SVIDFacts{}, refuse(ReasonTrustDomain)
+		}
+		_, verified, err := x509svid.Verify(chain, bundles, x509svid.WithTime(now))
+		if err != nil || !anyChainReadable(verified) {
+			return SVIDFacts{}, refuse(ReasonSVIDUntrusted)
+		}
+	}
+	return SVIDFacts{ID: id, Kind: "x509", NotBefore: leaf.NotBefore, NotAfter: leaf.NotAfter}, nil
+}
+
+// readableCritical are the extensions a chain may mark critical: the ones
+// this check reads. A critical policy extension (PolicyConstraints,
+// CertificatePolicies, ...) is not enforced here, so a chain carrying one is
+// refused rather than half-checked, as the Python SDK does.
+var readableCritical = map[string]bool{
+	"2.5.29.19": true, // basicConstraints
+	"2.5.29.15": true, // keyUsage
+	"2.5.29.37": true, // extKeyUsage
+	"2.5.29.17": true, // subjectAltName
+	"2.5.29.30": true, // nameConstraints
+	"2.5.29.35": true, // authorityKeyIdentifier
+	"2.5.29.14": true, // subjectKeyIdentifier
+}
+
+// anyChainReadable reports whether one verified chain has no critical
+// extension outside readableCritical.
+func anyChainReadable(chains [][]*x509.Certificate) bool {
+	for _, chain := range chains {
+		ok := true
+		for _, cert := range chain {
+			for _, ext := range cert.Extensions {
+				if ext.Critical && !readableCritical[ext.Id.String()] {
+					ok = false
+				}
+			}
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
+}
+
+// PeerID returns the SPIFFE ID of an mTLS peer, from a connection whose TLS
+// configuration already verified the peer against the SPIFFE bundle (for
+// example go-spiffe's tlsconfig.MTLSServerConfig). With bundles it checks
+// the presented chain here as well.
+func PeerID(state tls.ConnectionState, bundles x509bundle.Source, now time.Time) (string, error) {
+	if len(state.PeerCertificates) == 0 {
+		return "", refuse(ReasonSVIDMalformed)
+	}
+	facts, err := X509SVIDFacts(state.PeerCertificates, bundles, spiffeid.TrustDomain{}, now)
+	if err != nil {
+		return "", err
+	}
+	return facts.ID.String(), nil
+}
+
+// JWTSVIDFacts checks a JWT-SVID with go-spiffe against its trust domain's
+// JWT bundle and audience.
+func JWTSVIDFacts(token string, bundles jwtbundle.Source, audience []string, now time.Time) (SVIDFacts, error) {
+	svid, err := jwtsvid.ParseAndValidate(token, bundles, audience)
+	if err != nil {
+		text := strings.ToLower(err.Error())
+		switch {
+		case strings.Contains(text, "expired"):
+			return SVIDFacts{}, refuse(ReasonSVIDExpired)
+		case strings.Contains(text, "no jwt bundle"), strings.Contains(text, "trust domain"):
+			return SVIDFacts{}, refuse(ReasonTrustDomain)
+		}
+		return SVIDFacts{}, refuse(ReasonSVIDMalformed)
+	}
+	if now.After(svid.Expiry) {
+		return SVIDFacts{}, refuse(ReasonSVIDExpired)
+	}
+	if svid.ID.Path() == "" {
+		return SVIDFacts{}, refuse(ReasonSVIDMalformed)
+	}
+	return SVIDFacts{ID: svid.ID, Kind: "jwt", NotAfter: svid.Expiry}, nil
+}
+
+// FetchX509 fetches this workload's X.509-SVID from the SPIFFE Workload API
+// at addr ("unix:///path"; empty means SPIFFE_ENDPOINT_SOCKET) and checks it
+// against the bundle the same API returns.
+func FetchX509(ctx context.Context, addr string, now time.Time) (SVIDFacts, error) {
+	var opts []workloadapi.ClientOption
+	if addr != "" {
+		opts = append(opts, workloadapi.WithAddr(addr))
+	}
+	x509Context, err := workloadapi.FetchX509Context(ctx, opts...)
+	if err != nil || x509Context == nil || len(x509Context.SVIDs) == 0 {
+		return SVIDFacts{}, refuse(ReasonSVIDUnavailable)
+	}
+	svid := x509Context.DefaultSVID()
+	return X509SVIDFacts(svid.Certificates, x509Context.Bundles, spiffeid.TrustDomain{}, now)
+}
+
+// FetchJWT fetches a JWT-SVID for audience from the Workload API and checks
+// it against the JWT bundles the same API returns.
+func FetchJWT(ctx context.Context, addr, audience string, now time.Time) (SVIDFacts, error) {
+	var opts []workloadapi.ClientOption
+	if addr != "" {
+		opts = append(opts, workloadapi.WithAddr(addr))
+	}
+	client, err := workloadapi.New(ctx, opts...)
+	if err != nil {
+		return SVIDFacts{}, refuse(ReasonSVIDUnavailable)
+	}
+	defer client.Close()
+	svid, err := client.FetchJWTSVID(ctx, jwtsvid.Params{Audience: audience})
+	if err != nil {
+		return SVIDFacts{}, refuse(ReasonSVIDUnavailable)
+	}
+	bundles, err := client.FetchJWTBundles(ctx)
+	if err != nil {
+		return SVIDFacts{}, refuse(ReasonSVIDUnavailable)
+	}
+	return JWTSVIDFacts(svid.Marshal(), bundles, []string{audience}, now)
+}
+
+// ---------------------------------------------------------------------------
+// The binding credential
+// ---------------------------------------------------------------------------
+
+// IssueOptions sets how a binding is made.
+type IssueOptions struct {
+	// Lifetime is the binding's lifetime (default one day, at most 30 days).
+	Lifetime time.Duration
+	// Now is the issue time (default now).
+	Now time.Time
+	// ID is the credential id (default a fresh urn:uuid).
+	ID string
+	// Sign signs the 64-byte signing input instead of PrivateKey (a key
+	// held elsewhere).
+	Sign func([]byte) []byte
+}
+
+func protocolTime(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05Z") }
+
+// IssueBinding signs a binding between did and the SPIFFE ID of facts. An
+// SVID outside its window is refused. verificationMethod is the agent's key
+// (for example did + "#key-1").
+func IssueBinding(did, verificationMethod string, key ed25519.PrivateKey, facts SVIDFacts, opts IssueOptions) (map[string]any, error) {
+	now := opts.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	now = now.UTC().Truncate(time.Second)
+	if !facts.NotBefore.IsZero() && now.Before(facts.NotBefore) {
+		return nil, refuse(ReasonSVIDNotYetValid)
+	}
+	if !facts.NotAfter.IsZero() && now.After(facts.NotAfter) {
+		return nil, refuse(ReasonSVIDExpired)
+	}
+	return IssueBindingForID(did, verificationMethod, key, facts.ID.String(), opts)
+}
+
+// IssueBindingForID signs a binding for a SPIFFE ID the caller has checked
+// some other way.
+func IssueBindingForID(did, verificationMethod string, key ed25519.PrivateKey, spiffeID string, opts IssueOptions) (map[string]any, error) {
+	id, err := ParseWorkloadID(spiffeID)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.HasPrefix(did, "did:") || strings.SplitN(verificationMethod, "#", 2)[0] != did {
+		return nil, fmt.Errorf("the verification method must be one of the DID's own")
+	}
+	lifetime := opts.Lifetime
+	if lifetime == 0 {
+		lifetime = DefaultBindingLifetime
+	}
+	if lifetime < time.Second || lifetime > MaxBindingLifetime || lifetime%time.Second != 0 {
+		return nil, fmt.Errorf("the binding lifetime must be whole seconds, from 1 second to 30 days")
+	}
+	now := opts.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	now = now.UTC().Truncate(time.Second)
+	credentialID := opts.ID
+	if credentialID == "" {
+		var b [16]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			return nil, err
+		}
+		b[6] = (b[6] & 0x0f) | 0x40
+		b[8] = (b[8] & 0x3f) | 0x80
+		credentialID = fmt.Sprintf("urn:uuid:%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+	}
+	credential := map[string]any{
+		"@context":   []any{vcContextV2, vouchContextV1},
+		"type":       []any{"VerifiableCredential", BindingType},
+		"id":         credentialID,
+		"issuer":     did,
+		"validFrom":  protocolTime(now),
+		"validUntil": protocolTime(now.Add(lifetime)),
+		"credentialSubject": map[string]any{
+			"id":          did,
+			"spiffeId":    id.String(),
+			"trustDomain": id.TrustDomain().Name(),
+		},
+	}
+	proof, err := signer.BuildDataIntegrityProof(credential, signer.BuildProofOptions{
+		PrivateKey:         key,
+		Sign:               opts.Sign,
+		VerificationMethod: verificationMethod,
+		Created:            now,
+	})
+	if err != nil {
+		return nil, err
+	}
+	credential["proof"] = proofMap(proof)
+	return credential, nil
+}
+
+func proofMap(p signer.DataIntegrityProof) map[string]any {
+	return map[string]any{
+		"type":               p.Type,
+		"cryptosuite":        p.Cryptosuite,
+		"created":            p.Created,
+		"verificationMethod": p.VerificationMethod,
+		"proofPurpose":       p.ProofPurpose,
+		"proofValue":         p.ProofValue,
+	}
+}
+
+// VerifyOptions sets how a binding is verified.
+type VerifyOptions struct {
+	// PublicKey is the agent's key; KeyResolver is asked when it is nil; a
+	// did:key's own key is used last. A key for a did:key must be its own.
+	PublicKey   ed25519.PublicKey
+	KeyResolver signer.KeyResolver
+	// TrustDomains, when not empty, are the only trust domains accepted.
+	TrustDomains []string
+	// Now is the time the window is checked at (default now).
+	Now time.Time
+	// ClockSkew is the allowed drift (default 30 seconds).
+	ClockSkew time.Duration
+	// MaxLifetime caps validUntil - validFrom (default 30 days).
+	MaxLifetime time.Duration
+	// SkipWindow checks everything but the window.
+	SkipWindow bool
+}
+
+// BindingCheck is the answer of VerifyBinding.
+type BindingCheck struct {
+	Valid      bool
+	Reason     string
+	DID        string
+	SpiffeID   string
+	ValidFrom  time.Time
+	ValidUntil time.Time
+}
+
+// VerifyBinding verifies a VouchSpiffeBinding credential, in the Python
+// reference's order: shape, key, signature, lifetime cap, window, trust
+// domain.
+func VerifyBinding(binding any, opts VerifyOptions) BindingCheck {
+	b, ok := binding.(map[string]any)
+	if !ok {
+		return BindingCheck{Reason: ReasonBindingMalformed}
+	}
+	did, spiffeID, from, until, reason := bindingFields(b)
+	if reason != "" {
+		return BindingCheck{Reason: reason}
+	}
+	out := BindingCheck{DID: did, SpiffeID: spiffeID, ValidFrom: from, ValidUntil: until}
+	fail := func(r string) BindingCheck { out.Reason = r; return out }
+
+	key, reason := bindingKey(did, opts)
+	if reason != "" {
+		return fail(reason)
+	}
+	if ok, err := signer.VerifyDataIntegrityProof(b, key); err != nil || !ok {
+		return fail(ReasonBindingSignature)
+	}
+	maxLifetime := opts.MaxLifetime
+	if maxLifetime == 0 {
+		maxLifetime = MaxBindingLifetime
+	}
+	if life := until.Sub(from); life <= 0 || life > maxLifetime {
+		return fail(ReasonBindingTooLong)
+	}
+	if !opts.SkipWindow {
+		now := opts.Now
+		if now.IsZero() {
+			now = time.Now()
+		}
+		skew := opts.ClockSkew
+		if skew == 0 {
+			skew = 30 * time.Second
+		}
+		if now.Add(skew).Before(from) {
+			return fail(ReasonBindingNotYetValid)
+		}
+		if now.Add(-skew).After(until) {
+			return fail(ReasonBindingExpired)
+		}
+	}
+	if len(opts.TrustDomains) > 0 {
+		id, _ := spiffeid.FromString(spiffeID)
+		if !containsString(opts.TrustDomains, id.TrustDomain().Name()) {
+			return fail(ReasonTrustDomain)
+		}
+	}
+	out.Valid = true
+	return out
+}
+
+func bindingFields(b map[string]any) (did, spiffeID string, from, until time.Time, reason string) {
+	types, _ := b["type"].([]any)
+	if !containsAny(types, BindingType) || !containsAny(types, "VerifiableCredential") {
+		return "", "", from, until, ReasonBindingMalformed
+	}
+	issuer, _ := b["issuer"].(string)
+	if obj, ok := b["issuer"].(map[string]any); ok {
+		issuer, _ = obj["id"].(string)
+	}
+	subject, _ := b["credentialSubject"].(map[string]any)
+	if !strings.HasPrefix(issuer, "did:") || subject == nil {
+		return "", "", from, until, ReasonBindingMalformed
+	}
+	if subjectID, _ := subject["id"].(string); subjectID != issuer {
+		return "", "", from, until, ReasonBindingWrongAgent
+	}
+	text, _ := subject["spiffeId"].(string)
+	id, err := ParseWorkloadID(text)
+	if err != nil {
+		return "", "", from, until, ReasonBindingMalformed
+	}
+	if td, _ := subject["trustDomain"].(string); td != id.TrustDomain().Name() {
+		return "", "", from, until, ReasonBindingMalformed
+	}
+	fromText, _ := b["validFrom"].(string)
+	untilText, _ := b["validUntil"].(string)
+	from, errFrom := timefmt.Parse(fromText)
+	until, errUntil := timefmt.Parse(untilText)
+	if errFrom != nil || errUntil != nil {
+		return "", "", from, until, ReasonBindingMalformed
+	}
+	proof, _ := b["proof"].(map[string]any)
+	vm, _ := proof["verificationMethod"].(string)
+	if proof == nil || proof["proofPurpose"] != "assertionMethod" || strings.SplitN(vm, "#", 2)[0] != issuer {
+		return "", "", from, until, ReasonBindingMalformed
+	}
+	return issuer, id.String(), from, until, ""
+}
+
+func bindingKey(did string, opts VerifyOptions) (ed25519.PublicKey, string) {
+	key := opts.PublicKey
+	if key == nil && opts.KeyResolver != nil {
+		if found, err := opts.KeyResolver(did); err == nil {
+			key = found
+		}
+	}
+	if key != nil {
+		if len(key) != ed25519.PublicKeySize {
+			return nil, ReasonBindingKey
+		}
+		if signer.IsDIDKey(did) {
+			own, err := signer.Ed25519FromDIDKey(did)
+			if err != nil || !own.Equal(key) {
+				return nil, ReasonBindingSignature
+			}
+		}
+		return key, ""
+	}
+	if signer.IsDIDKey(did) {
+		own, err := signer.Ed25519FromDIDKey(did)
+		if err == nil && len(own) == ed25519.PublicKeySize {
+			return own, ""
+		}
+	}
+	return nil, ReasonBindingKey
+}
+
+func containsAny(list []any, want string) bool {
+	for _, v := range list {
+		if s, _ := v.(string); s == want {
+			return true
+		}
+	}
+	return false
+}
+
+func containsString(list []string, want string) bool {
+	for _, v := range list {
+		if v == want {
+			return true
+		}
+	}
+	return false
+}
+
+// ---------------------------------------------------------------------------
+// The guard option
+// ---------------------------------------------------------------------------
+
+type kept struct {
+	spiffeID    string
+	from, until time.Time
+}
+
+// Bindings are the bindings a guard accepts (signer.WithGuardPeerCheck).
+// Each is verified when added; its window is checked at every call.
+type Bindings struct {
+	mu              sync.RWMutex
+	byDID           map[string][]kept
+	opts            VerifyOptions
+	acceptPresented bool
+}
+
+// BindingsOptions configures NewBindings.
+type BindingsOptions struct {
+	// TrustDomains, when not empty, are the only trust domains accepted, for
+	// the peer and for the bindings.
+	TrustDomains []string
+	// KeyResolver finds the key of an agent that is not a did:key.
+	KeyResolver signer.KeyResolver
+	// AcceptPresented also accepts a binding that came with the call
+	// (GuardCall.SpiffeBinding), verified then. Off by default.
+	AcceptPresented bool
+	// ClockSkew for the bindings' windows (default 30 seconds).
+	ClockSkew time.Duration
+	// MaxLifetime caps a binding's lifetime (default 30 days).
+	MaxLifetime time.Duration
+}
+
+// NewBindings makes the guard option from verified bindings. A binding that
+// does not verify is refused with its reason (see ReasonOf).
+func NewBindings(bindings []map[string]any, o BindingsOptions) (*Bindings, error) {
+	b := &Bindings{
+		byDID: map[string][]kept{},
+		opts: VerifyOptions{
+			KeyResolver:  o.KeyResolver,
+			TrustDomains: o.TrustDomains,
+			ClockSkew:    o.ClockSkew,
+			MaxLifetime:  o.MaxLifetime,
+		},
+		acceptPresented: o.AcceptPresented,
+	}
+	for _, binding := range bindings {
+		if err := b.Add(binding); err != nil {
+			return nil, err
+		}
+	}
+	return b, nil
+}
+
+// Add verifies a binding (all but its window) and keeps it.
+func (b *Bindings) Add(binding map[string]any) error {
+	opts := b.opts
+	opts.SkipWindow = true
+	check := VerifyBinding(binding, opts)
+	if !check.Valid {
+		return refuse(check.Reason)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.byDID[check.DID] = append(b.byDID[check.DID], kept{check.SpiffeID, check.ValidFrom, check.ValidUntil})
+	return nil
+}
+
+// Refusal implements signer.PeerCheck: "" when peerSpiffeID is bound to
+// issuer at now, else a fixed detail.
+func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, now time.Time) string {
+	if peerSpiffeID == "" {
+		return DetailNoPeer
+	}
+	peer, err := ParseWorkloadID(peerSpiffeID)
+	if err != nil {
+		return DetailPeerMalformed
+	}
+	if len(b.opts.TrustDomains) > 0 && !containsString(b.opts.TrustDomains, peer.TrustDomain().Name()) {
+		return DetailTrustDomain
+	}
+	skew := b.opts.ClockSkew
+	if skew == 0 {
+		skew = 30 * time.Second
+	}
+	b.mu.RLock()
+	held := b.byDID[issuer]
+	b.mu.RUnlock()
+	var bound []string
+	for _, k := range held {
+		if !now.Add(skew).Before(k.from) && !now.Add(-skew).After(k.until) {
+			bound = append(bound, k.spiffeID)
+		}
+	}
+	stale := len(held) > 0 && len(bound) == 0
+	if presented != nil && b.acceptPresented {
+		opts := b.opts
+		opts.Now = now
+		check := VerifyBinding(presented, opts)
+		if check.Valid && check.DID == issuer {
+			bound = append(bound, check.SpiffeID)
+		} else {
+			stale = true
+		}
+	}
+	if containsString(bound, peer.String()) {
+		return ""
+	}
+	if len(bound) > 0 {
+		return DetailMismatch
+	}
+	if stale {
+		return DetailBindingInvalid
+	}
+	return DetailNoBinding
+}
+
+// Details lists every detail Refusal can give.
+var Details = []string{DetailNoPeer, DetailPeerMalformed, DetailTrustDomain, DetailNoBinding, DetailBindingInvalid, DetailMismatch}
+
+var _ signer.PeerCheck = (*Bindings)(nil)

@@ -16,11 +16,12 @@ package signer
 
 import (
 	"crypto/ed25519"
-	"strings"
+	"encoding/base64"
 	"time"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 )
 
@@ -212,7 +213,9 @@ func (e statusError) Error() string { return string(e) }
 
 const errStatusListNotHeld = statusError("status list is not the one supplied")
 
-// checkStatusList returns "" when the list is usable, else a fixed detail.
+// checkStatusList returns "" when the list is usable for issuer at now (the
+// core's check: issuer, window, proofs and signature, and a list shape whose
+// bits can be read), else the core's reason.
 func checkStatusList(
 	lst map[string]any,
 	issuer string,
@@ -221,126 +224,36 @@ func checkStatusList(
 	now time.Time,
 	skew int64,
 ) string {
-	if issuerOf(lst) != issuer {
-		return "status list issuer is not the credential issuer"
+	if err := checkUTF8(lst); err != nil {
+		return "status list is malformed"
 	}
-	if _, isString := lst["issuer"].(string); !isString {
-		if _, isObject := lst["issuer"].(map[string]any); !isObject {
-			return "status list issuer is not the credential issuer"
-		}
+	req := map[string]any{
+		"op": "validate", "list": lst, "issuer": issuer, "now": formatProtocolTime(now),
+		"clockSkewSeconds": skew,
 	}
-	// A missing bound is open; a present one, null included, must be a
-	// protocol time (D29).
-	var from, until *time.Time
-	if raw, present := lst["validFrom"]; present {
-		t, err := parseISO8601Any(raw)
+	if key != nil {
+		req["ed25519Key"] = base64.StdEncoding.EncodeToString(key)
+	}
+	if mlKey != nil {
+		raw, err := mlKey.MarshalBinary()
 		if err != nil {
-			return "status list validity window is malformed"
+			return "no key to check the status list signature with"
 		}
-		from = &t
+		req["mldsa44Key"] = base64.StdEncoding.EncodeToString(raw)
 	}
-	if raw, present := lst["validUntil"]; present {
-		t, err := parseISO8601Any(raw)
-		if err != nil {
-			return "status list validity window is malformed"
-		}
-		until = &t
+	out, err := core.StatusListRules(req)
+	if err != nil {
+		return coreText(err.Error())
 	}
-	switch timefmt.WindowState(now, from, until, skew) {
-	case timefmt.WindowOK:
-	case timefmt.WindowExpired:
-		return "status list is expired"
-	case timefmt.WindowNotYetValid:
-		return "status list is not yet valid"
-	default:
-		return "status list is inverted"
+	var answer struct {
+		OK     bool   `json:"ok"`
+		Reason string `json:"reason"`
 	}
-
-	var proofs []map[string]any
-	switch p := lst["proof"].(type) {
-	case map[string]any:
-		proofs = []map[string]any{p}
-	case []any, []map[string]any:
-		set, ok := proofSet(p)
-		if !ok {
-			return "status list proof is malformed"
-		}
-		proofs = set
+	if err := core.Into(out, &answer); err != nil || (!answer.OK && answer.Reason == "") {
+		return "status list is malformed"
 	}
-	if len(proofs) == 0 || len(proofs) > 2 {
-		return "status list has no usable proof"
-	}
-	for _, p := range proofs {
-		if purpose, _ := p["proofPurpose"].(string); purpose != "assertionMethod" {
-			return "status list proof purpose is not assertionMethod"
-		}
-		vm, _ := p["verificationMethod"].(string)
-		if vm == "" || strings.SplitN(vm, "#", 2)[0] != issuer {
-			return "status list proof is not made by the credential issuer"
-		}
-		// The proof's created must be a real time no later than now (plus
-		// skew) and its expires, when given, must not have passed (D38);
-		// null is malformed (D29).
-		var created, expires *time.Time
-		if raw, present := p["created"]; present {
-			t, err := parseISO8601Any(raw)
-			if err != nil {
-				return "status list proof created is malformed"
-			}
-			created = &t
-		}
-		if raw, present := p["expires"]; present {
-			t, err := parseISO8601Any(raw)
-			if err != nil {
-				return "status list proof expires is malformed"
-			}
-			expires = &t
-		}
-		switch timefmt.WindowState(now, created, expires, skew) {
-		case timefmt.WindowNotYetValid:
-			return "status list proof is created in the future"
-		case timefmt.WindowExpired:
-			return "status list proof has expired"
-		case timefmt.WindowInverted:
-			return "status list proof expires before it is created"
-		}
-	}
-	if key == nil {
-		return "no key to check the status list signature with"
-	}
-	if len(proofs) == 1 {
-		if _, isObject := lst["proof"].(map[string]any); !isObject {
-			return "status list proof set is not one Ed25519 and one ML-DSA-44 proof"
-		}
-		ok, err := VerifyDataIntegrityProof(lst, key)
-		if err != nil || !ok {
-			return "status list signature does not verify"
-		}
+	if answer.OK {
 		return ""
 	}
-	edSeen, mlSeen := false, false
-	for _, p := range proofs {
-		switch p["cryptosuite"] {
-		case CryptosuiteEddsaJcs2022:
-			if edSeen {
-				return "status list proof set is not one Ed25519 and one ML-DSA-44 proof"
-			}
-			edSeen = true
-		case CryptosuiteMLDSA44Jcs2024:
-			if mlSeen {
-				return "status list proof set is not one Ed25519 and one ML-DSA-44 proof"
-			}
-			mlSeen = true
-		default:
-			return "status list proof set is not one Ed25519 and one ML-DSA-44 proof"
-		}
-	}
-	if mlKey == nil {
-		return "no key to check the status list signature with"
-	}
-	ok, err := VerifyDualProof(lst, key, mlKey)
-	if err != nil || !ok {
-		return "status list signature does not verify"
-	}
-	return ""
+	return answer.Reason
 }

@@ -6,8 +6,9 @@
 // file makes the post-quantum proof set (an eddsa-jcs-2022 proof alongside an
 // mldsa44-jcs-2024 proof, carried as a `proof` array) the recommended default
 // for robot credentials, so they stay unforgeable across the robot's whole
-// service life. The pre-alignment composite cryptosuite
-// (hybrid-eddsa-mldsa44-jcs-2026) is still accepted on verification.
+// service life. The earlier composite proof (hybrid-eddsa-mldsa44-jcs-2026) is
+// refused by every verifier as of 4.0; issue such credentials again as a
+// proof set (MigrateToPq).
 //
 //   - SignPq: attach a hybrid proof to a robot credential.
 //   - VerifyRobotCredential: verify a robot credential whether it carries a
@@ -23,8 +24,7 @@ package robotics
 
 import (
 	"crypto/ed25519"
-	"errors"
-	"strings"
+	"encoding/json"
 	"time"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
@@ -40,39 +40,37 @@ const (
 	// PostQuantumCryptosuite is the ML-DSA-44 proof emitted as the
 	// post-quantum half of a proof set.
 	PostQuantumCryptosuite = signer.CryptosuiteMLDSA44Jcs2024
-
-	// HybridCryptosuite is the pre-alignment composite proof. Accepted on
-	// verification only; never emitted.
-	HybridCryptosuite = signer.CryptosuiteHybridEddsaMldsa44
 )
 
-// coerceMLDSA44Public resolves an ML-DSA-44 public key given either raw key
-// bytes or a Multikey string (z-prefixed base58btc). Decoding of the Multikey
-// reuses the existing signer.MultikeyDecode helper.
-func coerceMLDSA44Public(publicKey any) (*mldsa44.PublicKey, error) {
-	var raw []byte
+// mldsaArg is an ML-DSA-44 public key as the core reads it (base64 of the raw
+// key, of a Multikey string, or of a {did: multikey} JSON map), or false when
+// the value is none of those.
+func mldsaArg(publicKey any) (string, bool) {
 	switch v := publicKey.(type) {
 	case *mldsa44.PublicKey:
-		return v, nil
-	case []byte:
-		raw = v
-	case string:
-		alg, decoded, err := signer.MultikeyDecode(v)
+		raw, err := v.MarshalBinary()
 		if err != nil {
-			return nil, err
+			return "", false
 		}
-		if alg != "ML-DSA-44" {
-			return nil, errors.New("robotics: expected an ML-DSA-44 multikey, got " + alg)
+		return b64(raw), true
+	case []byte:
+		return b64(v), true
+	case string:
+		return b64([]byte(v)), true
+	case map[string]string:
+		m := make(map[string]any, len(v))
+		for d, k := range v {
+			m[d] = k
 		}
-		raw = decoded
-	default:
-		return nil, errors.New("robotics: ML-DSA-44 public key must be raw bytes or a Multikey string")
+		return mldsaArg(m)
+	case map[string]any:
+		text, err := json.Marshal(v)
+		if err != nil {
+			return "", false
+		}
+		return b64(text), true
 	}
-	pub := new(mldsa44.PublicKey)
-	if err := pub.UnmarshalBinary(raw); err != nil {
-		return nil, err
-	}
-	return pub, nil
+	return "", false
 }
 
 // SignPq attaches a post-quantum proof set (a classical Ed25519 proof plus an
@@ -89,66 +87,30 @@ func SignPq(credential map[string]any, s *signer.Signer) (map[string]any, error)
 	return s.AttachHybridProof(body)
 }
 
-// IsPq reports whether credential carries a post-quantum proof, either the
-// current proof set (an array holding an ML-DSA-44 proof) or the pre-alignment
-// composite proof object.
+// IsPq reports whether credential carries a post-quantum proof: a proof set
+// (an array) holding an ML-DSA-44 proof. One proof object is never
+// post-quantum: the earlier composite proof is refused by every verifier.
 func IsPq(credential map[string]any) bool {
-	switch proof := credential["proof"].(type) {
-	case map[string]any:
-		c, _ := proof["cryptosuite"].(string)
-		return c == HybridCryptosuite
-	case []any:
-		for _, item := range proof {
-			p, ok := item.(map[string]any)
-			if !ok {
-				continue
-			}
-			if isMLDSA44Cryptosuite(p) {
-				return true
-			}
-		}
-	case []map[string]any:
-		for _, p := range proof {
-			if isMLDSA44Cryptosuite(p) {
-				return true
-			}
-		}
+	if credential == nil {
+		return false
 	}
-	return false
+	ok, err := rcallBool("is_pq", map[string]any{"credential": credential})
+	return err == nil && ok
 }
 
-func isMLDSA44Cryptosuite(proof map[string]any) bool {
-	switch c, _ := proof["cryptosuite"].(string); c {
-	case signer.CryptosuiteMLDSA44Jcs2024, signer.CryptosuiteMLDSA44JcsLegacy:
-		return true
-	}
-	return false
-}
-
-// VerifyPq verifies a post-quantum robot credential. Both the Ed25519 and the
-// ML-DSA-44 signature must validate. The current proof set and the
-// pre-alignment composite proof are both accepted. mldsa44PublicKey is raw
+// VerifyPq verifies a post-quantum robot credential: a proof set whose
+// Ed25519 and ML-DSA-44 signatures both validate. One proof object is
+// refused, the earlier composite proof included. mldsa44PublicKey is raw
 // bytes or a Multikey string.
 func VerifyPq(credential map[string]any, ed25519PublicKey ed25519.PublicKey, mldsa44PublicKey any) bool {
-	if ed25519PublicKey == nil {
+	ml, ok := mldsaArg(mldsa44PublicKey)
+	if ed25519PublicKey == nil || credential == nil || !ok {
 		return false
 	}
-	mlPub, err := coerceMLDSA44Public(mldsa44PublicKey)
-	if err != nil {
-		return false
-	}
-	if _, isComposite := credential["proof"].(map[string]any); isComposite {
-		ok, err := signer.VerifyHybridDataIntegrityProof(credential, ed25519PublicKey, mlPub)
-		if err != nil {
-			return false
-		}
-		return ok
-	}
-	ok, err := signer.VerifyDualProof(credential, ed25519PublicKey, mlPub)
-	if err != nil {
-		return false
-	}
-	return ok
+	res, err := rcallBool("verify_pq", map[string]any{
+		"credential": credential, "ed25519Public": b64(ed25519PublicKey), "mldsa44Public": ml,
+	})
+	return err == nil && res
 }
 
 // VerifyRobotCredentialOptions configures VerifyRobotCredential.
@@ -173,88 +135,23 @@ func VerifyRobotCredential(credential map[string]any, edKeys Keys, opts VerifyRo
 	if credential == nil {
 		return false
 	}
-	now := opts.Now
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
-	if !IsPq(credential) {
-		if opts.Mldsa44PublicKey != nil {
-			return false
-		}
-		return VerifyRoboticsCredential(credential, edKeys, opts.ExpectedType, VerifyOptions{Window: WindowIfPresent, Now: now}).OK
-	}
-	if opts.Mldsa44PublicKey == nil {
-		return false
-	}
-	issuer := IssuerID(credential["issuer"])
-	if !strings.HasPrefix(issuer, "did:") {
-		return false
-	}
-	if InputTooLarge(map[string]any(credential), MaxCredentialBytes) != "" {
-		return false
-	}
+	// The facade takes no expected type yet (see the gaps notes).
 	if opts.ExpectedType != "" && !hasType(credential["type"], opts.ExpectedType) {
 		return false
 	}
-	switch t := credential["type"].(type) {
-	case string:
-	case []any:
-		for _, x := range t {
-			if _, ok := x.(string); !ok {
-				return false
-			}
-		}
-	case []string:
-	default:
+	req, ok := singleKey(credential, edKeys, "ed25519Public")
+	if !ok {
 		return false
 	}
-	var members []any
-	switch p := credential["proof"].(type) {
-	case []any:
-		members = p
-	case []map[string]any:
-		for _, m := range p {
-			members = append(members, m)
-		}
-	case map[string]any:
-		members = []any{p}
-	default:
-		return false
-	}
-	if len(members) == 0 {
-		return false
-	}
-	for _, m := range members {
-		if ProofUnboundReason(m, issuer) != "" {
+	if opts.Mldsa44PublicKey != nil {
+		ml, ok := mldsaArg(opts.Mldsa44PublicKey)
+		if !ok {
 			return false
 		}
+		req["mldsa44Public"] = ml
 	}
-	if WindowReason(credential, WindowIfPresent, now, 0) != "" {
-		return false
-	}
-	if edKeys.Pinned != "" && edKeys.Pinned != issuer {
-		return false
-	}
-	ed, why := ResolveIssuerKey(issuer, edKeys)
-	if ed == nil || why != "" {
-		return false
-	}
-	ml := opts.Mldsa44PublicKey
-	// A {did: key} map (as Python accepts) contributes its issuer's entry.
-	switch m := ml.(type) {
-	case map[string]any:
-		ml = m[issuer]
-	case map[string]string:
-		if v, ok := m[issuer]; ok {
-			ml = v
-		} else {
-			ml = nil
-		}
-	}
-	if ml == nil {
-		return false
-	}
-	return VerifyPq(credential, ed, ml)
+	res, err := rcallBool("verify_robot_credential", with(req, "credential", credential, "now", nowArg(opts.Now)))
+	return err == nil && res
 }
 
 // MigrateToPq re-signs a fielded robot's classical credential under the

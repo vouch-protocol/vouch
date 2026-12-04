@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-const repoTests = "../../../tests/policy_files"
+const repoTests = "../../tests/policy_files"
 
 func noEnv(string) string { return "" }
 

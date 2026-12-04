@@ -95,11 +95,13 @@ type SensitiveVault struct {
 // classical (Ed25519) and post-quantum (ML-DSA-65) signing keys and
 // produces composite JWS tokens, optionally wrapped in a PQ JWE vault.
 //
-// In addition, the Signer may carry an ML-DSA-44 keypair used by the
-// hybrid-eddsa-mldsa44-jcs-2026 cryptosuite (Specification §13.2). The
-// ML-DSA-44 key is separate from the ML-DSA-65 key used by the legacy
-// composite JWS path: different parameter set, different deployment
-// profile (level-1 PQ security, smaller signatures, standards-aligned usage).
+// In addition, the Signer may carry an ML-DSA-44 keypair for the
+// post-quantum proof set (an eddsa-jcs-2022 proof and an mldsa44-jcs-2024
+// proof, Specification §13.2), and an SLH-DSA-SHA2-128s key that adds an
+// slhdsa128-jcs-2024 proof to the set. The ML-DSA-44 key is separate from the
+// ML-DSA-65 key the JWS tokens of the sensitive mode use: different
+// parameter set, different deployment profile (level-1 PQ security, smaller
+// signatures, standards-aligned usage).
 type Signer struct {
 	did            string
 	defaultExpiry  int
@@ -112,6 +114,12 @@ type Signer struct {
 	// Generated on demand if the caller did not supply one.
 	mldsa44Private *mldsa44.PrivateKey
 	mldsa44Public  *mldsa44.PublicKey
+
+	// The identity's SLH-DSA-SHA2-128s key (the #key-3 slot), when it has
+	// one. A signer that holds it adds an slhdsa128-jcs-2024 proof to its
+	// post-quantum proof sets.
+	slhdsa128Secret []byte
+	slhdsa128Public []byte
 
 	// signFunc is set for a backend Signer (NewBackend): the Ed25519 private
 	// key lives outside this process and this callback produces the signature
@@ -135,6 +143,12 @@ type Config struct {
 	// Data Integrity profile (Specification §13.2). If nil, a fresh
 	// keypair is generated. Independent from MLDSAPrivateKey.
 	MLDSA44PrivateKey *mldsa44.PrivateKey
+
+	// SLHDSA128SecretKey is the identity's SLH-DSA-SHA2-128s secret key (64
+	// bytes, the #key-3 slot). Optional: a signer that holds one adds an
+	// slhdsa128-jcs-2024 proof to its post-quantum proof sets. None is
+	// generated when it is nil.
+	SLHDSA128SecretKey []byte
 
 	// DefaultExpirySeconds sets the default token validity (default: 300).
 	DefaultExpirySeconds int
@@ -181,15 +195,27 @@ func New(cfg Config) (*Signer, error) {
 		return nil, err
 	}
 
+	var slhSecret, slhPublic []byte
+	if cfg.SLHDSA128SecretKey != nil {
+		// The core checks the key holds the public key that belongs to it.
+		slhPublic, err = SLHDSA128PublicKey(cfg.SLHDSA128SecretKey)
+		if err != nil {
+			return nil, fmt.Errorf("vouch: SLH-DSA-SHA2-128s key: %w", err)
+		}
+		slhSecret = append([]byte{}, cfg.SLHDSA128SecretKey...)
+	}
+
 	return &Signer{
-		did:            cfg.DID,
-		defaultExpiry:  expiry,
-		ed25519Private: edPriv,
-		ed25519Public:  edPub,
-		mldsaPrivate:   mlPriv,
-		mldsaPublic:    mlPub,
-		mldsa44Private: ml44Priv,
-		mldsa44Public:  ml44Pub,
+		did:             cfg.DID,
+		defaultExpiry:   expiry,
+		ed25519Private:  edPriv,
+		ed25519Public:   edPub,
+		mldsaPrivate:    mlPriv,
+		mldsaPublic:     mlPub,
+		mldsa44Private:  ml44Priv,
+		mldsa44Public:   ml44Pub,
+		slhdsa128Secret: slhSecret,
+		slhdsa128Public: slhPublic,
 	}, nil
 }
 

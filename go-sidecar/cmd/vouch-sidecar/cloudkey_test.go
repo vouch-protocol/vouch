@@ -207,19 +207,18 @@ func TestCloudFailureGivesAFixedAnswer(t *testing.T) {
 
 func TestCloudKeySettingsThatCannotWorkAreRefused(t *testing.T) {
 	for _, c := range []struct {
-		other          string
-		dev, hyb, sens bool
-		wantInText     string
+		hyb, sens  bool
+		wantInText string
 	}{
-		{other: "--key", wantInText: "--key"},
-		{other: keyEnv, wantInText: keyEnv},
-		{dev: true, wantInText: "--dev"},
 		{hyb: true, wantInText: "post-quantum"},
 		{sens: true, wantInText: "--sensitive"},
 	} {
-		if err := cloudKeyConflicts(c.other, c.dev, c.hyb, c.sens); err == nil || !strings.Contains(err.Error(), c.wantInText) {
+		if err := cloudKeyConflicts(c.hyb, c.sens); err == nil || !strings.Contains(err.Error(), c.wantInText) {
 			t.Fatalf("expected a refusal naming %s: %v", c.wantInText, err)
 		}
+	}
+	if err := cloudKeyConflicts(false, false); err != nil {
+		t.Fatalf("a plain cloud key was refused: %v", err)
 	}
 	for spec, want := range map[string]string{
 		"azure:https://v.vault.azure.net/keys/k": "Ed25519",

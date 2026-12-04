@@ -22,7 +22,6 @@
 package robotics
 
 import (
-	"errors"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -54,38 +53,14 @@ type BuildEmbodimentOptions struct {
 // embodiment to the body the agent left, forming the chain. ValidSeconds, when
 // positive, bounds the active window (used by fork detection).
 func BuildEmbodiment(agentSigner *signer.Signer, opts BuildEmbodimentOptions) (map[string]any, error) {
-	if opts.AgentDID == "" || opts.BodyDID == "" || opts.BodyHardwareRoot == "" {
-		return nil, errors.New("robotics: agent_did, body_did, and body_hardware_root are required")
+	p := map[string]any{
+		"agentDid": opts.AgentDID, "body": opts.BodyDID, "bodyHardwareRoot": opts.BodyHardwareRoot,
+		"fromBody": optStr(opts.FromBody),
 	}
-
-	issued := opts.EmbodiedAt
-	if issued.IsZero() {
-		issued = time.Now().UTC()
-	}
-
-	subject := map[string]any{
-		"id":               opts.AgentDID,
-		"body":             opts.BodyDID,
-		"bodyHardwareRoot": opts.BodyHardwareRoot,
-	}
-	if opts.FromBody != "" {
-		subject["fromBody"] = opts.FromBody
-	}
-
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"type":              []any{"VerifiableCredential", EmbodimentType},
-		"issuer":            opts.AgentDID,
-		"validFrom":         iso(issued),
-		"credentialSubject": subject,
-	}
-	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+	if _, err := windowArgs(p, opts.EmbodiedAt, opts.ValidSeconds, "embodiedAt"); err != nil {
 		return nil, err
 	}
-	if opts.ValidSeconds > 0 {
-		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
-	}
-	return agentSigner.AttachProof(cred)
+	return build(agentSigner, "build_embodiment", withParams(p))
 }
 
 // VerifyEmbodimentOptions configures VerifyEmbodiment. A non-nil
@@ -102,21 +77,15 @@ type VerifyEmbodimentOptions struct {
 // and bodyHardwareRoot non-empty (and pinned, when BodyHardwareRoots is given).
 // Returns (ok, subject).
 func VerifyEmbodiment(cred map[string]any, agentKeys Keys, opts VerifyEmbodimentOptions) (bool, map[string]any) {
-	r := verifyBound(cred, agentKeys, EmbodimentType, WindowFromRequired, opts.Now)
-	if !selfAttested(r) {
-		return false, nil
-	}
-	body := nonEmptyStr(r.Subject, "body")
-	root := nonEmptyStr(r.Subject, "bodyHardwareRoot")
-	if body == "" || root == "" {
-		return false, nil
-	}
+	extra := map[string]any{}
 	if opts.BodyHardwareRoots != nil {
-		if want, ok := opts.BodyHardwareRoots[body]; !ok || want != root {
-			return false, nil
+		roots := map[string]any{}
+		for b, r := range opts.BodyHardwareRoots {
+			roots[b] = r
 		}
+		extra["bodyHardwareRoots"] = roots
 	}
-	return true, r.Subject
+	return paramsSubject("verify_embodiment_params", cred, agentKeys, opts.Now, extra)
 }
 
 // VerifyContinuityChainOptions configures VerifyContinuityChain. An empty
@@ -136,48 +105,33 @@ type VerifyContinuityChainOptions struct {
 // last link at Now. The verified links are then checked for forks. Returns
 // (ok, currentBody).
 func VerifyContinuityChain(embodiments []map[string]any, agentKeys Keys, opts VerifyContinuityChainOptions) (bool, string) {
-	now := opts.Now
-	if now.IsZero() {
-		now = time.Now().UTC()
+	var first map[string]any
+	if len(embodiments) > 0 {
+		first = embodiments[0]
 	}
-	expectedFrom := opts.OriginBody
-	currentBody := opts.OriginBody
-	agent := ""
-	var prevStart *time.Time
-	for i, embodiment := range embodiments {
-		at := now
-		if i+1 < len(embodiments) {
-			t, ok := TimeOf(embodiments[i+1]["validFrom"])
-			if !ok {
-				return false, ""
-			}
-			at = t
-		}
-		ok, subject := VerifyEmbodiment(embodiment, agentKeys, VerifyEmbodimentOptions{BodyHardwareRoots: opts.BodyHardwareRoots, Now: at})
-		if !ok {
-			return false, ""
-		}
-		id, _ := subject["id"].(string)
-		if agent == "" {
-			agent = id
-		} else if id != agent {
-			return false, ""
-		}
-		t, ok := TimeOf(embodiment["validFrom"])
-		if !ok || (prevStart != nil && t.Before(*prevStart)) {
-			return false, ""
-		}
-		prevStart = &t
-		if expectedFrom != "" && subject["fromBody"] != expectedFrom {
-			return false, ""
-		}
-		currentBody, _ = subject["body"].(string)
-		expectedFrom = currentBody
-	}
-	if ok, _ := CheckNoFork(embodiments); !ok {
+	req, ok := singleKey(first, agentKeys, "agentPublicKey")
+	if !ok {
 		return false, ""
 	}
-	return true, currentBody
+	params := map[string]any{"embodiments": anyMaps(embodiments), "originBody": optStr(opts.OriginBody)}
+	if did, ok := req["issuerDid"]; ok {
+		params["agentDid"] = did
+	}
+	if opts.BodyHardwareRoots != nil {
+		roots := map[string]any{}
+		for b, r := range opts.BodyHardwareRoots {
+			roots[b] = r
+		}
+		params["bodyHardwareRoots"] = roots
+	}
+	res, err := rcallObject("verify_continuity_chain", map[string]any{
+		"params": params, "agentPublicKey": req["agentPublicKey"], "now": nowArg(opts.Now),
+	})
+	if err != nil || res["ok"] != true {
+		return false, ""
+	}
+	body, _ := res["currentBody"].(string)
+	return true, body
 }
 
 // ---------------------------------------------------------------------------
@@ -195,53 +149,18 @@ type ForkConflict struct {
 // validUntil (a missing validUntil is treated as open-ended). Two embodiments on
 // different bodies whose windows overlap are a fork. Returns (ok, conflict) where
 // conflict, when non-nil, names the two conflicting bodies.
-func CheckNoFork(embodiments []map[string]any) (bool, *ForkConflict) {
-	type window struct {
-		body    string
-		start   time.Time
-		end     time.Time
-		openEnd bool
+//
+// Optional limits raise or lower the input limit; a longer history is checked
+// with ForkSegmentChecker.
+func CheckNoFork(embodiments []map[string]any, limits ...Limits) (bool, *ForkConflict) {
+	res, err := rcallObjectLimited("check_no_fork", map[string]any{"params": map[string]any{"embodiments": anyMaps(embodiments)}}, firstLimits(limits))
+	if err != nil {
+		return false, nil
 	}
-	windows := make([]window, 0, len(embodiments))
-	for _, embodiment := range embodiments {
-		subject, _ := embodiment["credentialSubject"].(map[string]any)
-		body, _ := subject["body"].(string)
-		start, ok := TimeOf(embodiment["validFrom"])
-		if body == "" || !ok {
-			return false, nil
-		}
-		w := window{body: body, start: start.UTC(), openEnd: true}
-		// A present end must be a strict time; only an absent end is open-ended.
-		if endRaw, present := embodiment["validUntil"]; present {
-			end, ok := TimeOf(endRaw)
-			if !ok {
-				return false, nil
-			}
-			w.end = end.UTC()
-			w.openEnd = false
-		}
-		windows = append(windows, w)
+	if c, ok := res["conflict"].(map[string]any); ok {
+		a, _ := c["bodyA"].(string)
+		b, _ := c["bodyB"].(string)
+		return false, &ForkConflict{BodyA: a, BodyB: b}
 	}
-
-	for i := 0; i < len(windows); i++ {
-		for j := i + 1; j < len(windows); j++ {
-			if windows[i].body == windows[j].body {
-				continue
-			}
-			if overlaps(windows[i].start, windows[i].end, windows[i].openEnd,
-				windows[j].start, windows[j].end, windows[j].openEnd) {
-				return false, &ForkConflict{BodyA: windows[i].body, BodyB: windows[j].body}
-			}
-		}
-	}
-	return true, nil
-}
-
-// overlaps reports whether two half-open intervals [start, end) overlap, where an
-// open end (openEnd true) is +infinity. A clean handover sets one window's end to
-// the next window's start, which does not overlap.
-func overlaps(startA, endA time.Time, openA bool, startB, endB time.Time, openB bool) bool {
-	aBeforeB := !openA && !endA.After(startB)
-	bBeforeA := !openB && !endB.After(startA)
-	return !(aBeforeB || bBeforeA)
+	return res["ok"] == true, nil
 }

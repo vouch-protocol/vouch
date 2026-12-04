@@ -20,6 +20,7 @@ package core
 #cgo LDFLAGS: ${SRCDIR}/../../lib/libvouch_core_uniffi.a
 #cgo linux LDFLAGS: -lm -ldl -lpthread -lrt -lgcc_s -lutil -lc
 #cgo darwin LDFLAGS: -framework Security -framework CoreFoundation -lc -lm
+#cgo windows LDFLAGS: -lws2_32 -luserenv -lbcrypt -lntdll -ladvapi32 -lkernel32
 #include <stdlib.h>
 #include <string.h>
 #include "vouch_core.h"
@@ -202,35 +203,98 @@ func CheckStructureOnly(request any) ([]byte, error) {
 // (for example "ed25519Seed"); the request text holding them is wiped after
 // the call, and the core wipes its own copies.
 func IssueCredential(request map[string]any, secrets map[string][]byte) ([]byte, error) {
+	if len(secrets) == 0 {
+		b, err := Marshal(request)
+		if err != nil {
+			return nil, err
+		}
+		return call1raw(C.vouch_fn1(C.vouch_issue_credential), b, true)
+	}
+	b, err := withSecrets(request, secrets)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(b)
+	return call1raw(C.vouch_fn1(C.vouch_issue_credential), b, true)
+}
+
+// ---------------------------------------------------------------------------
+// SLH-DSA-SHA2-128s (FIPS 205), the signature of slhdsa128-jcs-2024
+// ---------------------------------------------------------------------------
+
+// withSecrets splices base64 secrets into a JSON object request. The caller
+// clears the returned buffer.
+func withSecrets(request map[string]any, secrets map[string][]byte) ([]byte, error) {
 	b, err := Marshal(request)
 	if err != nil {
 		return nil, err
 	}
-	if len(secrets) > 0 {
-		if len(b) < 2 || b[len(b)-1] != '}' {
-			return nil, errors.New("vouch core: the request must be a JSON object")
-		}
-		buf := make([]byte, 0, len(b)+256*len(secrets))
-		buf = append(buf, b[:len(b)-1]...)
-		first := len(b) == 2
-		for name, value := range secrets {
-			if !first {
-				buf = append(buf, ',')
-			}
-			first = false
-			key, _ := json.Marshal(name)
-			buf = append(buf, key...)
-			buf = append(buf, ':', '"')
-			start := len(buf)
-			buf = append(buf, make([]byte, base64.StdEncoding.EncodedLen(len(value)))...)
-			base64.StdEncoding.Encode(buf[start:], value)
-			buf = append(buf, '"')
-		}
-		buf = append(buf, '}')
-		defer clear(buf)
-		b = buf
+	if len(b) < 2 || b[len(b)-1] != '}' {
+		return nil, errors.New("vouch core: the request must be a JSON object")
 	}
-	return call1raw(C.vouch_fn1(C.vouch_issue_credential), b, true)
+	buf := make([]byte, 0, len(b)+256*len(secrets))
+	buf = append(buf, b[:len(b)-1]...)
+	first := len(b) == 2
+	for name, value := range secrets {
+		if !first {
+			buf = append(buf, ',')
+		}
+		first = false
+		key, _ := json.Marshal(name)
+		buf = append(buf, key...)
+		buf = append(buf, ':', '"')
+		start := len(buf)
+		buf = append(buf, make([]byte, base64.StdEncoding.EncodedLen(len(value)))...)
+		base64.StdEncoding.Encode(buf[start:], value)
+		buf = append(buf, '"')
+	}
+	buf = append(buf, '}')
+	return buf, nil
+}
+
+// Slhdsa128Generate makes an SLH-DSA-SHA2-128s key pair
+// (vouch_slhdsa128_generate): JSON {"publicKey", "secretKey",
+// "publicKeyMultibase"}.
+func Slhdsa128Generate() ([]byte, error) {
+	return call1raw(C.vouch_fn1(C.vouch_slhdsa128_generate), []byte("{}"), false)
+}
+
+// Slhdsa128PublicKey is the public half of a secret key
+// (vouch_slhdsa128_public_key): JSON {"publicKey", "publicKeyMultibase"}. A
+// secret key that does not hold its own public key is refused. The request
+// text holding the key is wiped after the call.
+func Slhdsa128PublicKey(secretKey []byte) ([]byte, error) {
+	b, err := withSecrets(map[string]any{}, map[string][]byte{"secretKey": secretKey})
+	if err != nil {
+		return nil, err
+	}
+	defer clear(b)
+	return call1raw(C.vouch_fn1(C.vouch_slhdsa128_public_key), b, true)
+}
+
+// Slhdsa128Sign signs a message (vouch_slhdsa128_sign): JSON {"signature"}
+// (base64, 7856 bytes). The request text holding the key is wiped after the
+// call, and the core wipes its own copies.
+func Slhdsa128Sign(secretKey, message []byte) ([]byte, error) {
+	b, err := withSecrets(
+		map[string]any{"message": base64.StdEncoding.EncodeToString(message)},
+		map[string][]byte{"secretKey": secretKey},
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(b)
+	return call1raw(C.vouch_fn1(C.vouch_slhdsa128_sign), b, true)
+}
+
+// Slhdsa128Verify checks a signature (vouch_slhdsa128_verify): JSON
+// {"valid"}. A key or a signature of the wrong length is not valid.
+func Slhdsa128Verify(publicKey, message, signature []byte) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_slhdsa128_verify), map[string]any{
+		"publicKey": base64.StdEncoding.EncodeToString(publicKey),
+		"message":   base64.StdEncoding.EncodeToString(message),
+		"signature": base64.StdEncoding.EncodeToString(signature),
+	})
 }
 
 // DelegationLinks builds the delegation links for signing an intent under a
@@ -263,12 +327,6 @@ func ValidateDelegationChain(requestJSON []byte) ([]byte, error) {
 // (vouch_normalize_trusted_root).
 func NormalizeTrustedRoot(request any) ([]byte, error) {
 	return call1(C.vouch_fn1(C.vouch_normalize_trusted_root), request)
-}
-
-// DefaultTrustedRoots is the roots a verifier uses when the caller names
-// none (vouch_default_trusted_roots).
-func DefaultTrustedRoots(request any) ([]byte, error) {
-	return call1(C.vouch_fn1(C.vouch_default_trusted_roots), request)
 }
 
 // LineageRules runs one heartbeat lineage rule (vouch_lineage_rules).
@@ -471,4 +529,72 @@ func Version() string {
 	}
 	defer C.vouch_string_free(out)
 	return C.GoString(out)
+}
+
+// ---------------------------------------------------------------------------
+// Robotics
+// ---------------------------------------------------------------------------
+
+// Robotics runs one robotics facade of the core (vouch_robotics_call):
+// name is the facade (for example "verify_robot_identity"), request holds
+// its arguments in camelCase (bytes as standard base64, JSON arguments as
+// JSON values, an optional "now"; the host clock otherwise). The answer is
+// JSON text. The C copy of the request, which may hold a seed, is wiped.
+func Robotics(name string, request any) ([]byte, error) {
+	b, err := Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	n, err := cText([]byte(name))
+	if err != nil {
+		return nil, err
+	}
+	defer C.free(unsafe.Pointer(n))
+	r, err := cText(b)
+	if err != nil {
+		return nil, err
+	}
+	var cerr *C.char
+	out := C.vouch_call2(C.vouch_fn2(C.vouch_robotics_call), n, r, &cerr)
+	wipeFree(r, len(b))
+	for i := range b {
+		b[i] = 0
+	}
+	return take(out, cerr)
+}
+
+// RoboticsLimited is Robotics with the host's limits for the log and history
+// facades (the black-box, safety and perception log checks, the fork check
+// and their segment entry points): maxInputBytes and maxItems, from the
+// operator's policy (vouch-policy.json "robotics"). 0 keeps the default (64
+// MiB and 1,000,000 items). The core refuses limits above its hard ceiling
+// (1 GiB and 50,000,000 items); a longer log is checked in segments.
+func RoboticsLimited(name string, request any, maxInputBytes, maxItems uint64) ([]byte, error) {
+	b, err := Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	n, err := cText([]byte(name))
+	if err != nil {
+		return nil, err
+	}
+	defer C.free(unsafe.Pointer(n))
+	r, err := cText(b)
+	if err != nil {
+		return nil, err
+	}
+	var cerr *C.char
+	out := C.vouch_robotics_call_limited(n, r, C.uint64_t(maxInputBytes), C.uint64_t(maxItems), &cerr)
+	wipeFree(r, len(b))
+	for i := range b {
+		b[i] = 0
+	}
+	return take(out, cerr)
+}
+
+// StatusListRules runs one BitstringStatusList rule of the core
+// (vouch_status_list_rules): {"op": "keysNeeded" | "validate" | "bit" |
+// "decode", ...} to its JSON answer.
+func StatusListRules(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_status_list_rules), request)
 }

@@ -246,14 +246,8 @@ func TestGrantPostQuantumMembers(t *testing.T) {
 	grant, _ := root.Sign(SignOptions{Intent: map[string]any{
 		"action": "read", "target": "t", "resource": "https://x/a", "delegatee": leaf.DID(),
 	}, ValidSeconds: 600})
-	composite, err := BuildHybridDataIntegrityProof(grant, BuildHybridProofOptions{
-		Ed25519PrivateKey: root.ed25519Private, MLDSA44PrivateKey: root.mldsa44Private,
-		VerificationMethod: root.VerificationMethodID(),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	grant["proof"] = proofToMap(composite)
+	// The grant's composite proof carries two valid signatures.
+	grant["proof"] = buildCompositeProofForTest(t, grant, root.ed25519Private, root.mldsa44Private, root.VerificationMethodID())
 	cred, err = leaf.Sign(SignOptions{Intent: map[string]any{
 		"action": "read", "target": "t", "resource": "https://x/a",
 	}, ParentCredential: grant})

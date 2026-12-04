@@ -77,6 +77,12 @@ type SignOptions struct {
 	// (Specification §11.2). When non-nil, it is attached to the credential
 	// as the `credentialStatus` property.
 	CredentialStatus map[string]any
+
+	// PostQuantumSuites, for SignHybrid, names the post-quantum proofs of
+	// the proof set: mldsa44-jcs-2024, slhdsa128-jcs-2024 or both. nil means
+	// the ML-DSA-44 proof, plus the SLH-DSA proof when the signer holds an
+	// SLH-DSA key. The Ed25519 proof is always there.
+	PostQuantumSuites []string
 }
 
 // Sign issues a Verifiable Credential with a Data Integrity proof using the
@@ -216,37 +222,136 @@ func (s *Signer) AttachHybridProof(credential map[string]any) (map[string]any, e
 	return credential, nil
 }
 
+// HasSLHDSA128Key reports whether this signer holds an SLH-DSA-SHA2-128s key.
+func (s *Signer) HasSLHDSA128Key() bool { return s.slhdsa128Secret != nil }
+
+// PublicKeySLHDSA128 returns the signer's SLH-DSA-SHA2-128s public key (32
+// bytes), or nil when it holds none.
+func (s *Signer) PublicKeySLHDSA128() []byte {
+	if s.slhdsa128Public == nil {
+		return nil
+	}
+	return append([]byte{}, s.slhdsa128Public...)
+}
+
+// PublicKeySLHDSA128Multikey returns the SLH-DSA-SHA2-128s public key as a
+// Multikey string ("u", base64url).
+func (s *Signer) PublicKeySLHDSA128Multikey() (string, error) {
+	if s.slhdsa128Public == nil {
+		return "", errors.New("vouch: this signer holds no SLH-DSA-SHA2-128s key")
+	}
+	return EncodeSLHDSA128Public(s.slhdsa128Public)
+}
+
+// SLHDSA128VerificationMethodID returns the verification method ID of this
+// signer's SLH-DSA key, the #key-3 slot alongside the Ed25519 #key-1 entry.
+func (s *Signer) SLHDSA128VerificationMethodID() string {
+	return SLHDSA128VerificationMethodFor(s.VerificationMethodID())
+}
+
+// postQuantumSuites is the post-quantum proofs a proof set gets: the ones
+// named, else ML-DSA-44 plus SLH-DSA when this signer holds that key.
+func (s *Signer) postQuantumSuites(named []string) (ml, slh bool, err error) {
+	if named == nil {
+		return true, s.HasSLHDSA128Key(), nil
+	}
+	bad := errors.New("vouch: PostQuantumSuites names the post-quantum proofs: mldsa44-jcs-2024, slhdsa128-jcs-2024 or both")
+	if len(named) == 0 {
+		return false, false, bad
+	}
+	for _, suite := range named {
+		switch {
+		case suite == CryptosuiteMLDSA44Jcs2024 && !ml:
+			ml = true
+		case suite == CryptosuiteSLHDSA128Jcs2024 && !slh:
+			slh = true
+		default:
+			return false, false, bad
+		}
+	}
+	if slh && !s.HasSLHDSA128Key() {
+		return false, false, errors.New("vouch: this signer holds no SLH-DSA-SHA2-128s key")
+	}
+	return ml, slh, nil
+}
+
+// AttachProofSet signs an already-built credential with a proof set: the
+// eddsa-jcs-2022 proof and the post-quantum proofs named in suites
+// (mldsa44-jcs-2024, slhdsa128-jcs-2024 or both). With no suites it is the
+// ML-DSA-44 proof, plus the SLH-DSA proof when this signer holds that key.
+func (s *Signer) AttachProofSet(credential map[string]any, suites ...string) (map[string]any, error) {
+	if s.signFunc != nil {
+		return nil, errors.New("vouch: AttachProofSet needs the raw keys and is not available for a backend Signer")
+	}
+	var named []string
+	if len(suites) > 0 {
+		named = suites
+	}
+	ml, slh, err := s.postQuantumSuites(named)
+	if err != nil {
+		return nil, err
+	}
+	opts := BuildDualProofOptions{
+		Ed25519PrivateKey:           s.ed25519Private,
+		Ed25519VerificationMethod:   s.VerificationMethodID(),
+		MLDSA44VerificationMethod:   s.MLDSA44VerificationMethodID(),
+		SLHDSA128VerificationMethod: s.SLHDSA128VerificationMethodID(),
+	}
+	if ml {
+		opts.MLDSA44PrivateKey = s.mldsa44Private
+	}
+	if slh {
+		opts.SLHDSA128SecretKey = s.slhdsa128Secret
+	}
+	proof, err := BuildProofSet(credential, opts)
+	if err != nil {
+		return nil, fmt.Errorf("attach proof set: %w", err)
+	}
+	credential["proof"] = proof
+	return credential, nil
+}
+
 // SignHybrid issues a credential under the post-quantum profile: a proof set
-// of two separate proofs, eddsa-jcs-2022 and mldsa44-jcs-2024, over the same
-// document (Specification §13.2).
+// of separate proofs, eddsa-jcs-2022 and mldsa44-jcs-2024, over the same
+// document (Specification §13.2). A signer that holds an SLH-DSA-SHA2-128s
+// key adds an slhdsa128-jcs-2024 proof as a third member; opts.PostQuantumSuites
+// chooses the post-quantum proofs by name instead.
 func (s *Signer) SignHybrid(opts SignOptions) (map[string]any, error) {
 	if s.signFunc != nil {
 		return nil, errors.New("vouch: SignHybrid is not supported for a backend Signer")
 	}
-	if s.mldsa44Private == nil || s.mldsa44Public == nil {
+	ml, slh, err := s.postQuantumSuites(opts.PostQuantumSuites)
+	if err != nil {
+		return nil, err
+	}
+	if ml && (s.mldsa44Private == nil || s.mldsa44Public == nil) {
 		return nil, errors.New("vouch: this signer has no ML-DSA-44 key")
 	}
 	request, err := s.issueRequest(opts)
 	if err != nil {
 		return nil, err
 	}
-	secret, err := s.mldsa44Private.MarshalBinary()
-	if err != nil {
-		return nil, fmt.Errorf("marshal ML-DSA-44 private: %w", err)
-	}
-	defer clear(secret)
-	public, err := s.mldsa44Public.MarshalBinary()
-	if err != nil {
-		return nil, fmt.Errorf("marshal ML-DSA-44 public: %w", err)
-	}
 	seed := s.ed25519Private.Seed()
 	defer clear(seed)
+	secrets := map[string][]byte{"ed25519Seed": seed}
+	if ml {
+		secret, err := s.mldsa44Private.MarshalBinary()
+		if err != nil {
+			return nil, fmt.Errorf("marshal ML-DSA-44 private: %w", err)
+		}
+		defer clear(secret)
+		public, err := s.mldsa44Public.MarshalBinary()
+		if err != nil {
+			return nil, fmt.Errorf("marshal ML-DSA-44 public: %w", err)
+		}
+		secrets["mldsa44SecretKey"] = secret
+		secrets["mldsa44PublicKey"] = public
+	}
+	if slh {
+		secrets["slhdsa128SecretKey"] = s.slhdsa128Secret
+	}
 	request["postQuantum"] = true
-	return issue(request, map[string][]byte{
-		"ed25519Seed":      seed,
-		"mldsa44SecretKey": secret,
-		"mldsa44PublicKey": public,
-	})
+	return issue(request, secrets)
 }
 
 // issueRequest is the core's issuance request for opts (no keys).
@@ -286,10 +391,42 @@ func (s *Signer) issueRequest(opts SignOptions) (map[string]any, error) {
 	if opts.CredentialStatus != nil {
 		request["credentialStatus"] = opts.CredentialStatus
 	}
-	if err := plainJSON(request); err != nil {
-		return nil, errors.New(parentNotPlainJSON)
+	if err := requestPlainJSON(request); err != nil {
+		return nil, err
 	}
 	return request, nil
+}
+
+// requestPlainJSON checks that a signing request has a JSON form, and
+// blames the part that has none: the intent, the parent grant, or another
+// field.
+func requestPlainJSON(request map[string]any) error {
+	if err := plainJSON(request["intent"]); err != nil {
+		return notPlainJSONError("the intent", err)
+	}
+	if parent, has := request["parentCredential"]; has {
+		if err := plainJSON(parent); err != nil {
+			return errors.New(parentNotPlainJSON)
+		}
+	}
+	if err := plainJSON(request); err != nil {
+		return notPlainJSONError("the request", err)
+	}
+	return nil
+}
+
+// notPlainJSONError names what has no JSON form and why.
+func notPlainJSONError(what string, err error) error {
+	var e *notPlainJSON
+	if errors.As(err, &e) {
+		switch e.kind {
+		case "ValueError":
+			return fmt.Errorf("vouch: %s is not plain JSON: NaN and Infinity are not permitted", what)
+		case "UnicodeEncodeError":
+			return fmt.Errorf("vouch: %s is not plain JSON: its text is not valid UTF-8", what)
+		}
+	}
+	return fmt.Errorf("vouch: %s is not plain JSON: it holds a value with no JSON form", what)
 }
 
 // timeNow is the signer's clock (tests set it).
@@ -335,8 +472,8 @@ func DelegationLinks(parent any, intent map[string]any, agentDID string) ([]map[
 		return nil, errors.New("the intent must be an object")
 	}
 	request := map[string]any{"parentCredential": parent, "intent": intent, "signerDid": agentDID}
-	if err := plainJSON(request); err != nil {
-		return nil, errors.New(parentNotPlainJSON)
+	if err := requestPlainJSON(request); err != nil {
+		return nil, err
 	}
 	answer, err := core.DelegationLinks(request)
 	if err != nil {

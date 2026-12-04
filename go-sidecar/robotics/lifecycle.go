@@ -20,10 +20,7 @@
 package robotics
 
 import (
-	"bytes"
 	"crypto/ed25519"
-	"errors"
-	"strings"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -68,38 +65,19 @@ func credentialIDOr(id string) (string, error) {
 // owner to ToOwner. The signer is the current owner; FromOwner defaults to the
 // signer's DID. PrevTransferID links this transfer to the previous one's id.
 func BuildOwnershipTransfer(s *signer.Signer, opts BuildOwnershipTransferOptions) (map[string]any, error) {
-	if opts.RobotDID == "" || opts.ToOwner == "" {
-		return nil, errors.New("robotics: robot_did and to_owner are required")
+	id, err := credentialIDOr(opts.CredentialID)
+	if err != nil {
+		return nil, err
 	}
 	issued := opts.TransferredAt
 	if issued.IsZero() {
 		issued = time.Now().UTC()
 	}
-	seller := opts.FromOwner
-	if seller == "" {
-		seller = s.DID()
-	}
-	id, err := credentialIDOr(opts.CredentialID)
-	if err != nil {
-		return nil, err
-	}
-	subject := map[string]any{
-		"id":        opts.RobotDID,
-		"fromOwner": seller,
-		"toOwner":   opts.ToOwner,
-	}
-	if opts.PrevTransferID != "" {
-		subject["prevTransferId"] = opts.PrevTransferID
-	}
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"id":                id,
-		"type":              []any{"VerifiableCredential", OwnershipTransferType},
-		"issuer":            s.DID(),
-		"validFrom":         iso(issued),
-		"credentialSubject": subject,
-	}
-	return s.AttachProof(cred)
+	return build(s, "build_ownership_transfer", withParams(map[string]any{
+		"issuerDid": s.DID(), "robotDid": opts.RobotDID, "toOwner": opts.ToOwner,
+		"fromOwner": optStr(opts.FromOwner), "prevTransferId": optStr(opts.PrevTransferID),
+		"credentialId": id, "validFrom": iso(issued),
+	}))
 }
 
 // VerifyOwnershipTransfer verifies a transfer: the proof bound to the issuer,
@@ -108,18 +86,12 @@ func BuildOwnershipTransfer(s *signer.Signer, opts BuildOwnershipTransferOptions
 // host clock), and, when robotDID is not "", the transfer is for that robot.
 // ownerKeys is a {owner DID: key} source (or the bare key of a did:key owner).
 func VerifyOwnershipTransfer(cred map[string]any, ownerKeys Keys, robotDID string, now time.Time) (bool, map[string]any) {
-	r := verifyBound(cred, ownerKeys, OwnershipTransferType, WindowFromRequired, now)
-	if !r.OK {
+	req, ok := singleKey(cred, ownerKeys, "publicKey")
+	if !ok {
 		return false, nil
 	}
-	sub := r.Subject
-	if nonEmptyStr(sub, "toOwner") == "" || nonEmptyStr(sub, "fromOwner") != r.Issuer || nonEmptyStr(sub, "id") == "" {
-		return false, nil
-	}
-	if robotDID != "" && sub["id"] != robotDID {
-		return false, nil
-	}
-	return true, sub
+	return verifiedSubject("verify_ownership_transfer", with(req,
+		"credential", jsonOrEmpty(cred), "robotDid", optStr(robotDID), "now", nowArg(now)), cred)
 }
 
 // VerifyCustodyChainOptions configures VerifyCustodyChain. RobotDID and
@@ -144,33 +116,15 @@ func VerifyCustodyChain(transfers []map[string]any, publicKeys map[string]ed2551
 	if opts.RobotDID == "" || opts.OriginOwner == "" {
 		return false, ""
 	}
-	expectedFrom := opts.OriginOwner
-	currentOwner := opts.OriginOwner
-	prevID := ""
-	var prevTime *time.Time
-	for i, transfer := range transfers {
-		keys := KeyMap(publicKeys)
-		keys.Pinned = expectedFrom
-		ok, subject := VerifyOwnershipTransfer(transfer, keys, opts.RobotDID, opts.Now)
-		if !ok {
-			return false, ""
-		}
-		if subject["fromOwner"] != expectedFrom {
-			return false, ""
-		}
-		t, ok := TimeOf(transfer["validFrom"])
-		if !ok || (prevTime != nil && t.Before(*prevTime)) {
-			return false, ""
-		}
-		if i > 0 && (prevID == "" || subject["prevTransferId"] != prevID) {
-			return false, ""
-		}
-		prevID = nonEmptyStr(transfer, "id")
-		prevTime = &t
-		currentOwner, _ = subject["toOwner"].(string)
-		expectedFrom = currentOwner
+	res, err := rcallObject("verify_custody_chain", map[string]any{"now": nowArg(opts.Now), "params": map[string]any{
+		"transfers": anyMaps(transfers), "publicKeys": pubMap(publicKeys),
+		"robotDid": opts.RobotDID, "originOwner": opts.OriginOwner,
+	}})
+	if err != nil || res["ok"] != true {
+		return false, ""
 	}
-	return true, currentOwner
+	owner, _ := res["currentOwner"].(string)
+	return true, owner
 }
 
 // ---------------------------------------------------------------------------
@@ -190,45 +144,14 @@ type BuildKeyRotationOptions struct {
 // (old) key authorizes a new key. Signed by the old key, so anyone trusting the
 // old key can trust the new one. The issuer is the robot DID.
 func BuildKeyRotation(oldKeySigner *signer.Signer, opts BuildKeyRotationOptions) (map[string]any, error) {
-	if opts.NewKeyMultibase == "" {
-		return nil, errors.New("robotics: new_key_multibase is required")
-	}
 	issued := opts.RotatedAt
 	if issued.IsZero() {
 		issued = time.Now().UTC()
 	}
-	previousKey, err := oldKeySigner.PublicKeyMultikey()
-	if err != nil {
-		return nil, err
-	}
-	subject := map[string]any{
-		"id":          opts.RobotDID,
-		"previousKey": previousKey,
-		"newKey":      opts.NewKeyMultibase,
-	}
-	if opts.Reason != "" {
-		subject["reason"] = opts.Reason
-	}
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"type":              []any{"VerifiableCredential", KeyRotationType},
-		"issuer":            opts.RobotDID,
-		"validFrom":         iso(issued),
-		"credentialSubject": subject,
-	}
-	return oldKeySigner.AttachProof(cred)
-}
-
-func multikeyRaw(v any) []byte {
-	s, ok := v.(string)
-	if !ok || !strings.HasPrefix(s, "z") {
-		return nil
-	}
-	alg, raw, err := signer.MultikeyDecode(s)
-	if err != nil || alg != "Ed25519" || len(raw) != ed25519.PublicKeySize {
-		return nil
-	}
-	return raw
+	return build(oldKeySigner, "build_key_rotation", withParams(map[string]any{
+		"robotDid": opts.RobotDID, "newKey": opts.NewKeyMultibase, "reason": optStr(opts.Reason),
+		"validFrom": iso(issued),
+	}))
 }
 
 // trustedKeyFor picks the key keys trust for did without the did:key rules
@@ -252,30 +175,20 @@ func trustedKeyFor(keys Keys, did string) ed25519.PublicKey {
 // must decode and differ. When robotDID is not "", the rotation must be for
 // that robot. Returns (ok, subject) with newKey the authorized successor.
 func VerifyKeyRotation(cred map[string]any, oldKeys Keys, robotDID string, now time.Time) (bool, map[string]any) {
+	if cred == nil {
+		return false, nil
+	}
 	issuer := IssuerID(cred["issuer"])
 	if issuer == "" {
 		return false, nil
 	}
 	trusted := trustedKeyFor(oldKeys, issuer)
-	if len(trusted) != ed25519.PublicKeySize {
+	if trusted == nil {
 		return false, nil
 	}
-	sub, _ := cred["credentialSubject"].(map[string]any)
-	if !bytes.Equal(multikeyRaw(sub["previousKey"]), trusted) {
-		return false, nil
-	}
-	r := verifyBound(cred, KeyFor(issuer, trusted), KeyRotationType, WindowFromRequired, now)
-	if !selfAttested(r) {
-		return false, nil
-	}
-	if robotDID != "" && robotDID != r.Issuer {
-		return false, nil
-	}
-	next := multikeyRaw(r.Subject["newKey"])
-	if next == nil || bytes.Equal(next, trusted) {
-		return false, nil
-	}
-	return true, r.Subject
+	return verifiedSubject("verify_key_rotation", map[string]any{
+		"credential": cred, "oldPublicKey": b64(trusted), "robotDid": optStr(robotDID), "now": nowArg(now),
+	}, cred)
 }
 
 // VerifyKeyHistory verifies an ordered list of key rotations forms one linear
@@ -285,37 +198,14 @@ func VerifyKeyRotation(cred map[string]any, oldKeys Keys, robotDID string, now t
 // no earlier than the one before; a key that appears twice (a fork or a cycle)
 // is refused. Returns (ok, currentKey).
 func VerifyKeyHistory(rotations []map[string]any, originKeyMultibase string, robotDID string, now time.Time) (bool, string) {
-	origin := multikeyRaw(originKeyMultibase)
-	if origin == nil {
+	res, err := rcallObject("verify_key_history", map[string]any{"now": nowArg(now), "params": map[string]any{
+		"rotations": anyMaps(rotations), "originKey": originKeyMultibase, "robotDid": optStr(robotDID),
+	}})
+	if err != nil || res["ok"] != true {
 		return false, ""
 	}
-	currentKey := originKeyMultibase
-	currentRaw := origin
-	seen := map[string]bool{string(origin): true}
-	pinned := robotDID
-	var prevTime *time.Time
-	for _, rotation := range rotations {
-		ok, subject := VerifyKeyRotation(rotation, BareKey(currentRaw), pinned, now)
-		if !ok {
-			return false, ""
-		}
-		if pinned == "" {
-			pinned, _ = subject["id"].(string)
-		}
-		t, ok := TimeOf(rotation["validFrom"])
-		if !ok || (prevTime != nil && t.Before(*prevTime)) {
-			return false, ""
-		}
-		prevTime = &t
-		next := multikeyRaw(subject["newKey"])
-		if next == nil || seen[string(next)] {
-			return false, ""
-		}
-		seen[string(next)] = true
-		currentRaw = next
-		currentKey, _ = subject["newKey"].(string)
-	}
-	return true, currentKey
+	key, _ := res["currentKey"].(string)
+	return true, key
 }
 
 // ---------------------------------------------------------------------------
@@ -338,35 +228,14 @@ type BuildDecommissionOptions struct {
 // is the owner or an authority; FinalDisposition records the outcome (for example
 // recycled, destroyed, or transferred to parts).
 func BuildDecommission(s *signer.Signer, opts BuildDecommissionOptions) (map[string]any, error) {
-	if opts.Reason == "" {
-		return nil, errors.New("robotics: reason is required")
+	p := map[string]any{
+		"issuerDid": s.DID(), "robotDid": opts.RobotDID, "reason": opts.Reason,
+		"finalDisposition": optStr(opts.FinalDisposition),
 	}
-	issued := opts.DecommissionedAt
-	if issued.IsZero() {
-		issued = time.Now().UTC()
-	}
-	subject := map[string]any{
-		"id":               opts.RobotDID,
-		"reason":           opts.Reason,
-		"decommissionedBy": s.DID(),
-	}
-	if opts.FinalDisposition != "" {
-		subject["finalDisposition"] = opts.FinalDisposition
-	}
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"type":              []any{"VerifiableCredential", DecommissionType},
-		"issuer":            s.DID(),
-		"validFrom":         iso(issued),
-		"credentialSubject": subject,
-	}
-	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+	if _, err := windowArgs(p, opts.DecommissionedAt, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	if opts.ValidSeconds > 0 {
-		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
-	}
-	return s.AttachProof(cred)
+	return build(s, "build_decommission", withParams(p))
 }
 
 // VerifyDecommissionOptions configures VerifyDecommission. A nil
@@ -382,36 +251,11 @@ type VerifyDecommissionOptions struct {
 // VerifyDecommission verifies a decommission credential bound to its issuer,
 // with decommissionedBy (when present) equal to the issuer. Returns (ok, subject).
 func VerifyDecommission(cred map[string]any, keys Keys, opts VerifyDecommissionOptions) (bool, map[string]any) {
-	r := VerifyRoboticsCredential(cred, keys, DecommissionType, VerifyOptions{
-		Window: WindowFromRequired, Now: opts.Now, TrustedIssuers: opts.TrustedAuthorities,
+	return paramsSubject("verify_decommission_params", cred, keys, opts.Now, map[string]any{
+		"robotDid": optStr(opts.RobotDID), "trustedAuthorities": setList(opts.TrustedAuthorities),
 	})
-	if !r.OK {
-		return false, nil
-	}
-	if by, present := r.Subject["decommissionedBy"]; present && by != r.Issuer {
-		return false, nil
-	}
-	if opts.RobotDID != "" && r.Subject["id"] != opts.RobotDID {
-		return false, nil
-	}
-	return true, r.Subject
 }
 
 // ---------------------------------------------------------------------------
 // Shared helpers
 // ---------------------------------------------------------------------------
-
-// verifyTyped verifies cred as expectedType bound to its issuer (see
-// VerifyRoboticsCredential) and returns (ok, credentialSubject).
-func verifyTyped(cred map[string]any, keys Keys, expectedType string, window Window, now time.Time) (bool, map[string]any) {
-	r := verifyBound(cred, keys, expectedType, window, now)
-	if !r.OK {
-		return false, nil
-	}
-	return true, r.Subject
-}
-
-func nonEmptyStr(m map[string]any, key string) string {
-	s, _ := m[key].(string)
-	return s
-}

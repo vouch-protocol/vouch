@@ -75,19 +75,19 @@ func everyPath(t *testing.T, cred map[string]any, holder *Signer, roots []string
 			t.Fatalf("%s: chain verdict %q, built %q", form, got, reason)
 		}
 		key := holder.PublicKeyEd25519()
-		ok, _, err := VerifyWith(c, WithPublicKey(key), WithTrustedRoots(roots...), WithoutReplayStore())
+		ok, _, err := VerifyWith(c, WithoutPinnedDidKey(), WithPublicKey(key), WithTrustedRoots(roots...), WithoutReplayStore())
 		if err != nil {
 			t.Fatalf("%s: VerifyWith: %v", form, err)
 		}
 		accepted = ok
 		paths := map[string]func() (bool, *CredentialPassport, error){
 			"VerifyWith (did:key, no key)": func() (bool, *CredentialPassport, error) {
-				return VerifyWith(c, WithTrustedRoots(roots...), WithoutReplayStore())
+				return VerifyWith(c, WithoutPinnedDidKey(), WithTrustedRoots(roots...), WithoutReplayStore())
 			},
 			"VerifyCredential": func() (bool, *CredentialPassport, error) {
 				return VerifyCredential(c, key, nowISO(), 30)
 			},
-			"Verify": func() (bool, *CredentialPassport, error) { return Verify(c, nil, 30) },
+			"Verify": func() (bool, *CredentialPassport, error) { return verifyAnyDidKey(c, nil, 30) },
 		}
 		for name, path := range paths {
 			got, _, err := path()
@@ -132,7 +132,7 @@ func TestACredentialWithAChainAndADigestIsMalformedEverywhere(t *testing.T) {
 				t.Fatalf("got %q", reason)
 			}
 			// Malformed before the roots are asked for.
-			ok, _, err := VerifyWith(cred, WithPublicKey(p.b.PublicKeyEd25519()), WithoutReplayStore())
+			ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), WithPublicKey(p.b.PublicKeyEd25519()), WithoutReplayStore())
 			if ok || err != nil {
 				t.Fatalf("without roots: %v, %v", ok, err)
 			}
@@ -164,10 +164,17 @@ func TestABareGrantWithABadBindingFieldIsMalformedEverywhere(t *testing.T) {
 func TestASubGrantAloneVerifiesAndItsPassportNamesTheParent(t *testing.T) {
 	p := newFlatParties(t)
 	c := newRulesChain(t, p)
-	if reason, ok := everyPath(t, c.g2, p.a, []string{p.root.DID()}); reason != "" || !ok {
+	// On its own, with no roots named, a sub-grant verifies.
+	if reason, ok := everyPath(t, c.g2, p.a, nil); reason != "" || !ok {
 		t.Fatalf("refused: %q", reason)
 	}
-	ok, passport, err := VerifyWith(c.g2, WithoutReplayStore())
+	// With roots named, a digest is not a chain: from a non-root it is
+	// refused like any credential without one.
+	if ok, _, reason, _ := VerifyWithReason(c.g2, WithoutPinnedDidKey(), WithPublicKey(p.a.PublicKeyEd25519()),
+		WithTrustedRoots(p.root.DID()), WithoutReplayStore()); ok || reason != "delegation_chain_required" {
+		t.Fatalf("with roots: %v %q", ok, reason)
+	}
+	ok, passport, err := VerifyWith(c.g2, WithoutPinnedDidKey(), WithoutReplayStore())
 	if !ok || err != nil {
 		t.Fatalf("verify: %v, %v", ok, err)
 	}
@@ -186,7 +193,7 @@ func TestASubGrantAloneVerifiesAndItsPassportNamesTheParent(t *testing.T) {
 		t.Fatalf("passport JSON %s", out)
 	}
 	// Not a sub-grant: a root grant, and a credential with a chain.
-	_, rootPassport, err := VerifyWith(c.g1, WithoutReplayStore())
+	_, rootPassport, err := VerifyWith(c.g1, WithoutPinnedDidKey(), WithoutReplayStore())
 	if err != nil || rootPassport.ParentGrantDigest != "" {
 		t.Fatalf("root grant: %v, %q", err, rootPassport.ParentGrantDigest)
 	}
@@ -194,7 +201,7 @@ func TestASubGrantAloneVerifiesAndItsPassportNamesTheParent(t *testing.T) {
 		t.Fatalf("a root grant's passport names a parent: %s", out)
 	}
 	leaf := mustSign(t, p.b, SignOptions{Intent: readIntent(nil), ParentChain: mustGrantChain(t, []map[string]any{c.g1}, c.g2)})
-	ok, leafPassport, err := VerifyWith(leaf, WithTrustedRoots(p.root.DID()), WithoutReplayStore())
+	ok, leafPassport, err := VerifyWith(leaf, WithoutPinnedDidKey(), WithTrustedRoots(p.root.DID()), WithoutReplayStore())
 	if !ok || err != nil || leafPassport.ParentGrantDigest != "" {
 		t.Fatalf("leaf: %v, %v", ok, err)
 	}
@@ -466,7 +473,7 @@ func TestVerifyWithRefusesAChainFromItsLinkFieldsBeforeAnyKeyLookup(t *testing.T
 			looked = 0
 			// No key is supplied, so the verifier would look one up for the
 			// leaf too; the chain is refused first.
-			ok, _, err := VerifyWith(tc.cred, WithTrustedRoots(tc.roots...), WithKeyResolver(resolver), WithoutReplayStore())
+			ok, _, err := VerifyWith(tc.cred, WithoutPinnedDidKey(), WithTrustedRoots(tc.roots...), WithKeyResolver(resolver), WithoutReplayStore())
 			if ok || err != nil {
 				t.Fatalf("verify = %v, %v", ok, err)
 			}
@@ -486,7 +493,7 @@ func TestVerifyWithRefusesAChainFromItsLinkFieldsBeforeAnyKeyLookup(t *testing.T
 	// the counter counts.
 	leaf := mustSign(t, p.b, SignOptions{Intent: readIntent(nil), ParentChain: mustGrantChain(t, []map[string]any{c.g1}, c.g2)})
 	looked = 0
-	if ok, _, err := VerifyWith(leaf, WithTrustedRoots(p.root.DID()), WithKeyResolver(resolver), WithoutReplayStore()); !ok || err != nil {
+	if ok, _, err := VerifyWith(leaf, WithoutPinnedDidKey(), WithTrustedRoots(p.root.DID()), WithKeyResolver(resolver), WithoutReplayStore()); !ok || err != nil {
 		t.Fatalf("bound chain: %v, %v", ok, err)
 	}
 	if looked == 0 {
@@ -505,11 +512,11 @@ func TestVerifyWithAsksForRootsBeforeAKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	leaf := jsonRoundTrip(t, mustSign(t, web, SignOptions{Intent: readIntent(nil), DelegationChain: links}))
-	if _, _, err := VerifyWith(leaf, WithoutReplayStore()); !errors.Is(err, ErrChainRootsRequired) {
+	if _, _, err := VerifyWith(leaf, WithoutPinnedDidKey(), WithoutReplayStore()); !errors.Is(err, ErrChainRootsRequired) {
 		t.Fatalf("err = %v, want ErrChainRootsRequired", err)
 	}
 	plain := jsonRoundTrip(t, mustSign(t, web, SignOptions{Intent: readIntent(nil)}))
-	if _, _, err := VerifyWith(plain, WithoutReplayStore()); !errors.Is(err, ErrNoVerificationKey) {
+	if _, _, err := VerifyWith(plain, WithoutPinnedDidKey(), WithoutReplayStore()); !errors.Is(err, ErrNoVerificationKey) {
 		t.Fatalf("err = %v, want ErrNoVerificationKey", err)
 	}
 }

@@ -10,8 +10,6 @@
 package robotics
 
 import (
-	"encoding/json"
-	"strings"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -47,67 +45,32 @@ type BuildPassportOptions struct {
 // BuildPassport builds a signed RobotPassport credential (issued by the robot or
 // an authority).
 func BuildPassport(s *signer.Signer, opts BuildPassportOptions) (map[string]any, error) {
-	issued := opts.ValidFrom
-	if issued.IsZero() {
-		issued = time.Now().UTC()
+	p := map[string]any{
+		"issuerDid": s.DID(), "robotDid": opts.RobotDID, "make": opts.Make, "model": opts.Model,
+		"owner": opts.Owner, "authorizedActions": strsToAny(opts.AuthorizedActions),
+		"certification": optStr(opts.Certification), "status": optStr(opts.Status),
 	}
-	status := opts.Status
-	if status == "" {
-		status = StatusActive
-	}
-	subject := map[string]any{
-		"id":                opts.RobotDID,
-		"make":              opts.Make,
-		"model":             opts.Model,
-		"owner":             opts.Owner,
-		"authorizedActions": strsToAny(opts.AuthorizedActions),
-		"status":            status,
-	}
-	if opts.Certification != "" {
-		subject["certification"] = opts.Certification
-	}
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"type":              []any{"VerifiableCredential", RobotPassportType},
-		"issuer":            s.DID(),
-		"validFrom":         iso(issued),
-		"credentialSubject": subject,
-	}
-	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+	if _, err := windowArgs(p, opts.ValidFrom, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	if opts.ValidSeconds > 0 {
-		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
-	}
-	return s.AttachProof(cred)
+	return build(s, "build_passport", withParams(p))
 }
 
 // EncodePassport encodes a passport into a compact vouch-passport: URI for a QR
 // or NFC tag.
 func EncodePassport(passport map[string]any) (string, error) {
-	canon, err := signer.Canonicalize(passport)
-	if err != nil {
-		return "", err
-	}
-	return PassportURIScheme + mb64(canon), nil
+	return rcallString("encode_passport", map[string]any{"passport": jsonOrEmpty(passport)})
 }
 
 // DecodePassport decodes a vouch-passport: URI back into the passport credential.
 func DecodePassport(uri string) (map[string]any, error) {
-	if !strings.HasPrefix(uri, PassportURIScheme) {
-		return nil, &PassportError{"not a " + PassportURIScheme + " URI"}
-	}
-	body := uri[len(PassportURIScheme):]
-	if len(body) > 2*MaxCredentialBytes {
-		return nil, &PassportError{"passport URI too large"}
-	}
-	raw, err := unmb64(body)
+	v, err := rcallPlain("decode_passport", map[string]any{"uri": uri})
 	if err != nil {
-		return nil, &PassportError{"expected multibase 'u' payload"}
+		return nil, &PassportError{err.Error()}
 	}
-	var p map[string]any
-	if err := json.Unmarshal(raw, &p); err != nil {
-		return nil, &PassportError{"passport decode failed: " + err.Error()}
+	p, ok := v.(map[string]any)
+	if !ok {
+		return nil, &PassportError{"passport decode failed: not an object"}
 	}
 	return p, nil
 }
@@ -138,36 +101,33 @@ type VerifyPassportOptions struct {
 // a list of strings. A suspended or decommissioned status still verifies but
 // is surfaced in the summary so a scanner can refuse cooperation.
 func VerifyPassport(passport map[string]any, keys Keys, opts VerifyPassportOptions) (bool, *PassportSummary) {
-	r := VerifyRoboticsCredential(passport, keys, RobotPassportType, VerifyOptions{
-		Window: WindowFromRequired, Now: opts.Now, TrustedIssuers: opts.TrustedIssuers,
-	})
-	if !r.OK {
+	if passport == nil {
 		return false, nil
 	}
-	s := r.Subject
-	actions := []string{}
-	if raw, present := s["authorizedActions"]; present {
-		list, ok := strictStrSlice(raw)
-		if !ok {
-			return false, nil
-		}
-		actions = list
+	if keys.Pinned != "" && IssuerID(passport["issuer"]) != keys.Pinned {
+		return false, nil
 	}
-	robot, _ := s["id"].(string)
-	mk, _ := s["make"].(string)
-	model, _ := s["model"].(string)
-	owner, _ := s["owner"].(string)
-	cert, _ := s["certification"].(string)
-	status, _ := s["status"].(string)
+	res, err := rcallObject("verify_passport_summary", map[string]any{"now": nowArg(opts.Now), "params": map[string]any{
+		"passport": passport, "publicKeys": keyMap(keys, passport), "trustedIssuers": setList(opts.TrustedIssuers),
+	}})
+	if err != nil || res["ok"] != true {
+		return false, nil
+	}
+	sum, _ := res["summary"].(map[string]any)
+	str := func(k string) string { v, _ := sum[k].(string); return v }
+	actions := toStrSlice(sum["authorizedActions"])
+	if actions == nil {
+		actions = []string{}
+	}
 	return true, &PassportSummary{
-		Robot:             robot,
-		Make:              mk,
-		Model:             model,
-		Owner:             owner,
+		Robot:             str("robot"),
+		Make:              str("make"),
+		Model:             str("model"),
+		Owner:             str("owner"),
 		AuthorizedActions: actions,
-		Certification:     cert,
-		Status:            status,
-		Issuer:            r.Issuer,
+		Certification:     str("certification"),
+		Status:            str("status"),
+		Issuer:            str("issuer"),
 	}
 }
 

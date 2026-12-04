@@ -1,0 +1,565 @@
+package spiffe_test
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"math/big"
+	"net"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/spiffe/go-spiffe/v2/bundle/x509bundle"
+	"github.com/spiffe/go-spiffe/v2/proto/spiffe/workload"
+	"github.com/spiffe/go-spiffe/v2/spiffeid"
+	"google.golang.org/grpc"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/policy"
+	"github.com/vouch-protocol/vouch/go-sidecar/signer"
+	"github.com/vouch-protocol/vouch/go-sidecar/spiffe"
+)
+
+const peer = "spiffe://example.org/ns/prod/sa/agent"
+const otherPeer = "spiffe://example.org/ns/prod/sa/intruder"
+
+var now = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+// ---------------------------------------------------------------------------
+// Test material: a trust domain's CA and its SVIDs, generated per test.
+// ---------------------------------------------------------------------------
+
+type authority struct {
+	td   spiffeid.TrustDomain
+	key  *ecdsa.PrivateKey
+	cert *x509.Certificate
+}
+
+func newAuthority(t *testing.T, td string) authority {
+	t.Helper()
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	uri, _ := url.Parse("spiffe://" + td)
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{Organization: []string{td}},
+		NotBefore:             now.Add(-30 * 24 * time.Hour),
+		NotAfter:              now.Add(365 * 24 * time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		URIs:                  []*url.URL{uri},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, _ := x509.ParseCertificate(der)
+	return authority{td: spiffeid.RequireTrustDomainFromString(td), key: key, cert: cert}
+}
+
+func (a authority) svid(t *testing.T, id string, notBefore, notAfter time.Time) (*x509.Certificate, *ecdsa.PrivateKey) {
+	t.Helper()
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	var uris []*url.URL
+	if id != "" {
+		u, _ := url.Parse(id)
+		uris = []*url.URL{u}
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(time.Now().UnixNano()),
+		Subject:               pkix.Name{Organization: []string{"SPIRE"}},
+		NotBefore:             notBefore,
+		NotAfter:              notAfter,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		URIs:                  uris,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, a.cert, &key.PublicKey, a.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, _ := x509.ParseCertificate(der)
+	return cert, key
+}
+
+func (a authority) bundle() *x509bundle.Bundle {
+	return x509bundle.FromX509Authorities(a.td, []*x509.Certificate{a.cert})
+}
+
+type agent struct {
+	did string
+	vm  string
+	key ed25519.PrivateKey
+}
+
+func newAgent(t *testing.T) agent {
+	t.Helper()
+	pub, key, _ := ed25519.GenerateKey(rand.Reader)
+	did, err := signer.DIDKeyFromEd25519(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return agent{did: did, vm: did + "#key-1", key: key}
+}
+
+func (a agent) bind(t *testing.T, id string, at time.Time) map[string]any {
+	t.Helper()
+	b, err := spiffe.IssueBindingForID(a.did, a.vm, a.key, id, spiffe.IssueOptions{Now: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func reason(err error) string { return spiffe.ReasonOf(err) }
+
+// ---------------------------------------------------------------------------
+// SVIDs
+// ---------------------------------------------------------------------------
+
+func TestX509SVIDChecks(t *testing.T) {
+	ca, rogue, evil := newAuthority(t, "example.org"), newAuthority(t, "example.org"), newAuthority(t, "evil.example")
+	good, _ := ca.svid(t, peer, now.Add(-time.Minute), now.Add(time.Hour))
+	facts, err := spiffe.X509SVIDFacts([]*x509.Certificate{good}, ca.bundle(), spiffeid.TrustDomain{}, now)
+	if err != nil || facts.ID.String() != peer || facts.Kind != "x509" {
+		t.Fatalf("good SVID: %v %+v", err, facts)
+	}
+
+	expired, _ := ca.svid(t, peer, now.Add(-2*time.Hour), now.Add(-time.Second))
+	early, _ := ca.svid(t, peer, now.Add(time.Minute), now.Add(time.Hour))
+	forged, _ := rogue.svid(t, peer, now.Add(-time.Minute), now.Add(time.Hour))
+	foreign, _ := evil.svid(t, "spiffe://evil.example/agent", now.Add(-time.Minute), now.Add(time.Hour))
+	bare, _ := ca.svid(t, "spiffe://example.org", now.Add(-time.Minute), now.Add(time.Hour))
+	none, _ := ca.svid(t, "", now.Add(-time.Minute), now.Add(time.Hour))
+	cases := []struct {
+		name string
+		cert *x509.Certificate
+		td   spiffeid.TrustDomain
+		want string
+	}{
+		{"expired", expired, spiffeid.TrustDomain{}, spiffe.ReasonSVIDExpired},
+		{"not yet valid", early, spiffeid.TrustDomain{}, spiffe.ReasonSVIDNotYetValid},
+		{"another authority", forged, spiffeid.TrustDomain{}, spiffe.ReasonSVIDUntrusted},
+		{"trust domain with no bundle", foreign, spiffeid.TrustDomain{}, spiffe.ReasonTrustDomain},
+		{"trust domain not the one asked", good, spiffeid.RequireTrustDomainFromString("other.org"), spiffe.ReasonTrustDomain},
+		{"no path", bare, spiffeid.TrustDomain{}, spiffe.ReasonSVIDMalformed},
+		{"no SPIFFE ID", none, spiffeid.TrustDomain{}, spiffe.ReasonSVIDMalformed},
+	}
+	for _, c := range cases {
+		_, err := spiffe.X509SVIDFacts([]*x509.Certificate{c.cert}, ca.bundle(), c.td, now)
+		if reason(err) != c.want {
+			t.Errorf("%s: got %v, want %s", c.name, err, c.want)
+		}
+	}
+	if _, err := spiffe.X509SVIDFacts(nil, ca.bundle(), spiffeid.TrustDomain{}, now); reason(err) != spiffe.ReasonSVIDMalformed {
+		t.Errorf("empty chain: %v", err)
+	}
+}
+
+// The shared SVID chain vectors (test-vectors/spiffe/svid-chains.json): the
+// Python SDK must reach the same verdict on every chain.
+func TestTheSVIDChainVectors(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "spiffe", "svid-chains.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Now         string `json:"now"`
+		TrustDomain string `json:"trustDomain"`
+		Cases       []struct {
+			Name     string   `json:"name"`
+			Note     string   `json:"note"`
+			Chain    []string `json:"chain"`
+			Bundle   []string `json:"bundle"`
+			SpiffeID string   `json:"spiffeId"`
+			Reason   string   `json:"reason"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	at, _ := time.Parse(time.RFC3339, v.Now)
+	td := spiffeid.RequireTrustDomainFromString(v.TrustDomain)
+	parse := func(blocks []string) []*x509.Certificate {
+		var out []*x509.Certificate
+		for _, text := range blocks {
+			block, _ := pem.Decode([]byte(text))
+			if block == nil {
+				t.Fatal("a vector certificate is not PEM")
+			}
+			cert, err := x509.ParseCertificate(block.Bytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, cert)
+		}
+		return out
+	}
+	if len(v.Cases) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, c := range v.Cases {
+		bundle := x509bundle.FromX509Authorities(td, parse(c.Bundle))
+		facts, err := spiffe.X509SVIDFacts(parse(c.Chain), bundle, td, at)
+		if c.SpiffeID != "" {
+			if err != nil || facts.ID.String() != c.SpiffeID {
+				t.Errorf("%s: want %s, got %v %v (%s)", c.Name, c.SpiffeID, facts.ID, err, c.Note)
+			}
+			continue
+		}
+		if reason(err) != c.Reason {
+			t.Errorf("%s: want %s, got %v (%s)", c.Name, c.Reason, err, c.Note)
+		}
+	}
+}
+
+func TestParseWorkloadID(t *testing.T) {
+	if _, err := spiffe.ParseWorkloadID(peer); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "spiffe://example.org", "https://example.org/x", "spiffe://Example.org/x", "spiffe://example.org/x/", "spiffe://example.org/../x", "spiffe://example.org:1/x"} {
+		if _, err := spiffe.ParseWorkloadID(bad); reason(err) != spiffe.ReasonSpiffeIDMalformed {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// The binding, and the vector Python wrote
+// ---------------------------------------------------------------------------
+
+type vector struct {
+	Seed     string         `json:"ed25519Seed"`
+	DID      string         `json:"did"`
+	VM       string         `json:"verificationMethod"`
+	Now      string         `json:"now"`
+	Lifetime int64          `json:"lifetimeSeconds"`
+	ID       string         `json:"credentialId"`
+	SpiffeID string         `json:"spiffeId"`
+	Binding  map[string]any `json:"binding"`
+}
+
+func loadVector(t *testing.T) vector {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "spiffe", "binding.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v vector
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestTheBindingIsByteForByteThePythonOne(t *testing.T) {
+	v := loadVector(t)
+	seed, _ := base64.StdEncoding.DecodeString(v.Seed)
+	at, _ := time.Parse(time.RFC3339, v.Now)
+	b, err := spiffe.IssueBindingForID(v.DID, v.VM, ed25519.NewKeyFromSeed(seed), v.SpiffeID, spiffe.IssueOptions{
+		Now: at, Lifetime: time.Duration(v.Lifetime) * time.Second, ID: v.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ours, _ := signer.Canonicalize(b)
+	theirs, _ := signer.Canonicalize(v.Binding)
+	if string(ours) != string(theirs) {
+		t.Fatalf("Go and Python bindings differ:\n go: %s\n py: %s", ours, theirs)
+	}
+	check := spiffe.VerifyBinding(v.Binding, spiffe.VerifyOptions{Now: at.Add(time.Hour)})
+	if !check.Valid || check.DID != v.DID || check.SpiffeID != v.SpiffeID {
+		t.Fatalf("the Python binding does not verify in Go: %+v", check)
+	}
+}
+
+func roundTrip(m map[string]any) map[string]any {
+	raw, _ := json.Marshal(m)
+	var out map[string]any
+	_ = json.Unmarshal(raw, &out)
+	return out
+}
+
+func TestBindingRefusals(t *testing.T) {
+	a, other := newAgent(t), newAgent(t)
+	good := roundTrip(a.bind(t, peer, now))
+	if c := spiffe.VerifyBinding(good, spiffe.VerifyOptions{Now: now}); !c.Valid {
+		t.Fatalf("good binding: %+v", c)
+	}
+	mutate := func(f func(map[string]any)) map[string]any {
+		b := roundTrip(good)
+		f(b)
+		return b
+	}
+	forged := roundTrip(other.bind(t, peer, now))
+	forged["issuer"] = a.did
+	forged["credentialSubject"].(map[string]any)["id"] = a.did
+	forged["proof"].(map[string]any)["verificationMethod"] = a.vm
+
+	cases := []struct {
+		name string
+		b    any
+		opts spiffe.VerifyOptions
+		want string
+	}{
+		{"signed by another key", forged, spiffe.VerifyOptions{Now: now}, spiffe.ReasonBindingSignature},
+		{"another key handed in", good, spiffe.VerifyOptions{Now: now, PublicKey: other.key.Public().(ed25519.PublicKey)}, spiffe.ReasonBindingSignature},
+		{"tampered SPIFFE ID", mutate(func(b map[string]any) { b["credentialSubject"].(map[string]any)["spiffeId"] = otherPeer }), spiffe.VerifyOptions{Now: now}, spiffe.ReasonBindingSignature},
+		{"names another agent", mutate(func(b map[string]any) { b["credentialSubject"].(map[string]any)["id"] = other.did }), spiffe.VerifyOptions{Now: now}, spiffe.ReasonBindingWrongAgent},
+		{"trust domain field", mutate(func(b map[string]any) { b["credentialSubject"].(map[string]any)["trustDomain"] = "evil.example" }), spiffe.VerifyOptions{Now: now}, spiffe.ReasonBindingMalformed},
+		{"no type", mutate(func(b map[string]any) { b["type"] = []any{"VerifiableCredential"} }), spiffe.VerifyOptions{Now: now}, spiffe.ReasonBindingMalformed},
+		{"proof of another DID", mutate(func(b map[string]any) { b["proof"].(map[string]any)["verificationMethod"] = other.vm }), spiffe.VerifyOptions{Now: now}, spiffe.ReasonBindingMalformed},
+		{"no proof", mutate(func(b map[string]any) { delete(b, "proof") }), spiffe.VerifyOptions{Now: now}, spiffe.ReasonBindingMalformed},
+		{"expired", good, spiffe.VerifyOptions{Now: now.Add(48 * time.Hour)}, spiffe.ReasonBindingExpired},
+		{"not yet valid", good, spiffe.VerifyOptions{Now: now.Add(-time.Hour)}, spiffe.ReasonBindingNotYetValid},
+		{"longer than the cap", good, spiffe.VerifyOptions{Now: now, MaxLifetime: time.Hour}, spiffe.ReasonBindingTooLong},
+		{"trust domain not accepted", good, spiffe.VerifyOptions{Now: now, TrustDomains: []string{"other.org"}}, spiffe.ReasonTrustDomain},
+		{"not an object", "nope", spiffe.VerifyOptions{Now: now}, spiffe.ReasonBindingMalformed},
+	}
+	for _, c := range cases {
+		if got := spiffe.VerifyBinding(c.b, c.opts); got.Valid || got.Reason != c.want {
+			t.Errorf("%s: got %+v, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+func TestAnExpiredSVIDCannotBeBound(t *testing.T) {
+	a := newAgent(t)
+	id, _ := spiffe.ParseWorkloadID(peer)
+	_, err := spiffe.IssueBinding(a.did, a.vm, a.key, spiffe.SVIDFacts{ID: id, NotAfter: now.Add(-time.Second)}, spiffe.IssueOptions{Now: now})
+	if reason(err) != spiffe.ReasonSVIDExpired {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := spiffe.IssueBindingForID(a.did, a.vm, a.key, peer, spiffe.IssueOptions{Now: now, Lifetime: 31 * 24 * time.Hour}); err == nil {
+		t.Fatal("a 31-day binding was made")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// The guard option
+// ---------------------------------------------------------------------------
+
+func spiffeGuard(t *testing.T, issuer string, bindings []map[string]any, o spiffe.BindingsOptions) *signer.Guard {
+	t.Helper()
+	doc := map[string]any{
+		"version": 1,
+		"target":  "files",
+		"trust":   map[string]any{"issuers": []any{issuer}},
+		"checks":  map[string]any{"revocation": false},
+		"rules":   []any{map[string]any{"did": "*", "allow": []any{map[string]any{"action": "*", "target": "*", "resource": "**"}}}},
+	}
+	raw, _ := json.Marshal(doc)
+	p, err := policy.Parse(raw, "test", func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	check, err := spiffe.NewBindings(bindings, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := p.Guard(
+		signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)),
+		signer.WithGuardLog(nil),
+		signer.WithGuardPeerCheck(check),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func callCredential(t *testing.T, a agent) map[string]any {
+	t.Helper()
+	s, err := signer.New(signer.Config{DID: a.did, Ed25519Seed: a.key.Seed(), DefaultExpirySeconds: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred, err := s.Sign(signer.SignOptions{Intent: map[string]any{"action": "read", "target": "files", "resource": "reports/q3"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cred
+}
+
+func check(g *signer.Guard, cred map[string]any, peerID string, binding any) signer.GuardDecision {
+	return g.Check(cred, signer.GuardCall{Action: "read", Resource: "reports/q3", PeerSpiffeID: peerID, SpiffeBinding: binding})
+}
+
+func TestTheGuardAcceptsOnlyTheBoundWorkload(t *testing.T) {
+	a, other := newAgent(t), newAgent(t)
+	live := time.Now()
+	g := spiffeGuard(t, a.did, []map[string]any{a.bind(t, peer, live)}, spiffe.BindingsOptions{TrustDomains: []string{"example.org"}})
+
+	cred := callCredential(t, a)
+	if d := check(g, cred, otherPeer, nil); d.Allowed || d.Reason != signer.GuardReasonUntrustedIssuer || d.Detail != spiffe.DetailMismatch {
+		t.Fatalf("wrong SPIFFE ID: %+v", d)
+	}
+	// The refusal did not use the credential up.
+	if d := check(g, cred, peer, nil); !d.Allowed {
+		t.Fatalf("bound workload: %+v", d)
+	}
+	cases := []struct {
+		name, peer, want string
+	}{
+		{"no peer", "", spiffe.DetailNoPeer},
+		{"malformed peer", "spiffe://example.org/../x", spiffe.DetailPeerMalformed},
+		{"other trust domain", "spiffe://evil.example/ns/prod/sa/agent", spiffe.DetailTrustDomain},
+	}
+	for _, c := range cases {
+		if d := check(g, callCredential(t, a), c.peer, nil); d.Allowed || d.Detail != c.want {
+			t.Errorf("%s: %+v", c.name, d)
+		}
+	}
+	// Another agent's credential from the bound workload: no binding.
+	g2 := spiffeGuard(t, other.did, []map[string]any{a.bind(t, peer, live)}, spiffe.BindingsOptions{})
+	if d := check(g2, callCredential(t, other), peer, nil); d.Allowed || d.Detail != spiffe.DetailNoBinding {
+		t.Fatalf("replay from another agent's workload: %+v", d)
+	}
+}
+
+func TestAnExpiredBindingAndPresentedBindings(t *testing.T) {
+	a, other := newAgent(t), newAgent(t)
+	stale := a.bind(t, peer, time.Now().Add(-48*time.Hour))
+	g := spiffeGuard(t, a.did, []map[string]any{stale}, spiffe.BindingsOptions{})
+	if d := check(g, callCredential(t, a), peer, nil); d.Detail != spiffe.DetailBindingInvalid {
+		t.Fatalf("expired binding: %+v", d)
+	}
+	live := roundTrip(a.bind(t, peer, time.Now()))
+	closed := spiffeGuard(t, a.did, nil, spiffe.BindingsOptions{})
+	if d := check(closed, callCredential(t, a), peer, live); d.Detail != spiffe.DetailNoBinding {
+		t.Fatalf("presented binding taken when not accepted: %+v", d)
+	}
+	open := spiffeGuard(t, a.did, nil, spiffe.BindingsOptions{AcceptPresented: true})
+	if d := check(open, callCredential(t, a), peer, live); !d.Allowed {
+		t.Fatalf("presented binding: %+v", d)
+	}
+	forged := roundTrip(other.bind(t, peer, time.Now()))
+	forged["issuer"] = a.did
+	forged["credentialSubject"].(map[string]any)["id"] = a.did
+	forged["proof"].(map[string]any)["verificationMethod"] = a.vm
+	if d := check(open, callCredential(t, a), peer, forged); d.Allowed || d.Detail != spiffe.DetailBindingInvalid {
+		t.Fatalf("forged presented binding: %+v", d)
+	}
+	if _, err := spiffe.NewBindings([]map[string]any{forged}, spiffe.BindingsOptions{}); reason(err) != spiffe.ReasonBindingSignature {
+		t.Fatalf("a forged binding was loaded: %v", err)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// A fake SPIFFE Workload API (the real gRPC protocol, over a Unix socket)
+// ---------------------------------------------------------------------------
+
+type fakeAPI struct {
+	workload.UnimplementedSpiffeWorkloadAPIServer
+	svid *workload.X509SVID
+}
+
+func (f *fakeAPI) FetchX509SVID(_ *workload.X509SVIDRequest, stream workload.SpiffeWorkloadAPI_FetchX509SVIDServer) error {
+	if err := stream.Send(&workload.X509SVIDResponse{Svids: []*workload.X509SVID{f.svid}}); err != nil {
+		return err
+	}
+	<-stream.Context().Done()
+	return nil
+}
+
+func serve(t *testing.T, api *fakeAPI) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "spiffe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "agent.sock")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer()
+	workload.RegisterSpiffeWorkloadAPIServer(server, api)
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { server.Stop(); os.RemoveAll(dir) })
+	return "unix://" + path
+}
+
+func pkcs8(t *testing.T, key *ecdsa.PrivateKey) []byte {
+	t.Helper()
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return der
+}
+
+func TestFetchingFromTheWorkloadAPIAndBinding(t *testing.T) {
+	ca := newAuthority(t, "example.org")
+	live := time.Now()
+	leaf, key := ca.svid(t, peer, live.Add(-time.Minute), live.Add(time.Hour))
+	addr := serve(t, &fakeAPI{svid: &workload.X509SVID{SpiffeId: peer, X509Svid: leaf.Raw, X509SvidKey: pkcs8(t, key), Bundle: ca.cert.Raw}})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	facts, err := spiffe.FetchX509(ctx, addr, live)
+	if err != nil || facts.ID.String() != peer {
+		t.Fatalf("fetch: %v %+v", err, facts)
+	}
+	a := newAgent(t)
+	b, err := spiffe.IssueBinding(a.did, a.vm, a.key, facts, spiffe.IssueOptions{Now: live})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := spiffe.VerifyBinding(roundTrip(b), spiffe.VerifyOptions{Now: live}); !c.Valid {
+		t.Fatalf("binding: %+v", c)
+	}
+}
+
+func TestTheWorkloadAPIsBadSVIDsAreRefused(t *testing.T) {
+	ca, rogue := newAuthority(t, "example.org"), newAuthority(t, "example.org")
+	live := time.Now()
+	expired, key := ca.svid(t, peer, live.Add(-2*time.Hour), live.Add(-time.Minute))
+	forged, fkey := rogue.svid(t, peer, live.Add(-time.Minute), live.Add(time.Hour))
+	for name, c := range map[string]struct {
+		svid *workload.X509SVID
+		want string
+	}{
+		"expired":           {&workload.X509SVID{SpiffeId: peer, X509Svid: expired.Raw, X509SvidKey: pkcs8(t, key), Bundle: ca.cert.Raw}, spiffe.ReasonSVIDExpired},
+		"another authority": {&workload.X509SVID{SpiffeId: peer, X509Svid: forged.Raw, X509SvidKey: pkcs8(t, fkey), Bundle: ca.cert.Raw}, spiffe.ReasonSVIDUntrusted},
+	} {
+		addr := serve(t, &fakeAPI{svid: c.svid})
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_, err := spiffe.FetchX509(ctx, addr, live)
+		cancel()
+		if reason(err) != c.want {
+			t.Errorf("%s: got %v, want %s", name, err, c.want)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if _, err := spiffe.FetchX509(ctx, "unix:///nonexistent/agent.sock", live); reason(err) != spiffe.ReasonSVIDUnavailable {
+		t.Errorf("no Workload API: %v", err)
+	}
+}
+
+func TestTheDetailsAreThePythonOnes(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "vouch", "identity", "spiffe.py"))
+	if err != nil {
+		t.Skip("the Python reference is not next to this module")
+	}
+	for _, d := range spiffe.Details {
+		if !strings.Contains(string(raw), `"`+d+`"`) {
+			t.Errorf("detail %q is not in the Python reference", d)
+		}
+	}
+	for _, r := range []string{spiffe.ReasonSVIDExpired, spiffe.ReasonSVIDUntrusted, spiffe.ReasonTrustDomain, spiffe.ReasonBindingSignature, spiffe.ReasonBindingWrongAgent, spiffe.ReasonBindingTooLong} {
+		if !strings.Contains(string(raw), `"`+r+`"`) {
+			t.Errorf("reason %q is not in the Python reference", r)
+		}
+	}
+}

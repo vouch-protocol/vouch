@@ -18,6 +18,7 @@ import (
 	"reflect"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
@@ -80,7 +81,7 @@ var (
 
 	// ErrReplayStore: the replay store could not answer, so the credential is
 	// refused rather than accepted untracked.
-	ErrReplayStore = errors.New("vouch: the replay store could not be checked")
+	ErrReplayStore = errors.New("the replay store could not answer")
 
 	// ErrCredentialAlreadyUsed: the credential was accepted before; a second
 	// presentation is refused.
@@ -113,10 +114,51 @@ type ReplayStore interface {
 // cannot be found.
 type KeyResolver func(did string) (ed25519.PublicKey, error)
 
-// MLDSA44KeyResolver returns the ML-DSA-44 public key for a DID, used to check
-// the post-quantum half of each delegation grant when the caller requires the
-// post-quantum profile.
+// unusablePostQuantumKey stands for a lookup that failed or answered
+// something that is not a key: the core keeps the requirement and refuses.
+const unusablePostQuantumKey = "unusable"
+
+// MLDSA44KeyResolver returns the ML-DSA-44 public key for a DID: the
+// credential issuer's, or a delegation grant issuer's. A key it returns makes
+// that DID's ML-DSA-44 proof required, as a pinned key does. Return nil, nil
+// for a DID it has no key for; an error refuses the credential.
 type MLDSA44KeyResolver func(did string) (*mldsa44.PublicKey, error)
+
+// ReasonUnpinnedDidKey is the refusal for a did:key issuer the caller neither
+// pinned nor listed (the same words in every SDK).
+const ReasonUnpinnedDidKey = "the issuer is a did:key that was not pinned or listed: pass its key, or list its DID in the trusted roots"
+
+// WithoutPinnedDidKey accepts a did:key issuer the caller has not pinned
+// (WithPublicKey, WithKeyResolver, WithTrustedRootKeys) or listed
+// (WithTrustedRoots). Only for a host that decides issuer trust itself, as
+// the guard does.
+func WithoutPinnedDidKey() VerifyOption {
+	return func(c *verifyConfig) { c.noDidKeyPin = true }
+}
+
+func resolvedText(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
+// SLHDSA128KeyResolver returns the SLH-DSA-SHA2-128s public key (32 bytes)
+// for a DID: the credential issuer's, or a delegation grant issuer's. A key it
+// returns makes that DID's slhdsa128-jcs-2024 proof required. Return nil, nil
+// for a DID it has no key for; an error, or a key of the wrong length,
+// refuses the credential.
+type SLHDSA128KeyResolver func(did string) ([]byte, error)
+
+// WithCredentialText hands over the credential exactly as it was received
+// (the JSON text the map was decoded from). The Rust core then reads that
+// text with its one strict reader and decides on it, so the answer is the
+// one every other SDK gives for the same bytes: text that is not UTF-8, a
+// lone surrogate escape, a member named twice, or a number Go's reader
+// would round is refused rather than read as something the issuer never
+// signed. Callers that decode a credential themselves should use
+// json.Decoder.UseNumber and check utf8.Valid, or pass the text here.
+func WithCredentialText(text []byte) VerifyOption {
+	return func(c *verifyConfig) { c.credentialText = append([]byte(nil), text...) }
+}
 
 // VerifyOption configures VerifyWith.
 type VerifyOption func(*verifyConfig)
@@ -130,10 +172,13 @@ type verifyConfig struct {
 	rootKeys          map[string]ed25519.PublicKey
 	keyResolver       KeyResolver
 	mldsaResolver     MLDSA44KeyResolver
+	slhdsaResolver    SLHDSA128KeyResolver
 	replay            ReplayStore
 	noReplay          bool
 	maxReplayWindow   time.Duration
 	requirePQ         bool
+	slhdsa128         []byte
+	requireSuites     []string
 	expectedResource  string
 	hasExpected       bool
 	statusFetch       StatusListFetcher
@@ -141,7 +186,9 @@ type verifyConfig struct {
 	webvhRecord       DIDWebVHVersionRecord
 	noWebvhRecord     bool
 	chainOutsideRoots bool
+	noDidKeyPin       bool
 	webvhCache        *DIDWebVHStateCache
+	credentialText    []byte
 	err               error
 }
 
@@ -188,8 +235,8 @@ func WithPublicKey(key []byte) VerifyOption {
 }
 
 // WithMLDSA44PublicKey supplies the credential issuer's ML-DSA-44 key. It
-// means the credential itself must carry a post-quantum proof (a proof set, or
-// the earlier composite proof). It applies to the credential only: a
+// means the credential itself must carry a post-quantum proof (a proof set
+// with the ML-DSA-44 proof). It applies to the credential only: a
 // delegation grant's ML-DSA-44 member is checked when that grant issuer's key
 // is known (WithMLDSA44KeyResolver), and required with WithRequirePostQuantum.
 func WithMLDSA44PublicKey(key *mldsa44.PublicKey) VerifyOption {
@@ -260,6 +307,29 @@ func WithKeyResolver(resolver KeyResolver) VerifyOption {
 // when the post-quantum profile is required.
 func WithMLDSA44KeyResolver(resolver MLDSA44KeyResolver) VerifyOption {
 	return func(c *verifyConfig) { c.mldsaResolver = resolver }
+}
+
+// WithSLHDSA128KeyResolver resolves the SLH-DSA-SHA2-128s key of the
+// credential issuer and of each delegation grant issuer, as
+// WithMLDSA44KeyResolver does for ML-DSA-44.
+func WithSLHDSA128KeyResolver(resolver SLHDSA128KeyResolver) VerifyOption {
+	return func(c *verifyConfig) { c.slhdsaResolver = resolver }
+}
+
+// WithSLHDSA128PublicKey supplies the credential issuer's SLH-DSA-SHA2-128s
+// key (32 bytes). It means the credential itself must carry the SLH-DSA
+// proof. A credential whose issuer publishes that key in its DID document
+// needs no key here.
+func WithSLHDSA128PublicKey(key []byte) VerifyOption {
+	return func(c *verifyConfig) { c.slhdsa128 = append([]byte{}, key...) }
+}
+
+// WithRequireSuites names cryptosuites the credential's proofs must include,
+// from eddsa-jcs-2022, mldsa44-jcs-2024 and slhdsa128-jcs-2024. A credential
+// without one of them is refused (ReasonRequiredSuiteMissing). The Ed25519
+// proof is always required.
+func WithRequireSuites(suites ...string) VerifyOption {
+	return func(c *verifyConfig) { c.requireSuites = append([]string{}, suites...) }
 }
 
 // WithRequirePostQuantum requires the post-quantum profile everywhere: the
@@ -488,7 +558,9 @@ func VerifyCredential(
 }
 
 // verifyCredential is the fleet path: chainKeys resolve grant issuers that are
-// not did:key, and trustedRoots are the chain's starting points.
+// not did:key, and trustedRoots are the chain's starting points. The fleet
+// walk binds each issuer itself (the first to a trusted root, every later one
+// to the delegatee the credential before it names).
 func verifyCredential(
 	credential map[string]any,
 	publicKey []byte,
@@ -497,7 +569,7 @@ func verifyCredential(
 	chainKeys map[string]ed25519.PublicKey,
 	trustedRoots []string,
 ) (bool, *CredentialPassport, error) {
-	cfg := verifyConfig{publicKey: publicKey, now: nowISO, skew: clockSkewSeconds, trustedRoots: trustedRoots, chainOutsideRoots: true}
+	cfg := verifyConfig{publicKey: publicKey, now: nowISO, skew: clockSkewSeconds, trustedRoots: trustedRoots, chainOutsideRoots: true, noDidKeyPin: true}
 	WithChainKeys(chainKeys)(&cfg)
 	ok, passport, _, err := verifyCredentialCfg(credential, cfg)
 	return ok, passport, err
@@ -625,6 +697,9 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if credential == nil {
 		return false, nil, "the credential is not a JSON object", nil
 	}
+	if cfg.credentialText != nil && !utf8.Valid(cfg.credentialText) {
+		return false, nil, "the credential is malformed (Error)", nil
+	}
 	if checkUTF8(credential) != nil {
 		return false, nil, "the credential is malformed (Error)", nil
 	}
@@ -636,8 +711,15 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if maxWindow == 0 {
 		maxWindow = DefaultMaxReplayWindow
 	}
+	// The core decides on the text exactly as it was received when the
+	// caller has it (WithCredentialText), so a number or an escape Go's
+	// reader would round cannot verify as something the issuer never signed.
+	var credentialForCore any = credential
+	if cfg.credentialText != nil {
+		credentialForCore = string(cfg.credentialText)
+	}
 	request := map[string]any{
-		"credential":             credential,
+		"credential":             credentialForCore,
 		"now":                    formatProtocolTime(now),
 		"clockSkewSeconds":       cfg.skew,
 		"requirePostQuantum":     cfg.requirePQ,
@@ -647,7 +729,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if len(cfg.trustedRoots) > 0 {
 		request["trustedRoots"] = cfg.trustedRoots
 		if cfg.chainOutsideRoots {
-			request["rootsFromDefaults"] = true
+			request["chainRequiredOutsideRoots"] = false
 		}
 	}
 	if cfg.hasExpected {
@@ -656,6 +738,17 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	explicit := cfg.publicKey != nil
 	if explicit {
 		request["publicKey"] = keyText(cfg.publicKey)
+	}
+	if cfg.slhdsa128 != nil {
+		// A key of the wrong length goes to the core as it is not a key.
+		if text, err := EncodeSLHDSA128Public(cfg.slhdsa128); err == nil {
+			request["slhdsa128PublicKey"] = text
+		} else {
+			request["slhdsa128PublicKey"] = "unusable"
+		}
+	}
+	if len(cfg.requireSuites) > 0 {
+		request["requireSuites"] = cfg.requireSuites
 	}
 	if cfg.mldsa44 != nil {
 		request["mldsa44PublicKey"] = mldsaText(cfg.mldsa44)
@@ -704,6 +797,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	signers := chainSigners(credential)
 	resolved := map[string]any{}
 	mldsaKeys := map[string]any{}
+	slhdsaKeys := map[string]any{}
 	docs := map[string]any{}
 	gather := func(dids []string, issuerOnly bool) {
 		for _, did := range dids {
@@ -720,8 +814,26 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 				}
 			}
 			if _, done := mldsaKeys[did]; !done && cfg.mldsaResolver != nil && !(issuerOnly && cfg.mldsa44 != nil) {
-				if key, err := cfg.mldsaResolver(did); err == nil && key != nil {
+				// nil, nil is no answer. A key makes the ML-DSA-44 proof
+				// required of that DID; an error is a lookup that failed,
+				// which refuses rather than dropping the requirement.
+				if key, err := cfg.mldsaResolver(did); err != nil {
+					mldsaKeys[did] = unusablePostQuantumKey
+				} else if key != nil {
 					mldsaKeys[did] = mldsaText(key)
+				}
+			}
+			if _, done := slhdsaKeys[did]; !done && cfg.slhdsaResolver != nil && !(issuerOnly && cfg.slhdsa128 != nil) {
+				// As for ML-DSA-44; a key of the wrong length is an unusable
+				// key, so the requirement stands and nothing can meet it.
+				if key, err := cfg.slhdsaResolver(did); err != nil {
+					slhdsaKeys[did] = unusablePostQuantumKey
+				} else if key != nil {
+					if text, err := EncodeSLHDSA128Public(key); err == nil {
+						slhdsaKeys[did] = text
+					} else {
+						slhdsaKeys[did] = unusablePostQuantumKey
+					}
 				}
 			}
 			_, keyed := resolved[did]
@@ -732,10 +844,30 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 			}
 		}
 	}
-	gather(signers, false)
 	request["resolvedKeys"] = resolved
 	request["mldsa44Keys"] = mldsaKeys
+	request["slhdsa128Keys"] = slhdsaKeys
 	request["documents"] = docs
+	// Before a grant issuer's keys are asked for or its DID document fetched,
+	// the core checks every grant above it (throughLink), so a DID that no
+	// verified grant named is never looked up.
+	for i, did := range chainLinkIssuers(credential) {
+		if i > 0 {
+			var probe struct {
+				Reason *string `json:"reason"`
+			}
+			request["throughLink"] = i
+			err := ask(core.VerifyDelegationChainRequest, request, &probe)
+			delete(request, "throughLink")
+			if err != nil {
+				return failed(err)
+			}
+			if probe.Reason != nil {
+				return verdict(*probe.Reason)
+			}
+		}
+		gather([]string{did}, false)
+	}
 	if len(signers) > 0 {
 		var chain struct {
 			Reason *string `json:"reason"`
@@ -758,6 +890,16 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	}
 	if !decision.Valid {
 		return verdict(reasonText(decision.Reason))
+	}
+	// A did:key carries its own key, so anyone can make one: it is accepted
+	// only when the caller pinned or listed it. Named trusted roots do not
+	// lift this for an issuer that is not one of them and carries no
+	// delegation chain: a credential that only names a parent grant by
+	// digest proves nothing about who stands behind it.
+	if !cfg.noDidKeyPin && strings.HasPrefix(issuer, "did:key:") && !explicit &&
+		len(signers) == 0 && !containsDID(cfg.trustedRoots, issuer) &&
+		resolvedText(resolved[issuer]) == "" {
+		return verdict(ReasonUnpinnedDidKey)
 	}
 	if cfg.statusFetch != nil {
 		request["checkStatus"] = true
@@ -821,6 +963,18 @@ func chainSigners(credential map[string]any) []string {
 		if did, ok := link["issuer"].(string); ok && !containsDID(out, did) {
 			out = append(out, did)
 		}
+	}
+	return out
+}
+
+// chainLinkIssuers is the issuer of each link of the credential's delegation
+// chain, in order ("" for a link with none).
+func chainLinkIssuers(credential map[string]any) []string {
+	links, _ := jsonList(subjectOf(credential)["delegationChain"])
+	out := make([]string, len(links))
+	for i, l := range links {
+		link, _ := l.(map[string]any)
+		out[i], _ = link["issuer"].(string)
 	}
 	return out
 }
@@ -890,19 +1044,6 @@ func passportFrom(raw json.RawMessage, credential map[string]any) (*CredentialPa
 		passport.ParentGrantDigest = *p.ParentGrant
 	}
 	return passport, nil
-}
-
-// carriesPostQuantumProof reports whether the proof is a proof set or the
-// earlier composite proof, the two shapes that carry an ML-DSA-44 signature.
-func carriesPostQuantumProof(raw any) bool {
-	switch p := raw.(type) {
-	case []any, []map[string]any:
-		return true
-	case map[string]any:
-		cs, _ := p["cryptosuite"].(string)
-		return cs == CryptosuiteHybridEddsaMldsa44
-	}
-	return false
 }
 
 // credentialIssuerDID returns the issuer DID the verifier binds proofs to: the

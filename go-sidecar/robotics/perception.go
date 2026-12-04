@@ -18,7 +18,7 @@
 package robotics
 
 import (
-	"crypto/sha256"
+	"strings"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -48,8 +48,8 @@ func (e *PerceptionError) Error() string { return e.Msg }
 
 // HashFrame returns the multibase (base64url) SHA-256 of a raw sensor frame.
 func HashFrame(frame []byte) string {
-	sum := sha256.Sum256(frame)
-	return mb64(sum[:])
+	h, _ := rcallString("hash_frame", map[string]any{"frame": b64(frame)})
+	return h
 }
 
 // PerceptionLog is an append-only, hash-linked log of sensor-frame provenance
@@ -86,44 +86,25 @@ type RecordOptions struct {
 
 // Record appends one frame-provenance record and returns it.
 func (l *PerceptionLog) Record(opts RecordOptions) (map[string]any, error) {
-	if !PerceptionModalities[opts.Modality] {
-		return nil, &PerceptionError{"modality must be one of audio/camera/depth/lidar/radar/thermal, got " + opts.Modality}
-	}
-	if opts.SensorID == "" {
-		return nil, &PerceptionError{"sensorId is required"}
-	}
-	if opts.Frame != nil && opts.FrameHash != "" {
-		return nil, &PerceptionError{"provide either frame or frameHash, not both"}
-	}
-	frameHash := opts.FrameHash
-	if opts.Frame != nil {
-		frameHash = HashFrame(opts.Frame)
-	}
-	if frameHash == "" {
-		return nil, &PerceptionError{"frame or frameHash is required"}
-	}
-
 	ts := opts.Timestamp
 	if ts == "" {
 		ts = iso(time.Now().UTC())
 	}
-	body := map[string]any{
-		"version":   PerceptionLogVersion,
-		"seq":       len(l.entries),
-		"timestamp": ts,
-		"sensorId":  opts.SensorID,
-		"modality":  opts.Modality,
-		"frameHash": frameHash,
-		"prevHash":  l.head,
+	p := map[string]any{
+		"prevHash": l.head, "seq": len(l.entries), "sensorId": opts.SensorID, "modality": opts.Modality,
+		"frameHash": optStr(opts.FrameHash), "timestamp": ts,
 	}
-	h, err := entryHash(body)
+	if opts.Frame != nil {
+		p["frameMb"] = mb64(opts.Frame)
+	}
+	res, err := rcallObject("perception_record_entry", withParams(p))
 	if err != nil {
-		return nil, err
+		return nil, &PerceptionError{err.Error()}
 	}
-	body["entryHash"] = h
-	l.entries = append(l.entries, body)
-	l.head = h
-	return body, nil
+	entry, _ := res["entry"].(map[string]any)
+	l.entries = append(l.entries, entry)
+	l.head, _ = res["head"].(string)
+	return entry, nil
 }
 
 // Count returns the number of recorded frames.
@@ -147,8 +128,10 @@ func (l *PerceptionLog) Entries() []map[string]any {
 
 // VerifyPerceptionLog verifies the hash chain over the perception log entries.
 // It is tamper-evident. An empty genesisPrevHash uses GenesisPrevHash.
-func VerifyPerceptionLog(entries []map[string]any, genesisPrevHash string) ChainResult {
-	return VerifyBlackboxChain(entries, genesisPrevHash)
+func VerifyPerceptionLog(entries []map[string]any, genesisPrevHash string, limits ...Limits) ChainResult {
+	return chainResultLimited("verify_perception_log", map[string]any{
+		"entries": anyMaps(entries), "genesisPrevHash": optStr(genesisPrevHash),
+	}, firstLimits(limits))
 }
 
 // BuildPerceptionOptions configures BuildPerceptionAttestation. A zero CapturedAt
@@ -171,53 +154,21 @@ type BuildPerceptionOptions struct {
 // supplied, the attestation also anchors the segment of frames up to that chain
 // head.
 func BuildPerceptionAttestation(s *signer.Signer, opts BuildPerceptionOptions) (map[string]any, error) {
-	if !PerceptionModalities[opts.Modality] {
-		return nil, &PerceptionError{"modality must be one of audio/camera/depth/lidar/radar/thermal, got " + opts.Modality}
-	}
-	if opts.FrameHash == "" {
-		return nil, &PerceptionError{"frameHash is required"}
-	}
-
-	issued := opts.ValidFrom
-	if issued.IsZero() {
-		issued = time.Now().UTC()
-	}
-	captured := opts.CapturedAt
-	if captured.IsZero() {
-		captured = issued
-	}
-
-	subject := map[string]any{
-		"id":         opts.RobotDID,
-		"sensorId":   opts.SensorID,
-		"modality":   opts.Modality,
-		"frameHash":  opts.FrameHash,
-		"capturedAt": iso(captured),
-	}
-	if opts.LogHead != "" {
-		subject["logHead"] = opts.LogHead
+	p := map[string]any{
+		"robotDid": opts.RobotDID, "sensorId": opts.SensorID, "modality": opts.Modality,
+		"frameHash": opts.FrameHash, "capturedAt": optTime(opts.CapturedAt), "logHead": optStr(opts.LogHead),
 	}
 	if opts.LogCount != nil {
-		if *opts.LogCount < 0 {
-			return nil, &PerceptionError{"logCount must be non-negative"}
-		}
-		subject["logCount"] = *opts.LogCount
+		p["logCount"] = *opts.LogCount
 	}
-
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"type":              []any{"VerifiableCredential", PerceptionType},
-		"issuer":            opts.RobotDID,
-		"validFrom":         iso(issued),
-		"credentialSubject": subject,
-	}
-	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+	if _, err := windowArgs(p, opts.ValidFrom, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	if opts.ValidSeconds > 0 {
-		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
+	cred, err := build(s, "build_perception_attestation", withParams(p))
+	if err != nil {
+		return nil, &PerceptionError{strings.TrimPrefix(err.Error(), "robotics: ")}
 	}
-	return s.AttachProof(cred)
+	return cred, nil
 }
 
 // VerifyPerceptionAttestation verifies a PerceptionProvenanceCredential: the
@@ -226,19 +177,14 @@ func BuildPerceptionAttestation(s *signer.Signer, opts BuildPerceptionOptions) (
 // non-empty frameHash and a known modality, and, when the raw frame is
 // supplied, that its hash reproduces frameHash. Returns (ok, credentialSubject).
 func VerifyPerceptionAttestation(cred map[string]any, keys Keys, frame []byte, now time.Time) (bool, map[string]any) {
-	r := verifyBound(cred, keys, PerceptionType, WindowFromRequired, now)
-	if !selfAttested(r) {
+	req, ok := singleKey(cred, keys, "publicKey")
+	if !ok {
 		return false, nil
 	}
-	frameHash, _ := r.Subject["frameHash"].(string)
-	modality, _ := r.Subject["modality"].(string)
-	if frameHash == "" || !PerceptionModalities[modality] {
-		return false, nil
+	if frame != nil {
+		req["frameMb"] = mb64(frame)
 	}
-	if frame != nil && HashFrame(frame) != frameHash {
-		return false, nil
-	}
-	return true, r.Subject
+	return verifiedSubject("verify_perception_attestation", with(req, "credential", jsonOrEmpty(cred), "now", nowArg(now)), cred)
 }
 
 // VerifyPerceptionSegment verifies a perception log segment against a signed
@@ -246,14 +192,11 @@ func VerifyPerceptionAttestation(cred map[string]any, keys Keys, frame []byte, n
 // and logCount, and the entries must link and end at that head with exactly
 // that many entries.
 func VerifyPerceptionSegment(entries []map[string]any, att map[string]any, keys Keys, genesisPrevHash string, now time.Time) ChainResult {
-	ok, subject := VerifyPerceptionAttestation(att, keys, nil, now)
+	req, ok := singleKey(att, keys, "publicKey")
 	if !ok {
 		return ChainResult{false, "attestation does not verify"}
 	}
-	_, hasHead := subject["logHead"]
-	_, hasCount := subject["logCount"]
-	if !hasHead || !hasCount {
-		return ChainResult{false, "attestation does not anchor a log head and count"}
-	}
-	return VerifyChainAgainstHead(entries, subject["logHead"], subject["logCount"], genesisPrevHash)
+	return chainResult("verify_perception_segment", with(req, "now", nowArg(now), "params", map[string]any{
+		"entries": anyMaps(entries), "attestation": jsonOrEmpty(att), "genesisPrevHash": optStr(genesisPrevHash),
+	}))
 }

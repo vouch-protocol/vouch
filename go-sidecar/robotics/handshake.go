@@ -13,7 +13,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -58,11 +57,8 @@ func NewTrustPolicy(domains []string, acceptUnknown bool) *TrustPolicy {
 
 // IsTrusted reports whether the given DID is trusted under this policy.
 func (p *TrustPolicy) IsTrusted(did string) bool {
-	if p.AcceptUnknown {
-		return true
-	}
-	d, ok := didWebDomain(did)
-	return ok && p.TrustedDomains[d]
+	ok, err := rcallBool("trust_policy_is_trusted", map[string]any{"params": map[string]any{"policy": policyJSON(p), "did": did}})
+	return err == nil && ok
 }
 
 // BoundedSession is the agreed cooperation session after a successful handshake.
@@ -99,53 +95,6 @@ const (
 	// (validUntil - issuedAt).
 	DefaultMaxSessionSeconds = 3600
 )
-
-// handshakeMessageOK reports whether obj is expectedType and its proof is
-// bound to the DID in from (assertionMethod, a verification method of that
-// DID, the key resolved for it).
-func handshakeMessageOK(obj map[string]any, keys Keys, expectedType string) bool {
-	if obj == nil || obj["type"] != expectedType {
-		return false
-	}
-	if InputTooLarge(map[string]any(obj), MaxCredentialBytes) != "" {
-		return false
-	}
-	sender, _ := obj["from"].(string)
-	if !strings.HasPrefix(sender, "did:") {
-		return false
-	}
-	if ProofUnboundReason(obj["proof"], sender) != "" {
-		return false
-	}
-	// Each message is bound to the DID in "from"; whether that party is trusted
-	// is the policy's decision (or the caller's own HELLO or ACCEPT pins it), so
-	// "from" is the pinned issuer here.
-	if keys.Pinned != "" && keys.Pinned != sender {
-		return false
-	}
-	keys.Pinned = sender
-	key, why := ResolveIssuerKey(sender, keys)
-	if key == nil || why != "" {
-		return false
-	}
-	ok, err := signer.VerifyDataIntegrityProof(obj, key)
-	return err == nil && ok
-}
-
-// scopeList reads a list of strings, or false.
-func scopeList(v any) ([]string, bool) {
-	return strictStrSlice(v)
-}
-
-func issuedRecently(v any, now time.Time, skew, maxAge int64) bool {
-	issued, ok := TimeOf(v)
-	if !ok {
-		return false
-	}
-	earliest := now.Add(-time.Duration(maxAge+skew) * time.Second)
-	latest := now.Add(time.Duration(skew) * time.Second)
-	return !issued.Before(earliest) && !issued.After(latest)
-}
 
 // didWebDomain returns the name a did:web or did:webvh DID is trusted under:
 // the domain, then each path segment after a colon. Each prefix keeps its
@@ -209,19 +158,15 @@ func BuildHello(s *signer.Signer, opts BuildHelloOptions) (map[string]any, error
 		}
 		nonce = hex.EncodeToString(b)
 	}
-	var to any // nil marshals to JSON null, matching the TypeScript default
-	if opts.PeerDID != "" {
-		to = opts.PeerDID
+	scope := strsToAny(opts.ProposedScope)
+	hello, err := build(s, "build_hello", withParams(map[string]any{
+		"fromDid": s.DID(), "proposedScope": scope, "nonce": nonce,
+		"peerDid": optStr(opts.PeerDID), "issuedAt": iso(time.Now().UTC()),
+	}))
+	if err != nil {
+		return nil, handshakeErr("%s", err.Error())
 	}
-	hello := map[string]any{
-		"type":          HELLO,
-		"from":          s.DID(),
-		"to":            to,
-		"nonce":         nonce,
-		"proposedScope": strsToAny(opts.ProposedScope),
-		"issuedAt":      iso(time.Now().UTC()),
-	}
-	return s.AttachProof(hello)
+	return hello, nil
 }
 
 // BuildAcceptOptions configures BuildAccept. HelloKeys is the key source for
@@ -249,44 +194,16 @@ func BuildAccept(s *signer.Signer, opts BuildAcceptOptions) (map[string]any, err
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
-	hello := opts.Hello
-	if !handshakeMessageOK(hello, opts.HelloKeys, HELLO) {
+	if opts.Hello == nil {
 		return nil, handshakeErr("HELLO is not signed by the DID it is from")
 	}
-	switch to := hello["to"].(type) {
-	case nil:
-	case string:
-		if to != s.DID() {
-			return nil, handshakeErr("HELLO is addressed to another node")
-		}
-	default:
-		return nil, handshakeErr("HELLO is addressed to another node")
+	if opts.Policy == nil {
+		return nil, handshakeErr("peer %v is not in this trust domain's policy", opts.Hello["from"])
 	}
-	if !issuedRecently(hello["issuedAt"], now, DefaultHandshakeSkewSeconds, DefaultMaxHelloAgeSeconds) {
-		return nil, handshakeErr("HELLO is stale, from the future, or has no valid issuedAt")
+	req, ok := singleKey(map[string]any{"issuer": opts.Hello["from"]}, opts.HelloKeys, "helloPublicKey")
+	if !ok {
+		return nil, handshakeErr("HELLO is not signed by the DID it is from")
 	}
-	proposed, ok := scopeList(hello["proposedScope"])
-	nonce, _ := hello["nonce"].(string)
-	if !ok || nonce == "" {
-		return nil, handshakeErr("HELLO is malformed")
-	}
-	initiator, _ := hello["from"].(string)
-	if opts.Policy == nil || !opts.Policy.IsTrusted(initiator) {
-		return nil, handshakeErr("peer %s is not in this trust domain's policy", initiator)
-	}
-	offered := make(map[string]bool, len(opts.OfferedScope))
-	for _, x := range opts.OfferedScope {
-		offered[x] = true
-	}
-	seen := map[string]bool{}
-	bounded := []string{}
-	for _, sc := range proposed {
-		if offered[sc] && !seen[sc] {
-			seen[sc] = true
-			bounded = append(bounded, sc)
-		}
-	}
-	sort.Strings(bounded)
 	sid := opts.SessionID
 	if sid == "" {
 		u, err := uuidV4()
@@ -302,17 +219,30 @@ func BuildAccept(s *signer.Signer, opts BuildAcceptOptions) (map[string]any, err
 	if validSeconds < 0 {
 		return nil, handshakeErr("valid_seconds must be positive")
 	}
-	accept := map[string]any{
-		"type":         ACCEPT,
-		"from":         s.DID(),
-		"to":           initiator,
-		"sessionId":    sid,
-		"nonce":        nonce,
-		"boundedScope": strsToAny(bounded),
-		"issuedAt":     iso(now),
-		"validUntil":   iso(now.Add(time.Duration(validSeconds) * time.Second)),
+	params := map[string]any{
+		"fromDid": s.DID(), "offeredScope": strsToAny(opts.OfferedScope), "sessionId": sid,
+		"validUntil": iso(now.Add(time.Duration(validSeconds) * time.Second)), "created": iso(now),
 	}
-	return s.AttachProof(accept)
+	if did, ok := req["issuerDid"]; ok {
+		params["helloFromDid"] = did
+		delete(req, "issuerDid")
+	}
+	accept, err := build(s, "build_accept", with(req, "hello", opts.Hello, "policy", policyJSON(opts.Policy), "params", params))
+	if err != nil {
+		return nil, handshakeErr("%s", strings.TrimPrefix(err.Error(), "robotics: "))
+	}
+	return accept, nil
+}
+
+// policyJSON is a trust policy as the core reads it.
+func policyJSON(p *TrustPolicy) map[string]any {
+	domains := []any{}
+	for d, ok := range p.TrustedDomains {
+		if ok {
+			domains = append(domains, d)
+		}
+	}
+	return map[string]any{"trustedDomains": domains, "acceptUnknown": p.AcceptUnknown}
 }
 
 // VerifyAcceptOptions configures VerifyAccept. Hello is required: the HELLO
@@ -341,100 +271,52 @@ type VerifyAcceptOptions struct {
 // its session may last at most MaxSessionSeconds from issuedAt, so a responder
 // cannot hand out a session that never ends. Returns (ok, session).
 func VerifyAccept(accept map[string]any, acceptKeys Keys, opts VerifyAcceptOptions) (bool, *BoundedSession) {
-	now := opts.Now
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
-	hello := opts.Hello
-	if hello == nil || !handshakeMessageOK(accept, acceptKeys, ACCEPT) {
+	if opts.Hello == nil || accept == nil {
 		return false, nil
 	}
-	responder, _ := accept["from"].(string)
-	helloFrom, _ := hello["from"].(string)
-	if to, ok := accept["to"].(string); !ok || to != helloFrom {
+	req, ok := singleKey(map[string]any{"issuer": accept["from"]}, acceptKeys, "acceptPublicKey")
+	if !ok {
 		return false, nil
 	}
-	switch to := hello["to"].(type) {
-	case string:
-		if to != responder {
-			return false, nil
-		}
-	default:
-		if opts.Policy == nil {
-			return false, nil
-		}
+	params := map[string]any{"accept": accept, "hello": opts.Hello, "expectedNonce": optStr(opts.ExpectedNonce), "now": nowArg(opts.Now)}
+	if did, ok := req["issuerDid"]; ok {
+		params["responderDid"] = did
+		delete(req, "issuerDid")
 	}
-	if opts.Policy != nil && !opts.Policy.IsTrusted(responder) {
+	if opts.Policy != nil {
+		params["policy"] = policyJSON(opts.Policy)
+	}
+	if opts.MaxAcceptAgeSeconds != 0 {
+		params["maxAcceptAgeSeconds"] = opts.MaxAcceptAgeSeconds
+	}
+	if opts.MaxSessionSeconds != 0 {
+		params["maxSessionSeconds"] = opts.MaxSessionSeconds
+	}
+	s, err := rcallObject("verify_accept_params", with(req, "params", params))
+	if err != nil || s == nil {
 		return false, nil
 	}
-	nonce, _ := accept["nonce"].(string)
-	helloNonce, ok := hello["nonce"].(string)
-	if !ok || nonce != helloNonce {
-		return false, nil
+	str := func(k string) string { v, _ := s[k].(string); return v }
+	return true, &BoundedSession{
+		SessionID: str("sessionId"), Initiator: str("initiator"), Responder: str("responder"),
+		Scope: toStrSlice(s["scope"]), Nonce: str("nonce"), ValidUntil: str("validUntil"),
 	}
-	if opts.ExpectedNonce != "" && opts.ExpectedNonce != nonce {
-		return false, nil
-	}
-	bounded, ok1 := scopeList(accept["boundedScope"])
-	proposed, ok2 := scopeList(hello["proposedScope"])
-	if !ok1 || !ok2 {
-		return false, nil
-	}
-	for _, x := range bounded {
-		if !containsStr(proposed, x) {
-			return false, nil
-		}
-	}
-	sid := nonEmptyStr(accept, "sessionId")
-	if sid == "" {
-		return false, nil
-	}
-	validUntil, _ := accept["validUntil"].(string)
-	session := &BoundedSession{
-		SessionID:  sid,
-		Initiator:  helloFrom,
-		Responder:  responder,
-		Scope:      bounded,
-		Nonce:      nonce,
-		ValidUntil: validUntil,
-	}
-	if !session.IsCurrent(now) {
-		return false, nil
-	}
-	maxAge := opts.MaxAcceptAgeSeconds
-	if maxAge == 0 {
-		maxAge = DefaultMaxHelloAgeSeconds
-	}
-	maxSession := opts.MaxSessionSeconds
-	if maxSession == 0 {
-		maxSession = DefaultMaxSessionSeconds
-	}
-	if !issuedRecently(accept["issuedAt"], now, DefaultHandshakeSkewSeconds, maxAge) {
-		return false, nil
-	}
-	issuedAt, ok1 := TimeOf(accept["issuedAt"])
-	until, ok2 := TimeOf(accept["validUntil"])
-	if !ok1 || !ok2 || !until.After(issuedAt) || until.Sub(issuedAt) > time.Duration(maxSession)*time.Second {
-		return false, nil
-	}
-	return true, session
 }
 
 // BuildConfirm signs A's confirmation of the bounded session to B. Refuses an
 // expired session (checked at the host clock).
 func BuildConfirm(s *signer.Signer, session BoundedSession) (map[string]any, error) {
-	if !session.IsCurrent(time.Time{}) {
-		return nil, handshakeErr("the session has expired")
+	confirm, err := build(s, "build_confirm", map[string]any{
+		"fromDid": s.DID(), "created": iso(time.Now().UTC()),
+		"session": map[string]any{
+			"sessionId": session.SessionID, "initiator": session.Initiator, "responder": session.Responder,
+			"scope": strsToAny(session.Scope), "nonce": session.Nonce, "validUntil": session.ValidUntil,
+		},
+	})
+	if err != nil {
+		return nil, handshakeErr("%s", strings.TrimPrefix(err.Error(), "robotics: "))
 	}
-	confirm := map[string]any{
-		"type":          CONFIRM,
-		"from":          s.DID(),
-		"to":            session.Responder,
-		"sessionId":     session.SessionID,
-		"nonce":         session.Nonce,
-		"acceptedScope": strsToAny(session.Scope),
-	}
-	return s.AttachProof(confirm)
+	return confirm, nil
 }
 
 // VerifyConfirm verifies A's CONFIRM closes the session B accepted (responder
@@ -444,29 +326,17 @@ func BuildConfirm(s *signer.Signer, session BoundedSession) (map[string]any, err
 // scope, and arrive while the session is still valid at now (zero = host
 // clock).
 func VerifyConfirm(confirm map[string]any, confirmKeys Keys, accept map[string]any, now time.Time) bool {
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
-	if accept == nil || !handshakeMessageOK(confirm, confirmKeys, CONFIRM) {
+	if accept == nil || confirm == nil {
 		return false
 	}
-	for _, pair := range [][2]string{{"from", "to"}, {"to", "from"}, {"sessionId", "sessionId"}, {"nonce", "nonce"}} {
-		a, ok1 := confirm[pair[0]].(string)
-		b, ok2 := accept[pair[1]].(string)
-		if !ok1 || !ok2 || a != b {
-			return false
-		}
-	}
-	accepted, ok1 := scopeList(confirm["acceptedScope"])
-	bounded, ok2 := scopeList(accept["boundedScope"])
-	if !ok1 || !ok2 {
+	req, ok := singleKey(map[string]any{"issuer": confirm["from"]}, confirmKeys, "confirmPublicKey")
+	if !ok {
 		return false
 	}
-	for _, x := range accepted {
-		if !containsStr(bounded, x) {
-			return false
-		}
+	if did, ok := req["issuerDid"]; ok {
+		req["initiatorDid"] = did
+		delete(req, "issuerDid")
 	}
-	u, ok := TimeOf(accept["validUntil"])
-	return ok && !now.After(u)
+	res, err := rcallBool("verify_confirm", with(req, "confirm", confirm, "accept", accept, "now", nowArg(now)))
+	return err == nil && res
 }

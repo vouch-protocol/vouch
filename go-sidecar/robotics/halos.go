@@ -22,6 +22,7 @@
 package robotics
 
 import (
+	"strings"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -114,16 +115,6 @@ type BuildSafetyEvidenceOptions struct {
 // black-box chain head and entry count to its identity, to the Halos stack
 // elements it ran on, and to the time window.
 func BuildSafetyEvidence(robotSigner *signer.Signer, opts BuildSafetyEvidenceOptions) (map[string]any, error) {
-	if len(opts.HalosStack) == 0 {
-		return nil, &HalosError{"halos_stack is required"}
-	}
-	if _, ok := opts.Window["from"]; !ok {
-		return nil, &HalosError{"window with 'from' and 'to' is required"}
-	}
-	if _, ok := opts.Window["to"]; !ok {
-		return nil, &HalosError{"window with 'from' and 'to' is required"}
-	}
-
 	var head string
 	var count int
 	if opts.Recorder != nil {
@@ -139,38 +130,27 @@ func BuildSafetyEvidence(robotSigner *signer.Signer, opts BuildSafetyEvidenceOpt
 	if count < 0 {
 		return nil, &HalosError{"entry_count cannot be negative"}
 	}
-
-	robotDID := robotSigner.DID()
 	issued := opts.ValidFrom
 	if issued.IsZero() {
 		issued = time.Now().UTC()
 	}
-
-	subject := map[string]any{
-		"id":           robotDID,
-		"blackboxHead": head,
-		"entryCount":   count,
-		"halosStack":   opts.HalosStack,
-		"window":       map[string]any{"from": opts.Window["from"], "to": opts.Window["to"]},
+	window := map[string]any{}
+	for k, v := range opts.Window {
+		window[k] = v
 	}
-	if opts.RobotIdentity != "" {
-		subject["robotIdentity"] = opts.RobotIdentity
+	p := map[string]any{
+		"robotDid": robotSigner.DID(), "halosStack": jsonOrEmpty(opts.HalosStack), "window": window,
+		"blackboxHead": head, "entryCount": count, "robotIdentity": optStr(opts.RobotIdentity),
+		"validFrom": iso(issued), "created": iso(issued),
 	}
-
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"type":              []any{"VerifiableCredential", HalosSafetyEvidenceType},
-		"issuer":            robotDID,
-		"validFrom":         iso(issued),
-		"credentialSubject": subject,
+	if opts.ValidSeconds != 0 {
+		p["validSeconds"] = opts.ValidSeconds
 	}
-	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
-		return nil, err
+	cred, err := build(robotSigner, "build_safety_evidence", withParams(p))
+	if err != nil {
+		return nil, &HalosError{strings.TrimPrefix(err.Error(), "robotics: ")}
 	}
-	if opts.ValidSeconds > 0 {
-		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
-	}
-	return robotSigner.AttachProof(cred)
+	return cred, nil
 }
 
 // VerifySafetyEvidenceOptions configures VerifySafetyEvidence. When Entries is
@@ -189,29 +169,22 @@ type VerifySafetyEvidenceOptions struct {
 // matches the sealed head, so a truncated, extended, reordered, or tampered
 // record is rejected. Returns (ok, subject).
 func VerifySafetyEvidence(cred map[string]any, robotKeys Keys, opts VerifySafetyEvidenceOptions) (bool, map[string]any) {
-	r := verifyBound(cred, robotKeys, HalosSafetyEvidenceType, WindowFromRequired, opts.Now)
-	if !selfAttested(r) {
+	req, ok := singleKey(cred, robotKeys, "robotPub")
+	if !ok || cred == nil {
 		return false, nil
 	}
-	subject := r.Subject
-	count, ok := StrictInt(subject["entryCount"])
-	if !ok || count < 0 {
-		return false, nil
-	}
+	req["credential"] = cred
+	req["now"] = nowArg(opts.Now)
 	if opts.Entries != nil {
-		if res := VerifyBlackboxChain(opts.Entries, ""); !res.OK {
-			return false, nil
-		}
-		if int64(len(opts.Entries)) != count {
-			return false, nil
-		}
-		head := GenesisPrevHash
-		if len(opts.Entries) > 0 {
-			head, _ = opts.Entries[len(opts.Entries)-1]["entryHash"].(string)
-		}
-		if sealedHead, _ := subject["blackboxHead"].(string); head != sealedHead {
-			return false, nil
-		}
+		req["entries"] = anyMaps(opts.Entries)
 	}
-	return true, subject
+	res, err := rcallObject("verify_safety_evidence", req)
+	if err != nil || res["ok"] != true {
+		return false, nil
+	}
+	if own, ok := cred["credentialSubject"].(map[string]any); ok {
+		return true, own
+	}
+	sub, _ := res["subject"].(map[string]any)
+	return true, sub
 }

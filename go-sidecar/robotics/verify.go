@@ -416,6 +416,8 @@ func VerifyRoboticsCredential(cred map[string]any, keys Keys, expectedType strin
 	if cred == nil {
 		return fail("credential is not an object")
 	}
+	// The core's JSON reader stops at 128 levels, so too deep an input is
+	// refused here, with the core's own reason.
 	maxBytes := opts.MaxBytes
 	if maxBytes == 0 {
 		maxBytes = MaxCredentialBytes
@@ -423,80 +425,83 @@ func VerifyRoboticsCredential(cred map[string]any, keys Keys, expectedType strin
 	if r := InputTooLarge(map[string]any(cred), maxBytes); r != "" {
 		return fail(r)
 	}
-	var types []string
-	switch t := cred["type"].(type) {
-	case string:
-		types = []string{t}
-	case []any:
-		for _, x := range t {
-			s, ok := x.(string)
-			if !ok {
-				return fail("type is not a string or list of strings")
-			}
-			types = append(types, s)
-		}
-	case []string:
-		types = t
-	default:
-		return fail("type is not a string or list of strings")
-	}
-	if expectedType != "" {
-		found := false
-		for _, t := range types {
-			if t == expectedType {
-				found = true
-			}
-		}
-		if !found {
-			return fail("not a " + expectedType)
-		}
-	}
-	subject, ok := cred["credentialSubject"].(map[string]any)
-	if !ok {
-		return fail("credentialSubject is not an object")
-	}
-	issuer := IssuerID(cred["issuer"])
-	if !strings.HasPrefix(issuer, "did:") {
-		return fail("issuer is not a DID")
-	}
-	proof, ok := cred["proof"].(map[string]any)
-	if !ok {
-		return fail("no proof")
-	}
-	if r := ProofUnboundReason(proof, issuer); r != "" {
-		return fail(r)
-	}
-	if keys.Pinned != "" && issuer != keys.Pinned {
-		return fail("issuer is not the expected issuer")
-	}
-	key, why := ResolveIssuerKeyTrusted(issuer, keys, opts.TrustedIssuers)
-	if key == nil {
+	params, why := paramKeys(cred, keys)
+	if why != "" {
 		return fail(why)
 	}
-	if ok, err := signer.VerifyDataIntegrityProof(cred, key); err != nil || !ok {
-		return fail("proof does not verify")
+	params["credential"] = cred
+	params["window"] = windowName(opts.Window)
+	params["clockSkewSeconds"] = opts.ClockSkew
+	params["now"] = nowArg(opts.Now)
+	if expectedType != "" {
+		params["expectedType"] = expectedType
 	}
-	now := opts.Now
-	if now.IsZero() {
-		now = time.Now().UTC()
+	if opts.TrustedIssuers != nil {
+		params["trustedIssuers"] = setList(opts.TrustedIssuers)
 	}
-	if r := WindowReason(cred, opts.Window, now, opts.ClockSkew); r != "" {
-		return fail(r)
+	if opts.MaxBytes != 0 {
+		params["maxBytes"] = opts.MaxBytes
 	}
-	if opts.TrustedIssuers != nil && !opts.TrustedIssuers[issuer] {
-		return fail("issuer is not trusted")
+	res, err := rcallObject("verify_robotics_credential", map[string]any{"params": params, "publicKey": params["publicKey"]})
+	if err != nil {
+		return fail(err.Error())
+	}
+	if res["ok"] != true {
+		reason, _ := res["reason"].(string)
+		return fail(reason)
+	}
+	issuer, _ := res["issuer"].(string)
+	subject, ok := cred["credentialSubject"].(map[string]any)
+	if !ok {
+		subject, _ = res["subject"].(map[string]any)
 	}
 	return VerifyResult{OK: true, Issuer: issuer, Subject: subject}
 }
 
-// verifyBound runs VerifyRoboticsCredential with a window mode at now.
-func verifyBound(cred map[string]any, keys Keys, expectedType string, window Window, now time.Time) VerifyResult {
-	return VerifyRoboticsCredential(cred, keys, expectedType, VerifyOptions{Window: window, Now: now})
+// windowName is the core's name for a window mode.
+func windowName(w Window) string {
+	switch w {
+	case WindowFromRequired:
+		return "fromRequired"
+	case WindowIfPresent:
+		return "ifPresent"
+	}
+	return "required"
 }
 
-// selfAttested reports whether the subject names its issuer as id.
-func selfAttested(r VerifyResult) bool {
-	return r.OK && r.Subject["id"] == r.Issuer
+// paramKeys is the key source of a params-style facade for cred: publicKeys
+// (a resolver is asked for cred's issuer first), or publicKey (+ issuerDid),
+// or pinnedIssuer, or nothing. A non-empty answer is a refusal reason (the
+// caller's key source has nothing for this issuer).
+func paramKeys(cred map[string]any, keys Keys) (map[string]any, string) {
+	p := map[string]any{}
+	issuer := ""
+	if cred != nil {
+		issuer = IssuerID(cred["issuer"])
+	}
+	if keys.Pinned != "" && !NoKeySource(keys) && issuer != keys.Pinned {
+		return nil, "issuer is not the expected issuer"
+	}
+	switch {
+	case len(keys.Map) > 0:
+		for d := range keys.Map {
+			if !strings.HasPrefix(d, "did:") {
+				return nil, "key map must be keyed by DID"
+			}
+		}
+		p["publicKeys"] = pubMap(keys.Map)
+	case keys.Resolver != nil:
+		k := keys.Resolver(issuer)
+		if k == nil {
+			return nil, "resolver has no key for issuer"
+		}
+		p["publicKeys"] = map[string]any{issuer: b64url(k)}
+	case keys.Bare != nil:
+		p["publicKey"] = b64(keys.Bare)
+	case keys.Pinned != "":
+		p["pinnedIssuer"] = keys.Pinned
+	}
+	return p, ""
 }
 
 // CollectVerified verifies many credentials and keeps the good ones as pairs.
@@ -513,15 +518,33 @@ func CollectVerified(creds []map[string]any, keys Keys, expectedType string, now
 	if NoKeySource(keys) && trusted == nil {
 		return out
 	}
-	for _, c := range creds {
-		r := VerifyRoboticsCredential(c, keys, expectedType, VerifyOptions{Window: window, Now: now, TrustedIssuers: trusted})
-		if !r.OK {
-			continue
-		}
-		if roleField != "" && r.Subject[roleField] != r.Issuer {
-			continue
-		}
-		out = append(out, VerifiedPair{Issuer: r.Issuer, Subject: r.Subject, verified: true})
+	p := map[string]any{"credentials": anyMaps(creds), "expectedType": expectedType, "window": windowName(window), "now": nowArg(now)}
+	switch {
+	case len(keys.Map) > 0:
+		p["publicKeys"] = pubMap(keys.Map)
+	case keys.Resolver != nil:
+		p["publicKeys"] = keyMap(keys, creds...)
+	case keys.Bare != nil:
+		p["publicKey"] = b64(keys.Bare)
+	case keys.Pinned != "":
+		p["pinnedIssuer"] = keys.Pinned
+	}
+	if roleField != "" {
+		p["roleField"] = roleField
+	}
+	if trusted != nil {
+		p["trustedIssuers"] = setList(trusted)
+	}
+	v, err := rcallValue("collect_verified", map[string]any{"params": p, "publicKey": p["publicKey"]})
+	if err != nil {
+		return out
+	}
+	list, _ := v.([]any)
+	for _, raw := range list {
+		m, _ := raw.(map[string]any)
+		issuer, _ := m["issuer"].(string)
+		subject, _ := m["subject"].(map[string]any)
+		out = append(out, VerifiedPair{Issuer: issuer, Subject: subject, verified: true})
 	}
 	return out
 }
@@ -536,16 +559,6 @@ func StringSet(dids []string) map[string]bool {
 		m[d] = true
 	}
 	return m
-}
-
-func wellFormedPairs(pairs []VerifiedPair) []VerifiedPair {
-	var out []VerifiedPair
-	for _, p := range pairs {
-		if p.verified && strings.HasPrefix(p.Issuer, "did:") && p.Subject != nil {
-			out = append(out, p)
-		}
-	}
-	return out
 }
 
 // HostNow is the host clock in UTC, for callers that pass a verifier time.

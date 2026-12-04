@@ -191,15 +191,29 @@ func TestFlatVectorCases(t *testing.T) {
 			if err != nil {
 				t.Fatalf("leaf key: %v", err)
 			}
+			subject := subjectOf(c.Credential)
+			// A sub-grant names its parent by digest and carries no chain:
+			// with roots named, from a non-root, the full verifier refuses it
+			// for having no chain (the grant chain is checked apart). Without
+			// roots it verifies on its own.
+			_, namesParent := subject[ParentGrantDigestField].(string)
+			roots := c.TrustedRoots
+			if namesParent && want == "" && !chainIsPresent(subject) && !containsDID(roots, issuerOf(c.Credential)) {
+				ok, _, reason, _ := VerifyWithReason(c.Credential, WithPublicKey(key), WithNow(c.Now),
+					WithTrustedRoots(roots...), WithoutReplayStore())
+				if ok || reason != "delegation_chain_required" {
+					t.Fatalf("sub-grant with roots: %v %q", ok, reason)
+				}
+				roots = nil
+			}
 			ok, passport, err := VerifyWith(c.Credential, WithPublicKey(key), WithNow(c.Now),
-				WithTrustedRoots(c.TrustedRoots...), WithoutReplayStore())
+				WithTrustedRoots(roots...), WithoutReplayStore())
 			if err != nil {
 				t.Fatalf("verify: %v", err)
 			}
 			if ok != (want == "") {
 				t.Fatalf("full verify = %v, want %v", ok, want == "")
 			}
-			subject := subjectOf(c.Credential)
 			if ok {
 				// The passport names the parent grant of a sub-grant, and only
 				// of a sub-grant.

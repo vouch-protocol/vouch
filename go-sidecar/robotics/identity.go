@@ -111,60 +111,27 @@ func MintRobotIdentity(robotSigner *signer.Signer, root HardwareRootOfTrust, opt
 	if err != nil {
 		return nil, err
 	}
+	// The hardware root is the host's: it signs the binding here.
 	binding, err := bindingBytes(robotDID, robotKeyMB)
 	if err != nil {
 		return nil, err
 	}
-	attestation := root.Sign(binding)
 	rootMB, err := root.PublicKeyMultibase()
 	if err != nil {
 		return nil, err
 	}
-
-	issued := opts.ValidFrom
-	if issued.IsZero() {
-		issued = time.Now().UTC()
+	p := map[string]any{
+		"robotDid": robotDID, "make": opts.Make, "model": opts.Model, "serial": opts.Serial,
+		"owner": optStr(opts.Owner), "rootKind": root.Kind(), "rootPublicMultibase": rootMB,
+		"attestation": mb64(root.Sign(binding)),
 	}
-
-	lifecycle := opts.Lifecycle
-	if lifecycle == nil {
-		lifecycle = []map[string]any{{"event": "commissioned", "timestamp": iso(issued)}}
+	if opts.Lifecycle != nil {
+		p["lifecycle"] = anyMaps(opts.Lifecycle)
 	}
-	lifecycleAny := make([]any, len(lifecycle))
-	for i, e := range lifecycle {
-		lifecycleAny[i] = e
-	}
-
-	subject := map[string]any{
-		"id":     robotDID,
-		"make":   opts.Make,
-		"model":  opts.Model,
-		"serial": opts.Serial,
-		"hardwareRoot": map[string]any{
-			"kind":               root.Kind(),
-			"publicKeyMultibase": rootMB,
-			"attestation":        mb64(attestation),
-		},
-		"lifecycle": lifecycleAny,
-	}
-	if opts.Owner != "" {
-		subject["owner"] = opts.Owner
-	}
-
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"type":              []any{"VerifiableCredential", RobotIdentityType},
-		"issuer":            robotDID,
-		"validFrom":         iso(issued),
-		"credentialSubject": subject,
-	}
-	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+	if _, err := windowArgs(p, opts.ValidFrom, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	if opts.ValidSeconds > 0 {
-		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
-	}
-	return robotSigner.AttachProof(cred)
+	return build(robotSigner, "mint_robot_identity", withParams(p))
 }
 
 // VerifyRobotIdentityOptions configures VerifyRobotIdentity. HardwareRootKey,
@@ -209,11 +176,18 @@ func VerifyRobotIdentity(cred map[string]any, robotKeys Keys, opts VerifyRobotId
 		if opts.Mldsa44PublicKey != nil {
 			return false, nil
 		}
-		r := verifyBound(cred, robotKeys, RobotIdentityType, WindowFromRequired, now)
-		if !selfAttested(r) {
+		req, ok := singleKey(cred, robotKeys, "robotPub")
+		if !ok {
 			return false, nil
 		}
-		issuer, subject = r.Issuer, r.Subject
+		if opts.HardwareRootKey != nil {
+			mb, err := signer.EncodeEd25519Public(opts.HardwareRootKey)
+			if err != nil {
+				return false, nil
+			}
+			req["hardwareRootMb"] = mb
+		}
+		return verifiedSubject("verify_robot_identity", with(req, "credential", cred, "now", nowArg(now)), cred)
 	}
 	// The credential already verified under robotKeys; resolve the same key,
 	// with the verified issuer pinned.

@@ -5,7 +5,7 @@
 // meant to be shown many times. If you run more than one server, give them one
 // shared store (WithReplayStore). VerifyWith keeps one in-memory store per
 // process by default; WithoutReplayStore turns it off. The key is
-// ReplayKey(issuer, proofValue of the eddsa-jcs-2022 or composite proof), kept
+// ReplayKey(issuer, proofValue of the eddsa-jcs-2022 proof), kept
 // until validUntil plus the clock skew. A credential whose validity window is
 // longer than the replay window (12 hours by default) is neither refused nor
 // tracked, so retention never exceeds it.

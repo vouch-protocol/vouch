@@ -383,7 +383,9 @@ func VerifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 	// 4. Optional: bind the agent's own action to this identity.
 	var actionPassport *CredentialPassport
 	if opts.ActionCredential != nil {
-		ok, passport, err := Verify(opts.ActionCredential, nil, clockSkew)
+		// The identity chain names the agent's DID and the issuer is checked
+		// against it below, so the did:key is pinned by the chain.
+		ok, passport, _, err := verifyCredentialCfg(opts.ActionCredential, verifyConfig{skew: clockSkew, noDidKeyPin: true})
 		if err != nil || !ok || passport == nil {
 			return IdentityChainResult{Ok: false, Reason: "action_proof_invalid"}
 		}

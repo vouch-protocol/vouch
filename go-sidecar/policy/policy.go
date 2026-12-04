@@ -57,6 +57,22 @@ type Signing struct {
 	AllowGrants bool
 }
 
+// The robotics log limits: the default and the hard ceiling an operator may
+// raise them to. A longer log is checked in segments.
+const (
+	DefaultRoboticsMaxInputBytes int64 = 64 * 1024 * 1024
+	DefaultRoboticsMaxItems      int64 = 1000000
+	RoboticsCeilingBytes         int64 = 1024 * 1024 * 1024
+	RoboticsCeilingItems         int64 = 50000000
+)
+
+// Robotics holds the limits for the robotics log checks and fork check: the
+// largest input in bytes and the most items in one list.
+type Robotics struct {
+	MaxInputBytes int64
+	MaxItems      int64
+}
+
 // Network holds the settings the sidecar serves under.
 type Network struct {
 	ReplayStore    string
@@ -64,6 +80,32 @@ type Network struct {
 	FetchHosts     []string
 	AllowedHosts   []string
 	AllowedOrigins []string
+}
+
+// PinnedKey is one trust.keys entry: Multikey text.
+type PinnedKey struct {
+	Ed25519   string
+	MLDSA44   string
+	SLHDSA128 string
+}
+
+// Tier is one freshness tier.
+type Tier struct {
+	RequireSession bool
+	TrustThreshold float64
+	StatusMaxAge   int64
+	// IntentSealMaxAge is the tier's intentSealMaxAge in seconds (0: not
+	// written).
+	IntentSealMaxAge int64
+	// Authority is the tier's written authority section, or nil when the
+	// policy does not write one.
+	Authority *TierAuthority
+}
+
+// TierAuthority is a tier's authority-state settings.
+type TierAuthority struct {
+	EnforceEpoch      bool
+	RequireLiveCosign bool
 }
 
 // Policy is a loaded, checked policy.
@@ -76,10 +118,61 @@ type Policy struct {
 	Revocation      bool
 	Chain           string
 	MaxLifetime     int64
-	Rules           *RuleSet
-	Network         Network
-	Signing         Signing
-	Source          string
+	// RequireSuites lists the cryptosuites a credential's proofs must
+	// include (credential.requireSuites), in the order written. Empty: no
+	// such rule.
+	RequireSuites []string
+	Rules         *RuleSet
+	Network       Network
+	Signing       Signing
+	Robotics      Robotics
+	Source        string
+
+	// Keys is trust.keys: a pinned key per DID.
+	Keys map[string]PinnedKey
+	// AcceptDelegates is trust.acceptDelegates as written (nil when not
+	// written); see DelegatesAccepted.
+	AcceptDelegates *bool
+	// AllowAnyIssuer is trust.allowAnyIssuer.
+	AllowAnyIssuer bool
+	// ClockSkew, MaxPresentationLifetime (seconds), RequirePostQuantum and
+	// MaxBytes are the credential section.
+	ClockSkew               int64
+	MaxPresentationLifetime int64
+	RequirePostQuantum      bool
+	MaxBytes                int64
+	// DefaultTier and Tiers are the freshness section.
+	DefaultTier string
+	Tiers       map[string]Tier
+	// TrustedValidators and Quorum are the heartbeat section.
+	TrustedValidators []string
+	Quorum            int64
+}
+
+// DelegatesAccepted reports whether an issuer that is not listed is
+// accepted when its credential carries a delegation chain from a root:
+// trust.acceptDelegates, which is on by default whenever roots are set.
+func (p *Policy) DelegatesAccepted() bool {
+	if p.AcceptDelegates == nil {
+		return len(p.Roots) > 0
+	}
+	return *p.AcceptDelegates && len(p.Roots) > 0
+}
+
+// ChainRoots are the trusted starting points of a delegation chain: the
+// roots, or when there are none, the issuers and the DIDs of pinned keys.
+func (p *Policy) ChainRoots() []string {
+	if len(p.Roots) > 0 {
+		return append([]string(nil), p.Roots...)
+	}
+	out := append([]string(nil), p.Issuers...)
+	for did := range p.Keys {
+		if !contains(out, did) {
+			out = append(out, did)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // SignerMaySign reports whether a signer with this DID may sign under the
@@ -217,9 +310,11 @@ var (
 	hostRE     = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
 	originRE   = regexp.MustCompile(`^(https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?|chrome-extension://[a-p]{32}|moz-extension://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$`)
 	multikeyRE = regexp.MustCompile(`^z[1-9A-HJ-NP-Za-km-z]+$`)
-	replayRE   = regexp.MustCompile(`(?s)^(memory|(redis|rediss|unix)://.+)$`)
-	urlRE      = regexp.MustCompile(`^https?://`)
-	unitSecs   = map[string]int64{"s": 1, "m": 60, "h": 3600, "d": 86400}
+	// An SLH-DSA-SHA2-128s Multikey is base64url ("u"), not base58btc.
+	slhdsa128MultikeyRE = regexp.MustCompile(`^u[A-Za-z0-9_-]{46}$`)
+	replayRE            = regexp.MustCompile(`(?s)^(memory|(redis|rediss|unix)://.+)$`)
+	urlRE               = regexp.MustCompile(`^https?://`)
+	unitSecs            = map[string]int64{"s": 1, "m": 60, "h": 3600, "d": 86400}
 )
 
 const (
@@ -364,6 +459,30 @@ func (r *reader) integer(s obj, key, p string, fallback, lo, hi int64) int64 {
 	n := int64(f)
 	if n < lo || n > hi {
 		r.err(p+"/"+key, fmt.Sprintf("must be between %d and %d", lo, hi))
+		return fallback
+	}
+	return n
+}
+
+// ceiling reads an integer from lo up to a hard ceiling, refused above it
+// with a fixed reason.
+func (r *reader) ceiling(s obj, key, p string, fallback, lo, ceiling int64, unit string) int64 {
+	v, ok := s[key]
+	if !ok {
+		return fallback
+	}
+	f, isNum := v.(float64)
+	if !isNum || f != float64(int64(f)) {
+		r.err(p+"/"+key, "must be an integer")
+		return fallback
+	}
+	n := int64(f)
+	if n < lo {
+		r.err(p+"/"+key, fmt.Sprintf("must be at least %d", lo))
+		return fallback
+	}
+	if n > ceiling {
+		r.err(p+"/"+key, fmt.Sprintf("is above the hard ceiling of %d %s; check a longer log in segments", ceiling, unit))
 		return fallback
 	}
 	return n
@@ -543,6 +662,36 @@ func (r *reader) dids(s obj, key, p string, root bool, maxItems int) []string {
 	return out
 }
 
+// RequireSuiteNames are the cryptosuites credential.requireSuites can name.
+var RequireSuiteNames = []string{"eddsa-jcs-2022", "mldsa44-jcs-2024", "slhdsa128-jcs-2024"}
+
+const notASuite = `must be "eddsa-jcs-2022", "mldsa44-jcs-2024" or "slhdsa128-jcs-2024"`
+
+func (r *reader) suites(s obj, key, p string) []string {
+	items := r.listOf(s, key, p, len(RequireSuiteNames))
+	r.unique(items, p+"/"+key)
+	var out []string
+	for i, item := range items {
+		name, ok := item.(string)
+		known := false
+		for _, suite := range RequireSuiteNames {
+			known = known || (ok && suite == name)
+		}
+		if !known {
+			r.err(fmt.Sprintf("%s/%s/%d", p, key, i), notASuite)
+			continue
+		}
+		seen := false
+		for _, have := range out {
+			seen = seen || have == name
+		}
+		if !seen {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 func (r *reader) hosts(s obj, key, p string) []string {
 	items := r.listOf(s, key, p, hostsMax)
 	r.unique(items, p+"/"+key)
@@ -575,7 +724,11 @@ func (r *reader) origins(s obj, key, p string) []string {
 
 func (r *reader) multikey(v interface{}, pointer, want string) bool {
 	s, ok := v.(string)
-	if !ok || len(s) > 4096 || !multikeyRE.MatchString(s) {
+	shape := multikeyRE
+	if want == "SLH-DSA-SHA2-128s" {
+		shape = slhdsa128MultikeyRE
+	}
+	if !ok || len(s) > 4096 || !shape.MatchString(s) {
 		r.err(pointer, fmt.Sprintf("is not an %s Multikey", want))
 		return false
 	}
@@ -610,7 +763,7 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 		r.err("/", "policy must be a JSON object")
 		return nil, &Error{Lines: r.errors}
 	}
-	r.obj(d, "", "$schema", "version", "description", "target", "trust", "credential", "checks", "rules", "freshness", "network", "heartbeat", "signing")
+	r.obj(d, "", "$schema", "version", "description", "target", "trust", "credential", "checks", "rules", "freshness", "network", "heartbeat", "signing", "robotics")
 	if v, has := d["version"]; !has {
 		r.err("/version", "version is required")
 	} else if f, isNum := v.(float64); !isNum || f != 1 {
@@ -639,23 +792,37 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 				kp := "/trust/keys/" + pointerToken(cut(rawDID))
 				did, okDID := r.did(rawDID, kp, true)
 				edOK := false
+				var pinned PinnedKey
 				if k, isKeyObj := keys[rawDID].(obj); isKeyObj {
-					r.obj(k, kp, "ed25519", "mldsa44")
+					r.obj(k, kp, "ed25519", "mldsa44", "slhdsa128")
 					if _, hasEd := k["ed25519"]; !hasEd {
 						r.err(kp, "ed25519 is required")
 					} else {
 						edOK = r.multikey(k["ed25519"], kp+"/ed25519", "Ed25519")
+						pinned.Ed25519, _ = k["ed25519"].(string)
 					}
 					if ml, hasML := k["mldsa44"]; hasML {
-						r.multikey(ml, kp+"/mldsa44", "ML-DSA-44")
+						if r.multikey(ml, kp+"/mldsa44", "ML-DSA-44") {
+							pinned.MLDSA44, _ = ml.(string)
+						}
+					}
+					if slh, hasSLH := k["slhdsa128"]; hasSLH {
+						if r.multikey(slh, kp+"/slhdsa128", "SLH-DSA-SHA2-128s") {
+							pinned.SLHDSA128, _ = slh.(string)
+						}
 					}
 				} else {
 					edOK = r.multikey(keys[rawDID], kp, "Ed25519")
+					pinned.Ed25519, _ = keys[rawDID].(string)
 				}
 				if okDID && seen[did] {
 					r.err(kp, fmt.Sprintf("%q is listed twice", cut(did)))
 				} else if okDID && edOK {
 					seen[did] = true
+					if p.Keys == nil {
+						p.Keys = map[string]PinnedKey{}
+					}
+					p.Keys[did] = pinned
 				}
 			}
 		}
@@ -668,18 +835,22 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 			r.err("/trust/acceptDelegates", "must be a boolean")
 		}
 		acceptTrue = isBool && b
+		if isBool {
+			p.AcceptDelegates = &b
+		}
 	}
 	p.Issuers = r.dids(t, "issuers", "/trust", false, listMax)
 	p.Roots = r.dids(t, "roots", "/trust", true, listMax)
-	r.boolean(t, "allowAnyIssuer", "/trust", false)
+	p.AllowAnyIssuer = r.boolean(t, "allowAnyIssuer", "/trust", false)
 
 	// credential
-	c := r.obj(d["credential"], "/credential", "maxLifetime", "maxPresentationLifetime", "clockSkew", "requirePostQuantum", "maxBytes")
+	c := r.obj(d["credential"], "/credential", "maxLifetime", "maxPresentationLifetime", "clockSkew", "requirePostQuantum", "requireSuites", "maxBytes")
 	p.MaxLifetime = r.seconds(c, "maxLifetime", "/credential", defaultMaxLT, "maxLifetime")
-	r.seconds(c, "maxPresentationLifetime", "/credential", 30*day, "maxPresentationLifetime")
-	r.seconds(c, "clockSkew", "/credential", 30, "clockSkew")
-	r.boolean(c, "requirePostQuantum", "/credential", false)
-	r.integer(c, "maxBytes", "/credential", 262144, 1024, 4194304)
+	p.MaxPresentationLifetime = r.seconds(c, "maxPresentationLifetime", "/credential", 30*day, "maxPresentationLifetime")
+	p.ClockSkew = r.seconds(c, "clockSkew", "/credential", 30, "clockSkew")
+	p.RequirePostQuantum = r.boolean(c, "requirePostQuantum", "/credential", false)
+	p.RequireSuites = r.suites(c, "requireSuites", "/credential")
+	p.MaxBytes = r.integer(c, "maxBytes", "/credential", 262144, 1024, 4194304)
 
 	// checks
 	ch := r.obj(d["checks"], "/checks", "revocation", "chain", "requireResource")
@@ -699,26 +870,44 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 
 	// freshness
 	f := r.obj(d["freshness"], "/freshness", "defaultTier", "authorityEpochMaxStep", "tiers")
+	p.DefaultTier = "routine"
 	if v, has := f["defaultTier"]; has {
 		if s, _ := v.(string); !contains(tiers, s) {
 			r.err("/freshness/defaultTier", "must be one of routine, sensitive, critical")
+		} else {
+			p.DefaultTier = s
 		}
 	}
+	p.Tiers = map[string]Tier{}
 	tiersIn := r.obj(f["tiers"], "/freshness/tiers", tiers...)
 	for _, name := range tiers {
 		tp := "/freshness/tiers/" + name
 		tv := r.obj(tiersIn[name], tp, "statusMaxAge", "requireSession", "trustThreshold", "authority", "intentSealMaxAge")
-		r.number(tv, "trustThreshold", tp, 0.5, 0, 1, false)
+		threshold := r.number(tv, "trustThreshold", tp, 0.5, 0, 1, false)
+		var authority *TierAuthority
 		if _, has := tv["authority"]; has {
 			a := r.obj(tv["authority"], tp+"/authority", "enforceEpoch", "requireLiveCosign")
-			r.boolean(a, "enforceEpoch", tp+"/authority", false)
-			r.boolean(a, "requireLiveCosign", tp+"/authority", false)
+			// A setting the section leaves out takes the tier's default, as
+			// in Python and TypeScript: a partly written section never turns
+			// a check off.
+			epoch, cosign := tierAuthorityDefaults(name)
+			authority = &TierAuthority{
+				EnforceEpoch:      r.boolean(a, "enforceEpoch", tp+"/authority", epoch),
+				RequireLiveCosign: r.boolean(a, "requireLiveCosign", tp+"/authority", cosign),
+			}
 		}
+		var sealAge int64
 		if v, has := tv["intentSealMaxAge"]; has && v != nil {
-			r.seconds(tv, "intentSealMaxAge", tp, 0, "intentSealMaxAge")
+			sealAge = r.seconds(tv, "intentSealMaxAge", tp, 0, "intentSealMaxAge")
 		}
-		r.seconds(tv, "statusMaxAge", tp, 0, "statusMaxAge")
-		r.boolean(tv, "requireSession", tp, false)
+		maxAge := r.seconds(tv, "statusMaxAge", tp, 0, "statusMaxAge")
+		p.Tiers[name] = Tier{
+			RequireSession:   r.boolean(tv, "requireSession", tp, false),
+			TrustThreshold:   threshold,
+			StatusMaxAge:     maxAge,
+			IntentSealMaxAge: sealAge,
+			Authority:        authority,
+		}
 	}
 	r.integer(f, "authorityEpochMaxStep", "/freshness", 1, 1, 1000000)
 
@@ -758,6 +947,7 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	r.seconds(cl, "interval", "/heartbeat/client", 60, "clientInterval")
 	validators := r.dids(h, "trustedValidators", "/heartbeat", false, 16)
 	quorum := r.integer(h, "quorum", "/heartbeat", 1, 1, 16)
+	p.TrustedValidators, p.Quorum = validators, quorum
 	if _, has := h["validator"]; has {
 		r.validator(h["validator"])
 	}
@@ -781,6 +971,11 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	p.Signing.Hybrid = r.boolean(sg, "hybrid", "/signing", false)
 	p.Signing.AllowAnyAction = r.boolean(sg, "allowAnyAction", "/signing", false)
 	p.Signing.AllowGrants = r.boolean(sg, "allowGrants", "/signing", false)
+
+	// robotics
+	rb := r.obj(d["robotics"], "/robotics", "maxInputBytes", "maxItems")
+	p.Robotics.MaxInputBytes = r.ceiling(rb, "maxInputBytes", "/robotics", DefaultRoboticsMaxInputBytes, 1024*1024, RoboticsCeilingBytes, "bytes")
+	p.Robotics.MaxItems = r.ceiling(rb, "maxItems", "/robotics", DefaultRoboticsMaxItems, 10000, RoboticsCeilingItems, "items")
 
 	if p.Chain == "required" && len(p.Roots) == 0 {
 		r.err("/checks/chain", "a chain is required but trust.roots is empty, so nothing says where a chain may start")
@@ -979,4 +1174,17 @@ func CLIPolicyPath(getenv func(string) string) string {
 		dir = filepath.Join(home, ".vouch")
 	}
 	return filepath.Join(dir, "policy.json")
+}
+
+// tierAuthorityDefaults is a tier's enforceEpoch and requireLiveCosign when
+// its authority section does not set them (the shared defaults).
+func tierAuthorityDefaults(tier string) (enforceEpoch, requireLiveCosign bool) {
+	switch tier {
+	case "routine":
+		return false, false
+	case "sensitive":
+		return true, false
+	default:
+		return true, true
+	}
 }

@@ -15,7 +15,6 @@
 package robotics
 
 import (
-	"fmt"
 	"math"
 	"time"
 
@@ -63,49 +62,30 @@ type BuildPhysicalScopeOptions struct {
 
 // BuildPhysicalScopeCredential builds a signed PhysicalCapabilityScope credential.
 func BuildPhysicalScopeCredential(s *signer.Signer, opts BuildPhysicalScopeOptions) (map[string]any, error) {
-	scope := map[string]any{}
+	p := map[string]any{"issuerDid": s.DID(), "subjectDid": opts.SubjectDID}
 	if opts.MaxForceN != nil {
-		scope["maxForceN"] = *opts.MaxForceN
+		p["maxForceN"] = *opts.MaxForceN
 	}
 	if opts.MaxSpeedMps != nil {
-		scope["maxSpeedMps"] = *opts.MaxSpeedMps
+		p["maxSpeedMps"] = *opts.MaxSpeedMps
 	}
 	if opts.MaxSpeedNearHumansMps != nil {
-		scope["maxSpeedNearHumansMps"] = *opts.MaxSpeedNearHumansMps
+		p["maxSpeedNearHumansMps"] = *opts.MaxSpeedNearHumansMps
 	}
 	if opts.AllowedZones != nil {
-		zones := make([]any, len(opts.AllowedZones))
-		for i, z := range opts.AllowedZones {
-			zones[i] = z
-		}
-		scope["allowedZones"] = zones
+		p["allowedZones"] = strsToAny(opts.AllowedZones)
 	}
 	if opts.ShiftWindows != nil {
 		ws := make([]any, len(opts.ShiftWindows))
 		for i, w := range opts.ShiftWindows {
 			ws[i] = map[string]any{"start": w.Start, "end": w.End}
 		}
-		scope["shiftWindows"] = ws
+		p["shiftWindows"] = ws
 	}
-
-	issued := opts.ValidFrom
-	if issued.IsZero() {
-		issued = time.Now().UTC()
-	}
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"type":              []any{"VerifiableCredential", PhysicalScopeType},
-		"issuer":            s.DID(),
-		"validFrom":         iso(issued),
-		"credentialSubject": map[string]any{"id": opts.SubjectDID, "physicalScope": scope},
-	}
-	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+	if _, err := windowArgs(p, opts.ValidFrom, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	if opts.ValidSeconds > 0 {
-		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
-	}
-	return s.AttachProof(cred)
+	return build(s, "build_physical_scope_credential", withParams(p))
 }
 
 // CapKeys are the numeric caps a physical scope may set.
@@ -117,20 +97,9 @@ var ScopeKeys = []string{"maxForceN", "maxSpeedMps", "maxSpeedNearHumansMps", "a
 // ParseHM returns minutes since midnight for a strict "HH:MM" string
 // (00:00-23:59), or false.
 func ParseHM(value string) (int, bool) {
-	if len(value) != 5 || value[2] != ':' {
-		return 0, false
-	}
-	for i, c := range []byte(value) {
-		if i != 2 && (c < '0' || c > '9') {
-			return 0, false
-		}
-	}
-	h := int(value[0]-'0')*10 + int(value[1]-'0')
-	m := int(value[3]-'0')*10 + int(value[4]-'0')
-	if h > 23 || m > 59 {
-		return 0, false
-	}
-	return h*60 + m, true
+	v, err := rcallValue("parse_hm", withParams(map[string]any{"value": value}))
+	n, ok := v.(int)
+	return n, err == nil && ok
 }
 
 // ValidCap reports a usable physical cap: a finite, non-negative number
@@ -140,79 +109,24 @@ func ValidCap(v any) bool {
 	return ok && n >= 0
 }
 
-type minuteWindow struct{ start, end int }
-
-// parseWindow reads a {"start", "end"} window with start <= end.
-func parseWindow(w any) (minuteWindow, bool) {
-	var start, end string
-	switch x := w.(type) {
-	case ShiftWindow:
-		start, end = x.Start, x.End
-	case map[string]any:
-		var ok1, ok2 bool
-		start, ok1 = x["start"].(string)
-		end, ok2 = x["end"].(string)
-		if !ok1 || !ok2 {
-			return minuteWindow{}, false
-		}
-	default:
-		return minuteWindow{}, false
-	}
-	s, ok1 := ParseHM(start)
-	e, ok2 := ParseHM(end)
-	if !ok1 || !ok2 || s > e {
-		return minuteWindow{}, false
-	}
-	return minuteWindow{s, e}, true
-}
-
-// parseWindows reads every window of a list, or false if any is malformed.
-func parseWindows(v any) ([]minuteWindow, bool) {
-	var items []any
-	switch x := v.(type) {
-	case []ShiftWindow:
-		for _, w := range x {
-			items = append(items, w)
-		}
-	case []any:
-		items = x
-	default:
-		return nil, false
-	}
-	out := make([]minuteWindow, 0, len(items))
-	for _, it := range items {
-		w, ok := parseWindow(it)
-		if !ok {
-			return nil, false
-		}
-		out = append(out, w)
-	}
-	return out, true
-}
-
 // ScopeProblems lists why the scope itself cannot be read; empty when every
 // set dimension is well-formed.
 func ScopeProblems(scope map[string]any) []string {
 	if scope == nil {
 		return []string{"scope_malformed: not an object"}
 	}
-	var problems []string
-	for _, key := range CapKeys {
-		if v, ok := scope[key]; ok && !ValidCap(v) {
-			problems = append(problems, "scope_malformed: "+key+" is not a finite non-negative number")
+	v, err := rcallValue("scope_problems", withParams(map[string]any{"scope": scope}))
+	if err != nil {
+		return []string{"scope_malformed: " + err.Error()}
+	}
+	list, _ := v.([]any)
+	var out []string
+	for _, r := range list {
+		if s, ok := r.(string); ok {
+			out = append(out, s)
 		}
 	}
-	if v, ok := scope["allowedZones"]; ok {
-		if _, valid := strictStrSlice(v); !valid {
-			problems = append(problems, "scope_malformed: allowedZones is not a list of strings")
-		}
-	}
-	if v, ok := scope["shiftWindows"]; ok {
-		if _, valid := parseWindows(v); !valid {
-			problems = append(problems, "scope_malformed: shiftWindows is not a list of HH:MM windows")
-		}
-	}
-	return problems
+	return out
 }
 
 // VerifyPhysicalScopeCredential verifies a PhysicalCapabilityScope credential
@@ -221,26 +135,21 @@ func ScopeProblems(scope map[string]any) []string {
 // unknown dimension (a misspelt cap would otherwise limit nothing), and, when
 // subjectDID is not "", that subject.
 func VerifyPhysicalScopeCredential(cred map[string]any, keys Keys, subjectDID string, now time.Time) (bool, map[string]any) {
-	r := verifyBound(cred, keys, PhysicalScopeType, WindowFromRequired, now)
-	if !r.OK {
+	req, ok := singleKey(cred, keys, "publicKey")
+	if !ok || cred == nil {
 		return false, nil
 	}
-	if subjectDID != "" && r.Subject["id"] != subjectDID {
+	if subjectDID != "" {
+		req["robotDid"] = subjectDID
+	}
+	res, err := rcallObject("check_physical_action", with(req,
+		"scopeCredential", cred, "action", map[string]any{}, "now", nowArg(now)))
+	if err != nil || res["ok"] != true {
 		return false, nil
 	}
-	scope, ok := r.Subject["physicalScope"].(map[string]any)
-	if !ok {
-		return false, nil
-	}
-	for k := range scope {
-		if !containsStr(ScopeKeys, k) {
-			return false, nil
-		}
-	}
-	if len(ScopeProblems(scope)) > 0 {
-		return false, nil
-	}
-	return true, scope
+	subject, _ := cred["credentialSubject"].(map[string]any)
+	scope, _ := subject["physicalScope"].(map[string]any)
+	return scope != nil, scope
 }
 
 // CheckPhysicalAction checks a proposed physical action against a physical
@@ -250,79 +159,49 @@ func VerifyPhysicalScopeCredential(cred map[string]any, keys Keys, subjectDID st
 // zone or shift-window list allows nothing. Near humans, the speed cap is the
 // lower of maxSpeedMps and maxSpeedNearHumansMps.
 func CheckPhysicalAction(scope map[string]any, action PhysicalAction) CheckResult {
-	reasons := ScopeProblems(scope)
+	a, reasons := actionJSON(action)
 	if len(reasons) > 0 {
+		if p := ScopeProblems(scope); len(p) > 0 {
+			return CheckResult{OK: false, Reasons: p}
+		}
 		return CheckResult{OK: false, Reasons: reasons}
 	}
+	res, err := rcallObject("check_physical_action_scope", map[string]any{"scope": scope, "action": a})
+	if err != nil {
+		return CheckResult{OK: false, Reasons: []string{"scope_malformed: " + err.Error()}}
+	}
+	out := CheckResult{OK: res["ok"] == true}
+	for _, r := range toStrSlice(res["reasons"]) {
+		out.Reasons = append(out.Reasons, r)
+	}
+	return out
+}
+
+// actionJSON is action as the core reads it. A force or speed that is NaN or
+// infinite has no JSON form, so it is reported here, with the core's words.
+func actionJSON(action PhysicalAction) (map[string]any, []string) {
+	a := map[string]any{"nearHumans": action.NearHumans}
+	var reasons []string
 	for _, f := range []struct {
-		name string
-		v    *float64
-	}{{"force_n", action.ForceN}, {"speed_mps", action.SpeedMps}} {
-		if f.v != nil && (math.IsNaN(*f.v) || math.IsInf(*f.v, 0) || *f.v < 0) {
+		name, key string
+		v         *float64
+	}{{"force_n", "forceN", action.ForceN}, {"speed_mps", "speedMps", action.SpeedMps}} {
+		if f.v == nil {
+			continue
+		}
+		if math.IsNaN(*f.v) || math.IsInf(*f.v, 0) {
 			reasons = append(reasons, "action_malformed: "+f.name+" is not a finite non-negative number")
+			continue
 		}
-	}
-	if len(reasons) > 0 {
-		return CheckResult{OK: false, Reasons: reasons}
-	}
-	capOf := func(k string) (float64, bool) {
-		if _, present := scope[k]; !present {
-			return 0, false
-		}
-		return FiniteNumber(scope[k])
-	}
-	if action.ForceN != nil {
-		if c, ok := capOf("maxForceN"); ok && *action.ForceN > c {
-			reasons = append(reasons, fmt.Sprintf("force_exceeded: %vN > %vN", *action.ForceN, c))
-		}
-	}
-	if action.SpeedMps != nil {
-		c, has := capOf("maxSpeedMps")
-		if action.NearHumans {
-			if near, ok := capOf("maxSpeedNearHumansMps"); ok {
-				if !has || near < c {
-					c = near
-				}
-				has = true
-			}
-		}
-		if has && *action.SpeedMps > c {
-			label := ""
-			if action.NearHumans {
-				label = "near_humans "
-			}
-			reasons = append(reasons, fmt.Sprintf("%sspeed_exceeded: %v m/s > %v m/s", label, *action.SpeedMps, c))
-		}
+		a[f.key] = *f.v
 	}
 	if action.Zone != "" {
-		if z, present := scope["allowedZones"]; present {
-			zones, _ := strictStrSlice(z)
-			if !containsStr(zones, action.Zone) {
-				reasons = append(reasons, "zone_not_allowed: "+action.Zone)
-			}
-		}
+		a["zone"] = action.Zone
 	}
 	if action.TimeHm != "" {
-		if ws, present := scope["shiftWindows"]; present {
-			t, ok := ParseHM(action.TimeHm)
-			if !ok {
-				reasons = append(reasons, fmt.Sprintf("action_malformed: time_hm %q is not HH:MM", action.TimeHm))
-			} else {
-				windows, _ := parseWindows(ws)
-				in := false
-				for _, w := range windows {
-					if w.start <= t && t <= w.end {
-						in = true
-						break
-					}
-				}
-				if !in {
-					reasons = append(reasons, "outside_shift_window: "+action.TimeHm)
-				}
-			}
-		}
+		a["timeHm"] = action.TimeHm
 	}
-	return CheckResult{OK: len(reasons) == 0, Reasons: reasons}
+	return a, reasons
 }
 
 // Attenuates reports whether child is a valid attenuation of parent: never
@@ -332,81 +211,11 @@ func CheckPhysicalAction(scope map[string]any, action PhysicalAction) CheckResul
 // windows each inside some parent window). Leaving a dimension out, or an
 // empty list, is never an attenuation of a parent that limits it.
 func Attenuates(parent, child map[string]any) bool {
-	if parent == nil || child == nil || len(ScopeProblems(parent)) > 0 || len(ScopeProblems(child)) > 0 {
+	if parent == nil || child == nil {
 		return false
 	}
-	for _, key := range CapKeys {
-		if _, present := parent[key]; !present {
-			continue
-		}
-		pv, _ := FiniteNumber(parent[key])
-		if _, present := child[key]; !present {
-			return false
-		}
-		cv, _ := FiniteNumber(child[key])
-		if cv > pv {
-			return false
-		}
-	}
-	if pzRaw, present := parent["allowedZones"]; present {
-		pz, _ := strictStrSlice(pzRaw)
-		czRaw, present := child["allowedZones"]
-		if !present {
-			return false
-		}
-		cz, _ := strictStrSlice(czRaw)
-		if len(cz) == 0 {
-			return false
-		}
-		for _, z := range cz {
-			if !containsStr(pz, z) {
-				return false
-			}
-		}
-	}
-	if pwRaw, present := parent["shiftWindows"]; present {
-		pw, _ := parseWindows(pwRaw)
-		cwRaw, present := child["shiftWindows"]
-		if !present {
-			return false
-		}
-		cw, _ := parseWindows(cwRaw)
-		if len(cw) == 0 {
-			return false
-		}
-		for _, c := range cw {
-			fits := false
-			for _, p := range pw {
-				if p.start <= c.start && c.end <= p.end {
-					fits = true
-					break
-				}
-			}
-			if !fits {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-// strictStrSlice reads a list of strings; ok is false for anything else.
-func strictStrSlice(v any) ([]string, bool) {
-	switch s := v.(type) {
-	case []string:
-		return s, true
-	case []any:
-		out := make([]string, 0, len(s))
-		for _, e := range s {
-			str, ok := e.(string)
-			if !ok {
-				return nil, false
-			}
-			out = append(out, str)
-		}
-		return out, true
-	}
-	return nil, false
+	ok, err := rcallBool("attenuates", map[string]any{"parent": parent, "child": child})
+	return err == nil && ok
 }
 
 // scopeNum reads a numeric scope field (never a boolean).
@@ -432,13 +241,4 @@ func toStrSlice(v any) []string {
 		return out
 	}
 	return nil
-}
-
-func containsStr(s []string, v string) bool {
-	for _, x := range s {
-		if x == v {
-			return true
-		}
-	}
-	return false
 }

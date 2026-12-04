@@ -366,7 +366,7 @@ func TestStartupMessagesNameTheKeySource(t *testing.T) {
 		}
 	}
 	if _, postQuantum, err := newSigner(identity{did: testDID, seed: seedOf(6), source: keyEphemeral}, 300, true); err != nil || postQuantum != pqPerRun {
-		t.Fatalf("--dev: %q %v", postQuantum, err)
+		t.Fatalf("ephemeral: %q %v", postQuantum, err)
 	}
 	if _, postQuantum, err := newSigner(identity{did: testDID, seed: seedOf(6), source: keyFromKeystore}, 300, false); err != nil || postQuantum != pqNone {
 		t.Fatalf("no signing.hybrid: %q %v", postQuantum, err)

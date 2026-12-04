@@ -1,0 +1,66 @@
+package policy
+
+import "github.com/vouch-protocol/vouch/go-sidecar/signer"
+
+// GuardPolicy is what a signer.Guard decides by, from this policy: trust,
+// credential limits, the chain rule, revocation, freshness tiers, heartbeat
+// validators and the rules.
+func (p *Policy) GuardPolicy() signer.GuardPolicy {
+	keys := map[string]signer.GuardKey{}
+	for did, k := range p.Keys {
+		keys[did] = signer.GuardKey{Ed25519: k.Ed25519, MLDSA44: k.MLDSA44, SLHDSA128: k.SLHDSA128}
+	}
+	tiers := map[string]signer.GuardTier{}
+	for name, t := range p.Tiers {
+		gt := signer.GuardTier{
+			RequireSession:   t.RequireSession,
+			TrustThreshold:   t.TrustThreshold,
+			StatusMaxAge:     t.StatusMaxAge,
+			IntentSealMaxAge: t.IntentSealMaxAge,
+		}
+		if t.Authority != nil {
+			gt.Authority = &signer.GuardAuthority{
+				EnforceEpoch:      t.Authority.EnforceEpoch,
+				RequireLiveCosign: t.Authority.RequireLiveCosign,
+			}
+		}
+		tiers[name] = gt
+	}
+	rules := p.Rules
+	return signer.GuardPolicy{
+		Target:                  p.Target,
+		Issuers:                 append([]string(nil), p.Issuers...),
+		Keys:                    keys,
+		Roots:                   append([]string(nil), p.Roots...),
+		DelegatesAccepted:       p.DelegatesAccepted(),
+		AllowAnyIssuer:          p.AllowAnyIssuer,
+		ChainRequired:           p.Chain == "required",
+		Revocation:              p.Revocation,
+		MaxLifetime:             p.MaxLifetime,
+		MaxPresentationLifetime: p.MaxPresentationLifetime,
+		ClockSkew:               p.ClockSkew,
+		RequirePostQuantum:      p.RequirePostQuantum,
+		RequireSuites:           append([]string(nil), p.RequireSuites...),
+		MaxBytes:                p.MaxBytes,
+		DefaultTier:             p.DefaultTier,
+		Tiers:                   tiers,
+		TrustedValidators:       append([]string(nil), p.TrustedValidators...),
+		Quorum:                  p.Quorum,
+		Rules: func(did, action, target, resource string) (bool, string, string, string) {
+			if rules == nil {
+				return false, ReasonUnknownDID, "", ""
+			}
+			d := rules.Check(did, action, target, resource)
+			return d.Allow, d.Reason, d.RuleID, d.Tier
+		},
+		Source: p.Source,
+	}
+}
+
+// Guard builds the guard this policy describes (signer.NewGuard).
+func (p *Policy) Guard(opts ...signer.GuardOption) (*signer.Guard, error) {
+	if p.Rules == nil || len(p.Rules.byDID) == 0 {
+		return nil, newError("the guard has no rules, so it would refuse every call")
+	}
+	return signer.NewGuard(p.GuardPolicy(), opts...)
+}

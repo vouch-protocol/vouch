@@ -56,7 +56,7 @@ func mlKey(v any) (*mldsa44.PublicKey, bool) {
 // apiOptions maps a decision request onto VerifyWith options, or false when
 // the Go API cannot express it.
 func apiOptions(r map[string]any) ([]VerifyOption, *spyReplayStore, bool) {
-	for _, k := range []string{"trustedKeys", "requireTrustedIssuer", "documents", "didLogs", "didLogsB64", "logNow", "maxDepth", "rootsFromDefaults"} {
+	for _, k := range []string{"trustedKeys", "requireTrustedIssuer", "documents", "didLogs", "didLogsB64", "logNow", "maxDepth", "chainRequiredOutsideRoots"} {
 		if _, ok := r[k]; ok {
 			return nil, nil, false
 		}
@@ -87,6 +87,30 @@ func apiOptions(r map[string]any) ([]VerifyOption, *spyReplayStore, bool) {
 			return nil, nil, false
 		}
 		opts = append(opts, WithMLDSA44PublicKey(k))
+	}
+	if v, ok := r["slhdsa128PublicKey"]; ok {
+		text, _ := v.(string)
+		alg, raw, err := MultikeyDecode(text)
+		if err != nil || alg != AlgorithmSLHDSA128 {
+			// Not an SLH-DSA key: hand over bytes that are not one either.
+			raw = []byte{0}
+		}
+		opts = append(opts, WithSLHDSA128PublicKey(raw))
+	}
+	if v, ok := r["requireSuites"]; ok {
+		list, isList := v.([]any)
+		if !isList {
+			return nil, nil, false
+		}
+		var suites []string
+		for _, x := range list {
+			name, isText := x.(string)
+			if !isText {
+				return nil, nil, false
+			}
+			suites = append(suites, name)
+		}
+		opts = append(opts, WithRequireSuites(suites...))
 	}
 	if v, ok := r["trustedRoots"]; ok {
 		list, isList := v.([]any)
@@ -121,16 +145,23 @@ func apiOptions(r map[string]any) ([]VerifyOption, *spyReplayStore, bool) {
 	}
 	if v, ok := r["mldsa44Keys"].(map[string]any); ok {
 		keys := map[string]*mldsa44.PublicKey{}
+		unusable := map[string]bool{}
 		for did, raw := range v {
 			if k, good := mlKey(raw); good {
 				keys[did] = k
+			} else if raw != nil {
+				// An answer that is not a key: the lookup fails.
+				unusable[did] = true
 			}
 		}
 		opts = append(opts, WithMLDSA44KeyResolver(func(did string) (*mldsa44.PublicKey, error) {
 			if k, ok := keys[did]; ok {
 				return k, nil
 			}
-			return nil, errors.New("not in the case")
+			if unusable[did] {
+				return nil, errors.New("the lookup answered something that is not a key")
+			}
+			return nil, nil
 		}))
 	}
 	if b, ok := r["requirePostQuantum"].(bool); ok && b {
@@ -178,7 +209,7 @@ func TestVerifyDecisionVectorThroughVerifyWith(t *testing.T) {
 		ran++
 		t.Run(c.Name, func(t *testing.T) {
 			cred := c.Request["credential"].(map[string]any)
-			valid, passport, reason, err := VerifyWithReason(cred, opts...)
+			valid, passport, reason, err := VerifyWithReason(cred, append([]VerifyOption{WithoutPinnedDidKey()}, opts...)...)
 			switch c.Expect["error"] {
 			case "missing_mldsa44_key":
 				if !errors.Is(err, ErrMissingMLDSA44Key) {
@@ -230,12 +261,12 @@ func TestAnUnusableSuppliedKeyIsTheOnlyKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, key := range map[string]ed25519.PublicKey{"nil": nil, "short": s.PublicKeyEd25519()[:31]} {
-		ok, _, _, _ := VerifyWithReason(cred, WithChainKeys(map[string]ed25519.PublicKey{s.DID(): key}), WithoutReplayStore())
+		ok, _, _, _ := VerifyWithReason(cred, WithoutPinnedDidKey(), WithChainKeys(map[string]ed25519.PublicKey{s.DID(): key}), WithoutReplayStore())
 		if ok {
 			t.Fatalf("%s key: verified", name)
 		}
 	}
-	if ok, _, _ := VerifyWith(cred, WithoutReplayStore()); !ok {
+	if ok, _, _ := VerifyWith(cred, WithoutPinnedDidKey(), WithoutReplayStore()); !ok {
 		t.Fatal("the did:key credential itself does not verify")
 	}
 }

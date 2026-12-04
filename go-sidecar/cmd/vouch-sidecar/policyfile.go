@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/vouch-protocol/vouch/go-sidecar/internal/policy"
+	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 )
 
 // noPolicyHint is added to the loader's "no policy file" line, so the one
@@ -32,7 +32,7 @@ type sidecarSettings struct {
 //
 // No file is one line that names VOUCH_POLICY and `vouch policy init`. A file
 // that is named or found but does not load stops the sidecar with every
-// problem listed, one per line (see internal/policy), in the same words as
+// problem listed, one per line (see the policy package), in the same words as
 // the Python and TypeScript loaders.
 func loadSidecarPolicy(path string) (sidecarSettings, error) {
 	file := policy.Find(path, os.Getenv)

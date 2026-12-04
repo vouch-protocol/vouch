@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/cipher"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -12,12 +13,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -39,6 +43,10 @@ type identity struct {
 	// of its identity file. nil when the key source carries none.
 	mldsa44 *mldsa44.PrivateKey
 
+	// slhdsa128 is the identity's saved SLH-DSA-SHA2-128s secret key (64
+	// bytes), from its "#key-3" key. nil when the key source carries none.
+	slhdsa128 []byte
+
 	// fileNamesIdentity is true when a --key file names its own DID (an
 	// identity file from the keystore), false for a bare JWK.
 	fileNamesIdentity bool
@@ -55,12 +63,11 @@ type keyOptions struct {
 	envDID      string    // VOUCH_DID: the identity to use when --did is not given
 	keyPath     string    // a key file, or keyring:<did> (--key or VOUCH_KEY)
 	inlineKey   string    // a private Multikey or a key file given as VOUCH_KEY itself
-	dev         bool      // --dev, or ephemeral in --key or VOUCH_KEY
 	keystoreDir string    // where `vouch init` saves identities; "" when unknown
-	random      io.Reader // source of the --dev key
+	random      io.Reader // source of the ephemeral key
 
-	// ephemeral is true when the throwaway key comes from --key ephemeral or
-	// VOUCH_KEY=ephemeral[:<domain>]: the DID is then --did, VOUCH_DID,
+	// ephemeral is true for a throwaway key (--key ephemeral or
+	// VOUCH_KEY=ephemeral[:<domain>]): the DID is then --did, VOUCH_DID,
 	// did:web:<ephemeralDomain>, or else the key's own did:key.
 	ephemeral       bool
 	ephemeralDomain string
@@ -79,8 +86,8 @@ type keyOptions struct {
 // With nothing configured it looks in the keystore, the folder where
 // `vouch init` saves identities: the identity for --did, or the only identity
 // there when --did is not given. A key named by --key or VOUCH_KEY (a key
-// file, keyring:<did>, or the key itself) takes its place, and --dev (or
-// ephemeral) swaps in a random key for one run. When none of
+// file, keyring:<did>, or the key itself) takes its place, and ephemeral
+// swaps in a random key for one run. When none of
 // these yields a key, startup fails: the sidecar never invents a lasting key.
 func resolveIdentity(o keyOptions) (identity, error) {
 	id, err := resolveIdentityKey(o)
@@ -127,7 +134,7 @@ func resolveIdentityKey(o keyOptions) (identity, error) {
 	case o.inlineKey != "":
 		return inlineIdentity(o.inlineKey, chosenDID(o))
 
-	case o.dev:
+	case o.ephemeral:
 		seed := make([]byte, ed25519.SeedSize)
 		if _, err := io.ReadFull(o.random, seed); err != nil {
 			return identity{}, fmt.Errorf("generate a random key: %w", err)
@@ -143,16 +150,9 @@ func resolveIdentityKey(o keyOptions) (identity, error) {
 	}
 }
 
-// ephemeralDID is the DID a throwaway key signs as. --dev takes it from --did
-// only; ephemeral in --key or VOUCH_KEY also takes VOUCH_DID, then
-// did:web:<domain>, then the key's own did:key.
+// ephemeralDID is the DID a throwaway key signs as: --did, then VOUCH_DID,
+// then did:web:<domain>, then the key's own did:key.
 func ephemeralDID(o keyOptions, seed []byte) (string, error) {
-	if !o.ephemeral {
-		if o.did == "" {
-			return "", errors.New("--did is required with --dev, for example --did did:web:localhost")
-		}
-		return o.did, nil
-	}
 	did := chosenDID(o)
 	if o.ephemeralDomain != "" {
 		web := "did:web:" + strings.ReplaceAll(o.ephemeralDomain, ":", "%3A")
@@ -198,7 +198,7 @@ func inlineIdentity(text, did string) (identity, error) {
 
 // chosenDID is --did, or VOUCH_DID when --did is not given. As in the Python
 // sidecar, it names the saved identity and the DID of a key given inline in
-// VOUCH_KEY; a --key file and --dev take the DID from --did only.
+// VOUCH_KEY; a --key file takes the DID from --did only.
 func chosenDID(o keyOptions) string {
 	if o.did != "" {
 		return o.did
@@ -345,6 +345,10 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	if err != nil {
 		return identity{}, identityError(did, err)
 	}
+	slh, err := slhdsa128SavedKey(top, sealed)
+	if err != nil {
+		return identity{}, identityError(did, err)
+	}
 	// Then the sidecar's own check of the private JWK, as in the reference.
 	jwk, err := privateJWKFromText(privateText)
 	if err == nil {
@@ -354,7 +358,7 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 		return identity{}, err
 	}
 	_, hasKeyList := top["keys"]
-	return identity{did: did, seed: seed, source: keyFromKeystore, mldsa44: pq, hasKeyList: hasKeyList}, nil
+	return identity{did: did, seed: seed, source: keyFromKeystore, mldsa44: pq, slhdsa128: slh, hasKeyList: hasKeyList}, nil
 }
 
 func noKeyError(did string) error {
@@ -532,6 +536,9 @@ type keyRow map[string]json.RawMessage
 const (
 	algMLDSA44     = "ML-DSA-44"
 	mldsa44KeySlot = "#key-2"
+
+	algSLHDSA128     = signer.AlgorithmSLHDSA128
+	slhdsa128KeySlot = "#key-3"
 )
 
 // field decodes one member of a JSON object, matching its name exactly.
@@ -597,7 +604,8 @@ func postQuantumKey(top map[string]json.RawMessage, sealed cipher.AEAD) (*mldsa4
 		alg, _ := field(row, "alg")
 		id, _ := field(row, "id")
 		if alg != algMLDSA44 && id != mldsa44KeySlot {
-			// A key type this release does not know. Leave it alone.
+			// Another key type (slhdsa128SavedKey reads the SLH-DSA key), or
+			// one this release does not know. Leave it alone.
 			continue
 		}
 		public, publicOK := stringField(row, "public_key")
@@ -611,7 +619,7 @@ func postQuantumKey(top map[string]json.RawMessage, sealed cipher.AEAD) (*mldsa4
 		var err error
 		if sealed != nil {
 			did, _ := stringField(top, "id")
-			raw, err = openSealedRow(row, sealed, did, public)
+			raw, err = openSealedRow(row, sealed, did, mldsa44KeySlot, algMLDSA44, public)
 		} else {
 			raw, err = readClearRow(row)
 		}
@@ -644,6 +652,72 @@ func postQuantumKey(top map[string]json.RawMessage, sealed cipher.AEAD) (*mldsa4
 	return found, nil
 }
 
+// slhdsa128SavedKey reads the saved SLH-DSA-SHA2-128s secret key (the
+// "#key-3" row) from an identity file: a row that names the algorithm must
+// be exactly that key in that slot, and a damaged key is an error. A row in
+// "#key-3" that names another algorithm is an unknown key and is left alone,
+// as it was before that slot had an owner. nil when the file holds none.
+func slhdsa128SavedKey(top map[string]json.RawMessage, sealed cipher.AEAD) ([]byte, error) {
+	rawRows, present := top["keys"]
+	if !present {
+		return nil, nil
+	}
+	var rows []json.RawMessage
+	if err := json.Unmarshal(rawRows, &rows); err != nil || rows == nil {
+		return nil, damaged("its key list is not a list")
+	}
+	slhDamaged := func(what string) error {
+		return &damageError{"saved " + algSLHDSA128 + " " + what, what}
+	}
+	var found []byte
+	for _, rawRow := range rows {
+		var row keyRow
+		if err := json.Unmarshal(rawRow, &row); err != nil || row == nil {
+			return nil, damaged("a key entry is not an object")
+		}
+		alg, _ := field(row, "alg")
+		id, _ := field(row, "id")
+		if alg != algSLHDSA128 {
+			continue
+		}
+		public, publicOK := stringField(row, "public_key")
+		if alg != algSLHDSA128 || id != slhdsa128KeySlot || !publicOK {
+			return nil, damaged("its " + algSLHDSA128 + " entry is malformed")
+		}
+		if found != nil {
+			return nil, damaged("it holds two " + algSLHDSA128 + " keys")
+		}
+		var raw []byte
+		var err error
+		if sealed != nil {
+			did, _ := stringField(top, "id")
+			raw, err = openSealedRow(row, sealed, did, slhdsa128KeySlot, algSLHDSA128, public)
+		} else {
+			raw, err = readClearRow(row)
+		}
+		if err != nil {
+			return nil, damaged("its " + algSLHDSA128 + " key cannot be read")
+		}
+		algorithm, stated, err := signer.MultikeyDecode(public)
+		if err != nil {
+			return nil, slhDamaged("public key is not a Multikey")
+		}
+		if algorithm != algSLHDSA128 || len(stated) != signer.SLHDSA128PublicKeySize {
+			return nil, slhDamaged("public key is not an " + algSLHDSA128 + " key")
+		}
+		if len(raw) != signer.SLHDSA128SecretKeySize {
+			return nil, slhDamaged("private key is the wrong size")
+		}
+		// The core derives the public key again from the secret key.
+		made, err := signer.SLHDSA128PublicKey(raw)
+		if err != nil || !bytes.Equal(made, stated) {
+			return nil, slhDamaged("public key does not match its private key")
+		}
+		found = raw
+	}
+	return found, nil
+}
+
 // readClearRow reads the private key of an unlocked row: strict base64 with a
 // SHA-256 check value beside it. A row that also carries a sealed key has been
 // altered.
@@ -671,7 +745,7 @@ func readClearRow(row keyRow) ([]byte, error) {
 // bound to the DID, the slot, the algorithm and the stated public key, so a row
 // that was edited or moved from another identity's file does not open. A row
 // that also carries a key in the clear has been altered.
-func openSealedRow(row keyRow, sealed cipher.AEAD, did, public string) ([]byte, error) {
+func openSealedRow(row keyRow, sealed cipher.AEAD, did, slot, alg, public string) ([]byte, error) {
 	if _, clear := row["private_key"]; clear {
 		return nil, errors.New("unlocked key in a locked file")
 	}
@@ -695,7 +769,7 @@ func openSealedRow(row keyRow, sealed cipher.AEAD, did, public string) ([]byte, 
 	if err != nil {
 		return nil, err
 	}
-	return sealed.Open(nil, nonce, ciphertext, rowBinding(did, mldsa44KeySlot, algMLDSA44, public))
+	return sealed.Open(nil, nonce, ciphertext, rowBinding(did, slot, alg, public))
 }
 
 // readKeyFile reads the file --key names. The path may be a link, as every
@@ -713,6 +787,9 @@ func readKeyFile(path string) (map[string]json.RawMessage, error) {
 		return nil, keyFileError(damaged("it is not a regular file"))
 	}
 	if err == nil {
+		if modeErr := checkKeyFileMode(target); modeErr != nil {
+			return nil, modeErr
+		}
 		_, top, readErr := readIdentityFile(target)
 		if readErr == nil {
 			return top, nil
@@ -720,6 +797,48 @@ func readKeyFile(path string) (map[string]json.RawMessage, error) {
 		err = readErr
 	}
 	return nil, keyFileError(err)
+}
+
+// keyFileReadable and keyFileWritable are the words every SDK uses for a key
+// file other users can read (a warning) or change (a refusal).
+const (
+	keyFileReadable = "the key file can be read by other users; make it private with chmod 600"
+	keyFileWritable = "the key file can be changed by other users, so it is not used; make it private with chmod 600"
+)
+
+var (
+	keyFileWarnedMu sync.Mutex
+	keyFileWarned   = map[string]bool{}
+)
+
+// checkKeyFileMode refuses a private key file anyone may change (someone
+// else could swap in their own key) and warns once on stderr about one
+// other users may read. Kubernetes Secret files (0400 or 0440) pass or warn.
+// Not checked on Windows, where the mode bits do not hold the access rules.
+func checkKeyFileMode(path string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil // the read that follows reports it
+	}
+	perm := info.Mode().Perm()
+	// The policy file's rule: only the owner (or root) may change it; group
+	// write is allowed only on the owner's own private group.
+	if perm&0o002 != 0 || policy.OthersCanWrite(info) {
+		return errors.New(keyFileWritable)
+	}
+	if perm&0o044 != 0 {
+		keyFileWarnedMu.Lock()
+		first := !keyFileWarned[path]
+		keyFileWarned[path] = true
+		keyFileWarnedMu.Unlock()
+		if first {
+			fmt.Fprintln(os.Stderr, "warning: "+keyFileReadable)
+		}
+	}
+	return nil
 }
 
 // linkLoop reports whether resolving path runs into a loop of links.

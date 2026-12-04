@@ -23,7 +23,6 @@ package robotics
 
 import (
 	"crypto/ed25519"
-	"errors"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -42,22 +41,12 @@ const CustodyReleaseType = "CustodyReleaseCredential"
 // BuildRelease builds a signed custody release by the signer (the releasing
 // actor) of taskID to toActor, dated releasedAt (zero = now).
 func BuildRelease(releaserSigner *signer.Signer, taskID, toActor string, releasedAt time.Time) (map[string]any, error) {
-	if taskID == "" || toActor == "" {
-		return nil, errors.New("robotics: task_id and to_actor are required")
-	}
 	if releasedAt.IsZero() {
 		releasedAt = time.Now().UTC()
 	}
-	cred := map[string]any{
-		"@context":  []any{vcContextV2, vouchContextV1},
-		"type":      []any{"VerifiableCredential", CustodyReleaseType},
-		"issuer":    releaserSigner.DID(),
-		"validFrom": iso(releasedAt),
-		"credentialSubject": map[string]any{
-			"id": taskID, "fromActor": releaserSigner.DID(), "toActor": toActor,
-		},
-	}
-	return releaserSigner.AttachProof(cred)
+	return build(releaserSigner, "build_release", withParams(map[string]any{
+		"releaserDid": releaserSigner.DID(), "taskId": taskID, "toActor": toActor, "releasedAt": iso(releasedAt),
+	}))
 }
 
 // BuildHandoffOptions configures BuildHandoff. An empty Condition omits the
@@ -83,61 +72,19 @@ type BuildHandoffOptions struct {
 // object as received, which lets a later state change be localized to a hop.
 // The issuer is ToActor.
 func BuildHandoff(receiverSigner *signer.Signer, opts BuildHandoffOptions) (map[string]any, error) {
-	if opts.TaskID == "" || opts.FromActor == "" || opts.ToActor == "" {
-		return nil, errors.New("robotics: task_id, from_actor, and to_actor are required")
-	}
-	issued := opts.HandoffAt
-	if issued.IsZero() {
-		issued = time.Now().UTC()
-	}
 	id, err := credentialIDOr(opts.CredentialID)
 	if err != nil {
 		return nil, err
 	}
-	subject := map[string]any{
-		"id":        opts.TaskID,
-		"fromActor": opts.FromActor,
-		"toActor":   opts.ToActor,
+	p := map[string]any{
+		"taskId": opts.TaskID, "fromActor": opts.FromActor, "toActor": opts.ToActor,
+		"condition": optStr(opts.Condition), "release": jsonOrEmpty(opts.Release),
+		"prevHandoffId": optStr(opts.PrevHandoffID), "credentialId": id,
 	}
-	if opts.Condition != "" {
-		subject["condition"] = opts.Condition
-	}
-	if opts.Release != nil {
-		subject["release"] = opts.Release
-	}
-	if opts.PrevHandoffID != "" {
-		subject["prevHandoffId"] = opts.PrevHandoffID
-	}
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"id":                id,
-		"type":              []any{"VerifiableCredential", CustodyHandoffType},
-		"issuer":            opts.ToActor,
-		"validFrom":         iso(issued),
-		"credentialSubject": subject,
-	}
-	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+	if _, err := windowArgs(p, opts.HandoffAt, opts.ValidSeconds, "handoffAt"); err != nil {
 		return nil, err
 	}
-	if opts.ValidSeconds > 0 {
-		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
-	}
-	return receiverSigner.AttachProof(cred)
-}
-
-// releaseOK reports whether the handoff subject embeds a release signed by its
-// fromActor that names the same task and receiver.
-func releaseOK(subject map[string]any, releaserKeys Keys, now time.Time) bool {
-	release, ok := subject["release"].(map[string]any)
-	if !ok {
-		return false
-	}
-	r := verifyBound(release, releaserKeys, CustodyReleaseType, WindowFromRequired, now)
-	if !r.OK {
-		return false
-	}
-	return subject["fromActor"] == r.Issuer && r.Subject["fromActor"] == r.Issuer &&
-		r.Subject["id"] == subject["id"] && r.Subject["toActor"] == subject["toActor"]
+	return build(receiverSigner, "build_handoff", withParams(p))
 }
 
 // VerifyHandoffOptions configures VerifyHandoff. TaskID, when not "", pins the
@@ -161,50 +108,20 @@ type VerifyHandoffOptions struct {
 // are non-empty strings, and the window is current (validFrom required).
 // Returns (ok, subject).
 func VerifyHandoff(cred map[string]any, receiverKeys Keys, opts VerifyHandoffOptions) (bool, map[string]any) {
-	now := opts.Now
-	if now.IsZero() {
-		now = time.Now().UTC()
+	extra := map[string]any{
+		"taskId": optStr(opts.TaskID), "fromActor": optStr(opts.FromActor),
+		"requireRelease": opts.RequireRelease || opts.ReleaserKeys != nil || opts.FromActor != "",
 	}
-	releaserKeys := receiverKeys
 	if opts.ReleaserKeys != nil {
-		releaserKeys = *opts.ReleaserKeys
-	}
-	if opts.FromActor != "" {
-		releaserKeys.Pinned = opts.FromActor
-		if NoKeySource(receiverKeys) && receiverKeys.Pinned == "" {
-			raw, _ := cred["credentialSubject"].(map[string]any)
-			if rel, ok := raw["release"].(map[string]any); ok {
-				rr := verifyBound(rel, releaserKeys, CustodyReleaseType, WindowFromRequired, now)
-				if rr.OK && rr.Subject["fromActor"] == rr.Issuer {
-					receiverKeys.Pinned, _ = rr.Subject["toActor"].(string)
-				}
-			}
+		var rel map[string]any
+		if raw, ok := cred["credentialSubject"].(map[string]any); ok {
+			rel, _ = raw["release"].(map[string]any)
+		}
+		if m := keyMap(*opts.ReleaserKeys, rel); m != nil {
+			extra["releaserKeys"] = m
 		}
 	}
-	r := verifyBound(cred, receiverKeys, CustodyHandoffType, WindowFromRequired, now)
-	if !r.OK {
-		return false, nil
-	}
-	for _, f := range []string{"id", "fromActor", "toActor"} {
-		if nonEmptyStr(r.Subject, f) == "" {
-			return false, nil
-		}
-	}
-	if r.Subject["toActor"] != r.Issuer {
-		return false, nil
-	}
-	if opts.TaskID != "" && r.Subject["id"] != opts.TaskID {
-		return false, nil
-	}
-	if opts.FromActor != "" && r.Subject["fromActor"] != opts.FromActor {
-		return false, nil
-	}
-	if opts.RequireRelease || opts.ReleaserKeys != nil || opts.FromActor != "" {
-		if !releaseOK(r.Subject, releaserKeys, now) {
-			return false, nil
-		}
-	}
-	return true, r.Subject
+	return paramsSubject("verify_handoff_params", cred, receiverKeys, opts.Now, extra)
 }
 
 // VerifyHandoffChainOptions configures VerifyHandoffChain. TaskID and
@@ -233,49 +150,15 @@ func VerifyHandoffChain(handoffs []map[string]any, publicKeys map[string]ed25519
 	if opts.TaskID == "" || opts.OriginActor == "" {
 		return false, ""
 	}
-	now := opts.Now
-	if now.IsZero() {
-		now = time.Now().UTC()
+	res, err := rcallObject("verify_handoff_chain", map[string]any{"now": nowArg(opts.Now), "params": map[string]any{
+		"handoffs": anyMaps(handoffs), "publicKeys": pubMap(publicKeys), "taskId": opts.TaskID,
+		"originActor": opts.OriginActor, "requireRelease": opts.RequireRelease,
+	}})
+	if err != nil || res["ok"] != true {
+		return false, ""
 	}
-	keys := KeyMap(publicKeys)
-	expectedFrom := opts.OriginActor
-	currentHolder := opts.OriginActor
-	prevID := ""
-	var prevTime *time.Time
-	for i, handoff := range handoffs {
-		at := now
-		if i+1 < len(handoffs) {
-			t, ok := TimeOf(handoffs[i+1]["validFrom"])
-			if !ok {
-				return false, ""
-			}
-			at = t
-		}
-		check := VerifyHandoffOptions{TaskID: opts.TaskID, RequireRelease: opts.RequireRelease, Now: at}
-		if opts.RequireRelease {
-			check.ReleaserKeys = &keys
-			check.FromActor = expectedFrom
-		}
-		ok, subject := VerifyHandoff(handoff, keys, check)
-		if !ok {
-			return false, ""
-		}
-		if subject["fromActor"] != expectedFrom {
-			return false, ""
-		}
-		t, ok := TimeOf(handoff["validFrom"])
-		if !ok || (prevTime != nil && t.Before(*prevTime)) {
-			return false, ""
-		}
-		prevTime = &t
-		if i > 0 && (prevID == "" || subject["prevHandoffId"] != prevID) {
-			return false, ""
-		}
-		prevID = nonEmptyStr(handoff, "id")
-		currentHolder, _ = subject["toActor"].(string)
-		expectedFrom = currentHolder
-	}
-	return true, currentHolder
+	holder, _ := res["currentHolder"].(string)
+	return true, holder
 }
 
 // ---------------------------------------------------------------------------
@@ -287,18 +170,11 @@ func VerifyHandoffChain(handoffs []map[string]any, publicKeys map[string]ed25519
 // Returns "" if no handoff had occurred yet or at is unparsable. handoffs is
 // assumed in chain order.
 func HolderAt(handoffs []map[string]any, at string) string {
-	when, ok := TimeOf(at)
-	if !ok {
+	res, err := rcallObject("holder_at", map[string]any{"params": map[string]any{"handoffs": anyMaps(handoffs), "at": at}})
+	if err != nil {
 		return ""
 	}
-	holder := ""
-	for _, handoff := range handoffs {
-		subject, _ := handoff["credentialSubject"].(map[string]any)
-		start, ok := TimeOf(handoff["validFrom"])
-		if ok && !start.After(when) {
-			holder, _ = subject["toActor"].(string)
-		}
-	}
+	holder, _ := res["holder"].(string)
 	return holder
 }
 
@@ -316,25 +192,14 @@ type ConditionChange struct {
 // *ConditionChange, or nil if the condition never changed. Handoffs without a
 // condition are skipped for the comparison.
 func LocateConditionChange(handoffs []map[string]any) *ConditionChange {
-	prevCondition := ""
-	prevHolder := ""
-	havePrev := false
-	for _, handoff := range handoffs {
-		subject, _ := handoff["credentialSubject"].(map[string]any)
-		condition, ok := subject["condition"].(string)
-		if !ok {
-			continue
-		}
-		if havePrev && condition != prevCondition {
-			return &ConditionChange{
-				ResponsibleHolder: prevHolder,
-				FromCondition:     prevCondition,
-				ToCondition:       condition,
-			}
-		}
-		prevCondition = condition
-		prevHolder, _ = subject["toActor"].(string)
-		havePrev = true
+	res, err := rcallObject("locate_condition_change", map[string]any{"params": map[string]any{"handoffs": anyMaps(handoffs)}})
+	if err != nil {
+		return nil
 	}
-	return nil
+	c, ok := res["change"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	str := func(k string) string { v, _ := c[k].(string); return v }
+	return &ConditionChange{ResponsibleHolder: str("responsibleHolder"), FromCondition: str("fromCondition"), ToCondition: str("toCondition")}
 }

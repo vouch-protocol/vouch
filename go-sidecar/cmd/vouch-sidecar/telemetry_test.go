@@ -140,10 +140,12 @@ func TestSigningRequestsBecomeSpans(t *testing.T) {
 	ok := attrsOf(spans[0])
 	if spans[0].Name != "POST /sign" || ok["http.response.status_code"] != "200" ||
 		ok["vouch.intent.action"] != "read.file" || ok["vouch.did"] != testDID ||
-		ok["vouch.proof"] != "eddsa-jcs-2022" || ok["vouch.credential.id"] == "" {
+		ok["vouch.proof"] != "eddsa-jcs-2022" || ok["vouch.credential.id"] == "" ||
+		ok["vouch.operation"] != "sign" || ok["vouch.decision"] != "allow" {
 		t.Fatalf("signed span = %s %v", spans[0].Name, ok)
 	}
-	if refused := attrsOf(spans[1]); refused["http.response.status_code"] != "400" || refused["vouch.credential.id"] != "" {
+	if refused := attrsOf(spans[1]); refused["http.response.status_code"] != "400" || refused["vouch.credential.id"] != "" ||
+		refused["vouch.decision"] != "refuse" {
 		t.Fatalf("refused span = %v", refused)
 	}
 	if spans[2].Name != "POST /sign/hybrid" || attrsOf(spans[2])["vouch.proof"] != "eddsa-jcs-2022+mldsa44-jcs-2024" {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vouch-protocol/vouch/go-sidecar/internal/policy"
+	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 )
 
 func writePolicy(t *testing.T, body string) string {

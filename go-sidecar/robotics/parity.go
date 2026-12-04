@@ -8,15 +8,9 @@ package robotics
 // the passport summary's verified issuer.
 
 import (
-	"bytes"
-	"crypto/sha256"
 	"errors"
-	"fmt"
-	"sort"
-	"strings"
 	"time"
 
-	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -31,61 +25,43 @@ const (
 	MaxWitnessSteps = 64
 )
 
-func signWindowed(s *signer.Signer, issuer, credType string, subject map[string]any, from time.Time, validSeconds int) (map[string]any, error) {
-	if from.IsZero() {
-		from = time.Now().UTC()
-	}
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"type":              []any{"VerifiableCredential", credType},
-		"issuer":            issuer,
-		"validFrom":         iso(from),
-		"credentialSubject": subject,
-	}
-	if err := signer.CheckLifetime(validSeconds); err != nil {
-		return nil, err
-	}
-	if validSeconds > 0 {
-		cred["validUntil"] = iso(from.Add(time.Duration(validSeconds) * time.Second))
-	}
-	return s.AttachProof(cred)
-}
-
 // ---- ODD --------------------------------------------------------------------
 
 // BuildODDCredential signs an OperatingDomainCredential: the operator (the
 // signer) certifies robotDID to operate inside domain (any of allowedZones,
 // maxSpeedMps, conditions, timeWindows).
 func BuildODDCredential(operator *signer.Signer, robotDID string, domain map[string]any, validFrom time.Time, validSeconds int) (map[string]any, error) {
-	if robotDID == "" {
-		return nil, errors.New("robotics: robot_did is required")
-	}
 	if domain == nil {
 		domain = map[string]any{}
 	}
-	return signWindowed(operator, operator.DID(), OperatingDomainType, map[string]any{"id": robotDID, "operatingDomain": domain}, validFrom, validSeconds)
+	p := map[string]any{"operatorDid": operator.DID(), "robotDid": robotDID, "domain": domain}
+	if _, err := windowArgs(p, validFrom, validSeconds, "validFrom"); err != nil {
+		return nil, err
+	}
+	return build(operator, "build_odd_credential", withParams(p))
 }
 
 // VerifyODDCredential verifies an OperatingDomainCredential bound to the
 // operator as issuer, validFrom present and the window current, and (when
 // given) for robotDID and from trustedOperators. Returns (ok, domain).
 func VerifyODDCredential(cred map[string]any, keys Keys, robotDID string, trustedOperators map[string]bool, now time.Time) (bool, map[string]any) {
-	r := VerifyRoboticsCredential(cred, keys, OperatingDomainType, VerifyOptions{Window: WindowFromRequired, Now: now, TrustedIssuers: trustedOperators})
-	if !r.OK {
+	res, err := rcallObject("verify_odd_credential", map[string]any{"now": nowArg(now), "params": map[string]any{
+		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, cred), "robotDid": optStr(robotDID),
+		"trustedOperators": setList(trustedOperators),
+	}})
+	if err != nil || res["ok"] != true {
 		return false, nil
 	}
-	if robotDID != "" && r.Subject["id"] != robotDID {
-		return false, nil
+	if sub, ok := cred["credentialSubject"].(map[string]any); ok {
+		if d, ok := sub["operatingDomain"].(map[string]any); ok {
+			return true, d
+		}
 	}
-	d, present := r.Subject["operatingDomain"]
-	if !present || d == nil {
-		return true, map[string]any{}
+	d, _ := res["domain"].(map[string]any)
+	if d == nil {
+		d = map[string]any{}
 	}
-	dm, ok := d.(map[string]any)
-	if !ok {
-		return false, nil
-	}
-	return true, dm
+	return true, d
 }
 
 // ODDResult is the outcome of CheckInDomain; each reason starts with a code
@@ -94,9 +70,6 @@ type ODDResult struct {
 	OK      bool
 	Reasons []string
 }
-
-// oddDimensions are the domain dimensions CheckInDomain evaluates.
-var oddDimensions = map[string]bool{"maxSpeedMps": true, "allowedZones": true, "conditions": true, "timeWindows": true}
 
 // CheckInDomain checks observed operating parameters against a certified
 // domain. Every constrained dimension must be observed; malformed domain or
@@ -107,144 +80,28 @@ func CheckInDomain(domain, observed map[string]any) ODDResult {
 	if domain == nil || observed == nil {
 		return ODDResult{Reasons: []string{"malformed: domain and observed must be objects"}}
 	}
-	reasons := []string{}
-	// A dimension this checker does not know limits nothing if ignored, so it
-	// is out of domain.
-	var unknown []string
-	for k := range domain {
-		if !oddDimensions[k] {
-			unknown = append(unknown, k)
-		}
+	res, err := rcallObject("check_in_domain", map[string]any{"params": map[string]any{"domain": domain, "observed": observed}})
+	if err != nil {
+		return ODDResult{Reasons: []string{"malformed: " + err.Error()}}
 	}
-	sort.Strings(unknown)
-	for _, k := range unknown {
-		reasons = append(reasons, "unknown_dimension: "+k)
+	reasons := toStrSlice(res["reasons"])
+	if reasons == nil {
+		reasons = []string{}
 	}
-	if cap, present := domain["maxSpeedMps"]; present {
-		val := observed["maxSpeedMps"]
-		switch {
-		case !ValidCap(cap):
-			reasons = append(reasons, "domain_malformed: maxSpeedMps")
-		case val == nil:
-			reasons = append(reasons, "not_observed: maxSpeedMps")
-		case !ValidCap(val):
-			reasons = append(reasons, "observed_malformed: maxSpeedMps")
-		default:
-			v, _ := FiniteNumber(val)
-			c, _ := FiniteNumber(cap)
-			if v > c {
-				reasons = append(reasons, fmt.Sprintf("speed_out_of_domain: %v > %v", v, c))
-			}
-		}
-	}
-	if raw, present := domain["allowedZones"]; present {
-		allowed, ok := strictStrSlice(raw)
-		zones := observed["zones"]
-		switch {
-		case !ok:
-			reasons = append(reasons, "domain_malformed: allowedZones")
-		case zones == nil:
-			reasons = append(reasons, "not_observed: zones")
-		default:
-			seen, ok := strictStrSlice(zones)
-			if !ok {
-				reasons = append(reasons, "observed_malformed: zones")
-			} else {
-				var outside []string
-				for _, z := range seen {
-					if !containsStr(allowed, z) {
-						outside = append(outside, z)
-					}
-				}
-				if len(outside) > 0 {
-					reasons = append(reasons, fmt.Sprintf("zone_out_of_domain: %v", outside))
-				}
-			}
-		}
-	}
-	if raw, present := domain["conditions"]; present {
-		bounds, ok := raw.(map[string]any)
-		seen, seenOK := observed["conditions"].(map[string]any)
-		switch {
-		case !ok:
-			reasons = append(reasons, "domain_malformed: conditions")
-		case !seenOK:
-			reasons = append(reasons, "not_observed: conditions")
-		default:
-			keys := make([]string, 0, len(bounds))
-			for k := range bounds {
-				keys = append(keys, k)
-			}
-			sort.Strings(keys)
-			for _, key := range keys {
-				upper := strings.HasPrefix(key, "max")
-				if !upper && !strings.HasPrefix(key, "min") {
-					reasons = append(reasons, fmt.Sprintf("domain_malformed: condition %q", key))
-					continue
-				}
-				b, ok := FiniteNumber(bounds[key])
-				if !ok {
-					reasons = append(reasons, "domain_malformed: condition "+key)
-					continue
-				}
-				val := seen[key]
-				if val == nil {
-					reasons = append(reasons, "not_observed: condition "+key)
-					continue
-				}
-				x, ok := FiniteNumber(val)
-				switch {
-				case !ok:
-					reasons = append(reasons, "observed_malformed: condition "+key)
-				case upper && x > b:
-					reasons = append(reasons, fmt.Sprintf("condition_out_of_domain: %s %v > %v", key, x, b))
-				case !upper && x < b:
-					reasons = append(reasons, fmt.Sprintf("condition_out_of_domain: %s %v < %v", key, x, b))
-				}
-			}
-		}
-	}
-	if raw, present := domain["timeWindows"]; present {
-		windows, ok := parseWindows(raw)
-		t := observed["timeHm"]
-		switch {
-		case !ok:
-			reasons = append(reasons, "domain_malformed: timeWindows")
-		case t == nil:
-			reasons = append(reasons, "not_observed: timeHm")
-		default:
-			ts, _ := t.(string)
-			m, ok := ParseHM(ts)
-			if !ok {
-				reasons = append(reasons, "observed_malformed: timeHm")
-			} else {
-				in := false
-				for _, w := range windows {
-					if w.start <= m && m <= w.end {
-						in = true
-					}
-				}
-				if !in {
-					reasons = append(reasons, "time_out_of_domain: "+ts)
-				}
-			}
-		}
-	}
-	return ODDResult{OK: len(reasons) == 0, Reasons: reasons}
+	return ODDResult{OK: res["ok"] == true, Reasons: reasons}
 }
 
 // BuildODDConformance signs an ODDConformanceAttestation: the robot (the
 // signer) reports observed over intervalIndex and the in-domain verdict.
 func BuildODDConformance(robot *signer.Signer, domain, observed map[string]any, intervalIndex int64, validFrom time.Time, validSeconds int) (map[string]any, error) {
-	res := CheckInDomain(domain, observed)
-	reasons := make([]any, len(res.Reasons))
-	for i, r := range res.Reasons {
-		reasons[i] = r
+	p := map[string]any{
+		"robotDid": robot.DID(), "domain": jsonOrEmpty(domain), "observed": jsonOrEmpty(observed),
+		"intervalIndex": intervalIndex,
 	}
-	return signWindowed(robot, robot.DID(), ODDConformanceType, map[string]any{
-		"id": robot.DID(), "intervalIndex": intervalIndex, "observed": observed,
-		"inDomain": res.OK, "reasons": reasons,
-	}, validFrom, validSeconds)
+	if _, err := windowArgs(p, validFrom, validSeconds, "validFrom"); err != nil {
+		return nil, err
+	}
+	return build(robot, "build_odd_conformance", withParams(p))
 }
 
 // VerifyODDConformance verifies an ODDConformanceAttestation bound to the
@@ -252,19 +109,17 @@ func BuildODDConformance(robot *signer.Signer, domain, observed map[string]any, 
 // CheckInDomain over the attested observations against domain (required, the
 // certified domain) reproduces. Returns (ok, subject).
 func VerifyODDConformance(cred map[string]any, keys Keys, domain map[string]any, now time.Time) (bool, map[string]any) {
-	r := verifyBound(cred, keys, ODDConformanceType, WindowFromRequired, now)
-	if !selfAttested(r) {
+	res, err := rcallObject("verify_odd_conformance", map[string]any{"now": nowArg(now), "params": map[string]any{
+		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, cred), "domain": jsonOrEmpty(domain),
+	}})
+	if err != nil || res["ok"] != true {
 		return false, nil
 	}
-	claimed, ok := r.Subject["inDomain"].(bool)
-	observed, ok2 := r.Subject["observed"].(map[string]any)
-	if !ok || !ok2 || domain == nil {
-		return false, nil
+	if own, ok := cred["credentialSubject"].(map[string]any); ok {
+		return true, own
 	}
-	if CheckInDomain(domain, observed).OK != claimed {
-		return false, nil
-	}
-	return true, r.Subject
+	sub, _ := res["subject"].(map[string]any)
+	return true, sub
 }
 
 // ---- Human handover ---------------------------------------------------------
@@ -273,23 +128,16 @@ func VerifyODDConformance(cred map[string]any, keys Keys, domain map[string]any,
 // envelope of scope (well-formed scope, finite non-negative values, force
 // within maxForceN, speed within the lower of the speed caps).
 func HandoverInEnvelope(forceN, speedMps any, scope map[string]any) bool {
-	if len(ScopeProblems(scope)) > 0 {
+	if f, ok := forceN.(float64); ok && !finiteNum(f) {
 		return false
 	}
-	f, ok1 := FiniteNumber(forceN)
-	s, ok2 := FiniteNumber(speedMps)
-	if !ok1 || !ok2 || f < 0 || s < 0 {
+	if s, ok := speedMps.(float64); ok && !finiteNum(s) {
 		return false
 	}
-	if c, ok := scopeNum(scope, "maxForceN"); ok && f > c {
-		return false
-	}
-	for _, k := range []string{"maxSpeedNearHumansMps", "maxSpeedMps"} {
-		if c, ok := scopeNum(scope, k); ok && s > c {
-			return false
-		}
-	}
-	return true
+	ok, err := rcallBool("handover_in_envelope", withParams(map[string]any{
+		"forceN": forceN, "speedMps": speedMps, "scope": jsonOrEmpty(scope),
+	}))
+	return err == nil && ok
 }
 
 // BuildHumanHandoverOptions configures BuildHumanHandover. A nil Scope omits
@@ -307,17 +155,17 @@ type BuildHumanHandoverOptions struct {
 // BuildHumanHandover signs a HumanHandoverCredential issued by the robot (the
 // signer).
 func BuildHumanHandover(robot *signer.Signer, opts BuildHumanHandoverOptions) (map[string]any, error) {
-	if opts.Recipient == "" || opts.ObjectID == "" {
-		return nil, errors.New("robotics: robot_did, recipient, and object_id are required")
+	if !finiteNum(opts.ForceN) || !finiteNum(opts.SpeedMps) {
+		return nil, errors.New("robotics: force_n and speed_mps must be finite numbers")
 	}
-	subject := map[string]any{
-		"id": robot.DID(), "recipient": opts.Recipient, "objectId": opts.ObjectID,
-		"envelope": map[string]any{"forceN": opts.ForceN, "speedMps": opts.SpeedMps},
+	p := map[string]any{
+		"robotDid": robot.DID(), "recipient": opts.Recipient, "objectId": opts.ObjectID,
+		"forceN": opts.ForceN, "speedMps": opts.SpeedMps, "scope": jsonOrEmpty(opts.Scope),
 	}
-	if opts.Scope != nil {
-		subject["inEnvelope"] = HandoverInEnvelope(opts.ForceN, opts.SpeedMps, opts.Scope)
+	if _, err := windowArgs(p, opts.HandoverAt, opts.ValidSeconds, "validFrom"); err != nil {
+		return nil, err
 	}
-	return signWindowed(robot, robot.DID(), HumanHandoverType, subject, opts.HandoverAt, opts.ValidSeconds)
+	return build(robot, "build_human_handover", withParams(p))
 }
 
 // VerifyHumanHandover verifies a HumanHandoverCredential bound to the robot as
@@ -325,161 +173,67 @@ func BuildHumanHandover(robot *signer.Signer, opts BuildHumanHandoverOptions) (m
 // recomputing the envelope check reproduces the attested inEnvelope (no
 // verdict must be inside). Returns (ok, subject).
 func VerifyHumanHandover(cred map[string]any, keys Keys, scope map[string]any, now time.Time) (bool, map[string]any) {
-	r := verifyBound(cred, keys, HumanHandoverType, WindowFromRequired, now)
-	if !selfAttested(r) {
+	res, err := rcallObject("verify_human_handover", map[string]any{"now": nowArg(now), "params": map[string]any{
+		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, cred), "scope": jsonOrEmpty(scope),
+	}})
+	if err != nil || res["ok"] != true {
 		return false, nil
 	}
-	env, ok := r.Subject["envelope"].(map[string]any)
-	if !ok {
-		return false, nil
+	if own, ok := cred["credentialSubject"].(map[string]any); ok {
+		return true, own
 	}
-	if _, ok := FiniteNumber(env["forceN"]); !ok {
-		return false, nil
-	}
-	if _, ok := FiniteNumber(env["speedMps"]); !ok {
-		return false, nil
-	}
-	if scope != nil {
-		claimed := true
-		if raw, present := r.Subject["inEnvelope"]; present {
-			b, ok := raw.(bool)
-			if !ok {
-				return false, nil
-			}
-			claimed = b
-		}
-		if HandoverInEnvelope(env["forceN"], env["speedMps"], scope) != claimed {
-			return false, nil
-		}
-	}
-	return true, r.Subject
+	sub, _ := res["subject"].(map[string]any)
+	return true, sub
 }
 
 // BuildHandoverAck signs a HandoverAcknowledgement by the recipient (the
 // signer), bound to handover by its proof value.
 func BuildHandoverAck(recipient *signer.Signer, handover map[string]any, at time.Time) (map[string]any, error) {
-	proof, _ := handover["proof"].(map[string]any)
-	ref, _ := proof["proofValue"].(string)
-	if ref == "" {
-		return nil, errors.New("robotics: recipient_did and a signed handover are required")
+	if at.IsZero() {
+		at = time.Now().UTC()
 	}
-	hs, _ := handover["credentialSubject"].(map[string]any)
-	return signWindowed(recipient, recipient.DID(), HandoverAckType, map[string]any{
-		"id": recipient.DID(), "handoverRef": ref, "objectId": hs["objectId"],
-	}, at, 0)
+	return build(recipient, "build_handover_ack", withParams(map[string]any{
+		"recipientDid": recipient.DID(), "handover": jsonOrEmpty(handover), "validFrom": iso(at),
+	}))
 }
 
 // VerifyHandoverAck verifies a HandoverAcknowledgement bound to its issuer,
 // who must be its subject and the recipient handover names, and bound to
 // handover by its proof value. Returns (ok, subject).
 func VerifyHandoverAck(ack map[string]any, keys Keys, handover map[string]any, now time.Time) (bool, map[string]any) {
-	r := verifyBound(ack, keys, HandoverAckType, WindowFromRequired, now)
-	if !selfAttested(r) || handover == nil {
+	res, err := rcallObject("verify_handover_ack", map[string]any{"now": nowArg(now), "params": map[string]any{
+		"credential": jsonOrEmpty(ack), "publicKeys": keyMap(keys, ack), "handover": jsonOrEmpty(handover),
+	}})
+	if err != nil || res["ok"] != true {
 		return false, nil
 	}
-	hs, ok := handover["credentialSubject"].(map[string]any)
-	if !ok || hs["recipient"] != r.Issuer {
-		return false, nil
+	if own, ok := ack["credentialSubject"].(map[string]any); ok {
+		return true, own
 	}
-	proof, _ := handover["proof"].(map[string]any)
-	ref, _ := proof["proofValue"].(string)
-	if ref == "" || r.Subject["handoverRef"] != ref {
-		return false, nil
-	}
-	return true, r.Subject
+	sub, _ := res["subject"].(map[string]any)
+	return true, sub
 }
 
 // ---- PAD-120 validity witness -------------------------------------------------
 
-func merkleLeaf(b []byte) []byte {
-	h := sha256.Sum256(append([]byte{0}, b...))
-	return h[:]
-}
-
-func merkleNode(l, r []byte) []byte {
-	buf := append(append([]byte{1}, l...), r...)
-	h := sha256.Sum256(buf)
-	return h[:]
-}
-
-func sortedValidIDs(ids []string) ([]string, error) {
-	set := map[string]bool{}
-	for _, i := range ids {
-		set[i] = true
-	}
-	out := make([]string, 0, len(set))
-	for i := range set {
-		out = append(out, i)
-	}
-	sort.Strings(out)
-	if len(out) == 0 {
-		return nil, errors.New("robotics: valid_ids must be non-empty")
-	}
-	return out, nil
-}
-
-func merkleLevels(ids []string) [][][]byte {
-	level := make([][]byte, len(ids))
-	for i, id := range ids {
-		level[i] = merkleLeaf([]byte(id))
-	}
-	levels := [][][]byte{level}
-	for len(level) > 1 {
-		var next [][]byte
-		for i := 0; i < len(level); i += 2 {
-			if i+1 < len(level) {
-				next = append(next, merkleNode(level[i], level[i+1]))
-			} else {
-				next = append(next, level[i])
-			}
-		}
-		levels = append(levels, next)
-		level = next
-	}
-	return levels
-}
-
 // BuildValidityRoot signs the authority's valid set as a Merkle root (RFC 6962
 // hashing over the sorted ids) at epoch.
 func BuildValidityRoot(authority *signer.Signer, validIDs []string, epoch int64) (map[string]any, error) {
-	if epoch < 0 {
-		return nil, errors.New("robotics: epoch must be a non-negative integer")
-	}
-	ordered, err := sortedValidIDs(validIDs)
-	if err != nil {
-		return nil, err
-	}
-	levels := merkleLevels(ordered)
-	return signSubject(authority, ValidityRootType, map[string]any{
-		"id": authority.DID(), "epoch": epoch, "validSetRoot": mb64(levels[len(levels)-1][0]),
-		"validSetSize": len(ordered),
-	})
+	return build(authority, "build_validity_root", withParams(map[string]any{
+		"authorityDid": authority.DID(), "validIds": strsToAny(validIDs), "epoch": epoch,
+		"created": iso(time.Now().UTC()),
+	}))
 }
 
 // BuildValidityWitness builds the inclusion witness for credentialID.
 func BuildValidityWitness(validIDs []string, credentialID string) (map[string]any, error) {
-	ordered, err := sortedValidIDs(validIDs)
+	w, err := rcallObject("build_validity_witness", map[string]any{"params": map[string]any{
+		"validIds": strsToAny(validIDs), "credentialId": credentialID,
+	}})
 	if err != nil {
-		return nil, err
+		return nil, errors.New("robotics: " + err.Error())
 	}
-	index := sort.SearchStrings(ordered, credentialID)
-	if index >= len(ordered) || ordered[index] != credentialID {
-		return nil, errors.New("robotics: credential_id is not in the valid set")
-	}
-	levels := merkleLevels(ordered)
-	steps := []any{}
-	i := index
-	for _, level := range levels[:len(levels)-1] {
-		if i%2 == 0 {
-			if i+1 < len(level) {
-				steps = append(steps, map[string]any{"sibling": mb64(level[i+1]), "isRight": true})
-			}
-		} else {
-			steps = append(steps, map[string]any{"sibling": mb64(level[i-1]), "isRight": false})
-		}
-		i /= 2
-	}
-	return map[string]any{"credentialId": credentialID, "leafIndex": index, "steps": steps}, nil
+	return w, nil
 }
 
 // VerifyValidityWitness verifies, offline, that credentialID is in the
@@ -491,59 +245,25 @@ func VerifyValidityWitness(witness, signedRoot map[string]any, keys Keys, creden
 	if credentialID == "" {
 		return false, 0, errors.New("robotics: credential_id is required")
 	}
-	r := boundTypedDTN(signedRoot, keys, ValidityRootType, now)
-	if !r.OK || r.Subject["id"] != r.Issuer {
+	params := map[string]any{
+		"witness": jsonOrEmpty(witness), "signedRoot": jsonOrEmpty(signedRoot), "publicKeys": keyMap(keys, signedRoot),
+		"credentialId": credentialID, "verifierEpoch": verifierEpoch, "tier": optStr(tier),
+	}
+	if maxEpochGap != nil {
+		params["maxEpochGap"] = *maxEpochGap
+	}
+	if seenEpoch != nil {
+		params["seenEpoch"] = *seenEpoch
+	}
+	res, err := rcallObject("verify_validity_witness", map[string]any{"now": nowArg(now), "params": params})
+	if err != nil {
+		return false, 0, errors.New("robotics: " + err.Error())
+	}
+	if res["ok"] != true {
 		return false, 0, nil
 	}
-	ok, err := EpochAcceptable(r.Subject["epoch"], verifierEpoch, tier, maxEpochGap, seenEpoch)
-	if err != nil || !ok {
-		return false, 0, err
-	}
-	epoch, _ := StrictInt(r.Subject["epoch"])
-	rootMb, _ := r.Subject["validSetRoot"].(string)
-	root, err := unmb64(rootMb)
-	if err != nil || len(root) != 32 || witness == nil {
-		return false, 0, nil
-	}
-	if witness["credentialId"] != credentialID {
-		return false, 0, nil
-	}
-	var steps []any
-	if raw, present := witness["steps"]; present {
-		list, ok := raw.([]any)
-		if !ok || len(list) > MaxWitnessSteps {
-			return false, 0, nil
-		}
-		steps = list
-	}
-	if i, ok := StrictInt(witness["leafIndex"]); !ok || i < 0 {
-		return false, 0, nil
-	}
-	cur := merkleLeaf([]byte(credentialID))
-	for _, raw := range steps {
-		st, ok := raw.(map[string]any)
-		if !ok {
-			return false, 0, nil
-		}
-		isRight, ok := st["isRight"].(bool)
-		if !ok {
-			return false, 0, nil
-		}
-		sibS, _ := st["sibling"].(string)
-		sib, err := unmb64(sibS)
-		if err != nil || len(sib) != 32 {
-			return false, 0, nil
-		}
-		if isRight {
-			cur = merkleNode(cur, sib)
-		} else {
-			cur = merkleNode(sib, cur)
-		}
-	}
-	if !bytes.Equal(cur, root) {
-		return false, 0, nil
-	}
-	return true, epoch, nil
+	epoch, _ := res["epoch"].(int)
+	return true, int64(epoch), nil
 }
 
 // ---- Status lists -----------------------------------------------------------
@@ -555,65 +275,16 @@ func VerifyValidityWitness(witness, signedRoot map[string]any, keys Keys, creden
 // clockSkew seconds), and the Ed25519 signature verifying under the issuer's
 // key from keys. The list's own window is not judged here.
 func VerifyStatusListSignature(statusList map[string]any, keys Keys, now time.Time, clockSkew int64) bool {
-	if statusList == nil || InputTooLarge(map[string]any(statusList), MaxCredentialBytes) != "" || timefmt.CheckSkew(clockSkew) != nil {
+	if statusList == nil {
 		return false
 	}
-	types, _ := statusList["type"].([]any)
-	found := false
-	for _, t := range types {
-		if t == "BitstringStatusListCredential" {
-			found = true
-		}
+	pk := keyMap(keys, statusList)
+	if pk == nil {
+		pk = map[string]any{}
 	}
-	if !found {
-		return false
-	}
-	issuer := IssuerID(statusList["issuer"])
-	if !strings.HasPrefix(issuer, "did:") {
-		return false
-	}
-	for _, b := range []string{"validFrom", "validUntil"} {
-		if v, present := statusList[b]; present && v == nil {
-			return false
-		}
-	}
-	var proof any
-	switch p := statusList["proof"].(type) {
-	case map[string]any:
-		proof = p
-	case []any:
-		if len(p) != 1 {
-			return false
-		}
-		proof = p[0]
-	default:
-		return false
-	}
-	if ProofUnboundReason(proof, issuer) != "" {
-		return false
-	}
-	pm := proof.(map[string]any)
-	var bounds [2]*time.Time
-	for i, name := range []string{"created", "expires"} {
-		if raw, present := pm[name]; present {
-			t, ok := TimeOf(raw)
-			if !ok {
-				return false
-			}
-			bounds[i] = &t
-		}
-	}
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
-	if timefmt.WindowState(now.UTC(), bounds[0], bounds[1], clockSkew) != timefmt.WindowOK {
-		return false
-	}
-	key, why := ResolveIssuerKey(issuer, keys)
-	if key == nil || why != "" {
-		return false
-	}
-	ok, err := signer.VerifyDataIntegrityProof(statusList, key)
+	ok, err := rcallBool("verify_status_list_signature", map[string]any{"now": nowArg(now), "params": map[string]any{
+		"statusList": statusList, "publicKeys": pk, "clockSkewSeconds": clockSkew, "now": nowArg(now),
+	}})
 	return err == nil && ok
 }
 
@@ -622,35 +293,31 @@ func VerifyStatusListSignature(statusList map[string]any, keys Keys, now time.Ti
 // misfit status bit in the verified snapshot denies; then the age is judged by
 // EvaluateFreshness.
 func EvaluateSnapshotFreshness(tier string, credentialStatus, snapshot map[string]any, credentialIssuer string, keys Keys, now time.Time, budgetOverride *int64, clockSkew int64) FreshnessVerdict {
-	if now.IsZero() {
-		now = time.Now().UTC()
+	params := map[string]any{
+		"tier": tier, "credentialStatus": jsonOrEmpty(credentialStatus), "snapshot": jsonOrEmpty(snapshot),
+		"credentialIssuer": credentialIssuer, "publicKeys": keyMap(keys, snapshot), "clockSkewSeconds": clockSkew,
 	}
-	note := ""
-	usable := snapshot
-	if snapshot != nil {
-		if IssuerID(snapshot["issuer"]) != credentialIssuer {
-			usable, note = nil, "the snapshot is not from the credential's issuer"
-		} else if !VerifyStatusListSignature(snapshot, keys, now, clockSkew) {
-			usable, note = nil, "the snapshot's signature does not verify"
-		}
+	if budgetOverride != nil {
+		params["budgetSeconds"] = *budgetOverride
 	}
-	if usable != nil && credentialStatus != nil {
+	res, err := rcallObject("evaluate_snapshot_freshness", map[string]any{"now": nowArg(now), "params": params})
+	if err != nil {
 		t := tierOrCritical(tier)
-		budget := DefaultStalenessBudgetSeconds(t)
-		if budgetOverride != nil {
-			budget = *budgetOverride
-		}
-		set, err := signer.VerifyStatus(credentialStatus, usable)
-		if err != nil {
-			return FreshnessVerdict{Tier: t, Reason: "status entry does not fit the snapshot", BudgetSeconds: budget}
-		}
-		if set {
-			return FreshnessVerdict{Tier: t, Reason: "status bit is set in the verified snapshot", BudgetSeconds: budget}
-		}
+		return FreshnessVerdict{Tier: t, Reason: err.Error(), BudgetSeconds: DefaultStalenessBudgetSeconds(t)}
 	}
-	v := EvaluateFreshness(tier, usable, now, budgetOverride)
-	if note != "" {
-		v.Reason += " (" + note + ")"
+	return freshnessVerdict(res)
+}
+
+// freshnessVerdict reads the core's freshness answer.
+func freshnessVerdict(res map[string]any) FreshnessVerdict {
+	v := FreshnessVerdict{Allow: res["allow"] == true}
+	v.Tier, _ = res["tier"].(string)
+	v.Reason, _ = res["reason"].(string)
+	if b, ok := res["budgetSeconds"].(int); ok {
+		v.BudgetSeconds = int64(b)
+	}
+	if st, ok := res["stalenessSeconds"].(int); ok {
+		v.StalenessSecond, v.HasStaleness = int64(st), true
 	}
 	return v
 }
@@ -659,28 +326,22 @@ func EvaluateSnapshotFreshness(tier string, credentialStatus, snapshot map[strin
 // signature checked first (VerifyStatusListSignature with keys, 30 s skew); a
 // list whose signature fails is an error.
 func CheckCredentialStatusSigned(cred, statusList map[string]any, statusPurpose string, keys Keys, now time.Time) (bool, error) {
-	if _, err := CheckCredentialStatus(cred, statusList, statusPurpose); err != nil {
-		return false, err
-	}
-	// Only a list the credential actually references is weighed; with no entry
-	// for the purpose there is nothing to check.
-	entries, _ := statusEntries(cred)
 	if statusPurpose == "" {
 		statusPurpose = signer.StatusPurposeRevocation
 	}
-	any := false
-	for _, e := range entries {
-		if e["statusPurpose"] == statusPurpose {
-			any = true
-		}
+	pk := keyMap(keys, statusList)
+	if pk == nil {
+		// Present but empty: the core still checks the list's signature.
+		pk = map[string]any{}
 	}
-	if !any {
-		return false, nil
+	res, err := rcallObject("check_credential_status_signed", map[string]any{"now": nowArg(now), "params": map[string]any{
+		"credential": jsonOrEmpty(cred), "statusList": jsonOrEmpty(statusList),
+		"statusPurpose": statusPurpose, "publicKeys": pk,
+	}})
+	if err != nil {
+		return false, &StatusError{err.Error()}
 	}
-	if !VerifyStatusListSignature(statusList, keys, now, 30) {
-		return false, &StatusError{"the status list signature does not verify"}
-	}
-	return CheckCredentialStatus(cred, statusList, statusPurpose)
+	return res["result"] == true, nil
 }
 
 // ---- Swarm membership and collective action (port of swarm.py) -------------
@@ -694,14 +355,11 @@ const (
 // BuildSwarmMembership signs a SwarmMembershipCredential: the coordinator (the
 // signer) admits robotDID to swarmID, optionally with a role.
 func BuildSwarmMembership(coordinator *signer.Signer, swarmID, robotDID, role string, validFrom time.Time, validSeconds int) (map[string]any, error) {
-	if swarmID == "" || robotDID == "" {
-		return nil, errors.New("robotics: swarm_id and robot_did are required")
+	p := map[string]any{"coordinatorDid": coordinator.DID(), "swarmId": swarmID, "robotDid": robotDID, "role": optStr(role)}
+	if _, err := windowArgs(p, validFrom, validSeconds, "validFrom"); err != nil {
+		return nil, err
 	}
-	subject := map[string]any{"id": robotDID, "swarmId": swarmID}
-	if role != "" {
-		subject["role"] = role
-	}
-	return signWindowed(coordinator, coordinator.DID(), SwarmMembershipType, subject, validFrom, validSeconds)
+	return build(coordinator, "build_swarm_membership", withParams(p))
 }
 
 // VerifySwarmMembership verifies a SwarmMembershipCredential bound to the
@@ -711,35 +369,30 @@ func BuildSwarmMembership(coordinator *signer.Signer, swarmID, robotDID, role st
 // With no key source, a did:key coordinator verifies under its own key only
 // when coordinatorDID names it.
 func VerifySwarmMembership(cred map[string]any, keys Keys, swarmID, coordinatorDID string, now time.Time) (bool, map[string]any) {
-	var trusted map[string]bool
-	if coordinatorDID != "" {
-		trusted = map[string]bool{coordinatorDID: true}
-	}
-	r := VerifyRoboticsCredential(cred, keys, SwarmMembershipType, VerifyOptions{Window: WindowFromRequired, Now: now, TrustedIssuers: trusted})
-	if !r.OK || nonEmptyStr(r.Subject, "swarmId") == "" || nonEmptyStr(r.Subject, "id") == "" {
+	res, err := rcallObject("verify_swarm_membership", map[string]any{"now": nowArg(now), "params": map[string]any{
+		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, cred), "swarmId": optStr(swarmID), "coordinatorDid": optStr(coordinatorDID),
+	}})
+	if err != nil || res["ok"] != true {
 		return false, nil
 	}
-	if swarmID != "" && r.Subject["swarmId"] != swarmID {
-		return false, nil
+	if own, ok := cred["credentialSubject"].(map[string]any); ok {
+		return true, own
 	}
-	if coordinatorDID != "" && r.Issuer != coordinatorDID {
-		return false, nil
-	}
-	return true, r.Subject
+	sub, _ := res["subject"].(map[string]any)
+	return true, sub
 }
 
 // BuildCollectiveAction signs a CollectiveActionAttestation: the coordinator
 // records that participants took action together as swarmID.
 func BuildCollectiveAction(coordinator *signer.Signer, swarmID, action string, participants []string, at time.Time, validSeconds int) (map[string]any, error) {
-	if swarmID == "" || action == "" {
-		return nil, errors.New("robotics: swarm_id and action are required")
+	p := map[string]any{
+		"coordinatorDid": coordinator.DID(), "swarmId": swarmID, "action": action,
+		"participants": strsToAny(participants),
 	}
-	if len(participants) == 0 {
-		return nil, errors.New("robotics: participants must be a non-empty list")
+	if _, err := windowArgs(p, at, validSeconds, "validFrom"); err != nil {
+		return nil, err
 	}
-	return signWindowed(coordinator, coordinator.DID(), CollectiveActionType, map[string]any{
-		"swarmId": swarmID, "action": action, "participants": strsToAny(participants),
-	}, at, validSeconds)
+	return build(coordinator, "build_collective_action", withParams(p))
 }
 
 // VerifyCollectiveAction verifies a CollectiveActionAttestation bound to the
@@ -757,46 +410,22 @@ func VerifyCollectiveAction(cred map[string]any, keys Keys, memberships []map[st
 // with no key source a did:key coordinator verifies under its own key only
 // then. Memberships are checked against the verified action issuer.
 func VerifyCollectiveActionFor(cred map[string]any, keys Keys, memberships []map[string]any, coordinatorDID string, now time.Time) (bool, []string) {
-	var trusted map[string]bool
-	if coordinatorDID != "" {
-		trusted = map[string]bool{coordinatorDID: true}
+	params := map[string]any{
+		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, append([]map[string]any{cred}, memberships...)...),
+		"coordinatorDid": optStr(coordinatorDID),
 	}
-	r := VerifyRoboticsCredential(cred, keys, CollectiveActionType, VerifyOptions{Window: WindowFromRequired, Now: now, TrustedIssuers: trusted})
-	if !r.OK {
+	if memberships != nil {
+		params["memberships"] = anyMaps(memberships)
+	}
+	res, err := rcallObject("verify_collective_action", map[string]any{"now": nowArg(now), "params": params})
+	if err != nil {
 		return false, []string{}
 	}
-	swarmID := nonEmptyStr(r.Subject, "swarmId")
-	participants, ok := strictStrSlice(r.Subject["participants"])
-	if swarmID == "" || !ok || len(participants) == 0 {
-		return false, []string{}
+	unverified := toStrSlice(res["unverified"])
+	if unverified == nil {
+		unverified = []string{}
 	}
-	for _, p := range participants {
-		if p == "" {
-			return false, []string{}
-		}
-	}
-	if memberships == nil {
-		return true, []string{}
-	}
-	at, ok := TimeOf(cred["validFrom"])
-	if !ok {
-		return false, []string{}
-	}
-	covered := map[string]bool{}
-	for _, m := range memberships {
-		if ok, sub := VerifySwarmMembership(m, keys, swarmID, r.Issuer, at); ok {
-			if id, _ := sub["id"].(string); id != "" {
-				covered[id] = true
-			}
-		}
-	}
-	unverified := []string{}
-	for _, p := range participants {
-		if !covered[p] {
-			unverified = append(unverified, p)
-		}
-	}
-	return len(unverified) == 0, unverified
+	return res["ok"] == true, unverified
 }
 
 // ---- Teleoperation control handoff (port of teleop.py) ----------------------
@@ -822,57 +451,35 @@ type BuildControlHandoffOptions struct {
 // BuildControlHandoff signs a ControlHandoffCredential: the receiving
 // controller (the signer) takes control of RobotDID under Mode.
 func BuildControlHandoff(receiver *signer.Signer, opts BuildControlHandoffOptions) (map[string]any, error) {
-	if opts.RobotDID == "" || opts.FromController == "" {
-		return nil, errors.New("robotics: robot_did, from_controller, and to_controller are required")
-	}
-	if !containsStr(ControlModes, opts.Mode) {
-		return nil, errors.New("robotics: mode must be one of autonomous, teleoperated, shared")
-	}
 	id, err := credentialIDOr(opts.CredentialID)
 	if err != nil {
 		return nil, err
 	}
-	at := opts.HandoffAt
-	if at.IsZero() {
-		at = time.Now().UTC()
+	p := map[string]any{
+		"robotDid": opts.RobotDID, "fromController": opts.FromController, "toController": receiver.DID(),
+		"mode": opts.Mode, "prevHandoffId": optStr(opts.PrevHandoffID), "credentialId": id,
 	}
-	subject := map[string]any{"id": opts.RobotDID, "fromController": opts.FromController, "toController": receiver.DID(), "mode": opts.Mode}
-	if opts.PrevHandoffID != "" {
-		subject["prevHandoffId"] = opts.PrevHandoffID
-	}
-	cred := map[string]any{
-		"@context": []any{vcContextV2, vouchContextV1}, "id": id,
-		"type":   []any{"VerifiableCredential", ControlHandoffType},
-		"issuer": receiver.DID(), "validFrom": iso(at), "credentialSubject": subject,
-	}
-	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+	if _, err := windowArgs(p, opts.HandoffAt, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	if opts.ValidSeconds > 0 {
-		cred["validUntil"] = iso(at.Add(time.Duration(opts.ValidSeconds) * time.Second))
-	}
-	return receiver.AttachProof(cred)
+	return build(receiver, "build_control_handoff", withParams(p))
 }
 
 // VerifyControlHandoff verifies a control handoff bound to its issuer, who
 // must be toController, with non-empty id / fromController, a known mode, and
 // (when not "") for robotDID. Returns (ok, subject).
 func VerifyControlHandoff(cred map[string]any, keys Keys, robotDID string, now time.Time) (bool, map[string]any) {
-	r := verifyBound(cred, keys, ControlHandoffType, WindowFromRequired, now)
-	if !r.OK || nonEmptyStr(r.Subject, "id") == "" || nonEmptyStr(r.Subject, "fromController") == "" {
+	res, err := rcallObject("verify_control_handoff", map[string]any{"now": nowArg(now), "params": map[string]any{
+		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, cred), "robotDid": optStr(robotDID),
+	}})
+	if err != nil || res["ok"] != true {
 		return false, nil
 	}
-	if r.Subject["toController"] != r.Issuer {
-		return false, nil
+	if own, ok := cred["credentialSubject"].(map[string]any); ok {
+		return true, own
 	}
-	mode, _ := r.Subject["mode"].(string)
-	if !containsStr(ControlModes, mode) {
-		return false, nil
-	}
-	if robotDID != "" && r.Subject["id"] != robotDID {
-		return false, nil
-	}
-	return true, r.Subject
+	sub, _ := res["subject"].(map[string]any)
+	return true, sub
 }
 
 // VerifyControlChain verifies an ordered list of control handoffs for
@@ -887,58 +494,26 @@ func VerifyControlChain(handoffs []map[string]any, keys Keys, robotDID, originCo
 	if robotDID == "" || originController == "" {
 		return false, ""
 	}
-	if now.IsZero() {
-		now = time.Now().UTC()
+	res, err := rcallObject("verify_control_chain", map[string]any{"now": nowArg(now), "params": map[string]any{
+		"handoffs": anyMaps(handoffs), "publicKeys": keyMap(keys, handoffs...),
+		"robotDid": robotDID, "originController": originController,
+	}})
+	if err != nil || res["ok"] != true {
+		return false, ""
 	}
-	expected, current, prevID := originController, originController, ""
-	var prevTime *time.Time
-	for i, h := range handoffs {
-		at := now
-		if i+1 < len(handoffs) {
-			t, ok := TimeOf(handoffs[i+1]["validFrom"])
-			if !ok {
-				return false, ""
-			}
-			at = t
-		}
-		ok, sub := VerifyControlHandoff(h, keys, robotDID, at)
-		if !ok || sub["fromController"] != expected {
-			return false, ""
-		}
-		t, ok := TimeOf(h["validFrom"])
-		if !ok || (prevTime != nil && t.Before(*prevTime)) {
-			return false, ""
-		}
-		prevTime = &t
-		if i > 0 && (prevID == "" || sub["prevHandoffId"] != prevID) {
-			return false, ""
-		}
-		prevID = nonEmptyStr(h, "id")
-		current, _ = sub["toController"].(string)
-		expected = current
-	}
-	return true, current
+	c, _ := res["currentController"].(string)
+	return true, c
 }
 
 // ControllerAt returns the controller in charge at protocol time at: the
 // toController of the most recent handoff at or before at ("" if none).
 func ControllerAt(handoffs []map[string]any, at string) string {
-	when, ok := TimeOf(at)
-	if !ok {
+	res, err := rcallObject("controller_at", map[string]any{"params": map[string]any{"handoffs": anyMaps(handoffs), "at": at}})
+	if err != nil {
 		return ""
 	}
-	holder := ""
-	for _, h := range handoffs {
-		sub, _ := h["credentialSubject"].(map[string]any)
-		to, isStr := sub["toController"].(string)
-		if sub == nil || !isStr {
-			continue
-		}
-		if t, ok := TimeOf(h["validFrom"]); ok && !t.After(when) {
-			holder = to
-		}
-	}
-	return holder
+	c, _ := res["controller"].(string)
+	return c
 }
 
 // ControlSeam is one discontinuity in a control timeline.
@@ -952,22 +527,17 @@ type ControlSeam struct {
 // overlap, as in the Python reference. A link whose subject is not an object
 // makes the timeline not ok; a non-string controller counts as missing.
 func CheckControlContinuity(handoffs []map[string]any) (bool, []ControlSeam) {
-	var seams []ControlSeam
-	var prevTo *string
-	for _, h := range handoffs {
-		sub, ok := h["credentialSubject"].(map[string]any)
-		if !ok {
-			return false, seams
-		}
-		frm, frmOK := sub["fromController"].(string)
-		if prevTo != nil && (!frmOK || frm != *prevTo) {
-			seams = append(seams, ControlSeam{Expected: *prevTo, Found: frm})
-		}
-		if to, ok := sub["toController"].(string); ok {
-			prevTo = &to
-		} else {
-			prevTo = nil
-		}
+	res, err := rcallObject("check_control_continuity", map[string]any{"params": map[string]any{"handoffs": anyMaps(handoffs)}})
+	if err != nil {
+		return false, nil
 	}
-	return len(seams) == 0, seams
+	var seams []ControlSeam
+	list, _ := res["gaps"].([]any)
+	for _, raw := range list {
+		m, _ := raw.(map[string]any)
+		e, _ := m["expected"].(string)
+		f, _ := m["found"].(string)
+		seams = append(seams, ControlSeam{Expected: e, Found: f})
+	}
+	return res["ok"] == true, seams
 }

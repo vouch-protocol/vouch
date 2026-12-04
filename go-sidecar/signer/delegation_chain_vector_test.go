@@ -292,12 +292,6 @@ func TestDelegationChainPostQuantumGrantVector(t *testing.T) {
 			if c.Expected != nil {
 				want = *c.Expected
 			}
-			// Release 4.0 refuses the earlier composite proof everywhere; the
-			// Rust, Python and TypeScript runners override this case the same
-			// way until the vector is regenerated.
-			if c.Name == "composite_grant_ml_key_known" {
-				want = reasonSignatureInvalid
-			}
 			if got != want {
 				t.Fatalf("got %q, want %q", got, want)
 			}

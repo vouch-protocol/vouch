@@ -19,7 +19,7 @@
 package robotics
 
 import (
-	"sort"
+	"strings"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -83,43 +83,25 @@ type AppendSafetyOptions struct {
 
 // Append appends one safety event and returns the new entry.
 func (l *SafetyEventLog) Append(eventType string, opts AppendSafetyOptions) (map[string]any, error) {
-	if !SafetyEventTypes[eventType] {
-		return nil, &SafetyError{"event_type must be a known safety event type, got " + eventType}
-	}
 	severity := opts.Severity
 	if severity == "" {
 		severity = "info"
 	}
-	if !containsStr(SafetySeverities, severity) {
-		return nil, &SafetyError{"severity must be one of info/low/medium/high/critical, got " + severity}
-	}
-
 	ts := opts.Timestamp
 	if ts == "" {
 		ts = iso(time.Now().UTC())
 	}
-	body := map[string]any{
-		"version":   SafetyLogVersion,
-		"seq":       len(l.entries),
-		"timestamp": ts,
-		"eventType": eventType,
-		"severity":  severity,
-		"prevHash":  l.head,
-	}
-	if opts.Details != nil {
-		body["details"] = opts.Details
-	}
-	if opts.Actor != "" {
-		body["actor"] = opts.Actor
-	}
-	h, err := entryHash(body)
+	res, err := rcallObject("safety_append_entry", withParams(map[string]any{
+		"prevHash": l.head, "seq": len(l.entries), "eventType": eventType, "severity": severity,
+		"details": jsonOrEmpty(opts.Details), "actor": optStr(opts.Actor), "timestamp": ts,
+	}))
 	if err != nil {
-		return nil, err
+		return nil, &SafetyError{err.Error()}
 	}
-	body["entryHash"] = h
-	l.entries = append(l.entries, body)
-	l.head = h
-	return body, nil
+	entry, _ := res["entry"].(map[string]any)
+	l.entries = append(l.entries, entry)
+	l.head, _ = res["head"].(string)
+	return entry, nil
 }
 
 // Head returns the current chain head hash.
@@ -146,39 +128,21 @@ func (l *SafetyEventLog) Summarize() map[string]any {
 
 // VerifySafetyLog verifies the hash chain over the ledger entries. It is
 // tamper-evident. An empty genesisPrevHash uses GenesisPrevHash.
-func VerifySafetyLog(entries []map[string]any, genesisPrevHash string) ChainResult {
-	return VerifyBlackboxChain(entries, genesisPrevHash)
+func VerifySafetyLog(entries []map[string]any, genesisPrevHash string, limits ...Limits) ChainResult {
+	return chainResultLimited("verify_safety_log", map[string]any{
+		"entries": anyMaps(entries), "genesisPrevHash": optStr(genesisPrevHash),
+	}, firstLimits(limits))
 }
 
 // SummarizeEntries summarizes ledger entries into counts by event type and by
 // severity, the total event count, and (when head is non-empty) the ledger head
 // hash that anchors the summary to a specific chain state.
 func SummarizeEntries(entries []map[string]any, head string) map[string]any {
-	eventCounts := map[string]any{}
-	for _, t := range sortedEventTypes() {
-		eventCounts[t] = 0
+	out, err := rcallObject("summarize_entries", map[string]any{"entries": anyMaps(entries), "head": optStr(head)})
+	if err != nil {
+		return nil
 	}
-	severityCounts := map[string]any{}
-	for _, s := range SafetySeverities {
-		severityCounts[s] = 0
-	}
-	for _, e := range entries {
-		if et, _ := e["eventType"].(string); SafetyEventTypes[et] {
-			eventCounts[et] = eventCounts[et].(int) + 1
-		}
-		if sv, _ := e["severity"].(string); containsStr(SafetySeverities, sv) {
-			severityCounts[sv] = severityCounts[sv].(int) + 1
-		}
-	}
-	summary := map[string]any{
-		"eventCounts":    eventCounts,
-		"severityCounts": severityCounts,
-		"totalEvents":    len(entries),
-	}
-	if head != "" {
-		summary["logHead"] = head
-	}
-	return summary
+	return out
 }
 
 // ValidateSafetySummary checks the structure of a safety summary. It does not
@@ -187,21 +151,13 @@ func ValidateSafetySummary(summary map[string]any) error {
 	if summary == nil {
 		return &SafetyError{"summary must be an object"}
 	}
-	for _, name := range []string{"eventCounts", "severityCounts"} {
-		block, ok := summary[name].(map[string]any)
-		if !ok {
-			return &SafetyError{"summary." + name + " must be an object"}
-		}
-		for k, v := range block {
-			n, isInt := digestInt(v)
-			if !isInt || n < 0 {
-				return &SafetyError{"summary." + name + "[" + k + "] must be a non-negative integer"}
-			}
-		}
+	res, err := rcallObject("validate_safety_summary", map[string]any{"params": map[string]any{"summary": summary}})
+	if err != nil {
+		return &SafetyError{err.Error()}
 	}
-	total, isInt := digestInt(summary["totalEvents"])
-	if !isInt || total < 0 {
-		return &SafetyError{"summary.totalEvents must be a non-negative integer"}
+	if res["ok"] != true {
+		reason, _ := res["reason"].(string)
+		return &SafetyError{strings.TrimPrefix(reason, "json error: ")}
 	}
 	return nil
 }
@@ -223,44 +179,18 @@ type BuildSafetyRecordOptions struct {
 // attests the summary; Summary is produced by SafetyEventLog.Summarize or
 // SummarizeEntries.
 func BuildSafetyRecord(s *signer.Signer, opts BuildSafetyRecordOptions) (map[string]any, error) {
-	if err := ValidateSafetySummary(opts.Summary); err != nil {
+	p := map[string]any{
+		"issuerDid": s.DID(), "robotDid": opts.RobotDID, "summary": jsonOrEmpty(opts.Summary),
+		"periodStart": optTime(opts.PeriodStart), "periodEnd": optTime(opts.PeriodEnd),
+	}
+	if _, err := windowArgs(p, opts.ValidFrom, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-
-	issued := opts.ValidFrom
-	if issued.IsZero() {
-		issued = time.Now().UTC()
+	cred, err := build(s, "build_safety_record", withParams(p))
+	if err != nil {
+		return nil, &SafetyError{strings.TrimPrefix(err.Error(), "robotics: ")}
 	}
-
-	subject := map[string]any{"id": opts.RobotDID}
-	for k, v := range opts.Summary {
-		subject[k] = v
-	}
-	if !opts.PeriodStart.IsZero() || !opts.PeriodEnd.IsZero() {
-		period := map[string]any{}
-		if !opts.PeriodStart.IsZero() {
-			period["start"] = iso(opts.PeriodStart)
-		}
-		if !opts.PeriodEnd.IsZero() {
-			period["end"] = iso(opts.PeriodEnd)
-		}
-		subject["period"] = period
-	}
-
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"type":              []any{"VerifiableCredential", SafetyRecordType},
-		"issuer":            s.DID(),
-		"validFrom":         iso(issued),
-		"credentialSubject": subject,
-	}
-	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
-		return nil, err
-	}
-	if opts.ValidSeconds > 0 {
-		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
-	}
-	return s.AttachProof(cred)
+	return cred, nil
 }
 
 // VerifySafetyRecordOptions configures VerifySafetyRecord. Entries, when
@@ -280,38 +210,9 @@ type VerifySafetyRecordOptions struct {
 // validity of the embedded summary, plus the checks in opts. Returns
 // (ok, subject).
 func VerifySafetyRecord(cred map[string]any, keys Keys, opts VerifySafetyRecordOptions) (bool, map[string]any) {
-	r := VerifyRoboticsCredential(cred, keys, SafetyRecordType, VerifyOptions{
-		Window: WindowFromRequired, Now: opts.Now, TrustedIssuers: opts.TrustedIssuers,
-	})
-	if !r.OK {
-		return false, nil
-	}
-	subject := r.Subject
-	if err := ValidateSafetySummary(subject); err != nil {
-		return false, nil
-	}
-	if opts.RobotDID != "" && subject["id"] != opts.RobotDID {
-		return false, nil
-	}
+	extra := map[string]any{"robotDid": optStr(opts.RobotDID), "trustedIssuers": setList(opts.TrustedIssuers)}
 	if opts.Entries != nil {
-		if !VerifyChainAgainstHead(opts.Entries, subject["logHead"], subject["totalEvents"], "").OK {
-			return false, nil
-		}
-		recount := SummarizeEntries(opts.Entries, "")
-		if !sameJSON(recount, subject, "eventCounts") || !sameJSON(recount, subject, "severityCounts") {
-			return false, nil
-		}
+		extra["entries"] = anyMaps(opts.Entries)
 	}
-	return true, subject
-}
-
-// sortedEventTypes returns the safety event types in sorted order, for callers
-// that need a stable iteration (the JCS canonical form sorts keys regardless).
-func sortedEventTypes() []string {
-	out := make([]string, 0, len(SafetyEventTypes))
-	for t := range SafetyEventTypes {
-		out = append(out, t)
-	}
-	sort.Strings(out)
-	return out
+	return paramsSubject("verify_safety_record_params", cred, keys, opts.Now, extra)
 }
