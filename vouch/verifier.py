@@ -2475,8 +2475,17 @@ def _coerce_ed25519_public_key(
     if jwk_dict and jwk_dict.get("kty") == "OKP" and jwk_dict.get("crv") == "Ed25519":
         from jwcrypto.common import base64url_decode
 
+        x = jwk_dict.get("x")
+        if not isinstance(x, str):
+            return None
+        # Base64url with or without its padding: the right number of "="
+        # signs is accepted, any other number refused, the same in every
+        # jwcrypto version (1.6 refuses padding outright).
+        body = x.rstrip("=")
+        if len(x) - len(body) not in (0, (-len(body)) % 4) or len(body) % 4 == 1:
+            return None
         try:
-            return public_key_from_bytes(base64url_decode(jwk_dict["x"]))
+            return public_key_from_bytes(base64url_decode(body))
         except Exception:
             return None
 

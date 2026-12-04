@@ -32,6 +32,7 @@ def test_the_committed_spec_has_the_verify_response_the_app_serves():
 
 
 def test_the_python_client_reads_every_verify_field(monkeypatch):
+    pytest.importorskip("dateutil")  # the generated client needs python-dateutil
     monkeypatch.syspath_prepend(str(CLIENTS / "python"))
     for name in [m for m in sys.modules if m.startswith("vouch_api_client")]:
         monkeypatch.delitem(sys.modules, name)
@@ -99,6 +100,7 @@ def test_a_real_verify_report_parses_in_the_python_client(monkeypatch, tmp_path)
         "/verify", json={"image_base64": signed["signed_image_base64"]}, headers=auth
     ).json()
 
+    pytest.importorskip("dateutil")  # the generated client needs python-dateutil
     monkeypatch.syspath_prepend(str(CLIENTS / "python"))
     for name in [m for m in sys.modules if m.startswith("vouch_api_client")]:
         monkeypatch.delitem(sys.modules, name)

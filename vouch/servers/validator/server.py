@@ -987,7 +987,7 @@ _KEY_FETCH_MAX_BYTES = 64 * 1024
 # a voucher is meant to run out soon after the heartbeats stop.
 _MAX_VOUCHER_SECONDS = 30 * 24 * 3600
 _MAX_SESSIONS_PER_AGENT = 100
-# On an open validator (--accept-any-did-key) each did:key agent that is not
+# On an open validator (heartbeat.validator.acceptAnyDidKey) each did:key agent that is not
 # listed may hold fewer: one throwaway key cannot take a large share.
 _MAX_SESSIONS_PER_UNLISTED_AGENT = 10
 # All agents together, live and latched (lapsed or chain broken). Only an open
