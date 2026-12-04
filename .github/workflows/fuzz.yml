@@ -1,0 +1,118 @@
+# Fuzz the Rust core's JSON entry points and its C ABI string boundary with
+# cargo-fuzz (core/vouch-core/fuzz). Every target starts from a seed corpus
+# made from test-vectors (fuzz/seed_corpus.py).
+#
+# A pull request that touches the core runs each target for 60 seconds. The
+# nightly run gives each target 30 minutes and keeps its corpus between runs.
+# A crash fails the job, and the log says only which target crashed: the
+# fuzzer's output (stack trace, input, minimized case) goes to a file that is
+# deleted, and nothing is uploaded, since this repository's logs and
+# artifacts are public. Reproduce a crash locally from the same seed corpus
+# and record it privately.
+name: Fuzz
+
+on:
+  pull_request:
+    paths:
+      - "core/vouch-core/**"
+      - "core/uniffi/**"
+      - "test-vectors/**"
+      - ".github/workflows/fuzz.yml"
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "Seconds per target"
+        required: false
+        default: "600"
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - verify_decision
+          - inputs_needed
+          - issuance
+          - grant_chain
+          - attenuation
+          - authority_state
+          - session_voucher
+          - lineage
+          - trusted_roots
+          - jcs
+          - robotics_verify
+          - c_abi
+    name: fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
+        with:
+          toolchain: nightly
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked --version 0.13.2
+
+      - name: How long
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_SECONDS: ${{ github.event.inputs.seconds }}
+        run: |
+          case "$EVENT" in
+            schedule) echo "SECONDS_PER_TARGET=1800" >> "$GITHUB_ENV" ;;
+            workflow_dispatch) echo "SECONDS_PER_TARGET=${INPUT_SECONDS:-600}" >> "$GITHUB_ENV" ;;
+            *) echo "SECONDS_PER_TARGET=60" >> "$GITHUB_ENV" ;;
+          esac
+
+      - name: Restore the corpus from the last nightly run
+        if: github.event_name != 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: core/vouch-core/fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
+
+      - name: Seed the corpus from the test vectors
+        run: python3 core/vouch-core/fuzz/seed_corpus.py
+
+      - name: Build the target
+        working-directory: core/vouch-core
+        run: cargo +nightly fuzz build -O "${{ matrix.target }}"
+
+      - name: Fuzz
+        working-directory: core/vouch-core
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          # Everything the fuzzer prints stays out of the public log.
+          out="$(mktemp)"
+          set +e
+          cargo +nightly fuzz run -O "$TARGET" "fuzz/corpus/$TARGET" -- \
+            -max_total_time="$SECONDS_PER_TARGET" -rss_limit_mb=2048 -timeout=10 \
+            > "$out" 2>&1
+          code=$?
+          set -e
+          rm -f "$out"
+          rm -rf fuzz/artifacts
+          if [ "$code" -ne 0 ]; then
+            echo "$TARGET: crash found"
+            exit 1
+          fi
+          echo "$TARGET: no crash in ${SECONDS_PER_TARGET}s"
+
+      - name: Save the corpus
+        if: success() && github.event_name != 'pull_request'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: core/vouch-core/fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}

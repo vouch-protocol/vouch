@@ -1,0 +1,91 @@
+name: Developer reference
+
+# The developer reference on the website (/reference/) is generated from the
+# code by scripts/reference/. This workflow fails when it is stale, when a
+# policy key, command-line flag, sidecar route, refusal reason or public
+# Python or TypeScript function has no description or example, or when an
+# example in it does not run.
+#
+# Actions are pinned to full commit SHAs (the release each one is named after
+# is in the comment).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'vouch/**'
+      - 'schemas/**'
+      - 'scripts/reference/**'
+      - 'go-sidecar/**'
+      - 'packages/sdk-ts/**'
+      - 'sdks/**'
+      - 'core/vouch-core/src/**'
+      - 'test-vectors/**'
+      - 'tests/policy_files/**'
+      - 'tests/test_reference.py'
+      - 'tests/test_first_run_doc_snippets.py'
+      - 'website/src/app/reference/**'
+      - '.github/workflows/reference.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  reference:
+    name: Reference is complete and current
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The Python package carries the Rust core as an extension, and the Go
+      # sidecar links it: both need Rust.
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go-sidecar/go.mod
+
+      - name: Install the Python package and pdoc
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,mcp-signer]"
+
+      - name: Install TypeDoc
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/typedoc" \
+            "$(python scripts/reference/gen_api_docs.py --print-typedoc)" typescript@5.9.3
+          echo "TYPEDOC=$RUNNER_TEMP/typedoc/node_modules/.bin/typedoc" >> "$GITHUB_ENV"
+
+      - name: Generated files are current
+        run: python scripts/reference/build_all.py --check
+
+      - name: Descriptions, examples and refusal reasons are complete, and the examples run
+        env:
+          REFERENCE_REQUIRE_TYPEDOC: '1'
+        run: |
+          python -m pytest -q tests/test_reference.py
+          python -m pytest -q tests/test_first_run_doc_snippets.py -k "api_example or policy_example or cli_example"
+
+      - name: The OpenAPI document matches the sidecar's routes, and its examples run
+        working-directory: go-sidecar
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          bash build-native.sh
+          go test ./cmd/vouch-sidecar -run 'TestOpenAPI' -count=1
+
+      - name: The Python and TypeScript API pages build
+        run: python scripts/reference/gen_api_docs.py

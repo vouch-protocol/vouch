@@ -1,0 +1,7 @@
+{#- The Python API pages, with a link back to the rest of the developer reference. -#}
+{% extends "default/module.html.jinja2" %}
+{% block title %}{{ module.modulename }}: Vouch Protocol Python API{% endblock %}
+{% block nav_title %}
+    <a class="pdoc-button" href="/reference/">Vouch Protocol developer reference</a>
+    {{ super() }}
+{% endblock %}

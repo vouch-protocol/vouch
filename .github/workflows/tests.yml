@@ -12,10 +12,14 @@ jobs:
       uses: actions/setup-python@v7
       with:
         python-version: 3.9
+    # The package's protocol rules run in the Rust core (the vouch._core
+    # extension), which pip builds from source here.
+    - uses: dtolnay/rust-toolchain@stable
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
         pip install -r requirements.txt
+        pip install -e .
     - name: Run Security Audit
       run: |
         python tests/red_team.py

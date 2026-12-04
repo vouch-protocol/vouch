@@ -1,0 +1,202 @@
+# Build, test and run the ROS 2 action gate (integrations/ros2) inside the
+# official ROS 2 containers.
+#
+# 1. One job builds the vouch-protocol wheel (the Python SDK with its Rust
+#    core) from this commit, so the ROS jobs need no Rust toolchain.
+# 2. For each ROS 2 distribution, a job in the official ros:<distro> image
+#    installs that wheel, runs colcon build and colcon test on the package
+#    (colcon test runs the gate and a test planner as two nodes on a real
+#    graph), then starts the gate with ros2 launch and runs the self-test
+#    planner against it as a separate process:
+#      - a valid signed request must come out on the actuator topic;
+#      - tampered, out-of-grant, expired, replayed and untrusted-planner
+#        requests must come out on the denial topic, each for its own reason;
+#      - a planner the gate does not list must get through under a listed
+#        operator's grant, and be denied outside the grant and when the grant
+#        widens the robot, lasts too long, has expired, is revoked (its status
+#        list is served from a directory the gate reads) or comes from an
+#        operator the gate does not list;
+#      - the black-box log the gate wrote must hold every decision and its
+#        hash chain must verify.
+name: ROS 2 action gate
+
+on:
+  pull_request:
+    paths:
+      - "integrations/ros2/**"
+      - "tests/test_ros2_action_gate.py"
+      - "vouch/profiles/robotics/**"
+      - ".github/workflows/ros2.yml"
+  push:
+    branches: [main]
+    paths:
+      - "integrations/ros2/**"
+      - "tests/test_ros2_action_gate.py"
+      - "vouch/profiles/robotics/**"
+      - ".github/workflows/ros2.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ros2-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wheel:
+    name: vouch-protocol wheel (x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the abi3 wheel
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          command: build
+          target: x86_64
+          manylinux: auto
+          args: --release --out dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vouch-protocol-wheel
+          path: dist/*.whl
+
+  gate:
+    name: ROS 2 ${{ matrix.distro }}
+    needs: wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [jazzy, humble]
+    container:
+      image: ros:${{ matrix.distro }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      ROS_DOMAIN_ID: "42"
+      # The graph test in colcon test fails, instead of skipping, without rclpy.
+      VOUCH_ROS2_REQUIRE_ROS: "1"
+      # Noble's pip refuses system installs without this; Jammy's ignores it.
+      PIP_BREAK_SYSTEM_PACKAGES: "1"
+      PYTHONUNBUFFERED: "1"
+      # Workspace and logs live under the checkout, so the log upload finds
+      # them at the same path inside and outside the container.
+      CI_DIR: .ros2-ci
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vouch-protocol-wheel
+          path: dist
+
+      - name: Install the package's ROS dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3-pip
+          rosdep update --rosdistro "$ROS_DISTRO"
+          rosdep install --from-paths integrations/ros2 --ignore-src -y --rosdistro "$ROS_DISTRO"
+
+      - name: Install vouch-protocol from this commit
+        run: |
+          # --ignore-installed puts vouch-protocol's own dependencies next to the
+          # distribution's copies instead of trying to remove those.
+          python3 -m pip install --ignore-installed dist/*.whl
+          cd /tmp
+          python3 -c "import vouch, vouch._core; print(vouch.__file__, vouch._core.version())"
+
+      - name: colcon build
+        run: |
+          source "/opt/ros/$ROS_DISTRO/setup.bash"
+          mkdir -p "$CI_DIR/ws/src"
+          cp -r integrations/ros2 "$CI_DIR/ws/src/vouch_ros2"
+          cd "$CI_DIR/ws"
+          colcon build --packages-select vouch_ros2 --event-handlers console_direct+
+
+      - name: colcon test (gate and test planner as two nodes)
+        run: |
+          source "/opt/ros/$ROS_DISTRO/setup.bash"
+          cd "$CI_DIR/ws"
+          source install/setup.bash
+          colcon test --packages-select vouch_ros2 --event-handlers console_direct+ \
+            --pytest-args -v -s
+          colcon test-result --verbose
+
+      - name: ros2 launch the gate and run the self-test planner against it
+        run: |
+          source "/opt/ros/$ROS_DISTRO/setup.bash"
+          out="$PWD/$CI_DIR/graph"
+          cd "$CI_DIR/ws"
+          source install/setup.bash
+          mkdir -p "$out"
+
+          # The keys (a listed planner, an operator, and a planner that only
+          # has the operator's grant), and the trust JSON that tells the gate.
+          ros2 run vouch_ros2 vouch_gate_selftest keygen "$out/planner.json" \
+            --operators-out "$out/operators.json" > "$out/trusted.json"
+          cat "$out/trusted.json" "$out/operators.json"
+          mkdir -p "$out/status-lists"
+
+          ros2 launch vouch_ros2 vouch_action_gate.launch.py \
+            trusted_planners_json:="$(cat "$out/trusted.json")" \
+            trusted_operators_json:="$(cat "$out/operators.json")" \
+            status_list_dir:="$out/status-lists" fetch_status_lists:=false \
+            blackbox_log_path:="$out/blackbox.jsonl" \
+            model_name:="ci-planner" model_version:="2.0" \
+            > "$out/gate.log" 2>&1 &
+          gate=$!
+
+          status=0
+          timeout 210 ros2 run vouch_ros2 vouch_gate_selftest run \
+            --planner "$out/planner.json" --status-dir "$out/status-lists" \
+            --timeout 180 > "$out/selftest.json" || status=$?
+
+          # A background job in a script ignores SIGINT, so stop launch with SIGTERM.
+          kill -TERM "$gate" 2>/dev/null || true
+          for _ in $(seq 1 20); do kill -0 "$gate" 2>/dev/null || break; sleep 1; done
+          kill -KILL "$gate" 2>/dev/null || true
+          wait "$gate" 2>/dev/null || true
+          echo "--- gate log"; cat "$out/gate.log"
+          echo "--- self-test summary"; cat "$out/selftest.json"
+          if [ "$status" -ne 0 ]; then
+            echo "the self-test planner did not get the expected decisions (exit $status)"
+            exit 1
+          fi
+
+          # Every case ran, and the black box the gate wrote holds the
+          # provenance entry plus one entry per case, on a chain that verifies.
+          python3 - "$out/selftest.json" <<'PY'
+          import json, sys
+          summary = json.load(open(sys.argv[1], encoding="utf-8"))
+          names = [case["case"] for case in summary["cases"]]
+          assert len(names) == 13 and "grant_revoked" in names, names
+          PY
+          python3 - "$out/blackbox.jsonl" <<'PY'
+          import json, sys
+          from vouch.profiles.robotics import verify_blackbox_chain
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              entries = [json.loads(line) for line in handle if line.strip()]
+          events = [entry["event"] for entry in entries]
+          allowed, denied = "actuation_allowed", "actuation_denied"
+          expected = ["provenance_recorded", allowed] + [denied] * 5 + [allowed] + [denied] * 6
+          assert events == expected, events
+          assert verify_blackbox_chain(entries) == (True, None)
+          print("black box:", len(entries), "entries, chain verifies")
+          PY
+
+          # The launch arguments reached the node with their types intact.
+          grep -q "signed_requests=required" "$out/gate.log"
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ros2-${{ matrix.distro }}-logs
+          path: |
+            .ros2-ci/graph
+            .ros2-ci/ws/log
+          if-no-files-found: ignore

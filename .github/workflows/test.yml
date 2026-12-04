@@ -23,6 +23,11 @@ jobs:
       with:
         python-version: ${{ matrix.python-version }}
     
+    # The package carries the Rust protocol core as the vouch._core
+    # extension: pip builds it from core/python with maturin, so the Rust
+    # toolchain comes first.
+    - uses: dtolnay/rust-toolchain@stable
+
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
@@ -39,7 +44,6 @@ jobs:
     - uses: actions/setup-go@v7
       with:
         go-version-file: go-sidecar/go.mod
-    - uses: dtolnay/rust-toolchain@stable
     - name: Build the Go sidecar
       working-directory: go-sidecar
       env:
@@ -72,6 +76,108 @@ jobs:
       run: |
         python tests/red_team.py
 
+  wheels:
+    # The wheel carries the Rust core as the vouch._core extension (one abi3
+    # wheel per platform). Build it on each operating system, install it on
+    # the oldest supported Python, and run the shared test vectors through it.
+    name: Wheel on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.9'
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Build the wheel
+      shell: bash
+      run: |
+        python -m pip install --upgrade pip "maturin>=1.9,<2"
+        maturin build --release --out dist
+    - name: Install the wheel
+      shell: bash
+      run: |
+        pip install dist/*.whl pytest pytest-asyncio
+    - name: Run the shared test vectors through the installed wheel
+      shell: bash
+      run: |
+        # Run from a copy of the tests, so the installed package (with its
+        # extension) is the one imported, not the source tree.
+        mkdir -p "$RUNNER_TEMP/vectors"
+        cp -r tests test-vectors scripts "$RUNNER_TEMP/vectors/"
+        cd "$RUNNER_TEMP/vectors"
+        python -c "import vouch, vouch._core; print(vouch.__file__, vouch._core.version())"
+        python -m pytest -q -p no:cacheprovider tests/test_jcs.py tests/test_jcs_interop.py \
+          tests/test_issuance_vector.py tests/test_verify_decision_vector.py \
+          tests/test_delegation_attenuation.py tests/test_delegation_chain_vectors.py \
+          tests/test_flat_delegation_vectors.py tests/test_authority_state_vectors.py \
+          tests/test_trusted_roots_vector.py tests/test_replay_key_vector.py \
+          tests/test_vector_runners.py tests/test_runtime_vectors.py
+
+  wheels-armv7:
+    # 32-bit Arm (armv7l), for example a Raspberry Pi running a 32-bit OS.
+    # Cross-build the wheel the publish workflow ships, then install it on an
+    # emulated armv7 CPU. On glibc (Debian bookworm, the base of 32-bit
+    # Raspberry Pi OS) the dependencies come from PyPI and piwheels, as they
+    # do on a Pi, and the shared test vectors run through the installed wheel.
+    # On musl the wheel is installed on its own and its core is called.
+    name: Wheel on armv7 (${{ matrix.libc }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { libc: glibc, manylinux: auto, image: "python:3.11-slim-bookworm" }
+          - { libc: musl, manylinux: musllinux_1_2, image: "python:3.11-alpine" }
+    steps:
+    - uses: actions/checkout@v7
+    - name: Cross-build the armv7 wheel
+      uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+      with:
+        command: build
+        target: armv7
+        manylinux: ${{ matrix.manylinux }}
+        args: --release --out dist
+    - name: Set up an emulated armv7 CPU
+      uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      with:
+        platforms: arm
+    - name: Install and run the wheel on armv7 (glibc)
+      if: matrix.libc == 'glibc'
+      run: |
+        cat > armv7-check.sh <<'SH'
+        set -e
+        uname -m
+        python -m pip install --only-binary :all: \
+          --extra-index-url https://www.piwheels.org/simple \
+          dist/*.whl pytest pytest-asyncio
+        mkdir -p /tmp/vectors
+        cp -r tests test-vectors scripts /tmp/vectors/
+        cd /tmp/vectors
+        python -c "import vouch, vouch._core; print(vouch.__file__, vouch._core.version())"
+        python -m pytest -q -p no:cacheprovider tests/test_jcs.py tests/test_jcs_interop.py \
+          tests/test_issuance_vector.py tests/test_verify_decision_vector.py \
+          tests/test_delegation_attenuation.py tests/test_delegation_chain_vectors.py \
+          tests/test_flat_delegation_vectors.py tests/test_authority_state_vectors.py \
+          tests/test_trusted_roots_vector.py tests/test_replay_key_vector.py \
+          tests/test_vector_runners.py tests/test_runtime_vectors.py
+        SH
+        docker run --rm --platform linux/arm/v7 -v "$PWD:/src" -w /src "${{ matrix.image }}" sh armv7-check.sh
+    - name: Install the wheel and call its core on armv7 (musl)
+      if: matrix.libc == 'musl'
+      run: |
+        cat > armv7-check.sh <<'SH'
+        set -e
+        uname -m
+        python -m pip install --no-deps dist/*.whl
+        cd /tmp
+        python -c 'import vouch._core as c; print(c.version(), c.canonicalize("{\"b\":1,\"a\":2}"))'
+        SH
+        docker run --rm --platform linux/arm/v7 -v "$PWD:/src" -w /src "${{ matrix.image }}" sh armv7-check.sh
+
   mcp:
     # The MCP SDK is not in the extras the main job installs, so the MCP server
     # and guard suites skip there. This job runs them on one Python version.
@@ -84,6 +190,9 @@ jobs:
       uses: actions/setup-python@v7
       with:
         python-version: '3.12'
+
+    # pip builds the vouch._core extension (the Rust core) from source.
+    - uses: dtolnay/rust-toolchain@stable
 
     - name: Install dependencies
       run: |

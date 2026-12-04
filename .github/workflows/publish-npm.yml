@@ -12,6 +12,14 @@
 # token is needed. A package that has no trusted publisher set yet falls back
 # to the NPM_TOKEN secret. Every publish carries a provenance attestation.
 #
+# Building and publishing are separate jobs. The build jobs hold no token and
+# no OIDC permission: they install from the committed lockfiles with install
+# scripts off, build, and hand over `npm pack` tarballs. The publish jobs only
+# download those tarballs and publish them, with the token in the one step
+# that needs it. The core-wasm tarball is published before the SDK is built,
+# because the SDK's lockfile installs core-wasm from npm like every other
+# dependency.
+#
 # A version already on the registry is skipped; any other publish error fails
 # the job (see .github/scripts/npm-publish-once.sh).
 name: Publish npm
@@ -23,44 +31,130 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  publish:
+  # The SDK downloads the sidecar binary and holds it to the hashes it
+  # ships; it is never published without them.
+  sidecar-pins:
     runs-on: ubuntu-latest
-    env:
-      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check the sidecar hashes are pinned
+        run: python3 scripts/check_sidecar_pins.py
+
+  build-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - name: Install wasm-pack (pinned, from crates.io with its lockfile)
+        run: cargo install wasm-pack --locked --version 0.13.1
+      - name: Build the WASM core
+        working-directory: core/wasm
+        run: bash build-npm.sh
+      - name: Pack core-wasm
+        working-directory: core/wasm/pkg
+        run: npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/tarballs"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-core-wasm
+          path: ${{ runner.temp }}/tarballs/*.tgz
+
+  publish-wasm:
+    needs: [sidecar-pins, build-wasm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
       - uses: actions/setup-node@v7
         with:
           node-version: "20"
           registry-url: "https://registry.npmjs.org"
       - name: Use an npm with trusted publishing
-        run: npm install -g npm@^11.5.1
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install wasm-pack
-        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
-      - name: Build the WASM core
-        working-directory: core/wasm
-        run: bash build-npm.sh
+        run: npm install -g --ignore-scripts npm@11.5.1
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-core-wasm
+          path: tarballs
       - name: Publish core-wasm
-        working-directory: core/wasm/pkg
-        run: bash "$GITHUB_WORKSPACE/.github/scripts/npm-publish-once.sh"
-      - name: Publish sdk
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: bash .github/scripts/npm-publish-once.sh tarballs/*.tgz
+
+  build-js:
+    needs: [publish-wasm]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+      - name: Build and pack the SDK
         working-directory: packages/sdk-ts
         run: |
-          npm install
-          bash "$GITHUB_WORKSPACE/.github/scripts/npm-publish-once.sh"
-      - name: Publish api-client
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/tarballs"
+      - name: Build and pack the api-client
         working-directory: sdks/clients/typescript
         run: |
-          npm install
-          bash "$GITHUB_WORKSPACE/.github/scripts/npm-publish-once.sh"
-      - name: Publish mcp-guard
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/tarballs"
+      - name: Build and pack mcp-guard
         working-directory: packages/vouch-mcp-ts
         run: |
           # The SDK is a peer dependency and is resolved from the sibling
           # source by the tsconfig path mapping, so it is not fetched here.
-          npm install --legacy-peer-deps
-          bash "$GITHUB_WORKSPACE/.github/scripts/npm-publish-once.sh"
+          npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+          npm run build
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/tarballs"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-packages
+          path: ${{ runner.temp }}/tarballs/*.tgz
+
+  publish-js:
+    needs: [build-js]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+          registry-url: "https://registry.npmjs.org"
+      - name: Use an npm with trusted publishing
+        run: npm install -g --ignore-scripts npm@11.5.1
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-packages
+          path: tarballs
+      - name: Publish sdk, api-client and mcp-guard
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          for prefix in vouch-protocol-official-sdk- vouch-protocol-official-api-client- vouch-protocol-official-mcp-guard-; do
+            bash .github/scripts/npm-publish-once.sh tarballs/${prefix}[0-9]*.tgz
+          done

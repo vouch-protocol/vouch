@@ -1,0 +1,179 @@
+# Build the signing sidecar (vouch-sidecar) as ready-made binaries and attach
+# them to the GitHub release.
+#
+# The sidecar runs its protocol rules on the Rust core, linked in through cgo,
+# so `go install` cannot build it: each binary is built here, on a runner for
+# its platform, from the core's static library for that platform.
+#
+# A pull request that touches the sidecar or the core builds every binary
+# without publishing. A tag like `sidecar-v0.5.0` builds them, writes
+# SHA256SUMS, attests their build provenance and attaches all of it to the
+# release for that tag. `vouch sidecar` (Python) and `vouch-sidecar-ts`
+# (TypeScript) download the binary for their platform from there and check it
+# against SHA256SUMS before running it. After the release,
+# scripts/pin_sidecar_hashes.py copies those hashes into both packages, which
+# then refuse any other binary for that version.
+name: Sidecar binaries
+
+on:
+  pull_request:
+    paths:
+      - "go-sidecar/**"
+      - "core/vouch-core/**"
+      - "core/uniffi/**"
+      - "sdks/cpp/include/vouch_core.h"
+      - ".github/workflows/publish-sidecar-binaries.yml"
+  push:
+    tags: ["sidecar-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux binaries are built on Ubuntu 22.04 so they run on any
+          # distribution with glibc 2.35 or later.
+          - platform: linux-amd64
+            os: ubuntu-22.04
+            goarch: amd64
+            run: true
+          - platform: linux-arm64
+            os: ubuntu-22.04-arm
+            goarch: arm64
+            run: true
+          - platform: darwin-arm64
+            os: macos-latest
+            goarch: arm64
+            run: true
+          # Cross-compiled on the Apple Silicon runner with an explicit Rust
+          # target; Go passes -arch x86_64 to clang for GOARCH=amd64.
+          - platform: darwin-amd64
+            os: macos-latest
+            target: x86_64-apple-darwin
+            goarch: amd64
+            run: false
+          # cgo on Windows uses the MinGW toolchain, so the core is built for
+          # the GNU target (a libvouch_core_uniffi.a the MinGW linker reads).
+          - platform: windows-amd64
+            os: windows-latest
+            target: x86_64-pc-windows-gnu
+            goarch: amd64
+            exe: .exe
+            run: true
+    runs-on: ${{ matrix.os }}
+    env:
+      ASSET: vouch-sidecar-${{ matrix.platform }}${{ matrix.exe }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go-sidecar/go.mod
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+
+      - name: Check the C toolchain
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          gcc --version
+          dlltool --version
+
+      # The core's static library and header go to go-sidecar/lib. The
+      # libraries the core needs from the system are printed by rustc and
+      # handed to the Go linker as well.
+      - name: Build the Rust core
+        working-directory: go-sidecar
+        shell: bash
+        env:
+          CARGO_BUILD_TARGET: ${{ matrix.target }}
+          RUSTFLAGS: --print native-static-libs
+        run: |
+          if [ -z "$CARGO_BUILD_TARGET" ]; then unset CARGO_BUILD_TARGET; fi
+          bash build-native.sh 2>&1 | tee core-build.log
+          libs="$(sed -n 's/.*native-static-libs: //p' core-build.log | tail -1)"
+          echo "native libraries: ${libs}"
+          echo "CGO_LDFLAGS=${libs}" >> "$GITHUB_ENV"
+
+      - name: Build vouch-sidecar
+        working-directory: go-sidecar
+        shell: bash
+        env:
+          CGO_ENABLED: "1"
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          mkdir -p ../dist
+          go build -trimpath -tags netgo,osusergo -ldflags "-s -w" \
+            -o "../dist/${ASSET}" ./cmd/vouch-sidecar
+
+      - name: Run it
+        if: matrix.run
+        shell: bash
+        run: |
+          "./dist/${ASSET}" --help > /dev/null 2>&1
+          echo "${ASSET} starts"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ASSET }}
+          path: dist/${{ env.ASSET }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/sidecar-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check the tag matches the sidecar version
+        run: |
+          version="$(sed -n 's/^const Version = "\(.*\)"$/\1/p' go-sidecar/cmd/vouch-sidecar/main.go)"
+          if [ "sidecar-v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match the sidecar version ${version}" >&2
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Write SHA256SUMS
+        working-directory: dist
+        run: |
+          for asset in vouch-sidecar-linux-amd64 vouch-sidecar-linux-arm64 \
+            vouch-sidecar-darwin-amd64 vouch-sidecar-darwin-arm64 \
+            vouch-sidecar-windows-amd64.exe; do
+            test -s "$asset" || { echo "missing $asset" >&2; exit 1; }
+          done
+          sha256sum vouch-sidecar-* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/vouch-sidecar-*
+
+      - name: Attach to the release
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          files: |
+            dist/vouch-sidecar-*
+            dist/SHA256SUMS
+          fail_on_unmatched_files: true

@@ -4,7 +4,8 @@ name: Deploy Website
 # into docs/ so GitHub Pages serves it from main:/docs.
 #
 # Trigger on changes inside website/, plus the root funding manifest that the
-# build copies into the site. Commits to docs/ from this workflow do NOT
+# build copies into the site, plus the Python and TypeScript sources the API
+# reference pages are built from. Commits to docs/ from this workflow do NOT
 # re-trigger it because docs/** is not in the paths filter.
 
 on:
@@ -14,6 +15,10 @@ on:
       - 'website/**'
       - '.github/workflows/deploy-website.yml'
       - 'funding.json'
+      - 'vouch/**'
+      - 'packages/sdk-ts/src/**'
+      - 'packages/sdk-ts/typedoc.json'
+      - 'scripts/reference/**'
   workflow_dispatch:
 
 # Allow the workflow to push commits back to the repository.
@@ -29,7 +34,8 @@ concurrency:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The Python API pages import the package, which compiles its Rust core.
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -49,6 +55,41 @@ jobs:
       - name: Install dependencies
         working-directory: website
         run: npm ci --no-audit --no-fund
+
+      # The Python and TypeScript API reference pages (/reference/python/ and
+      # /reference/typescript/) are built here from the sources, never committed
+      # in website/. The output is deterministic and each set carries a digest
+      # of its inputs (inputs-sha256.txt): when the deployed set in docs/ has
+      # the same digest it is reused, so an unchanged API is not rebuilt and
+      # the deploy commits nothing new for it.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Check whether the API pages need building
+        id: api
+        run: |
+          need=false
+          for lang in python typescript; do
+            want="$(python scripts/reference/gen_api_docs.py --print-inputs-$lang)"
+            have="$(cat "docs/reference/$lang/inputs-sha256.txt" 2>/dev/null || true)"
+            if [ "$want" != "$have" ]; then need=true; fi
+          done
+          echo "build=$need" >> "$GITHUB_OUTPUT"
+
+      - name: Build the API reference pages
+        if: steps.api.outputs.build == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e . "$(python scripts/reference/gen_api_docs.py --print-pdoc)"
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/typedoc" \
+            "$(python scripts/reference/gen_api_docs.py --print-typedoc)" typescript@5.9.3
+          TYPEDOC="$RUNNER_TEMP/typedoc/node_modules/.bin/typedoc" \
+            python scripts/reference/gen_api_docs.py --reuse docs/reference
+
+      - name: Reuse the deployed API reference pages
+        if: steps.api.outputs.build != 'true'
+        run: python scripts/reference/gen_api_docs.py --reuse docs/reference
 
       - name: Build static export
         working-directory: website

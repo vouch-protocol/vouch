@@ -1,0 +1,119 @@
+# The fresh-install journey: install the published vouch-protocol (PyPI) and
+# @vouch-protocol-official/sdk (npm) on clean Linux, macOS and Windows
+# runners, and walk through what a new user does: init, sign, verify,
+# delegate, sign under the grant, a tampered credential refused, requests
+# outside the grant refused, and the signing sidecar downloaded, checked
+# against its SHA-256 and run.
+#
+# It runs after every publish, every night, and on request. It tests the
+# packages as published, so nothing here is built from this checkout: the
+# checkout only supplies the journey scripts in tests/journey.
+name: Fresh-install journey
+
+on:
+  workflow_run:
+    workflows: ["Publish PyPI", "Publish npm", "Sidecar binaries"]
+    types: [completed]
+  schedule:
+    - cron: "40 2 * * *"
+  workflow_dispatch:
+    inputs:
+      python_version:
+        description: "vouch-protocol version (empty: the latest)"
+        required: false
+        default: ""
+      npm_version:
+        description: "@vouch-protocol-official/sdk version (empty: the latest)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fresh-install-journey
+  cancel-in-progress: false
+
+jobs:
+  journey:
+    # After a publish run, only when it published something (a tag run that
+    # succeeded); a pull request build of the sidecar binaries is not one.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event != 'pull_request')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      PY_VERSION: ${{ github.event.inputs.python_version }}
+      NPM_VERSION: ${{ github.event.inputs.npm_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: tests/journey
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "20"
+
+      # A publish run can finish a little before the registry serves the new
+      # version everywhere.
+      - name: Wait for the registries
+        if: github.event_name == 'workflow_run'
+        run: sleep 180
+
+      - name: Copy the journey scripts out of the checkout
+        run: |
+          JOURNEY="$RUNNER_TEMP/journey"
+          mkdir -p "$JOURNEY"
+          cp tests/journey/* "$JOURNEY/"
+          echo "JOURNEY=$JOURNEY" >> "$GITHUB_ENV"
+
+      - name: Install vouch-protocol from PyPI in a clean environment
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m venv venv
+          if [ "$RUNNER_OS" = "Windows" ]; then BIN="$RUNNER_TEMP/venv/Scripts"; else BIN="$RUNNER_TEMP/venv/bin"; fi
+          echo "$BIN" >> "$GITHUB_PATH"
+          spec="vouch-protocol"
+          if [ -n "$PY_VERSION" ]; then spec="vouch-protocol==$PY_VERSION"; fi
+          "$BIN/python" -m pip install --upgrade pip
+          "$BIN/python" -m pip install --no-cache-dir "$spec"
+          "$BIN/python" -c "import vouch; print('vouch-protocol', vouch.__version__)"
+
+      - name: Python SDK journey
+        working-directory: ${{ runner.temp }}
+        run: python "$JOURNEY/sdk_journey.py"
+
+      - name: Command-line journey, with the sidecar download
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHON: python
+        run: bash "$JOURNEY/cli_journey.sh"
+
+      - name: Install @vouch-protocol-official/sdk from npm in a clean project
+        run: |
+          mkdir -p "$RUNNER_TEMP/tsjourney"
+          cd "$RUNNER_TEMP/tsjourney"
+          npm init -y > /dev/null
+          spec="@vouch-protocol-official/sdk"
+          if [ -n "$NPM_VERSION" ]; then spec="$spec@$NPM_VERSION"; fi
+          npm install --no-audit --no-fund "$spec"
+          npm ls @vouch-protocol-official/sdk
+          cp "$JOURNEY/sdk_journey.mjs" .
+
+      - name: TypeScript SDK journey
+        working-directory: ${{ runner.temp }}/tsjourney
+        run: node sdk_journey.mjs

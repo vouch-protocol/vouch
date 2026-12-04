@@ -37,7 +37,8 @@ from jwcrypto import jwk  # noqa: E402
 
 from vouch.crypto import data_integrity, multikey
 from vouch import credential as vc
-from vouch.signer import Signer, _clamp_to_parent_window  # noqa: E402
+from vouch.signer import Signer  # noqa: E402
+from vouch.timefmt import parse_protocol_time  # noqa: E402
 from vouch.verifier import verify_delegation_chain  # noqa: E402
 
 OUT = ROOT / "test-vectors" / "delegation-chain" / "vector.json"
@@ -55,6 +56,20 @@ def _signer(name: str) -> Signer:
     return Signer(private_key=jwk.JWK.from_pyca(priv).export_private(), did=did)
 
 
+def _build_vc(**kw: Any) -> Dict[str, Any]:
+    """vouch.credential.build_vouch_credential, holding the caller's own
+    intent and delegation chain objects, as the builder did before it ran in
+    the Rust core: the attack cases below edit a link once and rely on every
+    copy of it changing together."""
+    cred = vc.build_vouch_credential(**kw)
+    subject = cred["credentialSubject"]
+    if kw.get("intent") is not None:
+        subject["intent"] = kw["intent"]
+    if kw.get("delegation_chain"):
+        subject["delegationChain"] = kw["delegation_chain"]
+    return cred
+
+
 def _issue(
     signer: Signer,
     intent: Dict[str, Any],
@@ -69,8 +84,12 @@ def _issue(
     vector.json pins), with a fixed proof `created`."""
     if parent is not None:
         chain = _nested_chain(signer, parent, intent)
-        valid_from, valid_seconds = _clamp_to_parent_window(parent, valid_from, valid_seconds)
-    cred = vc.build_vouch_credential(
+        # The window fits inside the parent grant's, as signing clamps it.
+        parent_from = parse_protocol_time(parent["validFrom"])
+        parent_until = parse_protocol_time(parent["validUntil"])
+        valid_from = max(valid_from, parent_from)
+        valid_seconds = min(valid_seconds, int((parent_until - valid_from).total_seconds()))
+    cred = _build_vc(
         issuer_did=signer.did,
         intent=intent,
         valid_seconds=valid_seconds,
@@ -455,7 +474,7 @@ def _hardening_cases(case, root, a, b, root_grant, cap_root) -> None:
 
     def forged(signer, intent, chain, cred_id):
         """Sign a credential whose intent the SDK would refuse to build."""
-        cred = vc.build_vouch_credential(
+        cred = _build_vc(
             issuer_did=signer.did,
             intent={"action": "x", "target": "x", "resource": "x"},
             valid_seconds=86400,
@@ -646,7 +665,7 @@ def _round2_cases(case, root, a, b) -> None:
     base = {"action": "read", "target": "calendar", "resource": CAL}
 
     def unsigned(signer, intent, chain=None, issuer=None):
-        cred = vc.build_vouch_credential(
+        cred = _build_vc(
             issuer_did=signer.did,
             intent={"action": "x", "target": "x", "resource": "x"},
             valid_seconds=86400,
@@ -871,7 +890,7 @@ def _round3_cases(case, a) -> None:
             "subject": subject,
             "parentCredential": {"issuer": root, "proof": {"type": "DataIntegrityProof"}},
         }
-        cred = vc.build_vouch_credential(
+        cred = _build_vc(
             issuer_did=a.did,
             intent={"action": "read", "target": "calendar", "resource": CAL},
             valid_seconds=86400,
@@ -903,6 +922,17 @@ def _round3_cases(case, a) -> None:
 PQ_OUT = OUT.parent / "grant-proofs-pq.json"
 
 
+def _composite_builder():
+    """The composite proof builder for refusal cases (no SDK builds it)."""
+    import importlib.util
+
+    path = ROOT / "test-vectors" / "hybrid-eddsa-mldsa44" / "composite.py"
+    spec = importlib.util.spec_from_file_location("vouch_composite_refusal", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.build_composite_proof
+
+
 def pq_vector() -> Dict[str, Any]:
     """Post-quantum grant proofs (D32/D33). ML-DSA-44 signing is randomized, so
     every run writes new proof values; each run's output is an equally valid
@@ -928,7 +958,7 @@ def pq_vector() -> Dict[str, Any]:
         return f"urn:uuid:00000000-0000-4000-8000-{seq[0]:012d}"
 
     def grant(proof_kind: str) -> Dict[str, Any]:
-        cred = vc.build_vouch_credential(
+        cred = _build_vc(
             issuer_did=root.did,
             intent=dict(base, delegatee=a.did),
             valid_seconds=86400,
@@ -953,8 +983,8 @@ def pq_vector() -> Dict[str, Any]:
                 raw = bytearray(hybrid.decode_mldsa44_proof_value(ml["proofValue"]))
                 raw[0] ^= 1
                 ml["proofValue"] = "u" + base64.urlsafe_b64encode(bytes(raw)).rstrip(b"=").decode()
-        else:  # the earlier composite profile
-            cred["proof"] = hybrid.build_hybrid_proof(
+        else:  # the earlier composite profile, built by the refusal helper
+            cred["proof"] = _composite_builder()(
                 cred,
                 ed25519_private_key=root._raw_priv,
                 mldsa44_secret_key=ml_secret,
@@ -973,7 +1003,7 @@ def pq_vector() -> Dict[str, Any]:
             "parentProofValue": _parent_proof_binding_value(g)[:64],
             "parentCredential": g,
         }
-        cred = vc.build_vouch_credential(
+        cred = _build_vc(
             issuer_did=a.did,
             intent=dict(base),
             valid_seconds=86400,
@@ -1031,8 +1061,8 @@ def pq_vector() -> Dict[str, Any]:
             "composite",
             known,
             False,
-            None,
-            "the earlier composite profile is accepted when the ML-DSA key is known",
+            "delegation_signature_invalid",
+            "the earlier composite profile is refused, even when the ML-DSA key is known",
         ),
         (
             "composite_grant_ml_key_unknown",
@@ -1102,7 +1132,7 @@ def pq_vector() -> Dict[str, Any]:
             "missing DID means no key is known) and requiring post-quantum when "
             "`requirePostQuantum` is true. A grant's ML-DSA-44 member is checked whenever its "
             "key is known and required when post-quantum is required; the earlier composite "
-            "profile is accepted only when the ML-DSA-44 key is known. ML-DSA-44 signing is "
+            "profile is refused. ML-DSA-44 signing is "
             "randomized, so regenerating writes new proof values."
         ),
         "spec": "Specification 9.3 and 13, contract D32 and D33",
@@ -1136,7 +1166,7 @@ def _build(
     proof created at T0. `subject_over` writes credentialSubject fields by
     hand (fields the signer never writes) before it is signed; `issuer`
     replaces the issuer string (for example with an issuer object)."""
-    cred = vc.build_vouch_credential(
+    cred = _build_vc(
         issuer_did=signer.did,
         intent=intent,
         valid_seconds=valid_seconds,
@@ -1165,10 +1195,15 @@ def _issue_under(
     """Sign under a grant or a grant chain through the reference signer's own
     checks and output: a bare sub-grant naming its parent by digest, or a
     credential with one link per grant."""
-    chain, digest, valid_from, valid_seconds = signer._delegation_from_parent(
-        parent, intent, T0, valid_seconds
-    )
-    assert valid_from == T0
+    from vouch.delegation.grants import grant_digest, is_grant_intent
+    from vouch.signer import _delegation_links
+
+    links = _delegation_links(signer.did, parent, intent)
+    direct = links[-1]["parentCredential"]
+    assert parse_protocol_time(direct["validFrom"]) <= T0
+    remaining = int((parse_protocol_time(direct["validUntil"]) - T0).total_seconds())
+    valid_seconds = min(valid_seconds, remaining)
+    chain, digest = ([], grant_digest(direct)) if is_grant_intent(intent) else (links, None)
     return _build(signer, intent, cid, chain=chain, digest=digest, valid_seconds=valid_seconds)
 
 
@@ -1729,7 +1764,7 @@ def flat_vector() -> Dict[str, Any]:
             "refusal is 'credential {index}: {expected}'. Fleet credentials stay valid until "
             "2126, so check them at the time of the run."
         ),
-        "spec": "Specification 9.2 and 9.3 (v1.7 draft): flat delegation chains",
+        "spec": "Specification 9.2 and 9.3 (v1.7): flat delegation chains",
         "version": "1.0",
         "generator": {
             "identities": (
