@@ -1367,6 +1367,77 @@ probe("kill_self", lambda: os.kill(os.getpid(), 0))
     assert results["kill_self"][0] == "ok", results
 
 
+OWN_PROCESSES_AGENT = """
+import ctypes, platform, signal, threading, time
+libc = ctypes.CDLL(None, use_errno=True)
+def call(number, *args):
+    result = libc.syscall(number, *args)
+    if result < 0:
+        raise OSError(ctypes.get_errno(), "syscall %d" % number)
+    return result
+child = os.fork()
+if child == 0:
+    time.sleep(30)
+    os._exit(0)
+def pidfd_signal():
+    fd = call(434, child, 0)  # pidfd_open
+    try:
+        call(424, fd, int(signal.SIGTERM), 0, 0)  # pidfd_send_signal
+    finally:
+        os.close(fd)
+    return os.waitpid(child, 0)[1] & 0x7F
+probe("pidfd_signal_child", pidfd_signal)
+tkill = 200 if platform.machine() == "x86_64" else 130
+probe("tkill_self", lambda: call(tkill, threading.get_native_id(), 0))
+try:
+    os.kill(child, signal.SIGKILL)
+except OSError:
+    pass
+"""
+
+
+@requires_filter
+@pytest.mark.parametrize("namespace", [True, False])
+def test_in_a_pid_namespace_the_filter_names_no_outside_process(layout, monkeypatch, namespace):
+    """In a PID namespace the agent's process numbers are its own, so the
+    filter leaves out the rules that name the launcher and the supervisor:
+    a number of the agent's own processes can never be refused for matching
+    one of theirs, and the agent may signal its own processes through a
+    handle or by thread. Without a namespace those calls stay refused."""
+    if namespace and not _pid_namespace_available():
+        pytest.skip("needs unprivileged user namespaces")
+    monkeypatch.setattr(fence, "_USE_PID_NAMESPACE", namespace)
+    code, results = run_agent(layout, OWN_PROCESSES_AGENT)
+    assert code == 0
+    if namespace:
+        assert results["pidfd_signal_child"] == ["ok", int(signal.SIGTERM)], results
+        assert results["tkill_self"] == ["ok", 0], results
+    else:
+        for name in ("pidfd_signal_child", "tkill_self"):
+            assert results[name][0] == "error" and results[name][2] == 1, (name, results)
+
+
+@requires_fence
+def test_a_lost_pid_namespace_run_does_not_sweep_by_session(layout, monkeypatch):
+    """When the supervisor reports a PID namespace run as lost, the launcher
+    does not look for the agent's session by the outer number of the
+    namespace's first process: the kernel has ended what was in it."""
+    if not _pid_namespace_available():
+        pytest.skip("needs unprivileged user namespaces")
+    monkeypatch.setattr(fence, "_USE_PID_NAMESPACE", True)
+    monkeypatch.setattr(fence, "_namespace_init", lambda status_write, start_agent: os._exit(3))
+    looked = []
+    monkeypatch.setattr(fence, "_in_session", lambda sid: looked.append(sid) or set())
+    report = layout.root / "report.json"
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    fence.run_fenced(
+        [sys.executable, "-c", "pass"], policy, report_path=str(report), notice=lambda m: None
+    )
+    record = json.loads(report.read_text())
+    assert record["supervisorLost"] is True and record["processIsolation"] == "pid-namespace"
+    assert looked == []
+
+
 GIT_AGENT = """
 import os
 def put(path, text):
@@ -1975,21 +2046,303 @@ def test_the_git_check_has_a_bytes_budget(layout, monkeypatch):
     assert any("treat them as changed" in n for n in notices), notices
 
 
-def test_escape_sequences_that_reach_beyond_the_screen_are_removed():
-    """OSC 52 (clipboard), window titles and the queries a terminal answers
-    by typing are removed, also when split across writes; colours, cursor
-    movement and hyperlinks pass."""
-    sample = (
-        b"A\x1b]0;title\x07B\x1b]52;c;ZWNobyBwd25lZAo=\x07C\x1b]2;t2\x1b\\"
-        b"D\x1b[6nE\x1b[cF\x1b[>cG\x1b[21tH\x1b]11;?\x07I\x1bP$qm\x1b\\"
-        b"J\x1b[31mred\x1b[0mK\x1b]8;;http://x\x07L\x1b[2J"
+def _filtered(data, size=None):
+    """``data`` through a fresh escape filter, whole or in writes of
+    ``size`` bytes, with what the filter adds at the end kept apart."""
+    f = fence._EscapeFilter()
+    if size is None:
+        out = f.feed(data)
+    else:
+        out = b"".join(f.feed(data[i : i + size]) for i in range(0, len(data), size))
+    return out, f.flush()
+
+
+def _same_in_every_split(data):
+    whole = _filtered(data)
+    for size in (1, 2, 3, 5, 7, 4096):
+        assert _filtered(data, size) == whole, size
+    return whole
+
+
+KEPT_ON_SCREEN = [
+    b"plain text, tabs\tand\r\nnew lines, a bell\x07 and a backspace x\x08y",
+    "UTF-8: café, ✓, 日本, 😀, U+00A0: .".encode(),
+    b"\x1b[31mred\x1b[0m \x1b[1;4;38;5;208mbold\x1b[m \x1b[38;2;10;20;30;48;2;1;2;3mrgb\x1b[39;49m",
+    b"\x1b[H\x1b[2J\x1b[10;20H\x1b[3A\x1b[2B\x1b[C\x1b[D\x1b[E\x1b[F\x1b[5G\x1b[7d\x1b[1;1f",
+    b"\x1b[K\x1b[1K\x1b[J\x1b[3L\x1b[2M\x1b[4P\x1b[2@\x1b[6X\x1b[2S\x1b[T\x1b[s\x1b[u",
+    b"\x1b[3;20r\x1b[r",
+    b"\x1b[?25l\x1b[?25h\x1b[?1049h\x1b[?1049l\x1b[?2004h\x1b[?2004l",
+    b"\x1b7\x1b8\x1bM",
+    b"\x1b]8;;https://example.com/a?b=c&d=%20#e\x1b\\link\x1b]8;;\x1b\\",
+    b"\x1b]8;id=x1;file://host/tmp/a%20b\x07file\x1b]8;;\x07",
+]
+
+
+@pytest.mark.parametrize("sample", KEPT_ON_SCREEN)
+def test_what_draws_on_the_screen_passes_unchanged(sample):
+    """Text, the kept control characters, colours, cursor movement, erasing,
+    scrolling, the alternate screen, cursor visibility, bracketed paste and
+    OSC 8 hyperlinks pass byte for byte, also split across writes."""
+    out, _ = _same_in_every_split(sample)
+    assert out == sample
+
+
+# Each removed sequence sits between two letters; only the letters (and the
+# filter's own clean-up at the end) may reach the terminal.
+REMOVED = {
+    "clipboard (OSC 52)": b"\x1b]52;c;ZWNobyBwd25lZAo=\x07",
+    "window title (OSC 0, 1, 2)": b"\x1b]0;t\x07\x1b]1;t\x07\x1b]2;t\x1b\\",
+    "title with a leading zero (OSC 00)": b"\x1b]00;TITLE\x07",
+    "clipboard with a leading zero (OSC 052)": b"\x1b]052;c;ZWNobyBwd25lZAo=\x07",
+    "colour query with an index (OSC 4;1;?)": b"\x1b]4;1;?\x07",
+    "colour change (OSC 4, 10, 11, 104)": b"\x1b]4;1;#ff0000\x07\x1b]11;#000000\x07\x1b]104\x07",
+    "other OSC (7, 9, 777, 1337)": b"\x1b]7;file://h/x\x07\x1b]9;note\x07\x1b]777;notify;a;b\x07\x1b]1337;File=x\x07",
+    "device status and attributes (CSI 6n, c, >c, =c)": b"\x1b[6n\x1b[5n\x1b[c\x1b[0c\x1b[>c\x1b[=c",
+    "window operations and reports (CSI t)": b"\x1b[21t\x1b[14t\x1b[8;100;100t\x1b[22;0;0t",
+    "DECREQTPARM (CSI x)": b"\x1b[x\x1b[1x",
+    "DECRQCRA (CSI * y)": b"\x1b[1;1;1;1;1;1*y",
+    "mode reports and other private modes": b"\x1b[?1$p\x1b[2$p\x1b[?1000h\x1b[?1h\x1b[?1004h\x1b[4h\x1b[>4;2m\x1b[?25;1049h",
+    "cursor style and keyboard (CSI SP q, CSI > q, CSI u with =)": b"\x1b[2 q\x1b[>q\x1b[=1u\x1b[>1u",
+    "SGR with sub-parameters or intermediates": b"\x1b[4:3m\x1b[0%m\x1b[1$m",
+    "scroll with extra numbers (CSI Ps;...T)": b"\x1b[1;2;3;4;5T\x1b[1;2S",
+    "DECRQSS and XTGETTCAP (DCS)": b"\x1bP$qm\x1b\\\x1bP+q544e\x1b\\",
+    "tmux passthrough (DCS) wrapping OSC 52": b"\x1bPtmux;\x1b\x1b]52;c;ZWNobyBwd25lZAo=\x07\x1b\\",
+    "APC, PM and SOS strings": b"\x1b_Ga=T;AAAA\x1b\\\x1b^pm\x1b\\\x1bXsos\x1b\\",
+    "ENQ and other C0 controls": b"\x05\x00\x01\x0b\x0c\x0e\x0f\x7f",
+    "C1 controls as raw bytes (0x9b, 0x9d, 0x90)": b"\x9b6n\x9d52;c;ZWNobyBwd25lZAo=\x07\x90$qm\x9c",
+    "C1 controls as UTF-8 (C2 9B, C2 9D, C2 85)": b"\xc2\x9b6n\xc2\x9d52;c;ZWNobyBwd25lZAo=\x07\xc2\x85",
+    "ESC inside a hyperlink starts an OSC 52": b"\x1b]8;;\x1b]52;c;ZWNobyBwd25lZAo=\x07",
+    "CAN inside a hyperlink, then OSC 52": b"\x1b]8;;\x18\x1b]52;c;ZWNobyBwd25lZAo=\x07",
+    "SUB inside a hyperlink, then OSC 52": b"\x1b]8;;\x1a\x1b]52;c;ZWNobyBwd25lZAo=\x07",
+    "hyperlink to another scheme": b"\x1b]8;;javascript:alert(1)\x07\x1b]8;;ssh://h\x07\x1b]8;;vscode://x\x07",
+    "hyperlink with a space, a control or non-ASCII": b"\x1b]8;;http://a b\x07\x1b]8;;http://a\x01b\x07\x1b]8;;http://\xc3\xa9\x07",
+    "hyperlink with a bad percent escape": b"\x1b]8;;http://a/%zz\x07",
+    "hyperlink as OSC 08": b"\x1b]08;;http://a/\x07",
+    "reset and charset changes (ESC c, ESC ( 0, ESC # 8)": b"\x1bc\x1b(0\x1b)B\x1b#8\x1b=\x1b>",
+}
+
+
+@pytest.mark.parametrize("name", sorted(REMOVED))
+def test_what_reaches_beyond_the_screen_is_removed(name):
+    """Every other escape sequence, string and control is removed, however
+    it is written, also split across writes: what is left is the text
+    around it, with no ESC and no C1 control."""
+    sample = b"A" + REMOVED[name] + b"B"
+    out, tail = _same_in_every_split(sample)
+    assert tail == b""
+    # What a removed string held may show as text only where a terminal
+    # would end the string too; it never carries an ESC or a C1 control.
+    assert out.startswith(b"A") and out.endswith(b"B"), out
+    assert b"\x1b" not in out and b"\x05" not in out, out
+    assert not any(0x80 <= ord(ch) <= 0x9F for ch in out.decode("utf-8")), out
+    assert all(c >= 0x20 or c in (0x07, 0x08, 0x09, 0x0A, 0x0D) for c in out), out
+
+
+def test_raw_bytes_that_are_not_utf8_become_the_replacement_character():
+    out, _ = _same_in_every_split(b"a\x9bb\xffc\xc3(d")
+    assert out == b"a\xef\xbf\xbdb\xef\xbf\xbdc\xef\xbf\xbd(d"
+
+
+@pytest.mark.parametrize(
+    "sample",
+    [
+        b"\x1b]52;c;" + b"=" * 70000 + b"\x07",
+        b"\x1b]52;" + b"c" * 70000 + b";ZWNobyBwd25lZAo=\x07",
+        b"\x1b]8;;http://a/" + b"b" * 3000 + b"\x07",
+        b"\x1b]8;" + b"i" * 300 + b";http://a/\x07",
+        b"\x1b[" + b"1;" * 40 + b"31m",
+        b"\x1bP" + b"q" * 200000 + b"\x1b\\",
+    ],
+)
+def test_sequences_past_the_size_limit_are_removed_whole(sample):
+    """A sequence longer than the filter reads is removed, never passed:
+    there is no length at which the filter gives up."""
+    out, _ = _same_in_every_split(b"A" + sample + b"B")
+    assert out == b"AB"
+
+
+def test_an_unfinished_sequence_at_the_end_is_dropped():
+    for sample in (b"\x1b", b"\x1b[3", b"\x1b]8;;http://a", b"\x1bPx", b"\xe2\x9c"):
+        out, tail = _filtered(b"A" + sample)
+        assert out == b"A" and tail == b"", sample
+
+
+def test_what_the_agent_leaves_switched_is_put_back():
+    """At the end of the run the terminal leaves the alternate screen and
+    bracketed paste, shows the cursor again, clears a scroll region, resets
+    colours and ends an open hyperlink."""
+    _, tail = _filtered(b"\x1b[?1049h\x1b[?2004h\x1b[?25l\x1b[2;10r\x1b[31m\x1b]8;;http://a/\x07x")
+    assert tail == (b"\x1b]8;;\x1b\\\x1b[?1049l\x1b[?2004l\x1b[?25h\x1b7\x1b[r\x1b8\x1b[m")
+    _, tail = _filtered(
+        b"\x1b[?1049h\x1b[?1049l\x1b[?25l\x1b[?25h\x1b[2;10r\x1b[r\x1b[31m\x1b[0m"
+        b"\x1b]8;;http://a/\x07x\x1b]8;;\x07"
     )
-    want = b"ABCDEFGHIJ\x1b[31mred\x1b[0mK\x1b]8;;http://x\x07L\x1b[2J"
-    assert fence._EscapeFilter().feed(sample) == want
-    for size in (1, 2, 3, 7):
-        f = fence._EscapeFilter()
-        out = b"".join(f.feed(sample[i : i + size]) for i in range(0, len(sample), size))
-        assert out + f.flush() == want, size
+    assert tail == b""
+
+
+def _tool_output(argv, cwd, env=None):
+    found = shutil.which(argv[0])
+    if found is None:
+        pytest.skip("%s is not installed" % argv[0])
+    run_env = dict(os.environ, **(env or {}))
+    return subprocess.run(
+        [found] + argv[1:], cwd=str(cwd), env=run_env, capture_output=True, timeout=120
+    ).stdout
+
+
+@pytest.mark.parametrize("tool", ["git diff", "ls", "pytest", "npm"])
+def test_colour_output_of_common_tools_passes_unchanged(tmp_path, tool):
+    """Colour output from git, ls (with hyperlinks), pytest and npm passes
+    byte for byte."""
+    if tool == "git diff":
+        env = {
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "a",
+            "GIT_AUTHOR_EMAIL": "a@b",
+            "GIT_COMMITTER_NAME": "a",
+            "GIT_COMMITTER_EMAIL": "a@b",
+        }
+        _tool_output(["git", "init", "-q", "."], tmp_path, env)
+        (tmp_path / "f.py").write_text("one\ntwo\nthree\n")
+        _tool_output(["git", "add", "f.py"], tmp_path, env)
+        _tool_output(["git", "commit", "-q", "-m", "m"], tmp_path, env)
+        (tmp_path / "f.py").write_text("one\n2\nthree   \nfour\n")
+        output = _tool_output(["git", "diff", "--color=always", "--stat", "-p"], tmp_path, env)
+        assert b"\x1b[32m" in output
+    elif tool == "ls":
+        (tmp_path / "a dir").mkdir()
+        (tmp_path / "run.sh").write_text("#!/bin/sh\n")
+        (tmp_path / "run.sh").chmod(0o755)
+        (tmp_path / "link").symlink_to("run.sh")
+        output = _tool_output(
+            ["ls", "-la", "--color=always", "--hyperlink=always"], tmp_path, {"LS_COLORS": ""}
+        )
+        assert b"\x1b]8;;file://" in output and b"\x1b[" in output
+    elif tool == "pytest":
+        (tmp_path / "test_x.py").write_text(
+            "def test_ok():\n    pass\n\ndef test_bad():\n    assert 1 == 2\n"
+        )
+        output = subprocess.run(
+            [sys.executable, "-m", "pytest", "--color=yes", "-p", "no:cacheprovider", "-q"],
+            cwd=str(tmp_path),
+            capture_output=True,
+            timeout=120,
+        ).stdout
+        assert b"\x1b[31m" in output or b"\x1b[1m" in output
+    else:
+        (tmp_path / "package.json").write_text(
+            '{"name": "demo", "version": "1.0.0", "dependencies": {"left-pad": "^1.3.0"}}'
+        )
+        output = _tool_output(
+            ["npm", "ls", "--color=always", "--offline"],
+            tmp_path,
+            {"npm_config_update_notifier": "false"},
+        )
+        assert b"\x1b[" in output
+    out, tail = _same_in_every_split(output)
+    assert out == output
+    assert tail in (b"", b"\x1b[m")
+
+
+FULL_SCREEN_HARNESS = """
+import json, os, sys
+sys.path[:0] = {paths!r}
+from vouch.tools import fence
+code = fence.run_fenced(
+    json.loads(sys.argv[1]),
+    fence.FencePolicy(workspace={ws!r}, read_execute={rx!r}, read_only=("/proc",)),
+    notice=lambda m: None,
+)
+print("HARNESS", code, flush=True)
+"""
+
+
+def _full_screen(layout, argv, steps):
+    """Run ``argv`` fenced, from a 24 by 80 terminal the test plays: for
+    each (keys, text) step it types ``keys`` and waits for ``text``.
+    Returns (everything the terminal received, the run's exit code)."""
+    import fcntl
+    import pty
+    import select
+    import struct
+    import termios
+
+    if shutil.which(argv[0]) is None:
+        pytest.skip("%s is not installed" % argv[0])
+    harness = FULL_SCREEN_HARNESS.format(
+        paths=[REPO_ROOT], ws=str(layout.workspace), rx=PYTHON_PATHS
+    )
+    pid, master = pty.fork()
+    if pid == 0:
+        os.environ["TERM"] = "xterm-256color"
+        os.chdir(str(layout.workspace))
+        os.execv(sys.executable, [sys.executable, "-c", harness, json.dumps(argv)])
+    fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+    output = b""
+
+    def until(text, seconds):
+        nonlocal output
+        end = time.time() + seconds
+        while time.time() < end and (text is None or text not in output):
+            ready, _, _ = select.select([master], [], [], 0.05)
+            if ready:
+                try:
+                    data = os.read(master, 65536)
+                except OSError:
+                    return
+                if not data:
+                    return
+                output += data
+        assert text is None or text in output, (text, output[-2000:])
+
+    try:
+        for keys, text in steps:
+            if keys:
+                os.write(master, keys)
+            until(text, 15 if text else 0.5)
+        until(b"HARNESS", 15)
+    finally:
+        os.close(master)
+        os.waitpid(pid, 0)
+    return output, int(output.split(b"HARNESS ", 1)[1].split()[0])
+
+
+@requires_fence
+@pytest.mark.parametrize("tool", ["vim", "less", "top"])
+def test_full_screen_tools_keep_working(layout, tool):
+    """vim, less and top run in the alternate screen through the filter:
+    the arrow keys, editing, paging and quitting work, and the terminal
+    gets the alternate screen and back, with nothing that reaches beyond
+    the screen. (top needs /proc, which the test grants.)"""
+    text = "".join("line %d\n" % n for n in range(1, 201))
+    (layout.workspace / "f.txt").write_text(text)
+    if tool == "vim":
+        steps = [(None, b"line 1"), (b"\x1b[B", None), (b"dd", None), (b":wq\r", None)]
+        argv = ["vim", "-u", "NONE", "-i", "NONE", "-N", "f.txt"]
+    elif tool == "less":
+        steps = [
+            (None, b"line 2"),
+            (b"G", b"line 200"),
+            (b"\x1b[A", None),
+            (b"g", None),
+            (b"q", None),
+        ]
+        argv = ["less", "f.txt"]
+    else:
+        steps = [(None, b"PID"), (b"q", None)]
+        argv = ["top", "-d", "0.5"]
+    output, code = _full_screen(layout, argv, steps)
+    assert code == 0, output[-2000:]
+    if tool == "vim":
+        assert (layout.workspace / "f.txt").read_text().splitlines()[:2] == ["line 1", "line 3"]
+    if tool != "top":
+        assert b"\x1b[?1049h" in output and b"\x1b[?1049l" in output
+    for removed in (b"\x1b]", b"\x1bP", b"\x1b[>", b"\x1b[?1h", b"\x1b=", b"\x1b(B"):
+        assert removed not in output, removed
+    import re
+
+    assert re.search(rb"\x1b\[[0-9;]*[tnc]", output) is None, output
 
 
 TTY_HARNESS = """

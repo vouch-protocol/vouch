@@ -113,12 +113,40 @@ that `vouch run` owns instead:
   is replaced with `/dev/null`.
 
 When the agent ends, `vouch run` closes that terminal and puts yours back as
-it was, so nothing the agent started can read what you type afterwards. On the
-way, it removes the escape sequences that reach beyond the screen: setting
-your clipboard (OSC 52), setting the window or icon title (OSC 0, 1 and 2),
-and the queries a terminal answers by typing into its input (device status
-and attributes, window and colour reports, DECRQSS). Colours, cursor
-movement and links pass.
+it was, so nothing the agent started can read what you type afterwards.
+
+Of what the agent writes, only what draws on the screen reaches your terminal.
+`vouch run` reads the output the way a terminal does, and passes on:
+
+- text, with tab, new line, carriage return, backspace and the bell. A byte
+  that is not valid UTF-8 shows as the replacement character, as a UTF-8
+  terminal would show it anyway;
+- colours and text styles, cursor movement, erasing, inserting and deleting
+  characters and lines, scrolling and the scroll region (CSI sequences with
+  numbers only);
+- showing and hiding the cursor, the alternate screen that full-screen tools
+  use, and bracketed paste;
+- saving and restoring the cursor, and scrolling back one line (`ESC 7`,
+  `ESC 8` and `ESC M`);
+- links (OSC 8) to an `http`, `https` or `file` address.
+
+Everything else is removed: setting your clipboard (OSC 52) or the window
+title, asking for or changing the terminal's colours, every query a terminal
+answers by typing into its input, DCS, APC, PM and SOS strings, all other
+escape sequences and control characters, and C1 controls in any form. ESC,
+CAN and SUB end any sequence. A sequence longer than `vouch run` reads (64
+bytes for a CSI sequence, about 2 KiB for a link) is removed whole. When the
+agent ends, `vouch run` switches back what it left on: the alternate screen,
+bracketed paste, a hidden cursor, a scroll region, colours and an open link.
+
+Colour output from tools such as git, ls, pytest and npm looks the same.
+Full-screen tools such as vim, less and top work, with some losses: they
+cannot set the window title, ask the terminal for its colours, turn on mouse
+reporting (clicking and scrolling with the mouse in them does nothing),
+change the cursor's shape, or switch the keyboard to application mode (the
+arrow keys still work, because these tools also read the ordinary form).
+Borders that a tool draws with the DEC line-drawing character set may show
+as letters.
 
 ### What else the fence refuses
 

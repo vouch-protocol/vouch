@@ -3501,11 +3501,39 @@
       "id": "cl-fence-r9-terminal",
       "source": "CHANGELOG.md",
       "line": 119,
-      "text": "The agent never gets the user's terminal: whenever a standard stream is a terminal it gets a pseudo-terminal that `vouch run` owns and closes when the agent ends, with output only and `/dev/null` for input when `vouch run` is not in the foreground, and escape sequences that set the clipboard or the title, or ask the terminal to answer, are removed.",
+      "text": "The agent never gets the user's terminal: whenever a standard stream is a terminal it gets a pseudo-terminal that `vouch run` owns and closes when the agent ends, with output only and `/dev/null` for input when `vouch run` is not in the foreground.",
       "tests": [
         "tests/test_fence.py::test_the_agent_gets_a_terminal_of_its_own",
-        "tests/test_fence.py::test_the_agent_never_gets_your_terminal",
-        "tests/test_fence.py::test_escape_sequences_that_reach_beyond_the_screen_are_removed"
+        "tests/test_fence.py::test_the_agent_never_gets_your_terminal"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-fence-r10-screen-only",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "Only what draws on the screen reaches the user's terminal: text, colours and styles, cursor movement, erasing and scrolling, the alternate screen, bracketed paste and OSC 8 links to `http`, `https` and `file` addresses.",
+      "tests": [
+        "tests/test_fence.py::test_what_draws_on_the_screen_passes_unchanged",
+        "tests/test_fence.py::test_colour_output_of_common_tools_passes_unchanged",
+        "tests/test_fence.py::test_full_screen_tools_keep_working"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-fence-r10-removed",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "Every other escape sequence, string and control character is removed, a sequence too long to read is removed whole, and what the agent left switched on is switched back when it ends.",
+      "tests": [
+        "tests/test_fence.py::test_what_reaches_beyond_the_screen_is_removed",
+        "tests/test_fence.py::test_raw_bytes_that_are_not_utf8_become_the_replacement_character",
+        "tests/test_fence.py::test_sequences_past_the_size_limit_are_removed_whole",
+        "tests/test_fence.py::test_what_the_agent_leaves_switched_is_put_back"
       ],
       "languages": [
         "python"

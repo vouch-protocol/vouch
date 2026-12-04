@@ -46,6 +46,7 @@ import json
 import logging
 import os
 import platform
+import re
 import shutil
 import signal
 import socket
@@ -690,7 +691,9 @@ def _syscall_filter(
       SIGKILL included, to any process it names.
 
     With ``launcher`` (its process id and process group id) and
-    ``supervisor`` (the run's supervisor, in a process group of its own):
+    ``supervisor`` (the run's supervisor, in a process group of its own),
+    given when the agent does not run in a PID namespace of its own (from
+    there it cannot name either):
     the agent cannot signal either (``kill``, ``tgkill``,
     ``rt_sigqueueinfo``, ``rt_tgsigqueueinfo`` naming it, its process group,
     or every process with -1), nor take a handle to it (``pidfd_open``);
@@ -1349,8 +1352,10 @@ def _spawn_and_wait(
         outcome["isolation"] = "pid-namespace" if lines["isolation"] else "filter"
     if "status" not in lines or lines.get("lost"):
         # The supervisor ended before it reported: stop what is left of the
-        # agent's session, as far as it can still be found.
-        if lines.get("agent"):
+        # agent's session, as far as it can still be found. In a PID
+        # namespace there is nothing to look for: its first process ends
+        # with the supervisor, and the kernel ends everything left in it.
+        if lines.get("agent") and not lines.get("isolation"):
             for left in _in_session(lines["agent"]):
                 try:
                     os.kill(left, signal.SIGKILL)
@@ -1687,7 +1692,9 @@ def _supervisor(
                     "could not watch the agent's processes: %s" % os.strerror(ctypes.get_errno())
                 )
         if callable(syscall_filter):
-            syscall_filter = syscall_filter(os.getpid())
+            # In a PID namespace the agent cannot name the launcher or the
+            # supervisor, so the filter leaves out the rules that name them.
+            syscall_filter = syscall_filter(None if namespace else os.getpid())
         agent = [0]
 
         def forward(signum: int, _frame: Any) -> None:
@@ -1784,95 +1791,320 @@ def _supervisor(
         os._exit(code)
 
 
-class _EscapeFilter:
-    """Removes, from what the agent writes to the user's terminal, the
-    escape sequences that reach beyond the screen: setting the clipboard
-    (OSC 52), setting the window or icon title (OSC 0, 1 and 2), and the
-    queries a terminal answers by typing into its input (device status and
-    attributes, window reports, colour queries, DECRQSS and similar). Works
-    on a stream: a sequence split across two writes is still caught."""
+# The escape filter's states (see _EscapeFilter).
+_GROUND, _ESC, _ESC_INTER, _CSI, _OSC, _OSC_ESC, _STR, _STR_ESC = range(8)
 
-    _LIMIT = 1 << 16
+
+class _EscapeFilter:
+    """Keeps, of what the agent writes to the user's terminal, only what
+    draws on the screen, and removes everything else. It reads the output
+    the way a terminal does (the DEC VT500 parser) and works on a stream, so
+    a sequence split across writes is read as one.
+
+    What passes:
+
+    * text (valid UTF-8; a byte that is not becomes U+FFFD, the
+      replacement character a UTF-8 terminal shows for it anyway), with
+      the control characters backspace, tab, line feed, carriage return
+      and bell;
+    * CSI sequences that set colours and styles (SGR, ``m``), move the
+      cursor (``A`` to ``H``, ``f``, ``d``, ``s``, ``u``), erase, insert or
+      delete (``J``, ``K``, ``L``, ``M``, ``P``, ``@``, ``X``), scroll
+      (``S``, ``T``) or set the scroll region (``r``), with numbers and
+      semicolons only;
+    * the private modes that show or hide the cursor (``?25``), switch to
+      the alternate screen (``?1049``) and turn on bracketed paste
+      (``?2004``);
+    * ``ESC 7`` and ``ESC 8`` (save and restore the cursor) and ``ESC M``
+      (scroll back one line), which ``less`` and other full-screen tools
+      use;
+    * OSC 8 hyperlinks to an ``http``, ``https`` or ``file`` address made
+      of the characters an address may hold, or with no address (which
+      ends a link).
+
+    Everything else is removed: every other OSC (the clipboard, titles,
+    colour queries and changes), DCS, APC, PM and SOS strings, every other
+    CSI and escape sequence (the device and window queries a terminal
+    answers by typing into its input among them), the other control
+    characters, and C1 controls (U+0080 to U+009F) in any form. ESC, CAN
+    and SUB end any sequence or string; ESC starts a new one. A sequence
+    longer than the limits below is removed whole.
+
+    At the end of the run (``flush``) it puts back what the agent left
+    switched: the alternate screen, bracketed paste, a hidden cursor, a
+    scroll region, colours and an open hyperlink."""
+
+    _CSI_LIMIT = 64
+    _OSC_LIMIT = 2304
+    _URI_LIMIT = 2048
+
+    # Valid UTF-8 apart from C1 controls, and the kept control characters.
+    _TEXT = re.compile(
+        rb"(?:[\x07-\x0a\x0d\x20-\x7e]|\xc2[\xa0-\xbf]|[\xc3-\xdf][\x80-\xbf]"
+        rb"|\xe0[\xa0-\xbf][\x80-\xbf]|[\xe1-\xec\xee\xef][\x80-\xbf]{2}"
+        rb"|\xed[\x80-\x9f][\x80-\xbf]|\xf0[\x90-\xbf][\x80-\xbf]{2}"
+        rb"|[\xf1-\xf3][\x80-\xbf]{3}|\xf4[\x80-\x8f][\x80-\xbf]{2})+"
+    )
+    _KEPT_CSI = re.compile(
+        rb"\x1b\[([0-9;]{0,64})([@A-HJ-MPSTXdfmrsu])|\x1b\[(\?(?:25|1049|2004))([hl])"
+    )
+    _NUMBERS = re.compile(rb"[0-9;]*")
+    _FINALS = frozenset(b"@ABCDEFGHJKLMPSTXdfmrsu")
+    _PRIVATE = (b"?25", b"?1049", b"?2004")
+    _CSI_BYTES = re.compile(rb"[\x20-\x3f]+")
+    _OSC_BYTES = re.compile(rb"[\x20-\x7e]+")
+    # Inside a string that is dropped, only these bytes can end it.
+    _SKIP = re.compile(rb"[^\x07\x18\x1a\x1b\xc2]+")
+    _HYPERLINK = re.compile(
+        rb"8;([A-Za-z0-9_.:=+-]{0,250});"
+        rb"((?:(?i:https?|file)://(?:[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=-]|%[0-9A-Fa-f]{2})*)?)"
+    )
+    _C1 = {0x90: _STR, 0x98: _STR, 0x9B: _CSI, 0x9D: _OSC, 0x9E: _STR, 0x9F: _STR}
 
     def __init__(self) -> None:
-        self.held = b""
+        self.state = _GROUND
+        self.partial = b""  # an unfinished UTF-8 character
+        self.seq = bytearray()  # the CSI parameters or OSC text being read
+        self.bad = False  # the sequence being read is removed
+        self.modes: Dict[bytes, bool] = {}
+        self.styled = False
+        self.region = False
+        self.linked = False
 
     def feed(self, data: bytes) -> bytes:
-        data = self.held + data
-        self.held = b""
+        if self.partial:
+            data = self.partial + data
+            self.partial = b""
         out = bytearray()
         i = 0
         n = len(data)
         while i < n:
-            j = data.find(b"\x1b", i)
-            if j < 0:
-                out += data[i:]
+            state = self.state
+            if state == _GROUND:
+                m = self._TEXT.match(data, i)
+                if m is not None:
+                    out += m.group()
+                    i = m.end()
+                    continue
+                m = self._KEPT_CSI.match(data, i)
+                if m is not None:
+                    if m.group(1) is not None:
+                        out += self._csi(m.group(1), m.group(2)[0])
+                    else:
+                        out += self._csi(m.group(3), m.group(4)[0])
+                    i = m.end()
+                    continue
+            elif state == _STR or (state == _OSC and self.bad):
+                m = self._SKIP.match(data, i)
+                if m is not None:
+                    i = m.end()
+                    continue
+            elif state == _OSC or state == _CSI:
+                m = (self._OSC_BYTES if state == _OSC else self._CSI_BYTES).match(data, i)
+                if m is not None:
+                    self._collect(m.group(), self._OSC_LIMIT if state == _OSC else self._CSI_LIMIT)
+                    i = m.end()
+                    continue
+            char, size = self._decode(data, i)
+            if not size:
+                self.partial = data[i:]
                 break
-            out += data[i:j]
-            end, keep = self._sequence(data, j)
-            if end < 0:
-                # Not complete yet: hold it for the next write, unless it is
-                # too long to be one of the sequences removed here.
-                if n - j > self._LIMIT:
-                    out += data[j:]
-                else:
-                    self.held = data[j:]
-                break
-            if keep:
-                out += data[j:end]
-            i = end
+            self._step(char, data[i : i + size], out)
+            i += size
         return bytes(out)
 
     def flush(self) -> bytes:
-        held, self.held = self.held, b""
-        return held
+        """Ends the stream: removes what is unfinished and puts back what
+        the agent left switched."""
+        self.partial = b""
+        self._reset()
+        out = bytearray()
+        if self.linked:
+            out += b"\x1b]8;;\x1b\\"
+        if self.modes.get(b"?1049"):
+            out += b"\x1b[?1049l"
+        if self.modes.get(b"?2004"):
+            out += b"\x1b[?2004l"
+        if self.modes.get(b"?25") is False:
+            out += b"\x1b[?25h"
+        if self.region:
+            out += b"\x1b7\x1b[r\x1b8"
+        if self.styled:
+            out += b"\x1b[m"
+        self.modes.clear()
+        self.styled = self.region = self.linked = False
+        return bytes(out)
+
+    def _reset(self) -> None:
+        self.state = _GROUND
+        self.seq.clear()
+        self.bad = False
+
+    def _collect(self, data: bytes, limit: int) -> None:
+        if self.bad:
+            return
+        if len(self.seq) + len(data) > limit:
+            self.bad = True
+            self.seq.clear()
+        else:
+            self.seq += data
 
     @staticmethod
-    def _sequence(data: bytes, start: int) -> Tuple[int, bool]:
-        """(end, keep) for the escape sequence at ``start``, or (-1, _) when
-        it is not complete in ``data``."""
-        n = len(data)
-        if start + 1 >= n:
-            return -1, True
-        kind = data[start + 1 : start + 2]
-        if kind == b"[":
-            k = start + 2
-            while k < n and not (0x40 <= data[k] <= 0x7E):
-                k += 1
-            if k >= n:
-                return -1, True
-            final = data[k : k + 1]
-            body = data[start + 2 : k]
-            query = (
-                final in (b"n", b"c", b"t")
-                or (final == b"p" and body.endswith(b"$"))
-                or (final == b"q" and body.startswith(b">"))
-            )
-            return k + 1, not query
-        if kind in (b"]", b"P", b"_", b"^"):
-            k = start + 2
-            while k < n:
-                if data[k] == 0x07 and kind == b"]":
-                    end = k + 1
-                    break
-                if data[k] == 0x1B:
-                    if k + 1 >= n:
-                        return -1, True
-                    if data[k + 1 : k + 2] == b"\\":
-                        end = k + 2
-                        break
-                k += 1
+    def _decode(data: bytes, i: int) -> Tuple[int, int]:
+        """(code point, length) of the UTF-8 character at ``i``; U+FFFD
+        for bytes that are not valid UTF-8; length 0 when the character is
+        unfinished at the end of ``data``."""
+        b = data[i]
+        if b < 0x80:
+            return b, 1
+        if 0xC2 <= b <= 0xDF:
+            need, low, high, code = 1, 0x80, 0xBF, b & 0x1F
+        elif b == 0xE0:
+            need, low, high, code = 2, 0xA0, 0xBF, 0
+        elif b == 0xED:
+            need, low, high, code = 2, 0x80, 0x9F, 0xD
+        elif 0xE1 <= b <= 0xEF:
+            need, low, high, code = 2, 0x80, 0xBF, b & 0x0F
+        elif b == 0xF0:
+            need, low, high, code = 3, 0x90, 0xBF, 0
+        elif 0xF1 <= b <= 0xF3:
+            need, low, high, code = 3, 0x80, 0xBF, b & 0x07
+        elif b == 0xF4:
+            need, low, high, code = 3, 0x80, 0x8F, 4
+        else:
+            return 0xFFFD, 1
+        for k in range(1, need + 1):
+            if i + k >= len(data):
+                return 0, 0
+            c = data[i + k]
+            if not low <= c <= high:
+                return 0xFFFD, k
+            code = (code << 6) | (c & 0x3F)
+            low, high = 0x80, 0xBF
+        return code, need + 1
+
+    def _step(self, c: int, raw: bytes, out: bytearray) -> None:
+        state = self.state
+        # In any state: CAN and SUB cancel, a C1 control ends what is being
+        # read and starts its own sequence (removed whole), ESC starts a new
+        # sequence or, in a string, may be the start of its terminator.
+        if c == 0x18 or c == 0x1A:
+            self._reset()
+            return
+        if 0x80 <= c <= 0x9F:
+            self._reset()
+            self.state = self._C1.get(c, _GROUND)
+            self.bad = True
+            return
+        if c == 0x1B:
+            if state == _OSC:
+                self.state = _OSC_ESC
+            elif state == _STR:
+                self.state = _STR_ESC
             else:
-                return -1, True
-            body = data[start + 2 : end]
-            if kind == b"]":
-                number, _, rest = body.partition(b";")
-                drop = number in (b"0", b"1", b"2", b"52") or rest.startswith(b"?")
-                return end, not drop
-            if kind == b"P":
-                return end, not (body.startswith(b"$q") or body.startswith(b"+q"))
-            return end, True
-        return start + 2, True
+                self._reset()
+                self.state = _ESC
+            return
+        if state == _OSC_ESC or state == _STR_ESC:
+            if c == 0x5C:  # ESC \ ends the string
+                if state == _OSC_ESC:
+                    self._end_osc(b"\x1b\\", out)
+                else:
+                    self._reset()
+                return
+            # Any other ESC ends the string unfinished and starts a new
+            # sequence.
+            self._reset()
+            state = self.state = _ESC
+        if state == _GROUND:
+            if c >= 0x20 and c != 0x7F:
+                out += raw if c != 0xFFFD else b"\xef\xbf\xbd"
+            elif c in (0x07, 0x08, 0x09, 0x0A, 0x0D):
+                out += raw
+            return
+        if state == _ESC:
+            if c == 0x5B:
+                self.state = _CSI
+            elif c == 0x5D:
+                self.state = _OSC
+            elif c in (0x50, 0x58, 0x5E, 0x5F):  # DCS, SOS, PM, APC
+                self.state = _STR
+            elif 0x20 <= c <= 0x2F:
+                self.state = _ESC_INTER
+            elif c in (0x37, 0x38, 0x4D):  # ESC 7, ESC 8, ESC M
+                out += b"\x1b" + raw
+                self.state = _GROUND
+            elif 0x30 <= c <= 0x7E:
+                self.state = _GROUND
+            else:
+                self._control(c, raw, out)
+            return
+        if state == _ESC_INTER:
+            if 0x30 <= c <= 0x7E:
+                self.state = _GROUND
+            else:
+                self._control(c, raw, out)
+            return
+        if state == _CSI:
+            if 0x40 <= c <= 0x7E:
+                params, bad = bytes(self.seq), self.bad
+                self._reset()
+                if not bad:
+                    out += self._csi(params, c)
+            elif 0x20 <= c <= 0x3F:
+                self._collect(raw, self._CSI_LIMIT)
+            elif c < 0x20 or c == 0x7F:
+                self._control(c, raw, out)
+            else:
+                self.bad = True
+            return
+        if state == _OSC:
+            if c == 0x07:
+                self._end_osc(b"\x07", out)
+            elif 0x20 <= c <= 0x7E:
+                self._collect(raw, self._OSC_LIMIT)
+            else:
+                # Control characters and anything outside ASCII.
+                self.bad = True
+                self.seq.clear()
+            return
+        # _STR: the string's contents are removed.
+
+    @staticmethod
+    def _control(c: int, raw: bytes, out: bytearray) -> None:
+        """A control character inside an escape or CSI sequence: a terminal
+        carries it out at once, so the kept ones pass; others are removed."""
+        if c in (0x07, 0x08, 0x09, 0x0A, 0x0D):
+            out += raw
+
+    def _csi(self, params: bytes, final: int) -> bytes:
+        """The CSI sequence to write for ``params`` and ``final``, or b""
+        when it is removed."""
+        if params in self._PRIVATE:
+            if final in (0x68, 0x6C):  # h, l
+                self.modes[params] = final == 0x68
+                return b"\x1b[" + params + bytes((final,))
+            return b""
+        if final not in self._FINALS or self._NUMBERS.fullmatch(params) is None:
+            return b""
+        if final in (0x53, 0x54) and b";" in params:  # S, T: one number only
+            return b""
+        if final == 0x6D:
+            self.styled = params not in (b"", b"0")
+        elif final == 0x72:
+            self.region = params != b""
+        return b"\x1b[" + params + bytes((final,))
+
+    def _end_osc(self, terminator: bytes, out: bytearray) -> None:
+        body, bad = bytes(self.seq), self.bad
+        self._reset()
+        if bad:
+            return
+        m = self._HYPERLINK.fullmatch(body)
+        if m is None or len(m.group(2)) > self._URI_LIMIT:
+            return
+        self.linked = bool(m.group(2))
+        out += b"\x1b]" + body + terminator
 
 
 class _Terminal:
@@ -1884,8 +2116,8 @@ class _Terminal:
     it relays the agent's output only, and a terminal on standard input is
     replaced with /dev/null. Either way it closes the pseudo-terminal when
     the agent ends, so nothing the agent left behind can read what the user
-    types next, and removes the escape sequences ``_EscapeFilter`` names
-    from the output."""
+    types next. Of the agent's output it passes on only what
+    ``_EscapeFilter`` keeps: what draws on the screen."""
 
     def __init__(self, streams: Sequence[int], interactive: bool, null_stdin: bool) -> None:
         import termios
@@ -2190,9 +2422,16 @@ def run_fenced(
         git_before = _git_fingerprint(plan.workspace)
         if syscall_filter is not None:
             local = policy.allow_local_services
-            syscall_filter = lambda supervisor: _syscall_filter(  # noqa: E731
-                local_services=local, launcher=launcher, supervisor=supervisor
-            )
+
+            def syscall_filter(supervisor: Optional[int]) -> Optional[bytes]:
+                # None: the agent runs in a PID namespace of its own, where
+                # it cannot name the launcher or the supervisor.
+                return _syscall_filter(
+                    local_services=local,
+                    launcher=launcher if supervisor is not None else None,
+                    supervisor=supervisor,
+                )
+
         outcome: Dict[str, Any] = {}
         exit_code = _spawn_and_wait(
             ruleset_fd,
