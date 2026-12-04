@@ -125,6 +125,11 @@ jobs:
           source "/opt/ros/$ROS_DISTRO/setup.bash"
           cd "$CI_DIR/ws"
           source install/setup.bash
+          # Installing the wheel brings a newer anyio into /usr/local, and its
+          # pytest plugin needs a newer pytest than the one apt gives humble
+          # (ModuleNotFoundError: _pytest.scope). Nothing here uses anyio's
+          # plugin, so keep pytest to the one the distribution ships.
+          export PYTEST_ADDOPTS="-p no:anyio"
           colcon test --packages-select vouch_ros2 --event-handlers console_direct+ \
             --pytest-args -v -s
           colcon test-result --verbose
