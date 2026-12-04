@@ -1,9 +1,8 @@
 """
 Example: Sign a Vouch Protocol credential (a W3C VC with a Data Integrity proof).
 
-The credential travels in the HTTP request body with content-type
-application/vc+vouch and verifies with Verifier.verify() (see
-02a_verify_credential.py).
+The credential travels in the Vouch-Credential HTTP header and verifies with
+Verifier.verify() (see 02a_verify_credential.py).
 
 The credential is human-readable JSON. The Data Integrity proof attaches as a
 sibling object: no JOSE, no Base64-wrapped opaque payload.
@@ -48,12 +47,11 @@ def main() -> None:
     print(f" verificationMethod: {proof['verificationMethod']}")
     print(f" proofValue length:  {len(proof['proofValue'])} chars (base58btc)")
 
-    # 5. Send to your API. Suggested transport:
+    # 5. Send to your API. Transport:
     #  POST /api/resource HTTP/1.1
-    #  Content-Type: application/vc+vouch
-    #  <credential JSON as the body>
+    #  Vouch-Credential: <credential JSON, exactly as issued>
     #
-    # The verifier extracts the credential from the body, validates the Data
+    # The verifier reads the credential from the header, validates the Data
     # Integrity proof, checks the validity window, and returns a
     # CredentialPassport. See 02a_verify_credential.py.
 

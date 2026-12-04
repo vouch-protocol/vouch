@@ -1,51 +1,76 @@
-# Vouch Protocol Gemini Extension
+# Vouch Protocol for Gemini CLI and Antigravity CLI
 
-A [Gemini CLI extension](https://github.com/google-gemini/gemini-cli) that
-gives Gemini cryptographic identity tools for AI agents, backed by the
-Vouch Protocol. It bundles the `vouch-mcp` MCP server, a context file, and
-custom `/vouch:*` commands.
+One folder that installs in both Google terminal agents:
 
-## What this is — and what it is not
+- [Gemini CLI](https://github.com/google-gemini/gemini-cli) (enterprise Gemini
+  Code Assist), as an extension: `gemini-extension.json`, `GEMINI.md` and
+  `commands/`.
+- [Antigravity CLI](https://antigravity.google/product/antigravity-cli)
+  (`agy`), as a plugin: `plugin.json`, `mcp_config.json`, `rules/` and
+  `skills/`.
 
-Gemini has several "extension"-shaped surfaces. They are not the same
-thing, and only one of them is something a project can ship itself:
+Both connect the agent to `vouch-mcp-signer`, the Vouch Protocol MCP server. Gemini
+can then sign each action its agent takes as a W3C Verifiable Credential,
+check credentials other agents present, and hand out narrowed grants.
 
-| Surface | Self-serve? | What you build |
-|---|---|---|
-| **Gemini CLI extension** (this folder) | ✅ Yes | `gemini-extension.json` + MCP server + commands |
-| **Gemini API / Vertex AI function calling** | ✅ Yes | An OpenAPI/function spec your *own* app passes to the model — see `../openai-gpt/actions.yaml` |
-| **Gemini Gem** | ✅ Yes | Persona + knowledge, no API calls — see `../gemini-gem/` |
-| **Consumer Gemini app `@`-extension / "Connected Apps"** | ❌ No | Google-curated business partnership; there is no developer console to upload an OpenAPI spec and get a public `@Vouch` toggle |
-
-This package is the **Gemini CLI extension**: the genuine, file-based,
-self-serve "Gemini Extension." It lets a developer install Vouch into
-their Gemini CLI and invoke it through the bundled MCP tools and commands.
+The signing key stays in the server's own process. The model only ever sees
+the signed credentials.
 
 ## Files
 
-- `gemini-extension.json` — the extension manifest (name, version, the
-  `vouch` MCP server, and the context file name)
-- `GEMINI.md` — context injected into the model so Gemini knows the tools,
-  the safety rules, and the decision rules
-- `commands/vouch/*.toml` — custom slash commands: `/vouch:sign`,
-  `/vouch:identity`, `/vouch:session`
+| File | Read by | What it is |
+|---|---|---|
+| `gemini-extension.json` | Gemini CLI | The manifest. It starts `vouch-mcp-signer`, passes it the settings below, and names the context file. |
+| `GEMINI.md` | Gemini CLI | What the model reads about the tools and how to use them safely. |
+| `commands/vouch/*.toml` | Gemini CLI | The slash commands `/vouch:identity`, `/vouch:sign` and `/vouch:session`. |
+| `plugin.json` | Antigravity CLI | The plugin manifest. |
+| `mcp_config.json` | Antigravity CLI | Starts `vouch-mcp-signer` and declares the three settings it asks for. |
+| `rules/vouch-protocol.md` | Antigravity CLI | The same guidance as `GEMINI.md`, loaded as an always-on rule. |
+| `skills/*/SKILL.md` | Antigravity CLI | The three commands as skills. |
 
-## Prerequisites
+## Before you install
 
 ```bash
-pip install vouch-protocol   # installs the `vouch` CLI and `vouch-mcp` server
-vouch init --env             # prints VOUCH_DID and VOUCH_PRIVATE_KEY exports
+pip install vouch-mcp-signer   # the MCP server, with vouch-protocol
+vouch init -y                  # saves an identity in ~/.vouch and prints its key file
+vouch policy init ~/.vouch/policy.json   # your own policy: what this agent may sign
 ```
 
-Export the two values in the shell that launches Gemini CLI (or set them
-in your shell profile). The MCP server signs locally with these; **no key
-material is sent to the model.** Without them the signing tools return a
-configuration error and the read-only `get_identity` tool reports
-"Not configured."
+The server will not start without a policy file. With the policy setting
+left empty it reads your own policy, `policy.json` in the Vouch Protocol
+folder (`~/.vouch` by default). A `vouch-policy.json` inside the workspace is
+never read unless you name it in the setting, because a cloned repository
+could carry one. Put the DID from
+`vouch whoami` in its rules, and list the actions the agent may sign. While
+you try things out, `"signing": {"allowAnyAction": true}` lets it sign
+anything. `vouch policy check` prints every problem in a file.
 
-## Install
+## Install in Antigravity CLI
 
-Install from this directory (local checkout):
+```bash
+# from a checkout of the repository:
+agy plugin install /path/to/vouch/gemini-extension
+agy plugin enable vouch
+```
+
+The plugin installs turned off, because it asks for three values. `agy plugin
+enable vouch` (or `/plugin` in the CLI) asks for them:
+
+| Setting | Variable | What it is |
+|---|---|---|
+| Policy file | `VOUCH_POLICY` | Full path to `vouch-policy.json`. |
+| Signing key file | `VOUCH_KEY` | Full path to the key file `vouch init` printed. A path, never the key itself. |
+| Agent DID | `VOUCH_DID` | The DID to sign as (`vouch whoami`). |
+
+Antigravity CLI keeps no keychain setting for a plugin, so the plugin asks for
+no passphrase. Use an identity saved without one, or a key file only you can
+read (`vouch init` writes it that way). If you already use the Gemini CLI
+extension, `agy plugin import gemini` converts it, but install this plugin
+instead: it carries the Antigravity form of every file.
+
+## Install in Gemini CLI
+
+From a checkout:
 
 ```bash
 gemini extensions install /path/to/vouch/gemini-extension
@@ -54,11 +79,21 @@ gemini extensions install /path/to/vouch/gemini-extension
 Or from the repository:
 
 ```bash
-gemini extensions install https://github.com/vouch-protocol/vouch \
-  --path gemini-extension
+gemini extensions install https://github.com/vouch-protocol/vouch --path gemini-extension
 ```
 
-Then start Gemini CLI. Confirm the extension loaded:
+Gemini CLI asks for the settings below at install. Each one can stay empty.
+Change them later with `gemini extensions config vouch`.
+
+| Setting | Variable | What it is |
+|---|---|---|
+| Signing key | `VOUCH_KEY` | Where the key is: a key file path (the one `vouch init` prints), `keyring:<did>`, or `ephemeral` for a throwaway key. Empty: the identity `vouch init` saved. Kept in the system keychain. |
+| Key passphrase | `VOUCH_KEY_PASSPHRASE` | Unlocks a saved identity that has a passphrase. Kept in the system keychain. |
+| Agent DID | `VOUCH_DID` | Which saved identity to sign as, when there is more than one. |
+| Policy file | `VOUCH_POLICY` | The policy file. Empty: your own `policy.json` in the Vouch Protocol folder. A policy file in the workspace is never read unless you name it here. |
+| Vouch Protocol folder | `VOUCH_DIR` | The folder that holds saved identities. Empty: `~/.vouch`. |
+
+Then start Gemini CLI and check that the extension loaded:
 
 ```bash
 gemini extensions list
@@ -67,45 +102,65 @@ gemini extensions list
 ## Use
 
 ```text
-/vouch:identity                         # show your agent DID and status
-/vouch:sign send_payment to acme.example   # sign an action intent
-/vouch:session email_management         # mint a multi-action session token
+/vouch:identity                             # the DID the agent signs as
+/vouch:sign read the calendar at calendar.example.com
+/vouch:session calendar_access              # a session voucher for a longer task
 ```
 
-Or just ask in natural language — the model has the tools and will call
-them, e.g. *"Sign my intent to read the calendar before we make the API
-call."*
+Or ask in plain words, for example "sign my request to read the calendar
+before we call the API". A signed credential goes in the `Vouch-Credential`
+HTTP header of the request it covers.
 
-## MCP tools exposed
+## Tools
 
-| Tool | Purpose |
+These come from `vouch-mcp-signer` (source: `vouch/servers/mcp_signer.py`).
+Every tool that signs checks the request against the rules in the policy
+file first, and refuses what they do not allow.
+
+| Tool | What it does |
 |---|---|
-| `sign_action` | Sign an `intent` (+ optional `target`) → `Vouch-Token` header |
-| `get_identity` | Report the agent DID, auto-sign status, session state |
-| `create_session` | Mint a session token for a multi-action `purpose` |
+| `sign` | Sign one action (action, target, resource). With `post_quantum=True` the credential carries a proof set: an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof. |
+| `verify` | Check a credential another agent or service presented. An issuer this server does not trust answers `UNTRUSTED ISSUER`. |
+| `get_identity` | The DID this server signs as. |
+| `delegate` | Issue a narrowed grant to another agent's DID, or pass on a grant this identity holds. |
+| `check_action` | Whether the policy lets a DID take one action. Answers `ALLOW` or `DENY`. |
+| `check_action_aat` | Whether an AAT delegation chain allows a tool call (needs `--aat-chain` and `--aat-root-key`). |
+| `create_session` | A session voucher whose trust fades over time. |
+| `check_trust` | A session voucher's trust right now, against a threshold. |
+| `check_revocation` | A credential's status list entry: `ACTIVE`, `REVOKED`, `SUSPENDED` and so on. |
+| `evaluate_freshness` | Whether a last-synced revocation snapshot is fresh enough for an action's tier. |
+| `check_intent_freshness` | Whether a reasoned action's seal is fresh enough for its tier. |
+| `create_authority_state` | Publish this authority's state (epoch and status) as a signed credential. |
+| `verify_authority_state` | Check an authority state another authority published. |
+| `check_authority_freshness` | Refuse a session voucher minted under an older authority epoch. |
+| `disclose_ai_origin` | Sign a statement that this agent produced a piece of content. |
+| `verify_disconnected_edge` | Check a disconnected-edge credential (freshness token, presence, custody and the rest). |
+| `scan` | Look through text for leaked private keys and seeds. |
+| `decode_did` | Say which algorithm a `did:key` or Multikey uses. |
+| `reputation` | A reputation score from a history of outcomes. |
+| `attribute` | Who wrote what, from a signed attribution manifest. |
+| `robot_check_action` | Check a robot's physical action against its capability scope. |
+| `robot_check_conformance` | Check a robot's credentials against a regulatory profile. |
+| `robot_verify_conformance_attestation` | Check a signed robot conformance attestation. |
+| `robot_verify_credential` | Check a robot credential, classical or post-quantum. |
 
-These come from the `vouch-mcp` server defined at
-`vouch/integrations/mcp/server.py` and exposed via the `vouch-mcp` console
-script (`pyproject.toml` → `[project.scripts]`).
+The full argument lists are in the
+[vouch-mcp-signer README](../packages/vouch-mcp-signer/README.md).
 
 ## Updating
 
-When the protocol, SDK, or MCP tools change:
+When the MCP server's tools change:
 
-1. Bump `version` in `gemini-extension.json`.
-2. Refresh tool descriptions in `GEMINI.md` to match
-   `vouch/integrations/mcp/server.py`.
-3. Re-run `gemini extensions install --force` (or `update`).
-
-## Downstream subscriber
-
-a downstream product is a separate product that subscribes to Vouch's CA; it is
-not part of this repository. To give downstream the same Gemini CLI extension,
-replicate this folder in the downstream repo, point `mcpServers` at downstream's own
-MCP server, and adapt `GEMINI.md` to downstream's tool surface.
+1. Raise `version` in `gemini-extension.json`.
+2. Bring the tool table here and the tool notes in `GEMINI.md` in line with
+   `vouch/servers/mcp_signer.py`.
+3. Keep `rules/vouch-protocol.md` and `skills/*/SKILL.md` in line with `GEMINI.md`
+   and `commands/`, and raise `version` in `plugin.json` too.
+4. Run `gemini extensions update vouch` (Gemini CLI) or reinstall the plugin
+   (Antigravity CLI).
 
 ## Links
 
 - Gemini CLI: https://github.com/google-gemini/gemini-cli
-- MCP quickstart: ../docs/mcp-quickstart.md
+- MCP server: ../packages/vouch-mcp-signer/README.md
 - Repo: https://github.com/vouch-protocol/vouch

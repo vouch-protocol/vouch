@@ -23,82 +23,83 @@
 
 import * as vscode from 'vscode';
 
-const QUICKSTART_PYTHON = `from vouch.keys import generate_identity
-from vouch.signer import Signer
-from vouch.verifier import Verifier
+const QUICKSTART_PYTHON = `from vouch import Signer, generate_identity
+from vouch.guard import Call, Guard
+from vouch.policy import Policy
 
-# Generate an in-memory identity. The "domain" string is a label inside the
-# DID; nothing is published anywhere yet. Replace with your real domain when
-# you graduate to production.
+# An identity that lasts for this run. "localhost" is a label inside the
+# DID; nothing is published. Run \`vouch init\` for one that is saved.
 identity = generate_identity(domain="localhost")
+signer = Signer.from_keypair(identity)
 
-signer = Signer(
-    private_key=identity.private_key_jwk,
-    did=identity.did,
-)
-
-token = signer.sign({
+# The agent signs one action.
+credential = signer.sign({
     "action": "submit_claim",
-    "target": "claim:HC-001",
+    "target": "claims-api",
     "resource": "https://insurance.example.com/claims/HC-001",
 })
 
-# trusted_roots is the local-dev escape hatch. In production drop both
-# arguments and let the verifier resolve did:web over HTTPS.
-verifier = Verifier(
-    trusted_roots={identity.did: identity.public_key_jwk},
-    allow_did_resolution=False,
-)
-ok, passport = verifier.check_vouch_credential(token)
-assert ok, "verification failed"
-print("verified:", passport.intent)
+# The receiving side: a guard reads a policy (normally vouch-policy.json).
+# Here it pins the agent's key, so nothing is fetched.
+guard = Guard(Policy.from_dict({
+    "version": 1,
+    "target": "claims-api",
+    "trust": {"keys": {identity.did: signer.get_public_key_multikey()}},
+    "network": {"didResolution": False},
+    "checks": {"revocation": False},
+    "rules": [{"did": identity.did, "allow": [
+        {"action": "submit_claim", "resource": "https://insurance.example.com/claims/**"},
+    ]}],
+}))
+decision = guard.check(credential, Call("submit_claim", "https://insurance.example.com/claims/HC-001"))
+print("allowed:", decision.allowed, decision.reason or "")
 `;
 
-const QUICKSTART_TYPESCRIPT = `import {
-  Signer,
-  Verifier,
-  generateIdentity,
-  buildVouchCredential,
-} from '@vouch-protocol/core';
+const QUICKSTART_TYPESCRIPT = `import { Agent, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
 
 async function main() {
-  // Generate an in-memory identity. "localhost" is a placeholder label;
-  // nothing is published anywhere yet.
-  const identity = await generateIdentity('localhost');
+  // An identity that lasts for this run (persist: false). Run \`vouch init\`
+  // for one that is saved.
+  const agent = await Agent.create(undefined, { persist: false });
 
-  const signer = new Signer({
-    privateKey: identity.privateKeyJwk,
-    did: identity.did!,
+  // The agent signs one action.
+  const credential = await agent.sign({
+    action: 'submit_claim',
+    target: 'claims-api',
+    resource: 'https://insurance.example.com/claims/HC-001',
   });
 
-  const credential = buildVouchCredential({
-    subjectDid: identity.did!,
-    intent: {
-      action: 'submit_claim',
-      target: 'claim:HC-001',
-      resource: 'https://insurance.example.com/claims/HC-001',
-    },
-    validSeconds: 300,
+  // The receiving side: a guard reads a policy (normally vouch-policy.json,
+  // with loadPolicy()). Here it trusts this agent's DID.
+  const guard = new Guard(
+    policyFromObject(
+      {
+        version: 1,
+        target: 'claims-api',
+        trust: { issuers: [agent.did] },
+        checks: { revocation: false },
+        rules: [
+          {
+            did: agent.did,
+            allow: [{ action: 'submit_claim', resource: 'https://insurance.example.com/claims/**' }],
+          },
+        ],
+      },
+      { env: {} },
+    ),
+  );
+  const decision = await guard.check(credential, {
+    action: 'submit_claim',
+    resource: 'https://insurance.example.com/claims/HC-001',
   });
-
-  const signed = await signer.sign(credential);
-  console.log('signed proof value:', signed.proof.proofValue);
-
-  // trustedRoots is the local-dev escape hatch. In production drop both
-  // arguments and let the verifier resolve did:web over HTTPS.
-  const verifier = new Verifier({
-    trustedRoots: { [identity.did!]: identity.publicKeyJwk },
-    allowDidResolution: false,
-  });
-  const result = await verifier.verify(signed);
-  console.log('valid:', result.valid, 'reasons:', result.reasons);
+  console.log('allowed:', decision.allowed, decision.reason ?? '');
 }
 
 main().catch(console.error);
 `;
 
 const QUICKSTART_GO = `// Run the Vouch sidecar locally:
-//   ./vouch-sidecar --did did:web:localhost --port 8877 --dev
+//   ./vouch-sidecar --did did:web:localhost --port 8877 --key ephemeral
 //
 // Then sign a credential by POSTing to localhost. Any language can call it.
 package main

@@ -6,8 +6,10 @@
 Mints a ``did:key`` identity (self-certifying, so it resolves offline with no
 DID document to host), writes one policy file, ``vouch-policy.json``, naming
 that DID, and creates a small tree to act on. Both servers read the same
-policy: the protected server checks calls against it, and vouch-mcp, the
-signer, signs only what its rules allow. Prints the environment both need.
+policy: the protected server checks calls against it, and vouch-mcp-signer,
+the signer, signs only what its rules allow. The key goes in a key file,
+``agent.key.json`` (the Multikey key file every Vouch Protocol signer reads,
+readable by its owner only). Prints the environment both need.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ import sys
 from pathlib import Path
 
 from vouch.crypto import multikey
-from vouch.keys import generate_identity
+from vouch.keys import generate_identity, keyfile
 
 
 def policy(did: str) -> dict:
@@ -55,7 +57,10 @@ def main() -> int:
     raw = base64.urlsafe_b64decode(json.loads(keypair.public_key_jwk)["x"] + "==")
     did = "did:key:" + multikey.encode_ed25519_public(raw)
 
-    (out / "agent.jwk").write_text(keypair.private_key_jwk)
+    key_file = out / "agent.key.json"
+    if key_file.exists():
+        key_file.unlink()  # a new identity each run
+    keyfile.save(str(key_file), keyfile.from_key_pair(keypair, did=did))
     (out / "vouch-policy.json").write_text(json.dumps(policy(did), indent=2) + "\n")
     (out / "reports" / "q3.txt").write_text("Q3 revenue: up and to the right.\n")
     (out / "secrets" / "keys.txt").write_text("this file must never be read\n")
@@ -70,10 +75,10 @@ def main() -> int:
     print(f'  export VOUCH_FS_ROOT="{out}"')
     print(f'  export VOUCH_POLICY="{out}/vouch-policy.json"')
     print()
-    print("And for vouch-mcp, the signer:")
+    print("And for vouch-mcp-signer, the signer:")
     print()
     print(f'  export VOUCH_POLICY="{out}/vouch-policy.json"')
-    print(f'  export VOUCH_KEY="{out}/agent.jwk"')
+    print(f'  export VOUCH_KEY="{key_file}"')
     print(f'  export VOUCH_DID="{did}"')
     return 0
 

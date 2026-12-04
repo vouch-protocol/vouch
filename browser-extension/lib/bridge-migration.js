@@ -7,16 +7,22 @@
  * 3. Proxy mode for forwarding sign requests to the sidecar
  *
  * The "Bridge" is the signing sidecar (the Go vouch-sidecar binary), started
- * for the extension with its key in the OS keyring and a consent prompt:
+ * for the extension with its key in the OS keyring:
  *
- *   vouch sidecar --key keyring:<did> --consent always --allow-origin chrome-extension://<id>
+ *   vouch sidecar --key keyring:<did> --policy vouch-policy.json
+ *
+ * The policy file asks for a consent prompt and allows this extension's
+ * origin:
+ *
+ *   "signing": {"consent": "always"},
+ *   "network": {"allowedOrigins": ["chrome-extension://<id>"]}
  *
  * Token: a browser caller must send the sidecar's token on every request. The
- * sidecar saves it in ~/.vouch/sidecar-token when it starts with
- * --allow-origin (or uses VOUCH_SIDECAR_TOKEN); paste it in the extension
- * popup (Me tab). It is kept in extension storage and sent only from this
- * background script, never to a web page. The sidecar also checks the Origin
- * header, so it must be started with this extension's origin.
+ * sidecar saves it in ~/.vouch/sidecar-token when network.allowedOrigins is
+ * set (or uses VOUCH_SIDECAR_TOKEN); paste it in the extension popup (Me
+ * tab). It is kept in extension storage and sent only from this background
+ * script, never to a web page. The sidecar also checks the Origin header, so
+ * this extension's origin must be in network.allowedOrigins.
  */
 
 // =============================================================================

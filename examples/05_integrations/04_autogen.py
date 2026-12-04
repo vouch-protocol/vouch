@@ -181,12 +181,14 @@ if not is_valid:
     print("   The backdoored code is blocked. Assistant only accepts")
     print("   messages that verify against Coder's known public key.")
 
-# The Assistant also keeps a list of the conversation's members. A valid
-# signature from a stranger is still refused.
+# Anyone can make a did:key, so a message from a DID nobody named is refused
+# even when its own signature is fine. The Assistant names the conversation's
+# members; the attacker is not one of them.
 members = {user_proxy.did, assistant.did, coder.did}
-is_valid, passport = vouch.verify(forged)
-print(f"\n   Forged message signature valid on its own: {is_valid}")
-print(f"   Sender is a conversation member: {passport.issuer in members}")
+outcome = vouch.verify(forged)
+print(f"\n   Forged message accepted from an unnamed DID? {outcome.valid}")
+print(f"   Reason: {outcome.reason}")
+print(f"   Sender is a conversation member: {attacker.did in members}")
 
 # Real Coder message still verifies (replay_store=False: it was accepted above)
 is_valid, _ = vouch.verify(token3, trusted_roots=[user_proxy.did], replay_store=False)

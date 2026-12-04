@@ -71,10 +71,11 @@ credential it got back.
 |---|---|---|
 | `VOUCH_FS_ROOT` | yes | Directory this server confines itself to |
 | `VOUCH_POLICY` | yes (or `./vouch-policy.json`) | The policy: who may call (`trust`), the `target`, and the `rules` |
-| `VOUCH_CHECK_REVOCATION` | no | `0` to skip status-list lookups. On by default |
 
 A missing required variable makes the server **refuse to start**. It never
 starts unprotected.
+
+Status-list lookups are on by default. To skip them, set `checks.revocation` to `false` in the policy file.
 
 ## What a decision looks like
 

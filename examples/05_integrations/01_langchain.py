@@ -92,7 +92,8 @@ for call in tool_calls:
 
 print("\n   Verifying all tool calls:\n")
 for credential in signed_calls:
-    is_valid, passport = vouch.verify(credential)
+    # Anyone can make a did:key, so the verifier names the agent it trusts.
+    is_valid, passport = vouch.verify(credential, trusted_roots=[agent.did])
     if is_valid and passport:
         args = passport.intent.get("args", {})
         print(f"   OK {passport.action}({json.dumps(args)}) signed by {passport.issuer[:35]}...")

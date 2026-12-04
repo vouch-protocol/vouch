@@ -1,0 +1,33 @@
+{
+  "mcpServers": {
+    "vouch": {
+      "command": "vouch-mcp-signer",
+      "args": ["--policy", "${VOUCH_POLICY}"],
+      "env": {
+        "VOUCH_POLICY": "${VOUCH_POLICY}",
+        "VOUCH_KEY": "${VOUCH_KEY}",
+        "VOUCH_DID": "${VOUCH_DID}"
+      },
+      "variables": [
+        {
+          "name": "VOUCH_POLICY",
+          "title": "Policy file",
+          "description": "Full path to vouch-policy.json, the rules for what this agent may sign. `vouch policy init` writes one.",
+          "link": "https://github.com/vouch-protocol/vouch/tree/main/packages/vouch-mcp-signer"
+        },
+        {
+          "name": "VOUCH_KEY",
+          "title": "Signing key file",
+          "description": "Full path to the agent's key file (the path `vouch init` prints). A path, never the key itself.",
+          "link": "https://github.com/vouch-protocol/vouch/tree/main/packages/vouch-mcp-signer"
+        },
+        {
+          "name": "VOUCH_DID",
+          "title": "Agent DID",
+          "description": "The DID to sign as (`vouch whoami` prints it).",
+          "link": "https://github.com/vouch-protocol/vouch/tree/main/packages/vouch-mcp-signer"
+        }
+      ]
+    }
+  }
+}

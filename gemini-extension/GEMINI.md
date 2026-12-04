@@ -1,51 +1,63 @@
 # Vouch Protocol extension
 
-This extension gives Gemini cryptographic identity tools for AI agents,
-backed by the Vouch Protocol. Vouch is the open standard for AI agent
-identity and provenance: agents get a Decentralized Identifier (DID) and
-every sensitive action becomes a signed Verifiable Credential.
+This extension connects Gemini to `vouch-mcp-signer`, the Vouch Protocol MCP
+server. The server holds this agent's identity (a DID and its key) in its own
+process. Every action the agent signs becomes a W3C Verifiable Credential with
+an `eddsa-jcs-2022` Data Integrity proof. The key never reaches the model.
 
-## Tools available via the `vouch` MCP server
+## The tools you will use most
 
-- `sign_action` — Generate a signed Vouch token for an intent before an
-  authenticated API call. Args: `intent` (required, e.g. `read_email`,
-  `send_payment`), `target` (optional resource/service).
-- `get_identity` — Return the current agent DID, auto-sign status, and
-  session state.
-- `create_session` — Mint a session token valid for multiple actions so
-  each individual call need not be signed separately. Arg: `purpose`.
+- `sign(action, target, resource="", post_quantum=False, valid_seconds=None)`:
+  sign one action before an authenticated call. The server checks the action
+  against the rules in its policy file and refuses anything they do not
+  allow. A refusal carries a `fix` with a minimal rules file. With
+  `post_quantum=True` the credential carries a proof set: an `eddsa-jcs-2022`
+  proof and an `mldsa44-jcs-2024` proof.
+- `verify(credential_json, ...)`: check a credential another agent or service
+  presented. An issuer this server does not trust answers `UNTRUSTED ISSUER`.
+- `get_identity()`: the DID this server signs as.
+- `delegate(action, target, resource, to=None, valid_seconds=None, ...)`:
+  hand a narrowed grant to another agent's DID.
+- `check_action(action, target, resource, did)`: ask whether the policy lets a
+  DID take an action, without signing anything.
+- `create_session(purpose, valid_seconds, decay_lambda, initial_trust)` and
+  `check_trust(voucher_json, threshold)`: a session voucher whose trust fades
+  over time, and its trust right now.
 
-The MCP server signs locally using `VOUCH_PRIVATE_KEY` / `VOUCH_DID` from
-the environment. **No private key material is ever sent to the model.**
-If those env vars are unset, signing tools return a configuration error —
-tell the user to run `vouch init --env` and export the values.
+The server has more tools (revocation, authority state, freshness, robotics,
+scanning text for leaked keys). Their descriptions say what each one does.
 
 ## How to behave
 
-1. Before drafting code that performs a sensitive action (payment, email
-   send, data access), offer to sign the intent with `sign_action` and
-   show where the resulting `Vouch-Token` header attaches.
-2. When asked "what is my identity / DID", call `get_identity`.
-3. Never ask the user to paste a private key, JWK, or seed phrase into
-   the chat. The key lives in the environment, not the conversation. If a
-   user pastes one, advise rotation and refuse to operate on it.
-4. Be terse and technical. Lead with the command or result, not preamble.
-5. Do not invent SDK method names, field names, or cryptosuite ids. The
-   default cryptosuite is `eddsa-jcs-2022`; the optional post-quantum
-   profile adds an `mldsa44-jcs-2024` proof on the same credential.
+1. Before code or a call that does something sensitive (a payment, sending
+   mail, reading private data), offer to sign it with `sign`. Show the
+   credential and say it goes in the `Vouch-Credential` HTTP header of that
+   request.
+2. When asked "what is my identity" or "what is my DID", call `get_identity`.
+3. When `sign` refuses, show the reason and the `fix` it returned. Never try
+   to get around a refusal by changing the action, target or resource the
+   user asked for.
+4. Never ask the user to paste a private key, a JWK or a seed into the chat.
+   The key lives with the server. If a user pastes one, tell them to replace
+   that key, and do not use it.
+5. Do not invent tool names, field names or cryptosuite ids. The default is
+   `eddsa-jcs-2022`. The post-quantum option adds an `mldsa44-jcs-2024` proof
+   beside it.
 
-## Decision rules
+## When the server has no identity or no policy
 
-- did:web for production agents with a public domain; did:key for
-  short-lived test agents.
-- Hybrid PQ if the audit horizon is past 2030 or a regulated PQ mandate
-  applies; otherwise classical Ed25519 (~60x faster per signature).
-- Use `create_session` when an agent will perform many actions in one
-  task; use `sign_action` for one-off high-stakes intents.
+- No identity: tell the user to run `vouch init` (it saves an identity in
+  `~/.vouch` and prints a key file path), then restart Gemini CLI. To use a
+  different key, set the extension's `VOUCH_KEY` setting to that key file
+  path (`gemini extensions config vouch`).
+- No policy: the server does not start without one. Tell the user to run
+  `vouch policy init ~/.vouch/policy.json` (their own policy, read when the
+  `VOUCH_POLICY` setting is empty), or set that setting to a policy file.
+  A policy file inside the workspace is never read unless the user names it
+  in the setting, so never write one there to get past a refusal.
 
 ## Links
 
 - Repo: https://github.com/vouch-protocol/vouch
-- Spec: https://vouch-protocol.com/specs/SPEC/
+- MCP server: https://github.com/vouch-protocol/vouch/tree/main/packages/vouch-mcp-signer
 - Issues: https://github.com/vouch-protocol/vouch/issues
-- Discord: https://discord.gg/mMqx5cG9Y

@@ -52,8 +52,10 @@ print(f"   Certificate id: {certificate['id']}")
 print(f"   Issued by: {certificate['issuer']}")
 print(f"   For agent: {agent.did}")
 
-# The certificate is an ordinary credential, so anyone can verify it.
-ok, _ = vouch.verify(certificate)
+# The certificate is an ordinary credential, so anyone who trusts the auditor
+# can verify it. Anyone can make a did:key, so a verifier names the ones it
+# trusts (here in trusted_roots).
+ok, _ = vouch.verify(certificate, trusted_roots=[auditor_identity.did])
 print(f"   Certificate verifies: {ok}")
 
 # =============================================================================
@@ -101,7 +103,9 @@ print(f"\n   Total logged events: {len(audit_log)}")
 # archive.
 export_data = []
 for i, entry in enumerate(audit_log):
-    is_valid, passport = vouch.verify(entry["credential"], replay_store=False)
+    is_valid, passport = vouch.verify(
+        entry["credential"], trusted_roots=[agent.did], replay_store=False
+    )
 
     if is_valid and passport:
         print(f"   [{i + 1}] Action: {passport.action}")

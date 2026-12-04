@@ -73,10 +73,14 @@ def main() -> None:
     print(f" Multikey:  {multikey[:20]}... (z-prefixed base58btc)")
 
     # ------------------------------------------------------------------
-    # Case 4: No key passed. A did:key issuer is verified from its DID alone.
+    # Case 4: No key passed. A did:key issuer is verified from its DID once
+    # the verifier names that DID (anyone can make a did:key, so one nobody
+    # named is refused).
     # ------------------------------------------------------------------
-    is_valid, _ = vouch.verify(issue())
-    print(f"\nCase 4 (key from the did:key): valid={is_valid}")
+    unnamed = vouch.verify(issue())
+    print(f"\nCase 4 (did:key nobody named): valid={unnamed.valid} ({unnamed.reason})")
+    is_valid, _ = vouch.verify(issue(), trusted_roots=[issuer.did])
+    print(f"Case 4 (key from the named did:key): valid={is_valid}")
 
 
 if __name__ == "__main__":

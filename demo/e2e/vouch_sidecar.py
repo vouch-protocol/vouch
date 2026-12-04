@@ -5,10 +5,11 @@ never imports a private key, never touches signing code, and never links the
 Vouch SDK. It holds one handle to this sidecar and calls ``sign`` / ``verify``
 over the Model Context Protocol.
 
-The sidecar itself is the published ``vouch-mcp`` server, run as a separate
-child process. The private key is placed in that child's environment and stays
-there. A prompt-injected model in the agent process cannot exfiltrate a key it
-never holds.
+The sidecar itself is the published ``vouch-mcp-signer`` server, run as a
+separate child process. The key is written to a key file only that child is
+pointed at (``VOUCH_KEY``), and the child signs only what its policy file
+allows (``--policy``). A prompt-injected model in the agent process cannot
+exfiltrate a key it never holds.
 
 Everything below is protocol plumbing you write once. Compare its size to
 ``agent.py`` to see the real integration cost.
@@ -16,10 +17,12 @@ Everything below is protocol plumbing you write once. Compare its size to
 
 from __future__ import annotations
 
+import json
 import os
 import sys
+import tempfile
 from contextlib import AsyncExitStack
-from typing import Optional
+from typing import Any, Dict, Optional
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -28,33 +31,50 @@ from mcp.client.stdio import stdio_client
 class VouchSidecar:
     """An async handle to a Vouch signing sidecar spoken to over MCP (stdio).
 
-    Use as an async context manager. On enter it launches the ``vouch-mcp``
-    server as a child process with the private key in *that* process's
-    environment, then opens an MCP session to it.
+    Use as an async context manager. On enter it writes the identity's key file
+    and a policy file into a private temporary folder, launches the
+    ``vouch-mcp-signer`` server as a child process pointed at them
+    (``VOUCH_KEY`` and ``--policy``), then opens an MCP session to it.
     """
 
-    def __init__(self, private_key_jwk: str, did: str) -> None:
-        # These are handed to the child process only. The agent code that
-        # imports this class receives a VouchSidecar instance, never these.
-        self._private_key_jwk = private_key_jwk
-        self._did = did
+    def __init__(self, identity: Any, rules: Dict[str, Any]) -> None:
+        # The identity (a vouch.keys.KeyPair) goes to the key file the child
+        # reads. The agent code that imports this class receives a
+        # VouchSidecar instance, never the key.
+        self._identity = identity
+        self._rules = rules
         self._stack: Optional[AsyncExitStack] = None
         self._session: Optional[ClientSession] = None
 
     async def __aenter__(self) -> "VouchSidecar":
-        # The key lives only in the child's env. We inherit the parent env so
-        # the child can find Python and the vouch package, then add the secret.
-        child_env = {
-            **os.environ,
-            "VOUCH_PRIVATE_KEY": self._private_key_jwk,
-            "VOUCH_DID": self._did,
+        from vouch.keys import keyfile
+
+        self._stack = AsyncExitStack()
+        folder = self._stack.enter_context(tempfile.TemporaryDirectory(prefix="vouch-demo-"))
+        os.chmod(folder, 0o700)
+        key_path = os.path.join(folder, "agent.key.json")
+        keyfile.save(key_path, keyfile.from_key_pair(self._identity))
+        policy_path = os.path.join(folder, "vouch-policy.json")
+        policy = {
+            "version": 1,
+            "rules": [{"did": self._identity.did, "allow": self._rules["allow"]}],
         }
+        fd = os.open(policy_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(policy, handle)
+        # The child inherits the parent env so it finds Python and the vouch
+        # package; the key file path is the only key setting it gets.
+        child_env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+        child_env.update(
+            VOUCH_KEY=key_path,
+            VOUCH_DID=self._identity.did,
+            VOUCH_DIR=os.path.join(folder, "vouch-dir"),
+        )
         params = StdioServerParameters(
             command=sys.executable,
-            args=["-m", "vouch.servers.mcp_signer"],
+            args=["-m", "vouch.servers.mcp_signer", "--policy", policy_path],
             env=child_env,
         )
-        self._stack = AsyncExitStack()
         # Send the child's server logs to nowhere so the demo output stays clean.
         errlog = open(os.devnull, "w")
         self._stack.callback(errlog.close)

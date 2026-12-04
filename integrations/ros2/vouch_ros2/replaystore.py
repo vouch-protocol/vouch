@@ -1,0 +1,317 @@
+"""
+A replay store that survives a restart, for the action gate.
+
+The gate accepts each signed action request once. An in-memory store forgets
+every request it has seen when the gate restarts, so a request captured off
+the ROS graph could be sent again after a restart and still be inside its
+short validity window. :class:`FileReplayStore` keeps the same memory in a
+small append-only file instead: each accepted request adds one line, and the
+file is read back when the gate starts.
+
+Each line is a JSON object ``{"k": <SHA-256 of the replay key>, "u": <keep
+until, epoch seconds>}``.
+
+The store stays small while the gate runs. Entries past their keep-until time
+are dropped from memory as new requests come in, and once the file holds more
+dead lines than live ones it is rewritten with the live ones only. It never
+holds more than ``max_entries`` live requests: past that it refuses new ones
+(:class:`vouch.replay.NonceStoreFullError`) rather than forget a live one.
+
+Only one gate may use a store at a time: it holds an exclusive lock on
+``<path>.lock`` for as long as it is open.
+
+Plain Python, no ROS, so it is unit testable off-robot.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import heapq
+import json
+import math
+import os
+import tempfile
+import threading
+import time
+from typing import Callable, Dict, List, Optional, Tuple, Union
+
+from vouch.replay import NonceStoreError, NonceStoreFullError, NonceTrackerInterface
+
+try:  # pragma: no cover - fcntl is missing only on Windows
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
+
+#: Most live entries a store holds by default.
+DEFAULT_MAX_ENTRIES = 1_000_000
+#: A file is rewritten once it holds this many dead lines and more dead than live.
+COMPACT_AFTER_DEAD_LINES = 1024
+
+_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+
+
+def _hashed(key: str) -> str:
+    if not isinstance(key, str) or not key:
+        raise NonceStoreError("a replay key is a non-empty string")
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def _seconds(value: Union[int, float], what: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise NonceStoreError(f"{what} is a number of seconds since the epoch")
+    number = float(value)
+    if not math.isfinite(number):
+        raise NonceStoreError(f"{what} must be finite")
+    return number
+
+
+class FileReplayStore(NonceTrackerInterface):
+    """
+    Remembers accepted requests in a file, so a restart does not forget them.
+
+    ``path`` is created if it does not exist (readable by its owner only); a
+    path that is a symbolic link is refused. A line the gate cannot read in
+    the middle of the file means the file was changed by something else, so
+    the store refuses to start rather than guess. A cut-off last line (a
+    crash or a full disk during a write) is dropped.
+
+    A write that fails raises :class:`vouch.replay.NonceStoreError`, which the
+    verifier turns into a refusal: a request is accepted only once it is on
+    disk. Each record is one ``write`` call, and a half-written last line is
+    cut back to the last whole line before the next record, so a record never
+    lands on a half line.
+
+    Call :meth:`close` to release the lock (a process that exits releases it
+    too).
+    """
+
+    def __init__(
+        self,
+        path: str,
+        *,
+        clock: Optional[Callable[[], float]] = None,
+        max_entries: int = DEFAULT_MAX_ENTRIES,
+    ) -> None:
+        if not path:
+            raise NonceStoreError("a file replay store needs a path")
+        if isinstance(max_entries, bool) or not isinstance(max_entries, int) or max_entries < 1:
+            raise NonceStoreError("max_entries must be a positive integer")
+        self.path = path
+        self.max_entries = max_entries
+        self._clock = clock or time.time
+        self._lock = threading.Lock()
+        self._entries: Dict[str, float] = {}
+        # (keep until, key), so expired entries come off in expiry order.
+        self._expiries: List[Tuple[float, str]] = []
+        self._lines = 0
+        self._fd: Optional[int] = None
+        self._lock_fd: Optional[int] = None
+        self._take_lock()
+        try:
+            self._load()
+        except BaseException:
+            self.close()
+            raise
+
+    # -- startup -------------------------------------------------------------
+
+    def _take_lock(self) -> None:
+        directory = os.path.dirname(os.path.abspath(self.path))
+        try:
+            os.makedirs(directory, exist_ok=True)
+            self._lock_fd = os.open(f"{self.path}.lock", os.O_RDWR | os.O_CREAT | _NOFOLLOW, 0o600)
+        except OSError as exc:
+            raise NonceStoreError(
+                f"cannot open the replay store lock {self.path}.lock: {exc}"
+            ) from exc
+        if fcntl is None:  # pragma: no cover
+            return
+        try:
+            fcntl.flock(self._lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            os.close(self._lock_fd)
+            self._lock_fd = None
+            raise NonceStoreError(
+                f"the replay store {self.path} is in use by another gate: two gates "
+                "sharing one store could each accept the same request"
+            ) from exc
+
+    def _load(self) -> None:
+        moment = self._clock()
+        if os.path.islink(self.path):
+            raise NonceStoreError(f"the replay store {self.path} is a symbolic link")
+        try:
+            fd = os.open(self.path, os.O_RDONLY | _NOFOLLOW)
+        except FileNotFoundError:
+            lines: List[str] = []
+        except OSError as exc:
+            raise NonceStoreError(f"cannot read the replay store {self.path}: {exc}") from exc
+        else:
+            with os.fdopen(fd, "rb") as handle:
+                lines = handle.read().decode("utf-8", errors="replace").split("\n")
+        # The text after the last newline is either empty or a cut-off write.
+        complete = lines[:-1] if lines else []
+        for number, line in enumerate(complete, start=1):
+            if not line.strip():
+                continue
+            key, until = self._parse(line, number)
+            if until >= moment and until > self._entries.get(key, -math.inf):
+                self._entries[key] = until
+        self._rewrite()
+
+    def _parse(self, line: str, number: int) -> Tuple[str, float]:
+        try:
+            record = json.loads(line)
+            key = record["k"]
+            until = _seconds(record["u"], "keep-until")
+        except (ValueError, KeyError, TypeError, NonceStoreError, RecursionError) as exc:
+            raise NonceStoreError(
+                f"replay store {self.path} line {number} is not a replay entry; "
+                "refusing to start on a store that was changed"
+            ) from exc
+        if not isinstance(key, str) or len(key) != 64:
+            raise NonceStoreError(f"replay store {self.path} line {number} has a malformed key")
+        return key, until
+
+    def _rewrite(self) -> None:
+        """Write the live entries to a fresh file and put it in place."""
+        directory = os.path.dirname(os.path.abspath(self.path))
+        temp: Optional[str] = None
+        try:
+            # mkstemp: a new, unpredictable name, created exclusively (O_EXCL),
+            # so a link planted next to the store is never written through.
+            fd, temp = tempfile.mkstemp(
+                prefix=f".{os.path.basename(self.path)}.", suffix=".tmp", dir=directory
+            )
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                for key, until in self._entries.items():
+                    handle.write(json.dumps({"k": key, "u": until}) + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp, self.path)
+            temp = None
+        except OSError as exc:
+            raise NonceStoreError(f"cannot write the replay store {self.path}: {exc}") from exc
+        finally:
+            if temp is not None:
+                try:
+                    os.remove(temp)
+                except OSError:
+                    pass
+        self._expiries = [(until, key) for key, until in self._entries.items()]
+        heapq.heapify(self._expiries)
+        self._lines = len(self._entries)
+        self._reopen()
+
+    def _reopen(self) -> None:
+        if self._fd is not None:
+            os.close(self._fd)
+            self._fd = None
+        try:
+            self._fd = os.open(self.path, os.O_RDWR | os.O_APPEND | _NOFOLLOW)
+        except OSError as exc:
+            raise NonceStoreError(f"cannot open the replay store {self.path}: {exc}") from exc
+
+    # -- while running ---------------------------------------------------------
+
+    def _prune(self, moment: float) -> None:
+        while self._expiries and self._expiries[0][0] < moment:
+            until, key = heapq.heappop(self._expiries)
+            if self._entries.get(key) == until:
+                del self._entries[key]
+
+    def _heal_tail(self) -> None:
+        """Cut a half-written last line (left by a failed write) back to the
+        last newline, so the next record starts on a line of its own."""
+        assert self._fd is not None
+        size = os.fstat(self._fd).st_size
+        if size == 0 or os.pread(self._fd, 1, size - 1) == b"\n":
+            return
+        end = size
+        while end > 0:
+            start = max(0, end - 4096)
+            chunk = os.pread(self._fd, end - start, start)
+            cut = chunk.rfind(b"\n")
+            if cut >= 0:
+                os.ftruncate(self._fd, start + cut + 1)
+                return
+            end = start
+        os.ftruncate(self._fd, 0)
+
+    def _append(self, stored: str, until: float) -> None:
+        assert self._fd is not None
+        record = (json.dumps({"k": stored, "u": until}) + "\n").encode("utf-8")
+        try:
+            self._heal_tail()
+            before = os.fstat(self._fd).st_size
+            written = os.write(self._fd, record)
+            if written != len(record):
+                os.ftruncate(self._fd, before)
+                raise OSError("short write")
+            os.fsync(self._fd)
+        except OSError as exc:
+            raise NonceStoreError(f"cannot write the replay store {self.path}: {exc}") from exc
+        self._lines += 1
+
+    def check_and_mark_sync(
+        self, key: str, expires_at: Union[int, float], now: Optional[float] = None
+    ) -> bool:
+        """Record ``key`` until ``expires_at``; False when it was already recorded."""
+        stored = _hashed(key)
+        until = _seconds(expires_at, "expires_at")
+        with self._lock:
+            if self._fd is None:
+                raise NonceStoreError(f"the replay store {self.path} is closed")
+            moment = self._clock() if now is None else _seconds(now, "now")
+            self._prune(moment)
+            current = self._entries.get(stored)
+            if current is not None and moment <= current:
+                return False
+            if until < moment:
+                return True
+            if len(self._entries) >= self.max_entries:
+                raise NonceStoreFullError("replay store is full of live entries")
+            dead = self._lines - len(self._entries)
+            if dead >= COMPACT_AFTER_DEAD_LINES and dead > len(self._entries):
+                self._rewrite()
+            self._append(stored, until)
+            self._entries[stored] = until
+            heapq.heappush(self._expiries, (until, stored))
+            return True
+
+    def close(self) -> None:
+        """Close the file and release the lock."""
+        with self._lock:
+            if self._fd is not None:
+                os.close(self._fd)
+                self._fd = None
+            if self._lock_fd is not None:
+                os.close(self._lock_fd)
+                self._lock_fd = None
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+    async def check_and_mark(
+        self, key: str, expires_at: Union[int, float], now: Optional[float] = None
+    ) -> bool:
+        return self.check_and_mark_sync(key, expires_at, now)
+
+    async def is_used(self, jti: str) -> bool:
+        with self._lock:
+            until = self._entries.get(_hashed(jti))
+            return until is not None and self._clock() <= until
+
+    async def mark_used(self, jti: str, expires_at: int) -> None:
+        self.check_and_mark_sync(jti, expires_at)
+
+    async def cleanup_expired(self) -> int:
+        with self._lock:
+            before = len(self._entries)
+            self._prune(self._clock())
+            if len(self._entries) != before:
+                self._rewrite()
+            return before - len(self._entries)
+
+
+__all__ = ["FileReplayStore", "DEFAULT_MAX_ENTRIES"]

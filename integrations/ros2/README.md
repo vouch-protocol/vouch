@@ -1,61 +1,159 @@
-# vouch_ros2 - the Vouch accountability loop as a ROS 2 node
+# vouch_ros2: the Vouch Protocol action gate for ROS 2
 
-> **Status: unbuilt - not yet verified against a ROS runtime.** The package is
-> complete and its decision logic is covered by tests that need neither ROS nor
-> a robot, but `colcon build`, `ros2 launch` and `ros2 run` have not been
-> executed against it. A first real build should confirm: dotted parameter
-> names (`scope.max_force_n`) declaring and reading back under rclpy, the
-> `ParameterValue(..., value_type=...)` coercion in the launch file, the
-> nested-YAML to dotted-parameter mapping, and transient-local QoS delivering
-> the startup attestation to late joiners. Treat it as reviewed source, not as
-> a running node, until that has happened.
+`vouch_ros2` is a ROS 2 node that sits between a planner and a robot's
+actuators. The planner proposes an action. The gate decides whether it may
+move the robot. Only actions the gate allows reach the actuator topic.
 
-`vouch_ros2` puts the Vouch accountability loop between a planner and a robot's
-actuators. It is the ROS 2 packaging of
-[`examples/robotics_vla_accountability_loop.py`](../../examples/robotics_vla_accountability_loop.py):
+It is the ROS 2 packaging of
+[`examples/robotics_vla_accountability_loop.py`](../../examples/robotics_vla_accountability_loop.py).
+For each proposed action, the gate does this, in order:
 
-1. **Provenance on load.** On startup the node signs a
-   `ModelProvenanceAttestation` recording the planner/model, weights hash,
-   safety policy and config in use, and publishes it latched on
-   `vouch/provenance`.
-2. **Pre-actuation scope gate.** Every action the planner proposes is checked
-   with `check_physical_action` against a signed `PhysicalCapabilityScope`
-   *before* it can reach the actuators. Only allowed actions are republished on
-   the actuator topic; deny reasons go out on a separate topic and nothing
-   actuates.
-3. **Tamper-evident black box.** Every decision, allowed or denied, is appended
-   to an encrypted, hash-linked `BlackBoxLog`. Anyone can verify the chain;
-   only a key holder can read the payloads.
+1. **Checks the request is signed.** Each proposed action arrives as a signed
+   action request: a Vouch Protocol credential from a planner you trust, or
+   from a planner holding a grant from an operator you trust. The gate refuses
+   a request that was changed after signing, one signed by a key it does not
+   trust, one that has expired or is valid for too long, one signed for a
+   different robot, and one it has already seen.
+2. **Checks the action is inside the robot's physical scope.** Force, speed,
+   speed near people, allowed zones and shift hours, checked with
+   `check_physical_action` against a `PhysicalCapabilityScope`.
+3. **Records the decision.** Every decision, allowed or denied, goes into an
+   encrypted, hash-linked black box. Anyone can check the chain was not
+   edited. Only the key holder can read the entries.
+
+On startup the gate also signs a `ModelProvenanceAttestation` (the planner
+model, weights hash, safety policy and config in use) and publishes it on a
+latched topic, so anything that joins later can see what is running.
 
 ```
   planner ──▶ /planner/proposed_action ──▶ ┌──────────────────┐ ──▶ /actuator/action ──▶ actuators
-                                           │ vouch_action_gate│ ──▶ /vouch/denials
-                                           │  scope gate      │ ──▶ /vouch/provenance   (latched)
-                                           └──────────────────┘ ──▶ /vouch/blackbox_head (latched)
+             (signed action requests)      │ vouch_action_gate│ ──▶ /vouch/denials
+                                           │ request check    │ ──▶ /vouch/provenance   (latched)
+                                           │ scope check      │ ──▶ /vouch/blackbox_head (latched)
+                                           └──────────────────┘
                                                     │
                                                     ▼
                                             black box (JSONL)
 ```
 
-## Why ROS 2 Jazzy
+## Tested on a real ROS 2 graph
 
-This package targets **ROS 2 Jazzy Jalisco**. Jazzy's Tier 1 platform is Ubuntu
-24.04 Noble, which is what this repository's container runs. Humble Hawksbill -
-the previous LTS - targets Ubuntu 22.04 Jammy and is not installable on Noble
-without building from source, so Jazzy is the right target here. The package is
-pure `ament_python` with no C++ or `rosidl` code generation and depends only on
-`rclpy` and `std_msgs`, so it should also build unchanged on Humble (22.04) and
-Kilted if you need those.
+Every change to this package runs through
+[`.github/workflows/ros2.yml`](../../.github/workflows/ros2.yml) in the official
+`ros:jazzy` and `ros:humble` containers. The job:
 
-## Message format
+1. builds the `vouch-protocol` wheel from the same commit and installs it;
+2. runs `colcon build` and `colcon test` on this package (the test starts the
+   gate and a test planner as two nodes and checks every decision);
+3. starts the gate with `ros2 launch`, runs the self-test planner against it
+   as a separate process, and checks the output topics: the valid request is
+   allowed, and the tampered, out-of-grant, expired, replayed and
+   untrusted-planner requests are each denied for their own reason. Then a
+   planner the gate does not list drives under an operator's grant: allowed
+   inside the grant, and denied outside it, and when the grant widens the
+   robot, lasts too long, has expired, is revoked, or comes from an operator
+   the gate does not list;
+4. reads the black-box log the gate wrote and checks its hash chain.
 
-Every topic carries `std_msgs/msg/String` whose `data` is a JSON object. This
-keeps the package a pure `ament_python` build with no interface generation, and
-lets you bridge to whatever action type your stack already uses with a small
-adapter node rather than adopting a new `.msg`.
+## Which ROS 2
 
-A proposed action (`proposed_action_topic`) - every field optional; `snake_case`
-or `camelCase` both accepted:
+ROS 2 **Jazzy** (Ubuntu 24.04) and **Humble** (Ubuntu 22.04), both covered by
+the CI job above. The package is pure `ament_python` and depends only on
+`rclpy`, `std_msgs`, `launch`, `launch_ros` and `ament_index_python`, so it
+needs no message generation.
+
+## Install
+
+The gate needs the `vouch-protocol` Python package in the same Python that ROS
+uses. It comes from PyPI, not from the ROS index:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+# Ubuntu 24.04 needs --break-system-packages for a system-wide pip install.
+python3 -m pip install --break-system-packages vouch-protocol
+```
+
+Then build the package in a colcon workspace:
+
+```bash
+mkdir -p ~/robot_ws/src
+cp -r integrations/ros2 ~/robot_ws/src/vouch_ros2
+cd ~/robot_ws
+rosdep install --from-paths src --ignore-src -y
+colcon build --packages-select vouch_ros2
+source install/setup.bash
+```
+
+## Try it in two terminals
+
+The package ships the self-test planner the CI job uses. It is the quickest
+way to see the gate work.
+
+```bash
+# Terminal 1: make the test keys, then start the gate trusting them.
+ros2 run vouch_ros2 vouch_gate_selftest keygen /tmp/planner.json \
+    --operators-out /tmp/operators.json > /tmp/trusted.json
+mkdir -p /tmp/status-lists
+ros2 launch vouch_ros2 vouch_action_gate.launch.py \
+    trusted_planners_json:="$(cat /tmp/trusted.json)" \
+    trusted_operators_json:="$(cat /tmp/operators.json)" \
+    status_list_dir:=/tmp/status-lists
+
+# Terminal 2: send the test requests and see what the gate did.
+ros2 run vouch_ros2 vouch_gate_selftest run --planner /tmp/planner.json \
+    --status-dir /tmp/status-lists
+```
+
+The second command sends thirteen requests, prints one line per request and a
+JSON summary, and exits 0 when every request came out as expected.
+
+## Signing requests from your planner
+
+A request is a Vouch Protocol credential. Its intent says `actuate`, names the
+robot's DID as the target and the gate's resource, and carries the physical
+action under `physicalAction`. Publish its JSON as a `std_msgs/msg/String` on
+the proposed-action topic.
+
+In Python, `sign_action_request` builds one:
+
+```python
+import json
+from vouch import Signer, generate_identity
+from vouch_ros2 import sign_action_request
+
+planner_id = generate_identity()          # a did:key; save it, do not regenerate
+planner = Signer(private_key=planner_id.private_key_jwk, did=planner_id.did)
+
+request = sign_action_request(
+    planner,
+    robot_did="did:web:robot-7.example.com",   # the gate's identity.did
+    action={"action_id": "a-17", "task": "pick up the cup", "force_n": 20.0,
+            "speed_mps": 0.3, "near_humans": True, "zone": "cell-3"},
+    valid_seconds=30,
+)
+publisher.publish(String(data=json.dumps(request)))
+```
+
+The robot's DID is the gate's `identity.did`. If you leave the gate's identity
+empty for a bench run, it makes a new DID each start; read it from the
+`credentialSubject.id` of the attestation on `/vouch/provenance`.
+
+Each action field can be spelt in `snake_case` or `camelCase`, but not both in
+one message: an action that carries `speed_mps` and `speedMps` is refused, and
+so is an empty string, a number that is not finite (NaN, infinity) or a
+`near_humans` that is not `true` or `false`.
+
+A field is optional only when no scope limits it. If the robot's scope or a
+grant sets a cap or a list, the action must say the value it limits: no
+`force_n` under a force cap, no `speed_mps` under a speed cap, no
+`near_humans` under a near-humans speed cap, or no `zone` under a zone list
+is refused with `field_missing: <field>`. An action that says nothing about
+its speed is not slow enough, it is unchecked.
+
+`time_hm` comes from the robot's own clock (`stamp_time_from_clock`, on by
+default). A signed request never chooses the time its shift window is
+checked at; a `time_hm` it carries is ignored.
+
 
 ```json
 {
@@ -69,14 +167,125 @@ or `camelCase` both accepted:
 }
 ```
 
-An **allowed** action is republished verbatim on `allowed_action_topic` with one
-field added, linking it to its black-box entry:
+To tell the gate which planners to trust, set `request.trusted_planners_json`
+to a JSON object that maps each planner DID to its public key (a Multikey or a
+public JWK). A `did:key` carries its own key, so its value can be empty:
 
 ```json
-{ "...": "the planner's own payload", "vouchEntryHash": "u3Qy..." }
+{"did:key:z6Mk...": "", "did:web:planner.example.com": "z6Mk..."}
 ```
 
-A **denied** action publishes on `denial_topic` and reaches no actuator:
+The gate refuses to start while it requires signatures and trusts no planner
+and no operator. For an unsigned bench run you can set
+`request.require_signature` to `false`.
+The gate then accepts the bare action JSON above and logs a warning, because
+any node on the ROS graph could then move the robot.
+
+## Letting a planner in through an operator's grant
+
+Listing every planner on every robot does not scale. A fleet owner or site
+supervisor (an operator) can instead give a planner a grant, and the robot
+only has to trust the operator.
+
+It works like a signed work order. The operator signs a grant that says
+"this planner may drive this robot, at most this fast, in these zones, until
+this time". The planner signs each request under that grant. The gate checks
+the grant chain with the same Vouch Protocol code every SDK uses: it starts at
+the operator, checks every grant's signature and that each one names the next
+signer, and refuses any step that asks for more than the step above it. Only
+then does it look at the planner's own signature.
+
+```python
+from vouch_ros2 import sign_action_request, sign_operator_grant
+
+grant = sign_operator_grant(
+    operator,                                   # the operator's Signer
+    planner_did=planner.get_did(),
+    robot_did="did:web:robot-7.example.com",
+    physical_scope={"maxSpeedMps": 1.0, "allowedZones": ["cell-3"]},
+    allowed_tasks=["pick up the cup", "hand cup to operator"],
+    valid_seconds=8 * 3600,
+)
+# hand the grant to the planner; it signs each request under it
+request = sign_action_request(planner, robot_did="did:web:robot-7.example.com",
+                              action={"task": "pick up the cup", "force_n": 20.0,
+                                      "speed_mps": 0.3, "near_humans": True,
+                                      "zone": "cell-3"},
+                              parent=grant)
+```
+
+On the robot, list the operator in `request.trusted_operators_json` (same
+format as the planner list). The planner does not need to be listed.
+
+The rules the gate adds on top of the chain check:
+
+- **A grant can only narrow the robot.** `physicalScope` (same shape as the
+  robot's scope) and `allowedTasks` in a grant may only tighten what is above
+  them: first the robot's own scope, then each earlier grant in the chain. A
+  grant that asks for more is refused. The action must then fit the robot's
+  scope and every grant's scope.
+- **Grants are short.** A grant valid for longer than
+  `request.max_grant_valid_seconds` (one day by default) is refused. Raise it
+  only if you mean it. The lifetime, the expiry and the robot a grant names
+  are read from the grant the operator signed, never from the copy of its
+  fields the planner sends alongside it.
+- **Revoked grants are refused when the robot can see the list.** A grant that
+  carries a `credentialStatus` is checked against its status list. The gate
+  looks in `request.status_list_dir` first (synced copies, one file per list,
+  named by the SHA-256 of the list's URL), then fetches over HTTPS when
+  `request.fetch_status_lists` is true. A robot that cannot reach the list
+  goes on, and the grant's short lifetime is what limits how long a revoked
+  planner can keep driving it. The black box records which it was.
+
+Each grant failure has one fixed reason on the denial topic:
+
+| Reason | What happened |
+| --- | --- |
+| `grant_operator_not_trusted` | The chain does not start at a listed operator. |
+| `grant_chain_malformed` | The chain or one of its grants cannot be read. |
+| `grant_lifetime_too_long` | A grant is valid for longer than `request.max_grant_valid_seconds`. |
+| `grant_expired` | A grant in the chain has run out. |
+| `grant_not_for_this_robot` | A grant names a different robot. |
+| `grant_chain_invalid` | The chain check failed: a bad signature, a broken link, or a step wider than the one above it. |
+| `grant_scope_malformed` | A grant's `physicalScope` or `allowedTasks` cannot be read. |
+| `grant_widens_scope` | A grant asks for more than the robot or an earlier grant allows. |
+| `grant_revoked` | The grant's status list says it is revoked or suspended. |
+| `grant_status_invalid` | The status list was found but is not signed by the grant's issuer or cannot be read. |
+| `outside_grant` | The action fits the robot but not a grant; the next reasons say which limit. |
+
+## What comes out
+
+An **allowed** action goes out on `allowed_action_topic`: the action as the
+gate checked it, plus its black-box entry hash, the planner DID and the
+request id (and the operator DID, for a request under a grant).
+
+The top level holds only what the gate checked or set: `action_id`, `task`,
+`force_n`, `speed_mps`, `near_humans`, `zone` and `time_hm` (from the robot's
+clock), each once, in `snake_case`, with the value the gate checked, plus the
+`vouch*` keys the gate adds. Every other key the planner sent goes, unchanged,
+under one `extra` object. A key the planner sends that starts with `vouch`, in
+any case, is dropped: only the gate sets those.
+
+**Actuators must read limits only from the top-level `snake_case` fields.**
+Anything under `extra` was not checked. A planner can put `SPEED_MPS`,
+`speed`, `limits.speed_mps` or a look-alike spelling there, and the gate does
+not read any of it.
+
+```json
+{
+  "task": "pick up the cup",
+  "speed_mps": 0.3,
+  "near_humans": true,
+  "zone": "cell-3",
+  "time_hm": "09:30",
+  "extra": { "gripper": "soft" },
+  "vouchEntryHash": "u3Qy...",
+  "vouchPlanner": "did:key:z6Mk...",
+  "vouchRequestId": "urn:uuid:..."
+}
+```
+
+A **denied** action goes out on `denial_topic` and reaches no actuator:
 
 ```json
 {
@@ -86,111 +295,149 @@ A **denied** action publishes on `denial_topic` and reaches no actuator:
   "speedMps": 2.5,
   "nearHumans": true,
   "reasons": ["near_humans speed_exceeded: 2.5 m/s > 0.5 m/s"],
-  "vouchEntryHash": "uJk2..."
+  "vouchEntryHash": "uJk2...",
+  "requestId": "urn:uuid:..."
 }
 ```
 
-An unparsable payload is denied too: the node never actuates a message it could
-not understand.
+A request that fails the signature checks is denied the same way, with
+reasons such as `request refused: the signature does not verify`,
+`request refused: the credential expired`,
+`request refused: this credential was already used`, or
+`planner not trusted: did:key:...`.
+
+The gate remembers each request it accepted in a small file, so a restart
+does not let a captured request in again. The file is
+`request.replay_store_path`, or `<blackbox.log_path>.replay`, or for a robot
+with a fixed `identity.did`, `$ROS_HOME/vouch_ros2/replay-<hash>.jsonl`
+(`~/.ros` when `ROS_HOME` is unset). A robot with a throwaway identity gets a
+new DID each start, so old requests no longer name it; its gate also refuses
+any request signed before it started (`request_predates_gate_start`).
+
+The file never grows past what is live: expired entries are dropped as new
+requests come in, the file is rewritten once most of its lines are dead, and
+past one million live requests the gate refuses new ones rather than forget
+one. Only one gate can use a store at a time (it holds a lock on
+`<file>.lock`), and a store path that is a symbolic link is refused.
+
+A gate on a busy or hostile graph keeps a steady cost per message. It keeps
+running counts and only the newest `blackbox.memory_entries` entries in
+memory, with the full log on disk at `blackbox.log_path`. Denials of messages
+no trusted planner or operator signed are recorded one by one up to
+`request.max_unauthenticated_denials_per_second`; past that each is still
+denied and counted, and the black box records how many in one
+`denials_suppressed` entry. Text a message carries (a task, a request id, an
+issuer) reaches the log and the black box only as plain printable text of
+bounded length; anything else is shown as `<unprintable sha256:...>`. The
+claimed operator of a refused request, and the task, action id and zone of
+any request no trusted signer vouched for, are recorded the same way. When the
+gate stops, denials still counted but not yet written go in as one
+`denials_suppressed` entry.
+
+`blackbox.log_path` holds one chain across restarts: a new run continues from
+the last entry on disk (taking the next sequence number and linking to its
+hash) and starts with its own `provenance_recorded` entry. A last line cut off
+by a crash is removed at start; any other unreadable last line stops the gate.
+Check the whole file, of any size, in constant memory:
+
+```python
+from vouch_ros2.core import verify_blackbox_file
+
+ok, problem, entries, head = verify_blackbox_file("/var/log/robot/blackbox.jsonl")
+```
+
+A message the gate cannot read is denied too: the gate never moves the robot
+on a message it could not understand.
 
 ## Parameters
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
-| `proposed_action_topic` | `planner/proposed_action` | Planner output the gate subscribes to. |
-| `allowed_action_topic` | `actuator/action` | Where allowed actions are republished. |
-| `denial_topic` | `vouch/denials` | Where deny reasons are published. |
+| `proposed_action_topic` | `planner/proposed_action` | Where the planner's signed requests arrive. |
+| `allowed_action_topic` | `actuator/action` | Where allowed actions go. |
+| `denial_topic` | `vouch/denials` | Where deny reasons go. |
 | `provenance_topic` | `vouch/provenance` | Latched startup attestation. |
-| `blackbox_head_topic` | `vouch/blackbox_head` | Latched chain head + allow/deny counts. |
+| `blackbox_head_topic` | `vouch/blackbox_head` | Latched chain head and allow/deny counts. |
 | `queue_depth` | `10` | Pub/sub queue depth. |
-| `scope.max_force_n` | `80.0` | Force cap, newtons. Negative = unbounded. |
-| `scope.max_speed_mps` | `1.5` | Speed cap, m/s. Negative = unbounded. |
-| `scope.max_speed_near_humans_mps` | `0.5` | Slower cap applied when `near_humans`. |
-| `scope.allowed_zones` | `['cell-3']` | Zone ids the robot may act in. Empty = unrestricted. |
+| `scope.max_force_n` | `80.0` | Force cap, newtons. Negative means no cap. |
+| `scope.max_speed_mps` | `1.5` | Speed cap, m/s. Negative means no cap. |
+| `scope.max_speed_near_humans_mps` | `0.5` | Lower speed cap when `near_humans` is true. |
+| `scope.allowed_zones` | `['cell-3']` | Zones the robot may act in. |
 | `scope.shift_windows_json` | `""` | JSON `[{"start":"HH:MM","end":"HH:MM"}]`. |
-| `identity.did` | `""` | Robot DID. |
+| `request.require_signature` | `true` | Accept only signed requests from trusted planners. |
+| `request.trusted_planners_json` | `""` | JSON `{"<planner DID>": "<public key>"}`. |
+| `request.resource` | `ros2:actuator/action` | The resource a request must name. |
+| `request.max_valid_seconds` | `60` | Longest validity window a request may have, at most 43200 (12 hours), so every accepted request is accepted once. |
+| `request.clock_skew_seconds` | `30` | Clock difference allowed when checking windows. |
+| `request.trusted_operators_json` | `""` | JSON `{"<operator DID>": "<public key>"}`: operators whose grants let planners in. |
+| `request.max_grant_valid_seconds` | `86400` | Longest validity window a grant may have. |
+| `request.status_list_dir` | `""` | Synced copies of status lists, read before the network. |
+| `request.fetch_status_lists` | `true` | Fetch a status list over HTTPS when no copy is on disk. |
+| `request.max_unauthenticated_denials_per_second` | `50.0` | Denials of requests no trusted signer signed, recorded one by one per second (bursts of twice that); past it they are counted in one `denials_suppressed` entry. |
+| `request.replay_store_path` | `""` | File that remembers accepted requests across restarts (see above for the default). |
+| `identity.did` | `""` | The robot's DID. |
 | `identity.private_key_jwk` | `""` | Ed25519 private key JWK that signs the attestation. |
-| `blackbox.key_hex` | `""` | 32-byte AES-256 key, 64 hex chars. |
-| `blackbox.key_file` | `""` | File holding that hex key instead. |
-| `blackbox.log_path` | `""` | Append each entry as JSONL here. |
-| `model.name` | `unnamed-planner` | The planner/model being gated. |
+| `identity.private_key_file` | `""` | A file holding that JWK instead (keep it `0600`). |
+| `blackbox.key_hex` | `""` | 32-byte AES-256 key, as 64 hex characters. |
+| `blackbox.key_file` | `""` | A file holding that hex key instead. |
+| `blackbox.log_path` | `""` | Append each black-box entry here as JSONL. |
+| `blackbox.memory_entries` | `1000` | Black-box entries and decisions kept in memory; the full log is at `blackbox.log_path`. |
+| `model.name` | `unnamed-planner` | The planner model being gated. |
 | `model.version` | `""` | Model version. |
 | `model.weights_hash` | `""` | Multibase SHA-256 of the weights. |
-| `model.weights_file` | `""` | Hash this artifact instead of supplying the digest. |
-| `model.safety_policy` | `""` | Active safety-policy id or hash. |
-| `model.config_json` | `{}` | Runtime config; its JCS SHA-256 goes in the attestation. |
-| `stamp_time_from_clock` | `false` | Stamp untimed actions from the ROS clock, so shift windows bite. |
+| `model.weights_file` | `""` | Hash this file instead of giving the digest. |
+| `model.safety_policy` | `""` | Active safety policy id or hash. |
+| `model.config_json` | `{}` | Runtime config; its hash goes in the attestation. |
+| `stamp_time_from_clock` | `true` | Stamp every action with the robot's wall clock (UTC, never the ROS clock, which `use_sim_time` hands to `/clock`); a signed request never picks its own time. The node refuses to start with shift windows and this off. |
 
-The scope must bound **at least one** dimension. A gate with an entirely empty
-scope would allow everything, so the node refuses to start rather than pretend
-to enforce.
+The scope must limit at least one thing. A gate with an empty scope would
+allow everything, so the node refuses to start instead.
 
-Leaving `identity.*`, `blackbox.*` or `model.weights_*` empty is allowed for a
-bench run - the node generates ephemeral key material and logs a warning for
-each - but nothing signed with an ephemeral key is verifiable once the process
-exits. Configure them for anything real.
+Leaving `identity.*`, `blackbox.*` or `model.weights_*` empty is fine for a
+bench run. The node makes throwaway keys and logs a warning for each, but
+nothing signed with a throwaway key can be checked after the process exits.
+Set them for anything real.
 
-## Build
+[`config/gate_params.yaml`](config/gate_params.yaml) shows every parameter
+with comments.
 
-`vouch_ros2` needs the `vouch-protocol` Python distribution in the same
-interpreter ROS uses. It is on PyPI, not in the ROS index:
+## Running it
 
-```bash
-# ROS 2 Jazzy on Ubuntu 24.04 Noble
-source /opt/ros/jazzy/setup.bash
-python3 -m pip install --break-system-packages vouch-protocol
-```
-
-Then build it like any ament_python package. The package root is this
-directory, so symlink or copy it into a colcon workspace's `src/`:
+With a parameter file:
 
 ```bash
-mkdir -p ~/robot_ws/src
-ln -s "$(pwd)/integrations/ros2" ~/robot_ws/src/vouch_ros2
-
-cd ~/robot_ws
-colcon build --packages-select vouch_ros2 --symlink-install
-source install/setup.bash
+ros2 launch vouch_ros2 vouch_action_gate.launch.py params_file:=my_gate.yaml
 ```
 
-## Run
+Or with launch arguments on top of the file. Each argument is the parameter
+name with the dots turned into underscores (`scope.max_speed_mps` becomes
+`max_speed_mps`, `request.trusted_planners_json` becomes
+`trusted_planners_json`). An argument you leave out keeps the value from the
+file.
+
+Keys are never launch arguments: launch writes its overrides to a parameter
+file and arguments show up in process listings. Pass a path to a file you
+keep `0600` instead (`robot_private_key_file:=`, `blackbox_key_file:=`), or
+put the key in your own `params_file`. Launch refuses `robot_private_key_jwk`
+and `blackbox_key_hex`, and deletes its overrides file when it shuts down.
 
 ```bash
 ros2 launch vouch_ros2 vouch_action_gate.launch.py \
-    proposed_action_topic:=/planner/proposed_action \
-    allowed_action_topic:=/actuator/action \
-    max_speed_near_humans_mps:=0.5 \
-    allowed_zones:="['cell-3']" \
+    trusted_planners_json:='{"did:key:z6Mk...": ""}' \
+    allowed_zones:="['cell-3', 'cell-4']" \
     model_name:="Gemini Robotics ER 2" \
     blackbox_log_path:=/var/log/robot/blackbox.jsonl
 ```
 
-or without launch:
+Without launch:
 
 ```bash
-ros2 run vouch_ros2 vouch_action_gate --ros-args \
-    --params-file src/vouch_ros2/config/gate_params.yaml
+ros2 run vouch_ros2 vouch_action_gate --ros-args --params-file my_gate.yaml
 ```
 
-Poke it by hand:
+## Checking a black box afterwards
 
-```bash
-# allowed: inside the envelope
-ros2 topic pub --once /planner/proposed_action std_msgs/msg/String \
-  '{data: "{\"task\": \"pick up the cup\", \"force_n\": 20.0, \"speed_mps\": 0.3, \"near_humans\": true, \"zone\": \"cell-3\"}"}'
-
-# denied: over the near-human speed cap
-ros2 topic pub --once /planner/proposed_action std_msgs/msg/String \
-  '{data: "{\"task\": \"sprint to the dock\", \"speed_mps\": 2.5, \"near_humans\": true, \"zone\": \"cell-3\"}"}'
-
-ros2 topic echo /actuator/action      # only the allowed one appears
-ros2 topic echo /vouch/denials        # the deny reason appears here
-ros2 topic echo /vouch/provenance     # the signed startup attestation
-```
-
-## Verifying a black box afterwards
-
-`blackbox.log_path` is JSONL, one entry per line, and the chain is verifiable
+`blackbox.log_path` is JSONL, one entry per line. The chain can be checked
 without the encryption key:
 
 ```python
@@ -198,7 +445,7 @@ import json
 from vouch.profiles.robotics import open_entry, verify_blackbox_chain
 
 entries = [json.loads(line) for line in open("blackbox.jsonl")]
-print(verify_blackbox_chain(entries))          # (True, None) unless tampered
+print(verify_blackbox_chain(entries))          # (True, None) unless edited
 
 key = bytes.fromhex(open("blackbox.key").read().strip())
 for entry in entries:
@@ -207,36 +454,40 @@ for entry in entries:
 
 ## Tests
 
-The gating, provenance, black-box and parameter logic lives in
-`vouch_ros2/core.py` and `vouch_ros2/params.py`, both plain Python with no ROS
-imports - `vouch_ros2/node.py` is a thin rclpy shell over them and imports
-rclpy guarded. So the loop is testable with pytest alone, with no ROS install
-and no physical robot:
+There are three layers:
 
-```bash
-# from the repository root
-python -m pytest tests/test_ros2_action_gate.py -v
-```
+- **No ROS needed.** All the decisions live in `vouch_ros2/core.py` and
+  `vouch_ros2/params.py`, plain Python. `vouch_ros2/node.py` only moves
+  messages in and out. From the repository root:
 
-The tests live in the repository's top-level `tests/` directory, matching the
-rest of this repo (`pyproject.toml` sets `testpaths = ["tests"]`). They cover
-the allow/deny decisions, the signed attestation, the hash chain and its
-tamper-detection, the parameter surface, and - statically - the manifest,
-entry point and launch file that only a real `colcon build` could exercise.
+  ```bash
+  python -m pytest tests/test_ros2_action_gate.py -v
+  ```
+
+  These cover signed requests (valid, tampered, untrusted, expired, replayed,
+  too long, wrong robot, wrong resource), operator grants (valid, narrowed,
+  widened, sub-grant widened, too long, expired, forged, tampered, revoked,
+  unreachable list, list signed by someone else, unlisted operator), the
+  scope checks, the attestation, the black box, the parameters, the launch
+  file and the package files.
+- **`colcon test`** runs [`test/test_gate_graph.py`](test/test_gate_graph.py):
+  the gate and the self-test planner as two nodes on a real graph.
+- **The CI job** also starts the gate with `ros2 launch` and drives it from a
+  separate process, as described at the top.
 
 ## Using the core without ROS
 
-Nothing in `vouch_ros2.core` needs ROS, so the same gate can front any control
-stack:
+Nothing in `vouch_ros2.core` needs ROS, so the same gate can sit in front of
+any control stack:
 
 ```python
 from vouch_ros2 import core_from_params, defaults
 
 params = defaults()
-params["model.name"] = "Gemini Robotics ER 2"
+params["request.trusted_planners_json"] = '{"did:key:z6Mk...": ""}'
 gate, info = core_from_params(params)
 
-decision = gate.evaluate({"task": "sprint", "speed_mps": 2.5, "near_humans": True})
+decision = gate.evaluate(signed_request_json)
 if decision.allowed:
     actuate(decision.actuator_payload())
 else:
@@ -245,4 +496,4 @@ else:
 
 ## License
 
-Apache-2.0, same as the rest of the Vouch Protocol repository.
+Apache-2.0, the same as the rest of the Vouch Protocol repository.

@@ -1,10 +1,11 @@
 {
   "mcpServers": {
     "vouch": {
-      "command": "vouch-mcp",
+      "command": "vouch-mcp-signer",
+      "args": ["--policy", "/path/to/vouch-policy.json"],
       "env": {
-        "VOUCH_DID": "did:web:your-agent.example.com",
-        "VOUCH_PRIVATE_KEY": "PASTE_YOUR_PRIVATE_KEY_JWK_JSON_STRING"
+        "VOUCH_DID": "did:key:PASTE_YOUR_DID",
+        "VOUCH_KEY": "/path/to/your-key-file.json"
       }
     }
   }

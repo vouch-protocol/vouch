@@ -1,4 +1,4 @@
-# Example parameters for the vouch_action_gate node.
+# Example parameters for the vouch_action_gate node (Vouch Protocol action gate).
 #
 #   ros2 launch vouch_ros2 vouch_action_gate.launch.py params_file:=gate_params.yaml
 #   ros2 run vouch_ros2 vouch_action_gate --ros-args --params-file gate_params.yaml
@@ -23,17 +23,21 @@
       max_speed_mps: 1.5
       max_speed_near_humans_mps: 0.5
       allowed_zones: ["cell-3"]
-      # JSON, because ROS 2 parameters have no list-of-dict type. Checked only
-      # when an action carries a time (or stamp_time_from_clock is true).
-      shift_windows_json: '[{"start": "06:00", "end": "18:00"}]'
+      # JSON, because ROS 2 parameters have no list-of-dict type, for example
+      # '[{"start": "06:00", "end": "18:00"}]' (UTC). Checked against the
+      # robot's own clock, so it needs stamp_time_from_clock: true.
+      shift_windows_json: ""
 
     # --- robot key material -------------------------------------------------
-    # The Ed25519 key that signs the provenance attestation. Leave both empty
-    # for a bench run and the node generates an ephemeral identity, logging a
-    # warning: nothing signed with it is verifiable after the process exits.
+    # The Ed25519 key that signs the provenance attestation, inline or in a
+    # file (a file keeps it out of parameter dumps; keep it 0600). Leave all
+    # empty for a bench run and the node generates an ephemeral identity,
+    # logging a warning: nothing signed with it is verifiable after the
+    # process exits.
     identity:
       did: ""
       private_key_jwk: ""
+      private_key_file: ""
 
     # --- black box ----------------------------------------------------------
     # 32-byte AES-256 key as 64 hex chars, inline or in a file. Anyone can
@@ -42,6 +46,8 @@
       key_hex: ""
       key_file: ""
       log_path: ""
+      # Entries (and decisions) kept in memory; the full log is at log_path.
+      memory_entries: 1000
 
     # --- planner / model provenance ----------------------------------------
     model:
@@ -54,7 +60,57 @@
       safety_policy: "factory-floor-safety-policy-v3"
       config_json: '{"planner": "er-2", "temperature": 0.0, "max_plan_steps": 8}'
 
+    # --- signed action requests ----------------------------------------------
+    # With require_signature true, every proposed action must be a signed Vouch
+    # Protocol credential, signed for this robot's DID, inside its validity
+    # window, valid for at most max_valid_seconds, and never seen before. It
+    # is accepted in one of two ways:
+    #   1. its signer is a planner listed in trusted_planners_json, or
+    #   2. its signer holds a grant from an operator listed in
+    #      trusted_operators_json, passed down a grant chain that only ever
+    #      narrows.
+    # The node refuses to start while require_signature is true and neither
+    # list names anyone.
+    request:
+      require_signature: true
+      # JSON object: {"<planner DID>": "<public key, Multikey or JWK>"}.
+      # A did:key planner may map to "", since the DID carries its own key.
+      trusted_planners_json: ""
+      resource: "ros2:actuator/action"
+      max_valid_seconds: 60
+      clock_skew_seconds: 30
+      # Operators whose grants this robot accepts. Same format as
+      # trusted_planners_json. A grant may carry physicalScope (same shape as
+      # the scope above) and allowedTasks to limit the planner further; it can
+      # only narrow this robot's limits, never widen them.
+      trusted_operators_json: ""
+      # The longest a grant may be valid, in seconds (default one day). A
+      # robot that is offline cannot see a revocation, so a short grant is
+      # what limits how long a revoked planner can keep driving it. A longer
+      # grant is refused unless you raise this.
+      max_grant_valid_seconds: 86400
+      # A grant that names a status list is checked against it when the list
+      # can be reached. status_list_dir holds synced copies of the lists (one
+      # file per list, named by the SHA-256 of its URL, see
+      # vouch_ros2.grants.status_list_filename); it is read first. With
+      # fetch_status_lists true, a list not on disk is fetched over HTTPS. A
+      # list that cannot be reached does not block the request.
+      status_list_dir: ""
+      fetch_status_lists: true
+      # File the gate remembers accepted requests in, so a restart does not
+      # forget them and a captured request cannot be sent again. Empty means
+      # "<blackbox.log_path>.replay", or with no log path,
+      # "$ROS_HOME/vouch_ros2/replay-<hash of identity.did>.jsonl". Only an
+      # ephemeral identity keeps it in memory (its DID changes on restart).
+      replay_store_path: ""
+      # Denials of requests nobody trusted signed, recorded one by one per
+      # second (bursts of twice that). Past it they are still denied and
+      # counted, and the black box records how many in one entry.
+      max_unauthenticated_denials_per_second: 50.0
+
     # --- behaviour ----------------------------------------------------------
-    # Stamp actions that carry no time with the ROS clock, so shift windows are
-    # enforced even when the planner does not send one.
-    stamp_time_from_clock: false
+    # Stamp every action with the robot's own wall clock (UTC), so shift
+    # windows are checked against the robot's time. Never the ROS clock: with
+    # use_sim_time it follows /clock, which any node on the graph can publish. A signed request never chooses its own
+    # time. The node refuses to start with shift windows and this set to false.
+    stamp_time_from_clock: true

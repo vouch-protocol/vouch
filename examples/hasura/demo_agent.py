@@ -48,8 +48,8 @@ def main():
         "reason": "Fetching user list for daily report",
     }
 
-    # Include reputation score (affects role assignment)
-    credential = agent.sign(intent, reputation_score=75)
+    # The role comes from the webhook's RoleMapping, never from the agent.
+    credential = agent.sign(intent)
 
     print(f"   Intent: {intent['action']}")
     print(f"   Credential id: {credential['id']}")
@@ -90,7 +90,7 @@ def main():
     print("\n📋 What the Vouch Protocol webhook verifies:")
     print(f"   • Agent DID (identity): {agent.did}")
     print(f"   • Intent: {intent['action']}")
-    print("   • Reputation: 75 → Role: agent_writer")
+    print("   • Role: from the operator's RoleMapping (agent_minimal by default)")
     print("   • Signature: Ed25519 (cryptographically verified)")
 
 

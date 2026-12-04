@@ -1,18 +1,22 @@
-description = "Sign an agent action intent as a Vouch credential"
+description = "Sign one agent action as a Vouch Protocol credential"
 
 prompt = """
-The user wants to sign an action intent with Vouch.
+The user wants to sign an action with Vouch Protocol.
 
-Intent (and optional target) provided by the user: {{args}}
+What the user asked for: {{args}}
 
 Steps:
-1. Parse the intent from the arguments. If no intent was given, ask for
-   one (e.g. `read_email`, `send_payment`, `access_database`) and stop.
-2. Call the `sign_action` tool with `intent` (and `target` if the user
-   named a resource).
-3. Show the returned `Vouch-Token` and exactly where it attaches:
-   as the `Vouch-Token:` HTTP header on the corresponding request.
-4. If the tool reports that VOUCH_PRIVATE_KEY / VOUCH_DID are unset, tell
-   the user to run `vouch init --env`, export the printed values, and
-   restart Gemini CLI. Do not ask them to paste the key into the chat.
+1. Work out the action (for example `read`, `send_email`), the target (the
+   service or URL) and the resource (the exact object, for example
+   `calendar:today`). If the action or the target is missing, ask for it and
+   stop.
+2. Call the `sign` tool with `action`, `target` and, when the user named one,
+   `resource`.
+3. Show the returned credential and say it goes in the `Vouch-Credential`
+   HTTP header of that request.
+4. If the tool refuses, show the reason and the `fix` it returned (a minimal
+   rules file for the policy). Do not change the action to get past it.
+5. If the tool says no identity is configured, tell the user to run
+   `vouch init` and restart Gemini CLI. Do not ask them to paste a key into
+   the chat.
 """

@@ -13,13 +13,17 @@ import json
 from typing import Any, Dict, List, Optional, Tuple
 
 from .core import (
+    DEFAULT_MAX_REQUEST_SECONDS,
+    DEFAULT_REQUEST_RESOURCE,
     ActionGateCore,
     ActionGateError,
+    RequestVerifier,
     build_scope,
     load_blackbox_key,
     load_signer,
     multibase_sha256,
 )
+from .grants import DEFAULT_MAX_GRANT_SECONDS, StatusListSource
 
 #: (name, default) for every parameter the node declares. Order is declaration
 #: order. A negative numeric default means "this dimension is unbounded".
@@ -40,10 +44,12 @@ PARAMETERS: Tuple[Tuple[str, Any], ...] = (
     # Robot key material
     ("identity.did", ""),
     ("identity.private_key_jwk", ""),
+    ("identity.private_key_file", ""),
     # Black box
     ("blackbox.key_hex", ""),
     ("blackbox.key_file", ""),
     ("blackbox.log_path", ""),
+    ("blackbox.memory_entries", 1000),
     # Planner / model provenance
     ("model.name", "unnamed-planner"),
     ("model.version", ""),
@@ -51,8 +57,20 @@ PARAMETERS: Tuple[Tuple[str, Any], ...] = (
     ("model.weights_file", ""),
     ("model.safety_policy", ""),
     ("model.config_json", "{}"),
+    # Signed action requests
+    ("request.require_signature", True),
+    ("request.trusted_planners_json", ""),
+    ("request.resource", DEFAULT_REQUEST_RESOURCE),
+    ("request.max_valid_seconds", DEFAULT_MAX_REQUEST_SECONDS),
+    ("request.clock_skew_seconds", 30),
+    ("request.trusted_operators_json", ""),
+    ("request.max_grant_valid_seconds", DEFAULT_MAX_GRANT_SECONDS),
+    ("request.status_list_dir", ""),
+    ("request.fetch_status_lists", True),
+    ("request.replay_store_path", ""),
+    ("request.max_unauthenticated_denials_per_second", 50.0),
     # Behaviour
-    ("stamp_time_from_clock", False),
+    ("stamp_time_from_clock", True),
 )
 
 PARAMETER_DEFAULTS: Dict[str, Any] = dict(PARAMETERS)
@@ -96,6 +114,46 @@ def scope_from_params(params: Dict[str, Any]) -> Dict[str, Any]:
     )
 
 
+def _trusted_dids(params: Dict[str, Any], name: str, role: str) -> Dict[str, Any]:
+    entries = _json_param(params, name, {})
+    if not isinstance(entries, dict):
+        raise ActionGateError(
+            f'{name} must be a JSON object of {{"<{role} DID>": "<public key Multikey or JWK>"}}'
+        )
+    trusted: Dict[str, Any] = {}
+    for did, key in entries.items():
+        if not isinstance(did, str) or not did.startswith("did:"):
+            raise ActionGateError(f"trusted {role} {did!r} is not a DID")
+        if isinstance(key, dict):
+            key = json.dumps(key)
+        if key is not None and not isinstance(key, str):
+            raise ActionGateError(f"trusted {role} {did}: the key must be a string or a JWK")
+        trusted[did] = key or ""
+    return trusted
+
+
+def trusted_planners_from_params(params: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    The planners whose signed requests the gate accepts, as ``{did: public_key}``.
+
+    ``request.trusted_planners_json`` is a JSON object mapping each planner DID
+    to its public key (a Multikey string or a public JWK). A did:key planner
+    may map to an empty string, since the DID carries its own key.
+    """
+    return _trusted_dids(params, "request.trusted_planners_json", "planner")
+
+
+def trusted_operators_from_params(params: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    The operators whose grants the gate accepts, as ``{did: public_key}``.
+
+    Same format as ``request.trusted_planners_json``. A planner that is not
+    listed itself is accepted when it signs under a grant chain that starts
+    at one of these operators.
+    """
+    return _trusted_dids(params, "request.trusted_operators_json", "operator")
+
+
 def weights_hash_from_params(params: Dict[str, Any]) -> str:
     """
     Resolve the model weights hash.
@@ -123,10 +181,50 @@ def weights_hash_from_params(params: Dict[str, Any]) -> str:
     return multibase_sha256(f"unverified-weights:{params.get('model.name', '')}".encode("utf-8"))
 
 
+def replay_store_path_from_params(params: Dict[str, Any]) -> str:
+    """
+    Where the gate remembers the requests it has accepted, so a restart does
+    not forget them.
+
+    ``request.replay_store_path`` wins when set. Otherwise, with a
+    ``blackbox.log_path``, the store sits next to the log as
+    ``<log path>.replay``. Otherwise, for a robot with a fixed
+    ``identity.did``, it sits under the ROS home directory (``$ROS_HOME``, or
+    ``~/.ros``) as ``vouch_ros2/replay-<hash of the DID>.jsonl``.
+
+    Only a robot with an ephemeral identity keeps the memory in-process: its
+    DID changes on every start, so a request signed for the old DID is
+    refused anyway, and the gate also refuses any request signed before it
+    started.
+    """
+    explicit = str(params.get("request.replay_store_path") or "")
+    if explicit:
+        return explicit
+    log_path = str(params.get("blackbox.log_path") or "")
+    if log_path:
+        return f"{log_path}.replay"
+    did = str(params.get("identity.did") or "")
+    if not did:
+        return ""
+    import hashlib
+    import os
+
+    home = os.environ.get("ROS_HOME") or os.path.join(os.path.expanduser("~"), ".ros")
+    digest = hashlib.sha256(did.encode("utf-8")).hexdigest()[:16]
+    return os.path.join(home, "vouch_ros2", f"replay-{digest}.jsonl")
+
+
+def _utc_hm() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).strftime("%H:%M")
+
+
 def warnings_for(params: Dict[str, Any]) -> List[str]:
     """Operational warnings the node should log at startup. Never fatal."""
     notes: List[str] = []
-    if not params.get("identity.private_key_jwk") or not params.get("identity.did"):
+    has_key = params.get("identity.private_key_jwk") or params.get("identity.private_key_file")
+    if not has_key or not params.get("identity.did"):
         notes.append(
             "no identity.did / identity.private_key_jwk set: signing the provenance "
             "attestation with an ephemeral key, which nobody can verify after this "
@@ -146,7 +244,15 @@ def warnings_for(params: Dict[str, Any]) -> List[str]:
     if not params.get("model.safety_policy"):
         notes.append("no model.safety_policy set: recording a placeholder policy identifier")
     if not params.get("blackbox.log_path"):
-        notes.append("no blackbox.log_path set: black-box entries are held in memory only")
+        notes.append(
+            "no blackbox.log_path set: only the newest blackbox.memory_entries black-box "
+            "entries are kept, in memory"
+        )
+    if not params.get("request.require_signature", True):
+        notes.append(
+            "request.require_signature is false: any node on the ROS graph can propose "
+            "actions, and only the physical scope stands between it and the actuators"
+        )
     return notes
 
 
@@ -166,6 +272,7 @@ def core_from_params(
     signer, did, public_key_jwk = load_signer(
         str(merged.get("identity.private_key_jwk") or ""),
         str(merged.get("identity.did") or ""),
+        key_file=str(merged.get("identity.private_key_file") or ""),
     )
     blackbox_key = load_blackbox_key(
         str(merged.get("blackbox.key_hex") or ""),
@@ -179,6 +286,33 @@ def core_from_params(
         b"unspecified-safety-policy"
     )
 
+    request_verifier = None
+    if merged.get("request.require_signature", True):
+        trusted = trusted_planners_from_params(merged)
+        operators = trusted_operators_from_params(merged)
+        if not trusted and not operators:
+            raise ActionGateError(
+                "request.require_signature is true but neither "
+                "request.trusted_planners_json nor request.trusted_operators_json lists "
+                "anyone: list the planners (or the operators whose grants) this gate "
+                "accepts, or set request.require_signature to false for an unsigned bench run"
+            )
+        request_verifier = RequestVerifier(
+            trusted_planners=trusted,
+            trusted_operators=operators,
+            robot_did=did,
+            resource=str(merged.get("request.resource") or DEFAULT_REQUEST_RESOURCE),
+            max_valid_seconds=int(merged.get("request.max_valid_seconds")),
+            clock_skew_seconds=int(merged.get("request.clock_skew_seconds")),
+            max_grant_valid_seconds=int(merged.get("request.max_grant_valid_seconds")),
+            robot_scope=scope,
+            status_source=StatusListSource(
+                str(merged.get("request.status_list_dir") or ""),
+                network=bool(merged.get("request.fetch_status_lists")),
+            ),
+            replay_store_path=replay_store_path_from_params(merged),
+        )
+
     core = ActionGateCore(
         signer=signer,
         robot_did=did,
@@ -191,7 +325,12 @@ def core_from_params(
         public_key_jwk=public_key_jwk,
         blackbox_key=blackbox_key,
         blackbox_path=str(merged.get("blackbox.log_path") or ""),
-        clock=clock if merged.get("stamp_time_from_clock") else None,
+        clock=(clock or _utc_hm) if merged.get("stamp_time_from_clock") else None,
+        request_verifier=request_verifier,
+        memory_entries=int(merged.get("blackbox.memory_entries")),
+        unauthenticated_denials_per_second=float(
+            merged.get("request.max_unauthenticated_denials_per_second")
+        ),
     )
     info = {
         "did": did,
@@ -207,7 +346,10 @@ __all__ = [
     "PARAMETER_DEFAULTS",
     "core_from_params",
     "defaults",
+    "replay_store_path_from_params",
     "scope_from_params",
+    "trusted_operators_from_params",
+    "trusted_planners_from_params",
     "warnings_for",
     "weights_hash_from_params",
 ]
