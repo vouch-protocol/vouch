@@ -77,15 +77,18 @@ a2a = []
 # mcp 1.2 is the first release with the FastMCP high-level API. mcp 2.x renames
 # FastMCP, so the extras stay on the 1.x line.
 mcp = ["mcp>=1.2.0,<2"]
-fastapi = ["fastapi>=0.100.0"]
+# FastAPI 0.16x reads OpenTelemetry 1.46's logs API wrongly and answers 500,
+# so the OpenTelemetry API stays below 1.46 until FastAPI fixes it.
+fastapi = ["fastapi>=0.100.0", "opentelemetry-api<1.46; python_version >= '3.10'"]
 hasura = ["flask>=2.0.0"]
 
 # Servers (vouch.servers.*)
 sidecar = []
 mcp-signer = ["mcp>=1.2.0,<2"]
-validator = ["fastapi>=0.100.0", "uvicorn>=0.23.0"]
+validator = ["fastapi>=0.100.0", "uvicorn>=0.23.0", "opentelemetry-api<1.46; python_version >= '3.10'"]
 media-server = [
     "fastapi>=0.100.0",
+    "opentelemetry-api<1.46; python_version >= '3.10'",
     "uvicorn>=0.23.0",
     "pydantic>=2.0.0",
     "vouch-protocol[media]",
