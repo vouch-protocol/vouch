@@ -24,9 +24,18 @@
 # any did:key agent, for a local trial. It runs as a non-root user and writes
 # only to /data.
 
+# The wheel holds the Rust core, so this stage needs a Rust toolchain and a C
+# compiler. Neither reaches the final image.
 FROM python:3.12-slim AS build
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+    | sh -s -- -y --profile minimal --default-toolchain 1.96.0
 WORKDIR /src
 COPY pyproject.toml README.md LICENSE MANIFEST.in ./
+COPY core/vouch-core ./core/vouch-core
+COPY core/python ./core/python
 COPY vouch ./vouch
 RUN pip wheel --no-cache-dir --wheel-dir /wheels ".[validator]"
 
