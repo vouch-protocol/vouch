@@ -2074,7 +2074,7 @@ KEPT_ON_SCREEN = [
     b"\x1b[?25l\x1b[?25h\x1b[?1049h\x1b[?1049l\x1b[?2004h\x1b[?2004l",
     b"\x1b7\x1b8\x1bM",
     b"\x1b]8;;https://example.com/a?b=c&d=%20#e\x1b\\link\x1b]8;;\x1b\\",
-    b"\x1b]8;id=x1;file://host/tmp/a%20b\x07file\x1b]8;;\x07",
+    b"\x1b]8;id=x1;HTTP://host/tmp/a%20b\x07web\x1b]8;;\x07",
 ]
 
 
@@ -2114,7 +2114,10 @@ REMOVED = {
     "ESC inside a hyperlink starts an OSC 52": b"\x1b]8;;\x1b]52;c;ZWNobyBwd25lZAo=\x07",
     "CAN inside a hyperlink, then OSC 52": b"\x1b]8;;\x18\x1b]52;c;ZWNobyBwd25lZAo=\x07",
     "SUB inside a hyperlink, then OSC 52": b"\x1b]8;;\x1a\x1b]52;c;ZWNobyBwd25lZAo=\x07",
-    "hyperlink to another scheme": b"\x1b]8;;javascript:alert(1)\x07\x1b]8;;ssh://h\x07\x1b]8;;vscode://x\x07",
+    "hyperlink to another scheme": (
+        b"\x1b]8;;javascript:alert(1)\x07\x1b]8;;ssh://h\x07\x1b]8;;vscode://x\x07"
+        b"\x1b]8;;file:///etc/passwd\x07\x1b]8;;FILE://host/C:/x\x07"
+    ),
     "hyperlink with a space, a control or non-ASCII": b"\x1b]8;;http://a b\x07\x1b]8;;http://a\x01b\x07\x1b]8;;http://\xc3\xa9\x07",
     "hyperlink with a bad percent escape": b"\x1b]8;;http://a/%zz\x07",
     "hyperlink as OSC 08": b"\x1b]08;;http://a/\x07",
@@ -2215,10 +2218,19 @@ def test_colour_output_of_common_tools_passes_unchanged(tmp_path, tool):
         (tmp_path / "run.sh").write_text("#!/bin/sh\n")
         (tmp_path / "run.sh").chmod(0o755)
         (tmp_path / "link").symlink_to("run.sh")
-        output = _tool_output(
+        output = _tool_output(["ls", "-la", "--color=always"], tmp_path, {"LS_COLORS": ""})
+        assert b"\x1b[" in output
+        # With --hyperlink, ls links each name to a file address: those
+        # links are removed (the empty link that ends each one stays), and
+        # the names and colours pass unchanged.
+        linked = _tool_output(
             ["ls", "-la", "--color=always", "--hyperlink=always"], tmp_path, {"LS_COLORS": ""}
         )
-        assert b"\x1b]8;;file://" in output and b"\x1b[" in output
+        assert b"\x1b]8;;file://" in linked
+        import re
+
+        unlinked = re.sub(rb"\x1b\]8;[^;\x07\x1b]*;[^\x07\x1b]+(?:\x07|\x1b\\)", b"", linked)
+        assert unlinked != linked and _same_in_every_split(linked)[0] == unlinked
     elif tool == "pytest":
         (tmp_path / "test_x.py").write_text(
             "def test_ok():\n    pass\n\ndef test_bad():\n    assert 1 == 2\n"

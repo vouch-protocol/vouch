@@ -3514,7 +3514,7 @@
       "id": "cl-fence-r10-screen-only",
       "source": "CHANGELOG.md",
       "line": 119,
-      "text": "Only what draws on the screen reaches the user's terminal: text, colours and styles, cursor movement, erasing and scrolling, the alternate screen, bracketed paste and OSC 8 links to `http`, `https` and `file` addresses.",
+      "text": "Only what draws on the screen reaches the user's terminal: text, colours and styles, cursor movement, erasing and scrolling, the alternate screen, bracketed paste and OSC 8 links to `http` and `https` addresses.",
       "tests": [
         "tests/test_fence.py::test_what_draws_on_the_screen_passes_unchanged",
         "tests/test_fence.py::test_colour_output_of_common_tools_passes_unchanged",

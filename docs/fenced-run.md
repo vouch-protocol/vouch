@@ -128,7 +128,9 @@ Of what the agent writes, only what draws on the screen reaches your terminal.
   use, and bracketed paste;
 - saving and restoring the cursor, and scrolling back one line (`ESC 7`,
   `ESC 8` and `ESC M`);
-- links (OSC 8) to an `http`, `https` or `file` address.
+- links (OSC 8) to an `http` or `https` address. The text a link shows can
+  differ from where it goes, as on a web page: check the address before you
+  open it. Links to `file` addresses are removed.
 
 Everything else is removed: setting your clipboard (OSC 52) or the window
 title, asking for or changing the terminal's colours, every query a terminal
@@ -139,7 +141,13 @@ bytes for a CSI sequence, about 2 KiB for a link) is removed whole. When the
 agent ends, `vouch run` switches back what it left on: the alternate screen,
 bracketed paste, a hidden cursor, a scroll region, colours and an open link.
 
-Colour output from tools such as git, ls, pytest and npm looks the same.
+Erasing includes `CSI 3 J`, which clears your terminal's scrollback as well
+as the screen. Text passes as text, so characters that change how text is
+shown without being visible themselves (right-to-left marks and other
+direction controls, zero-width spaces and joiners) reach your terminal too.
+
+Colour output from tools such as git, ls, pytest and npm looks the same
+(`ls --hyperlink` keeps its colours and loses its `file` links).
 Full-screen tools such as vim, less and top work, with some losses: they
 cannot set the window title, ask the terminal for its colours, turn on mouse
 reporting (clicking and scrolling with the mouse in them does nothing),

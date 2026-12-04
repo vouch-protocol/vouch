@@ -1818,9 +1818,10 @@ class _EscapeFilter:
     * ``ESC 7`` and ``ESC 8`` (save and restore the cursor) and ``ESC M``
       (scroll back one line), which ``less`` and other full-screen tools
       use;
-    * OSC 8 hyperlinks to an ``http``, ``https`` or ``file`` address made
-      of the characters an address may hold, or with no address (which
-      ends a link).
+    * OSC 8 hyperlinks to an ``http`` or ``https`` address made of the
+      characters an address may hold, or with no address (which ends a
+      link). ``file`` links are removed: some terminals hand the path to
+      the host's file opener.
 
     Everything else is removed: every other OSC (the clipboard, titles,
     colour queries and changes), DCS, APC, PM and SOS strings, every other
@@ -1857,7 +1858,7 @@ class _EscapeFilter:
     _SKIP = re.compile(rb"[^\x07\x18\x1a\x1b\xc2]+")
     _HYPERLINK = re.compile(
         rb"8;([A-Za-z0-9_.:=+-]{0,250});"
-        rb"((?:(?i:https?|file)://(?:[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=-]|%[0-9A-Fa-f]{2})*)?)"
+        rb"((?:(?i:https?)://(?:[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=-]|%[0-9A-Fa-f]{2})*)?)"
     )
     _C1 = {0x90: _STR, 0x98: _STR, 0x9B: _CSI, 0x9D: _OSC, 0x9E: _STR, 0x9F: _STR}
 
