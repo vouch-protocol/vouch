@@ -28,6 +28,7 @@ This file consolidates the Vouch Protocol knowledge corpus. Each section below i
 - Troubleshooting Reference
 - Robotics: the complete guide to Vouch Protocol for robots and embodied agents
 - Disconnected-Edge Trust (including space)
+- Microcontrollers: the Rust core without the standard library
 - Pacing Profile Reference
 - did:webvh Reference
 - Go Sidecar Reference
@@ -132,6 +133,7 @@ everywhere, byte for byte.
 - JVM (Java and Kotlin): the `io.github.vouch-protocol:vouch-core` Gradle module
 - .NET: `VouchProtocol.Core` on NuGet, over the C ABI
 - C and C++: the C bindings shipped with the core (header plus prebuilt library)
+- Microcontrollers (Raspberry Pi Pico, ESP32-C3): `vouch-core` built without the standard library; see microcontrollers.md
 
 Every implementation produces and verifies identical bytes and passes the same
 shared test vectors. See language-sdks.md for what each one covers and how to
@@ -3266,6 +3268,10 @@ the same shared test vectors.
 - **C and C++**: the C bindings shipped with the core, a header plus a prebuilt
   library, with a Makefile and CMake example. This is bindings, not a separate
   code SDK.
+- **Microcontrollers, Rust** (`vouch-core` with `default-features = false` and the
+  `alloc` feature): the core without the standard library, for the Raspberry Pi
+  Pico and the ESP32-C3. It verifies credentials and checks grants and robot
+  commands, with the time passed in. See `microcontrollers.md`.
 
 There are also auto-generated HTTP clients for the media server (sign, verify,
 audio) in TypeScript (`@vouch-protocol-official/api-client`) and Python
@@ -8522,7 +8528,8 @@ python3 -m venv ~/vouch-env
 ```
 
 The original Pi Zero, Pi Zero W and Pi 1 (ARMv6) have no ready-made wheel. The
-Raspberry Pi Pico is a microcontroller and does not run PyPI packages.
+Raspberry Pi Pico is a microcontroller and does not run PyPI packages, but it can
+run the Rust core built without the standard library. See `microcontrollers.md`.
 
 ### Worked accountability flows
 
@@ -8744,6 +8751,113 @@ adapters (`capture_presence_attestation`, `verify_presence_live`,
 duck-types the Protocol; the trust logic is unchanged. This is the boundary between
 the deterministic, testable trust predicates and platform sensing (radio ranging,
 IMU/GNSS, laser terminal attitude, TPM, radiation monitor, relay epoch counter).
+
+---
+
+## Microcontrollers: the Rust core without the standard library
+
+The Rust core (`vouch-core`) also builds without the Rust standard library, so a
+small chip with no operating system can check a Vouch Protocol credential before
+it acts. It is built and tested for the Raspberry Pi Pico (RP2040, target
+`thumbv6m-none-eabi`) and the ESP32-C3 (target `riscv32imc-unknown-none-elf`).
+The full guide is `docs/microcontrollers.md` in the repository.
+
+### How to build it
+
+Turn off the default `std` feature and turn on `alloc`. The chip needs a heap
+(any global allocator) and nothing else from an operating system.
+
+```toml
+[dependencies]
+vouch-core = { version = "4", default-features = false, features = ["alloc"] }
+```
+
+```bash
+rustup target add thumbv6m-none-eabi riscv32imc-unknown-none-elf
+cargo build --release --manifest-path core/vouch-core/Cargo.toml --no-default-features --features alloc --target thumbv6m-none-eabi
+```
+
+`core/embedded-verify` is a small example that links for both chips and verifies
+one signed credential.
+
+### What it can do
+
+- Verify Ed25519 credentials signed with `eddsa-jcs-2022`.
+- Canonicalize JSON with JCS (RFC 8785).
+- Turn a `did:key` into its public key.
+- Check that each grant in a chain only narrows what the grant above it allowed.
+- Check a robot command against its signed physical scope (force, speed, speed
+  near people, zones, shift windows).
+- Verify ML-DSA-44 and SLH-DSA proofs, when there is flash for them.
+
+The answers are the same as the default build: the same canonical bytes, the
+same signatures, the same verdicts. CI runs the shared test vectors against both
+builds.
+
+### The caller passes in the time
+
+The core never reads a clock. Every check that cares about time takes `now` from
+the caller, as an ISO 8601 string such as `2026-05-01T12:01:00Z`, for example from
+an RTC, GPS or a time value a gateway signed.
+
+```rust
+use vouch_core::credentials;
+use vouch_core::serde_json::Value;
+
+fn allowed(credential: &Value, issuer_key: &[u8], now: &str) -> bool {
+    match credentials::verify(credential, issuer_key, now, 60) {
+        Ok(r) => r.proof_valid && r.time_valid && r.chain_valid,
+        Err(_) => false,
+    }
+}
+```
+
+Read JSON with `vouch_core::nesting::parse`, and build values with the
+`serde_json` that `vouch-core` re-exports.
+
+### Nesting limit and stack
+
+On a chip, running out of stack silently overwrites other memory. So this build
+refuses JSON nested more than 32 levels deep (`NO_STD_MAX_NESTING`), before
+anything recursive reads it. Every public function that takes JSON, directly or
+inside a parameter struct such as `DecisionInput`, `IssueRequest` or a robotics
+`Build...` struct, checks it first. A batch skips a deep credential on its own.
+A credential nests 3 to 12 levels, so normal use never meets the limit. A
+delegation chain in the older nested form grows 4 levels per link, so a nested
+chain of more than seven links is refused; the flat form stays shallow at any
+length.
+
+Measured stack use, including the thread's own start-up of about 6 KiB: about
+20 KiB to verify a proof or a credential, 21 KiB for a six-link delegation chain,
+7 KiB for a robot command check, 20 KiB to parse JSON at the 32-level limit, and
+56 KiB to build a revocation tree root over 64 ids (issuer work). These numbers
+come from an x86-64 host, so give the main stack about twice the largest number
+used: 48 KiB covers everything a verifier does.
+
+### Size
+
+The example that verifies one credential takes about 278 KiB of flash on the Pico
+and 347 KiB on the ESP32-C3. Checking only the proof takes about 148 KiB and
+189 KiB. The Pico has 2 MiB of flash and ESP32-C3 boards usually have 4 MiB.
+
+### What stays in the default build
+
+Each of these returns an error in the microcontroller build, so nothing fails
+silently:
+
+- Fresh randomness: a new key, a random credential id, or a hedged post-quantum
+  signature. Pass in a seed (`Ed25519KeyPair::from_seed`), a host nonce, or a
+  `stateKey` instead.
+- The system clock (`LogClock::System`). Pass the time in.
+- gzip, so bitstring status lists cannot be read, and a check that needs one fails
+  closed.
+- Transcendental math: exponential trust decay, two-body orbit propagation and
+  the narrow-beam check.
+- Threshold signing (FROST) and identity recovery (Shamir shares).
+
+JSON text the microcontroller build hands back lists object members in sorted
+order, where the default build keeps the order they were written in. Canonical
+bytes and signatures are the same.
 
 ---
 

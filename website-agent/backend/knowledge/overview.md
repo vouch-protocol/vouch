@@ -90,6 +90,7 @@ everywhere, byte for byte.
 - JVM (Java and Kotlin): the `io.github.vouch-protocol:vouch-core` Gradle module
 - .NET: `VouchProtocol.Core` on NuGet, over the C ABI
 - C and C++: the C bindings shipped with the core (header plus prebuilt library)
+- Microcontrollers (Raspberry Pi Pico, ESP32-C3): `vouch-core` built without the standard library; see microcontrollers.md
 
 Every implementation produces and verifies identical bytes and passes the same
 shared test vectors. See language-sdks.md for what each one covers and how to

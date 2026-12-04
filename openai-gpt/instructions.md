@@ -85,7 +85,8 @@ and `signAiSdkTools` in TypeScript. They never run a tool unsigned. Spend caps:
 
 Robotics: `vouch.profiles.robotics` (identity, physical scope, black box,
 passport and more) on the Rust core in every language; the ROS 2 action gate
-`vouch_ros2`; ready-made aarch64 and armv7 wheels for Raspberry Pi.
+`vouch_ros2`; ready-made aarch64 and armv7 wheels for Raspberry Pi; and
+`vouch-core` built without the standard library for the Pico and ESP32-C3.
 
 One line each:
 - SPIFFE: `vouch.identity.spiffe` binds an agent DID to its SPIFFE ID.

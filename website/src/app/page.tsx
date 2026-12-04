@@ -135,6 +135,12 @@ const LANGUAGE_TILES = [
     repoPath: 'sdks/cpp/',
     note: 'The C bindings shipped with the core, with a Makefile and CMake example.',
   },
+  {
+    name: 'Microcontrollers (Rust)',
+    install: 'cargo add vouch-core --no-default-features --features alloc',
+    repoPath: 'core/embedded-verify/',
+    note: 'The core without the standard library, for the Raspberry Pi Pico and the ESP32-C3. It verifies credentials and checks grants and robot commands, with the time passed in.',
+  },
 ];
 
 const AI_ASSISTANTS = [
@@ -542,6 +548,7 @@ const ok = core.verifyProof(signed, kp.public_b64);   // true
                 { href: '/help/#quickstart-dotnet', label: '.NET' },
                 { href: '/help/#quickstart-c', label: 'C / C++' },
                 { href: '/help/#quickstart-wasm', label: 'WebAssembly' },
+                { href: '/help/#microcontrollers', label: 'Microcontrollers' },
               ].map((q) => (
                 <Link
                   key={q.href}

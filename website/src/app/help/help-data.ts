@@ -209,7 +209,7 @@ python3 -m venv ~/vouch-env
 ~/vouch-env/bin/pip install vouch-protocol
 \`\`\`
 
-The original Pi Zero, Pi Zero W and Pi 1 use an older ARMv6 chip and have no ready-made wheel. The Raspberry Pi Pico is a microcontroller and does not run Python packages from PyPI. Neither is covered.
+The original Pi Zero, Pi Zero W and Pi 1 use an older ARMv6 chip and have no ready-made wheel. The Raspberry Pi Pico is a microcontroller, so it does not run Python packages, but it can run the Rust core directly: see Microcontrollers.
 `,
       },
       {
@@ -415,7 +415,7 @@ This makes prompt-injection key-exfiltration impossible: even if the LLM is jail
         id: 'other-languages',
         title: 'Swift, JVM, .NET, C and the browser',
         summary:
-          'The same Rust core, called from Swift, Java and Kotlin, C#, C and C++, and WebAssembly.',
+          'The same Rust core, called from Swift, Java and Kotlin, C#, C and C++, and WebAssembly, and built for microcontrollers.',
         body: `
 Every Vouch Protocol SDK runs the same Rust core. Python, TypeScript and Go use it for every rule. The SDKs below wrap it for other platforms, so a credential checked here gets the same answer as anywhere else.
 
@@ -581,6 +581,24 @@ await init({ module_or_path: readFileSync(wasmPath) });
 Save it as an \`.mjs\` file, or as a \`.js\` file in a package with \`"type": "module"\`, because it uses top-level \`await\` and \`import\`.
 
 With Next.js App Router, call \`init()\` in a client component before using the API. The WASM build verifies with the exact same bytes as every other SDK.
+
+## Microcontrollers (Raspberry Pi Pico, ESP32-C3) {#microcontrollers}
+
+The Rust core also builds without the standard library, so a chip with no operating system can check a credential before it acts. It needs a heap and nothing else.
+
+\`\`\`toml
+[dependencies]
+vouch-core = { version = "4", default-features = false, features = ["alloc"] }
+\`\`\`
+
+\`\`\`bash
+rustup target add thumbv6m-none-eabi riscv32imc-unknown-none-elf
+cargo build --release --manifest-path core/vouch-core/Cargo.toml --no-default-features --features alloc --target thumbv6m-none-eabi
+\`\`\`
+
+It verifies credentials, checks grants and checks robot commands. You pass in the time as an ISO 8601 string. Read JSON with \`vouch_core::nesting::parse\`, which refuses anything nested more than 32 levels deep. Give the main stack about 48 KiB.
+
+Randomness, the system clock, gzip status lists and transcendental math stay in the default build and return an error on a board. The [microcontroller guide](https://github.com/vouch-protocol/vouch/blob/main/docs/microcontrollers.md) has the full list, the measured stack and flash sizes, and a small example that links for both chips.
 `,
       },
     ],
