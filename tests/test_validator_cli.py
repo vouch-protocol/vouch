@@ -14,15 +14,23 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 pytest.importorskip("fastapi", reason="fastapi not installed")
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient as _TestClient  # noqa: E402
+
+
+def TestClient(app, **kwargs):  # noqa: N802 - stands in for the class
+    """A test client that sends a Host header of this machine: a validator
+    listening on a loopback address answers only those."""
+    kwargs.setdefault("base_url", "http://127.0.0.1:8088")
+    return _TestClient(app, **kwargs)
+
 
 from vouch import Signer, generate_identity  # noqa: E402
-from vouch.heartbeat import HeartbeatSession  # noqa: E402
+from vouch.heartbeat.session import HeartbeatSession
 from vouch.keys import KeyManager  # noqa: E402
-from vouch.trust_entropy import verify_session_voucher  # noqa: E402
-from vouch import validator_server  # noqa: E402
-from vouch.did_web import DIDDocument  # noqa: E402
-from vouch import ssrf  # noqa: E402
+from vouch.heartbeat.voucher import verify_session_voucher
+from vouch.servers.validator import server as validator_server
+from vouch.did.web import DIDDocument  # noqa: E402
+from vouch.net import ssrf
 
 VALIDATOR_DID = "did:web:validator.example.com"
 REVOKE_TOKEN = "test-only-revoke-token"  # test value, not a secret
@@ -41,9 +49,7 @@ def keystore(tmp_path, monkeypatch):
         "VOUCH_PRIVATE_KEY",
         "VOUCH_KEY_PASSPHRASE",
         "VOUCH_DID",
-        validator_server.VALIDATOR_AGENTS_ENV,
         validator_server.VALIDATOR_REVOKE_TOKEN_ENV,
-        validator_server.VALIDATOR_ACCEPT_ANY_ENV,
         validator_server.VALIDATOR_HOST_ENV,
     ):
         monkeypatch.delenv(name, raising=False)
@@ -51,9 +57,9 @@ def keystore(tmp_path, monkeypatch):
 
 
 def parse(*argv):
-    parser = argparse.ArgumentParser()
-    validator_server.add_arguments(parser)
-    return parser.parse_args(list(argv))
+    from _validator_args import parse_validator_args
+
+    return parse_validator_args(validator_server.add_arguments, list(argv))
 
 
 def did_key_agent():
@@ -191,7 +197,7 @@ def test_voucher_verifies_with_the_validator_key(keystore):
 
 
 def test_an_open_validator_on_a_reachable_address_is_refused(keystore):
-    with pytest.raises(validator_server.ValidatorSetupError, match="--accept-any-did-key"):
+    with pytest.raises(validator_server.ValidatorSetupError, match="acceptAnyDidKey"):
         validator_server.build_validator(parse("--host", "0.0.0.0", "--create-identity"))
     # Refused before any key is made.
     assert list(keystore.iterdir()) == []
@@ -205,11 +211,26 @@ def test_accept_any_did_key_opens_it_on_purpose(keystore):
     assert body["ok"] is True, body
 
 
-def test_accept_any_did_key_from_the_environment(keystore, monkeypatch):
-    monkeypatch.setenv(validator_server.VALIDATOR_ACCEPT_ANY_ENV, "1")
-    args = parse("--dev", "--did", VALIDATOR_DID, "--host", "0.0.0.0")
-    assert args.accept_any_did_key is True
-    validator_server.build_validator(args)
+def test_the_environment_never_opens_the_validator(keystore, monkeypatch):
+    # Release 4.0: what the validator accepts lives only in the policy.
+    monkeypatch.setenv("VOUCH_VALIDATOR_ACCEPT_ANY_DID_KEY", "1")
+    monkeypatch.setenv("VOUCH_VALIDATOR_AGENTS", "did:web:a.example")
+    with pytest.raises(validator_server.ValidatorSetupError, match="acceptAnyDidKey"):
+        validator_server.build_validator(
+            parse("--dev", "--did", VALIDATOR_DID, "--host", "0.0.0.0")
+        )
+
+
+def test_the_validator_needs_its_policy_section(keystore, tmp_path):
+    path = tmp_path / "vouch-policy.json"
+    path.write_text('{"version": 1}')
+    path.chmod(0o600)
+    with pytest.raises(
+        validator_server.ValidatorSetupError, match="the validator needs heartbeat.validator"
+    ):
+        validator_server.build_validator(
+            parse("--dev", "--did", VALIDATOR_DID, "--policy", str(path))
+        )
 
 
 def test_listed_agents_need_no_opt_in_on_a_reachable_address(keystore):
@@ -253,20 +274,26 @@ def test_quiet_sessions_are_forgotten_after_ten_intervals(keystore):
     assert validator.known_sessions() == []
 
 
-def test_a_lapsed_session_is_forgotten_after_ten_intervals(keystore):
-    app, _ = validator_server.build_validator(parse("--dev", "--did", VALIDATOR_DID))
+def test_a_lapsed_session_is_kept_past_ten_intervals_until_a_reset(keystore):
+    agent = did_key_agent()
+    app, _ = validator_server.build_validator(
+        parse("--dev", "--did", VALIDATOR_DID, "--agent", agent.did)
+    )
     clock = with_clock(app)
     client = TestClient(app)
-    agent = did_key_agent()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert send(client, session, clock)["ok"]
     clock.advance(4 * 60)
     body = send(client, session, clock)
     assert body["ok"] is False and body["reasons"][0].startswith("missed_heartbeats")
-    # Still refused while the lapse is remembered.
     clock.advance(60)
     assert send(client, session, clock)["reasons"] == ["session_lapsed"]
+    # Time never clears a listed agent's lapse: only the operator's reset does.
     clock.advance(9 * 60)
+    assert len(app.state.coordinator.known_sessions()) == 1
+    clock.advance(24 * 3600)
+    assert send(client, session, clock)["reasons"] == ["session_lapsed"]
+    assert app.state.coordinator.reset_session(agent.did, session.session_id) is True
     assert app.state.coordinator.known_sessions() == []
 
 
@@ -300,7 +327,7 @@ def test_total_sessions_are_capped_but_listed_agents_still_get_in(keystore, monk
     assert client.post("/heartbeat", json=beat(listed)).json()["ok"] is True
 
 
-def test_authority_epochs_of_forgotten_agents_are_dropped(keystore):
+def test_an_epoch_the_agent_reports_is_never_recorded(keystore):
     app, _ = validator_server.build_validator(parse("--dev", "--did", VALIDATOR_DID))
     clock = with_clock(app)
     client = TestClient(app)
@@ -308,14 +335,10 @@ def test_authority_epochs_of_forgotten_agents_are_dropped(keystore):
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     request = session.build_request(now=clock.now)
     request.authority_epoch = 4
-    assert client.post("/heartbeat", json=request.to_dict(resign=agent)).json()["ok"]
-    validator = app.state.coordinator
-    assert validator.highest_authority_epoch(agent.did) == 4
-    clock.advance(10 * 60)
-    # The next heartbeat from anyone sweeps the forgotten agent out.
-    other = did_key_agent()
-    assert send(client, HeartbeatSession(subject_did=other.did, signer=other), clock)["ok"]
-    assert validator.highest_authority_epoch(agent.did) is None
+    answer = client.post("/heartbeat", json=request.to_dict(resign=agent)).json()
+    assert answer["ok"]
+    assert "authorityEpoch" not in answer["session_voucher"]["credentialSubject"]
+    assert app.state.coordinator.highest_authority_epoch(agent.did) is None
 
 
 # ---------------------------------------------------------------------------
@@ -323,9 +346,9 @@ def test_authority_epochs_of_forgotten_agents_are_dropped(keystore):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("validity", ["721h", "999999999999", "99999999999999"])
+@pytest.mark.parametrize("validity", ["721h", "999999999s", "31d"])
 def test_a_voucher_validity_over_thirty_days_is_refused(keystore, validity):
-    with pytest.raises(validator_server.ValidatorSetupError, match="at most 720h"):
+    with pytest.raises(validator_server.ValidatorSetupError, match="must be between 1s and 30d"):
         validator_server.build_validator(
             parse("--dev", "--did", VALIDATOR_DID, "--voucher-validity", validity)
         )
@@ -367,12 +390,14 @@ def test_a_did_web_key_that_is_json_text_is_no_key(keystore, monkeypatch):
             parse("--dev", "--did", VALIDATOR_DID, "--agent", agent.did)
         )
         r = TestClient(app, raise_server_exceptions=False).post("/heartbeat", json=beat(agent))
-        assert r.status_code == 200, (text, r.text)
+        assert r.status_code == 422, (text, r.text)
         assert r.json()["reasons"] == ["signature_key_unresolved"], text
 
 
 def test_voucher_validity_shorter_than_the_interval_is_refused(keystore):
-    with pytest.raises(validator_server.ValidatorSetupError, match="shorter than --interval"):
+    with pytest.raises(
+        validator_server.ValidatorSetupError, match="a voucher must last at least one interval"
+    ):
         validator_server.build_validator(
             parse("--dev", "--did", VALIDATOR_DID, "--interval", "60s", "--voucher-validity", "30s")
         )
@@ -550,10 +575,17 @@ def test_two_starts_on_one_empty_keystore_make_one_identity(keystore, monkeypatc
     assert len(list(keystore.glob("*.json"))) == 1
 
 
+def _seed_key(seed_hex):
+    """VOUCH_KEY for a hex Ed25519 seed: its private Multikey."""
+    from vouch.crypto.multikey import ED25519_PRIV_PREFIX, _b58encode
+
+    return "z" + _b58encode(ED25519_PRIV_PREFIX + bytes.fromhex(seed_hex))
+
+
 def test_create_identity_writes_nothing_when_the_key_comes_from_the_environment(
     keystore, monkeypatch
 ):
-    monkeypatch.setenv("VOUCH_ED25519_SEED", "11" * 32)
+    monkeypatch.setenv("VOUCH_KEY", _seed_key("11" * 32))
     monkeypatch.setenv("VOUCH_DID", VALIDATOR_DID)
     _, did = validator_server.build_validator(parse("--create-identity"))
     assert did == VALIDATOR_DID
@@ -580,9 +612,12 @@ def test_a_locked_identity_message_is_about_the_validator(keystore):
     "argv, message",
     [
         (["--dev", "--did", VALIDATOR_DID, "--agent", "did:ion:x"], "only did:key and did:web"),
-        (["--dev", "--did", VALIDATOR_DID, "--interval", "soon"], "not a duration"),
-        (["--dev", "--did", VALIDATOR_DID, "--voucher-validity", "0"], "at least 1 second"),
-        (["--dev", "--did", VALIDATOR_DID, "--max-missed", "-1"], "negative"),
+        (["--dev", "--did", VALIDATOR_DID, "--interval", "soon"], "must be a duration"),
+        (
+            ["--dev", "--did", VALIDATOR_DID, "--voucher-validity", "0"],
+            "must be between 1s and 30d",
+        ),
+        (["--dev", "--did", VALIDATOR_DID, "--max-missed", "-1"], "must be between 0 and 1000"),
     ],
 )
 def test_settings_that_cannot_work_are_refused(keystore, argv, message):
@@ -602,11 +637,19 @@ def test_revocation_token_comes_from_the_environment(keystore, monkeypatch):
     assert validator_server.VALIDATOR_REVOKE_TOKEN_ENV not in os.environ
 
 
-def test_agents_from_the_environment(keystore, monkeypatch):
-    monkeypatch.setenv(
-        validator_server.VALIDATOR_AGENTS_ENV, "did:web:a.example, did:web:b.example"
+def test_agents_come_from_the_policy(keystore):
+    app, _ = validator_server.build_validator(
+        parse(
+            "--dev",
+            "--did",
+            VALIDATOR_DID,
+            "--agent",
+            "did:web:a.example",
+            "--agent",
+            "did:web:b.example",
+        )
     )
-    assert parse().agents == ["did:web:a.example", "did:web:b.example"]
+    assert app.state.coordinator.accepted == ("did:web:a.example", "did:web:b.example")
 
 
 # ---------------------------------------------------------------------------
@@ -882,7 +925,7 @@ def test_only_one_heartbeat_per_agent_waits_for_its_key(keystore):
 
 
 # ---------------------------------------------------------------------------
-# The bounded fetch (vouch.ssrf), shared by the validator, the grader and did:web
+# The bounded fetch (vouch.net.ssrf), shared by the validator, the grader and did:web
 # ---------------------------------------------------------------------------
 
 
@@ -1215,7 +1258,7 @@ def test_did_web_resolution_connects_to_the_checked_address(rebinding_dns, async
 
     import httpx
 
-    from vouch import did_web
+    from vouch.did import web as did_web
 
     did = "did:web:agent.attacker.example%3A8443"
     with pytest.raises(httpx.HTTPError):
@@ -1231,7 +1274,7 @@ def test_did_web_resolution_connects_to_the_checked_address(rebinding_dns, async
 def test_did_web_resolution_returns_a_did_document(monkeypatch, asynchronous):
     import asyncio
 
-    from vouch import did_web
+    from vouch.did import web as did_web
 
     agent, _ = did_web_agent()
     document = {
@@ -1262,7 +1305,7 @@ def test_did_web_resolution_returns_a_did_document(monkeypatch, asynchronous):
 
 
 def test_did_web_resolution_keeps_its_errors():
-    from vouch import did_web
+    from vouch.did import web as did_web
 
     with pytest.raises(ValueError):
         did_web.resolve_did_web_sync("did:key:z6Mk")
@@ -1478,7 +1521,7 @@ def test_a_heartbeat_gets_an_answer_when_a_key_fetch_cannot_start(keystore, no_t
     )
     app.state.agent_keys._fetch = lambda did: document
     r = TestClient(app).post("/heartbeat", json=beat(agent))
-    assert r.status_code == 200 and r.json()["reasons"] == ["signature_key_unresolved"]
+    assert r.status_code == 422 and r.json()["reasons"] == ["signature_key_unresolved"]
 
 
 def test_warm_up_that_cannot_start_a_fetch_is_not_fatal(keystore, no_thread_once):
@@ -1663,7 +1706,9 @@ def test_forged_heartbeats_refetch_a_key_at_most_once_per_retry_window(keystore,
     ],
 )
 def test_agents_that_cannot_be_looked_up_safely_are_refused(keystore, agent, message):
-    with pytest.raises(validator_server.ValidatorSetupError, match=message):
+    # The policy loader refuses most of these as "is not a DID"; the rest are
+    # refused by the validator's own checks.
+    with pytest.raises(validator_server.ValidatorSetupError, match=f"{message}|is not a DID"):
         validator_server.build_validator(parse("--dev", "--did", VALIDATOR_DID, "--agent", agent))
 
 

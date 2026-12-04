@@ -19,7 +19,8 @@ import pytest
 pytest.importorskip("pqcrypto.sign.ml_dsa_44", reason="post-quantum package not installed")
 
 import vouch  # noqa: E402
-from vouch import cli, sidecar  # noqa: E402
+from vouch import cli  # noqa: E402
+import _go_sidecar  # noqa: E402
 from vouch.keys import (  # noqa: E402
     MLDSA44,
     MLDSA44_KEY_ID,
@@ -46,7 +47,7 @@ def temp_keystore(tmp_path, monkeypatch):
     monkeypatch.setattr(
         KeyManager, "__init__", lambda self, key_dir=str(tmp_path): orig_init(self, str(tmp_path))
     )
-    for name in (sidecar.SEED_ENV, sidecar.PRIVATE_KEY_ENV, sidecar.DID_ENV, sidecar.TOKEN_ENV):
+    for name in ("VOUCH_ED25519_SEED", "VOUCH_PRIVATE_KEY", "VOUCH_DID", "VOUCH_SIDECAR_TOKEN"):
         monkeypatch.delenv(name, raising=False)
     return tmp_path
 
@@ -418,90 +419,84 @@ def test_vouch_init_leaves_a_locked_identity_alone_without_a_terminal(temp_keyst
     assert "locked" in capsys.readouterr().out
 
 
-def parse(*argv):
-    import argparse
+def go_home(temp_keystore):
+    """A home folder whose ~/.vouch/keys is the test keystore, for the Go sidecar."""
+    import tempfile
 
-    parser = argparse.ArgumentParser()
-    sidecar.add_arguments(parser)
-    return parser.parse_args(list(argv))
-
-
-def post(sc, path="/sign/hybrid"):
-    headers = {"Host": "127.0.0.1:8877", "Content-Type": "application/json"}
-    return sc.handle("POST", path, headers, json.dumps({"intent": INTENT}).encode())
+    return _go_sidecar.home_with_keystore(
+        tempfile.mkdtemp(prefix="vouch-home-"), str(temp_keystore)
+    )
 
 
 def test_two_sidecar_runs_publish_the_same_post_quantum_key(temp_keystore):
     init()
-    run_one = sidecar.build_sidecar(parse("--hybrid"))
-    run_two = sidecar.build_sidecar(parse("--hybrid"))
-    headers = {"Host": "127.0.0.1:8877"}
-
-    credential = post(run_one, "/sign").json()
-    published = run_two.handle("GET", "/pubkey", headers, b"").json()["mldsa44"][
-        "publicKeyMultibase"
-    ]
-
+    home = go_home(temp_keystore)
+    with _go_sidecar.running([], home, policy={"signing": {"hybrid": True}}) as url:
+        status, credential = _go_sidecar.post(url, "/sign", {"intent": INTENT})
+        first_doc = _go_sidecar.get(url, "/.well-known/did.json")
+        assert _go_sidecar.get(url, "/health")["postQuantumKey"] == "saved"
+    with _go_sidecar.running([], home, policy={"signing": {"hybrid": True}}) as url:
+        published = _go_sidecar.get(url, "/pubkey")["mldsa44"]["publicKeyMultibase"]
+        assert _go_sidecar.get(url, "/.well-known/did.json") == first_doc
+    assert status == 200
     assert hybrid_verifies(credential, KeyManager().load_identity(DID), published)
-    assert (
-        run_one.handle("GET", "/.well-known/did.json", headers, b"").json()
-        == run_two.handle("GET", "/.well-known/did.json", headers, b"").json()
+
+
+def test_hybrid_sidecar_tells_an_older_identity_how_to_add_its_key(temp_keystore):
+    old = generate_identity("agent.example.com")
+    KeyManager().save_identity(old)
+    out = _go_sidecar.start_failure(
+        [], go_home(temp_keystore), policy={"signing": {"hybrid": True}}
     )
-    assert run_one.handle("GET", "/health", headers, b"").json()["postQuantumKey"] == "saved"
+    assert "--add-post-quantum-key" in out
+    # Nothing was written on the side.
+    assert pq(KeyManager().load_identity(DID)) is None
 
 
-def test_hybrid_sidecar_upgrades_an_older_identity_once(temp_keystore):
+def test_sidecar_without_a_saved_key_refuses_post_quantum_signing(temp_keystore):
     old = generate_identity("agent.example.com")
     KeyManager().save_identity(old)
-
-    sidecar.build_sidecar(parse("--hybrid"))
-    first = pq(KeyManager().load_identity(DID)).public_key
-    sidecar.build_sidecar(parse("--hybrid"))
-
-    assert pq(KeyManager().load_identity(DID)).public_key == first
-    assert KeyManager().load_identity(DID).private_key_jwk == old.private_key_jwk
-
-
-def test_sidecar_without_a_saved_key_refuses_post_quantum_signing(temp_keystore, tmp_path):
-    old = generate_identity("agent.example.com")
-    KeyManager().save_identity(old)
-
-    plain = sidecar.build_sidecar(parse())  # not started with --hybrid
-    refused = post(plain)
-    assert refused.status == 409 and b"post-quantum key" in refused.body
-    assert post(plain, "/sign").status == 200
-    assert pq(KeyManager().load_identity(DID)) is None  # nothing was created on the side
-
-    bare = tmp_path / "agent.jwk"
-    bare.write_text(old.private_key_jwk)
-    with pytest.raises(sidecar.SidecarError):
-        sidecar.build_sidecar(parse("--key", str(bare), "--did", DID, "--hybrid"))
+    with _go_sidecar.running([], go_home(temp_keystore)) as url:  # no signing.hybrid
+        status, text = _go_sidecar.post(url, "/sign/hybrid", {"intent": INTENT})
+        assert status == 409 and "post-quantum key" in text
+        assert _go_sidecar.post(url, "/sign", {"intent": INTENT})[0] == 200
+    assert pq(KeyManager().load_identity(DID)) is None
 
 
 def test_dev_mode_still_uses_a_key_for_one_run(temp_keystore):
-    dev = sidecar.build_sidecar(parse("--did", DID, "--dev"))
-    assert post(dev).status == 200
-    assert dev.config.post_quantum == "per-run"
+    with _go_sidecar.running(["--did", DID, "--dev"], go_home(temp_keystore)) as url:
+        assert _go_sidecar.post(url, "/sign/hybrid", {"intent": INTENT})[0] == 200
+        assert _go_sidecar.get(url, "/health")["postQuantumKey"] == "per-run"
 
 
-def test_a_key_file_that_carries_both_keys_serves_post_quantum(temp_keystore, tmp_path):
+def test_a_converted_key_file_carries_both_keys_to_the_sidecar(temp_keystore, tmp_path, capsys):
+    """An identity file copied out of the keystore is converted once into a
+    Multikey key file, which the sidecar reads with --key, post-quantum key
+    included. The identity file itself is refused by --key."""
+    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     keys = generate_identity("agent.example.com", post_quantum=True)
     KeyManager().save_identity(keys)
     outside = tmp_path / "outside" / "agent-identity.json"
     outside.parent.mkdir()
     os.replace(KeyManager()._get_filename(DID), outside)
-    assert KeyManager().list_identities() == []
+    home = go_home(temp_keystore)
 
-    sc = sidecar.build_sidecar(parse("--key", str(outside), "--hybrid"))
+    assert "vouch keys convert" in _go_sidecar.start_failure(["--key", str(outside)], home)
 
-    credential = post(sc, "/sign").json()
+    converted = tmp_path / "agent-key.json"
+    assert cli.main(["keys", "convert", str(outside), "--out", str(converted)]) == 0
+    with _go_sidecar.running(
+        ["--key", str(converted)], home, policy={"signing": {"hybrid": True}}
+    ) as url:
+        status, credential = _go_sidecar.post(url, "/sign", {"intent": INTENT})
+    assert status == 200
     assert hybrid_verifies(credential, keys, pq(keys).public_key)
 
 
 def test_auto_signing_saves_the_key_on_first_post_quantum_use(temp_keystore, monkeypatch):
     import vouch.autosign as autosign
 
-    monkeypatch.delenv("VOUCH_AUTO_IDENTITY", raising=False)
+    monkeypatch.delenv("VOUCH_KEY", raising=False)
     old = generate_identity("agent.example.com")
     KeyManager().save_identity(old)
 
@@ -804,31 +799,21 @@ def test_concurrent_first_runs_of_vouch_init_make_one_identity(tmp_path):
 def test_sidecar_reports_a_damaged_identity(temp_keystore):
     init()
     _damage_row(KeyManager())
-    with pytest.raises(sidecar.SidecarError, match="damaged"):
-        sidecar.build_sidecar(parse())
+    assert "damaged" in _go_sidecar.start_failure([], go_home(temp_keystore))
 
 
-def test_sidecar_hybrid_with_an_environment_key_explains_the_key_source(temp_keystore, monkeypatch):
-    keys = generate_identity("agent.example.com")
-    monkeypatch.setenv(sidecar.PRIVATE_KEY_ENV, keys.private_key_jwk)
-    with pytest.raises(sidecar.SidecarError, match="environment"):
-        sidecar.build_sidecar(parse("--did", DID, "--hybrid"))
+def test_sidecar_hybrid_with_an_environment_key_explains_the_key_source(temp_keystore):
+    from vouch.keys.source import private_jwk_to_multikey
 
-
-def test_sidecar_on_a_read_only_keystore_says_what_failed(temp_keystore):
-    KeyManager().save_identity(generate_identity("agent.example.com"))
-    os.chmod(temp_keystore, 0o500)
-    try:
-        if os.access(temp_keystore, os.W_OK):
-            pytest.skip("running as a user who can write anywhere")
-        with pytest.raises(sidecar.SidecarError, match="post-quantum"):
-            sidecar.build_sidecar(parse("--hybrid"))
-    finally:
-        os.chmod(temp_keystore, 0o700)
+    inline = private_jwk_to_multikey(generate_identity().private_key_jwk)
+    out = _go_sidecar.start_failure(
+        ["--did", DID], go_home(temp_keystore), {"VOUCH_KEY": inline}, {"signing": {"hybrid": True}}
+    )
+    assert "post-quantum" in out and inline not in out
 
 
 def test_wizard_reports_a_damaged_identity(temp_keystore, tmp_path, capsys):
-    from vouch import onboard
+    from vouch.tools import onboard
 
     init()
     _damage_row(KeyManager())
@@ -846,7 +831,7 @@ def test_wizard_publishes_the_saved_post_quantum_key(
 ):
     """With --post-quantum, did.json lists #key-2 and the sidecar command it
     prints signs with both proofs, so the two agree."""
-    from vouch import onboard
+    from vouch.tools import onboard
 
     monkeypatch.setattr(onboard, "STATE_PATH", tmp_path / "state.json")
     keys = generate_identity("agent.example.com", post_quantum=True)
@@ -871,17 +856,16 @@ def test_wizard_publishes_the_saved_post_quantum_key(
     assert second and second[0]["publicKeyMultibase"] == pq(keys).public_key
     assert f"{DID}#key-2" in doc["assertionMethod"]
     printed = capsys.readouterr().out
-    assert f"vouch sidecar --did {DID} --hybrid --allowlist" in printed
-    assert (
-        f"vouch sidecar --did {DID} --hybrid --allowlist" in (out / "vouch-toolwire.py").read_text()
-    )
+    assert f"vouch sidecar --did {DID} --policy" in printed
+    assert f"vouch sidecar --did {DID} --policy" in (out / "vouch-toolwire.py").read_text()
+    with open(out / "vouch-policy.json") as f:
+        assert json.load(f)["signing"] == {"hybrid": True}
 
 
 def test_autosign_stops_on_a_damaged_identity(temp_keystore, monkeypatch, caplog):
     import vouch.autosign as autosign
 
-    monkeypatch.setenv("VOUCH_AUTO_IDENTITY", "1")
-    monkeypatch.delenv("VOUCH_PRIVATE_KEY", raising=False)
+    monkeypatch.delenv("VOUCH_KEY", raising=False)  # 4.0: no throwaway fallback exists
     monkeypatch.delenv("VOUCH_DID", raising=False)
     init()
     _damage_row(KeyManager())
@@ -899,7 +883,7 @@ def test_autosign_uses_the_saved_key_for_an_environment_identity(temp_keystore, 
 
     keys = generate_identity("agent.example.com", post_quantum=True)
     KeyManager().save_identity(keys)
-    monkeypatch.setenv("VOUCH_PRIVATE_KEY", keys.private_key_jwk)
+    monkeypatch.setenv("VOUCH_KEY", keys.private_key_jwk)
     monkeypatch.setenv("VOUCH_DID", DID)
 
     autosign.reset_default_signer()
@@ -912,7 +896,7 @@ def test_autosign_uses_the_saved_key_for_an_environment_identity(temp_keystore, 
 
 
 def test_vouch_init_works_without_the_post_quantum_package(temp_keystore, monkeypatch, capsys):
-    from vouch import data_integrity_hybrid
+    from vouch.crypto import data_integrity_hybrid
 
     def missing():
         raise ImportError("Hybrid post-quantum cryptosuite requires the 'pqcrypto' package")
@@ -924,7 +908,7 @@ def test_vouch_init_works_without_the_post_quantum_package(temp_keystore, monkey
 
 
 def test_a_two_key_identity_loads_without_the_post_quantum_package(km, monkeypatch):
-    from vouch import data_integrity_hybrid
+    from vouch.crypto import data_integrity_hybrid
 
     keys = saved(km)
 
@@ -943,7 +927,7 @@ def test_a_two_key_identity_loads_without_the_post_quantum_package(km, monkeypat
 
 
 def _quick_onboard(tmp_path, monkeypatch, post_quantum=True):
-    from vouch import onboard
+    from vouch.tools import onboard
 
     monkeypatch.setattr(onboard, "STATE_PATH", tmp_path / "state.json")
     out = tmp_path / "out"
@@ -971,8 +955,9 @@ def test_wizard_did_json_and_sidecar_command_agree_without_post_quantum(
         ids = [m["id"] for m in json.load(f)["verificationMethod"]]
     assert ids == [f"{DID}#key-1"]
     printed = capsys.readouterr().out
-    assert f"vouch sidecar --did {DID} --allowlist" in printed and "--hybrid" not in printed
-    assert "--hybrid" not in (out / "vouch-toolwire.py").read_text()
+    assert f"vouch sidecar --did {DID} --policy" in printed and "--hybrid" not in printed
+    with open(out / "vouch-policy.json") as f:
+        assert "signing" not in json.load(f)
 
 
 def test_wizard_leaves_out_an_unchecked_key_of_a_locked_identity(
@@ -1001,8 +986,7 @@ def test_wizard_leaves_out_an_unchecked_key_of_a_locked_identity(
 def test_autosign_stops_on_an_unreadable_identity_file(temp_keystore, monkeypatch):
     import vouch.autosign as autosign
 
-    monkeypatch.setenv("VOUCH_AUTO_IDENTITY", "1")
-    monkeypatch.delenv("VOUCH_PRIVATE_KEY", raising=False)
+    monkeypatch.delenv("VOUCH_KEY", raising=False)  # 4.0: no throwaway fallback exists
     monkeypatch.delenv("VOUCH_DID", raising=False)
     KeyManager().save_identity(generate_identity("other.example.com"))
     init()
@@ -1040,7 +1024,7 @@ def test_add_flag_on_a_locked_identity_needs_the_passphrase(temp_keystore, monke
 
 
 def test_add_flag_works_for_any_did_method(temp_keystore):
-    from vouch.root_of_trust import generate_did_key_identity
+    from vouch.identity.root_of_trust import generate_did_key_identity
 
     keys = generate_did_key_identity()
     KeyManager().save_identity(keys)
@@ -1065,15 +1049,8 @@ def test_keep_path_refuses_a_file_of_another_did(temp_keystore, capsys):
     assert read(KeyManager(), "did:web:a:b") == before
 
 
-def test_sidecar_key_file_advice_names_the_identity(temp_keystore, tmp_path):
-    old = generate_identity("agent.example.com")
-    KeyManager().save_identity(old)
-    with pytest.raises(sidecar.SidecarError, match=f"--did {DID}"):
-        sidecar.build_sidecar(parse("--key", KeyManager()._get_filename(DID), "--hybrid"))
-
-
 def test_without_the_post_quantum_package(temp_keystore, monkeypatch, capsys):
-    from vouch import data_integrity_hybrid
+    from vouch.crypto import data_integrity_hybrid
 
     init()
 
@@ -1081,14 +1058,8 @@ def test_without_the_post_quantum_package(temp_keystore, monkeypatch, capsys):
         raise ImportError("no pqcrypto")
 
     monkeypatch.setattr(data_integrity_hybrid, "_import_pqcrypto", missing)
-    with pytest.raises(sidecar.SidecarError, match="pqcrypto"):
-        sidecar.build_sidecar(parse("--hybrid"))
-    assert sidecar.build_sidecar(parse()).config.post_quantum == "saved"
-
     old = generate_identity("old.example.com")
     KeyManager().save_identity(old)
-    with pytest.raises(sidecar.SidecarError, match="pqcrypto"):
-        sidecar.build_sidecar(parse("--did", old.did, "--hybrid"))
     assert init("old.example.com") == 0  # a plain rerun still succeeds
 
 
@@ -1162,8 +1133,7 @@ def test_autosign_without_a_writable_home_still_falls_back(monkeypatch, tmp_path
         raise PermissionError(13, "Permission denied", "/nonexistent")
 
     monkeypatch.setattr(KeyManager, "__init__", unusable)
-    monkeypatch.setenv("VOUCH_AUTO_IDENTITY", "1")
-    monkeypatch.delenv("VOUCH_PRIVATE_KEY", raising=False)
+    monkeypatch.setenv("VOUCH_KEY", "ephemeral")
     monkeypatch.delenv("VOUCH_DID", raising=False)
     autosign.reset_default_signer()
     try:
@@ -1188,7 +1158,7 @@ def test_an_exported_passphrase_does_not_break_unlocked_identities(
 
 
 def test_vouch_init_refuses_both_did_and_domain(temp_keystore):
-    from vouch.root_of_trust import generate_did_key_identity
+    from vouch.identity.root_of_trust import generate_did_key_identity
 
     keys = generate_did_key_identity()
     KeyManager().save_identity(keys)
@@ -1199,14 +1169,19 @@ def test_vouch_init_refuses_both_did_and_domain(temp_keystore):
     assert pq(KeyManager().load_identity(keys.did)) is None
 
 
-def test_sidecar_key_file_refuses_nan(temp_keystore, tmp_path):
-    path = tmp_path / "identity.json"
+def test_key_files_refuse_nan(temp_keystore, tmp_path, capsys):
+    from vouch.keys import keyfile
+
     keys = generate_identity("agent.example.com")
-    path.write_text(
+    identity = tmp_path / "identity.json"
+    identity.write_text(
         '{"id": "%s", "v": NaN, "private_key": %s}' % (DID, json.dumps(keys.private_key_jwk))
     )
-    with pytest.raises(sidecar.SidecarError, match="not valid JSON"):
-        sidecar.build_sidecar(parse("--key", str(path)))
+    assert cli.main(["keys", "convert", str(identity), "--out", str(tmp_path / "k.json")]) == 1
+    assert not (tmp_path / "k.json").exists()
+    text = keyfile.dumps(keyfile.from_key_pair(keys)).replace('"id"', '"v": NaN, "id"', 1)
+    with pytest.raises(keyfile.KeyFileError, match="not valid JSON"):
+        keyfile.loads(text)
 
 
 # ---------------------------------------------------------------------------
@@ -1345,7 +1320,7 @@ def test_fifo_is_refused_without_blocking(tmp_path):
 @pytest.mark.parametrize("password", [None, PASSWORD])
 def test_a_file_saved_under_the_retired_codec_opens_and_is_rewritten(km, monkeypatch, password):
     from vouch import keys as keys_module
-    from vouch import multikey
+    from vouch.crypto import multikey
 
     keys = generate_identity("agent.example.com", post_quantum=True)
     current = pq(keys).public_key

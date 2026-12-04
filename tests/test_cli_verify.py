@@ -16,7 +16,7 @@ import pytest
 import vouch
 from vouch import cli
 from vouch.keys import KeyManager, generate_identity
-from vouch.root_of_trust import generate_did_key_identity
+from vouch.identity.root_of_trust import generate_did_key_identity
 
 INTENT = {
     "action": "read.file",
@@ -39,7 +39,7 @@ def temp_keystore(tmp_path, monkeypatch):
 @pytest.fixture
 def no_network(monkeypatch):
     """Make any did:web lookup fail, so a test cannot reach the network."""
-    from vouch import did_web
+    from vouch.did import web as did_web
 
     def refuse(did, *args, **kwargs):
         raise RuntimeError(f"network lookup attempted for {did}")

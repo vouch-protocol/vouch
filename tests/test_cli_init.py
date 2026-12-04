@@ -61,7 +61,7 @@ def test_init_yes_is_non_interactive_and_persists(temp_keystore, capsys):
     out = capsys.readouterr().out
     assert "Identity saved" in out
     # The one-line wiring hint is shown.
-    assert "from vouch import protect" in out
+    assert "from vouch import sign_tools" in out
 
 
 def test_init_persisted_identity_is_resolved_by_autosign(temp_keystore, monkeypatch):
@@ -85,4 +85,4 @@ def test_init_env_prints_exports_and_hint(temp_keystore, capsys):
     assert cli.cmd_init(args) == 0
     captured = capsys.readouterr()
     assert "export VOUCH_DID=" in captured.out
-    assert "export VOUCH_PRIVATE_KEY=" in captured.out
+    assert "export VOUCH_KEY=" in captured.out

@@ -5,7 +5,7 @@ Tests for model/config provenance (5.2) and physical capability scope (5.3).
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     PhysicalAction,
     attenuates,
     build_physical_scope_credential,
@@ -38,7 +38,7 @@ class TestProvenance:
             version="2.1.0",
         )
         assert "ModelProvenanceAttestation" in att["type"]
-        ok, subject = verify_provenance_attestation(att, kp.public_key_jwk, config=config)
+        ok, subject = verify_provenance_attestation(att, {kp.did: kp.public_key_jwk}, config=config)
         assert ok is True
         assert subject["vla"]["modelName"] == "OpenVLA-7B"
         assert subject["vla"]["configHash"] == config_hash(config)
@@ -53,7 +53,7 @@ class TestProvenance:
             safety_policy="uP",
             config={"a": 1},
         )
-        ok, _ = verify_provenance_attestation(att, kp.public_key_jwk, config={"a": 2})
+        ok, _ = verify_provenance_attestation(att, {kp.did: kp.public_key_jwk}, config={"a": 2})
         assert ok is False
 
     def test_ota_chain_supersedes(self, builder):
@@ -69,7 +69,7 @@ class TestProvenance:
             safety_policy="uP",
             supersedes=v1["id"] if "id" in v1 else "urn:prev",
         )
-        ok, subject = verify_provenance_attestation(v2, kp.public_key_jwk)
+        ok, subject = verify_provenance_attestation(v2, {kp.did: kp.public_key_jwk})
         assert ok is True
         assert "supersedes" in subject
 
@@ -145,12 +145,11 @@ class TestVector:
             return json.load(f)
 
     def test_identity_credential_verifies(self):
-        from vouch.robotics import verify_robot_identity
+        from vouch.profiles.robotics import verify_robot_identity
 
         v = self._vector()
-        ok, subject = verify_robot_identity(
-            v["robot_identity_credential"], v["robot_public_key_jwk"]
-        )
+        cred = v["robot_identity_credential"]
+        ok, subject = verify_robot_identity(cred, {cred["issuer"]: v["robot_public_key_jwk"]})
         assert ok is True
         assert subject["hardwareRoot"]["kind"] == "TPM"
 

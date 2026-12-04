@@ -5,7 +5,7 @@ Unit tests for the caching layer.
 import pytest
 import asyncio
 
-from vouch.cache import MemoryCache, CacheInterface
+from vouch.tools.cache import MemoryCache, CacheInterface
 
 
 class TestMemoryCacheBasic:
@@ -172,7 +172,7 @@ class TestTieredCacheTtl:
         return asyncio.run(coro)
 
     def test_l1_copy_keeps_l2_remaining_ttl(self):
-        from vouch.cache import MemoryCache, TieredCache
+        from vouch.tools.cache import MemoryCache, TieredCache
 
         async def scenario():
             l1, l2 = MemoryCache(default_ttl=300), MemoryCache(default_ttl=300)
@@ -184,7 +184,7 @@ class TestTieredCacheTtl:
         assert self._run(scenario()) <= 1
 
     def test_unknown_l2_ttl_is_not_copied(self):
-        from vouch.cache import MemoryCache, RedisCache, TieredCache
+        from vouch.tools.cache import MemoryCache, RedisCache, TieredCache
 
         class NoTtlRedis:
             async def get(self, k):
@@ -202,7 +202,7 @@ class TestTieredCacheTtl:
         assert self._run(scenario()) is False
 
     def test_redis_remaining_ttl_is_used(self):
-        from vouch.cache import MemoryCache, RedisCache, TieredCache
+        from vouch.tools.cache import MemoryCache, RedisCache, TieredCache
 
         class FakeRedis:
             async def get(self, k):
@@ -222,8 +222,8 @@ class TestTieredCacheTtl:
     def test_wall_clock_jump_does_not_extend_or_expire(self, monkeypatch):
         import time as real_time
 
-        from vouch import cache as cache_mod
-        from vouch.cache import MemoryCache
+        from vouch.tools import cache as cache_mod
+        from vouch.tools.cache import MemoryCache
 
         async def scenario():
             c = MemoryCache(default_ttl=60)

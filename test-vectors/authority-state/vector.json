@@ -54,8 +54,271 @@
     }
   },
   "proofValue": "z3MUbMk9EHMtvKPX86cgyQngcdKHfttHTwCppur2KnJ1QQ7rHasrNufsgwACM2qUKaBGE4SUm8HQpr4aqRrVfNyfY",
+  "verify_cases": {
+    "description": "verify_authority_state(credential_text, public_key, now, skew) -> valid. Each credential_text is parsed by the consumer; every case is signed by the same key, so a false verdict comes from the binding, window, epoch or status checks and not from the signature. An implementation that refuses with an error counts as false.",
+    "now": "2026-07-26T10:02:00Z",
+    "skew": 30,
+    "cases": [
+      {
+        "name": "valid",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3MUbMk9EHMtvKPX86cgyQngcdKHfttHTwCppur2KnJ1QQ7rHasrNufsgwACM2qUKaBGE4SUm8HQpr4aqRrVfNyfY\"}}",
+        "expected_valid": true
+      },
+      {
+        "name": "proof_purpose_authentication",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"authentication\",\"proofValue\":\"z44Qusp29sJThhsXEKA8bz9Ye8wjkBCuoxBheDodoHGu8AHQPZDS8ZgU8PSCqLpjpwLnej78LgnsbKuoaoPCkGY6W\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "proof_purpose_missing_value",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"\",\"proofValue\":\"z5NpeAjUCj6DK9wNYBThzN1HjeWfjLWfRAA1LYsFtgwsBsFSiSjeimgPi9GTaTqeMMMEy1XEMbbC8uz397Gm7McBR\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "verification_method_of_another_did",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:evil.example#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"zCRAmkfJq4xJCR5AmmsJ4CD4kUTsWbu8P7M3Zwosiyruyys9kZzBuCez3whipFpZxvWFS3FEgA39q4X8hYj3jn5Y\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "verification_method_prefix_collision",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com.evil#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5S1LsMrCoEWguMtTRcsj69TTLNRnweBAR5aewkf3TSSBiPS7PUnKfnABtpu8guFcukhyrPj49L3bAeyru8juiEt6\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "issuer_is_an_object",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":{\"id\":\"did:web:treasury.example.com\"},\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4YN2Mzob45PncE4GYmyqSo5UBFkAEvYHtsccF1pCtmDMXLVA1DrDSLkpUDFGhkwFdxNCE4VoknHbNR9pZUXedndX\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "issuer_is_a_number",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":7,\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4qQ6RXFo5pMongXuwhugRr1RUTY8PDoU9jPkMmdMAqRxt26P1WfXhQpGTnYVZAUwBTgMeVehNCTjfRW5Tqhb59hP\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "issuer_is_empty",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4m9MwzFHfJJuzRBWDAa3Ux49kVvBcqPEidSNBhiSwngAXvUzyTF71tQQgLq4rRDizKaT4av6tg2NnFK6ArGjm5Si\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "issuer_is_a_one_entry_list",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":[\"did:web:treasury.example.com\"],\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"zRgDVMavrz1M3TfJXPmQeQzExrbUqB17UcVJorJjixXBxunKAvSo3NvqvSkAHGpShufxq8sLhj1KtmLBJjwtkCNN\"}}",
+        "expected_valid": true
+      },
+      {
+        "name": "valid_from_null",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":null,\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5YKKxo9rQRU9i76h2XdEFpYNWQF5EQhNhjcJY7khGhRABMF5KNHsPaV6mAVENnPTJH9P5EkzSgz9ZVJ6d52Jq5Uc\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "valid_until_null",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":null,\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4BeuW12bJyM2b7aVmr8era9GX57zpXm4n73kVfPGqT9JXdeXsXREACmurYtJHSZXKQk8Bznk7aFJZ6y9ktLMU5bk\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "valid_until_number",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":1785060300,\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2PRMGBujYYarAMGDohwCBJydntRMrUQm4ZzqbGGvZHVqbsKYKHhPhJefR7Y7HWZbVMJQ7wNebvRjfWi4qqJFxbEo\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "valid_from_missing",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3WeJi6L693em1jBB3wRYRoV3zqjtVQwtk6qbU6NMpn98ZLS1qUrL6jQ58qbnZ29u5hSihYM1FejBFwvZi8KDonnQ\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "valid_until_missing",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"zdCNT2k3Q4UCUHK1V6TgHLjwztAvcDgdoEVwHmwTMkzjpVjmevatezTJztRS67ra8FX5GfDQhPa4sZijXXfgT9Ey\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "type_as_a_string",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":\"AuthorityState\",\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4B9ZQqMNkhGvbPxVNU9ihVWFf6BdcfDjakjUT5PvSEMtwubw3PtXYW8cNzCbYYjs89FswDmU3cC82KYAybkz89bs\"}}",
+        "expected_valid": true
+      },
+      {
+        "name": "type_with_a_non_string_entry",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[1,\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3ZKz4Uoi6tUYRyWgGTf5jDwYkmPgpQQzmB8DCbTPBYF4k6ZgxUpBoXFFAxM9wCiooBm5FJKot6vAmRsT6U33tNx4\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "type_with_a_null_entry",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"AuthorityState\",null],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2Btv7QhaA9ck3WfGBuzcbETRxFqdKkeu8wDQDYTAxZZQYexozY4Um9N9MEj7oaz3zPZ1Gbt6Y3Nw3HGijuPxhWBz\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "type_without_authority_state",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"zSgE94VjznSdPrCCtLsDtzxLHDxK8jYsB8GH6uKvfkE8XR6mzBXKREgXy6k9SA6zRFk6bxZt8r7JvH6gfUa2Qx2F\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "subject_is_a_list",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":[],\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2aHZkoMFQvixekRCtkAy53aDrRTNfpCYSUbyq5rawU2dUiDTAF8LFgPDFrTZ5MoFTM1h1a5qvzDf4iF1KUy2rE8h\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "status_missing",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2LyPuxcNgtUo6NLw1WGX8UaCvspLk35fyU3m4S1CaY1LCf8YP4Jnau6HJ5629DeNgaYR6S6uAqKBF3wzzdwBrkx2\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "status_unknown",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"bogus\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3mC86mfGKohn9VDTprv6eeKHAMoiACzkVCRVameZVVszTx1ZfKGDs5gsW3RSSw85PditcAR9CvPiXAFiB6zrqH6p\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "status_empty",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5Fsz7PYoP9XgTe3CzWUahE6z4seCFLyq1sV7SMkSSNvfzGPWSsMbfbA1qLrUrdjFg6dSAyeDZbjWDYCniFNpe3yv\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "status_number",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":5},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3wUw3eoPtx6GhkskHav1AyZfVoKbMTAd4uWSNa1BQ78C47BfMjNzxmVU6L1aHBQBs6CC73QMVdnEzgUe9c27jeM2\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "status_null",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":null},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"ztAPaBcG1kSrMutA7VT8TB7jqTfU5ZvvJK2CHunT8Pcptd5ZcJokzCCRtGGUfP7SaWsZ2ytpjRZvGB7GLD5njD5F\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "status_revoked_still_verifies",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"revoked\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3fZMRFwR5KhSoD9Roo3c6effiCJ13WGdigQ1uFzu78cTqmAWssemejznjkxRp1QjZ61L8gLFUEAn2buT2ZqcD9Fj\"}}",
+        "expected_valid": true
+      },
+      {
+        "name": "epoch_missing",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z19CU2iPY5NtYmCxqqQHKoH77fa8RSfiu3QnVXGm4ahQ7fLTgYYwLwLc8M5fgTenWJTB4dHY8jhL3CqxxqsSFcah\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "epoch_negative",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":-1,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4T3YwGx69qq567mYEXX1LUPGuYaBnV6vbBrySewwdGuWHaSSybqVJnjrci1NsKua9zwnmFMr4gfUddUpNnXWQmgW\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "epoch_string",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":\"5\",\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z29mAr15ftRP8EoqsexzX6YrTdt7FgwR5Hyjb1KcAWWuHkbrdJuHZL1jPXFrnUgw9JCdvr83ouoAucC4QUdRUsoef\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "epoch_boolean",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":true,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5298Pp25JcgF5EjEJNCeANs5W4RmB8bjLMYeeMKcSW6TNazSwgkJTWqQCnWPw6HnG8MtZ3cMxsWqhgzJ7bkR7gD8\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "epoch_null",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":null,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5rtvy5PcyaGtsGZpnaAdJrUbHJxwhKoVcdwkdmykKAfC3u6AFfWK8tJWcq3wc326d6oNk1snCfhu45HfJxMXTRNq\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "epoch_fraction",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5.5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5gddVwYTh5wbFVtWXKdKKSu918ByZNaj1yNJV8zQpyaWBeKZ6rWuVmzyKP6Cu8qWf1VBL9w5v6sVkBWK7qtPReyg\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "epoch_float_with_point_zero",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5.0,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3MUbMk9EHMtvKPX86cgyQngcdKHfttHTwCppur2KnJ1QQ7rHasrNufsgwACM2qUKaBGE4SUm8HQpr4aqRrVfNyfY\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "epoch_exponent_form",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":1e2,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5ejoE7XTRvKxG2rkqPdFLqmjr28w7kGyfy375cq5ongosrgGtqqtfRG7K9vw42dizDuy1FFFJMsqkvEnu2MjHdYD\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "epoch_minus_zero",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":-0,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5Q3yUPU3NFqyJLsmD6te4RNca9EGVpDQA6tUvFsbFvZfXeWGqZwz8ZN9jYwmydC55VD2FWwwGZT1Un3x2tnQcT1R\"}}",
+        "expected_valid": true
+      },
+      {
+        "name": "epoch_minus_zero_point_zero",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":-0.0,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5Q3yUPU3NFqyJLsmD6te4RNca9EGVpDQA6tUvFsbFvZfXeWGqZwz8ZN9jYwmydC55VD2FWwwGZT1Un3x2tnQcT1R\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "epoch_two_pow_53",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":9007199254740992,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5EUDqj2EpE4LjUxSDBtZxwAZGLsRkmjjmU95yBQfykuCqtfGeTp7yqRjo1JDFt6MGcdPFr5MLSiNcX42mVgkR2vR\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "epoch_max_safe_integer",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":9007199254740991,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"zmAj8fYSEd1bMD3ZbGaBiAUVt85bmVgqG9dZCQ5rwXDceKtxEHB2uFmLvsCEFsMtrkMiGr3J3AP9SVhfowLYCz5R\"}}",
+        "expected_valid": true
+      }
+    ]
+  },
+  "issuer_binding_cases": {
+    "description": "verify_authority_state(credential_text, trusted_authorities, now, skew) -> valid, where trusted_authorities maps each trusted authority DID to its public key (base64). A state verifies only under the key of the DID it names as its issuer: one signed with another trusted authority's key is refused.",
+    "now": "2026-07-26T10:02:00Z",
+    "skew": 30,
+    "trusted_authorities": {
+      "did:web:treasury.example.com": "TLWr9q15+/WrvMr8wmnYXNJlHtS4hbWGnyQa7fCluik=",
+      "did:web:audit.example.com": "dCK5iHWYBo4yxESKlJrbKQ0PTjW54BsO5fGh5gD+JnQ="
+    },
+    "cases": [
+      {
+        "name": "own_issuer_own_key",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3MUbMk9EHMtvKPX86cgyQngcdKHfttHTwCppur2KnJ1QQ7rHasrNufsgwACM2qUKaBGE4SUm8HQpr4aqRrVfNyfY\"}}",
+        "expected_valid": true
+      },
+      {
+        "name": "second_authority_own_key",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:audit.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:audit.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4UN2DS6r9Z3ieDumyzHcqw3B3abNkM4RoftkiNQYMrVT8ELiA63iyiVKvf8RCLJuxr3Xasx1VJ9gExbN4yZZtXs8\"}}",
+        "expected_valid": true
+      },
+      {
+        "name": "signed_by_another_trusted_authority",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3c7yPVMGByWssWDcn9er9UvQZK1F2u5GkrUM4vubBchmSzbZ3zm1RGsV1KARV1oYvgbNwhxJVUqHNCDqU7MAzEw2\"}}",
+        "expected_valid": false
+      },
+      {
+        "name": "untrusted_issuer",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:rogue.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:rogue.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z1jhv4jH3nwoztsiSYAezPwphkr2dLYebzGU7iJWDzBCTejkTYcY4ptBVjrnkJvCL2yV4wqqzyxnDT3Vzn1b1Fe\"}}",
+        "expected_valid": false
+      }
+    ],
+    "empty_trusted_cases": [
+      {
+        "name": "empty_map",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3MUbMk9EHMtvKPX86cgyQngcdKHfttHTwCppur2KnJ1QQ7rHasrNufsgwACM2qUKaBGE4SUm8HQpr4aqRrVfNyfY\"}}",
+        "trusted_authorities": {},
+        "expected_error": true
+      },
+      {
+        "name": "empty_list",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3MUbMk9EHMtvKPX86cgyQngcdKHfttHTwCppur2KnJ1QQ7rHasrNufsgwACM2qUKaBGE4SUm8HQpr4aqRrVfNyfY\"}}",
+        "trusted_authorities": [],
+        "expected_error": true
+      }
+    ],
+    "empty_trusted_description": "An empty trusted_authorities map or list is a configuration error: verify_authority_state must raise, throw or return an error with a plain message, never a verdict (expected_error)."
+  },
+  "digest_cases": {
+    "description": "authority_state_digest(credential_text) -> digest: 'u' + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential without proof))). Text with a key named twice in one object is refused (expected_error).",
+    "cases": [
+      {
+        "name": "signed",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3MUbMk9EHMtvKPX86cgyQngcdKHfttHTwCppur2KnJ1QQ7rHasrNufsgwACM2qUKaBGE4SUm8HQpr4aqRrVfNyfY\"}}",
+        "expected_digest": "uEiCz45BPZlHi8r-QKCcK_ioMl9mMNbbVdY2lhmvY1s4FjA"
+      },
+      {
+        "name": "proof_left_out",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"}}",
+        "expected_digest": "uEiCz45BPZlHi8r-QKCcK_ioMl9mMNbbVdY2lhmvY1s4FjA"
+      },
+      {
+        "name": "key_order_and_spacing_ignored",
+        "credential_text": "{\n \"proof\": {\n  \"type\": \"DataIntegrityProof\",\n  \"cryptosuite\": \"eddsa-jcs-2022\",\n  \"created\": \"2026-07-26T10:00:00Z\",\n  \"verificationMethod\": \"did:web:treasury.example.com#key-1\",\n  \"proofPurpose\": \"assertionMethod\",\n  \"proofValue\": \"z3MUbMk9EHMtvKPX86cgyQngcdKHfttHTwCppur2KnJ1QQ7rHasrNufsgwACM2qUKaBGE4SUm8HQpr4aqRrVfNyfY\"\n },\n \"credentialSubject\": {\n  \"id\": \"did:web:treasury.example.com\",\n  \"authorityEpoch\": 5,\n  \"status\": \"active\"\n },\n \"validUntil\": \"2026-07-26T10:05:00Z\",\n \"validFrom\": \"2026-07-26T10:00:00Z\",\n \"issuer\": \"did:web:treasury.example.com\",\n \"type\": [\n  \"VerifiableCredential\",\n  \"AuthorityState\"\n ],\n \"id\": \"urn:uuid:11111111-1111-4111-8111-111111111111\",\n \"@context\": [\n  \"https://www.w3.org/ns/credentials/v2\",\n  \"https://vouch-protocol.com/contexts/v1\"\n ]\n}",
+        "expected_digest": "uEiCz45BPZlHi8r-QKCcK_ioMl9mMNbbVdY2lhmvY1s4FjA"
+      },
+      {
+        "name": "duplicate_key_refused",
+        "credential_text": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:11111111-1111-4111-8111-111111111111\",\"type\":[\"VerifiableCredential\",\"AuthorityState\"],\"issuer\":\"did:web:treasury.example.com\",\"validFrom\":\"2026-07-26T10:00:00Z\",\"validUntil\":\"2026-07-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:treasury.example.com\",\"authorityEpoch\":5,\"status\":\"active\"},\"proof\":{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-07-26T10:00:00Z\",\"verificationMethod\":\"did:web:treasury.example.com#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3MUbMk9EHMtvKPX86cgyQngcdKHfttHTwCppur2KnJ1QQ7rHasrNufsgwACM2qUKaBGE4SUm8HQpr4aqRrVfNyfY\"},\"issuer\":\"did:web:evil.example\"}",
+        "expected_error": true
+      }
+    ]
+  },
   "freshness": {
-    "description": "evaluate_authority_freshness(tier, voucher_epoch, last_seen_epoch, current_status, live_cosign_ok) -> (allow, reason)",
+    "description": "evaluate_authority_freshness(tier, voucher_epoch, last_seen_epoch, current_status, live_cosign_ok) -> (allow, reason); a case with expected_error true must be refused with an error, not given a verdict",
     "cases": [
       {
         "name": "routine_ignores_stale_epoch",
@@ -133,6 +396,60 @@
         "current_status": null,
         "live_cosign_ok": true,
         "expected_allow": true
+      },
+      {
+        "name": "out_of_range_voucher_epoch_negative",
+        "tier": "sensitive",
+        "voucher_epoch": -1,
+        "last_seen_epoch": 5,
+        "current_status": null,
+        "live_cosign_ok": null,
+        "expected_error": true
+      },
+      {
+        "name": "out_of_range_last_seen_epoch_negative",
+        "tier": "sensitive",
+        "voucher_epoch": 5,
+        "last_seen_epoch": -1,
+        "current_status": null,
+        "live_cosign_ok": null,
+        "expected_error": true
+      },
+      {
+        "name": "out_of_range_voucher_epoch_two_pow_53",
+        "tier": "sensitive",
+        "voucher_epoch": 9007199254740992,
+        "last_seen_epoch": 5,
+        "current_status": null,
+        "live_cosign_ok": null,
+        "expected_error": true
+      },
+      {
+        "name": "out_of_range_last_seen_epoch_two_pow_53",
+        "tier": "critical",
+        "voucher_epoch": 5,
+        "last_seen_epoch": 9007199254740992,
+        "current_status": null,
+        "live_cosign_ok": null,
+        "expected_error": true
+      },
+      {
+        "name": "out_of_range_routine_voucher_epoch_negative",
+        "tier": "routine",
+        "voucher_epoch": -1,
+        "last_seen_epoch": 5,
+        "current_status": null,
+        "live_cosign_ok": null,
+        "expected_error": true
+      },
+      {
+        "name": "out_of_range_routine_last_seen_epoch_two_pow_53",
+        "tier": "routine",
+        "voucher_epoch": 5,
+        "last_seen_epoch": 9007199254740992,
+        "current_status": null,
+        "live_cosign_ok": null,
+        "expected_error": true
       }
     ]
   }

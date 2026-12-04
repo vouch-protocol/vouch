@@ -8,8 +8,10 @@ import importlib.util
 from pathlib import Path
 
 import vouch
-from vouch import did_web, generate_identity, multikey
-from vouch.ed25519_check import raw_public_key
+from vouch.did import web as did_web
+from vouch import generate_identity
+from vouch.crypto import multikey
+from vouch.crypto.ed25519_check import raw_public_key
 from vouch.verifier import _coerce_ed25519_public_key
 
 ROOT = Path(__file__).resolve().parent.parent

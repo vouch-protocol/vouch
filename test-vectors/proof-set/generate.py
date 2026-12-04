@@ -25,8 +25,9 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
-from vouch import data_integrity_hybrid as H, multikey, vc  # noqa: E402
-from vouch.ed25519_check import raw_public_key  # noqa: E402
+from vouch.crypto import data_integrity_hybrid as H, multikey
+from vouch import credential as vc
+from vouch.crypto.ed25519_check import raw_public_key  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HYBRID = os.path.join(HERE, "..", "hybrid-eddsa-mldsa44", "vector.json")

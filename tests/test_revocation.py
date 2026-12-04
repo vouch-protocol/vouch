@@ -5,7 +5,7 @@ Unit tests for the revocation registry.
 import pytest
 import time
 
-from vouch.revocation import RevocationRecord, MemoryRevocationStore, RevocationRegistry
+from vouch.status.registry import RevocationRecord, MemoryRevocationStore, RevocationRegistry
 
 
 class TestRevocationRecord:

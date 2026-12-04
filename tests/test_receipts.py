@@ -1,8 +1,8 @@
 """Tests for reputation receipts and normalization (Phase 1)."""
 
 from vouch import Signer, generate_identity
-from vouch.accountability import attest_outcome, commit_outcome
-from vouch.receipts import (
+from vouch.accountability.outcomes import attest_outcome, commit_outcome
+from vouch.profiles.reputation.receipts import (
     COMPLIANCE,
     PERFORMANCE,
     RELIABILITY,

@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat  # noqa: E402
 
-from vouch import multikey  # noqa: E402
+from vouch.crypto import multikey
 from vouch.trusted_roots import TrustedRootError, normalize_root  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))

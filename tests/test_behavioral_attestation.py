@@ -4,7 +4,7 @@ Unit tests for Behavioral Attestation digest builder (Specification §11.3).
 
 import pytest
 
-from vouch.behavioral_attestation import (
+from vouch.heartbeat.behavioral import (
     BehavioralAttestationError,
     BehavioralCollector,
     DEFAULT_MAX_RESOURCES,
@@ -207,3 +207,47 @@ class TestScorerHelpers:
             ewma_drift_scorer(alpha=0.0)
         with pytest.raises(BehavioralAttestationError):
             ewma_drift_scorer(alpha=1.5)
+
+
+# ---- Wave 2 hardening -------------------------------------------------------
+def test_l3_truncation_is_flagged_and_validate_caps_the_list():
+    import pytest
+
+    from vouch.heartbeat.behavioral import (
+        DEFAULT_MAX_RESOURCES,
+        BehavioralAttestationError,
+        BehavioralCollector,
+        validate_behavioral_digest,
+    )
+
+    c = BehavioralCollector()
+    for i in range(DEFAULT_MAX_RESOURCES + 10):
+        c.record_resource_access(f"r:{i}")
+    d = c.digest()
+    assert len(d["resourcesAccessed"]) == DEFAULT_MAX_RESOURCES
+    assert d["resourcesTruncated"] is True
+    assert d["resourcesTotal"] == DEFAULT_MAX_RESOURCES + 10
+    validate_behavioral_digest(d)
+
+    small = BehavioralCollector()
+    small.record_resource_access("a")
+    sd = small.digest()
+    assert "resourcesTruncated" not in sd and "resourcesTotal" not in sd
+    validate_behavioral_digest(sd)
+
+    big = dict(d, resourcesAccessed=[f"r:{i}" for i in range(DEFAULT_MAX_RESOURCES + 1)])
+    with pytest.raises(BehavioralAttestationError):
+        validate_behavioral_digest(big)
+    # an operator who raised max_resources says so explicitly
+    validate_behavioral_digest(
+        dict(big, resourcesTotal=DEFAULT_MAX_RESOURCES + 1, resourcesTruncated=False),
+        max_resources=DEFAULT_MAX_RESOURCES + 1,
+    )
+    # a digest that hides truncation is refused
+    lying = dict(d, resourcesTruncated=False)
+    with pytest.raises(BehavioralAttestationError):
+        validate_behavioral_digest(lying)
+    with pytest.raises(BehavioralAttestationError):
+        validate_behavioral_digest(dict(d, resourcesTotal=3))
+    with pytest.raises(BehavioralAttestationError):
+        validate_behavioral_digest(dict(d, apiCalls=True))

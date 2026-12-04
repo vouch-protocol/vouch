@@ -7,7 +7,7 @@ import hashlib
 
 import pytest
 
-from vouch.canary import (
+from vouch.heartbeat.canary import (
     MULTIBASE_BASE64URL_PREFIX,
     CanaryChain,
     CanaryChainError,

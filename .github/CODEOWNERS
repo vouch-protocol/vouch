@@ -17,7 +17,6 @@
 /vouch/integrations/      @rampyg
 
 # Language SDKs
-/packages/sdk-py/         @rampyg
 /packages/sdk-ts/         @rampyg
 
 # ----------------------------------------------------------------------------
@@ -25,9 +24,8 @@
 # ----------------------------------------------------------------------------
 /vouch/verifier.py        @rampyg
 /vouch/signer.py          @rampyg
-/vouch/data_integrity.py  @rampyg
-/vouch/vc.py              @rampyg
-/vouch/jcs.py             @rampyg
+/vouch/crypto/            @rampyg
+/vouch/credential.py      @rampyg
 
 # CI, community automation, and governance
 /.github/                 @rampyg

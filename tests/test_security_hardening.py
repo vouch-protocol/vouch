@@ -11,7 +11,7 @@ import os
 
 import pytest
 
-from vouch.ssrf import validate_url, SSRFError
+from vouch.net.ssrf import validate_url, SSRFError
 from vouch.keys import KeyManager
 
 

@@ -3,10 +3,10 @@
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.jcs import canonicalize
-from vouch.merkle import verify_inclusion
-from vouch.receipts import RELIABILITY, build_state_receipt
-from vouch.reputation_ledger import (
+from vouch.crypto.jcs import canonicalize
+from vouch.crypto.merkle import verify_inclusion
+from vouch.profiles.reputation.receipts import RELIABILITY, build_state_receipt
+from vouch.profiles.reputation.ledger import (
     REPUTATION_CREDENTIAL_TYPE,
     LedgerError,
     ReputationLedger,

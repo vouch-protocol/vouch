@@ -4,14 +4,14 @@ import unittest
 from datetime import datetime, timezone
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     build_consent_evidence,
     build_consent_token,
     hash_capture,
     verify_consent_evidence,
     verify_consent_token,
 )
-from vouch.robotics.identity import RoboticsError
+from vouch.profiles.robotics.identity import RoboticsError
 
 T0 = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
 IN_WINDOW = datetime(2026, 1, 1, 0, 5, 0, tzinfo=timezone.utc)
@@ -42,7 +42,7 @@ class TestConsentToken(unittest.TestCase):
     def test_token_verifies_for_its_capture(self):
         ok, subject = verify_consent_token(
             self._token(),
-            self.by_kp.public_key_jwk,
+            {self.by_kp.did: self.by_kp.public_key_jwk},
             capture_hash=self.capture_hash,
             robot_did=self.robot_kp.did,
             now=IN_WINDOW,
@@ -53,7 +53,7 @@ class TestConsentToken(unittest.TestCase):
     def test_token_rejected_for_other_capture(self):
         ok, _ = verify_consent_token(
             self._token(),
-            self.by_kp.public_key_jwk,
+            {self.by_kp.did: self.by_kp.public_key_jwk},
             capture_hash=hash_capture(b"different-frame"),
             robot_did=self.robot_kp.did,
             now=IN_WINDOW,
@@ -63,7 +63,7 @@ class TestConsentToken(unittest.TestCase):
     def test_token_rejected_for_other_robot(self):
         ok, _ = verify_consent_token(
             self._token(),
-            self.by_kp.public_key_jwk,
+            {self.by_kp.did: self.by_kp.public_key_jwk},
             capture_hash=self.capture_hash,
             robot_did="did:web:robot-z.example.com",
             now=IN_WINDOW,
@@ -73,7 +73,7 @@ class TestConsentToken(unittest.TestCase):
     def test_token_out_of_window_rejected(self):
         ok, _ = verify_consent_token(
             self._token(),
-            self.by_kp.public_key_jwk,
+            {self.by_kp.did: self.by_kp.public_key_jwk},
             capture_hash=self.capture_hash,
             robot_did=self.robot_kp.did,
             now=AFTER,
@@ -108,7 +108,7 @@ class TestConsentEvidence(unittest.TestCase):
         )
         ok, subject = verify_consent_evidence(
             ev,
-            self.robot_kp.public_key_jwk,
+            {self.robot_kp.did: self.robot_kp.public_key_jwk},
             capture=self.capture,
             consent_tokens=[self.token],
             bystander_keys={self.by_kp.did: self.by_kp.public_key_jwk},
@@ -137,7 +137,7 @@ class TestConsentEvidence(unittest.TestCase):
             valid_from=T0,
         )
         ok, subject = verify_consent_evidence(
-            ev, self.robot_kp.public_key_jwk, capture=self.capture
+            ev, {self.robot_kp.did: self.robot_kp.public_key_jwk}, capture=self.capture
         )
         self.assertTrue(ok)
         self.assertEqual(subject["basis"], "redacted")
@@ -151,7 +151,7 @@ class TestConsentEvidence(unittest.TestCase):
             valid_from=T0,
         )
         ok, _ = verify_consent_evidence(
-            ev, self.robot_kp.public_key_jwk, capture=b"a-different-capture"
+            ev, {self.robot_kp.did: self.robot_kp.public_key_jwk}, capture=b"a-different-capture"
         )
         self.assertFalse(ok)
 
@@ -187,7 +187,7 @@ class TestConsentEvidence(unittest.TestCase):
         # verifying it against this evidence's capture fails.
         ok, _ = verify_consent_evidence(
             ev,
-            self.robot_kp.public_key_jwk,
+            {self.robot_kp.did: self.robot_kp.public_key_jwk},
             capture=self.capture,
             consent_tokens=[stray],
             bystander_keys={self.by_kp.did: self.by_kp.public_key_jwk},

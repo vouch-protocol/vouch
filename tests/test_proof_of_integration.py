@@ -3,7 +3,7 @@
 import pytest
 
 from vouch import generate_identity
-from vouch.proof_of_integration import (
+from vouch.tools.proof_of_integration import (
     CHALLENGE_TYPE,
     RESPONSE_TYPE,
     ProofOfIntegrationError,
@@ -155,7 +155,9 @@ class TestBlock:
 class TestExports:
     def test_type_constants_exported(self):
         import vouch
+        from vouch.tools import proof_of_integration as poi
 
-        assert vouch.CHALLENGE_TYPE == CHALLENGE_TYPE
-        assert vouch.RESPONSE_TYPE == RESPONSE_TYPE
-        assert vouch.build_integration_challenge is build_integration_challenge
+        assert poi.CHALLENGE_TYPE == CHALLENGE_TYPE
+        assert poi.RESPONSE_TYPE == RESPONSE_TYPE
+        assert poi.build_integration_challenge is build_integration_challenge
+        assert not hasattr(vouch, "build_integration_challenge")

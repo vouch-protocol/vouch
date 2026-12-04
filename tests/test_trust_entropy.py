@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from vouch.trust_entropy import (
+from vouch.heartbeat.trust import (
     TRUST_THRESHOLD_HIGH_STAKES,
     TRUST_THRESHOLD_LOW_STAKES,
     TRUST_THRESHOLD_MEDIUM_STAKES,
@@ -18,7 +18,7 @@ from vouch.trust_entropy import (
     half_life_seconds,
     time_until_threshold,
 )
-from vouch.vc import build_session_voucher
+from vouch.credential import build_session_voucher
 
 
 def _voucher(

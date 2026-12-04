@@ -1,10 +1,10 @@
 """
 Tests for the `vouch onboard` wizard.
 
-The wizard writes starter files: a DID document, an allow-list, a tool-call
+The wizard writes starter files: a DID document, a policy file, a tool-call
 wrapper and a verifier. These tests run the generated Python files for real: a
 credential signed by the wizard's identity has to pass the generated verifier,
-and anything forged, altered, or outside the allow-list has to be turned away.
+and anything forged, altered, or outside the policy has to be turned away.
 """
 
 import base64
@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 import vouch
-from vouch import onboard
+from vouch.tools import onboard
 from vouch.keys import KeyManager, generate_identity
 
 DOMAIN = "agent.example.com"
@@ -70,7 +70,7 @@ def intent(action="http.post"):
 
 
 def as_header(credential):
-    return {"Vouch-Token": json.dumps(credential, separators=(",", ":"))}
+    return {"Vouch-Credential": json.dumps(credential, separators=(",", ":"))}
 
 
 # ---------------------------------------------------------------------------
@@ -85,7 +85,7 @@ def test_wizard_writes_every_starter_file(workspace, lang, ext):
     names = {p.name for p in workspace.out.iterdir()}
     assert names == {
         "did.json",
-        "vouch-allowlist.json",
+        "vouch-policy.json",
         f"vouch-toolwire.{ext}",
         f"vouch-verifier.{ext}",
         "vouch-heartbeat.yaml",
@@ -136,29 +136,43 @@ def test_website_heartbeat_preview_is_the_wizard_manifest(workspace):
 @pytest.mark.parametrize("quorum", [1, 3])
 def test_heartbeat_manifest_meets_the_restricted_pod_security_standard(quorum):
     yaml = pytest.importorskip("yaml")
-    service, statefulset = yaml.safe_load_all(onboard._heartbeat_manifest(DID, quorum))
+    config, service, statefulset = yaml.safe_load_all(onboard._heartbeat_manifest(DID, quorum))
+    assert config["kind"] == "ConfigMap"
     assert service["kind"] == "Service" and statefulset["kind"] == "StatefulSet"
     assert statefulset["spec"]["replicas"] == quorum
     pod = statefulset["spec"]["template"]["spec"]
     assert pod["securityContext"]["runAsNonRoot"] is True
     assert pod["securityContext"]["seccompProfile"] == {"type": "RuntimeDefault"}
-    assert not {"hostNetwork", "hostPID", "hostIPC", "volumes"} & set(pod)
+    assert not {"hostNetwork", "hostPID", "hostIPC"} & set(pod)
+    # restricted allows configMap volumes; the policy is the only one
+    assert pod["volumes"] == [{"name": "policy", "configMap": {"name": "vouch-heartbeat-policy"}}]
     (container,) = pod["containers"]
     security = container["securityContext"]
     assert security["allowPrivilegeEscalation"] is False
     assert security["capabilities"] == {"drop": ["ALL"]}
     assert security["readOnlyRootFilesystem"] is True
     assert "privileged" not in security
-    assert [m["mountPath"] for m in container["volumeMounts"]] == ["/data"]
+    assert [m["mountPath"] for m in container["volumeMounts"]] == ["/data", "/etc/vouch"]
+    assert container["volumeMounts"][1]["readOnly"] is True
     resources = container["resources"]
     assert set(resources["requests"]) == set(resources["limits"]) == {"cpu", "memory"}
-    assert container["args"] == ["--host", "0.0.0.0", "--create-identity", "--agent", DID]
+    assert container["args"] == [
+        "--host",
+        "0.0.0.0",
+        "--create-identity",
+        "--policy",
+        "/etc/vouch/vouch-policy.json",
+    ]
+    from vouch.policy import Policy, check_validator
+
+    policy = Policy.from_dict(json.loads(config["data"]["vouch-policy.json"]))
+    assert check_validator(policy).agents == (DID,)
 
 
 def test_regulated_manifest_asks_verifiers_for_a_quorum_they_can_check():
     text = onboard._heartbeat_manifest(DID, 3)
     assert "at least 2 of the 3" in text
-    assert "vouch.trust_entropy.verify_session_voucher" in text and "GET /healthz" in text
+    assert "vouch.heartbeat.voucher.verify_session_voucher" in text and "GET /healthz" in text
     assert "every one of" not in text
     assert "Regulated tier" not in onboard._heartbeat_manifest(DID, 1)
 
@@ -186,12 +200,14 @@ def test_starter_files_match_the_sidecar_and_pin_the_issuer_key(workspace, lang,
     # The wrapper talks to the sidecar's own address and request shape.
     assert "http://127.0.0.1:8877/sign" in toolwire
     assert "intent" in toolwire
-    assert "Vouch-Token" in toolwire and "Vouch-Token" in verifier
+    assert "Vouch-Credential" in toolwire and "Vouch-Credential" in verifier
 
     # The verifier checks signatures against this identity's public key.
     public = json.loads(stored_keys().public_key_jwk)
     raw_public = base64.urlsafe_b64decode(public["x"] + "=" * (-len(public["x"]) % 4))
-    pinned = vouch.multikey.encode_ed25519_public(raw_public) if lang == "go" else public["x"]
+    pinned = (
+        vouch.crypto.multikey.encode_ed25519_public(raw_public) if lang == "go" else public["x"]
+    )
     assert pinned in verifier
 
     # No private key material in anything the wizard writes to the project.
@@ -227,7 +243,7 @@ def test_post_quantum_verifier_carries_the_ml_dsa_key(workspace, lang, ext):
     pieces = "".join(re.findall(r'"([1-9A-HJ-NP-Za-km-z]+)"', verifier))
     assert pq_key in pieces
     option = {
-        "python": "mldsa44_keys={ISSUER_DID: ISSUER_MLDSA44_KEY}",
+        "python": "mldsa44_public_key=ISSUER_MLDSA44_KEY",
         "typescript": "{ mldsa44PublicKey: ISSUER_MLDSA44_KEY }",
         "go": "signer.WithMLDSA44PublicKey(&issuerMLDSA44)",
     }[lang]
@@ -241,13 +257,26 @@ def test_classical_verifier_has_no_ml_dsa_key(workspace, lang, ext):
     assert "MLDSA44" not in verifier and "mldsa44" not in verifier
 
 
-def test_gate_refuses_an_ml_dsa_key_that_is_not_one():
-    from vouch.gate import CredentialGate
+def test_policy_refuses_an_ml_dsa_key_that_is_not_one():
+    from vouch.policy import Policy, PolicyError
 
-    with pytest.raises(ValueError, match="not an ML-DSA-44 public key"):
-        CredentialGate(mldsa44_keys={DID: "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"})
-    with pytest.raises(ValueError, match="mldsa44_keys"):
-        CredentialGate(mldsa44_keys={"not a did": b"\x00" * 1312})
+    with pytest.raises(PolicyError, match="is not an ML-DSA-44 Multikey"):
+        Policy.from_dict(
+            {
+                "version": 1,
+                "trust": {
+                    "keys": {
+                        DID: {
+                            "ed25519": "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+                            "mldsa44": "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+                        }
+                    }
+                },
+            },
+            env={},
+        )
+    with pytest.raises(PolicyError, match="is not a DID or a domain name"):
+        Policy.from_dict({"version": 1, "trust": {"keys": {"not a did": "z6Mk"}}}, env={})
 
 
 def test_did_document_carries_the_public_key_only(workspace):
@@ -346,7 +375,7 @@ def test_verifier_rejects_an_action_off_the_allowlist(workspace, api):
 
 @pytest.mark.parametrize("garbage", ["not json", "{}", "[]", '{"issuer": "did:web:x"}'])
 def test_verifier_rejects_garbage(workspace, api, garbage):
-    assert api.post("/example", headers={"Vouch-Token": garbage}).status_code == 401
+    assert api.post("/example", headers={"Vouch-Credential": garbage}).status_code == 401
 
 
 # ---------------------------------------------------------------------------
@@ -418,7 +447,7 @@ def test_tool_wrapper_passes_the_callers_validity(workspace, monkeypatch):
 def test_summary_starts_the_sidecar_without_a_key_flag(workspace, capsys):
     assert run(workspace) == 0
     out = capsys.readouterr().out
-    assert f"vouch sidecar --did {DID} --allowlist" in out
+    assert f"vouch sidecar --did {DID} --policy" in out
     assert "--key" not in out
 
 
@@ -442,8 +471,8 @@ def test_tool_wrapper_header_is_ascii_for_non_ascii_intents(workspace, monkeypat
 
     headers = wrapper["vouch_headers"]("http.post", "café ☕", "https://api.partner.example/orders")
 
-    headers["Vouch-Token"].encode("ascii")
-    ok, passport = vouch.verify(headers["Vouch-Token"], stored_keys().public_key_jwk)
+    headers["Vouch-Credential"].encode("ascii")
+    ok, passport = vouch.verify(headers["Vouch-Credential"], stored_keys().public_key_jwk)
     assert ok and passport.target == "café ☕"
 
 
@@ -478,10 +507,10 @@ def test_resume_from_a_state_file_without_a_stored_public_key(workspace):
     keys = generate_identity(DOMAIN)
     KeyManager().save_identity(keys)
     state = onboard.OnboardState(out_dir=str(workspace.out), domain=DOMAIN, did=DID)
-    for slug in ("identity", "tier", "allowlist"):
+    for slug in ("identity", "tier", "policy"):
         state.steps[slug] = onboard.StepRecord(status="done")
     state.tier = "standard"
-    state.allowlist_path = str(workspace.out / "vouch-allowlist.json")
+    state.policy_path = str(workspace.out / "vouch-policy.json")
     onboard.save_state(state)
 
     rc = onboard.run_wizard(resume=True, interactive=False, out_dir=str(workspace.out))

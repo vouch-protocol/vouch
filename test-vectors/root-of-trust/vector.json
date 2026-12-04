@@ -1,5 +1,5 @@
 {
-  "description": "Vouch Protocol Root of Trust interop vector. Built from fixed Ed25519 seeds and a fixed timestamp. Every SDK must reproduce identical proofValues and verify the chain (agent identity anchored to the root). It also includes a robot-identity binding: a recognized manufacturer issues an authority robot identity for a hardware-rooted robot, anchored to the same root, which every SDK verifies with verifyRobotIdentityChain confirming both recognized-manufacturer provenance and hardware-rooting.",
+  "description": "Vouch Protocol Root of Trust interop vector. Built from fixed Ed25519 seeds and a fixed timestamp. Every SDK must reproduce identical proofValues and verify the chain (agent identity anchored to the root). It also includes a robot-identity binding: a recognized manufacturer issues an authority robot identity for a hardware-rooted robot, anchored to the same root, which every SDK verifies with verifyRobotIdentityChain confirming both recognized-manufacturer provenance and hardware-rooting. The manufacturer binds the hardware-root key (hardwareRootKey), so the chain is hardware-rooted only when the robot's attestation was made by that exact key.",
   "trustedRoot": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
   "seeds": {
     "root": "0x01 x32",
@@ -188,7 +188,8 @@
         "model": "AR-7",
         "serial": "SN-000123",
         "kind": "robot",
-        "hardwareKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2"
+        "hardwareKey": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+        "hardwareRootKey": "z6Mkon22vwz9JoNpGDxCrGZRgeNFTdRTwXYYN3fvAhA3K19x"
       }
     },
     "proof": {
@@ -197,7 +198,7 @@
       "created": "2026-01-01T00:00:00Z",
       "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#key-1",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z2YcFcSJ31oLWoiAatJ9dUhyfsuZ2352ryBLdvQmd5C6bsiCfnierVjzrb7VwQhvPCgnGApBEa2Sne3VzokvDF2YD"
+      "proofValue": "zEreFK71p6bwpadcYEhoPZAQN4M9EhGTZsoqCd1Gz3XmFXE7XFrN6J1ogyYQPgWYHxFmGt2MVaVjaW1M4rKdLWN2"
     }
   },
   "robotPublicKey": {

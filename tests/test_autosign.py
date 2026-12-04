@@ -14,7 +14,7 @@ from vouch import Signer, Verifier, generate_identity
 import vouch.autosign as autosign
 from vouch.autosign import (
     current_credential,
-    protect,
+    sign_tools,
     reset_default_signer,
     sign_intent,
     signed,
@@ -24,7 +24,7 @@ from vouch.autosign import (
 @pytest.fixture
 def env_identity(monkeypatch, keypair):
     """Provision an identity via env vars and reset the cached signer."""
-    monkeypatch.setenv("VOUCH_PRIVATE_KEY", keypair.private_key_jwk)
+    monkeypatch.setenv("VOUCH_KEY", keypair.private_key_jwk)
     monkeypatch.setenv("VOUCH_DID", keypair.did)
     reset_default_signer()
     yield keypair
@@ -142,7 +142,7 @@ class TestProtect:
         def search_db(query):
             return current_credential()
 
-        wrapped = protect([send_email, search_db])
+        wrapped = sign_tools([send_email, search_db])
         c1 = wrapped[0]("x@y.com", "hi")
         c2 = wrapped[1](query="select 1")
         assert _verify(c1, pubkey)[0]
@@ -152,8 +152,8 @@ class TestProtect:
         def f():
             return 1
 
-        once = protect([f])
-        twice = protect(once)
+        once = sign_tools([f])
+        twice = sign_tools(once)
         assert twice[0] is once[0]  # already-signed tools are not re-wrapped
 
 
@@ -161,7 +161,7 @@ class TestCrewAIAdapter:
     """The CrewAI adapter must also wrap tool *objects* (which hold a .func)."""
 
     def test_wraps_tool_object_in_place(self, env_identity, pubkey):
-        from vouch.integrations.crewai import protect as crew_protect
+        from vouch.integrations.crewai import sign_tools as crew_protect
 
         captured = {}
 
@@ -186,7 +186,7 @@ class TestCrewAIAdapter:
     def test_namespace_exports(self):
         import vouch.integrations.crewai as vc
 
-        for name in ("protect", "signed", "sign_intent", "current_credential", "autosign"):
+        for name in ("sign_tools", "signed", "sign_intent", "current_credential", "autosign"):
             assert hasattr(vc, name), name
 
 
@@ -253,16 +253,20 @@ class TestDelegation:
         )
 
         # Attempt to act OUTSIDE the granted resource. Signing fails the
-        # narrowing rule, so the call runs unsigned - no widened credential is
-        # ever minted (the security property), and the call still completes.
+        # narrowing rule, so no widened credential is ever minted, and the
+        # call does not run.
         autosign._current_credential.set(None)
+        ran = []
 
         @signed(action="charge", target="api.bank", resource="payroll", parent=grant)
         def overreach():
+            ran.append(1)
             return "ran"
 
-        assert overreach() == "ran"  # fail-open: the call is not blocked
-        assert current_credential() is None  # but nothing widened was signed
+        with pytest.raises(autosign.SigningRefusedError):
+            overreach()
+        assert ran == []  # fail-closed: the call is not run
+        assert current_credential() is None  # and nothing widened was signed
 
     def test_narrower_child_within_grant_is_accepted(self, env_identity, principal, pubkey):
         kp, psigner = principal
@@ -286,7 +290,7 @@ class TestDelegation:
 
 
 class TestVerifyOneLiner:
-    """vouch.verify is the receiving-side counterpart to protect()/sign_intent."""
+    """vouch.verify is the receiving-side counterpart to sign_tools()/sign_intent."""
 
     def test_offline_with_key(self, env_identity, keypair, pubkey):
         import vouch
@@ -425,12 +429,12 @@ def test_every_integration_exposes_deterministic_signers(module):
     import importlib
 
     mod = importlib.import_module(module)
-    for name in ("protect", "signed", "sign_intent", "current_credential"):
+    for name in ("sign_tools", "signed", "sign_intent", "current_credential"):
         assert hasattr(mod, name), f"{module} missing {name}"
 
 
 # Only the decorator-based frameworks expose autosign(); the function-based ones
-# deliberately do not (protect() is their one-liner).
+# deliberately do not (sign_tools() is their one-liner).
 @pytest.mark.parametrize(
     "module,has_autosign",
     [

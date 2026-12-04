@@ -41,14 +41,14 @@ jobs:
 
       - name: Mint credential
         env:
-          VOUCH_PRIVATE_KEY: ${{ secrets.VOUCH_PRIVATE_KEY }}
+          VOUCH_KEY: ${{ secrets.VOUCH_PRIVATE_KEY }}
           VOUCH_DID: ${{ secrets.VOUCH_DID }}
           LOGIN: ${{ inputs.login }}
           PR: ${{ inputs.pr }}
           REPO: ${{ github.repository }}
         run: |
-          if [ -z "$VOUCH_PRIVATE_KEY" ] || [ -z "$VOUCH_DID" ]; then
-            echo "::error::Issuer key not configured (VOUCH_PRIVATE_KEY / VOUCH_DID)."
+          if [ -z "$VOUCH_KEY" ] || [ -z "$VOUCH_DID" ]; then
+            echo "::error::Issuer key not configured (VOUCH_KEY from the VOUCH_PRIVATE_KEY secret, and VOUCH_DID)."
             exit 1
           fi
           # The badge is signed under the root's grant, so it verifies back
@@ -66,7 +66,7 @@ jobs:
           # Offline, against the DID documents in this commit, with
           # did:web:vouch-protocol.com as the only trusted starting point.
           if ! python scripts/verify_root_chain.py --badge credential.json; then
-            echo "::error::The minted badge does not verify back to the root. Check that VOUCH_PRIVATE_KEY and VOUCH_DID hold the contributor issuer key and that contributors/delegation.json names it."
+            echo "::error::The minted badge does not verify back to the root. Check that the VOUCH_PRIVATE_KEY secret (passed as VOUCH_KEY) and VOUCH_DID hold the contributor issuer key and that contributors/delegation.json names it."
             exit 1
           fi
 

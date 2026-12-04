@@ -24,7 +24,8 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
-from vouch import data_integrity, ed25519_check as E, multikey, vc  # noqa: E402
+from vouch.crypto import data_integrity, ed25519_check as E, multikey
+from vouch import credential as vc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NOW = datetime(2026, 11, 29, 0, 0, 0, tzinfo=timezone.utc)

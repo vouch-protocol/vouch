@@ -4,7 +4,7 @@ log the docs use) from the Python reference.
 Run from the repository root:  python3 test-vectors/did-webvh/generate.py
 
 Every did:webvh port (TypeScript, Go, Rust) must give the same answers as
-vouch.did_webvh for every case here: the same parts and URL for each DID, and
+vouch.did.webvh for every case here: the same parts and URL for each DID, and
 for each log either the same resolution or the same error code, text and
 entry number.
 
@@ -12,7 +12,7 @@ Nothing is typed in by hand except each case's intent (the code it must
 end with). Keys come from fixed seeds (the 32-byte big-endian number n, the
 same seeds the did:webvh test suite uses), every time is fixed, and the
 logs are built here by the did:webvh creation steps (spec 3.6.1 and 3.6.3),
-then verified by vouch.did_webvh. A re-run writes the same files.
+then verified by vouch.did.webvh. A re-run writes the same files.
 
 The logs imported from the did:webvh test suite are in suite/, with their
 provenance and licence in README.md.
@@ -34,8 +34,9 @@ sys.path.insert(0, ROOT)
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
-from vouch import data_integrity, did_webvh, jcs, multikey  # noqa: E402
-from vouch.ed25519_check import raw_public_key  # noqa: E402
+from vouch.crypto import data_integrity, jcs, multikey
+from vouch.did import webvh as did_webvh
+from vouch.crypto.ed25519_check import raw_public_key  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SUITE_COMMIT = "435139032d93903859fc090cbf2ee2100a2e45ff"
@@ -1509,7 +1510,7 @@ _LIMIT_NAMES = {
 
 
 def run_case(c: Case) -> Dict[str, Any]:
-    """What vouch.did_webvh answers for a case: the shape every port matches."""
+    """What vouch.did.webvh answers for a case: the shape every port matches."""
     from vouch import timefmt
 
     log = c["log"].encode("utf-8") if "log" in c else base64.b64decode(c["log_b64"])
@@ -1565,7 +1566,7 @@ def build() -> Dict[str, Any]:
             raise AssertionError("two cases share a name")
     return {
         "description": (
-            "did:webvh v1.0 resolution (vouch.did_webvh). `parse`: run parse_did_webvh and "
+            "did:webvh v1.0 resolution (vouch.did.webvh). `parse`: run parse_did_webvh and "
             "did_webvh_to_url on `did`; `expected` holds the parts and URL, or the error code "
             "and text. `logs`: run verify_did_webvh_log(did, log bytes, now, options); the log "
             "bytes are `log` encoded as UTF-8, or `log_b64` decoded. `expected` holds the "
@@ -1577,7 +1578,7 @@ def build() -> Dict[str, Any]:
             "`create`: run create_log(Ed25519 key of `seed`, domain, path, now); `expected` "
             "holds the DID, its log URL and the log, byte for byte."
         ),
-        "module": "vouch.did_webvh",
+        "module": "vouch.did.webvh",
         "spec_reference": "did:webvh v1.0 (DIF), https://identity.foundation/didwebvh/v1.0/",
         "version": "1.0",
         "pinned": {"now": NOW_TEXT, "seeds": "Ed25519 seed n = n as 32 big-endian bytes"},

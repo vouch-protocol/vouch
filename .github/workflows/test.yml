@@ -26,15 +26,25 @@ jobs:
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        # The server extra (FastAPI, uvicorn) lets the validator and API suites
-        # run instead of skipping; tests/test_cli_without_server_extra.py still
-        # checks the CLI with them hidden.
-        pip install -e ".[dev,server]"
+        # The validator and fastapi extras (FastAPI, uvicorn) let the validator
+        # and API suites run instead of skipping; tests/test_cli_without_server_extra.py
+        # still checks the CLI with them hidden.
+        pip install -e ".[dev,validator,fastapi]"
     
+    # The sidecar tests run the Go sidecar binary (vouch sidecar launches it).
+    - uses: actions/setup-go@v7
+      with:
+        go-version-file: go-sidecar/go.mod
+    - name: Build the Go sidecar
+      working-directory: go-sidecar
+      run: go build -o "$RUNNER_TEMP/vouch-sidecar" ./cmd/vouch-sidecar
+
     - name: Run tests with coverage
+      env:
+        VOUCH_SIDECAR_BIN: ${{ runner.temp }}/vouch-sidecar
       run: |
-        # The media bridge suites need a C2PA signing setup this job does not
-        # have, so they stay out of this run as they were before the server extra.
+        # The media server suites need a C2PA signing setup this job does not
+        # have, so they stay out of this run.
         pytest tests/ -v --tb=short --cov=vouch --cov-report=xml --cov-report=term-missing \
           --ignore=tests/test_bridge.py --ignore=tests/test_audio_bridge.py
     
@@ -69,14 +79,13 @@ jobs:
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install -e ".[dev,server,mcp]"
-        # The vouch-mcp package wraps the server above; --no-deps keeps the
-        # editable vouch-protocol from being replaced by a released one.
-        pip install -e packages/vouch-mcp --no-deps
+        # The MCP guard adapter (mcp) and the MCP signer server (mcp-signer),
+        # with the framework integration tests that moved in from packages/.
+        pip install -e ".[dev,validator,fastapi,mcp,mcp-signer]"
 
     - name: Run the MCP tests
       run: |
-        pytest tests/test_mcp_*.py tests/test_vouch_mcp.py tests/test_grant_chain_rules.py packages/vouch-mcp/tests \
+        pytest tests/test_mcp_*.py tests/test_integration_mcp_*.py tests/test_guard_mcp*.py tests/test_grant_chain_rules.py \
           -v --tb=short --ignore=tests/test_bridge.py --ignore=tests/test_audio_bridge.py
 
   lint:

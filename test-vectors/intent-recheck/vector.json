@@ -1,5 +1,5 @@
 {
-  "description": "Event-triggered intent recheck. High and critical tiers need a seal an escrow witnessed: the seal time is the escrow receipt's verified depositedAt. Every SDK must verify the agent's signature with public_key_hex, recompute justification_digest to expected_justification_digest, and for each case return expected_reason from verify_intent_freshness(credential, tier, last_pulse, default requirement, escrow key escrow_public_key_hex, now, clock_skew_seconds) and expected_check_reason from check_reasoned_action(credential, agent key, escrow key, now, clock_skew_seconds); null means accepted. verify_intent_freshness order: no receipt -> intent_seal_missing:tier=<n>; receipt invalid -> escrow_receipt_invalid; receipt agent != issuer -> escrow_agent_mismatch; digest differs -> escrow_digest_mismatch; malformed validFrom/sealedAt/depositedAt -> malformed_time; sealedAt > depositedAt -> seal_after_deposit; depositedAt > validFrom -> escrow_after_execution; depositedAt > now + skew -> intent_seal_future:sealed_at=<depositedAt>; |validFrom - now| > skew -> intent_execution_not_current:valid_from=<validFrom>; then the seal-freshness rule with depositedAt (intent_seal_stale / intent_seal_expired). Every time comparison uses full nanosecond precision. An escrowReceipt that is present but null is escrow_receipt_invalid in both functions.",
+  "description": "Event-triggered intent recheck. High and critical tiers need a seal an escrow witnessed: the seal time is the escrow receipt's verified depositedAt. Every SDK must verify the agent's signature with public_key_hex, recompute justification_digest to expected_justification_digest, and for each case return expected_reason from verify_intent_freshness(credential, tier, last_pulse, default requirement, escrow key escrow_public_key_hex, now, clock_skew_seconds) and expected_check_reason from check_reasoned_action(credential, agent key, escrow key, now, clock_skew_seconds); null means accepted. verify_intent_freshness order: no receipt -> intent_seal_missing:tier=<n>; receipt invalid -> escrow_receipt_invalid; receipt agent != issuer -> escrow_agent_mismatch; digest differs -> escrow_digest_mismatch; malformed validFrom/sealedAt/depositedAt -> malformed_time; sealedAt > depositedAt -> seal_after_deposit; depositedAt > validFrom -> escrow_after_execution; depositedAt > now + skew -> intent_seal_future:sealed_at=<depositedAt>; |validFrom - now| > skew -> intent_execution_not_current:valid_from=<validFrom>; then the seal-freshness rule with depositedAt (intent_seal_stale / intent_seal_expired). Every time comparison uses full nanosecond precision. An escrowReceipt that is present but null is escrow_receipt_invalid in both functions. An escrow receipt whose proof carries an @context is escrow_receipt_invalid in both functions.",
   "module": "vouch.intent_recheck",
   "spec_reference": "Specification 11.9",
   "version": "2.1",
@@ -1462,6 +1462,89 @@
           "verificationMethod": "did:web:agent.example#key-1",
           "proofPurpose": "assertionMethod",
           "proofValue": "zQ9wR29JtBkdDrKcVkwsgQvoJtJANE7DGySG3KvcWiPLpYZBDyTjwCW8JUpLCgGFYoiYLPtyuK6bTGPhyd4BM5Dd"
+        }
+      },
+      "expected_reason": "escrow_receipt_invalid",
+      "expected_check_reason": "escrow_receipt_invalid"
+    },
+    {
+      "name": "reject_receipt_with_proof_context",
+      "tier": 3,
+      "last_pulse": "2026-08-02T10:00:00Z",
+      "interval_seconds": 60,
+      "now": "2026-08-02T10:00:20Z",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ReasonedActionCredential"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000021",
+        "issuer": "did:web:agent.example",
+        "validFrom": "2026-08-02T10:00:20Z",
+        "credentialSubject": {
+          "intent": {
+            "action": "transfer_funds",
+            "target": "account:9911",
+            "resource": "https://bank.example/v1/xfer"
+          },
+          "justification": {
+            "commitment": {
+              "algorithm": "sha-256-jcs",
+              "digest": "umRje0FS-HyaJA7ISoEmPtvyYiFQ-5OzB1BtylhpUYT8"
+            },
+            "sealedAt": "2026-08-02T10:00:10Z",
+            "commitmentLevel": 3,
+            "escrowReceipt": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": [
+                "VerifiableCredential",
+                "JustificationEscrowReceipt"
+              ],
+              "id": "urn:uuid:00000000-0000-4000-8000-000000000021-receipt",
+              "issuer": "did:web:escrow.example",
+              "validFrom": "2026-08-02T10:00:10Z",
+              "credentialSubject": {
+                "agent": "did:web:agent.example",
+                "committedDigest": "umRje0FS-HyaJA7ISoEmPtvyYiFQ-5OzB1BtylhpUYT8",
+                "depositedAt": "2026-08-02T10:00:10Z"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T04:45:14Z",
+                "verificationMethod": "did:web:escrow.example#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z5DGNVNk1Ydzvd4cnFhazLFEzY1JtBmV9y9h7vByQpjXgHYZXdQ62AZ7y5omGuxWkjyepSXRRHQXkGupq1NBvEbwe",
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ]
+              }
+            },
+            "evidenceAnchors": [
+              {
+                "type": "user_message",
+                "claim": "user asked",
+                "ref": "urn:msg:42",
+                "evidenceHash": "uTG39IDdmiPTyAKDnfjQOxrgjyoEbdAs_mhtxL_RkoCk"
+              }
+            ]
+          }
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-03T04:45:14Z",
+          "verificationMethod": "did:web:agent.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zCjSbivYrntXNw2uyrNZs2fMKDTdsTEozxqEoA2djZJYw2b6N8m4LrJRxLE23bF1XstSRSVf7xVeQYHtzEwVcDxn"
         }
       },
       "expected_reason": "escrow_receipt_invalid",

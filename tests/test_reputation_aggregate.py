@@ -3,8 +3,14 @@
 from datetime import datetime, timedelta, timezone
 
 from vouch import Signer, generate_identity
-from vouch.receipts import COMPLIANCE, PERFORMANCE, RELIABILITY, Signal, build_state_receipt
-from vouch.reputation_aggregate import (
+from vouch.profiles.reputation.receipts import (
+    COMPLIANCE,
+    PERFORMANCE,
+    RELIABILITY,
+    Signal,
+    build_state_receipt,
+)
+from vouch.profiles.reputation.aggregate import (
     AGGREGATION_VERSION,
     BASELINE,
     aggregate,

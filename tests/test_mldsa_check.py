@@ -6,11 +6,11 @@ import os
 
 import pytest
 
-from vouch.mldsa_check import PUBLIC_KEY_BYTES, SECRET_KEY_BYTES, mldsa44_keys_match
+from vouch.crypto.mldsa_check import PUBLIC_KEY_BYTES, SECRET_KEY_BYTES, mldsa44_keys_match
 
 pytest.importorskip("pqcrypto")
 
-from vouch.data_integrity_hybrid import generate_mldsa44_keypair  # noqa: E402
+from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair  # noqa: E402
 
 VECTOR = os.path.join(
     os.path.dirname(__file__), "..", "test-vectors", "hybrid-eddsa-mldsa44", "vector.json"

@@ -4,7 +4,7 @@ import unittest
 from datetime import datetime, timezone
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     attenuates_grant,
     authorize_access,
     build_access_grant,
@@ -40,17 +40,23 @@ class TestAccessGrant(unittest.TestCase):
         )
 
     def test_grant_verifies_in_window(self):
-        ok, subject = verify_access_grant(self._grant(), self.op_kp.public_key_jwk, now=IN_WINDOW)
+        ok, subject = verify_access_grant(
+            self._grant(), {self.op_kp.did: self.op_kp.public_key_jwk}, now=IN_WINDOW
+        )
         self.assertTrue(ok)
         self.assertEqual(subject["resource"], "door-3")
 
     def test_grant_out_of_window_rejected(self):
-        ok, _ = verify_access_grant(self._grant(), self.op_kp.public_key_jwk, now=AFTER)
+        ok, _ = verify_access_grant(
+            self._grant(), {self.op_kp.did: self.op_kp.public_key_jwk}, now=AFTER
+        )
         self.assertFalse(ok)
 
     def test_grant_wrong_operator_key_rejected(self):
         other_kp, _ = _party("stranger.example.com")
-        ok, _ = verify_access_grant(self._grant(), other_kp.public_key_jwk, now=IN_WINDOW)
+        ok, _ = verify_access_grant(
+            self._grant(), {other_kp.did: other_kp.public_key_jwk}, now=IN_WINDOW
+        )
         self.assertFalse(ok)
 
 
@@ -82,9 +88,10 @@ class TestAuthorize(unittest.TestCase):
         res = authorize_access(
             self.grant,
             self._request("open"),
-            self.op_kp.public_key_jwk,
-            self.robot_kp.public_key_jwk,
+            {self.op_kp.did: self.op_kp.public_key_jwk},
+            {self.robot_kp.did: self.robot_kp.public_key_jwk},
             now=IN_WINDOW,
+            seen_nonces=set(),
         )
         self.assertTrue(res.ok)
         self.assertEqual(res.reasons, [])
@@ -93,9 +100,10 @@ class TestAuthorize(unittest.TestCase):
         res = authorize_access(
             self.grant,
             self._request("unlock_admin"),
-            self.op_kp.public_key_jwk,
-            self.robot_kp.public_key_jwk,
+            {self.op_kp.did: self.op_kp.public_key_jwk},
+            {self.robot_kp.did: self.robot_kp.public_key_jwk},
             now=IN_WINDOW,
+            seen_nonces=set(),
         )
         self.assertFalse(res.ok)
         self.assertIn("operation not permitted by the grant", res.reasons)
@@ -104,9 +112,10 @@ class TestAuthorize(unittest.TestCase):
         res = authorize_access(
             self.grant,
             self._request("open", resource="door-9"),
-            self.op_kp.public_key_jwk,
-            self.robot_kp.public_key_jwk,
+            {self.op_kp.did: self.op_kp.public_key_jwk},
+            {self.robot_kp.did: self.robot_kp.public_key_jwk},
             now=IN_WINDOW,
+            seen_nonces=set(),
         )
         self.assertFalse(res.ok)
         self.assertIn("grant and request name different resources", res.reasons)
@@ -115,9 +124,10 @@ class TestAuthorize(unittest.TestCase):
         res = authorize_access(
             self.grant,
             self._request("open"),
-            self.op_kp.public_key_jwk,
-            self.robot_kp.public_key_jwk,
+            {self.op_kp.did: self.op_kp.public_key_jwk},
+            {self.robot_kp.did: self.robot_kp.public_key_jwk},
             now=AFTER,
+            seen_nonces=set(),
         )
         self.assertFalse(res.ok)
 
@@ -131,7 +141,12 @@ class TestAuthorize(unittest.TestCase):
             requested_at=IN_WINDOW,
         )
         res = authorize_access(
-            self.grant, forged, self.op_kp.public_key_jwk, other_kp.public_key_jwk, now=IN_WINDOW
+            self.grant,
+            forged,
+            {self.op_kp.did: self.op_kp.public_key_jwk},
+            {other_kp.did: other_kp.public_key_jwk},
+            now=IN_WINDOW,
+            seen_nonces=set(),
         )
         self.assertFalse(res.ok)
         self.assertIn("grant and request name different robots", res.reasons)

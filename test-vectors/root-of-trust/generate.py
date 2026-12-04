@@ -19,16 +19,16 @@ from datetime import datetime, timezone
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from vouch import multikey
+from vouch.crypto import multikey
 from vouch.signer import Signer
-from vouch.root_of_trust import (
+from vouch.identity.root_of_trust import (
     ACTION_ISSUE_AGENT_IDENTITY,
     ACTION_ISSUE_ROBOT_IDENTITY,
     build_agent_identity,
     build_recognized_issuer,
     build_root_of_trust,
 )
-from vouch.robotics import SoftwareRootOfTrust, build_robot_identity, mint_robot_identity
+from vouch.profiles.robotics import SoftwareRootOfTrust, build_robot_identity, mint_robot_identity
 
 # Fixed 32-byte Ed25519 seeds (test material only, never for production).
 ROOT_SEED = bytes([1]) * 32
@@ -121,6 +121,7 @@ def build_vectors() -> dict:
         manufacturer,
         robot_did=robot.did,
         hardware_key_multibase=robot_key_mb,
+        hardware_root_key_multibase=multikey.encode_ed25519_public(hw_root.public_key_raw()),
         attributes={"make": "Acme Robotics", "model": "AR-7", "serial": "SN-000123"},
         valid_seconds=CENTURY_SECONDS,
         valid_from=FIXED_TIME,
@@ -142,7 +143,10 @@ def build_vectors() -> dict:
             "It also includes a robot-identity binding: a recognized manufacturer "
             "issues an authority robot identity for a hardware-rooted robot, anchored "
             "to the same root, which every SDK verifies with verifyRobotIdentityChain "
-            "confirming both recognized-manufacturer provenance and hardware-rooting."
+            "confirming both recognized-manufacturer provenance and hardware-rooting. "
+            "The manufacturer binds the hardware-root key (hardwareRootKey), so the "
+            "chain is hardware-rooted only when the robot's attestation was made by "
+            "that exact key."
         ),
         "trustedRoot": root.did,
         "seeds": {

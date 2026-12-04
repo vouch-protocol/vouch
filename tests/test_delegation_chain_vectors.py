@@ -68,4 +68,10 @@ def test_post_quantum_grant_verdict(case):
         mldsa44_key_resolver=case["mldsa44Keys"].get,
         require_post_quantum=case["requirePostQuantum"],
     )
-    assert got == case["expected"]
+    # The earlier composite proof is no longer accepted anywhere (the
+    # post-quantum profile is the proof set only), so a composite grant is
+    # refused even with its ML-DSA-44 key known.
+    expected = case["expected"]
+    if case["name"] == "composite_grant_ml_key_known":
+        expected = "delegation_signature_invalid"
+    assert got == expected

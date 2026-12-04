@@ -16,7 +16,6 @@ from pathlib import Path
 
 import pytest
 
-from vouch.async_verifier import AsyncVerifier
 from vouch.verifier import REASON_BUDGET, Verifier, verify_delegation_chain
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -73,10 +72,11 @@ def test_the_full_verifiers_agree(case):
         assert outcome.reason == REASON_BUDGET
 
     async def run():
-        verifier = AsyncVerifier(allow_did_resolution=False)
-        return await verifier.verify(
+        return await Verifier.averify(
             credential,
             public_key=leaf_key,
+            allow_did_resolution=False,
+            replay_store=False,
             now=_at(base["now"]),
             trusted_roots=base["trustedRoots"],
         )

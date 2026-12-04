@@ -29,10 +29,11 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 import pytest
 
-from vouch import Verifier, multikey
-from vouch.did_web import DIDDocument, did_web_to_url
-from vouch.revocation import HTTPRevocationStore, RevocationRecord, _parse_registry
-from vouch.status_list import (
+from vouch import Verifier
+from vouch.crypto import multikey
+from vouch.did.web import DIDDocument, did_web_to_url
+from vouch.status.registry import HTTPRevocationStore, RevocationRecord, _parse_registry
+from vouch.status.list import (
     STATUS_OK,
     STATUS_REVOKED,
     STATUS_UNAVAILABLE,
@@ -505,7 +506,7 @@ def test_example_without_network_says_so_in_one_line() -> None:
 
 def test_example_turns_an_unreadable_did_list_into_a_plain_error(monkeypatch: Any) -> None:
     async def unavailable(self: Any, did: str) -> bool:
-        from vouch.revocation import RevocationUnavailable
+        from vouch.status.registry import RevocationUnavailable
 
         raise RevocationUnavailable("revocation list could not be fetched")
 

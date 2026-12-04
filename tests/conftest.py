@@ -5,9 +5,10 @@ Shared pytest fixtures for Vouch Protocol tests.
 import pytest
 from jwcrypto import jwk
 
-from vouch import Signer, Verifier, Auditor, generate_identity, KeyPair
-from vouch.cache import MemoryCache
-from vouch.nonce import MemoryNonceTracker
+from vouch import Signer, Verifier, generate_identity, KeyPair
+from vouch.profiles.reputation.auditor import Auditor
+from vouch.tools.cache import MemoryCache
+from vouch.replay import MemoryNonceTracker
 
 
 @pytest.fixture(autouse=True)
@@ -27,10 +28,22 @@ def _fresh_did_webvh_memory(monkeypatch):
     """Each test starts with an empty did:webvh version record and state
     cache. The vector logs come from fixed seeds, so the same DID appears in
     many tests with different logs; inside one test both still apply."""
-    from vouch import did_webvh
+    from vouch.did import webvh as did_webvh
 
     monkeypatch.setattr(did_webvh, "DEFAULT_RECORD", did_webvh.MemoryVersionRecord())
     monkeypatch.setattr(did_webvh, "_STATES", did_webvh._StateCache())
+
+
+@pytest.fixture(autouse=True)
+def _fresh_media_server_options():
+    """The media server's flags (``vouch.servers.media.config.configure``)
+    never carry from one test into the next."""
+    import sys
+
+    yield
+    config = sys.modules.get("vouch.servers.media.config")
+    if config is not None:
+        config.configure()
 
 
 @pytest.fixture

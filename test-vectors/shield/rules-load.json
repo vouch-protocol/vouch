@@ -1,0 +1,935 @@
+{
+ "description": "Shared Vouch Shield rules-file LOAD vectors. Every implementation reads each case as a file named rules.<ext> (so the extension decides JSON or YAML) and must end up with `ok` (the rules loaded) or `deny_all` (the file was refused and every call is denied). Dialect: YAML 1.2 core schema (only true/false are booleans, dates and 0o7-style scalars follow 1.2, so a date is a string), a duplicate YAML key is refused, no anchors, aliases or merge keys, no explicit non-core tags, one document only, `id` must be a string, `deny_default`, when present, must be the boolean true (false and every other value refuse the file), a .json file must be JSON, JSON has no NaN or Infinity, and a document nested too deeply is refused rather than crashing. A case gives `text`, or `text_parts` as [[unit, count], ...] repeated and joined.",
+ "cases": [
+  {
+   "name": "pat:'reports/**'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/**\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'reports/*'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/*\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'**'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"**\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'*'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"*\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'**/*.txt'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"**/*.txt\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'a/**/b'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a/**/b\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'a/*/b'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a/*/b\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'*.txt'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"*.txt\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'pub*'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"pub*\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'a*b'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a*b\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'**/**'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"**/**\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'a/**/**/b'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a/**/**/b\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'re*/q?.txt'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"re*/q?.txt\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'/abs/path'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"/abs/path\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'reports//x'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports//x\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'reports/'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'./x'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"./x\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "pat:'a/./b'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a/./b\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "pat:'a/../b'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a/../b\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "pat:'..'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"..\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "pat:'.'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \".\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "pat:'a/**b'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a/**b\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "pat:'a/b**'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a/b**\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "pat:'a/***'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a/***\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "pat:'*/*'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"*/*\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:''",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "pat:'/'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"/\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "pat:'//'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"//\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "pat:'xxx/yyy'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"xxx/yyy\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'café/*'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"caf\\u00e9/*\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'a\\x00b'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a\\u0000b\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "pat:'a\\x7fb'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a\\u007fb\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "pat:'a\\x85b'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a\\u0085b\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "pat:'A/b'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"A/b\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'a b/c'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a b/c\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'a\\\\b'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a\\\\b\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'a/[b]'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a/[b]\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'a/(b)'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a/(b)\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'a/b?'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a/b?\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'a/{b}'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a/{b}\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'a/b+'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a/b+\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'a/$b'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a/$b\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'a/^b'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a/^b\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'a/b|c'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a/b|c\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'ünï/**'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"\\u00fcn\\u00ef/**\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'😀/*'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"\\ud83d\\ude00/*\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "pat:'a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "empty_rules",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": []}",
+   "expect": "ok"
+  },
+  {
+   "name": "rules_null",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": null}",
+   "expect": "ok"
+  },
+  {
+   "name": "no_rules",
+   "ext": "json",
+   "text": "{\"version\": 2}",
+   "expect": "ok"
+  },
+  {
+   "name": "version:1",
+   "ext": "json",
+   "text": "{\"version\": 1, \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "version:3",
+   "ext": "json",
+   "text": "{\"version\": 3, \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "version:'2'",
+   "ext": "json",
+   "text": "{\"version\": \"2\", \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "version:2.0",
+   "ext": "json",
+   "text": "{\"version\": 2.0, \"rules\": []}",
+   "expect": "ok"
+  },
+  {
+   "name": "version:2.5",
+   "ext": "json",
+   "text": "{\"version\": 2.5, \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "version:True",
+   "ext": "json",
+   "text": "{\"version\": true, \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "version:None",
+   "ext": "json",
+   "text": "{\"version\": null, \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "version:[2]",
+   "ext": "json",
+   "text": "{\"version\": [2], \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "version:{'a': 1}",
+   "ext": "json",
+   "text": "{\"version\": {\"a\": 1}, \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "version:0",
+   "ext": "json",
+   "text": "{\"version\": 0, \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "version:-2",
+   "ext": "json",
+   "text": "{\"version\": -2, \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "version:2.0",
+   "ext": "json",
+   "text": "{\"version\": 2.0, \"rules\": []}",
+   "expect": "ok"
+  },
+  {
+   "name": "deny_default:True",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": []}",
+   "expect": "ok"
+  },
+  {
+   "name": "deny_default:False",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": false, \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "deny_default:None",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": null, \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "deny_default:0",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": 0, \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "deny_default:1",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": 1, \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "deny_default:'true'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": \"true\", \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "deny_default:'yes'",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": \"yes\", \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "deny_default:[]",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": [], \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "deny_default:{}",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": {}, \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "top_list",
+   "ext": "json",
+   "text": "[]",
+   "expect": "deny_all"
+  },
+  {
+   "name": "top_str",
+   "ext": "json",
+   "text": "\"x\"",
+   "expect": "deny_all"
+  },
+  {
+   "name": "top_num",
+   "ext": "json",
+   "text": "2",
+   "expect": "deny_all"
+  },
+  {
+   "name": "top_null",
+   "ext": "json",
+   "text": "null",
+   "expect": "deny_all"
+  },
+  {
+   "name": "top_true",
+   "ext": "json",
+   "text": "true",
+   "expect": "deny_all"
+  },
+  {
+   "name": "rules_dict",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": {}}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "rules_str",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": \"x\"}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "block_str",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": [\"x\"]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "block_null",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": [null]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "block_nodid",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": [{\"allow\": []}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "block_emptydid",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": [{\"did\": \"\", \"allow\": []}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "block_didnum",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": [{\"did\": 5, \"allow\": []}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "block_noallow",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": [{\"did\": \"did:key:z6MkAAAA\"}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "block_allownull",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": null}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "block_allowdict",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": {}}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "block_extra",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [], \"x\": 1}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "entry_str",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [\"x\"]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "entry_null",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [null]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "entry_extra",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a\", \"foo\": 1}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "entry_noaction",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"target\": \"files\", \"resource\": \"a\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "entry_numaction",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": 1, \"target\": \"files\", \"resource\": \"a\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "entry_emptytarget",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"a\", \"target\": \"\", \"resource\": \"a\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "entry_id_ok",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a\", \"id\": \"r1\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "entry_id_num",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a\", \"id\": 5}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "entry_id_zero",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a\", \"id\": 0}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "entry_id_false",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a\", \"id\": false}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "entry_id_null",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a\", \"id\": null}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "entry_id_empty",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a\", \"id\": \"\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "entry_id_list",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a\", \"id\": []}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "entry_id_emptydict",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a\", \"id\": {}}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "dup_did",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a\"}]}, {\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"b\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "proto_key",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": [{\"did\": \"__proto__\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "ctor_key",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": [{\"did\": \"constructor\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "to_string_did",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": [{\"did\": \"toString\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"a\"}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "yaml_basic",
+   "ext": "yaml",
+   "text": "version: 2\nrules:\n  - did: did:key:z6MkAAAA\n    allow:\n      - {action: read, target: files, resource: 'a/**'}\n",
+   "expect": "ok"
+  },
+  {
+   "name": "yaml_yes_deny",
+   "ext": "yaml",
+   "text": "version: 2\ndeny_default: yes\nrules: []\n",
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_on_bool",
+   "ext": "yaml",
+   "text": "version: 2\ndeny_default: on\nrules: []\n",
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_anchor",
+   "ext": "yaml",
+   "text": "version: 2\nx: &a {action: read, target: files, resource: a}\nrules:\n  - did: did:key:z6MkAAAA\n    allow: [*a]\n",
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_merge",
+   "ext": "yaml",
+   "text": "version: 2\nbase: &b {action: read, target: files}\nrules:\n  - did: did:key:z6MkAAAA\n    allow:\n      - <<: *b\n        resource: a\n",
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_dupkey",
+   "ext": "yaml",
+   "text": "version: 2\nversion: 3\nrules: []\n",
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_dupkey2",
+   "ext": "yaml",
+   "text": "version: 3\nversion: 2\nrules: []\n",
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_tab",
+   "ext": "yaml",
+   "text": "version: 2\n\trules: []\n",
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_tag",
+   "ext": "yaml",
+   "text": "version: !!python/object/apply:os.system ['echo hi']\nrules: []\n",
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_int_did",
+   "ext": "yaml",
+   "text": "version: 2\nrules:\n  - did: 123\n    allow: []\n",
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_date_resource",
+   "ext": "yaml",
+   "text": "version: 2\nrules:\n  - did: d\n    allow:\n      - {action: a, target: t, resource: 2020-01-01}\n",
+   "expect": "ok"
+  },
+  {
+   "name": "yaml_null_resource",
+   "ext": "yaml",
+   "text": "version: 2\nrules:\n  - did: d\n    allow:\n      - {action: a, target: t, resource: ~}\n",
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_octal_res",
+   "ext": "yaml",
+   "text": "version: 2\nrules:\n  - did: d\n    allow:\n      - {action: a, target: t, resource: 0o7}\n",
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_multidoc",
+   "ext": "yaml",
+   "text": "version: 2\nrules: []\n---\nversion: 3\n",
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_empty",
+   "ext": "yaml",
+   "text": "",
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_only_comment",
+   "ext": "yaml",
+   "text": "# hi\n",
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_bom",
+   "ext": "yaml",
+   "text": "﻿version: 2\nrules: []\n",
+   "expect": "ok"
+  },
+  {
+   "name": "yaml_json_in_yaml",
+   "ext": "yaml",
+   "text": "{\"version\": 2, \"rules\": []}",
+   "expect": "ok"
+  },
+  {
+   "name": "json_in_json_ext_yamlcontent",
+   "ext": "json",
+   "text": "version: 2\nrules: []\n",
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_in_nodotext",
+   "ext": "rules",
+   "text": "version: 2\nrules: []\n",
+   "expect": "ok"
+  },
+  {
+   "name": "json_nodotext",
+   "ext": "rules",
+   "text": "{\"version\": 2, \"rules\": []}",
+   "expect": "ok"
+  },
+  {
+   "name": "json_bom",
+   "ext": "json",
+   "text": "﻿{\"version\": 2, \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "json_leading_ws",
+   "ext": "json",
+   "text": "  \n {\"version\": 2, \"rules\": []}",
+   "expect": "ok"
+  },
+  {
+   "name": "json_trailing",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": []} x",
+   "expect": "deny_all"
+  },
+  {
+   "name": "json_dupkey",
+   "ext": "json",
+   "text": "{\"version\": 3, \"version\": 2, \"rules\": []}",
+   "expect": "ok"
+  },
+  {
+   "name": "json_dupkey_rev",
+   "ext": "json",
+   "text": "{\"version\": 2, \"version\": 3, \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "json_nan",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": [], \"x\": NaN}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "json_bigint",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": [], \"x\": 123456789012345678901234567890}",
+   "expect": "ok"
+  },
+  {
+   "name": "json_array_text",
+   "ext": "json",
+   "text": "[{\"version\": 2}]",
+   "expect": "deny_all"
+  },
+  {
+   "name": "json_comment",
+   "ext": "json",
+   "text": "{\"version\": 2, // x\n \"rules\": []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "json_trailing_comma",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": [],}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "json_deep",
+   "ext": "json",
+   "text_parts": [
+    [
+     "[",
+     100000
+    ],
+    [
+     "]",
+     100000
+    ]
+   ],
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_deep",
+   "ext": "yaml",
+   "text_parts": [
+    [
+     "[",
+     5000
+    ],
+    [
+     "]",
+     5000
+    ]
+   ],
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_billion",
+   "ext": "yaml",
+   "text": "version: 2\nrules: []\na: &a [x,x,x,x,x,x,x,x,x]\nb: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a]\nc: &c [*b,*b,*b,*b,*b,*b,*b,*b,*b]\nd: &d [*c,*c,*c,*c,*c,*c,*c,*c,*c]\ne: &e [*d,*d,*d,*d,*d,*d,*d,*d,*d]\nf: &f [*e,*e,*e,*e,*e,*e,*e,*e,*e]\ng: &g [*f,*f,*f,*f,*f,*f,*f,*f,*f]\nh: &h [*g,*g,*g,*g,*g,*g,*g,*g,*g]\n",
+   "expect": "deny_all"
+  },
+  {
+   "name": "null_bytes",
+   "ext": "json",
+   "text": "\u0000\u0000\u0000",
+   "expect": "deny_all"
+  },
+  {
+   "name": "binary",
+   "ext": "yaml",
+   "text": "ÿþ\u0000",
+   "expect": "deny_all"
+  },
+  {
+   "name": "lone_surrogate_json",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": [{\"did\": \"\\ud800\", \"allow\": []}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "yaml_yes_resource_string",
+   "ext": "yaml",
+   "text": "version: 2\nrules:\n  - did: d\n    allow:\n      - {action: a, target: t, resource: yes}\n",
+   "expect": "ok"
+  },
+  {
+   "name": "yaml_time_resource_string",
+   "ext": "yaml",
+   "text": "version: 2\nrules:\n  - did: d\n    allow:\n      - {action: a, target: t, resource: 1:30}\n",
+   "expect": "ok"
+  },
+  {
+   "name": "yaml_id_string",
+   "ext": "yaml",
+   "text": "version: 2\ndeny_default: true\nrules:\n  - did: d\n    allow:\n      - {id: 'r1', action: a, target: t, resource: x}\n",
+   "expect": "ok"
+  },
+  {
+   "name": "yaml_id_int",
+   "ext": "yaml",
+   "text": "version: 2\ndeny_default: true\nrules:\n  - did: d\n    allow:\n      - {id: 1, action: a, target: t, resource: x}\n",
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_deny_default_True",
+   "ext": "yaml",
+   "text": "version: 2\ndeny_default: True\nrules: []\n",
+   "expect": "ok"
+  },
+  {
+   "name": "yml_ext_basic",
+   "ext": "yml",
+   "text": "version: 2\nrules: []\n",
+   "expect": "ok"
+  },
+  {
+   "name": "json_ext_flow_mapping_not_json",
+   "ext": "json",
+   "text": "{version: 2, rules: []}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "noext_flow_mapping_not_json",
+   "ext": "rules",
+   "text": "{version: 2, rules: []}",
+   "expect": "ok"
+  },
+  {
+   "name": "json_infinity",
+   "ext": "json",
+   "text": "{\"version\": 2, \"rules\": [], \"x\": Infinity}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "yaml_nan",
+   "ext": "yaml",
+   "text": "version: 2\nrules: []\nx: .nan\n",
+   "expect": "ok"
+  }
+ ]
+}

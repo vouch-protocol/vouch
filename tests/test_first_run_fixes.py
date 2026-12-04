@@ -26,11 +26,14 @@ import pytest
 
 import vouch
 import vouch.autosign as autosign
-from vouch import cli, onboard, sidecar
-from vouch.did_web import DIDDocument
+from vouch import cli
+from vouch.tools import onboard
+from vouch.servers import common as server_common
+import _go_sidecar  # noqa: E402
+from vouch.did.web import DIDDocument
 from vouch.keys import KeyManager, generate_identity, passphrase_from_env
 from vouch.signer import Signer
-from vouch.trust_check import verify_agent_call
+from _agent_call import agent_call as verify_agent_call  # noqa: E402
 
 INTENT = {"action": "read", "target": "calendar", "resource": "calendar/alice"}
 WEB = "did:web:agent.example.org"
@@ -54,8 +57,8 @@ def keystore(tmp_path, monkeypatch):
         "VOUCH_KEYSTORE",
         "VOUCH_AUTO_IDENTITY",
         "VOUCH_TRUSTED_ROOTS",
-        sidecar.SEED_ENV,
-        sidecar.TOKEN_ENV,
+        server_common.SEED_ENV,
+        "VOUCH_SIDECAR_TOKEN",
     ):
         monkeypatch.delenv(name, raising=False)
     autosign.reset_default_signer()
@@ -75,21 +78,27 @@ def _verifies(credential, did):
 
 
 # ---------------------------------------------------------------------------
-# VOUCH_KEY_PASSPHRASE and VOUCH_KEY_PASSWORD
+# VOUCH_KEY_PASSPHRASE (VOUCH_KEY_PASSWORD was removed in release 4.0)
 # ---------------------------------------------------------------------------
 
 
-def test_either_passphrase_variable_is_read_and_passphrase_wins():
+def test_only_the_passphrase_variable_is_read():
     assert passphrase_from_env({}) is None
-    assert passphrase_from_env({"VOUCH_KEY_PASSWORD": "b"}) == "b"
+    assert passphrase_from_env({"VOUCH_KEY_PASSWORD": "b"}) is None
     assert passphrase_from_env({"VOUCH_KEY_PASSPHRASE": "a"}) == "a"
-    assert passphrase_from_env({"VOUCH_KEY_PASSPHRASE": "a", "VOUCH_KEY_PASSWORD": "b"}) == "a"
-    assert passphrase_from_env({"VOUCH_KEY_PASSPHRASE": "", "VOUCH_KEY_PASSWORD": "b"}) == "b"
+    assert passphrase_from_env({"VOUCH_KEY_PASSPHRASE": "", "VOUCH_KEY_PASSWORD": "b"}) is None
 
 
-@pytest.mark.parametrize("name", ["VOUCH_KEY_PASSPHRASE", "VOUCH_KEY_PASSWORD"])
-def test_agent_saves_a_locked_file_with_either_variable(keystore, monkeypatch, name):
-    monkeypatch.setenv("VOUCH_KEYSTORE", "file")
+class _NoKeyring:
+    def __init__(self, *a, **k):
+        raise RuntimeError("no OS keyring here")
+
+
+@pytest.mark.parametrize("name", ["VOUCH_KEY_PASSPHRASE"])
+def test_agent_saves_a_locked_file_with_the_passphrase(keystore, monkeypatch, name):
+    from vouch.keys import store as ks
+
+    monkeypatch.setattr(ks, "KeyringKeyStore", _NoKeyring)
     monkeypatch.setenv(name, PASSPHRASE)
     agent = vouch.Agent()
     km = KeyManager()
@@ -97,36 +106,28 @@ def test_agent_saves_a_locked_file_with_either_variable(keystore, monkeypatch, n
     assert km.load_identity(agent.did, PASSPHRASE).did == agent.did
 
 
-@pytest.mark.parametrize("name", ["VOUCH_KEY_PASSPHRASE", "VOUCH_KEY_PASSWORD"])
-def test_sidecar_opens_a_locked_identity_with_either_variable(keystore, monkeypatch, name):
+@pytest.mark.parametrize("name", ["VOUCH_KEY_PASSPHRASE"])
+def test_a_server_opens_a_locked_identity_with_the_passphrase(keystore, name):
     keys = _save(password=PASSPHRASE)
-    identity = sidecar.resolve_identity(environ={name: PASSPHRASE})
-    assert identity.did == keys.did and identity.source == sidecar.KEY_FROM_KEYSTORE
-
-    parser = argparse.ArgumentParser()
-    sidecar.add_arguments(parser)
-    monkeypatch.setenv(name, PASSPHRASE)
-    built = sidecar.build_sidecar(parser.parse_args([]))
-    assert built.config.did == keys.did
-    import os
-
-    # The passphrase is read once, then dropped from the environment.
-    assert name not in os.environ
+    identity = server_common.resolve_identity(environ={name: PASSPHRASE})
+    assert identity.did == keys.did and identity.source == server_common.KEY_FROM_KEYSTORE
 
 
-def test_sidecar_takes_the_saved_identity_vouch_did_names(keystore):
+def test_a_server_takes_the_saved_identity_vouch_did_names(keystore):
     first, second = _save(), _save(WEB[len("did:web:") :])
-    with pytest.raises(sidecar.SidecarError, match="several identities found"):
-        sidecar.resolve_identity(environ={})
+    with pytest.raises(server_common.SetupError, match="several identities found"):
+        server_common.resolve_identity(environ={})
     for chosen in (first, second):
-        identity = sidecar.resolve_identity(environ={sidecar.DID_ENV: chosen.did})
+        identity = server_common.resolve_identity(environ={server_common.DID_ENV: chosen.did})
         assert identity.did == chosen.did
-    with pytest.raises(sidecar.SidecarError, match="no signing key for did:web:gone.example.org"):
-        sidecar.resolve_identity(environ={sidecar.DID_ENV: "did:web:gone.example.org"})
+    with pytest.raises(
+        server_common.SetupError, match="no signing key for did:web:gone.example.org"
+    ):
+        server_common.resolve_identity(environ={server_common.DID_ENV: "did:web:gone.example.org"})
 
 
 # ---------------------------------------------------------------------------
-# autosign (vouch.protect): one identity, never a silent pick
+# autosign (vouch.sign_tools): one identity, never a silent pick
 # ---------------------------------------------------------------------------
 
 
@@ -140,7 +141,7 @@ def test_protect_signs_as_the_only_saved_identity(keystore):
 def test_protect_refuses_to_pick_between_several_identities(keystore, caplog):
     first, second = _save(), _save(WEB[len("did:web:") :])
     ran = []
-    tool = vouch.protect([lambda: ran.append(1)])[0]
+    tool = vouch.sign_tools([lambda: ran.append(1)])[0]
     with caplog.at_level(logging.ERROR, logger="vouch.autosign"):
         tool()
     # The tool still runs (signing never blocks it), but nothing is signed as
@@ -172,7 +173,7 @@ def test_protect_signs_as_the_identity_vouch_did_names(keystore, monkeypatch):
     )
 
 
-@pytest.mark.parametrize("name", ["VOUCH_KEY_PASSPHRASE", "VOUCH_KEY_PASSWORD"])
+@pytest.mark.parametrize("name", ["VOUCH_KEY_PASSPHRASE"])
 def test_protect_opens_a_locked_identity_from_the_environment(keystore, monkeypatch, name):
     keys = _save(password=PASSPHRASE)
     assert autosign.sign_intent("read") is None
@@ -252,29 +253,26 @@ def _onboard(tmp_path, monkeypatch, capsys, post_quantum):
     )
     assert onboard.cmd_onboard(args) == 0
     printed = capsys.readouterr().out
-    command = re.search(r"vouch sidecar (--did \S+(?: --hybrid)?) --allowlist", printed)
+    command = re.search(r"vouch sidecar (--did \S+) --policy", printed)
     assert command, printed
     document = json.loads((out / "did.json").read_text())
-    return command.group(1).split(), document
+    policy = json.loads((out / "vouch-policy.json").read_text())
+    return command.group(1).split(), document, policy
 
 
-def _sign_with_sidecar(flags):
-    parser = argparse.ArgumentParser()
-    sidecar.add_arguments(parser)
-    sc = sidecar.build_sidecar(parser.parse_args(flags))
-    response = sc.handle(
-        "POST",
-        "/sign",
-        {"Host": "127.0.0.1:8877", "Content-Type": "application/json"},
-        json.dumps({"intent": INTENT}).encode(),
-    )
-    assert response.status == 200, response.body
-    return json.loads(response.body)
+def _sign_with_sidecar(flags, keystore, tmp_path, hybrid):
+    """Sign INTENT with the Go sidecar started with ``flags`` on this keystore,
+    signing with both proofs when ``hybrid`` (signing.hybrid)."""
+    home = _go_sidecar.home_with_keystore(str(tmp_path / "home"), str(keystore))
+    with _go_sidecar.running(flags, home, policy={"signing": {"hybrid": hybrid}}) as url:
+        status, credential = _go_sidecar.post(url, "/sign", {"intent": INTENT})
+    assert status == 200, credential
+    return credential
 
 
 def _serve(monkeypatch, document):
     parsed = DIDDocument.from_json(document)
-    monkeypatch.setattr("vouch.did_web._fetch_document", lambda did, timeout, verify_ssl: parsed)
+    monkeypatch.setattr("vouch.did.web._fetch_document", lambda did, timeout, verify_ssl: parsed)
 
 
 @pytest.mark.parametrize("post_quantum", [False, True])
@@ -283,12 +281,13 @@ def test_onboard_did_json_verifies_what_its_sidecar_command_signs(
 ):
     if post_quantum:
         pytest.importorskip("pqcrypto.sign.ml_dsa_44")
-    flags, document = _onboard(tmp_path, monkeypatch, capsys, post_quantum)
+    flags, document, policy = _onboard(tmp_path, monkeypatch, capsys, post_quantum)
     ids = [vm["id"] for vm in document["verificationMethod"]]
-    assert ("--hybrid" in flags) == post_quantum
+    hybrid = policy.get("signing", {}).get("hybrid", False)
+    assert hybrid == post_quantum
     assert ids == ([f"{WEB}#key-1", f"{WEB}#key-2"] if post_quantum else [f"{WEB}#key-1"])
 
-    credential = _sign_with_sidecar(flags)
+    credential = _sign_with_sidecar(flags, keystore, tmp_path, hybrid)
     assert isinstance(credential["proof"], list) == post_quantum
     _serve(monkeypatch, document)
     ok, passport = vouch.verify(credential, replay_store=False)
@@ -297,10 +296,10 @@ def test_onboard_did_json_verifies_what_its_sidecar_command_signs(
 
 def test_a_did_json_with_key_2_refuses_a_classical_sidecar(keystore, tmp_path, monkeypatch, capsys):
     """Why the two must agree: a published #key-2 makes verifiers require the
-    post-quantum proof, which a sidecar without --hybrid does not make."""
+    post-quantum proof, which a sidecar without signing.hybrid does not make."""
     pytest.importorskip("pqcrypto.sign.ml_dsa_44")
-    flags, document = _onboard(tmp_path, monkeypatch, capsys, post_quantum=True)
-    classical = _sign_with_sidecar([f for f in flags if f != "--hybrid"])
+    flags, document, _policy = _onboard(tmp_path, monkeypatch, capsys, post_quantum=True)
+    classical = _sign_with_sidecar(flags, keystore, tmp_path, hybrid=False)
     _serve(monkeypatch, document)
     outcome = vouch.verify(classical, replay_store=False)
     assert not outcome[0] and outcome.reason == "a post-quantum proof is required"

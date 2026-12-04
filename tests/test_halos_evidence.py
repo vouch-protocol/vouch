@@ -3,8 +3,8 @@
 import unittest
 
 from vouch import Signer
-from vouch.root_of_trust import generate_did_key_identity
-from vouch.robotics import (
+from vouch.identity.root_of_trust import generate_did_key_identity
+from vouch.profiles.robotics import (
     HALOS_SAFETY_EVIDENCE_TYPE,
     HalosError,
     SafetyEventRecorder,

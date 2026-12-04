@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from vouch import generate_identity
-from vouch.liveness_conformance import (
+from vouch.heartbeat.conformance import (
     CONFORMANCE_RECEIPT_TYPE,
     RESULT_FAIL,
     RESULT_PASS,
@@ -316,7 +316,7 @@ class TestOnlySignedReceiptsForTheHolderCount:
         assert should_revoke(hist, at_time=at, lapse_threshold_days=30, **_kw(prober))
 
     def test_receipt_without_offset_is_unusable(self):
-        from vouch import liveness_conformance as lc
+        from vouch.heartbeat import conformance as lc
 
         naive = {
             "type": ["VerifiableCredential", CONFORMANCE_RECEIPT_TYPE],

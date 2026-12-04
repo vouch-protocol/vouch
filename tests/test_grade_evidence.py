@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from vouch import grade as g
-from vouch import ssrf
+from vouch.profiles.reputation import grade as g
+from vouch.net import ssrf
 
 VECTOR = json.loads(
     (Path(__file__).resolve().parent.parent / "test-vectors" / "grade" / "vector.json").read_text()

@@ -27,7 +27,7 @@
           "created": "2026-07-19T12:00:00Z",
           "verificationMethod": "did:web:issuer.example#key-1",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z7Anvtr77NZonHPwP2aikRrRzk5oLG5tSSgpF25Pqivg2CSvLvyxLdshgEJBs3x9HSfn4UfaLWky1gxcrUKzxjij"
+          "proofValue": "z5Qz8B97dWJbfbG2TBcHWnAXtL1x4X7wy2Euqet8aXgUHddKdSV1DHpVZx8oiH82C2rFg8gY8c5QkwBeSfwBpYaSq"
         }
       },
       "verify": {
@@ -67,7 +67,7 @@
           "created": "2026-07-19T12:00:00Z",
           "verificationMethod": "did:web:issuer.example#key-1",
           "proofPurpose": "assertionMethod",
-          "proofValue": "zizcyXQrmo7R4QamzNePJqQyqKkrPMVPGxUxaKY84twvW5Sg5cCk3BXKmUjpVhXvoz1UnMuGf8wgydr8CMYKdZXM"
+          "proofValue": "z5SZH533M8ajnfYtR6ARLpptgStbpUVmovHhVT6fXNR4tmArDcaqXy2qYnUb97FSY56rB47ECPXdGsWqW17svYLLd"
         }
       },
       "verify": {
@@ -111,7 +111,7 @@
           "created": "2026-07-19T12:00:00Z",
           "verificationMethod": "did:web:issuer.example#key-1",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z22coqF8bZdeiABttBzHqUSgBS8tegfJVv2Y7iuAmtc9KpYgp5fryWy6kasgzNPobUpQ5xaorb2BtZXmLTRzXteZT"
+          "proofValue": "z3YVznKBtLBKcrp9rrAfFy3Fnx3ZvREgms6Mf2HJx1f4G9jkqLCzmfdtg9sh8qxBsWmChkfZbkRuKLRpDTCsz8CNF"
         }
       },
       "verify": {
@@ -147,7 +147,7 @@
           "created": "2026-07-19T12:00:00Z",
           "verificationMethod": "did:web:issuer.example#key-1",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z1RezYu1VvtVriUr58XH8hPpdQJxF74K92tDqm6wpNwQTLDsbcF4WvUMWvXSPZpQQt8Hwxgw47zXwpnJGXyrzBjV"
+          "proofValue": "z3seyUEXfjjrzyKT4epNGfmR2yscbVNBBvN7DDBxMQ3Re6Bo94pjAFT1hYobAVQYanwYSSmCog5aXfFEcuq6PLkRK"
         }
       },
       "verify": {
@@ -184,7 +184,7 @@
           "created": "2026-07-19T12:00:00Z",
           "verificationMethod": "did:web:issuer.example#key-1",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z2QnRDPE3sYRHNGsAk7ru7SB54ia5VL3CfgUKuVvrKjsKdfjVJM8sfZrHakJQiMf7YT8Se1XxMQTk4tjTQdgkTGFV"
+          "proofValue": "z5ezsHw7xc1LXoDkz3qLR4PAALErRhHN9TVLEymymuVzEXbNMV8RKtkVZmUKoxAkRGRQjbs4VKCveWWUy8ctDyk6s"
         }
       },
       "verify": {
@@ -219,7 +219,7 @@
           "created": "2026-07-19T12:00:00Z",
           "verificationMethod": "did:web:issuer.example#key-1",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z2nttQW8RDN4iJgrNM1Qbx9S3SinzFqDJaEXK75wpFdz8sxxYZAo1tftmYcG2myucVBtCoNUbhwLG4fXwMeLYcEA"
+          "proofValue": "z3JEZaCZHhBb5CuUmHzzM1GcDBT7nzqYuVB2qgNzrpi7ZZsXW7ukno2BTojxqEQ2c76g5sWdCvMryA1MHYDdHLrUJ"
         }
       },
       "verify": {
@@ -257,7 +257,7 @@
           "created": "2026-07-19T12:00:00Z",
           "verificationMethod": "did:web:issuer.example#key-1",
           "proofPurpose": "assertionMethod",
-          "proofValue": "zhajYMNEe9tinZKu76QBtUpB2Y1gm5UzsxFFKweVwa3RuNdFyguraoR6BFywhAVCituec1ryKSxnkwq2YYd7DdNx"
+          "proofValue": "z4bVAaiTYruo3nq3sT4LDjW2bF8qCJn88jDkVx4jSTtQYBRCpVKj1kAPv4qZHmztRguwtK5L9M9ueGzU5KbH57E7i"
         }
       },
       "verify": {
@@ -292,7 +292,7 @@
           "created": "2026-07-19T12:00:00Z",
           "verificationMethod": "did:web:issuer.example#key-1",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z2KX1dNjgVZkh7jRRzbJaJNMhdFVHq13HBmt12pubHAixKP1deaLDfkK3pU6wWs5WV1iBYqVNuN7WUmv75iDF8r7C"
+          "proofValue": "z66fwGwYA3bRxJGUCVEKEuLk8Vi3GzeBvz26YTwoqLybWa2VExXaa1xZ6KJAKwNznnLwYJjHjUSiebXZ1T88fpZMd"
         }
       },
       "verify": {
@@ -315,7 +315,9 @@
           "id": "did:web:issuer.example",
           "sourceClass": "gnss",
           "sinceDisciplineS": 5.0,
-          "uncertaintyS": 0.5
+          "uncertaintyS": 0.5,
+          "epoch": 7,
+          "nonce": "tq-1"
         },
         "proof": {
           "type": "DataIntegrityProof",
@@ -323,7 +325,7 @@
           "created": "2026-07-19T12:00:00Z",
           "verificationMethod": "did:web:issuer.example#key-1",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z4KEjNEbuX2FjDB2yUDDygnLf5Br6Wg7HhDUsH5VnaBxP6YasGXN7EDim6k2QfXqups7hyMxSZ4HJmWnk4K85P6rb"
+          "proofValue": "z5kJXPwYjXqNPMHhdub49vJC7SGHh8AvB5Jf1FqmQoQfhj7W5CZiPejdSxXDny9ju5YsZmqNDLDN4DjYkZqosC6D7"
         }
       },
       "verify": {
@@ -346,6 +348,8 @@
         "credentialSubject": {
           "id": "did:web:issuer.example",
           "cumulativeRisk": 0.12,
+          "epoch": 7,
+          "nonce": "ir-1",
           "metrics": {
             "doseRad": 180,
             "seu": 0
@@ -357,7 +361,7 @@
           "created": "2026-07-19T12:00:00Z",
           "verificationMethod": "did:web:issuer.example#key-1",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z2LYcHKroc3v3paMqPEBTM42hJ5CCS6meL2nt9pePddWvZhNWn7AprScE4mt94NgYbjgg6vHWQR7w2r3vsPLMSf6A"
+          "proofValue": "z37dX1a2xbahpoiXPZVxac34Rug6qC64atjYxtqbxwJq8UY4m64QkmsvKJPRVLDjCiE55qtBnF8yxgzMUTei4anC4"
         }
       },
       "verify": {
@@ -389,7 +393,7 @@
           "created": "2026-07-19T12:00:00Z",
           "verificationMethod": "did:web:issuer.example#key-1",
           "proofPurpose": "assertionMethod",
-          "proofValue": "zv6LZMk5BXiGjsZesdYC4RyEt3KzucZeLHiWCp9EhxecDghNWQbQibJNd7ptDbniEhV7kga7fp18dVkZjSDDioHF"
+          "proofValue": "zWVknPDBnLCR4kXKWFNgqdTc6eryG54MbP9SbZUN8443FjxFVyy4d3SCz6xTXk5rK5GGhZYxswcsJmeuoWBJJAxS"
         }
       },
       "verify": {
@@ -414,7 +418,9 @@
           "payloadHash": "sha256:abc",
           "intent": {
             "action": "deliver"
-          }
+          },
+          "epoch": 7,
+          "nonce": "bundle-1"
         },
         "proof": {
           "type": "DataIntegrityProof",
@@ -422,7 +428,7 @@
           "created": "2026-07-19T12:00:00Z",
           "verificationMethod": "did:web:issuer.example#key-1",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z3JmiC7kLCfVwhoPfySRVuHY3H9gJdkbWMC93WANk2ugqcRXkeybpGeqixTXXbVWQLz194py9gX5qsaGCe9FTqfwD"
+          "proofValue": "z4SL8aq783zucF5m2mnpKVPpbZKyXGSVvTbC1WwvWRferZSqMUguLoM2jVepdWHwaWQTKGKvULEqg9v7fHdgnFL5S"
         }
       },
       "verify": {
@@ -459,7 +465,7 @@
         "created": "2026-07-19T12:00:00Z",
         "verificationMethod": "did:web:issuer.example#key-1",
         "proofPurpose": "assertionMethod",
-        "proofValue": "z34TkH6HaXYCu4dWE42TedkGb3FP5uLntBN26WB8xzRyaEUUzwhmvyTqqN9ZTHNCoaf5egKB9tabD24RM3LwAXwav"
+        "proofValue": "z2dGrFsWmPv7SCDFHd2cDtgGNQD5RjcjwqKXBKrA2aWJ3eAknRXkKXxXR8D7Hia45yfQtrabh3bw8fuAHpNfZN3z8"
       }
     },
     "nonRevokedId": "cred-z",

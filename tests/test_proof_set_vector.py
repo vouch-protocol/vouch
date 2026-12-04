@@ -13,8 +13,8 @@ import pytest
 
 pytest.importorskip("pqcrypto.sign.ml_dsa_44", reason="post-quantum package not installed")
 
-from vouch import data_integrity_hybrid as H  # noqa: E402
-from vouch import multikey  # noqa: E402
+from vouch.crypto import data_integrity_hybrid as H
+from vouch.crypto import multikey
 from vouch.verifier import Verifier, _coerce_ed25519_public_key  # noqa: E402
 
 VECTOR = json.loads(

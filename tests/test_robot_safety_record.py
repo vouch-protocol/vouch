@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     SafetyEventLog,
     build_safety_record,
     summarize_entries,
@@ -16,7 +16,7 @@ from vouch.robotics import (
     verify_safety_log,
     verify_safety_record,
 )
-from vouch.robotics.identity import RoboticsError
+from vouch.profiles.robotics.identity import RoboticsError
 
 ROBOT = "did:web:robot.example.com"
 
@@ -119,7 +119,7 @@ class TestSafetyRecord:
             period_end=datetime(2026, 6, 30, tzinfo=timezone.utc),
         )
         assert "RobotSafetyRecordCredential" in rec["type"]
-        ok, subject = verify_safety_record(rec, kp.public_key_jwk)
+        ok, subject = verify_safety_record(rec, {kp.did: kp.public_key_jwk})
         assert ok is True
         assert subject["id"] == ROBOT
         assert subject["totalEvents"] == 2
@@ -132,7 +132,7 @@ class TestSafetyRecord:
         log.append("incident", severity="critical")
         rec = build_safety_record(s, robot_did=ROBOT, summary=log.summarize())
         rec["credentialSubject"]["severityCounts"]["critical"] = 0  # hide the incident
-        ok, subject = verify_safety_record(rec, kp.public_key_jwk)
+        ok, subject = verify_safety_record(rec, {kp.did: kp.public_key_jwk})
         assert ok is False
         assert subject is None
 
@@ -142,7 +142,7 @@ class TestSafetyRecord:
         log = SafetyEventLog()
         log.append("near_miss", severity="low")
         rec = build_safety_record(s, robot_did=ROBOT, summary=log.summarize())
-        ok, _ = verify_safety_record(rec, other.public_key_jwk)
+        ok, _ = verify_safety_record(rec, {other.did: other.public_key_jwk})
         assert ok is False
 
 

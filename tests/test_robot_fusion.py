@@ -4,7 +4,7 @@ import unittest
 from datetime import datetime, timezone
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     PerceptionLog,
     build_fused_attestation,
     fusion_inputs_digest,
@@ -41,7 +41,9 @@ class TestFusedAttestation(unittest.TestCase):
         )
 
     def test_verifies_and_carries_inputs(self):
-        ok, subject = verify_fused_attestation(self._attest(), self.kp.public_key_jwk)
+        ok, subject = verify_fused_attestation(
+            self._attest(), {self.kp.did: self.kp.public_key_jwk}
+        )
         self.assertTrue(ok)
         self.assertEqual(subject["fusionMethod"], "occupancy-grid-v1")
         self.assertEqual(subject["inputFrameHashes"], self.input_hashes)
@@ -49,19 +51,21 @@ class TestFusedAttestation(unittest.TestCase):
 
     def test_verifies_with_raw_output(self):
         ok, _ = verify_fused_attestation(
-            self._attest(), self.kp.public_key_jwk, fused_output=self.fused_output
+            self._attest(), {self.kp.did: self.kp.public_key_jwk}, fused_output=self.fused_output
         )
         self.assertTrue(ok)
 
     def test_wrong_raw_output_rejected(self):
         ok, _ = verify_fused_attestation(
-            self._attest(), self.kp.public_key_jwk, fused_output=b"tampered-world-model"
+            self._attest(),
+            {self.kp.did: self.kp.public_key_jwk},
+            fused_output=b"tampered-world-model",
         )
         self.assertFalse(ok)
 
     def test_wrong_key_rejected(self):
         other_kp, _ = _robot()
-        ok, _ = verify_fused_attestation(self._attest(), other_kp.public_key_jwk)
+        ok, _ = verify_fused_attestation(self._attest(), {other_kp.did: other_kp.public_key_jwk})
         self.assertFalse(ok)
 
     def test_tampered_inputs_break_digest(self):
@@ -69,7 +73,7 @@ class TestFusedAttestation(unittest.TestCase):
         # Swap an input frame hash without re-signing: the reproduced digest no
         # longer matches the attested inputsDigest.
         att["credentialSubject"]["inputFrameHashes"][0] = hash_frame(b"substituted-frame")
-        ok, _ = verify_fused_attestation(att, self.kp.public_key_jwk)
+        ok, _ = verify_fused_attestation(att, {self.kp.did: self.kp.public_key_jwk})
         self.assertFalse(ok)
 
     def test_inputs_digest_is_order_sensitive(self):

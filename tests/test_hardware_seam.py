@@ -1,5 +1,5 @@
 """
-Tests for the hardware-facing seam (vouch.robotics.hardware): sensor Protocols,
+Tests for the hardware-facing seam (vouch.profiles.robotics.hardware): sensor Protocols,
 simulated implementations, and capture/verify-live adapters.
 """
 
@@ -8,7 +8,7 @@ import math
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     ClockSource,
     NavigationSource,
     RangeSensor,
@@ -75,7 +75,9 @@ def test_capture_and_verify_presence_live():
         tolerance_m=1.0,
     )
     verifier_nav = SimulatedNavigation([0, 0, 0], [0, 0, 0])
-    ok, sub = verify_presence_live(att, nkp.public_key_jwk, nav=verifier_nav, expected_nonce="n1")
+    ok, sub = verify_presence_live(
+        att, {nkp.did: nkp.public_key_jwk}, nav=verifier_nav, expected_nonce="n1"
+    )
     assert ok and sub["id"] == peer_did
 
 
@@ -92,7 +94,10 @@ def test_presence_live_rejects_impossible_range():
         tolerance_m=1.0,
     )
     ok, _ = verify_presence_live(
-        att, nkp.public_key_jwk, nav=SimulatedNavigation([0, 0, 0], [0, 0, 0])
+        att,
+        {nkp.did: nkp.public_key_jwk},
+        nav=SimulatedNavigation([0, 0, 0], [0, 0, 0]),
+        expected_nonce="n",
     )
     assert not ok
 
@@ -108,7 +113,7 @@ def test_capture_range_observation():
     o = capture_range_observation(
         obs, target_did="did:web:t", nav=nav, range_sensor=rs, nonce="n", epoch_source=epoch
     )
-    ok, sub = verify_range_observation(o, okp.public_key_jwk)
+    ok, sub = verify_range_observation(o, {okp.did: okp.public_key_jwk})
     assert (
         ok
         and sub["observerPosition"] == [10, 0, 0]
@@ -125,9 +130,11 @@ def test_capture_beam_presence():
     pointing = SimulatedPointing([1, 0, 0], math.radians(10))
     att = capture_beam_presence(term, peer_did="did:web:peer", nonce="n", pointing_source=pointing)
     ok, _ = verify_beam_presence(
-        att, tkp.public_key_jwk, peer_direction=[1, 0.02, 0], expected_nonce="n"
+        att, {tkp.did: tkp.public_key_jwk}, peer_direction=[1, 0.02, 0], expected_nonce="n"
     )
-    bad, _ = verify_beam_presence(att, tkp.public_key_jwk, peer_direction=[0, 1, 0])
+    bad, _ = verify_beam_presence(
+        att, {tkp.did: tkp.public_key_jwk}, peer_direction=[0, 1, 0], expected_nonce="n"
+    )
     assert ok and not bad
 
 
@@ -136,11 +143,15 @@ def test_capture_beam_presence():
 
 def test_capture_time_quality_gate():
     node, nkp = signer("node.example")
-    good = capture_time_quality(node, clock=SimulatedClock("gnss", 5.0, 0.5))
-    ok, sub = verify_time_quality_attestation(good, nkp.public_key_jwk)
+    epoch = SimulatedEpochSource(7)
+    keys = {nkp.did: nkp.public_key_jwk}
+    good = capture_time_quality(node, clock=SimulatedClock("gnss", 5.0, 0.5), epoch_source=epoch)
+    ok, sub = verify_time_quality_attestation(good, keys, verifier_epoch=7, seen_nonces=set())
     assert ok and time_quality_permits(sub, tier="critical")
-    poor = capture_time_quality(node, clock=SimulatedClock("rc-oscillator", 1e6, 120.0))
-    _, psub = verify_time_quality_attestation(poor, nkp.public_key_jwk)
+    poor = capture_time_quality(
+        node, clock=SimulatedClock("rc-oscillator", 1e6, 120.0), epoch_source=epoch
+    )
+    _, psub = verify_time_quality_attestation(poor, keys, verifier_epoch=7, seen_nonces=set())
     assert not time_quality_permits(psub, tier="critical")
 
 
@@ -150,8 +161,10 @@ def test_capture_time_quality_gate():
 def test_capture_integrity_risk():
     node, nkp = signer("node.example")
     mon = SimulatedIntegrityMonitor(0.8, {"doseRad": 1200, "seu": 4})
-    att = capture_integrity_risk(node, monitor=mon)
-    ok, sub = verify_integrity_risk_attestation(att, nkp.public_key_jwk)
+    att = capture_integrity_risk(node, monitor=mon, epoch_source=SimulatedEpochSource(3))
+    ok, sub = verify_integrity_risk_attestation(
+        att, {nkp.did: nkp.public_key_jwk}, verifier_epoch=3, seen_nonces=set()
+    )
     assert ok and sub["cumulativeRisk"] == 0.8 and sub["metrics"]["seu"] == 4
     assert integrity_authority_level(sub["cumulativeRisk"]) == "suspect"
 
@@ -163,7 +176,14 @@ def test_issue_freshness_token_and_advance():
     relay, rkp = signer("relay.example")
     epoch = SimulatedEpochSource(10)
     tok = issue_freshness_token(relay, subject_did="did:web:node", epoch_source=epoch)
-    ok, sub = verify_freshness_token(tok, rkp.public_key_jwk, verifier_epoch=10, tier="critical")
+    ok, sub = verify_freshness_token(
+        tok,
+        {rkp.did: rkp.public_key_jwk},
+        verifier_epoch=10,
+        tier="critical",
+        expected_subject="did:web:node",
+        seen_nonces=set(),
+    )
     assert ok and sub["epoch"] == 10
     epoch.advance(5)
     assert epoch.current_epoch() == 15

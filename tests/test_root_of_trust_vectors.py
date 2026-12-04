@@ -10,7 +10,7 @@ import importlib.util
 import json
 import os
 
-from vouch.root_of_trust import verify_identity_chain
+from vouch.identity.root_of_trust import verify_identity_chain
 
 _VECTOR_DIR = os.path.join(
     os.path.dirname(os.path.dirname(__file__)), "test-vectors", "root-of-trust"

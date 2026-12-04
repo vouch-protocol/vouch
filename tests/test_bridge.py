@@ -6,6 +6,7 @@ Run: pytest tests/test_bridge.py -v
 """
 
 import base64
+import json
 import os
 import pytest
 
@@ -13,16 +14,33 @@ fastapi = pytest.importorskip("fastapi", reason="fastapi not installed")
 from fastapi.testclient import TestClient
 
 # Set a test secret before importing the app
-os.environ["VOUCH_BRIDGE_SECRET"] = "test-secret-123"
+os.environ["VOUCH_MEDIA_TOKEN"] = "test-secret-123"
 
-from vouch.bridge.server import app, _settings
+from vouch.servers.media.server import app, _settings
 
 # Reset cached settings so env var takes effect
-import vouch.bridge.server as bridge_mod
+import vouch.servers.media.server as bridge_mod
 
 bridge_mod._settings = None
 
 client = TestClient(app)
+
+# The bridge signs only for DIDs whose keys it holds.
+from vouch import generate_identity  # noqa: E402
+
+HELD = generate_identity()
+
+
+@pytest.fixture(autouse=True)
+def _bridge_settings(monkeypatch, tmp_path):
+    monkeypatch.setenv("VOUCH_MEDIA_TOKEN", "test-secret-123")
+    monkeypatch.setenv("VOUCH_KEY", HELD.private_key_jwk)
+    monkeypatch.setenv("VOUCH_DID", HELD.did)
+    monkeypatch.setattr(bridge_mod, "_settings", None)
+    import vouch.servers.media.audio_routes as audio_mod
+
+    monkeypatch.setattr(audio_mod, "_settings", None)
+
 
 AUTH_HEADER = {"Authorization": "Bearer test-secret-123"}
 BAD_AUTH = {"Authorization": "Bearer wrong-secret"}
@@ -122,7 +140,7 @@ class TestSign:
 
     def test_sign_too_small(self):
         try:
-            from vouch.media.c2pa import C2PA_AVAILABLE
+            from vouch.profiles.media.c2pa import C2PA_AVAILABLE
         except Exception:
             pytest.skip("media modules not available")
         if not C2PA_AVAILABLE:
@@ -141,7 +159,7 @@ class TestSign:
     def test_sign_valid_image(self):
         """If C2PA is available, signing should succeed."""
         try:
-            from vouch.media.c2pa import C2PA_AVAILABLE
+            from vouch.profiles.media.c2pa import C2PA_AVAILABLE
         except (ImportError, SyntaxError):
             C2PA_AVAILABLE = False
 
@@ -164,7 +182,7 @@ class TestSign:
             "/sign",
             json={
                 "image_base64": png_b64,
-                "did": "did:key:z6MkTest123",
+                "did": HELD.did,
                 "display_name": "Test Signer",
                 "credential_type": "FREE",
                 "shortlink_domain": "https://example.com",
@@ -181,7 +199,7 @@ class TestSign:
     def test_sign_custom_shortlink_domain(self):
         """Shortlink domain override should propagate to verify_url."""
         try:
-            from vouch.media.c2pa import C2PA_AVAILABLE
+            from vouch.profiles.media.c2pa import C2PA_AVAILABLE
             from PIL import Image
         except (ImportError, SyntaxError):
             pytest.skip("c2pa-python or Pillow not available")
@@ -200,7 +218,7 @@ class TestSign:
             "/sign",
             json={
                 "image_base64": png_b64,
-                "did": "did:key:z6MkTest456",
+                "did": HELD.did,
                 "display_name": "Test User",
                 "shortlink_domain": "https://example.com",
             },
@@ -220,7 +238,7 @@ class TestVerify:
     def test_verify_unsigned_image(self):
         """An unsigned image should not validate."""
         try:
-            from vouch.media.c2pa import C2PA_AVAILABLE
+            from vouch.profiles.media.c2pa import C2PA_AVAILABLE
         except (ImportError, SyntaxError):
             C2PA_AVAILABLE = False
 

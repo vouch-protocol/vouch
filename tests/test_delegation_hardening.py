@@ -13,8 +13,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from jwcrypto import jwk
 
-from vouch import data_integrity, multikey
-from vouch.attenuation import (
+from vouch.crypto import data_integrity, multikey
+from vouch.delegation.attenuation import (
     MAX_CHAIN_BYTES,
     chain_budget_exceeded,
     effective_capability,
@@ -28,7 +28,7 @@ from vouch.attenuation import (
     validate_chain,
     validate_chain_json,
 )
-from vouch.caveats import (
+from vouch.profiles.reasoning.caveats import (
     REASON_BROKEN_CHAIN,
     REASON_BUDGET_EXCEEDED,
     REASON_INVALID_LINK_PROOF,
@@ -186,7 +186,7 @@ def test_rate_compares_exactly_without_epsilon():
     ],
 )
 def test_rate_never_allows_a_burst_the_parent_forbids(child, window, expected):
-    from vouch.attenuation import rate_within
+    from vouch.delegation.attenuation import rate_within
 
     secs = parse_duration_seconds(window)
     assert rate_within(child, secs, 10, 3600) is expected
@@ -195,7 +195,7 @@ def test_rate_never_allows_a_burst_the_parent_forbids(child, window, expected):
 
 
 def test_rate_product_past_int64_is_exact():
-    from vouch.attenuation import rate_within
+    from vouch.delegation.attenuation import rate_within
 
     big = 9007199254740991
     assert rate_within(big, 1, big, big) is False

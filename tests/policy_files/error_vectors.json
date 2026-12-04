@@ -1,0 +1,2006 @@
+{
+ "description": "Policy loader error vectors: each document and the exact error lines every loader (Python, TypeScript, Go) reports for it, source vouch-policy.json. Order between lines may differ. A case with \"text\" gives the file text itself, for what a parsed document cannot carry (a number written as a decimal, nesting depth).",
+ "cases": [
+  {
+   "name": "smallest",
+   "document": {
+    "version": 1
+   },
+   "errors": []
+  },
+  {
+   "name": "valid base",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "name": "no version",
+   "document": {},
+   "errors": [
+    "vouch-policy.json: /version: version is required"
+   ]
+  },
+  {
+   "name": "version 2",
+   "document": {
+    "version": 2
+   },
+   "errors": [
+    "vouch-policy.json: /version: unsupported version 2; this loader reads version 1"
+   ]
+  },
+  {
+   "name": "version true",
+   "document": {
+    "version": true
+   },
+   "errors": [
+    "vouch-policy.json: /version: unsupported version True; this loader reads version 1"
+   ]
+  },
+  {
+   "name": "not an object",
+   "document": [],
+   "errors": [
+    "vouch-policy.json: /: policy must be a JSON object"
+   ]
+  },
+  {
+   "name": "unknown top key",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "resourse": 1
+   },
+   "errors": [
+    "vouch-policy.json: : unknown key \"resourse\""
+   ]
+  },
+  {
+   "name": "unknown trust key",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuer": []
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust: unknown key \"issuer\""
+   ]
+  },
+  {
+   "name": "issuer not a did",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "bogus"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/issuers/0: is not a DID"
+   ]
+  },
+  {
+   "name": "root typo",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "roots": [
+      "examplecom"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/roots/0: is not a DID or a domain name"
+   ]
+  },
+  {
+   "name": "domain root ok",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "roots": [
+      "Agent.Example"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "name": "issuers twice",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly",
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/issuers/1: \"did:web:agents.acme.com:nightly\" is listed twice"
+   ]
+  },
+  {
+   "name": "key not multikey",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "keys": {
+      "did:web:agents.acme.com:nightly": "{\"kty\": \"OKP\"}"
+     }
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly: is not an Ed25519 Multikey"
+   ]
+  },
+  {
+   "name": "key ok",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "keys": {
+      "did:web:agents.acme.com:nightly": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz"
+     }
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "name": "mldsa wrong",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "keys": {
+      "did:web:agents.acme.com:nightly": {
+       "ed25519": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz",
+       "mldsa44": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz"
+      }
+     }
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly/mldsa44: is not an ML-DSA-44 Multikey"
+   ]
+  },
+  {
+   "name": "key object without ed25519",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "keys": {
+      "did:web:agents.acme.com:nightly": {}
+     }
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly: ed25519 is required"
+   ]
+  },
+  {
+   "name": "allowAnyIssuer not bool",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "allowAnyIssuer": "yes"
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/allowAnyIssuer: must be a boolean"
+   ]
+  },
+  {
+   "name": "accept delegates without roots",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ],
+     "acceptDelegates": true
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/acceptDelegates: accepting delegates needs trust.roots"
+   ]
+  },
+  {
+   "name": "lifetime bare number",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "credential": {
+     "maxLifetime": 3600
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/maxLifetime: must be a duration like \"90s\", \"5m\", \"1h\" or \"30d\""
+   ]
+  },
+  {
+   "name": "lifetime leading zero",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "credential": {
+     "maxLifetime": "05s"
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/maxLifetime: must be a duration like \"90s\", \"5m\", \"1h\" or \"30d\""
+   ]
+  },
+  {
+   "name": "lifetime too long",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "credential": {
+     "maxLifetime": "13h"
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/maxLifetime: must be between 1s and 12h"
+   ]
+  },
+  {
+   "name": "skew too long",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "credential": {
+     "clockSkew": "3m"
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/clockSkew: must be between 0s and 2m"
+   ]
+  },
+  {
+   "name": "maxBytes small",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "credential": {
+     "maxBytes": 100
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/maxBytes: must be between 1024 and 4194304"
+   ]
+  },
+  {
+   "name": "maxBytes float",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "credential": {
+     "maxBytes": 1.5
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/maxBytes: must be an integer"
+   ]
+  },
+  {
+   "name": "chain bad",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "checks": {
+     "chain": "always"
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /checks/chain: must be \"auto\", \"required\" or \"optional\""
+   ]
+  },
+  {
+   "name": "chain required no roots",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "checks": {
+     "chain": "required"
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /checks/chain: a chain is required but trust.roots is empty, so nothing says where a chain may start"
+   ]
+  },
+  {
+   "name": "rules not list",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": "x"
+   },
+   "errors": [
+    "vouch-policy.json: /rules: must be a list"
+   ]
+  },
+  {
+   "name": "rule block not object",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     1
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0: must be an object"
+   ]
+  },
+  {
+   "name": "rule did bad",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "x",
+      "allow": []
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: must be a DID or \"*\""
+   ]
+  },
+  {
+   "name": "rule allow missing",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*"
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow: must be a list"
+   ]
+  },
+  {
+   "name": "rule unknown key",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resourse": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0: unknown key \"resourse\"",
+    "vouch-policy.json: /rules/0/allow/0/resource: must be a non-empty string"
+   ]
+  },
+  {
+   "name": "rule no action",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/action: must be a non-empty string"
+   ]
+  },
+  {
+   "name": "rule dotdot",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "a/../b"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern"
+   ]
+  },
+  {
+   "name": "rule 65 segments",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern has more than 64 segments"
+   ]
+  },
+  {
+   "name": "rule tier bad",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "tier": "urgent"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/tier: must be one of routine, sensitive, critical"
+   ]
+  },
+  {
+   "name": "rule id bad",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "id": 3
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/id: must be a string of at most 256 characters"
+   ]
+  },
+  {
+   "name": "rule no target",
+   "document": {
+    "version": 1,
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0: has no target and the policy has no top-level target"
+   ]
+  },
+  {
+   "name": "default tier bad",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "freshness": {
+     "defaultTier": "urgent"
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /freshness/defaultTier: must be one of routine, sensitive, critical"
+   ]
+  },
+  {
+   "name": "threshold high",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "freshness": {
+     "tiers": {
+      "routine": {
+       "trustThreshold": 1.5
+      }
+     }
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /freshness/tiers/routine/trustThreshold: must be between 0 and 1"
+   ]
+  },
+  {
+   "name": "tier unknown",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "freshness": {
+     "tiers": {
+      "urgent": {}
+     }
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /freshness/tiers: unknown key \"urgent\""
+   ]
+  },
+  {
+   "name": "epoch step zero",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "freshness": {
+     "authorityEpochMaxStep": 0
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /freshness/authorityEpochMaxStep: must be between 1 and 1000000"
+   ]
+  },
+  {
+   "name": "replay store bad",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "network": {
+     "replayStore": "http://x"
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /network/replayStore: must be \"memory\" or a redis://, rediss:// or unix:// URL"
+   ]
+  },
+  {
+   "name": "fetch host url",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "network": {
+     "fetchHosts": [
+      "https://a.example"
+     ]
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /network/fetchHosts/0: is not a host name"
+   ]
+  },
+  {
+   "name": "origin bad",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "network": {
+     "allowedOrigins": [
+      "app.example.com"
+     ]
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /network/allowedOrigins/0: is not an origin like \"https://app.example.com\""
+   ]
+  },
+  {
+   "name": "origin extension valid",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "network": {
+     "allowedOrigins": [
+      "https://app.example.com:8443",
+      "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
+      "moz-extension://1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d"
+     ]
+    }
+   },
+   "errors": []
+  },
+  {
+   "name": "origin chrome extension too short",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "network": {
+     "allowedOrigins": [
+      "chrome-extension://abcdefghijklmnopabcdefghijklmno"
+     ]
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /network/allowedOrigins/0: is not an origin like \"https://app.example.com\""
+   ]
+  },
+  {
+   "name": "origin chrome extension letter outside a-p",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "network": {
+     "allowedOrigins": [
+      "chrome-extension://abcdefghijklmnopabcdefghijklmnoq"
+     ]
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /network/allowedOrigins/0: is not an origin like \"https://app.example.com\""
+   ]
+  },
+  {
+   "name": "origin chrome extension uppercase",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "network": {
+     "allowedOrigins": [
+      "chrome-extension://ABCDEFGHIJKLMNOPABCDEFGHIJKLMNOP"
+     ]
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /network/allowedOrigins/0: is not an origin like \"https://app.example.com\""
+   ]
+  },
+  {
+   "name": "origin chrome extension with path",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "network": {
+     "allowedOrigins": [
+      "chrome-extension://abcdefghijklmnopabcdefghijklmnop/"
+     ]
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /network/allowedOrigins/0: is not an origin like \"https://app.example.com\""
+   ]
+  },
+  {
+   "name": "origin moz extension not a uuid",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "network": {
+     "allowedOrigins": [
+      "moz-extension://not-a-uuid"
+     ]
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /network/allowedOrigins/0: is not an origin like \"https://app.example.com\""
+   ]
+  },
+  {
+   "name": "origin moz extension uppercase uuid",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "network": {
+     "allowedOrigins": [
+      "moz-extension://1B2C3D4E-5F60-4A7B-8C9D-0E1F2A3B4C5D"
+     ]
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /network/allowedOrigins/0: is not an origin like \"https://app.example.com\""
+   ]
+  },
+  {
+   "name": "origin other scheme",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "network": {
+     "allowedOrigins": [
+      "ftp://app.example.com",
+      "file:///etc/passwd"
+     ]
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /network/allowedOrigins/0: is not an origin like \"https://app.example.com\"",
+    "vouch-policy.json: /network/allowedOrigins/1: is not an origin like \"https://app.example.com\""
+   ]
+  },
+  {
+   "name": "origin trailing newline",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "network": {
+     "allowedOrigins": [
+      "https://app.example.com\n"
+     ]
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /network/allowedOrigins/0: is not an origin like \"https://app.example.com\""
+   ]
+  },
+  {
+   "name": "workers zero",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "network": {
+     "workers": 0
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /network/workers: must be between 1 and 256"
+   ]
+  },
+  {
+   "name": "quorum without validators",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "heartbeat": {
+     "quorum": 2
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /heartbeat/quorum: quorum is larger than the number of trusted validators"
+   ]
+  },
+  {
+   "name": "client url bad",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "heartbeat": {
+     "client": {
+      "validator": "ftp://v"
+     }
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /heartbeat/client/validator: must be an http:// or https:// URL"
+   ]
+  },
+  {
+   "name": "voucher shorter",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "heartbeat": {
+     "validator": {
+      "interval": "60s",
+      "voucherValidity": "30s"
+     }
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /heartbeat/validator/voucherValidity: a voucher must last at least one interval"
+   ]
+  },
+  {
+   "name": "one quorum member",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "heartbeat": {
+     "validator": {
+      "quorumMembers": [
+       "did:web:v.example"
+      ]
+     }
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /heartbeat/validator/quorumMembers: must name no validators, or 2 to 16"
+   ]
+  },
+  {
+   "name": "decay zero",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "heartbeat": {
+     "validator": {
+      "decayLambda": 0
+     }
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /heartbeat/validator/decayLambda: must be between more than 0 and 10"
+   ]
+  },
+  {
+   "name": "max missed high",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "heartbeat": {
+     "validator": {
+      "maxMissed": 1001
+     }
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /heartbeat/validator/maxMissed: must be between 0 and 1000"
+   ]
+  },
+  {
+   "name": "scope empty",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "heartbeat": {
+     "validator": {
+      "scope": []
+     }
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /heartbeat/validator/scope: must name at least one scope"
+   ]
+  },
+  {
+   "name": "consent bad",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "signing": {
+     "consent": "sometimes"
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /signing/consent: must be \"never\", \"first-use\" or \"always\""
+   ]
+  },
+  {
+   "name": "signing too long",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "signing": {
+     "maxValidity": "13h"
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /signing/maxValidity: must be between 1s and 12h"
+   ]
+  },
+  {
+   "name": "default over max",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "signing": {
+     "defaultValidity": "2h",
+     "maxValidity": "1h"
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /signing/defaultValidity: default validity is longer than the maximum"
+   ]
+  },
+  {
+   "name": "hybrid not bool",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "signing": {
+     "hybrid": 1
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /signing/hybrid: must be a boolean"
+   ]
+  },
+  {
+   "name": "target empty",
+   "document": {
+    "version": 1,
+    "target": "",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /target: must be a non-empty string"
+   ]
+  },
+  {
+   "name": "long unknown key",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": 1
+   },
+   "errors": [
+    "vouch-policy.json: : unknown key \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...\""
+   ]
+  },
+  {
+   "name": "allowGrants on",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "signing": {
+     "allowGrants": true
+    }
+   },
+   "errors": []
+  },
+  {
+   "name": "allowGrants not a boolean",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "signing": {
+     "allowGrants": "yes"
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /signing/allowGrants: must be a boolean"
+   ]
+  },
+  {
+   "name": "allowGrants null",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "signing": {
+     "allowGrants": null
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /signing/allowGrants: must be a boolean"
+   ]
+  },
+  {
+   "name": "null chain",
+   "document": {
+    "version": 1,
+    "checks": {
+     "chain": null
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /checks/chain: must be \"auto\", \"required\" or \"optional\""
+   ]
+  },
+  {
+   "name": "null consent",
+   "document": {
+    "version": 1,
+    "signing": {
+     "consent": null
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /signing/consent: must be \"never\", \"first-use\" or \"always\""
+   ]
+  },
+  {
+   "name": "null defaultTier",
+   "document": {
+    "version": 1,
+    "freshness": {
+     "defaultTier": null
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /freshness/defaultTier: must be one of routine, sensitive, critical"
+   ]
+  },
+  {
+   "name": "null replayStore",
+   "document": {
+    "version": 1,
+    "network": {
+     "replayStore": null
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /network/replayStore: must be \"memory\" or a redis://, rediss:// or unix:// URL"
+   ]
+  },
+  {
+   "name": "host with a trailing newline",
+   "document": {
+    "version": 1,
+    "network": {
+     "allowedHosts": [
+      "example.com\n"
+     ]
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /network/allowedHosts/0: is not a host name"
+   ]
+  },
+  {
+   "name": "duration with a trailing newline",
+   "document": {
+    "version": 1,
+    "credential": {
+     "maxLifetime": "5m\n"
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/maxLifetime: must be a duration like \"90s\", \"5m\", \"1h\" or \"30d\""
+   ]
+  },
+  {
+   "name": "issuer with a trailing newline",
+   "document": {
+    "version": 1,
+    "trust": {
+     "issuers": [
+      "did:web:a.example\n"
+     ]
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /trust/issuers/0: is not a DID"
+   ]
+  },
+  {
+   "name": "replayStore with a trailing newline",
+   "document": {
+    "version": 1,
+    "network": {
+     "replayStore": "memory\n"
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /network/replayStore: must be \"memory\" or a redis://, rediss:// or unix:// URL"
+   ]
+  },
+  {
+   "name": "integer written as a decimal",
+   "text": "{\"version\":1,\"network\":{\"maxPending\":64.0}}",
+   "errors": [
+    "vouch-policy.json: /network/maxPending: must be an integer"
+   ]
+  },
+  {
+   "name": "integer written with an exponent",
+   "text": "{\"version\":1,\"network\":{\"workers\":8e0}}",
+   "errors": [
+    "vouch-policy.json: /network/workers: must be an integer"
+   ]
+  },
+  {
+   "name": "version written as a decimal",
+   "text": "{\"version\":1.0}",
+   "errors": [
+    "vouch-policy.json: /version: unsupported version 1.0; this loader reads version 1"
+   ]
+  },
+  {
+   "name": "version written with an exponent",
+   "text": "{\"version\":1e0}",
+   "errors": [
+    "vouch-policy.json: /version: unsupported version 1.0; this loader reads version 1"
+   ]
+  },
+  {
+   "name": "decimal number accepted where a number is",
+   "text": "{\"version\":1,\"freshness\":{\"tiers\":{\"routine\":{\"trustThreshold\":1.0}}}}",
+   "errors": []
+  },
+  {
+   "name": "a scalar inside 64 containers",
+   "text": "{\"version\":1,\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+   "errors": [
+    "vouch-policy.json: : unknown key \"x\""
+   ]
+  },
+  {
+   "name": "65 containers",
+   "text": "{\"version\":1,\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+   "errors": [
+    "vouch-policy.json: nested more than 64 levels"
+   ]
+  }
+ ]
+}

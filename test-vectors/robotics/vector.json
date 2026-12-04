@@ -1,6 +1,6 @@
 {
-  "description": "Robotics interop vector. Pins the deterministic byte-level computations so other languages reproduce them: the hardware-root binding (RobotIdentityCredential), the config hash (ModelProvenanceAttestation), the motion digest (liveness), the hash-linked safety ledger and its summary (safety_record), the credentialStatus entry (revocation), and the frame hash plus the hash-linked perception log (perception). It also includes Python-signed credentials other languages VERIFY rather than reproduce: a delegation lease, a set of physical-quorum approvals, the lifecycle credentials (ownership transfer, key rotation, decommission), and a hybrid post-quantum robot identity (RobotIdentityCredential under hybrid-eddsa-mldsa44-jcs-2026). It also pins a regulatory conformance report and digest computed from a fixed credential set against a named profile, and an agent embodiment continuity chain (AgentEmbodimentCredential links signed by one agent key across bodies), and a physical custody handoff chain (CustodyHandoffCredential links across human and robot actors), and a bounded infrastructure access grant plus a matching access request (InfrastructureAccessGrant signed by an operator, InfrastructureAccessRequest signed by a robot) that other languages authorize offline, and a fused-sensor provenance attestation (FusedPerceptionAttestation) binding a fused world model to its input frame hashes and a fusion method, with the input digest and the fused-output hash reproduced deterministically and the attestation verified under the robot key, and a robot wear history (RobotWearAttestation links signed by the robot, each linking to the previous one by its proof) that other languages verify, with a physical capability scope narrowed for a wear level that they reproduce, and a bystander-consent pair (a BystanderConsentToken signed by a bystander and bound to a capture hash and this robot, plus a BystanderConsentEvidence signed by the robot under the explicit-consent basis) that other languages verify against the reproduced capture hash. Credential proof values are not pinned because the proof carries a wall-clock created timestamp.",
-  "version": "1.12",
+  "description": "Robotics interop vector. Pins the deterministic byte-level computations so other languages reproduce them: the hardware-root binding (RobotIdentityCredential), the config hash (ModelProvenanceAttestation), the motion digest (liveness), the hash-linked safety ledger and its summary (safety_record), the credentialStatus entry (revocation), and the frame hash plus the hash-linked perception log (perception). It also includes Python-signed credentials other languages VERIFY rather than reproduce: a delegation lease, a set of physical-quorum approvals, the lifecycle credentials (ownership transfer, key rotation, decommission), and a hybrid post-quantum robot identity (RobotIdentityCredential under hybrid-eddsa-mldsa44-jcs-2026). It also pins a regulatory conformance report and digest computed from a fixed credential set against a named profile, and an agent embodiment continuity chain (AgentEmbodimentCredential links signed by one agent key across bodies), and a physical custody handoff chain (CustodyHandoffCredential links across human and robot actors), and a bounded infrastructure access grant plus a matching access request (InfrastructureAccessGrant signed by an operator, InfrastructureAccessRequest signed by a robot) that other languages authorize offline, and a fused-sensor provenance attestation (FusedPerceptionAttestation) binding a fused world model to its input frame hashes and a fusion method, with the input digest and the fused-output hash reproduced deterministically and the attestation verified under the robot key, and a robot wear history (RobotWearAttestation links signed by the robot, each linking to the previous one by its proof) that other languages verify, with a physical capability scope narrowed for a wear level that they reproduce, and a bystander-consent pair (a BystanderConsentToken signed by a bystander and bound to a capture hash and this robot, plus a BystanderConsentEvidence signed by the robot under the explicit-consent basis) that other languages verify against the reproduced capture hash. It also carries an expired delegation lease that every language must refuse when no clock is passed (the verifier uses its host clock), and a quorum whose malformed approvals are each skipped while the good ones still authorize. Every credential is issuer-bound: verify it with a {issuer DID: key} map (a bare key verifies only a did:key issuer). Physical-quorum approvals are short-lived, so verify them at quorum_now. Custody handoffs carry the releasing actor's signed release and link by id, and transfers carry fixed ids. Credential proof values are not pinned because the proof carries a wall-clock created timestamp.",
+  "version": "1.14",
   "robot_public_key_jwk": {
     "kty": "OKP",
     "crv": "Ed25519",
@@ -176,7 +176,41 @@
       "proofValue": "z2Vf1PSMXg87duQtPERwB2QvuKF26Uu4DdPJebFWgPh2H7DAkvfn4XnMtiPfFTLxgxppNjFWkKEyo56p3EEFdyXwF"
     }
   },
+  "delegation_lease_expired_credential": {
+    "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+      "VerifiableCredential",
+      "DelegationLeaseCredential"
+    ],
+    "issuer": "did:web:robot.example.com",
+    "validFrom": "2026-01-01T00:00:00Z",
+    "validUntil": "2026-01-01T01:00:00Z",
+    "credentialSubject": {
+      "id": "did:web:robot.example.com",
+      "leaseId": "lease-vector-expired",
+      "physicalScope": {
+        "maxForceN": 80.0,
+        "maxSpeedMps": 1.5,
+        "maxSpeedNearHumansMps": 0.25,
+        "allowedZones": [
+          "cell-3"
+        ]
+      }
+    },
+    "proof": {
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-03T10:46:26Z",
+      "verificationMethod": "did:web:robot.example.com#key-1",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z5DAV9VEvHv12MML8fpq7ogN4YQY1RioKyEfS4CKfcB6wK1BmNx1VceNKt4gbaiABoEMQr9Cm9MR68Z1Mszsm1xEW"
+    }
+  },
   "quorum_action_id": "vector-action-1",
+  "quorum_now": "2026-01-01T00:01:00Z",
   "quorum_approvals": [
     {
       "@context": [
@@ -195,13 +229,14 @@
         "robotDid": "did:web:robot.example.com",
         "decision": "approve"
       },
+      "validUntil": "2026-01-01T00:05:00Z",
       "proof": {
         "type": "DataIntegrityProof",
         "cryptosuite": "eddsa-jcs-2022",
-        "created": "2026-07-24T19:26:46Z",
+        "created": "2026-12-03T10:46:26Z",
         "verificationMethod": "did:web:approver-1.example.com#key-1",
         "proofPurpose": "assertionMethod",
-        "proofValue": "z4s41yrjwoCBL7CmaUrFiK8BNx69QAQUfwJqav19fEM4x64AJrWarxnHYmyQhK1qtnAZJBKnrxg2qHSo2psN9nMtA"
+        "proofValue": "zD5C4VsEMmoHuKnb9b2FsPVy9GMA6vYYSLRVpSUEmVXmEnsGPartPDJ7UU7U8LZt51mMfd7WNtmvveqfPotDpeBK"
       }
     },
     {
@@ -221,13 +256,14 @@
         "robotDid": "did:web:robot.example.com",
         "decision": "approve"
       },
+      "validUntil": "2026-01-01T00:05:00Z",
       "proof": {
         "type": "DataIntegrityProof",
         "cryptosuite": "eddsa-jcs-2022",
-        "created": "2026-07-24T19:26:46Z",
+        "created": "2026-12-03T10:46:26Z",
         "verificationMethod": "did:web:approver-2.example.com#key-1",
         "proofPurpose": "assertionMethod",
-        "proofValue": "z4W7V7LiyahkCfdHK49KHQG7mopMo8bW3AqguLXhigNnUEG8Vesr1YAoNvbJ4GWwSvFwZ53DkAQV4jFm3wYdnNbXS"
+        "proofValue": "z5cY4fEzEDczAzLoFfU3FyCnMQFTgXLdj9MrRVrewsuc3FJS1nKChY7DxNRYKVDQZMHpsuHzayM8CP4qi9nzuJrdz"
       }
     }
   ],
@@ -243,11 +279,141 @@
       "x": "gTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q"
     }
   },
+  "quorum_approvals_with_malformed": [
+    {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+        "VerifiableCredential",
+        "PhysicalActionApprovalCredential"
+      ],
+      "issuer": "did:web:approver-1.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+        "id": "did:web:approver-1.example.com",
+        "actionId": "vector-action-1",
+        "robotDid": "did:web:robot.example.com",
+        "decision": "approve"
+      },
+      "validUntil": "2026-01-01T00:05:00Z"
+    },
+    {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+        "VerifiableCredential",
+        "PhysicalActionApprovalCredential"
+      ],
+      "issuer": "did:web:approver-1.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+        "id": "did:web:approver-1.example.com",
+        "actionId": "vector-action-1",
+        "robotDid": "did:web:robot.example.com",
+        "decision": "approve"
+      },
+      "validUntil": "2026-01-01T00:05:00Z",
+      "proof": {
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-03T10:46:26Z",
+        "verificationMethod": "did:web:approver-1.example.com#key-1",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z0OIl"
+      }
+    },
+    {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+        "VerifiableCredential",
+        "PhysicalActionApprovalCredential"
+      ],
+      "issuer": "did:web:approver-1.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+        "id": "did:web:approver-1.example.com",
+        "actionId": "vector-action-1",
+        "robotDid": "did:web:robot.example.com",
+        "decision": "approve"
+      },
+      "validUntil": "2026-01-01T00:05:00Z",
+      "proof": "not-a-proof"
+    },
+    {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+        "VerifiableCredential",
+        "PhysicalActionApprovalCredential"
+      ],
+      "issuer": "did:web:approver-1.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+        "id": "did:web:approver-1.example.com",
+        "actionId": "vector-action-1",
+        "robotDid": "did:web:robot.example.com",
+        "decision": "approve"
+      },
+      "validUntil": "2026-01-01T00:05:00Z",
+      "proof": {
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-03T10:46:26Z",
+        "verificationMethod": "did:web:approver-1.example.com#key-1",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "zD5C4VsEMmoHuKnb9b2FsPVy9GMA6vYYSLRVpSUEmVXmEnsGPartPDJ7UU7U8LZt51mMfd7WNtmvveqfPotDpeBK"
+      }
+    },
+    {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+        "VerifiableCredential",
+        "PhysicalActionApprovalCredential"
+      ],
+      "issuer": "did:web:approver-2.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "credentialSubject": {
+        "id": "did:web:approver-2.example.com",
+        "actionId": "vector-action-1",
+        "robotDid": "did:web:robot.example.com",
+        "decision": "approve"
+      },
+      "validUntil": "2026-01-01T00:05:00Z",
+      "proof": {
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-03T10:46:26Z",
+        "verificationMethod": "did:web:approver-2.example.com#key-1",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z5cY4fEzEDczAzLoFfU3FyCnMQFTgXLdj9MrRVrewsuc3FJS1nKChY7DxNRYKVDQZMHpsuHzayM8CP4qi9nzuJrdz"
+      }
+    }
+  ],
+  "expected_quorum_with_malformed": {
+    "authorized": true,
+    "approvers": [
+      "did:web:approver-1.example.com",
+      "did:web:approver-2.example.com"
+    ]
+  },
   "ownership_transfer_credential": {
     "@context": [
       "https://www.w3.org/ns/credentials/v2",
       "https://vouch-protocol.com/contexts/v1"
     ],
+    "id": "urn:uuid:00000000-0000-4000-8000-00000000c001",
     "type": [
       "VerifiableCredential",
       "RobotOwnershipTransferCredential"
@@ -262,10 +428,10 @@
     "proof": {
       "type": "DataIntegrityProof",
       "cryptosuite": "eddsa-jcs-2022",
-      "created": "2026-07-24T19:26:46Z",
+      "created": "2026-12-03T10:46:26Z",
       "verificationMethod": "did:web:owner-a.example.com#key-1",
       "proofPurpose": "assertionMethod",
-      "proofValue": "zpLvTE5ZGGFLneQLdKF6T2WPK6GmkBgXyFkguVoQ3fDUewaL4nywrg134AMWcYCqYFeLwr9UiNzmAa8wtCvwPr9f"
+      "proofValue": "zT4UxcExZDqmtjX8ugMCwC1ep6h7AodHbJzEe83MyomiP3roUedxm3SQCE7Zz6rQURDF8vrRdB84yxsV1hhGEHkL"
     }
   },
   "ownership_transfer_owner_key": {
@@ -471,22 +637,22 @@
       {
         "type": "DataIntegrityProof",
         "cryptosuite": "eddsa-jcs-2022",
-        "created": "2026-07-24T19:26:46Z",
+        "created": "2026-12-03T10:46:26Z",
         "verificationMethod": "did:web:robot.example.com#key-1",
         "proofPurpose": "assertionMethod",
-        "proofValue": "z2nh7TA6UhKCtAc5a5bVtfowtiPD3MCMs2F3XoK4j2qMUU1nFpWUJQx4LUgpMiViGujCs4zK4Wj3T5Pvc4MFyhch8"
+        "proofValue": "z3xkYxxjnxNx8Whb4J3x5SN9Yeh33k19CUcS1HQZxF7Qo2jrsG4NKNAECWbMrz98eKsogGMRrfLRsjopBWcYHv48W"
       },
       {
         "type": "DataIntegrityProof",
         "cryptosuite": "mldsa44-jcs-2024",
-        "created": "2026-07-24T19:26:46Z",
+        "created": "2026-12-03T10:46:26Z",
         "verificationMethod": "did:web:robot.example.com#key-2",
         "proofPurpose": "assertionMethod",
-        "proofValue": "uYfVv6TIn8nnRNc9yvzBRygXPRzMjVcHg8b_VZS3NOJkKBMsPOYEhQ3w2EhpoFyF_Lus_ZPDHl_wcbSenOlXtVujpDw20m7kzT-5V8JXTa28-p-aqXIWYHZ6Eoc8ZOU8nAKJat9Ytd7ytOv3CAWGaQlg8cnNwK_BR63jpiA7btTGYmOShKloQspkufsZSWC93X-O9VpCFxQTSTRtKxz1eJr1z__HQD5MiFfQQHmSjpQxLrYoXkjBQK_F26Bpja7Ocx0_m1IP9S7L7YRVY-Tql5cs2S8DvpN329KzRtoo2zmpFZrSKXvRiY1pgJyAPrVg5bNTGCGBVTgUiMrQaWBlIBDLmDPlfKab6O2jsvgqfnqa_w3uDk3E9eTTAtTcqnDtUebEn-euXPzPlKGEAQcXn1jGaC7aSw4uYnW0yrmucSyws5IoBMWQb-f2-HtT5ZZvY-r4BoJzNobm5VSqxoirP08uF4u2ybwaQ1xPu9SLNLRyJn-PAYDKV6mSJA67imE2pKgY3e3MzixTW0GtE0oLwqBEnT4aDsgwkx-PnIvooZg7WESxUs1t2s8xEE4YiP4jIySsPRr3nqicTxuUW6Nz1XSEDcQHs80xkNcRkb9AWTHAv3RyvI11FBBvWZpBLNWjKOiR_l56aZfulM4UEeFpvoF2kqf0i0QbBcM8TakzsR9HiGov9eTdYk6rx4sM5frtN_o8G8gMymoGrwEWj51jhtJ3z6rJNnFfYRXLD1GAPaeHcGZgMXoTKgNXwYgE6IZgyWtIQVX9Vol66IkOwg4aEsnfcaVK4BvUaA9Tq1RTyS95S8jknp3JGafR2G8T0F0OqRTbizcUBd29KVtkQrkCakE5UnQ-b1Yj832Hnd-BSqTLmP8SsIVEEJ_nTUn_Ziajk9Ffb2X6A9Dj0JFGqmr5r1qgPfKnnqFw2G2WW0r4OwSBv0k4uoEnYiuVGYxrG2ZtTPxAVfg0DQTIYrxCM7SQ5UYszQrbgapf3hvtAhx0eV2tZWcXftqP1nOc5xIPSOQr-mh02c7utAw8zSJpPfc3v6vE5odyCYSaDTCVj_t8Dz7APNIiFqoZhSIqhDwOiDRC9i6B1bj7ErtZFd3Bbob-pGSy8iVXNwJGsEEjrXRm8bTiqHR4Y8a1s-tJX-ihNbkmFW1T-YsgdEOYHDWLpnQ4-lN9GxS9hXV8CM95plUDOtJkkVlVbAfvqcTiz4rBhUKjB2lNYMGBwAp1EV8pyD4DNDVtbwcw54PDOOlTVv1smVIN1rx7sP75iOo4dlpogL2kZrcLnnPsJWwHpJAkyAJRQEHr2ndLYNd3NG9EWsMZrgvVtTJrbHGm0eoZ1LHByjvubYiJg0guJkgYISks717jXwbptnLTxFKQQ9I0bPFVcOWE2RK9W0iFkbhLi4n210MweEcis7bn4u1r0up4iB3QAunQPwW4B-OzhOi41zTpj8rC_GgyuGHfYu1cq84Sbc3CAMV9ABZdx8XuenZvunAvLnGwk5WcejCzxRm6nblTXNQuJxOaL_WIyhXG4bPhJWArjjfTVRIYmLIUCfkEObfqdpNVC0CpqMtt9bUifG2BaqogyuxpUqYBTeI5HG8cCpWGSDEGVyH5R__t2qJwr_uA2d8bSm5xSbwFvzO_F70WCvYEEWoNi559XDDZngOK_dUAHL1jroecdjyjtokzo4xAlXeFT0yt4s70dUNkxnI3k7juB_79WghgHS_HBxP3az9DbMs2J3jofpIfBSY30KAf1F5_-d7pFoAT9PO8vvlpR_0ST2O-6bHTjsSqoS4uyo5h8fqhBswClAM8ut1W2quUUtSvuszm6eZG_vEYawmVg9qwtuluBkc6e77jLv_z8lHZTZ2ZbBUALRrcCZHJs23dLWk_svWcIjV7wzo35xw9180ShkAUDTbntUz2VyzOoTR6sHStntxHL37hkrSKY1P-VA9qrAWLJ3kmZs4qmEo28-M9dKaCApf2myqkGEzfIcj8Bnkwdip7UEIrYzGa4HTNCDyGuGTxQYNBxF8hnthIIRst6hOrAhtuoojp7fYARNxnK48D2DZscnjhEIPbEI-_6njcmgFPlSlCVElDSLC_zx32qWr7cFd92iZlPMwoG_Eosh7LdxK45G7VWUM3H34HWUE46MWZxaV5BDaSl2J1h2cMXNM3dBPfzRYArt5_UD_laxCehbyyXN5r6QWTncJkJst1qdPsForIxQHyYz-LaGWBxsrk8ZHxSi1jti3l3h6NdYZZLqVHXk95OGlOD0E_2YEaixBIJa1FPA0T8p_TKpNxZOfoMafUwab03bpk1iGMytzTMrrA7JNSH2p2Mgh9iP9zzWK-6bgEgxnnTImOnmQXDHIsdckA1e0qUPJwfV4Rp5qpC7QfCrekZ953dPn6dQZ5OlBqyV-uVVeGxPcR3Jye7NBy75C7haGnHyABEnMb6URJut1yzCviRX89ynUpwrvFZzkr8XxCd2QNz8_mIOi58Sfx30GYd6GV7csWQdkT5ZUP_EEtaYmbxoSX1kAkfwAkpdS4RNgoI_0P_PmBb03GGWFRR97mb0XQMXA04d0L1wICvwdS5Y_aZTqURjm-Yql-vB_5aKtZLGxg8eSELb0PlqavMmv7iNtwSe1YIQvPgVpRaxHt0q5twK3nW_9OWuHkC-dHEdUMKWxivPafMWA_p-xtEJrsoSqDeMBs8AdPAJ-UUAxNPrj9W3DcLVi1AEaJVV9BzyHsK3nwAJxeyYcLB08N-GWafHGRfqXMtybClOFzfzaZXgYz_8EDbgqGo647nysrJDa0rf_tDfVUff3CXudgHMHLxRL_ay5lpac-ij7Nzzv-4sfR7ounhjhG5w0Wq63blIrk9h4pvolZY_WhK1MySzsCMK7dvLEWN3eOQzqtOmc2muUcJ0OpLM9H0ezywQvntg0JPhw-yK19P_RN5UPy7y3A2wyRgnXSfbBWUI68tGgLo9ow3VKZArA7V38xOlu4xay84ycssQrwx7FA2vxpRQj4zm9Qi9HZoPuldb57P3VGjd1ewIhzj0_711NXxXiEJI8V572KmBIkeGasXniOwpni6WRaalH2xsT1CrCUe0GDJPEgFAMdRAg-OVbMDViOd9li02GJjURLevikwOExPdIKMr7XAx8zO1Nnf5_YICRQ8SWCMjp6jt7jg7wgdIjM0REVnh5Xa3ePl6hksLVVWdoGRsr7H3eL2-wAAAAAAAAAAAAAAAAAAAAAAABIgLz4"
+        "proofValue": "utxrsNFyvT9BGmTfjKyo4Z-IdjX03j9F9YXaYHDytxoNu78v-OS7HHpBpfcfGQqVgG2eJoKVPq9-CF_zkDdMWIyChFndj484MRtwjB7QkvSz78zzw9NOj7yPy1x7ldL3aBunM8YikRKGYVq-NjjxO3_TTnPQd9w_B14mPKji3kBM0rW0CaBTMLdVVUZI9hEVcQoQtfcI3Ra4tofLQUejfeU5jbgvjkMfALqCQRFAWO6YwS-sMHVg72hVA9ZKrOOVYIlLdWUE1huKfa5l-o6es8CsOwx0ZD5d7ZQvafk9pEqFqR5toBZxCd7axoKTNl_wySKXPpvtLlhulAtvGGITID2qqzgDUFsYY2Bha2uFVt02CiOxWAe21anW-mQYwMZfEK-2KtoFueE_tw7e1nX4DAcd6ksPvzQYIX3GepDruioHtR_TNRsGGHTxOauvnUp4fNcGnIdBD61-a62WqeS6-52UCiTl21U3xvmRegbiu-sy-g9QtPX8-aDd4iD-ckQ6UtMpUM5FRpdF7YohCeZ1lAc4d-vnSIaGvE5_pcOWLyFmPk4i3-Cbmi66lh6d4_IietlrWRhwagIzqP4gjyuHgLNaAl6bZ0FEkv9eAqBQhyaFW486EhN5sBXF3H9-ijDD5_gtNVw0ZC1H9T6DfMPlwOSf0tEkOHJpC27UvChb1wjc8ykm1D8_AnDk4aS3410Sy5r2quf5iNQhXe4-rFqB9das4vtL6M9_Meyf3X_P8Tcr6vj8g28rXh2mngZ-ilGgk-rXFc73MlB6NWc1Sjo7jk2ywX4mfjm2CL1qEBEw1eNyESjS1DadKASx6qt6eIe_7-BT2uxCplIAwqlvdFTypINDPUwrg6LcXgb_ek89U3Po4UQzmMtzn_9CMS9SEJJGVnYGXuEILvJzOawVgG07ZQi6-gRnLFcigFIRgNa-e3nhm3hZdf1lgfsU2i2AP7jBWWUcbm1XFm-9Fwnym6OmyR1IaPiP23gORU-ZqtHR7qBUfwFVEHP-i8HAy4BAc-cK07pDz3bAsXtOE-vdgjQPj2aKPLxJJycM8iT-R5cN7jo_YpMXM2o_PnKb8YHqXGTt_fXnmNOesm6RBEbQXxg9NIitVzGQn_TKGaibrbM7R_5fGG_5cg6MIJsM33Go8xBZ46A6hQphKi7BP5S-jqEH_yCjgMBgLaT4spv1dKTOYpJ6vJhY6houlibhj3rWUvMneX6rsRiVdfgEWPyMOAuNOXYkxlTBua9aqk1BZuKyZxP0n9i5qjpwfe6J3w5TPDB9giCY8IcZnAIA8LIJ9I70Q0SDVR-fOxowmZ9qTVe4Hv_broyxNXeHBHfeTAOSgrd9uJKhHb32wxmGdjCJOfsNFRyFVwunsK4yidAmEhJJHZufo1aUQpF4GpoAGk363uYshNDzgYzvlvg4zfpSbXKyS221fnp-HSawRuXFVZtWoZY0gxYBln0GP8NoUeIiD7QTpxDkolBhxAru9IYaJjy9vef1_bfwNCDcnT83RvOc8Phx8SbiEu8rLKt8m7Y9wKkgOioJhZmi90YtyHgRhgdfzeuq0cqkV8qU1Upsw4aoYnBL3W5klAggZqALJaxAhE4GLGqSzsMZrbZ92V3pfoUZlIjuHgcRNjse4eR_8XiZnbVc10HdAfPy-EceYi6InjK6JXvILRP_mardCZ3JrxJZ4_xG9Yi-CxN419PEFDOmPM6F4Im4EPttFKTbYcd19ld3pLUpjSTuBRrd-k-s7QI4MvoG-Ccu9EZBWzf6_z8RY0ZdV4KkWFxL0NR-lvt8F3M2IBKpUQC-rn7nmBpXZK-TwmVqalHW2s8q-yA9Z-RYm0qNcstnnmGgBpTpp7Q0dpvMcd_VwmAHFuR0ocrQ37SwGXXoMka-2jRyO7If_g6eiV2PrImpCbXYE4Sj3yoKKFXUWC0frAHt-6zB4a3a3Wa6qGfzejGUUABp8L3em-YlmeEymDbk3ZavkWqFcz4XHa_fmQXMpEtZW18YpOHkvVDsEPUhxoOsyTbmUjh2AdRKDONDkJJNr6SBUptF5SXnwp7RESe8V7a29AdWz2Olmxtwq2HON5oNNHKb8HUxffQN258I0aDk5pbGjB77uRFOPu7iOPiBupYRN7EJD3F2PV2uHIASQMJmp7b8LyAxdA3kDb01g2YDAzrrD0skxhWnAN7HqqsJNx090ZqVLv3AkmrWl1u8EKFF4y4ziNBiuZmZLQdnxmkgW1hSVXYZAPMDjTCuyMw_m9bEUIoEsOFeiqqcqxqiQxT7J2ad8EqHTvOgoU3pobK7ILpa9tKT99zRLjYEz1NIvGNAPwf-FftbtmPDcKkiqtEJaNp-GA4p3lCxpb2RelkSTMxDSqAZGBiF97r0BolgdF0bqeLb_XlB3qNhml4UxJ8PXf-BI20jJ_lrqurlhK4Plm1TXM8ib7gEtLih8JEYnb2uNNZpwa5WG-kmDxdYOrbkaU10N8vB23Ue3R56GYCY3tjbwT4BwaIq4xhyS5b9eZo2buOtGebd6ctxwbSHtaITdKkG4LlOmfEPzgBeDgK5n9ZyRdPDbYkJgqZ9L8zMvFKuccH3aOTPMb6udoeCG4aXZ-YxYfBaEWC5Ko_4wShMq_tjEW9LZEBvsm9W2_LsgMl0fiBzwFO_3_pN2slcpICiQ6BkBwZj9CR2n0k7tjnZ8SGwkSzflibhPohX1UcmnDd4UCY7CWew8qlT1rlzBLOt94-cUNzNs8vgKFc6S3OguZMvl6a8up6SSRLhHoo-sq8FFy4FW48gyrNGXZghmJYloVjyT717cgbruvjze6S5teW5AzdLQR_Z3JwMh5VdyXhESwnPvQR-2kjmnVbHCYmyYSYZSxvvu8_ytw49qIvPKdlaZNbIAJNBlRZ4KwZ8wXkMeegf8c4qsL3ufmsFeXvINeDBLlXMo8dVLFsQuxXmKmdBlfFbI8Vo4X2xc2yVTVvqtqkcD7mwA_gJClSeD2o-_vSic66NgmGqUrGo6_T06W0m1MoTUAioJ4s7oxbz_N8vUxqQu5Eu6h4ATKzPSiDN0ot16n-TrlrSokfD7x6s7KUP58DSVo5yKHgJofJVK2gZj5j2eHGiMCf-m3-6XBuoBym3z9C-MFpXvLy0ZGh4rUFlcXmhrk6GlrrfO1eXs8vwNI2d6j5WWnaKswc3U9P4kKz4_WWJrboiYrL7Ezfn7ARETFR4uMDNRVFZZXW1-h7vA0dPb5AAAAAAAABUkNEo"
       }
     ]
   },
-  "robot_mldsa44_public_multikey": "z4sdbG18etButW3YB2eXUNgeeVvDFBZQFM5baBWy1P5y9cPwspo9TXB5EYLbPefBY2Ua7NtLQbGBq2MTYgJaHiXHhm2Ci6PrC9RvK6kA3L1wrncvJt2rMUeJn6d5nkNWn3mpkiQr9gj47MfLwEK7sUhiJvrwJGUsEFuqPtZsT6L48QRfHk7fgDjWnSkf4So3hcpAYoKrHnTr4zDW4AqdSfDtFGfRpHUNoftwUCCjhcnJBnn7UPvgMHwZ3nfBYfcQJYnAPVsDubUAz5te5aFk4WHS4otUVmyFgFbbmLSPNuQgyDr1dV78R9L1JUZ1W5MEJzCPC33FLNuZGUGZdNZY7GwEscNRqShfPKtqEaR1JEKQS8kBXFd7YxsZf1nmbxaYv26NzA6vXvtnsE1zHpgrDzz7jcX9JSxXFMZT3mtt4ze7DytQrkcuUmpxaushEgMybVA4JGLm1o4v3uQ5JDeUTWAT6koYUkqFucNaEiLJHhYkfhsxPgemkN6BZjbduViumLfQxjbyr6ay5E4uVPhNcHvVAz2UNpuRnjoGyAsjwARJra59wD775KYUvFGn1gJmut7thPxyi6WTPHnyaiGn4tDmdL72D1Z6WfzyJB1FzVoA9Vv7hHnUTGb3bCe6gTriZkauT7eMEdQS1uaSZJxmsBcipoFkH1HvFLW2H9onhA3DQixLsPrPY4FjiucvNTVLCg22AuSpEiPiAN21MLGuDnsQydwjuCbEbbtcVrY7shPzmsvepo8ZBYMPBNoqw4ah5pe4Vjv4Ptjk9ASkZVH1bhof8Hon9qF4ToYsBXrYE24hnxY6FHqMGVimdtoX5axyvUUPYQdwBtxDkv4PGVofrX1gJVNapygCDJaPtJovHMk9FKgknSBXU7s6ndKwjzh3gVQvEgX5GFT8Sv1fXP8dKoVf1QTo8U3DMrE1Qh6vpg2NDZ31BAV9q9h4GAXCV4fiHkry6jK6qVXcgRRrynGYBa97R41wTQRtBNJS5qh138WHmxfJRJwgHdK69m7eKTrJS8sZH5wYvFRAHGB7iGp7dLGR7ecx2Sm4HRn4v9Z6pgb4DF5kXU2khPyamEJgyuYKKxweyFt7ahZnEhHx9v68TixfBpTogYMnWSbQig4Y5LvhApfUkjVrPEyngHmjidrhSMK4r7v1HLVCSjEQgF81Qc6K4RPW3QV3nu3oPSp2pLgViq3xns6cGFfQzq1s8LkpMgxy4aZSoDqxhaXJvhN6awfnCMqijnnck6gdGQU2i1kp4HFBKEiRN6caNMbRH7b5ja1YN3uLWjRKPQxRrn7UPJSdRBgCEaEx3A6tR2zCCWKap1NFrDDih55XK468gE48pzsSitSbbd2msytftRxKGg4VGQapeu3zqPDNU2oKjuFxWe7xj4SPJDkeow5qCXqtwBqqNAZoJDnaprW2fjGCCTqU6A3orsjswPtKwvdMcbJHzDT6naXnApdA3PzwmyQy8NGsoKDG7af319xSG7i3hv6H9TVBaVzDKzG8rttdAvR75Mf8GrTvtxh6cuAyAFRePgUoptECpzQMkuLeUkxmqcLGYj93h1Za4EPuvsnscVQeQ1yeD6KK3StNxeC2T1K3aHwKhpQ8So6dW2aYkLhEXicFwHkfNtL4skPwrKstfyXpuuUqT92F5SKc7hPegnDYJNEg2r9HHKBVW8CwYgnw9gU3Gi2JHR7dMisYYQbWCZocgsZ2gvsJikSDQcfr6vHi3Bse4sXrrke7vRirrBXEHShQaascmuYjebCiFYuRruMob7Aj8L2PYx5ntB7yabjyRvpv",
+  "robot_mldsa44_public_multikey": "z4sdex9eVWRv7wpWnUk8AujFZXN5NCxbAMtVbQZyQTjQRXkXpbMYssP3wiPbzF9YXjYKRG53Aoxj3QjX6uAvf3EAzz7kBvY1n4VgzBmWHzw17mHT19madjDWApZfQxzfJ3wgPPjJtEkWPNxoWcaDenAU26oP2e1EX7PbGkYcNkxtJHKoNURaQFX2FVQ8Tx2CUzuiZzQujKrKQEh6tkGmbN34TMePDuzJKiSoXWnEE8smPFTzJAF9Ve7rQc31EUYcRZdiXm8rR7xFTLx85T54upXURt7jeoBKHcuBuKcP9AWuFaWwRHABQjJeNK8XC4fAT3LPk3KYEBiWJpVhHeuJAkDfHQHYzGHPPdqUZkHQGbM9qD6bPSCCnWs5LgqbsFtSADNiBbTxtbVW6THPDTy8TN7sB8VGp68xpTE9QmkdddN6279XBfhGJCnng5jSBfBwqMNjD3pVLeovguJbLhsszY1XqDzYqMVTS7AZB9ZA3KHJGam5jEKmJafUMUvxcnLjPi7S6v95B4iZ7TA1Dytg3tuzBaMDYwAX6qi7p4yh2jHBLzgzRFtuu6BAiAzZzNaPtCJ8c1efc4ZFCn1ZTkMS6HiL9XYKA4FRcLWHWKsEQGTjrJ126Yqh2U6H8FE4owbhjPNg27QsH4eKxyE5NrpssNoqwUjwUXoSK9A6XCL4RHGecTDMxWhH2SuEkFcvSpwpgYMLAC1BWo2srWkWUrH4sQzMKwJJs28VcTZHFAyHQ3azjJ4hbdq5WaSGvD5WQ8jGWr4CUvCJLFmYSvhkCdgg47JdJ367XtSNGFrTDCJ2a5GLEFghfWEBU2toSJDybjgG4qhT8iqEXV51YiZupLHvVgfzSy4Vd2YWP1vRouGNwitFbuWBfPMsdWpKmV5JY5TiSmWSg3N2DqMNz4qHRuWzgiLh9AtkPhRPdhySDApY4CuDsPkZPVEzc26ppju8HK4uuCezd3wpjeqEcyEm92UwqS1aYVuVia36zRe3Uss3bMb7hYPsF7gnTq84ZyoLo1GkwMHsS1KdoDgpwTApBduFvxcUGbLDMAVQh6TG8v8UaZNbQznfp4RSL2kVRHG9FiQTzkhQNW94jrEQQ95NW97qCVugVLHreGNLCMmCvcNkqovWgto56BvSnGYXq4vyMgaiA2TBzEn8TD1Re1ohqRrF2RqddydNG4vuP7bsTDYGiKWjQfcGkCTErntAQgr6oxsaLNgx7Akv2ephSFnQAYcpSaJ9RtugXB7zF1wfNQFtUjXGzHHagaBA3Yx3xGrVrVwTiTXoMLU7xYra375NHGfXHHqUWArVCoaZDKmqegt4TTRcbV2YtvnfLLm5fpou2uMcBzRdjkNoUkS74gdxh5HZCtcNfdkLh9tJpAoN2iBNru6kUa3zBkN3chXBL2Dec6qp4YrMyZh1qfePXV4DMN3CDWxT5Yy6Uy211HFiuRha2HeG2Y1FAkR6xd3aiK6hUZ6azkBUkPWoA3dsQXxm3yWo2hWEpUXYtSbm5umUvKDFQ72F6mz2xx7usczz9BaYmoq1cbk3Z2SecDfLE991G2zvWYJkkMDreui3usSHBeezF8RGjfNdbN3UHjU6gkanCzmeTaaprXedxYTGxhcXiLnn4Do3DT6wnvaNNRTuvReRCKiW7r2MtkzjE5DgksSPegFrAT3TjHEr6Xig7h1RZiNE9FHrESLoex59rsRsbSec3JciZCo9CNxbiP1ir96SqfUwKxRwG8CGHoNsQRaDgMaCw7iPFB1E2HAmwYB9CdMW3sr4WQtyR4T5hd1krj4q3kFWr9K1",
   "embodiment_chain": [
     {
       "@context": [
@@ -552,6 +718,7 @@
         "https://www.w3.org/ns/credentials/v2",
         "https://vouch-protocol.com/contexts/v1"
       ],
+      "id": "urn:uuid:00000000-0000-4000-8000-00000000d001",
       "type": [
         "VerifiableCredential",
         "CustodyHandoffCredential"
@@ -562,15 +729,40 @@
         "id": "tote-42",
         "fromActor": "did:web:worker-jane.example.com",
         "toActor": "did:web:robot-a.example.com",
-        "condition": "intact"
+        "condition": "intact",
+        "release": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "CustodyReleaseCredential"
+          ],
+          "issuer": "did:web:worker-jane.example.com",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "tote-42",
+            "fromActor": "did:web:worker-jane.example.com",
+            "toActor": "did:web:robot-a.example.com"
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-03T10:46:26Z",
+            "verificationMethod": "did:web:worker-jane.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zHEeavYNEjpUucdH6W6taCmZEnLuJ4xgwEDLDtaJ68WiNd6q6kFvoYoEtG2LpCMT5zqUsNnFxRdSFpCYPxLnyXCY"
+          }
+        }
       },
       "proof": {
         "type": "DataIntegrityProof",
         "cryptosuite": "eddsa-jcs-2022",
-        "created": "2026-07-24T19:26:46Z",
+        "created": "2026-12-03T10:46:26Z",
         "verificationMethod": "did:web:robot-a.example.com#key-1",
         "proofPurpose": "assertionMethod",
-        "proofValue": "z4hbCmtDki1LrqVpHA17Qtsax1R4g18cRBReKUaLLNJkN8v3da12hpP1hHjGZey15AWNq6TghPSpMDdG71dsdBnp1"
+        "proofValue": "z5HPapmoVtAFfJStAUb9zjumM6rco9ECR93cGcsH2VKCMdTsspYL1fBvnGf4WDTmJQpom6auZCGxmA1FXWPM7i18i"
       }
     },
     {
@@ -578,6 +770,7 @@
         "https://www.w3.org/ns/credentials/v2",
         "https://vouch-protocol.com/contexts/v1"
       ],
+      "id": "urn:uuid:00000000-0000-4000-8000-00000000d002",
       "type": [
         "VerifiableCredential",
         "CustodyHandoffCredential"
@@ -588,15 +781,41 @@
         "id": "tote-42",
         "fromActor": "did:web:robot-a.example.com",
         "toActor": "did:web:robot-b.example.com",
-        "condition": "damaged"
+        "condition": "damaged",
+        "release": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "CustodyReleaseCredential"
+          ],
+          "issuer": "did:web:robot-a.example.com",
+          "validFrom": "2026-01-01T00:10:00Z",
+          "credentialSubject": {
+            "id": "tote-42",
+            "fromActor": "did:web:robot-a.example.com",
+            "toActor": "did:web:robot-b.example.com"
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-03T10:46:26Z",
+            "verificationMethod": "did:web:robot-a.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zUZtND6m4oaPuU3Gwbz9PfB3Ayb85X18HaeRKPn5u7J9gqXEyFwWT3J26ikPMG52ACdSNq6eR9pYxVR6zx5pURjv"
+          }
+        },
+        "prevHandoffId": "urn:uuid:00000000-0000-4000-8000-00000000d001"
       },
       "proof": {
         "type": "DataIntegrityProof",
         "cryptosuite": "eddsa-jcs-2022",
-        "created": "2026-07-24T19:26:46Z",
+        "created": "2026-12-03T10:46:26Z",
         "verificationMethod": "did:web:robot-b.example.com#key-1",
         "proofPurpose": "assertionMethod",
-        "proofValue": "zWQQPc1Ah5F4V8gRaoBPwdeSGtPnToFDvcakidHc8zkbe5RZxWqf4ohzZ7j5AoeXRwXnJdgp2JiJeEr1DusR31TS"
+        "proofValue": "z13Jfq4ww9jpJLDVD8yrzdzspKwikPPjrDFFCpNNdacQvTpzGZESLXaE2Xbk94RnWCGW7264FSSMW7cXbs5Aaoyh"
       }
     }
   ],
@@ -611,8 +830,14 @@
       "kty": "OKP",
       "crv": "Ed25519",
       "x": "E5j2LG0aRXxRumpLXz29L2n8qTIWIY3ImX5Ba9F9k8o"
+    },
+    "did:web:worker-jane.example.com": {
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "x": "C1E62bSSQBXKCQLtB5BE06xdvsIwbwaUjBDajrbjny0"
     }
   },
+  "custody_task_id": "tote-42",
   "access_grant_credential": {
     "@context": [
       "https://www.w3.org/ns/credentials/v2",
@@ -657,15 +882,16 @@
     "credentialSubject": {
       "id": "did:web:robot-a.example.com",
       "resource": "door-3",
-      "operation": "open"
+      "operation": "open",
+      "nonce": "5961911952654687b8d09d0cb1370812"
     },
     "proof": {
       "type": "DataIntegrityProof",
       "cryptosuite": "eddsa-jcs-2022",
-      "created": "2026-07-24T19:26:46Z",
+      "created": "2026-12-03T10:46:26Z",
       "verificationMethod": "did:web:robot-a.example.com#key-1",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z5thdEqsE3UfRVw8AgJyyL9YKr3g4QgEdXMBtSFsyqVk881G6XMvbkNCy8HuDLs3pHjVrWb1iLUA4eLdT6sQ3JymF"
+      "proofValue": "z2Hivpuu6vLrwJ5Fj78zTC2nQD2xFXb91q9EuHEWR1TUzrH5PUZkTfCCDvifzSfxveDdPAD6QW6ncyNHZX2Q8Prn"
     }
   },
   "access_operator_key": {
@@ -684,6 +910,7 @@
     "uvL--InDPdhwHuDRWLbB1THRMOOh0ltpMrz_6WLotnrE"
   ],
   "expected_fusion_inputs_digest": "uaDpZBAphyHes9mitc3HHGjs285AFEAsFjHZ1xYo5F3c",
+  "expected_fusion_inputs_digest_v2": "uWiDoPw4iY2B7hNILqcK1AyEOgih5EQddDzu86o1jCTk",
   "expected_fused_output_hash": "u-IyAzdiVICEencbPyvLA72ImS5I7W7R3TdwbOsXtVUM",
   "fused_perception_attestation": {
     "@context": [
@@ -695,7 +922,7 @@
       "FusedPerceptionAttestation"
     ],
     "issuer": "did:web:robot.example.com",
-    "validFrom": "2026-07-24T19:26:46Z",
+    "validFrom": "2026-01-01T00:00:00Z",
     "credentialSubject": {
       "id": "did:web:robot.example.com",
       "fusionMethod": "occupancy-grid-v1",
@@ -705,16 +932,17 @@
         "uggB8DYFweGgS8ZtFl96CmTGPf153JYIaMNsm1TBSuLY",
         "uvL--InDPdhwHuDRWLbB1THRMOOh0ltpMrz_6WLotnrE"
       ],
-      "inputsDigest": "uaDpZBAphyHes9mitc3HHGjs285AFEAsFjHZ1xYo5F3c",
+      "inputsDigest": "uWiDoPw4iY2B7hNILqcK1AyEOgih5EQddDzu86o1jCTk",
+      "inputsDigestVersion": "2",
       "capturedAt": "2026-01-01T00:00:00Z"
     },
     "proof": {
       "type": "DataIntegrityProof",
       "cryptosuite": "eddsa-jcs-2022",
-      "created": "2026-07-24T19:26:46Z",
+      "created": "2026-12-03T10:46:26Z",
       "verificationMethod": "did:web:robot.example.com#key-1",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z5qun1XhTQKQwFgxUyaGsJoaNgqCA5rQfNFr34JC2VaBKzLhxRSjdoBWJBJ1DEYzTzeMA2rgTMiU42omkK6Exh9XK"
+      "proofValue": "z3dgUqxH6rrEdjMk8VFGDhU192XRFPuSo5frRCA9Z4KKEkZjZ2CoFwm8wNZVjtx16or9gC8g1WAy6dX8KtZdFvMJs"
     }
   },
   "wear_chain": [
@@ -741,10 +969,10 @@
       "proof": {
         "type": "DataIntegrityProof",
         "cryptosuite": "eddsa-jcs-2022",
-        "created": "2026-07-24T19:26:46Z",
+        "created": "2026-12-03T10:46:26Z",
         "verificationMethod": "did:web:robot.example.com#key-1",
         "proofPurpose": "assertionMethod",
-        "proofValue": "z2nkYCSWBo3oRSBTok5jkQYfvvwf76F9Zfbkd27vsBxTc9fGjUh6XyCkYExd2t1ARUHHeimYYrr7FxsGbYwrQ7x6d"
+        "proofValue": "z4saZfpaX377zcXiDetCp4T1Lf2dntaTsFFuqG1ShgvJwLZ2xW6K3x2B46xMBSHJyfh6Vh3LtgYftDjBge8rcGhE8"
       }
     },
     {
@@ -766,15 +994,15 @@
           "actuatorWear": 0.3,
           "cycleCount": 120000
         },
-        "prevProof": "z2nkYCSWBo3oRSBTok5jkQYfvvwf76F9Zfbkd27vsBxTc9fGjUh6XyCkYExd2t1ARUHHeimYYrr7FxsGbYwrQ7x6d"
+        "prevProof": "z4saZfpaX377zcXiDetCp4T1Lf2dntaTsFFuqG1ShgvJwLZ2xW6K3x2B46xMBSHJyfh6Vh3LtgYftDjBge8rcGhE8"
       },
       "proof": {
         "type": "DataIntegrityProof",
         "cryptosuite": "eddsa-jcs-2022",
-        "created": "2026-07-24T19:26:46Z",
+        "created": "2026-12-03T10:46:26Z",
         "verificationMethod": "did:web:robot.example.com#key-1",
         "proofPurpose": "assertionMethod",
-        "proofValue": "z4hBsMR8DeHPStUy6QXPT51KyAATR3io6tJyFsRNcWRCemFGV3f4PofuNZaTUNeSKoo3gWV2HR3FJoL8zpv4JQcpv"
+        "proofValue": "z2o43SvhJuycZ5xsDQtty2WMfNFwNW9MfKnfUrN4VMmRDmJvRpfSCzy8WoCqUx9VmBzqCN9k4WHxXgEwfKpnpnCfC"
       }
     }
   ],
@@ -828,10 +1056,10 @@
     "proof": {
       "type": "DataIntegrityProof",
       "cryptosuite": "eddsa-jcs-2022",
-      "created": "2026-07-24T19:26:46Z",
+      "created": "2026-12-03T10:46:26Z",
       "verificationMethod": "did:web:person-1.example.com#key-1",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z2sdVaBBJfu4c9di4Ehj8hp97q38RjyU4GhFSJXYTodFJ5FusTeBZszDm3a9nDnyuuQiueRw6sYxApxDckkkHiSJe"
+      "proofValue": "zgiHjZR6sch5PVyL5UqsJ5LD7f8eDtUGXh7EL2PpQk9MwSWNai1n5oMeGWbq9waEPmQa535ieCARyjEoZ6UnMrPK"
     }
   },
   "consent_evidence_credential": {
@@ -850,16 +1078,16 @@
       "captureHash": "uk4G56a8d6Zq_aTrzPuVErjYtGvKQu1WsnC-tMZB2p-o",
       "basis": "explicit-consent",
       "consentTokenRefs": [
-        "z2sdVaBBJfu4c9di4Ehj8hp97q38RjyU4GhFSJXYTodFJ5FusTeBZszDm3a9nDnyuuQiueRw6sYxApxDckkkHiSJe"
+        "zgiHjZR6sch5PVyL5UqsJ5LD7f8eDtUGXh7EL2PpQk9MwSWNai1n5oMeGWbq9waEPmQa535ieCARyjEoZ6UnMrPK"
       ]
     },
     "proof": {
       "type": "DataIntegrityProof",
       "cryptosuite": "eddsa-jcs-2022",
-      "created": "2026-07-24T19:26:46Z",
+      "created": "2026-12-03T10:46:26Z",
       "verificationMethod": "did:web:robot.example.com#key-1",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z2D5Hh6EAyizo8pKGmWkQ8rpbpBNh7nnQywzEAwt6uiJrdgzdW3gWci2kx3iNhy9HpihXKyrpAABPj377h9mfE29t"
+      "proofValue": "z5nP53DqmMXYzcSKWksjBrtHiwt7mCTFhdh9jpDAk1QA5sf6GvGgToHAhNbakCyKydMWxUqNVxXk9Wx9uxBULmEKk"
     }
   },
   "consent_bystander_key": {

@@ -1,5 +1,5 @@
 """
-Tests for FROST(Ed25519, SHA-512) threshold signing (vouch.threshold).
+Tests for FROST(Ed25519, SHA-512) threshold signing (vouch.identity.threshold).
 
 Requires the native vouch_core_uniffi library (built from core/uniffi via
 `cargo build --release`, or pointed to with VOUCH_CORE_LIB). Skips cleanly when
@@ -11,7 +11,7 @@ not a hand-written cryptographic fallback.
 import pytest
 
 from vouch import Signer, Verifier
-from vouch.threshold import (
+from vouch.identity.threshold import (
     ThresholdError,
     ThresholdSigner,
     aggregate,
@@ -149,7 +149,7 @@ def test_integrates_with_signer_from_backend_and_existing_verifier():
 
 def test_group_public_key_multikey_roundtrips():
     generated = generate_key(2, 3)
-    from vouch import multikey
+    from vouch.crypto import multikey
 
     mk = generated.group_public_key.public_key_multikey
     algo, raw = multikey.decode(mk)

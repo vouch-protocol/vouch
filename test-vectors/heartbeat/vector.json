@@ -40,13 +40,14 @@
             "uC4UoZWWmcYWDm0hYeMKZv1vG1vghW7vlrAApKQvVbbU",
             "uMqMqGgdYgPMaR_FhOasbwI1Q_tcNQ8iuXswPtN3Mrg8"
           ],
+          "predecessor": "genesis",
           "proof": {
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
             "verificationMethod": "did:web:agent.example.com#key-1",
             "proofPurpose": "assertionMethod",
-            "proofValue": "zHsm5mEmuPQkFAqXGSvsEnKdoaJQS9BLGthED8rVr2M77A8g4C225sapro1B1vGk4qbNBRpNT6MWaSGryRnWzGTm"
+            "proofValue": "z3bz7FnFycFXMrKBtZVyhSWtdVFPdGU5yxYWciTwXTzTjkv9NecNWR5uytBztisfHSgYS4z3fMZDeUaPjbjB2Mvaf"
           }
         },
         "interval_1": {
@@ -105,13 +106,14 @@
             "uC4UoZWWmcYWDm0hYeMKZv1vG1vghW7vlrAApKQvVbbU",
             "uMqMqGgdYgPMaR_FhOasbwI1Q_tcNQ8iuXswPtN3Mrg8"
           ],
+          "predecessor": "genesis",
           "proof": {
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
             "verificationMethod": "did:web:agent.example.com#key-1",
             "proofPurpose": "assertionMethod",
-            "proofValue": "zHsm5mEmuPQkFAqXGSvsEnKdoaJQS9BLGthED8rVr2M77A8g4C225sapro1B1vGk4qbNBRpNT6MWaSGryRnWzGTm"
+            "proofValue": "z3bz7FnFycFXMrKBtZVyhSWtdVFPdGU5yxYWciTwXTzTjkv9NecNWR5uytBztisfHSgYS4z3fMZDeUaPjbjB2Mvaf"
           }
         }
       },
@@ -140,7 +142,8 @@
             "maxTtl": 3600,
             "scope": [
               "agent_actions"
-            ]
+            ],
+            "sessionId": "urn:uuid:00000000-0000-4000-8000-0000000000ab"
           }
         }
       }

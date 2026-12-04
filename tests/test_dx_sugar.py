@@ -6,7 +6,7 @@ Tests for the additive developer-experience sugar:
   3. Signer.sign(action=, target=, resource=) named-arg intent
   4. vouch.verify default DID resolution, including did:key (offline)
   5. CredentialPassport accessors + vouch.Credential wrapper
-  6. vouch.require_signed / vouch.guard_mcp / vouch.guard_tools
+  6. vouch.guard.require / vouch.guard.require_all
   7. Signer.from_keypair
 
 Everything here is sugar over the canonical dict credential. The tests assert
@@ -19,18 +19,8 @@ import json
 import pytest
 
 import vouch
-from vouch import (
-    Agent,
-    Credential,
-    Signer,
-    Verifier,
-    generate_identity,
-    guard_mcp,
-    guard_tools,
-    require_signed,
-    sign,
-    verify,
-)
+from vouch import Agent, Signer, Verifier, generate_identity, sign, verify
+from vouch.credential import Credential
 
 INTENT = {"action": "read", "target": "did:web:files", "resource": "https://files/x"}
 
@@ -299,7 +289,7 @@ def test_credential_wrapper_rejects_bad_input():
 
 
 # ---------------------------------------------------------------------------
-# Item 6: require_signed / guard_mcp / guard_tools
+# Item 6: vouch.guard.require / require_all
 # ---------------------------------------------------------------------------
 
 
@@ -309,18 +299,47 @@ def did_key_agent():
     return Agent(persist=False)
 
 
-def test_require_signed_allows_trusted(did_key_agent):
+def _guard_for(*dids, any_issuer=False, action="*"):
+    from vouch.guard import Guard
+    from vouch.replay import MemoryNonceTracker
+    from vouch.policy import Policy
+
+    trust = {"allowAnyIssuer": True} if any_issuer else {"issuers": list(dids)}
+    return Guard(
+        Policy.from_dict(
+            {
+                "version": 1,
+                "target": INTENT["target"],
+                "trust": trust,
+                "checks": {"revocation": False},
+                "rules": [{"did": "*", "allow": [{"action": action, "resource": "**"}]}],
+            },
+            env={},
+        ),
+        replay_store=MemoryNonceTracker(),
+    )
+
+
+def _resource(args):
+    return INTENT["resource"]
+
+
+def test_require_allows_trusted(did_key_agent):
+    from vouch.guard import require
+
     signed = did_key_agent.sign(intent=INTENT)
 
-    @require_signed(trusted_dids=[did_key_agent.did])
+    @require(_guard_for(did_key_agent.did), action="read", resource=_resource)
     def write_file(path):
         return f"wrote {path}"
 
-    assert write_file("/x", vouch_credential=signed) == "wrote /x"
+    assert write_file("/x", credential=signed) == "wrote /x"
 
 
-def test_require_signed_rejects_unsigned(did_key_agent):
-    @require_signed(trusted_dids=[did_key_agent.did])
+def test_require_rejects_unsigned(did_key_agent):
+    from vouch.guard import require
+
+    @require(_guard_for(did_key_agent.did), action="read", resource=_resource)
     def write_file(path):
         return "ran"
 
@@ -328,173 +347,83 @@ def test_require_signed_rejects_unsigned(did_key_agent):
         write_file("/x")
 
 
-def test_require_signed_rejects_untrusted_issuer(did_key_agent):
-    other = Agent(persist=False)
-    signed = other.sign(intent=INTENT)
+def test_require_rejects_untrusted_issuer(did_key_agent):
+    from vouch.guard import require
 
-    @require_signed(trusted_dids=[did_key_agent.did])
+    other = Agent(persist=False)
+
+    @require(_guard_for(did_key_agent.did), action="read", resource=_resource)
     def write_file(path):
         return "ran"
 
     with pytest.raises(PermissionError):
-        write_file("/x", vouch_credential=signed)
+        write_file("/x", credential=other.sign(intent=INTENT))
 
 
-def test_require_signed_keeps_credential_when_declared(did_key_agent):
-    signed = did_key_agent.sign(intent=INTENT)
+def test_require_gives_the_passport_to_the_body(did_key_agent):
+    from vouch.guard import current_passport, require
 
-    @require_signed(trusted_dids=[did_key_agent.did])
-    def needs_cred(path, *, vouch_credential):
-        return vouch_credential["issuer"]
+    @require(_guard_for(did_key_agent.did), action="read", resource=_resource)
+    def handler(path):
+        return current_passport().action
 
-    assert needs_cred("/x", vouch_credential=signed) == did_key_agent.did
-
-
-def test_require_signed_injects_passport(did_key_agent):
-    signed = did_key_agent.sign(intent=INTENT)
-
-    @require_signed(trusted_dids=[did_key_agent.did], inject_passport=True)
-    def handler(path, *, vouch_passport):
-        return vouch_passport.action
-
-    assert handler("/x", vouch_credential=signed) == "read"
+    assert handler("/x", credential=did_key_agent.sign(intent=INTENT)) == "read"
 
 
-def test_require_signed_intent_policy(did_key_agent):
-    @require_signed(trusted_dids=[did_key_agent.did], require_action="read")
+def test_require_always_checks_the_action(did_key_agent):
+    from vouch.guard import require
+
+    @require(_guard_for(did_key_agent.did), action="read", resource=_resource)
     def handler(path):
         return "ok"
 
-    good = did_key_agent.sign(intent=INTENT)
-    assert handler("/x", vouch_credential=good) == "ok"
-
-    bad = did_key_agent.sign(action="delete", target="t", resource="r")
+    assert handler("/x", credential=did_key_agent.sign(intent=INTENT)) == "ok"
+    bad = did_key_agent.sign(action="delete", target=INTENT["target"], resource=INTENT["resource"])
     with pytest.raises(PermissionError):
-        handler("/x", vouch_credential=bad)
+        handler("/x", credential=bad)
 
 
-def test_require_signed_on_reject_none(did_key_agent):
-    @require_signed(trusted_dids=[did_key_agent.did], on_reject="none")
-    def handler(path):
-        return "ran"
+def test_a_guard_that_names_no_one_is_refused_and_open_is_explicit(did_key_agent):
+    from vouch.exceptions import PolicyError
+    from vouch.guard import require
 
-    assert handler("/x") is None
+    with pytest.raises(PolicyError, match="who may call"):
+        _guard_for()
 
-
-def test_require_signed_bare_decorator(did_key_agent):
-    signed = did_key_agent.sign(intent=INTENT)
-
-    @require_signed
+    @require(_guard_for(any_issuer=True), action="read", resource=_resource)
     def handler(path):
         return "ok"
 
-    assert handler("/x", vouch_credential=signed) == "ok"
+    assert handler("/x", credential=did_key_agent.sign(intent=INTENT)) == "ok"
+
+
+def test_require_all_guards_a_list(did_key_agent):
+    from vouch.guard import require_all
+
+    def a(x):
+        return "a"
+
+    def b(x):
+        return "b"
+
+    guarded = require_all(_guard_for(did_key_agent.did), [a, b])
     with pytest.raises(PermissionError):
-        handler("/x")
-
-
-def test_require_signed_with_trusted_keys_offline():
-    kp = generate_identity("w.example")
-    signed = sign(kp, intent=INTENT)
-
-    @require_signed(trusted_dids=[kp.did], trusted_keys={kp.did: kp.public_key_jwk})
-    def handler(path):
-        return "ok"
-
-    assert handler("/x", vouch_credential=signed) == "ok"
-
-
-def test_guard_tools(did_key_agent):
-    signed = did_key_agent.sign(intent=INTENT)
-
-    def t1(x):
-        return x
-
-    guarded = guard_tools([t1], trusted_dids=[did_key_agent.did])
-    assert guarded[0]("hi", vouch_credential=signed) == "hi"
+        guarded[0](1)
     with pytest.raises(PermissionError):
-        guarded[0]("hi")
-
-
-def test_guard_tools_idempotent(did_key_agent):
-    def t1(x):
-        return x
-
-    once = guard_tools([t1], trusted_dids=[did_key_agent.did])
-    twice = guard_tools(once, trusted_dids=[did_key_agent.did])
-    assert twice[0] is once[0]
-
-
-def test_guard_mcp_decorator_server(did_key_agent):
-    signed = did_key_agent.sign(intent=INTENT)
-
-    class FakeServer:
-        def __init__(self):
-            self.registered = {}
-
-        def tool(self, *a, **k):
-            def deco(fn):
-                self.registered[fn.__name__] = fn
-                return fn
-
-            return deco
-
-    server = guard_mcp(FakeServer(), trusted_dids=[did_key_agent.did])
-
-    @server.tool()
-    def do_thing(x):
-        return f"did {x}"
-
-    assert server.registered["do_thing"]("y", vouch_credential=signed) == "did y"
-    with pytest.raises(PermissionError):
-        server.registered["do_thing"]("y")
-
-
-def test_guard_mcp_add_tool_server(did_key_agent):
-    signed = did_key_agent.sign(intent=INTENT)
-
-    class FakeServer:
-        def __init__(self):
-            self.tools = []
-
-        def add_tool(self, fn, name=None):
-            self.tools.append(fn)
-            return fn
-
-    server = guard_mcp(FakeServer(), trusted_dids=[did_key_agent.did])
-
-    def do_thing(x):
-        return f"did {x}"
-
-    server.add_tool(do_thing)
-    assert server.tools[0]("y", vouch_credential=signed) == "did y"
-    with pytest.raises(PermissionError):
-        server.tools[0]("y")
-
-
-def test_guard_mcp_raises_without_hook():
-    class Bare:
-        pass
-
-    with pytest.raises(TypeError):
-        guard_mcp(Bare(), trusted_dids=["did:web:x"])
-
-
-# ---------------------------------------------------------------------------
-# Public surface
-# ---------------------------------------------------------------------------
+        guarded[1](1)
 
 
 def test_new_symbols_exported():
+    from vouch.credential import Credential
+
+    assert Credential.__module__ == "vouch.credential"
     for name in (
         "Agent",
-        "Credential",
         "sign",
         "verify",
-        "require_signed",
-        "guard_mcp",
-        "guard_tools",
-        "CredentialGate",
+        "Guard",
+        "Policy",
+        "PolicyError",
     ):
         assert hasattr(vouch, name), name
         assert name in vouch.__all__, name

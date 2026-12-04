@@ -1,4 +1,4 @@
-"""Tests for the vouch.scan leak detector (PAD-058 detection stage)."""
+"""Tests for the vouch.tools.scan leak detector (PAD-058 detection stage)."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from vouch.scan import scan_path, scan_text, Finding, Severity, Kind
-from vouch.scan.detector import (
+from vouch.tools.scan import scan_path, scan_text, Finding, Severity, Kind
+from vouch.tools.scan.detector import (
     findings_to_json,
     findings_to_text,
     has_severity_at_or_above,

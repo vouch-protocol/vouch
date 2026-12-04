@@ -9,8 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from vouch import data_integrity_hybrid as H
-from vouch import generate_identity, multikey
+from vouch.crypto import data_integrity_hybrid as H
+from vouch import generate_identity
+from vouch.crypto import multikey
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location(
@@ -25,7 +26,7 @@ pytest.importorskip("pqcrypto.sign.ml_dsa_44", reason="post-quantum package not 
 @pytest.fixture
 def root(tmp_path, monkeypatch):
     ident = generate_identity("vouch-protocol.example")
-    monkeypatch.setenv("VOUCH_PRIVATE_KEY", ident.private_key_jwk)
+    monkeypatch.setenv("VOUCH_KEY", ident.private_key_jwk)
     monkeypatch.setenv("VOUCH_DID", ident.did)
     monkeypatch.delenv("VOUCH_MLDSA44_SECRET_KEY", raising=False)
     monkeypatch.chdir(tmp_path)
@@ -102,8 +103,9 @@ def test_a_real_badge_under_the_reminted_grant_verifies_to_the_root(tmp_path, mo
     import copy
 
     import vouch
-    from vouch import did_web, multikey
-    from vouch.ed25519_check import raw_public_key
+    from vouch.did import web as did_web
+    from vouch.crypto import multikey
+    from vouch.crypto.ed25519_check import raw_public_key
     from vouch.verifier import _coerce_ed25519_public_key
 
     root_keys = generate_identity("vouch-protocol.com")
@@ -138,7 +140,7 @@ def test_a_real_badge_under_the_reminted_grant_verifies_to_the_root(tmp_path, mo
         ),
     )
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("VOUCH_PRIVATE_KEY", root_keys.private_key_jwk)
+    monkeypatch.setenv("VOUCH_KEY", root_keys.private_key_jwk)
     monkeypatch.setenv("VOUCH_DID", root_did)
     assert mint.main([]) == 0
     grant = json.loads((tmp_path / "delegation.json").read_text())

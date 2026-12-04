@@ -1,0 +1,597 @@
+{
+  "description": "Shared replica-grant vector. A replica grant is a grant whose intent carries replicaOf. chain_binding_cases: chain_binding_problem(chain) must give expected_reason (null: none); a chain that goes on past a replica grant is replica_chain_too_long. check_cases: check_grant_chain(grants, intent) must refuse (expected_error, with expected_message byte for byte) when a grant before the last is a replica grant, or when the last grant is a replica grant and intent names a delegatee.",
+  "replica_of": "replicaOf",
+  "chain_binding_cases": [
+    {
+      "name": "replica_grant_last",
+      "chain": [
+        {
+          "issuer": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+          "subject": "did:key:z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK",
+          "intent": {
+            "action": "read",
+            "target": "inbox",
+            "resource": "https://mail.example/inbox"
+          },
+          "validFrom": "2026-12-03T00:00:00Z",
+          "validUntil": "2026-12-04T00:00:00Z",
+          "parentProofValue": "z3D3ogjbqH4CSZUfKbGz9XRMwG93636Zf8X98Gae3hmgGf23x4y7YBXnEEZ9nJQj",
+          "parentCredential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:r-1",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+            "validFrom": "2026-12-03T00:00:00Z",
+            "validUntil": "2026-12-04T00:00:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "read",
+                "target": "inbox",
+                "resource": "https://mail.example/inbox",
+                "delegatee": "did:key:z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK",
+                "replicaOf": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7"
+              }
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T00:00:00Z",
+              "verificationMethod": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7#z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z3D3ogjbqH4CSZUfKbGz9XRMwG93636Zf8X98Gae3hmgGf23x4y7YBXnEEZ9nJQjRuBcqvs1zuw5EmkM7f6V6214f"
+            }
+          }
+        }
+      ],
+      "expected_reason": null
+    },
+    {
+      "name": "chain_past_a_replica_grant",
+      "chain": [
+        {
+          "issuer": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+          "subject": "did:key:z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK",
+          "intent": {
+            "action": "read",
+            "target": "inbox",
+            "resource": "https://mail.example/inbox",
+            "delegatee": "did:key:z6MkjPyehwJAdfLpeTaXE1x2WqegTDzi1C3N8eDaRac9FGHQ"
+          },
+          "validFrom": "2026-12-03T00:00:00Z",
+          "validUntil": "2026-12-04T00:00:00Z",
+          "parentProofValue": "z3D3ogjbqH4CSZUfKbGz9XRMwG93636Zf8X98Gae3hmgGf23x4y7YBXnEEZ9nJQj",
+          "parentCredential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:r-1",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+            "validFrom": "2026-12-03T00:00:00Z",
+            "validUntil": "2026-12-04T00:00:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "read",
+                "target": "inbox",
+                "resource": "https://mail.example/inbox",
+                "delegatee": "did:key:z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK",
+                "replicaOf": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7"
+              }
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T00:00:00Z",
+              "verificationMethod": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7#z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z3D3ogjbqH4CSZUfKbGz9XRMwG93636Zf8X98Gae3hmgGf23x4y7YBXnEEZ9nJQjRuBcqvs1zuw5EmkM7f6V6214f"
+            }
+          }
+        },
+        {
+          "issuer": "did:key:z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK",
+          "subject": "did:key:z6MkjPyehwJAdfLpeTaXE1x2WqegTDzi1C3N8eDaRac9FGHQ",
+          "intent": {
+            "action": "read",
+            "target": "inbox",
+            "resource": "https://mail.example/inbox"
+          },
+          "validFrom": "2026-12-03T00:00:00Z",
+          "validUntil": "2026-12-04T00:00:00Z",
+          "parentProofValue": "z5hsEoHfd1EWeX4HXaxNJdQmy1tRjZNNy1wur5Uok8PAWcUaVpeijxBH2gCWhA2d",
+          "parentCredential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:r-2",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK",
+            "validFrom": "2026-12-03T00:00:00Z",
+            "validUntil": "2026-12-04T00:00:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "read",
+                "target": "inbox",
+                "resource": "https://mail.example/inbox",
+                "delegatee": "did:key:z6MkjPyehwJAdfLpeTaXE1x2WqegTDzi1C3N8eDaRac9FGHQ"
+              },
+              "parentGrantDigest": "uEiA7nWel5zUNfXrvkyCp0p0NHmQGVdGNIbagcyB3QP9L8w"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T00:00:00Z",
+              "verificationMethod": "did:key:z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK#z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z5hsEoHfd1EWeX4HXaxNJdQmy1tRjZNNy1wur5Uok8PAWcUaVpeijxBH2gCWhA2dEH12foco4z1Lvury4AJrrX5ds"
+            }
+          }
+        }
+      ],
+      "expected_reason": "replica_chain_too_long"
+    },
+    {
+      "name": "replica_grant_under_a_root",
+      "chain": [
+        {
+          "issuer": "did:key:z6MkjsR3wxepeR5sNosTb8A8gXhgd9sMSJStGJ16u31TAdyt",
+          "subject": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+          "intent": {
+            "action": "read",
+            "target": "inbox",
+            "resource": "https://mail.example/inbox",
+            "delegatee": "did:key:z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK",
+            "replicaOf": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7"
+          },
+          "validFrom": "2026-12-03T00:00:00Z",
+          "validUntil": "2026-12-04T00:00:00Z",
+          "parentProofValue": "z5a9fFiSJajA3rkUATNLqijqZCZqi8QuJV6syCrngeXeorFE41kAeNkqBZPWKAdu",
+          "parentCredential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:r-3",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6MkjsR3wxepeR5sNosTb8A8gXhgd9sMSJStGJ16u31TAdyt",
+            "validFrom": "2026-12-03T00:00:00Z",
+            "validUntil": "2026-12-04T00:00:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6MkjsR3wxepeR5sNosTb8A8gXhgd9sMSJStGJ16u31TAdyt",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "read",
+                "target": "inbox",
+                "resource": "https://mail.example/inbox",
+                "delegatee": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7"
+              }
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T00:00:00Z",
+              "verificationMethod": "did:key:z6MkjsR3wxepeR5sNosTb8A8gXhgd9sMSJStGJ16u31TAdyt#z6MkjsR3wxepeR5sNosTb8A8gXhgd9sMSJStGJ16u31TAdyt",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z5a9fFiSJajA3rkUATNLqijqZCZqi8QuJV6syCrngeXeorFE41kAeNkqBZPWKAduSgBn6jYdTTiEYGj9zmKDc5jwM"
+            }
+          }
+        },
+        {
+          "issuer": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+          "subject": "did:key:z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK",
+          "intent": {
+            "action": "read",
+            "target": "inbox",
+            "resource": "https://mail.example/inbox"
+          },
+          "validFrom": "2026-12-03T00:00:00Z",
+          "validUntil": "2026-12-04T00:00:00Z",
+          "parentProofValue": "z3V9ZcWcVPqEK9Uoid8Uov14nMdqQhDM4nnUJsu9ynXaYMw15ckyZVtPFfMMK52A",
+          "parentCredential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:r-4",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+            "validFrom": "2026-12-03T00:00:00Z",
+            "validUntil": "2026-12-04T00:00:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "read",
+                "target": "inbox",
+                "resource": "https://mail.example/inbox",
+                "delegatee": "did:key:z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK",
+                "replicaOf": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7"
+              },
+              "parentGrantDigest": "uEiAwaCAoav0JDg_00daj9R9XLzYa2KtK-yhqkDZhIKcGjQ"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T00:00:00Z",
+              "verificationMethod": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7#z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z3V9ZcWcVPqEK9Uoid8Uov14nMdqQhDM4nnUJsu9ynXaYMw15ckyZVtPFfMMK52AFxnHBA45KD2RVsMpK8bD3acs2"
+            }
+          }
+        }
+      ],
+      "expected_reason": null
+    },
+    {
+      "name": "no_replica_grant",
+      "chain": [
+        {
+          "issuer": "did:key:z6MkjsR3wxepeR5sNosTb8A8gXhgd9sMSJStGJ16u31TAdyt",
+          "subject": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+          "intent": {
+            "action": "read",
+            "target": "inbox",
+            "resource": "https://mail.example/inbox",
+            "delegatee": "did:key:z6MkjPyehwJAdfLpeTaXE1x2WqegTDzi1C3N8eDaRac9FGHQ"
+          },
+          "validFrom": "2026-12-03T00:00:00Z",
+          "validUntil": "2026-12-04T00:00:00Z",
+          "parentProofValue": "z5a9fFiSJajA3rkUATNLqijqZCZqi8QuJV6syCrngeXeorFE41kAeNkqBZPWKAdu",
+          "parentCredential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:r-3",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6MkjsR3wxepeR5sNosTb8A8gXhgd9sMSJStGJ16u31TAdyt",
+            "validFrom": "2026-12-03T00:00:00Z",
+            "validUntil": "2026-12-04T00:00:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6MkjsR3wxepeR5sNosTb8A8gXhgd9sMSJStGJ16u31TAdyt",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "read",
+                "target": "inbox",
+                "resource": "https://mail.example/inbox",
+                "delegatee": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7"
+              }
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T00:00:00Z",
+              "verificationMethod": "did:key:z6MkjsR3wxepeR5sNosTb8A8gXhgd9sMSJStGJ16u31TAdyt#z6MkjsR3wxepeR5sNosTb8A8gXhgd9sMSJStGJ16u31TAdyt",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z5a9fFiSJajA3rkUATNLqijqZCZqi8QuJV6syCrngeXeorFE41kAeNkqBZPWKAduSgBn6jYdTTiEYGj9zmKDc5jwM"
+            }
+          }
+        },
+        {
+          "issuer": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+          "subject": "did:key:z6MkjPyehwJAdfLpeTaXE1x2WqegTDzi1C3N8eDaRac9FGHQ",
+          "intent": {
+            "action": "read",
+            "target": "inbox",
+            "resource": "https://mail.example/inbox"
+          },
+          "validFrom": "2026-12-03T00:00:00Z",
+          "validUntil": "2026-12-04T00:00:00Z",
+          "parentProofValue": "zQkJyS3NcyYjMwB6g6DJqFfxvZvL2kkY55CtmcJBwg6gQxioFjuXu9u9EgD3NEWP",
+          "parentCredential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:r-5",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+            "validFrom": "2026-12-03T00:00:00Z",
+            "validUntil": "2026-12-04T00:00:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "read",
+                "target": "inbox",
+                "resource": "https://mail.example/inbox",
+                "delegatee": "did:key:z6MkjPyehwJAdfLpeTaXE1x2WqegTDzi1C3N8eDaRac9FGHQ"
+              },
+              "parentGrantDigest": "uEiAwaCAoav0JDg_00daj9R9XLzYa2KtK-yhqkDZhIKcGjQ"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T00:00:00Z",
+              "verificationMethod": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7#z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "zQkJyS3NcyYjMwB6g6DJqFfxvZvL2kkY55CtmcJBwg6gQxioFjuXu9u9EgD3NEWP1A1igJ8Kfsa46VwVSKag5FZV"
+            }
+          }
+        }
+      ],
+      "expected_reason": null
+    }
+  ],
+  "check_cases": [
+    {
+      "name": "replica_signs_a_call",
+      "grants": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:r-1",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+          "validFrom": "2026-12-03T00:00:00Z",
+          "validUntil": "2026-12-04T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "inbox",
+              "resource": "https://mail.example/inbox",
+              "delegatee": "did:key:z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK",
+              "replicaOf": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7"
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-03T00:00:00Z",
+            "verificationMethod": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7#z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3D3ogjbqH4CSZUfKbGz9XRMwG93636Zf8X98Gae3hmgGf23x4y7YBXnEEZ9nJQjRuBcqvs1zuw5EmkM7f6V6214f"
+          }
+        }
+      ],
+      "intent": {
+        "action": "read",
+        "target": "inbox",
+        "resource": "https://mail.example/inbox"
+      },
+      "expected_error": false,
+      "expected_message": null
+    },
+    {
+      "name": "replica_signs_a_grant",
+      "grants": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:r-1",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+          "validFrom": "2026-12-03T00:00:00Z",
+          "validUntil": "2026-12-04T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "inbox",
+              "resource": "https://mail.example/inbox",
+              "delegatee": "did:key:z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK",
+              "replicaOf": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7"
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-03T00:00:00Z",
+            "verificationMethod": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7#z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3D3ogjbqH4CSZUfKbGz9XRMwG93636Zf8X98Gae3hmgGf23x4y7YBXnEEZ9nJQjRuBcqvs1zuw5EmkM7f6V6214f"
+          }
+        }
+      ],
+      "intent": {
+        "action": "read",
+        "target": "inbox",
+        "resource": "https://mail.example/inbox",
+        "delegatee": "did:key:z6MkjPyehwJAdfLpeTaXE1x2WqegTDzi1C3N8eDaRac9FGHQ"
+      },
+      "expected_error": true,
+      "expected_message": "Delegation refused: grant 1 of the grant chain is a replica grant, and a replica cannot hand its authority on (replica_chain_too_long)"
+    },
+    {
+      "name": "grant_past_a_replica_grant",
+      "grants": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:r-1",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+          "validFrom": "2026-12-03T00:00:00Z",
+          "validUntil": "2026-12-04T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "inbox",
+              "resource": "https://mail.example/inbox",
+              "delegatee": "did:key:z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK",
+              "replicaOf": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7"
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-03T00:00:00Z",
+            "verificationMethod": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7#z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3D3ogjbqH4CSZUfKbGz9XRMwG93636Zf8X98Gae3hmgGf23x4y7YBXnEEZ9nJQjRuBcqvs1zuw5EmkM7f6V6214f"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:r-2",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK",
+          "validFrom": "2026-12-03T00:00:00Z",
+          "validUntil": "2026-12-04T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "inbox",
+              "resource": "https://mail.example/inbox",
+              "delegatee": "did:key:z6MkjPyehwJAdfLpeTaXE1x2WqegTDzi1C3N8eDaRac9FGHQ"
+            },
+            "parentGrantDigest": "uEiA7nWel5zUNfXrvkyCp0p0NHmQGVdGNIbagcyB3QP9L8w"
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-03T00:00:00Z",
+            "verificationMethod": "did:key:z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK#z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5hsEoHfd1EWeX4HXaxNJdQmy1tRjZNNy1wur5Uok8PAWcUaVpeijxBH2gCWhA2dEH12foco4z1Lvury4AJrrX5ds"
+          }
+        }
+      ],
+      "intent": {
+        "action": "read",
+        "target": "inbox",
+        "resource": "https://mail.example/inbox"
+      },
+      "expected_error": true,
+      "expected_message": "Delegation refused: grant 1 of the grant chain is a replica grant, and a replica cannot hand its authority on (replica_chain_too_long)"
+    },
+    {
+      "name": "replica_grant_under_a_root",
+      "grants": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:r-3",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkjsR3wxepeR5sNosTb8A8gXhgd9sMSJStGJ16u31TAdyt",
+          "validFrom": "2026-12-03T00:00:00Z",
+          "validUntil": "2026-12-04T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkjsR3wxepeR5sNosTb8A8gXhgd9sMSJStGJ16u31TAdyt",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "inbox",
+              "resource": "https://mail.example/inbox",
+              "delegatee": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7"
+            }
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-03T00:00:00Z",
+            "verificationMethod": "did:key:z6MkjsR3wxepeR5sNosTb8A8gXhgd9sMSJStGJ16u31TAdyt#z6MkjsR3wxepeR5sNosTb8A8gXhgd9sMSJStGJ16u31TAdyt",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5a9fFiSJajA3rkUATNLqijqZCZqi8QuJV6syCrngeXeorFE41kAeNkqBZPWKAduSgBn6jYdTTiEYGj9zmKDc5jwM"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:r-4",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+          "validFrom": "2026-12-03T00:00:00Z",
+          "validUntil": "2026-12-04T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "inbox",
+              "resource": "https://mail.example/inbox",
+              "delegatee": "did:key:z6Mkr23jx3rJvweDGM4wJWb7F5k55svm6W9yb6YgDjtmwyfK",
+              "replicaOf": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7"
+            },
+            "parentGrantDigest": "uEiAwaCAoav0JDg_00daj9R9XLzYa2KtK-yhqkDZhIKcGjQ"
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-03T00:00:00Z",
+            "verificationMethod": "did:key:z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7#z6MkgEWVw4L8aqtXvnZjCfckHKhVrC5MFWTESVPiKAXjr4B7",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3V9ZcWcVPqEK9Uoid8Uov14nMdqQhDM4nnUJsu9ynXaYMw15ckyZVtPFfMMK52AFxnHBA45KD2RVsMpK8bD3acs2"
+          }
+        }
+      ],
+      "intent": {
+        "action": "read",
+        "target": "inbox",
+        "resource": "https://mail.example/inbox"
+      },
+      "expected_error": false,
+      "expected_message": null
+    }
+  ]
+}

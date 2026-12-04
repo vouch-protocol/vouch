@@ -13,7 +13,7 @@ Run with the project venv:
 import json
 from pathlib import Path
 
-from vouch.status_list import (
+from vouch.status.list import (
     StatusList,
     build_status_list_credential,
     build_status_list_entry,

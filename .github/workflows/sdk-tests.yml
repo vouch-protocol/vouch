@@ -69,17 +69,23 @@ jobs:
       - name: Build the WASM core (for the optional FROST peer dependency)
         working-directory: core/wasm
         run: bash build-npm.sh
-      # The interop test runs the Python sidecar next to the TypeScript one.
+      # Some tests run the Python package next to the TypeScript one.
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - name: Install the Python package for the interop test
+      - name: Install the Python package for the interop tests
         run: python -m pip install -e .
+      # The sidecar client tests run against the Go sidecar binary.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go-sidecar/go.mod
+      - name: Build the Go sidecar
+        working-directory: go-sidecar
+        run: go build -o "$RUNNER_TEMP/vouch-sidecar" ./cmd/vouch-sidecar
       - name: Install and test
         working-directory: packages/sdk-ts
         env:
-          # Fail, rather than skip, the Python interop test when Python is missing.
-          VOUCH_REQUIRE_PYTHON_INTEROP: '1'
+          VOUCH_SIDECAR_BIN: ${{ runner.temp }}/vouch-sidecar
         run: |
           # core-wasm is an optional peer dependency, built locally in the step
           # above rather than resolved from the registry. --legacy-peer-deps

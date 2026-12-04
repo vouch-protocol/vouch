@@ -4,7 +4,8 @@
 In a brand-new home folder: run the wizard, start the sidecar with the exact
 command it prints, ask that sidecar for a credential through the generated
 tool wrapper, and send it to the generated verifier. The verifier answers 200.
-With ``--post-quantum`` the sidecar signs with both proofs (--hybrid) and the
+With ``--post-quantum`` the sidecar signs with both proofs (signing.hybrid in
+the vouch-policy.json the wizard writes) and the
 generated verifier checks both; a credential stripped down to its Ed25519
 proof is then refused.
 """
@@ -59,6 +60,9 @@ def vouch_command() -> str:
 
 def _env(home: Path) -> Dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    # `vouch sidecar` runs the Go binary; keep the path to it when one is set.
+    if os.environ.get("VOUCH_SIDECAR_BIN"):
+        env["VOUCH_SIDECAR_BIN"] = os.environ["VOUCH_SIDECAR_BIN"]
     env["HOME"] = str(home)
     env["USERPROFILE"] = str(home)
     env["PYTHONPATH"] = os.pathsep.join(
@@ -134,7 +138,9 @@ def test_onboard_quick_sidecar_toolwire_and_verifier_agree(tmp_path, vouch_comma
     assert wizard.returncode == 0, wizard.stdout + wizard.stderr
 
     command = _printed_sidecar_command(wizard.stdout)
-    assert ("--hybrid" in command) is post_quantum
+    assert "--policy" in command
+    policy = json.loads((out / "vouch-policy.json").read_text())
+    assert policy.get("signing", {}).get("hybrid", False) is post_quantum
     did_doc = json.loads((out / "did.json").read_text())
     methods = [m["id"].rsplit("#", 1)[1] for m in did_doc["verificationMethod"]]
     assert methods == (["key-1", "key-2"] if post_quantum else ["key-1"])
@@ -156,7 +162,7 @@ def test_onboard_quick_sidecar_toolwire_and_verifier_agree(tmp_path, vouch_comma
         toolwire = _load(out / "vouch-toolwire.py", "vouch_toolwire")
         toolwire["SIDECAR_URL"] = f"http://127.0.0.1:{port}/sign"
         headers = toolwire["vouch_headers"](**INTENT)
-        credential = json.loads(headers["Vouch-Token"])
+        credential = json.loads(headers["Vouch-Credential"])
         proofs = (
             credential["proof"] if isinstance(credential["proof"], list) else [credential["proof"]]
         )
@@ -170,9 +176,9 @@ def test_onboard_quick_sidecar_toolwire_and_verifier_agree(tmp_path, vouch_comma
 
         if post_quantum:
             # The same issuer with its Ed25519 proof alone: the verifier wants both.
-            fresh = json.loads(toolwire["vouch_headers"](**INTENT)["Vouch-Token"])
+            fresh = json.loads(toolwire["vouch_headers"](**INTENT)["Vouch-Credential"])
             fresh["proof"] = [p for p in fresh["proof"] if p["cryptosuite"] == "eddsa-jcs-2022"][0]
-            downgraded = {"Vouch-Token": json.dumps(fresh, separators=(",", ":"))}
+            downgraded = {"Vouch-Credential": json.dumps(fresh, separators=(",", ":"))}
             refused = api.post("/example", headers=downgraded)
             assert refused.status_code == 401, refused.text
     finally:

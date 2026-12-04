@@ -23,7 +23,7 @@ pqcrypto = pytest.importorskip("pqcrypto.sign.ml_dsa_44")
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from vouch import data_integrity_hybrid, jcs
+from vouch.crypto import data_integrity_hybrid, jcs
 
 
 VECTOR_PATH = (

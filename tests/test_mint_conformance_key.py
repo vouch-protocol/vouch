@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from vouch import generate_identity, multikey
-from vouch.data_integrity_hybrid import generate_mldsa44_keypair
+from vouch import generate_identity
+from vouch.crypto import multikey
+from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair
 
 pytest.importorskip("pqcrypto")
 

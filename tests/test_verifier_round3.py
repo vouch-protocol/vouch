@@ -9,10 +9,10 @@ import time
 import pytest
 
 import vouch
-from vouch import status_list_fetcher
+from vouch.net import fetch as status_list_fetcher
 from vouch.agent import Agent
 from vouch.signer import Signer
-from vouch.status_list import StatusList, build_status_list_entry
+from vouch.status.list import StatusList, build_status_list_entry
 
 INTENT = {"action": "read", "target": "t", "resource": "https://r.example/x"}
 
@@ -62,27 +62,35 @@ def test_the_fetch_budget_also_bounds_status_list_fetches(slow_lists):
     assert vouch.verify(cred, replay_store=False, fetch_budget_seconds=20)[0] is True
 
 
-def test_the_fastapi_gate_runs_verification_off_the_event_loop(monkeypatch):
+def test_the_fastapi_route_guard_runs_verification_off_the_event_loop(monkeypatch):
     pytest.importorskip("fastapi")
-    from vouch.gate import CredentialGate, GateResult
-    from vouch.integrations.fastapi import VouchGate
+    from _guard_kit import guard
+    from fastapi import HTTPException
+    from starlette.requests import Request
+
+    from vouch.guard import Decision
+    from vouch.guard.fastapi import RouteGuard
 
     loop_thread = []
     check_thread = []
+    g = guard({"allowAnyIssuer": True})
 
-    def slow_check(self, credential):
+    def slow_check(credential, call):
         check_thread.append(threading.current_thread())
         time.sleep(0.3)
-        return GateResult(ok=False, reason="invalid or untrusted credential")
+        return Decision(False, "credential did not verify")
 
-    monkeypatch.setattr(CredentialGate, "check", slow_check)
-    gate = VouchGate()
-
-    class Request:
-        headers = {"Vouch-Credential": "{}"}
-
-        async def body(self):
-            return b""
+    monkeypatch.setattr(g, "check", slow_check)
+    dependency = RouteGuard(g)(action="x", resource="r")
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/x",
+        "headers": [(b"vouch-credential", b"{}")],
+        "query_string": b"",
+        "server": ("t", 80),
+        "scheme": "http",
+    }
 
     async def main():
         loop_thread.append(threading.current_thread())
@@ -95,20 +103,18 @@ def test_the_fastapi_gate_runs_verification_off_the_event_loop(monkeypatch):
                 ticks += 1
 
         tick = asyncio.ensure_future(ticker())
-        from vouch.integrations.fastapi import HTTPException
-
         with pytest.raises(HTTPException):
-            await gate(Request())
+            await dependency(Request(scope))
         await tick
         return ticks
 
     ticks = asyncio.run(main())
-    assert ticks == 5, "the event loop kept running while the gate verified"
+    assert ticks == 5, "the event loop kept running while the guard verified"
     assert check_thread and check_thread[0] is not loop_thread[0]
 
 
 def test_an_identity_chain_action_is_accepted_once():
-    from vouch.root_of_trust import (
+    from vouch.identity.root_of_trust import (
         build_agent_identity,
         build_recognized_issuer,
         generate_did_key_identity,

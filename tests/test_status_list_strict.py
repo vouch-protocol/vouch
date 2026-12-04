@@ -11,8 +11,10 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives import serialization
 
-from vouch import data_integrity, ssrf, status_list as sl_mod
-from vouch.status_list import (
+from vouch.crypto import data_integrity
+from vouch.net import ssrf
+from vouch.status import list as sl_mod
+from vouch.status.list import (
     MAX_DECODED_BITSTRING_BYTES,
     STATUS_NONE,
     STATUS_OK,
@@ -28,9 +30,9 @@ from vouch.status_list import (
     evaluate_freshness,
     verify_status,
 )
-from vouch.status_list_fetcher import StatusListFetcher, StatusListFetchError
+from vouch.net.fetch import StatusListFetcher, StatusListFetchError
 from vouch.timefmt import ProtocolTimeError
-from vouch.transport.did_key import did_key_from_ed25519_public
+from vouch.did.key import did_key_from_ed25519_public
 
 VECTOR = json.loads(
     (
@@ -205,7 +207,8 @@ def test_did_web_issuer_uses_the_resolver_with_the_named_method():
     [
         lambda: PUB_RAW,
         lambda: (
-            "z" + __import__("vouch.multikey", fromlist=["x"]).encode_ed25519_public(PUB_RAW)[1:]
+            "z"
+            + __import__("vouch.crypto.multikey", fromlist=["x"]).encode_ed25519_public(PUB_RAW)[1:]
         ),
         lambda: {"kty": "OKP", "crv": "Ed25519", "x": _b64u(PUB_RAW)},
     ],
@@ -225,7 +228,7 @@ def test_resolver_that_finds_no_key_fails_closed():
 
 
 def test_did_web_without_a_resolvable_document_fails_closed(monkeypatch):
-    from vouch import did_web
+    from vouch.did import web as did_web
 
     def boom(did, **kw):
         raise ssrf.FetchError("no")
@@ -300,7 +303,7 @@ def test_window_skew_applies_to_the_list():
 
 
 def test_proof_set_with_both_keys_verifies():
-    from vouch import data_integrity_hybrid as hybrid
+    from vouch.crypto import data_integrity_hybrid as hybrid
 
     ml_pub, ml_priv = hybrid.generate_mldsa44_keypair()
     lst = StatusList(status_list_id=URL)
@@ -330,7 +333,7 @@ def test_proof_set_with_both_keys_verifies():
 
 
 # ---------------------------------------------------------------------------
-# Fetcher: vouch.ssrf, no redirects, cache rules, copies
+# Fetcher: vouch.net.ssrf, no redirects, cache rules, copies
 # ---------------------------------------------------------------------------
 
 
@@ -595,7 +598,7 @@ def test_fetcher_caches_only_what_passes_validation():
 
 
 def test_default_path_caches_only_a_verified_list(monkeypatch):
-    from vouch import status_list_fetcher as slf
+    from vouch.net import fetch as slf
 
     now = datetime.now(timezone.utc).replace(microsecond=0)
     lst = StatusList(status_list_id=URL)

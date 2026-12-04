@@ -8,8 +8,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from vouch.status.list import StatusListError
+
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     MotionCollector,
     RevocationRegistry,
     attach_credential_status,
@@ -21,8 +23,8 @@ from vouch.robotics import (
     validate_motion_digest,
     verify_robot_heartbeat,
 )
-from vouch.robotics.identity import RoboticsError
-from vouch.status_list import StatusList
+from vouch.profiles.robotics.identity import RoboticsError
+from vouch.status.list import StatusList
 
 ROBOT = "did:web:robot.example.com"
 
@@ -156,7 +158,7 @@ class TestHeartbeat:
             interval_seconds=30,
         )
         assert "RobotHeartbeatCredential" in hb["type"]
-        ok, subject = verify_robot_heartbeat(hb, kp.public_key_jwk)
+        ok, subject = verify_robot_heartbeat(hb, {kp.did: kp.public_key_jwk})
         assert ok is True
         assert subject["sessionId"] == "urn:uuid:sess-1"
         assert subject["intervalSeconds"] == 30
@@ -171,7 +173,7 @@ class TestHeartbeat:
             interval_seconds=30,
         )
         hb["credentialSubject"]["motionDigest"]["maxForceN"] = 1.0
-        ok, subject = verify_robot_heartbeat(hb, kp.public_key_jwk)
+        ok, subject = verify_robot_heartbeat(hb, {kp.did: kp.public_key_jwk})
         assert ok is False
         assert subject is None
 
@@ -185,7 +187,7 @@ class TestHeartbeat:
             motion_digest=MotionCollector().digest(),
             interval_seconds=30,
         )
-        ok, _ = verify_robot_heartbeat(hb, other.public_key_jwk)
+        ok, _ = verify_robot_heartbeat(hb, {other.did: other.public_key_jwk})
         assert ok is False
 
     def test_build_rejects_bad_inputs(self, robot):
@@ -208,6 +210,10 @@ class TestHeartbeat:
 
 class TestIsLive:
     def _hb(self, signer, *, issued_at, digest=None, interval_seconds=30):
+        if digest is None:
+            c = MotionCollector(scope=_scope())
+            c.record(force_n=1.0, speed_mps=0.1, zone="cell-3")
+            digest = c.digest()
         return build_robot_heartbeat(
             signer,
             session_id="s",
@@ -280,7 +286,7 @@ class TestCredentialStatus:
         cs = with_status["credentialStatus"]
         assert cs["statusListIndex"] == "42"
         # Proof still verifies after re-signing over the added status.
-        from vouch import data_integrity
+        from vouch.crypto import data_integrity
         from vouch.verifier import _coerce_ed25519_public_key
 
         assert data_integrity.verify_proof(
@@ -294,8 +300,11 @@ class TestCredentialStatus:
         cred = attach_credential_status(
             cred, s, status_list_credential=self.LIST_URL, status_list_index=42
         )
-        sl_cred = self._status_list_cred(a.get_did(), set_index=None)
+        sl_cred = self._status_list_cred(s.get_did(), set_index=None)
         assert check_credential_status(cred, sl_cred) is False
+        # a list from someone other than the credential's issuer cannot answer
+        with pytest.raises(StatusListError):
+            check_credential_status(cred, self._status_list_cred(a.get_did(), set_index=None))
 
     def test_revoked_when_bit_set(self, robot, authority):
         _, s = robot
@@ -304,8 +313,12 @@ class TestCredentialStatus:
         cred = attach_credential_status(
             cred, s, status_list_credential=self.LIST_URL, status_list_index=42
         )
-        sl_cred = self._status_list_cred(a.get_did(), set_index=42)
+        sl_cred = self._status_list_cred(s.get_did(), set_index=42)
         assert check_credential_status(cred, sl_cred) is True
+        # a list the credential does not reference is an error, never "not revoked"
+        other = dict(sl_cred, id="https://status.example.com/other")
+        with pytest.raises(StatusListError):
+            check_credential_status(cred, other)
 
     def test_no_status_entry_reads_as_not_revoked(self, robot, authority):
         _, s = robot

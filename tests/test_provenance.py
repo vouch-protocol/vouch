@@ -3,7 +3,7 @@
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.provenance import (
+from vouch.profiles.media.provenance import (
     PROVENANCE_TYPE,
     REASON_CONTEXT_ROOT_MISMATCH,
     REASON_MISSING_BINDING,

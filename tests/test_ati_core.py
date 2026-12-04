@@ -10,7 +10,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "agent-trust-index"))
 from ati import core  # noqa: E402
 
-from vouch import grade  # noqa: E402
+from vouch.profiles.reputation import grade
 
 
 def test_a_domain_that_raises_records_no_signals(monkeypatch, capsys):

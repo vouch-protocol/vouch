@@ -17,15 +17,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from jwcrypto import jwk
 from jwcrypto.common import base64url_decode
 
-from vouch import (
-    Agent,
-    EncryptedFileKeyStore,
-    MemoryKeyStore,
-    Signer,
-    Verifier,
-    generate_identity,
-)
-from vouch import data_integrity, vc
+from vouch import Agent, Signer, Verifier, generate_identity
+from vouch.keys.store import EncryptedFileKeyStore, MemoryKeyStore
+from vouch.crypto import data_integrity
+from vouch import credential as vc
 
 INTENT = {"action": "read", "target": "did:web:files", "resource": "https://files/x"}
 

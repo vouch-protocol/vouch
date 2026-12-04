@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from vouch.nonce import (
+from vouch.replay import (
     MemoryNonceTracker,
     NonceStoreError,
     NonceStoreFullError,
@@ -314,7 +314,7 @@ def test_expired_entries_leave_in_expiry_order():
 
 
 def test_default_capacity_is_one_million_live_entries():
-    from vouch.nonce import DEFAULT_MAX_LIVE_ENTRIES, NonceTrackerFactory
+    from vouch.replay import DEFAULT_MAX_LIVE_ENTRIES, NonceTrackerFactory
 
     assert DEFAULT_MAX_LIVE_ENTRIES == 1_000_000
     assert MemoryNonceTracker().stats["max_size"] == 1_000_000
@@ -367,7 +367,7 @@ def test_redis_keeps_a_key_at_the_boundary_for_at_least_a_second():
 
 
 def test_replay_window_must_be_positive():
-    from vouch.nonce import check_replay_window
+    from vouch.replay import check_replay_window
 
     assert check_replay_window(43200) == 43200.0
     assert check_replay_window(0.5) == 0.5
@@ -378,15 +378,12 @@ def test_replay_window_must_be_positive():
 
 @pytest.mark.parametrize("bad", [0, -1, -60.0, float("nan"), True])
 def test_verifiers_refuse_a_bad_replay_window(bad):
-    from vouch.async_verifier import AsyncVerifier
     from vouch.keys import generate_identity
     from vouch.signer import Signer
     from vouch.verifier import Verifier
 
     with pytest.raises(ValueError):
         Verifier(max_replay_window=bad)
-    with pytest.raises(ValueError):
-        AsyncVerifier(max_replay_window=bad)
     kp = generate_identity("w.example")
     cred = Signer(private_key=kp.private_key_jwk, did=kp.did).sign(
         intent={"action": "a", "target": "t", "resource": "r"}

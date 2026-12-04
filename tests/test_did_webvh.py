@@ -1,4 +1,4 @@
-"""did:webvh v1.0 resolution (vouch.did_webvh): the DID, the log, the fetch.
+"""did:webvh v1.0 resolution (vouch.did.webvh): the DID, the log, the fetch.
 
 Adversarial by default: every refusal, every limit, pre-rotation, rotation
 signed by the previous keys, logs chained to the "{SCID}" placeholder,
@@ -23,8 +23,10 @@ from pathlib import Path
 
 import pytest
 
-from vouch import data_integrity, did_webvh, jcs, multikey, ssrf
-from vouch.did_webvh import DIDWebVHError, WebvhLimits, verify_did_webvh_log
+from vouch.crypto import data_integrity, jcs, multikey
+from vouch.did import webvh as did_webvh
+from vouch.net import ssrf
+from vouch.did.webvh import DIDWebVHError, WebvhLimits, verify_did_webvh_log
 
 ROOT = Path(__file__).resolve().parent.parent
 FOLDER = ROOT / "test-vectors" / "did-webvh"
@@ -878,7 +880,7 @@ def test_update_keys_are_strict_ed25519_multikeys(keys, text):
 
 
 def test_mldsa44_and_weak_update_keys_are_refused():
-    from vouch.ed25519_check import small_order_encodings
+    from vouch.crypto.ed25519_check import small_order_encodings
 
     weak = multikey._b58encode(multikey.ED25519_PUB_PREFIX + sorted(small_order_encodings())[0])
     for key in (gen.mldsa44_multikey(), "z" + weak):
@@ -1219,7 +1221,7 @@ def test_a_proof_without_created_is_accepted():
 
 
 def test_proof_values_are_strict_ed25519_signatures():
-    from vouch.ed25519_check import L
+    from vouch.crypto.ed25519_check import L
 
     log = gen.basic()
     good = data_integrity.decode_proof_value(log.entries[0]["proof"][0]["proofValue"])
@@ -1736,7 +1738,7 @@ def test_the_timeout_must_be_a_positive_number(monkeypatch):
 def test_every_proof_shares_one_hash_of_the_entry(monkeypatch):
     """The entry is canonicalized once for its proofs, however many there
     are: the SCID, the entry hash and the proofs make three in all."""
-    from vouch import jcs
+    from vouch.crypto import jcs
 
     log = gen.Log().create([1, 2, 3, 4], at(0), gen.genesis([1, 2, 3, 4]))
     entry = log.entries[0]
@@ -1756,7 +1758,7 @@ def test_every_proof_shares_one_hash_of_the_entry(monkeypatch):
 def test_async_resolve(monkeypatch):
     import concurrent.futures
 
-    from vouch import did_web
+    from vouch.did import web as did_web
 
     log = gen.basic()
     _serve(monkeypatch, log.bytes())
@@ -1802,7 +1804,7 @@ class _LocalServer:
 
 
 def _through_real_fetch(monkeypatch, server):
-    """Run the real vouch.ssrf fetch against a local plain-HTTP server, so the
+    """Run the real vouch.net.ssrf fetch against a local plain-HTTP server, so the
     codes are checked against the fetch's own error texts."""
 
     class Local(ssrf._StrictAnswers, http.client.HTTPConnection):
@@ -1979,7 +1981,7 @@ def test_a_fetched_log_is_checked_as_fully_as_any_other(monkeypatch):
 def _in_own_pool(monkeypatch, coro):
     import concurrent.futures
 
-    from vouch import did_web
+    from vouch.did import web as did_web
 
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=2)
     monkeypatch.setattr(did_web, "_fetch_pool", lambda: pool)
@@ -2169,7 +2171,7 @@ def base64_url(raw):
 
 
 def raw_public(seed):
-    from vouch.ed25519_check import raw_public_key
+    from vouch.crypto.ed25519_check import raw_public_key
 
     return raw_public_key(gen.private_key(seed).public_key())
 

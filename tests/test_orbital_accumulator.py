@@ -1,7 +1,7 @@
 """
 Tests for the two production deepenings:
-  - vouch.robotics.orbital: two-body propagation + reachability (PAD-114)
-  - vouch.robotics.accumulator: dynamic revocation SMT + non-revocation (PAD-120)
+  - vouch.profiles.robotics.orbital: two-body propagation + reachability (PAD-114)
+  - vouch.profiles.robotics.accumulator: dynamic revocation SMT + non-revocation (PAD-120)
 """
 
 import math
@@ -9,7 +9,7 @@ import math
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     MU_EARTH,
     SparseMerkleTree,
     build_non_revocation_proof,
@@ -112,7 +112,7 @@ def test_kinematically_reachable_dispatches_to_two_body():
 
 
 def test_two_body_requires_velocity():
-    from vouch.robotics.identity import RoboticsError
+    from vouch.profiles.robotics.identity import RoboticsError
 
     with pytest.raises(RoboticsError):
         kinematically_reachable(
@@ -180,13 +180,15 @@ def test_signed_accumulator_root_end_to_end():
         credential_id="good-agent",
         proof=proof,
         signed_root_credential=signed_root,
-        authority_public_key=kp.public_key_jwk,
-    )
+        authority_public_key={kp.did: kp.public_key_jwk},
+        verifier_epoch=42,
+    ) == (True, 42)
     # the compromised agent cannot produce a passing non-revocation proof against this root
     bad_proof = build_non_revocation_proof(tree=smt, credential_id="compromised-agent")
     assert not verify_non_revocation(
         credential_id="compromised-agent",
         proof=bad_proof,
         signed_root_credential=signed_root,
-        authority_public_key=kp.public_key_jwk,
-    )
+        authority_public_key={kp.did: kp.public_key_jwk},
+        verifier_epoch=42,
+    )[0]

@@ -1,5 +1,5 @@
 """
-Tests for Authority Freshness (vouch/authority_state.py) and its wiring into the
+Tests for Authority Freshness (vouch/status/authority.py) and its wiring into the
 heartbeat channel, the SessionVoucher, and the composed trust check.
 
 Authority Freshness treats freshness as f(elapsed_time, authority_epoch,
@@ -14,9 +14,9 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from vouch import data_integrity
-from vouch.multikey import encode_ed25519_public
-from vouch.authority_state import (
+from vouch.crypto import data_integrity
+from vouch.crypto.multikey import encode_ed25519_public
+from vouch.status.authority import (
     AUTHORITY_FRESHNESS_POLICY,
     STATUS_ACTIVE,
     STATUS_SUSPENDED,
@@ -29,14 +29,15 @@ from vouch.authority_state import (
     verify_authority_state,
     verify_live_authority_cosign,
 )
-from vouch.status_list import (
+from vouch.status.list import (
     CONSEQUENCE_CRITICAL,
     CONSEQUENCE_ROUTINE,
     CONSEQUENCE_SENSITIVE,
 )
-from vouch.heartbeat import HeartbeatRequest, HeartbeatSession, HeartbeatValidator
-from vouch.vc import build_session_voucher
-from vouch.trust_check import verify_agent_call
+from vouch.heartbeat.session import HeartbeatRequest, HeartbeatSession
+from vouch.heartbeat.validator import HeartbeatValidator
+from vouch.credential import build_session_voucher
+from _agent_call import agent_call as verify_agent_call  # noqa: E402
 from _heartbeat_keys import resolve, signed_session  # noqa: E402
 
 
@@ -127,7 +128,7 @@ def test_verify_rejects_expired():
 def test_sign_authority_state_with_a_signer():
     # The one-call form, mirroring root_of_trust.build_root_of_trust.
     from vouch import Signer, generate_identity
-    from vouch.authority_state import sign_authority_state
+    from vouch.status.authority import sign_authority_state
 
     ident = generate_identity(domain="treasury.example.com")
     signer = Signer(private_key=ident.private_key_jwk, did=ident.did)
@@ -322,18 +323,14 @@ def test_heartbeat_request_roundtrips_epoch():
     assert back.authority_epoch == 6
 
 
-def test_heartbeat_validator_tracks_highest_epoch_and_mints_voucher():
+def test_heartbeat_validator_never_records_an_epoch_the_agent_reports():
     validator = HeartbeatValidator(key_resolver=resolve, validator_did="did:web:v.example.com")
     session = signed_session("did:web:agent.example.com", authority_epoch=2)
     res = validator.validate(session.build_request().to_dict())
     assert res.ok
-    assert res.session_voucher["credentialSubject"]["authorityEpoch"] == 2
-    assert validator.highest_authority_epoch("did:web:agent.example.com") == 2
-
-    # A later heartbeat under a newer epoch raises the high-water mark.
-    session.authority_epoch = 5
-    validator.validate(session.build_request().to_dict())
-    assert validator.highest_authority_epoch("did:web:agent.example.com") == 5
+    # The agent's own claim goes nowhere: only a verified AuthorityState counts.
+    assert "authorityEpoch" not in res.session_voucher["credentialSubject"]
+    assert validator.highest_authority_epoch("did:web:agent.example.com") is None
 
 
 # --------------------------------------------------------------------------- #
@@ -351,7 +348,7 @@ def agent_call():
     cred = signer.sign(intent=intent, valid_seconds=300)
     # A voucher minted under authority epoch 5, still well within its time window.
     # The voucher is signed by its validator; an unsigned voucher never counts.
-    from vouch.vc import sign_session_voucher
+    from vouch.credential import sign_session_voucher
 
     v_ident = generate_identity(domain="v.example.com")
     v_signer = Signer(private_key=v_ident.private_key_jwk, did=v_ident.did)
@@ -364,7 +361,14 @@ def agent_call():
             max_ttl_seconds=3600,
             scope=["agent_actions"],
             valid_seconds=300,
-            authority_epoch=5,
+            # What a validator records from an AuthorityState it verified.
+            authority={
+                "digest": "uEiA" + "A" * 43,
+                "epoch": 5,
+                "status": "active",
+                "issuer": "did:web:treasury.example.com",
+                "valid_until": datetime.now(timezone.utc) + timedelta(seconds=300),
+            },
         ),
         v_signer,
     )

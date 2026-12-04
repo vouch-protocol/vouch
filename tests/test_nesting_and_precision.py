@@ -4,10 +4,12 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from vouch import Signer, data_integrity, generate_identity, reasoning
-from vouch import liveness_conformance as lc
-from vouch.intent_recheck import TIER_HIGH, pulse_window, verify_intent_freshness
-from vouch.nesting import MAX_NESTING, too_deep
+from vouch import Signer, generate_identity
+from vouch.crypto import data_integrity
+from vouch.profiles import reasoning
+from vouch.heartbeat import conformance as lc
+from vouch.heartbeat.intent import TIER_HIGH, pulse_window, verify_intent_freshness
+from vouch._limits import MAX_NESTING, too_deep
 
 KP = generate_identity("p.example")
 PK = KP.public_key_jwk

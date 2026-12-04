@@ -13,7 +13,7 @@ from typing import Any, Dict, Optional
 from jwcrypto import jwk
 
 from vouch import Signer
-from vouch.heartbeat import HeartbeatSession
+from vouch.heartbeat.session import HeartbeatSession
 
 _SIGNERS: Dict[str, Signer] = {}
 

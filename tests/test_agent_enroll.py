@@ -17,7 +17,7 @@ import pytest
 from vouch import cli
 from vouch.keys import KeyManager
 from vouch.signer import Signer
-from vouch.root_of_trust import (
+from vouch.identity.root_of_trust import (
     ACTION_ISSUE_AGENT_IDENTITY,
     IDENTITY_BUNDLE_TYPE,
     build_agent_identity,
@@ -277,14 +277,23 @@ def test_cli_enroll_verify_via_main(temp_keystore):
     # Correct root via --root.
     assert cli.main(["agent", "verify", "--bundle", bundle_out, "--root", root_did]) == 0
 
-    # Root supplied through the VOUCH_TRUSTED_ROOT env var (no --root).
+    # Root from trust.roots of the command-line policy (no --root): never
+    # from the environment (release 4.0).
     import os
 
     os.environ["VOUCH_TRUSTED_ROOT"] = root_did
+    old_dir = os.environ.get("VOUCH_DIR")
+    os.environ["VOUCH_DIR"] = str(temp_keystore / "vdir")
     try:
+        assert cli.main(["agent", "verify", "--bundle", bundle_out]) == 1
+        assert cli.main(["trust", root_did]) == 0
         assert cli.main(["agent", "verify", "--bundle", bundle_out]) == 0
     finally:
         del os.environ["VOUCH_TRUSTED_ROOT"]
+        if old_dir is None:
+            del os.environ["VOUCH_DIR"]
+        else:
+            os.environ["VOUCH_DIR"] = old_dir
 
     # Wrong root: non-zero.
     assert (

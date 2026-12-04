@@ -6,7 +6,7 @@ import pytest
 import asyncio
 import time
 
-from vouch.nonce import MemoryNonceTracker
+from vouch.replay import MemoryNonceTracker
 
 
 class TestMemoryNonceTrackerBasic:
@@ -43,7 +43,7 @@ class TestMemoryNonceTrackerCapacity:
     @pytest.mark.asyncio
     async def test_full_store_refuses_instead_of_evicting_live_entries(self):
         """At capacity, live entries are kept and new ones are refused."""
-        from vouch.nonce import NonceStoreFullError
+        from vouch.replay import NonceStoreFullError
 
         tracker = MemoryNonceTracker(max_size=3)
         future = int(time.time()) + 300

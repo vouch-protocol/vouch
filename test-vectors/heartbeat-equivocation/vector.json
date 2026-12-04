@@ -1,0 +1,3962 @@
+{
+  "description": "Shared heartbeat equivocation vector. For every case, verify_equivocation_proof(proof, public_key) must give expected_valid (and expected_reason). Only two openings naming the same predecessor in different sessions, both signed by the agent's key, are a proof; two openings that both name genesis are not (proof_genesis_openings). applies_cases: proof_applies_to(proofs, agent_did, public_key) skips proofs for other DIDs first, checks at most max_proofs_checked proofs naming the DID, and returns the proof at expected_index (null: none).",
+  "agent_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+  "ed25519": {
+    "seed_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc=",
+    "public_key_b64": "PuKopyg8sv1yiUPaoSfvCeSDBxqLS8aZukUi8JsUz94="
+  },
+  "cases": [
+    {
+      "name": "two_sessions_after_one_session",
+      "proof": {
+        "type": "VouchHeartbeatEquivocation",
+        "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+        "heartbeats": [
+          {
+            "version": "1.0",
+            "type": "heartbeat_request",
+            "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+            "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+            "interval_index": 0,
+            "issued_at": "2026-12-03T06:00:00Z",
+            "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+            "behavioralDigest": {
+              "apiCalls": 0,
+              "tokensConsumed": 0
+            },
+            "actionLeafHashes": [],
+            "predecessor": {
+              "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T06:00:00Z",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+            }
+          },
+          {
+            "version": "1.0",
+            "type": "heartbeat_request",
+            "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+            "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+            "interval_index": 0,
+            "issued_at": "2026-12-03T06:00:00Z",
+            "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+            "behavioralDigest": {
+              "apiCalls": 0,
+              "tokensConsumed": 0
+            },
+            "actionLeafHashes": [],
+            "predecessor": {
+              "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T06:00:00Z",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+            }
+          }
+        ]
+      },
+      "expected_valid": true,
+      "expected_reason": "equivocation_proven"
+    },
+    {
+      "name": "two_sessions_after_genesis",
+      "proof": {
+        "type": "VouchHeartbeatEquivocation",
+        "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+        "heartbeats": [
+          {
+            "version": "1.0",
+            "type": "heartbeat_request",
+            "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+            "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+            "interval_index": 0,
+            "issued_at": "2026-12-03T06:00:00Z",
+            "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+            "behavioralDigest": {
+              "apiCalls": 0,
+              "tokensConsumed": 0
+            },
+            "actionLeafHashes": [],
+            "predecessor": "genesis",
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T06:00:00Z",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z4xNS4xm4oKgHkNQeyQWwWL1XXvGUYke3gkHCPvrADu7qTthHh3bWhJSuUGEtKmnbxXVx6hVQGBmeuHcmg3MYSzjm"
+            }
+          },
+          {
+            "version": "1.0",
+            "type": "heartbeat_request",
+            "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+            "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+            "interval_index": 0,
+            "issued_at": "2026-12-03T06:00:00Z",
+            "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+            "behavioralDigest": {
+              "apiCalls": 0,
+              "tokensConsumed": 0
+            },
+            "actionLeafHashes": [],
+            "predecessor": "genesis",
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T06:00:00Z",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z3PdbcQjwo3APUAsbvYTJKv3pZPBv22skH2aee8hpkuooFkov9cntmNfpAJiFjX9q9ncYi9Zaqco3eu4f5xo69uan"
+            }
+          }
+        ]
+      },
+      "expected_valid": false,
+      "expected_reason": "proof_genesis_openings"
+    },
+    {
+      "name": "same_session_next_interval",
+      "proof": {
+        "type": "VouchHeartbeatEquivocation",
+        "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+        "heartbeats": [
+          {
+            "version": "1.0",
+            "type": "heartbeat_request",
+            "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+            "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+            "interval_index": 0,
+            "issued_at": "2026-12-03T06:00:00Z",
+            "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+            "behavioralDigest": {
+              "apiCalls": 0,
+              "tokensConsumed": 0
+            },
+            "actionLeafHashes": [],
+            "predecessor": {
+              "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T06:00:00Z",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+            }
+          },
+          {
+            "version": "1.0",
+            "type": "heartbeat_request",
+            "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+            "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+            "interval_index": 1,
+            "issued_at": "2026-12-03T06:00:59Z",
+            "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+            "behavioralDigest": {
+              "apiCalls": 0,
+              "tokensConsumed": 0
+            },
+            "actionLeafHashes": [],
+            "predecessor": {
+              "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T06:00:59Z",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+            }
+          }
+        ]
+      },
+      "expected_valid": false,
+      "expected_reason": "proof_same_session"
+    },
+    {
+      "name": "same_session_audience_only",
+      "proof": {
+        "type": "VouchHeartbeatEquivocation",
+        "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+        "heartbeats": [
+          {
+            "version": "1.0",
+            "type": "heartbeat_request",
+            "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+            "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+            "interval_index": 0,
+            "issued_at": "2026-12-03T06:00:00Z",
+            "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+            "behavioralDigest": {
+              "apiCalls": 0,
+              "tokensConsumed": 0
+            },
+            "actionLeafHashes": [],
+            "predecessor": {
+              "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T06:00:00Z",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+            }
+          },
+          {
+            "version": "1.0",
+            "type": "heartbeat_request",
+            "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+            "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+            "interval_index": 0,
+            "issued_at": "2026-12-03T06:00:00Z",
+            "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+            "behavioralDigest": {
+              "apiCalls": 0,
+              "tokensConsumed": 0
+            },
+            "actionLeafHashes": [],
+            "audience": "did:web:validator.example",
+            "predecessor": {
+              "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T06:00:00Z",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z5eKVa1oK9egFBKtr9q7mEHRThWtcKpAuH92dDGzfq6V4X8hTpkQ1ASibNbDYbinhB8Tt4fLbkfMdQWTqqdc36rBX"
+            }
+          }
+        ]
+      },
+      "expected_valid": false,
+      "expected_reason": "proof_same_session"
+    },
+    {
+      "name": "same_session_redated_resend",
+      "proof": {
+        "type": "VouchHeartbeatEquivocation",
+        "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+        "heartbeats": [
+          {
+            "version": "1.0",
+            "type": "heartbeat_request",
+            "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+            "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+            "interval_index": 0,
+            "issued_at": "2026-12-03T06:00:00Z",
+            "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+            "behavioralDigest": {
+              "apiCalls": 0,
+              "tokensConsumed": 0
+            },
+            "actionLeafHashes": [],
+            "predecessor": {
+              "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T06:00:00Z",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+            }
+          },
+          {
+            "version": "1.0",
+            "type": "heartbeat_request",
+            "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+            "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+            "interval_index": 0,
+            "issued_at": "2026-12-03T06:00:05Z",
+            "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+            "behavioralDigest": {
+              "apiCalls": 0,
+              "tokensConsumed": 0
+            },
+            "actionLeafHashes": [],
+            "predecessor": {
+              "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T06:00:05Z",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z541kai1TDyD49w5avMEG6oAi5wXYEp9LszKijvxu9ASDzAeDzFjc7V5JrEt6TfLxzJJL5ojWvSrnDxte1qRpVoAy"
+            }
+          }
+        ]
+      },
+      "expected_valid": false,
+      "expected_reason": "proof_same_session"
+    },
+    {
+      "name": "signed_by_another_key",
+      "proof": {
+        "type": "VouchHeartbeatEquivocation",
+        "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+        "heartbeats": [
+          {
+            "version": "1.0",
+            "type": "heartbeat_request",
+            "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+            "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+            "interval_index": 0,
+            "issued_at": "2026-12-03T06:00:00Z",
+            "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+            "behavioralDigest": {
+              "apiCalls": 0,
+              "tokensConsumed": 0
+            },
+            "actionLeafHashes": [],
+            "predecessor": {
+              "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T06:00:00Z",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+            }
+          },
+          {
+            "version": "1.0",
+            "type": "heartbeat_request",
+            "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+            "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+            "interval_index": 0,
+            "issued_at": "2026-12-03T06:00:00Z",
+            "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+            "behavioralDigest": {
+              "apiCalls": 0,
+              "tokensConsumed": 0
+            },
+            "actionLeafHashes": [],
+            "predecessor": {
+              "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T06:00:00Z",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z5VqufmmEaPCSzdLxSbMUkaFKM1Bu9fMfG7WxsoGfRdbDUswJruHeh5heWXfiKWhWtaAKx3JC86NSHQvZozMjVtEr"
+            }
+          }
+        ]
+      },
+      "expected_valid": false,
+      "expected_reason": "proof_signature_invalid"
+    },
+    {
+      "name": "different_predecessors",
+      "proof": {
+        "type": "VouchHeartbeatEquivocation",
+        "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+        "heartbeats": [
+          {
+            "version": "1.0",
+            "type": "heartbeat_request",
+            "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+            "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+            "interval_index": 0,
+            "issued_at": "2026-12-03T06:00:00Z",
+            "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+            "behavioralDigest": {
+              "apiCalls": 0,
+              "tokensConsumed": 0
+            },
+            "actionLeafHashes": [],
+            "predecessor": {
+              "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T06:00:00Z",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+            }
+          },
+          {
+            "version": "1.0",
+            "type": "heartbeat_request",
+            "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+            "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+            "interval_index": 0,
+            "issued_at": "2026-12-03T06:00:00Z",
+            "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+            "behavioralDigest": {
+              "apiCalls": 0,
+              "tokensConsumed": 0
+            },
+            "actionLeafHashes": [],
+            "predecessor": {
+              "session": "urn:uuid:other"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T06:00:00Z",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z2WPrBtyCf7KukUFRahG5XaRY7qxcbVKYeHMLLQy3CSczfxbmy4zz4vzPzvxH87m1EFgt8qNRcdbHeYtsBAz6Zih5"
+            }
+          }
+        ]
+      },
+      "expected_valid": false,
+      "expected_reason": "proof_predecessors_differ"
+    },
+    {
+      "name": "not_an_opening",
+      "proof": {
+        "type": "VouchHeartbeatEquivocation",
+        "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+        "heartbeats": [
+          {
+            "version": "1.0",
+            "type": "heartbeat_request",
+            "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+            "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+            "interval_index": 0,
+            "issued_at": "2026-12-03T06:00:00Z",
+            "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+            "behavioralDigest": {
+              "apiCalls": 0,
+              "tokensConsumed": 0
+            },
+            "actionLeafHashes": [],
+            "predecessor": {
+              "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T06:00:00Z",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+            }
+          },
+          {
+            "version": "1.0",
+            "type": "heartbeat_request",
+            "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+            "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+            "interval_index": 0,
+            "issued_at": "2026-12-03T06:00:00Z",
+            "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+            "behavioralDigest": {
+              "apiCalls": 0,
+              "tokensConsumed": 0
+            },
+            "actionLeafHashes": [],
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T06:00:00Z",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z2NSqCkYcLdM34vNJAU9Vfe2wNRj6iRnrFsmoxJTycUMf3pSNc4sz8LNNqvp2dj3WLCmjpwMFmw7riE9kK7UXRRCm"
+            }
+          }
+        ]
+      },
+      "expected_valid": false,
+      "expected_reason": "proof_not_an_opening"
+    },
+    {
+      "name": "another_subject",
+      "proof": {
+        "type": "VouchHeartbeatEquivocation",
+        "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+        "heartbeats": [
+          {
+            "version": "1.0",
+            "type": "heartbeat_request",
+            "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+            "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+            "interval_index": 0,
+            "issued_at": "2026-12-03T06:00:00Z",
+            "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+            "behavioralDigest": {
+              "apiCalls": 0,
+              "tokensConsumed": 0
+            },
+            "actionLeafHashes": [],
+            "predecessor": {
+              "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T06:00:00Z",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+            }
+          },
+          {
+            "version": "1.0",
+            "type": "heartbeat_request",
+            "subject_did": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+            "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+            "interval_index": 0,
+            "issued_at": "2026-12-03T06:00:00Z",
+            "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+            "behavioralDigest": {
+              "apiCalls": 0,
+              "tokensConsumed": 0
+            },
+            "actionLeafHashes": [],
+            "predecessor": {
+              "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-03T06:00:00Z",
+              "verificationMethod": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "zJCrVDvh1VGcaHdVsDgDYzBSFuwZeU9R81TERNeQW6UL7v4gdVezYa9GbpBZDe2UunbN5iocKKKhy2P6nEkYMGQA"
+            }
+          }
+        ]
+      },
+      "expected_valid": false,
+      "expected_reason": "proof_subject_mismatch"
+    }
+  ],
+  "max_proofs_checked": 16,
+  "applies_cases": [
+    {
+      "name": "seventeenth_after_sixteen_for_other_dids",
+      "proofs": [
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        }
+      ],
+      "expected_index": 16
+    },
+    {
+      "name": "first_valid_among_bad_ones",
+      "proofs": [
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        }
+      ],
+      "expected_index": 3
+    },
+    {
+      "name": "seventeenth_for_the_did_is_past_the_cap",
+      "proofs": [
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 1,
+              "issued_at": "2026-12-03T06:00:59Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:59Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        }
+      ],
+      "expected_index": null
+    },
+    {
+      "name": "only_other_dids",
+      "proofs": [
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        },
+        {
+          "type": "VouchHeartbeatEquivocation",
+          "agent": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
+          "heartbeats": [
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              }
+            },
+            {
+              "version": "1.0",
+              "type": "heartbeat_request",
+              "subject_did": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
+              "session_id": "urn:uuid:00000000-0000-4000-8000-00000000000b",
+              "interval_index": 0,
+              "issued_at": "2026-12-03T06:00:00Z",
+              "actionMerkleRoot": "uEiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "canaryCommitment": "uBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ",
+              "behavioralDigest": {
+                "apiCalls": 0,
+                "tokensConsumed": 0
+              },
+              "actionLeafHashes": [],
+              "predecessor": {
+                "session": "urn:uuid:00000000-0000-4000-8000-000000000001"
+              },
+              "proof": {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-03T06:00:00Z",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              }
+            }
+          ]
+        }
+      ],
+      "expected_index": null
+    }
+  ]
+}

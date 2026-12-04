@@ -8,8 +8,10 @@ from datetime import datetime, timezone
 
 import pytest
 
-from vouch import did_web, grade, ssrf
-from vouch.multikey import encode_ed25519_public
+from vouch.did import web as did_web
+from vouch.profiles.reputation import grade
+from vouch.net import ssrf
+from vouch.crypto.multikey import encode_ed25519_public
 from vouch.verifier import Verifier, _coerce_ed25519_public_key
 
 DID = "did:web:x.test"
@@ -95,7 +97,7 @@ def test_grade_domain_survives_a_nested_did_document(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# vouch.grade
+# vouch.profiles.reputation.grade
 # ---------------------------------------------------------------------------
 
 
@@ -177,22 +179,6 @@ def test_the_verifier_resolves_did_web_through_did_web(monkeypatch):
     assert asked == [DID]
 
 
-def test_the_async_verifier_resolves_did_web_through_did_web(monkeypatch):
-    from vouch.async_verifier import AsyncVerifier
-
-    public, document = _jwk_document(DID)
-
-    async def resolve(did, timeout=10.0, verify_ssl=True):
-        return document
-
-    monkeypatch.setattr(did_web, "resolve_did_web", resolve)
-
-    async def main():
-        return await AsyncVerifier()._resolve_did_web(DID)
-
-    assert json.loads(asyncio.run(main()))["x"] == public["x"]
-
-
 @pytest.fixture
 def rebinding_dns(monkeypatch):
     """The first DNS answer is public, any later one is 127.0.0.1. Connections
@@ -214,14 +200,15 @@ def rebinding_dns(monkeypatch):
 
 
 def test_the_verifiers_fetch_only_from_a_checked_address(rebinding_dns):
-    from vouch.async_verifier import AsyncVerifier
-
     assert Verifier()._resolve_did_web("did:web:agent.attacker.example") is None
     assert rebinding_dns.lookups == ["agent.attacker.example"]
     assert rebinding_dns.pinned == ["93.184.215.14"]
 
     async def main():
-        return await AsyncVerifier()._resolve_did_web("did:web:agent.attacker.example")
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            None, Verifier()._resolve_did_web, "did:web:agent.attacker.example"
+        )
 
     # A new fetch is a new lookup: this one answers 127.0.0.1, which is refused
     # before any connection is made.

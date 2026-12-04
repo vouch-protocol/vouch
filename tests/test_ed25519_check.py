@@ -1,4 +1,4 @@
-"""Strict Ed25519 keys and signatures (vouch.ed25519_check).
+"""Strict Ed25519 keys and signatures (vouch.crypto.ed25519_check).
 
 The rules match ed25519-dalek's verify_strict, which the Rust core uses: a
 public key must be a canonical encoding of a curve point that is not of small
@@ -8,8 +8,8 @@ order, and a signature's R must be canonical and not of small order.
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from vouch import ed25519_check as E
-from vouch import multikey
+from vouch.crypto import ed25519_check as E
+from vouch.crypto import multikey
 
 
 def _public(sk: Ed25519PrivateKey) -> bytes:

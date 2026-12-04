@@ -15,8 +15,8 @@ import pytest
 
 pytest.importorskip("mcp", reason="MCP SDK not installed")
 
-from vouch import multikey  # noqa: E402
-from vouch.integrations.mcp import server as notary  # noqa: E402
+from vouch.crypto import multikey
+from vouch.servers import mcp_signer as notary
 from vouch.autosign import reset_default_signer  # noqa: E402
 from vouch.keys import generate_identity  # noqa: E402
 
@@ -33,7 +33,7 @@ def notary_env(tmp_path, monkeypatch):
     rules.write_text(
         json.dumps(
             {
-                "version": 2,
+                "version": 1,
                 "rules": [
                     {
                         "did": did,
@@ -47,20 +47,18 @@ def notary_env(tmp_path, monkeypatch):
                         ],
                     }
                 ],
-                "deny_default": True,
             }
         )
     )
 
     monkeypatch.setenv("VOUCH_DID", did)
-    monkeypatch.setenv("VOUCH_PRIVATE_KEY", keypair.private_key_jwk)
-    monkeypatch.setattr(notary, "_RULES_PATH", str(rules))
-    notary._shield_cache.clear()
+    monkeypatch.setenv("VOUCH_KEY", keypair.private_key_jwk)
+    notary._use_policy(str(rules))
     # resolve_signer() memoises the process-wide default signer, so a stale one
     # from an earlier test would sign under the wrong DID.
     reset_default_signer()
     yield {"did": did}
-    notary._shield_cache.clear()
+    notary._policy_cache.clear()
     reset_default_signer()
 
 
@@ -141,15 +139,14 @@ def test_sign_refuses_everything_without_a_rules_file(monkeypatch, tmp_path):
     raw = base64.urlsafe_b64decode(json.loads(keypair.public_key_jwk)["x"] + "==")
     did = "did:key:" + multikey.encode_ed25519_public(raw)
     monkeypatch.setenv("VOUCH_DID", did)
-    monkeypatch.setenv("VOUCH_PRIVATE_KEY", keypair.private_key_jwk)
-    monkeypatch.setattr(notary, "_RULES_PATH", None)
-    notary._shield_cache.clear()
+    monkeypatch.setenv("VOUCH_KEY", keypair.private_key_jwk)
+    notary._use_policy(None)
     reset_default_signer()
 
     out = json.loads(notary.sign(action="read_file", target=TARGET, resource="reports/q3.txt"))
     assert out["error"] == "refused"
     assert out["reason"] == "unknown did"
-    notary._shield_cache.clear()
+    notary._policy_cache.clear()
     reset_default_signer()
 
 

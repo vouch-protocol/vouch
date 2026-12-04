@@ -4,14 +4,14 @@ import unittest
 from datetime import datetime, timezone
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     attenuate_for_wear,
     attenuates,
     build_wear_attestation,
     verify_wear_attestation,
     verify_wear_chain,
 )
-from vouch.robotics.identity import RoboticsError
+from vouch.profiles.robotics.identity import RoboticsError
 
 T0 = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
 T1 = datetime(2026, 6, 1, 0, 0, 0, tzinfo=timezone.utc)
@@ -46,14 +46,16 @@ class TestWearAttestation(unittest.TestCase):
         )
 
     def test_verifies(self):
-        ok, subject = verify_wear_attestation(self._attest(0.2), self.kp.public_key_jwk)
+        ok, subject = verify_wear_attestation(
+            self._attest(0.2), {self.kp.did: self.kp.public_key_jwk}
+        )
         self.assertTrue(ok)
         self.assertEqual(subject["wearLevel"], 0.2)
         self.assertEqual(subject["metrics"]["cycleCount"], 120000)
 
     def test_wrong_key_rejected(self):
         other_kp, _ = _robot()
-        ok, _ = verify_wear_attestation(self._attest(), other_kp.public_key_jwk)
+        ok, _ = verify_wear_attestation(self._attest(), {other_kp.did: other_kp.public_key_jwk})
         self.assertFalse(ok)
 
     def test_out_of_range_level_rejected(self):
@@ -63,7 +65,7 @@ class TestWearAttestation(unittest.TestCase):
     def test_tampered_level_rejected(self):
         att = self._attest(0.2)
         att["credentialSubject"]["wearLevel"] = 0.9
-        ok, _ = verify_wear_attestation(att, self.kp.public_key_jwk)
+        ok, _ = verify_wear_attestation(att, {self.kp.did: self.kp.public_key_jwk})
         self.assertFalse(ok)
 
 
@@ -79,7 +81,7 @@ class TestWearChain(unittest.TestCase):
             prev_proof=a["proof"]["proofValue"],
             attested_at=T1,
         )
-        ok, latest = verify_wear_chain([a, b], kp.public_key_jwk)
+        ok, latest = verify_wear_chain([a, b], {kp.did: kp.public_key_jwk})
         self.assertTrue(ok)
         self.assertEqual(latest["wearLevel"], 0.3)
 
@@ -94,7 +96,7 @@ class TestWearChain(unittest.TestCase):
             prev_proof="uWRONG",
             attested_at=T1,
         )
-        ok, _ = verify_wear_chain([a, b], kp.public_key_jwk)
+        ok, _ = verify_wear_chain([a, b], {kp.did: kp.public_key_jwk})
         self.assertFalse(ok)
 
 

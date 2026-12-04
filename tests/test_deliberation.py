@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.deliberation import (
+from vouch.profiles.reasoning.deliberation import (
     CLASS_IRREVERSIBLE_FINANCIAL,
     CLASS_REVERSIBLE,
     EXECUTE_TYPE,
@@ -162,7 +162,7 @@ class TestExecution:
             "target": "acct:vendor-1",
             "resource": "usd:999999",
         }
-        from vouch import data_integrity  # noqa: PLC0415
+        from vouch.crypto import data_integrity
 
         ex["proof"] = data_integrity.build_proof(
             ex, agent._raw_priv, agent.verification_method_id()

@@ -11,10 +11,12 @@ import pytest
 
 pytest.importorskip("mcp", reason="MCP SDK not installed")
 
-from vouch import Signer, data_integrity, multikey, reasoning  # noqa: E402
-from vouch import status_list as sl  # noqa: E402
+from vouch import Signer
+from vouch.crypto import data_integrity, multikey
+from vouch.profiles import reasoning
+from vouch.status import list as sl
 from vouch.autosign import reset_default_signer  # noqa: E402
-from vouch.integrations.mcp import server as notary  # noqa: E402
+from vouch.servers import mcp_signer as notary
 from vouch.keys import generate_identity  # noqa: E402
 
 URL = "https://status.example/list/1"
@@ -31,11 +33,13 @@ def _did_key_identity():
 def own(monkeypatch):
     keypair, did, signer = _did_key_identity()
     monkeypatch.setenv("VOUCH_DID", did)
-    monkeypatch.setenv("VOUCH_PRIVATE_KEY", keypair.private_key_jwk)
-    monkeypatch.delenv("VOUCH_TRUSTED_ISSUERS", raising=False)
-    monkeypatch.setenv("VOUCH_TRUSTED_ROOTS", "")
+    monkeypatch.setenv("VOUCH_KEY", keypair.private_key_jwk)
+    # These tests check fixed moments, so the operator allows a caller's time.
+    monkeypatch.setattr(notary, "_ALLOW_CALLER_TIME", True)
+    notary._use_policy(None)
     reset_default_signer()
     yield keypair, did, signer
+    notary._policy_cache.clear()
     reset_default_signer()
 
 
@@ -87,7 +91,7 @@ def test_untrusted_issuer_is_not_fetched(own, monkeypatch):
 
 def test_trusted_issuers_env_admits_another_issuer(own, monkeypatch):
     _, other_did, other = _did_key_identity()
-    monkeypatch.setenv("VOUCH_TRUSTED_ISSUERS", other_did)
+    notary._amend_policy(trust={"issuers": other_did})
     monkeypatch.setattr(sl, "_default_fetch", _Host(_list(other, other_did)))
     assert notary.check_revocation(json.dumps(_cred(other, 7))) == "REVOKED"
 
@@ -181,7 +185,7 @@ def test_intent_freshness_stale_and_strict_times(own):
 
 def test_intent_freshness_does_not_fetch_for_untrusted_did_web(own, monkeypatch):
     calls = []
-    from vouch import did_web
+    from vouch.did import web as did_web
 
     monkeypatch.setattr(did_web, "resolve_did_web_sync", lambda *a, **k: calls.append(a))
     cred = {
@@ -275,7 +279,7 @@ def test_evaluate_freshness_uses_only_a_signed_trusted_snapshot(own):
 
 
 def test_verify_fetches_nothing_for_an_untrusted_issuer(own, monkeypatch):
-    from vouch import did_web
+    from vouch.did import web as did_web
 
     calls = []
     monkeypatch.setattr(did_web, "resolve_did_web_sync", lambda *a, **k: calls.append(a))
@@ -288,11 +292,11 @@ def test_verify_fetches_nothing_for_an_untrusted_issuer(own, monkeypatch):
         "proof": {"verificationMethod": "did:web:stranger.example#k"},
     }
     out = notary.verify(json.dumps(stranger))
-    assert out.startswith("REJECTED") and "not trusted" in out
+    assert out.startswith("UNTRUSTED ISSUER")
     _, other_did, other = _did_key_identity()
     with_status = _cred(other, 5)
     out = notary.verify(json.dumps(with_status), public_key=other.get_public_key_multikey())
-    assert out.startswith("REJECTED") and "not trusted" in out
+    assert out.startswith("UNTRUSTED ISSUER")
     assert calls == []
 
 
@@ -323,6 +327,24 @@ def test_verify_tool_is_single_use_and_says_so(own):
     assert notary.verify(cred).startswith("VERIFIED")
     assert notary.verify(cred) == "REJECTED: this credential was already used"
     source = inspect.getsource(notary)
-    start = source.index("def verify(credential_json")
+    start = source.index("def verify(")
     doc = " ".join(source[start : source.index("@mcp.tool()", start)].split())
     assert "short-lived credential (valid 12 hours or less) verifies once per server" in doc
+
+
+def test_freshness_tools_ignore_a_caller_time_in_the_past(own, monkeypatch):
+    monkeypatch.setattr(notary, "_ALLOW_CALLER_TIME", False)
+    _, did, signer = own
+    out = notary.evaluate_freshness(tier="routine", now_iso="2026-01-01T00:30:00Z")
+    assert "now_iso was ignored" in out
+    escrow_kp, _, escrow_signer = _did_key_identity()
+    cred = _reasoned(signer, escrow_signer, T(10, 0, 10), T(10, 0, 20))
+    out = notary.check_intent_freshness(
+        json.dumps(cred),
+        last_pulse="2026-08-02T10:00:00Z",
+        escrow_public_key=escrow_kp.public_key_jwk,
+        now_iso="2026-08-02T10:00:20Z",
+    )
+    # At this server's clock the seal is months old: never FRESH.
+    assert not out.startswith("FRESH")
+    assert "now_iso was ignored" in out

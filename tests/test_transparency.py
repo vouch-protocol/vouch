@@ -3,7 +3,7 @@
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.transparency import (
+from vouch.accountability.transparency import (
     REASON_CONSISTENCY_FAILED,
     REASON_INCLUSION_FAILED,
     REASON_INVALID_STH,
@@ -37,7 +37,7 @@ def _identity(domain="log.example.com"):
 
 class TestTreeHash:
     def test_single_leaf_is_leaf_hash(self):
-        from vouch.merkle import hash_leaf
+        from vouch.crypto.merkle import hash_leaf
 
         e = _entries(1)
         assert merkle_tree_hash(e) == hash_leaf(e[0])
@@ -141,7 +141,7 @@ class TestLog:
         log = TransparencyLog()
         for i in range(9):
             log.append({"i": i})
-        from vouch.transparency import _unmb
+        from vouch.accountability.transparency import _unmb
 
         proof = [_unmb(p) for p in log.inclusion_proof(4)]
         assert verify_inclusion(entry_digest({"i": 4}), 4, 9, proof, log.root())
@@ -152,7 +152,7 @@ class TestSignedTreeHead:
         kp, log_signer = _identity()
         log = TransparencyLog()
         log.append({"action": "wire"})
-        sth = sign_tree_head(log_signer, log)
+        sth = sign_tree_head(log_signer, log, log_id=log_signer.get_did())
         assert SIGNED_TREE_HEAD_TYPE in sth["type"]
         ok, subject = verify_tree_head(sth, kp.public_key_jwk)
         assert ok and subject["treeSize"] == 1
@@ -162,7 +162,7 @@ class TestSignedTreeHead:
         other_kp, _ = _identity("other.example.com")
         log = TransparencyLog()
         log.append({"a": 1})
-        sth = sign_tree_head(log_signer, log)
+        sth = sign_tree_head(log_signer, log, log_id=log_signer.get_did())
         ok, _ = verify_tree_head(sth, other_kp.public_key_jwk)
         assert ok is False
 
@@ -174,7 +174,7 @@ class TestVerifierChecks:
         actions = [{"action": "act", "i": i} for i in range(n)]
         for a in actions:
             log.append(a)
-        sth = sign_tree_head(log_signer, log)
+        sth = sign_tree_head(log_signer, log, log_id=log_signer.get_did())
         return kp, log_signer, log, sth, actions
 
     def test_check_inclusion_ok(self):
@@ -200,7 +200,7 @@ class TestVerifierChecks:
         kp, log_signer, log, old_sth, actions = self._log_with_sth(5)
         for i in range(5, 9):
             log.append({"action": "act", "i": i})
-        new_sth = sign_tree_head(log_signer, log)
+        new_sth = sign_tree_head(log_signer, log, log_id=log_signer.get_did())
         proof = log.consistency_proof(5)
         assert check_consistency(old_sth, new_sth, proof, log_public_key=kp.public_key_jwk) is None
 
@@ -211,7 +211,7 @@ class TestVerifierChecks:
         forked.append({"tampered": True})  # entry 0 changed
         for i in range(1, 9):
             forked.append({"action": "act", "i": i})
-        new_sth = sign_tree_head(log_signer, forked)
+        new_sth = sign_tree_head(log_signer, forked, log_id=log_signer.get_did())
         proof = forked.consistency_proof(5)
         assert check_consistency(old_sth, new_sth, proof) == REASON_CONSISTENCY_FAILED
 
@@ -220,5 +220,5 @@ class TestVerifierChecks:
         small = TransparencyLog()
         for i in range(3):
             small.append({"action": "act", "i": i})
-        small_sth = sign_tree_head(log_signer, small)
+        small_sth = sign_tree_head(log_signer, small, log_id=log_signer.get_did())
         assert check_consistency(big_sth, small_sth, []) == REASON_TREE_SHRANK

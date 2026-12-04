@@ -4,14 +4,14 @@ import unittest
 from datetime import datetime, timezone
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     build_control_handoff,
     check_control_continuity,
     controller_at,
     verify_control_chain,
     verify_control_handoff,
 )
-from vouch.robotics.identity import RoboticsError
+from vouch.profiles.robotics.identity import RoboticsError
 
 T0 = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
 T1 = datetime(2026, 1, 1, 0, 10, 0, tzinfo=timezone.utc)
@@ -41,7 +41,7 @@ class TestControlHandoff(unittest.TestCase):
             mode="teleoperated",
             handoff_at=T0,
         )
-        ok, subject = verify_control_handoff(h, self.op_kp.public_key_jwk)
+        ok, subject = verify_control_handoff(h, {self.op_kp.did: self.op_kp.public_key_jwk})
         self.assertTrue(ok)
         self.assertEqual(subject["mode"], "teleoperated")
 
@@ -66,7 +66,7 @@ class TestControlHandoff(unittest.TestCase):
             handoff_at=T0,
         )
         h["issuer"] = AUTONOMY
-        ok, _ = verify_control_handoff(h, self.op_kp.public_key_jwk)
+        ok, _ = verify_control_handoff(h, {self.op_kp.did: self.op_kp.public_key_jwk})
         self.assertFalse(ok)
 
 
@@ -92,6 +92,7 @@ class TestControlChain(unittest.TestCase):
             to_controller=self.auto_did,
             mode="autonomous",
             handoff_at=T1,
+            prev_handoff_id=self.h1["id"],
         )
         self.keys = {
             self.op_did: self.op_kp.public_key_jwk,
@@ -100,7 +101,7 @@ class TestControlChain(unittest.TestCase):
 
     def test_chain_verifies_and_returns_current(self):
         ok, current = verify_control_chain(
-            [self.h1, self.h2], self.keys, origin_controller=self.auto_did
+            [self.h1, self.h2], self.keys, robot_did=ROBOT, origin_controller=self.auto_did
         )
         self.assertTrue(ok)
         self.assertEqual(current, self.auto_did)
@@ -115,7 +116,9 @@ class TestControlChain(unittest.TestCase):
             mode="autonomous",
             handoff_at=T1,
         )
-        ok, _ = verify_control_chain([self.h1, bad], self.keys)
+        bad_ok, _ = verify_control_chain([self.h1, bad], self.keys, robot_did=ROBOT)
+        self.assertFalse(bad_ok)
+        ok, _ = verify_control_chain([self.h1, self.h2], self.keys, robot_did="did:web:other-robot")
         self.assertFalse(ok)
 
     def test_controller_at_time(self):

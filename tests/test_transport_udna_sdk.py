@@ -2,7 +2,7 @@
 Integration tests against the *real* ``sirraya-udna-sdk`` (import: ``udna_sdk``).
 
 These are skipped unless the SDK is installed (``pip install
-vouch-protocol[udna]``), so the default test run does not depend on it. When it
+vouch-protocol[transport]``), so the default test run does not depend on it. When it
 is present, they exercise Vouch's UDNA adapter against the genuine SDK API -
 ``UdnaSDK.create_did`` / ``create_address`` / ``verify_address`` and the
 ``NoiseHandshake`` + ``SecureMessaging`` crypto, proving the adapter is wired
@@ -18,13 +18,13 @@ import pytest
 udna_sdk = pytest.importorskip("udna_sdk")
 
 from vouch import generate_identity  # noqa: E402
-from vouch.transport import (  # noqa: E402
+from vouch.profiles.transport import (  # noqa: E402
     SirrayaUdnaNode,
     UdnaTransport,
     build_envelope,
     is_did_key,
 )
-from vouch.transport.udna import FACET_MESSAGING  # noqa: E402
+from vouch.profiles.transport.udna import FACET_MESSAGING  # noqa: E402
 
 
 # --------------------------------------------------------------------------- #
@@ -112,12 +112,13 @@ async def test_secure_send_runs_real_noise_handshake():
     peer_did = UdnaTransport.generate_did_via_sdk()
     env = build_envelope(from_did=kp.did, to_did=peer_did, payload={"hello": "udna"})
     peer = await transport.resolve(peer_did)
-    assert peer is not None and peer.verified is True
+    assert peer is not None and peer.verified is False
 
     # Completes a real initiate→respond→finalize handshake and encrypts the
     # envelope with ChaCha20-Poly1305, no exception means the real API matched.
     reply = await transport.send(env, peer)
     assert reply == {}  # peer acknowledged without a body
+    assert peer.verified is True  # only the finished handshake proves the DID's key
     assert node._channel.received_ciphertext is not None
 
 

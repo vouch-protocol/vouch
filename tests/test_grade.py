@@ -1,6 +1,6 @@
 """Tests for the single-agent self-check grader."""
 
-from vouch import grade as g
+from vouch.profiles.reputation import grade as g
 
 
 def _signals(**overrides):

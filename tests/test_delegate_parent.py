@@ -1,6 +1,6 @@
 """vouch.delegate (the one-call helper) can pass a grant on: with ``parent=``
 it issues a sub-grant that names its parent by digest, and
-``vouch.grant_chain`` gives the delegatee the chain to hand on."""
+``vouch.delegation.grants`` gives the delegatee the chain to hand on."""
 
 from __future__ import annotations
 

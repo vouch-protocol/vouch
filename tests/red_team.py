@@ -15,7 +15,8 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from jwcrypto import jwk
 
-from vouch import Signer, Verifier, Auditor, generate_identity
+from vouch import Signer, Verifier, generate_identity
+from vouch.profiles.reputation.auditor import Auditor
 
 
 def _ed_pub(public_key_jwk: str) -> Ed25519PublicKey:

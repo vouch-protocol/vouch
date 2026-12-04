@@ -8,7 +8,7 @@ import os
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     BlackBoxLog,
     TrustPolicy,
     build_accept,
@@ -25,7 +25,7 @@ from vouch.robotics import (
     verify_killswitch_credential,
     verify_passport,
 )
-from vouch.robotics.handshake import HandshakeError
+from vouch.profiles.robotics.handshake import HandshakeError
 
 
 def _robot(domain):
@@ -43,25 +43,22 @@ class TestHandshake:
         accept = build_accept(
             b,
             hello=hello,
-            hello_public_key=a_kp.public_key_jwk,
+            hello_public_key={a_kp.did: a_kp.public_key_jwk},
             policy=policy_b,
             offered_scope=["carry", "scan", "weld"],
         )
-        ok, session = verify_accept(accept, b_kp.public_key_jwk, expected_nonce=hello["nonce"])
+        ok, session = verify_accept(
+            accept,
+            {b_kp.did: b_kp.public_key_jwk},
+            hello=hello,
+            policy=TrustPolicy(trusted_domains={"robot-b.example.com"}),
+        )
         assert ok is True
         # Bounded scope is the intersection.
         assert session.scope == ["carry", "scan"]
 
         confirm = build_confirm(a, session=session)
-        assert (
-            verify_confirm(
-                confirm,
-                a_kp.public_key_jwk,
-                session_id=session.session_id,
-                expected_nonce=session.nonce,
-            )
-            is True
-        )
+        assert verify_confirm(confirm, {a_kp.did: a_kp.public_key_jwk}, accept=accept) is True
 
     def test_untrusted_domain_refused(self):
         a_kp, a = _robot("stranger.example.com")
@@ -72,7 +69,7 @@ class TestHandshake:
             build_accept(
                 b,
                 hello=hello,
-                hello_public_key=a_kp.public_key_jwk,
+                hello_public_key={a_kp.did: a_kp.public_key_jwk},
                 policy=policy_b,
                 offered_scope=["lift"],
             )
@@ -80,15 +77,17 @@ class TestHandshake:
     def test_nonce_must_echo(self):
         a_kp, a = _robot("robot-a.example.com")
         b_kp, b = _robot("robot-b.example.com")
-        hello = build_hello(a, proposed_scope=["lift"])
+        hello = build_hello(a, proposed_scope=["lift"], peer_did=b_kp.did)
         accept = build_accept(
             b,
             hello=hello,
-            hello_public_key=a_kp.public_key_jwk,
+            hello_public_key={a_kp.did: a_kp.public_key_jwk},
             policy=TrustPolicy(accept_unknown=True),
             offered_scope=["lift"],
         )
-        ok, _ = verify_accept(accept, b_kp.public_key_jwk, expected_nonce="wrong-nonce")
+        ok, _ = verify_accept(
+            accept, {b_kp.did: b_kp.public_key_jwk}, hello=hello, expected_nonce="wrong-nonce"
+        )
         assert ok is False
 
 
@@ -109,7 +108,7 @@ class TestBlackBox:
     def test_wrong_key_fails_to_open(self):
         log = BlackBoxLog(key=os.urandom(32))
         log.append("MOTION", {"x": 1})
-        from vouch.robotics.blackbox import BlackBoxError
+        from vouch.profiles.robotics.blackbox import BlackBoxError
 
         with pytest.raises(BlackBoxError):
             open_entry(log.entries()[0], os.urandom(32))
@@ -134,7 +133,7 @@ class TestKillSwitch:
         )
         assert "KillSwitchCredential" in cred["type"]
         ok, subject = verify_killswitch_credential(
-            cred, kp.public_key_jwk, trusted_authorities={authority.get_did()}
+            cred, {kp.did: kp.public_key_jwk}, trusted_authorities={authority.get_did()}
         )
         assert ok is True
         assert subject["command"] == "emergency_stop"
@@ -143,7 +142,7 @@ class TestKillSwitch:
         kp, attacker = _robot("attacker.example.com")
         cred = build_killswitch_credential(attacker, target="did:web:robot", reason="x")
         ok, _ = verify_killswitch_credential(
-            cred, kp.public_key_jwk, trusted_authorities={"did:web:real-authority"}
+            cred, {kp.did: kp.public_key_jwk}, trusted_authorities={"did:web:real-authority"}
         )
         assert ok is False
 
@@ -165,7 +164,7 @@ class TestPassport:
         assert uri.startswith("vouch-passport:u")
         assert decode_passport(uri)["credentialSubject"]["model"] == "AR-7"
 
-        ok, summary = verify_passport(uri, kp.public_key_jwk)
+        ok, summary = verify_passport(uri, {kp.did: kp.public_key_jwk})
         assert ok is True
         assert summary["owner"] == "did:web:owner.example.com"
         assert summary["status"] == "active"
@@ -182,5 +181,5 @@ class TestPassport:
             authorized_actions=["carry"],
         )
         passport["credentialSubject"]["authorizedActions"] = ["carry", "weld", "drive"]
-        ok, _ = verify_passport(passport, kp.public_key_jwk)
+        ok, _ = verify_passport(passport, {kp.did: kp.public_key_jwk})
         assert ok is False

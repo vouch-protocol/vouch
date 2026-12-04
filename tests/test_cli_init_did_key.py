@@ -5,7 +5,7 @@ A did:key carries its own public key, so what it signs verifies offline with
 nothing hosted. These tests cover the new default, the keystore file naming and
 lookup for a did:key, `vouch whoami`, `vouch did-document`, and the commands
 that build on the saved identity: `vouch sign`, `vouch delegate`,
-`vouch verify`, the Python sidecar and `vouch init --add-post-quantum-key`.
+`vouch verify`, the sidecar and `vouch init --add-post-quantum-key`.
 """
 
 from __future__ import annotations
@@ -20,9 +20,10 @@ import types
 import pytest
 
 import vouch
-from vouch import cli, sidecar
+from vouch import cli
+import _go_sidecar  # noqa: E402
 from vouch.agent import _did_key_from_pub_jwk
-from vouch.did_web import DIDDocument
+from vouch.did.web import DIDDocument
 from vouch.keys import MLDSA44, KeyManager, generate_identity
 from vouch.signer import Signer
 from vouch.verifier import verify as resolve_and_verify
@@ -46,7 +47,7 @@ def temp_keystore(tmp_path, monkeypatch):
         "VOUCH_KEY_PASSWORD",
         "VOUCH_KEYSTORE",
         "VOUCH_TRUSTED_ROOTS",
-        sidecar.SEED_ENV,
+        "VOUCH_ED25519_SEED",
     ):
         monkeypatch.delenv(name, raising=False)
     return keystore
@@ -139,7 +140,7 @@ def test_init_with_a_path_domain_names_the_path_url(temp_keystore, capsys):
 
 def _exports(out):
     did = re.search(r"export VOUCH_DID='([^']+)'", out).group(1)
-    private = re.search(r"export VOUCH_PRIVATE_KEY='([^']+)'", out).group(1)
+    private = re.search(r"export VOUCH_KEY='([^']+)'", out).group(1)
     return did, private
 
 
@@ -154,7 +155,7 @@ def test_init_env_without_domain_creates_saves_and_prints_a_did_key(temp_keystor
     # Only the two export lines go to stdout, so `eval "$(vouch init --env)"` works.
     assert captured.out.splitlines() == [
         f"export VOUCH_DID='{did}'",
-        f"export VOUCH_PRIVATE_KEY='{private}'",
+        f"export VOUCH_KEY='{private}'",
     ]
     # The identity is saved, and the printed key is the saved key.
     data, path = _only_identity(temp_keystore)
@@ -184,12 +185,12 @@ def test_init_env_signs_with_the_key_verify_uses(temp_keystore, capsys, monkeypa
     assert _init("agent.example.org", env=True) == 0
     did, private = _exports(capsys.readouterr().out)
     monkeypatch.setenv("VOUCH_DID", did)
-    monkeypatch.setenv("VOUCH_PRIVATE_KEY", private)
+    monkeypatch.setenv("VOUCH_KEY", private)
     assert cli.cmd_sign(_sign_args('{"action":"read","target":"calendar","resource":"x"}')) == 0
     captured = capsys.readouterr()
     assert "Warning" not in captured.err
     token = captured.out.strip()
-    monkeypatch.delenv("VOUCH_PRIVATE_KEY")
+    monkeypatch.delenv("VOUCH_KEY")
     assert cli.cmd_verify(types.SimpleNamespace(token=token, key=None, json=False)) == 0
     assert "Key from your local keystore for did:web:agent.example.org" in capsys.readouterr().out
 
@@ -236,7 +237,7 @@ def test_init_env_opens_a_locked_identity_with_the_passphrase(temp_keystore, cap
     assert _init(env=True) == 1
     captured = capsys.readouterr()
     assert captured.out == "" and "VOUCH_KEY_PASSPHRASE" in captured.err
-    for name in ("VOUCH_KEY_PASSPHRASE", "VOUCH_KEY_PASSWORD"):
+    for name in ("VOUCH_KEY_PASSPHRASE",):
         monkeypatch.setenv(name, "correct horse")
         assert _init(env=True) == 0
         saved = KeyManager().load_identity(keys.did, "correct horse").private_key_jwk
@@ -395,9 +396,9 @@ def test_whoami_follows_vouch_did(temp_keystore, capsys, monkeypatch):
 
 def test_whoami_with_an_environment_key(temp_keystore, capsys, monkeypatch):
     keys = cli._new_did_key_identity(post_quantum=False)
-    monkeypatch.setenv("VOUCH_PRIVATE_KEY", keys.private_key_jwk)
-    rc, _, err = _whoami(capsys)
-    assert rc == 1 and "VOUCH_DID" in err
+    monkeypatch.setenv("VOUCH_KEY", keys.private_key_jwk)
+    # Without VOUCH_DID the key's own did:key is the identity.
+    assert _whoami(capsys)[:2] == (0, keys.did + "\n")
     monkeypatch.setenv("VOUCH_DID", keys.did)
     assert _whoami(capsys)[:2] == (0, keys.did + "\n")
 
@@ -416,7 +417,7 @@ def _did_document(capsys, did=None, out=None, post_quantum=False):
 def _serve(monkeypatch, document):
     """Serve ``document`` as the did:web resolver would fetch it."""
     parsed = DIDDocument.from_json(document)
-    monkeypatch.setattr("vouch.did_web._fetch_document", lambda did, timeout, verify_ssl: parsed)
+    monkeypatch.setattr("vouch.did.web._fetch_document", lambda did, timeout, verify_ssl: parsed)
 
 
 def _signed_by(did, hybrid=False):
@@ -626,25 +627,20 @@ def test_delegate_and_sign_under_a_did_key_grant(temp_keystore, capsys, tmp_path
     assert not valid
 
 
-def test_sidecar_signs_as_the_saved_did_key(temp_keystore, capsys):
+def test_sidecar_signs_as_the_saved_did_key(temp_keystore, tmp_path, capsys):
     assert _init() == 0
     did = _only_identity(temp_keystore)[0]["id"]
-    identity = sidecar.resolve_identity(environ={})
-    assert identity.did == did and identity.source == sidecar.KEY_FROM_KEYSTORE
-    assert identity.mldsa44 is not None  # the post-quantum key vouch init saved
-
-    signer = vouch.Signer(private_key=identity.private_jwk, did=identity.did)
-    sc = sidecar.Sidecar(signer, sidecar.SidecarConfig(did=identity.did))
-    response = sc.handle(
-        "POST",
-        "/sign",
-        {"Host": "127.0.0.1", "Content-Type": "application/json"},
-        json.dumps(
-            {"intent": {"action": "read", "target": "calendar", "resource": "calendar/alice"}}
-        ).encode(),
-    )
-    assert response.status == 200
-    credential = json.loads(response.body)
+    home = _go_sidecar.home_with_keystore(str(tmp_path / "home"), str(temp_keystore))
+    with _go_sidecar.running([], home) as url:
+        health = _go_sidecar.get(url, "/health")
+        status, credential = _go_sidecar.post(
+            url,
+            "/sign",
+            {"intent": {"action": "read", "target": "calendar", "resource": "calendar/alice"}},
+        )
+    assert health["did"] == did and health["key"] == "keystore"
+    assert health["postQuantumKey"] == "saved"  # the post-quantum key vouch init saved
+    assert status == 200
     valid, passport = resolve_and_verify(credential, allow_did_resolution=False, replay_store=False)
     assert valid and passport.iss == did
 
@@ -665,7 +661,7 @@ class _BrokenKeyring:
 
 @pytest.fixture
 def broken_keyring(monkeypatch):
-    from vouch import keystore
+    from vouch.keys import store as keystore
 
     monkeypatch.setattr(keystore, "KeyringKeyStore", _BrokenKeyring)
     return _BrokenKeyring
@@ -680,10 +676,10 @@ def test_agent_with_a_password_saves_a_file_when_the_keyring_cannot(temp_keystor
     assert km.load_identity(agent.did, "correct horse").did == agent.did
 
 
-def test_agent_with_vouch_key_password_saves_a_file_when_the_keyring_cannot(
+def test_agent_with_vouch_key_passphrase_saves_a_file_when_the_keyring_cannot(
     temp_keystore, broken_keyring, monkeypatch
 ):
-    monkeypatch.setenv("VOUCH_KEY_PASSWORD", "correct horse")
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", "correct horse")
     agent = vouch.Agent()
     assert KeyManager().is_locked(agent.did)
 
@@ -698,13 +694,15 @@ def test_agent_without_a_password_keeps_the_identity_in_memory(
 
 
 def test_agent_keeps_an_explicit_keyring_choice(temp_keystore, broken_keyring, monkeypatch):
-    monkeypatch.setenv("VOUCH_KEYSTORE", "keyring")
+    monkeypatch.setenv("VOUCH_KEY", "keyring:did:web:agent.example.org")
     vouch.Agent(password="correct horse")
     assert KeyManager().list_identities() == []
 
 
-def test_agent_saved_to_a_file_is_found_by_whoami(temp_keystore, capsys, monkeypatch):
-    monkeypatch.setenv("VOUCH_KEYSTORE", "file")
+def test_agent_saved_to_a_file_is_found_by_whoami(
+    temp_keystore, broken_keyring, capsys, monkeypatch
+):
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", "correct horse")
     agent = vouch.Agent()
     assert os.path.basename(KeyManager()._get_filename(agent.did)).startswith("did-key-")
     rc, out, _ = _whoami(capsys)
@@ -717,9 +715,9 @@ def test_agent_saved_to_a_file_is_found_by_whoami(temp_keystore, capsys, monkeyp
 
 
 def _printed_snippet(out):
-    """The protect() lines vouch init prints, as a script."""
+    """The sign_tools() lines vouch init prints, as a script."""
     lines = out.splitlines()
-    start = next(i for i, line in enumerate(lines) if "from vouch import protect" in line)
+    start = next(i for i, line in enumerate(lines) if "from vouch import sign_tools" in line)
     code = []
     for line in lines[start:]:
         if line and not line.startswith("    "):
@@ -736,7 +734,7 @@ def test_init_prints_a_protect_snippet_that_runs(temp_keystore, capsys, tmp_path
     out = capsys.readouterr().out
     did = _only_identity(temp_keystore)[0]["id"]
     assert "vouch.json" not in out
-    assert "(protect() finds this identity in your keystore: no wiring needed)" in out
+    assert "(sign_tools() finds this identity in your keystore: no wiring needed)" in out
     script = tmp_path / "snippet.py"
     script.write_text(_printed_snippet(out))
     # The snippet, as printed, signs as the saved identity.

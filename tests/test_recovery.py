@@ -1,5 +1,5 @@
 """
-Tests for root-identity recovery by Shamir secret sharing (vouch.recovery).
+Tests for root-identity recovery by Shamir secret sharing (vouch.identity.recovery).
 
 The model: split a root identity's seed into n shares so any t reconstruct it and
 fewer reveal nothing. Recovery rebuilds the exact same key (the seed is
@@ -14,16 +14,9 @@ import os
 import pytest
 
 from vouch.keys import IdentityError, KeyManager
-from vouch.recovery import SHARE_PREFIX
-from vouch import (
-    Verifier,
-    combine_shares,
-    generate_identity,
-    recover_identity,
-    split_identity,
-    split_secret,
-    Signer,
-)
+from vouch.identity.recovery import SHARE_PREFIX
+from vouch import Verifier, generate_identity, Signer
+from vouch.identity.recovery import combine_shares, recover_identity, split_identity, split_secret
 
 
 # ---------------------------------------------------------------------------
@@ -240,7 +233,7 @@ def test_split_refuses_what_recovery_would_refuse():
 
 
 def test_post_quantum_key_is_checked_and_backed_up_without_pqcrypto(monkeypatch):
-    from vouch import data_integrity_hybrid
+    from vouch.crypto import data_integrity_hybrid
 
     keys = _pq_identity()
 

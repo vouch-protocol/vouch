@@ -14,7 +14,7 @@ import json
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.transport import (
+from vouch.profiles.transport import (
     RendezvousChannel,
     RendezvousRegistry,
     RouteRecord,
@@ -23,8 +23,8 @@ from vouch.transport import (
     route_fingerprint,
     udna_address,
 )
-from vouch.transport.did_key import did_key_from_public_jwk
-from vouch.transport.rendezvous import _format_iso8601, _now
+from vouch.did.key import did_key_from_public_jwk
+from vouch.profiles.transport.rendezvous import _format_iso8601, _now
 from datetime import timedelta
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey

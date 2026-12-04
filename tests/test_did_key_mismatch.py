@@ -77,7 +77,7 @@ def keystore(tmp_path, monkeypatch):
     monkeypatch.setattr(
         KeyManager, "__init__", lambda self, key_dir=str(folder): orig_init(self, str(folder))
     )
-    for name in ("VOUCH_PRIVATE_KEY", "VOUCH_DID", "VOUCH_AUTO_IDENTITY"):
+    for name in ("VOUCH_KEY", "VOUCH_DID"):
         monkeypatch.delenv(name, raising=False)
     autosign.reset_default_signer()
     yield folder
@@ -89,11 +89,11 @@ def test_resolve_signer_refuses_and_never_falls_back(keystore, monkeypatch, capl
     KeyManager().save_identity(saved)  # a usable identity it must not fall back to
     other = generate_identity()
     monkeypatch.setenv("VOUCH_DID", saved.did)
-    monkeypatch.setenv("VOUCH_PRIVATE_KEY", other.private_key_jwk)
+    monkeypatch.setenv("VOUCH_KEY", other.private_key_jwk)
 
     assert autosign.resolve_signer() is None
     assert autosign.identity_problem() == (
-        "VOUCH_PRIVATE_KEY and VOUCH_DID cannot sign: " + _mismatch_message(saved.did, other.did)
+        "VOUCH_KEY and VOUCH_DID cannot sign: " + _mismatch_message(saved.did, other.did)
     )
 
 
@@ -151,12 +151,12 @@ def test_cli_sign_and_delegate_refuse_a_did_key_of_another_key(tmp_path, vouch_c
     mine, other = generate_identity(), generate_identity()
     delegate = ["--to", generate_identity().did, "--action", "read", "--resource", "calendar"]
 
-    from_env = {"VOUCH_DID": mine.did, "VOUCH_PRIVATE_KEY": other.private_key_jwk}
+    from_env = {"VOUCH_DID": mine.did, "VOUCH_KEY": other.private_key_jwk}
     signed = _run(vouch_command, home, "sign", "--json", json.dumps(INTENT), env=from_env)
     assert signed.returncode == 1 and signed.stdout == ""
     assert signed.stderr.strip() == (
         f"Error: VOUCH_DID {mine.did} is the did:key of a different key; the key in "
-        f"VOUCH_PRIVATE_KEY has the did:key {other.did}. A did:key names its own key, so "
+        f"VOUCH_KEY has the did:key {other.did}. A did:key names its own key, so "
         "everything signed with another key fails to verify."
     )
     granted = _run(vouch_command, home, "delegate", *delegate, env=from_env)
@@ -179,7 +179,7 @@ def test_cli_sign_and_delegate_refuse_a_did_key_of_another_key(tmp_path, vouch_c
         "sign",
         "--json",
         json.dumps(INTENT),
-        env={"VOUCH_DID": mine.did, "VOUCH_PRIVATE_KEY": mine.private_key_jwk},
+        env={"VOUCH_DID": mine.did, "VOUCH_KEY": mine.private_key_jwk},
     )
     assert ok.returncode == 0, ok.stderr
     assert json.loads(ok.stdout)["issuer"] == mine.did
