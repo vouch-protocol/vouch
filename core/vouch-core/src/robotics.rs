@@ -16,6 +16,9 @@
 //! bytes. Timestamps are caller-supplied, matching the rest of the core, so the
 //! output is reproducible and the wrappers control the clock.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use serde_json::{json, Map, Value};
 
 use crate::data_integrity::{self, BuildProofOptions};
@@ -26,12 +29,12 @@ use crate::robotics_verify::{self as rv, Keys, VerifyOptions, Window};
 use crate::root_of_trust::{self, ACTION_ISSUE_ROBOT_IDENTITY};
 use crate::{hybrid, jcs, multikey};
 
+use crate::collections::HashSet;
 use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
 
 pub const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
 pub const VOUCH_CONTEXT_V1: &str = "https://vouch-protocol.com/contexts/v1";
@@ -1022,7 +1025,7 @@ pub struct BoundedSession {
 fn did_web_domain(did: &str) -> Option<String> {
     if crate::did_webvh::is_did_webvh(did) {
         return crate::did_webvh::parse(did).ok().map(|parsed| {
-            std::iter::once(parsed.host)
+            core::iter::once(parsed.host)
                 .chain(parsed.path)
                 .collect::<Vec<_>>()
                 .join(":")
@@ -1524,7 +1527,7 @@ pub fn blackbox_append_entry_with_nonce(
         Some(n) if n.len() == 12 => nonce.copy_from_slice(n),
         Some(_) => return Err(CoreError::Crypto("black box nonce must be 12 bytes".into())),
         None => {
-            getrandom::getrandom(&mut nonce).map_err(|e| CoreError::Crypto(format!("rng: {e}")))?
+            crate::random::fill(&mut nonce).map_err(|e| CoreError::Crypto(format!("rng: {e}")))?
         }
     }
     let plaintext = jcs::canonicalize(payload);
@@ -3842,7 +3845,7 @@ pub fn verify_action_authorization_with(
         return Err(CoreError::Json("threshold must be at least 1".into()));
     }
     let now = rv::require_now(now_iso)?;
-    let map: std::collections::BTreeMap<String, Vec<u8>> =
+    let map: alloc::collections::BTreeMap<String, Vec<u8>> =
         Keys::map_of(approver_keys.iter().map(|k| (k.did.clone(), &k.public_key)));
     let keys = Keys::Map(&map);
 
@@ -3853,8 +3856,8 @@ pub fn verify_action_authorization_with(
         trusted_issuers: approver_set,
         ..VerifyOptions::window(Window::Required)
     };
-    let mut latest: std::collections::BTreeMap<String, (i128, bool)> =
-        std::collections::BTreeMap::new();
+    let mut latest: alloc::collections::BTreeMap<String, (i128, bool)> =
+        alloc::collections::BTreeMap::new();
     for approval in approvals {
         let mut early = false;
         let v = match rv::verify_robotics_credential(
@@ -5313,7 +5316,7 @@ pub fn resolve_mldsa44_public(mldsa44_public_key: &[u8]) -> Result<Vec<u8>> {
     if mldsa44_public_key.len() == MLDSA44_PUBLIC_LEN {
         return Ok(mldsa44_public_key.to_vec());
     }
-    let s = std::str::from_utf8(mldsa44_public_key).map_err(|_| {
+    let s = core::str::from_utf8(mldsa44_public_key).map_err(|_| {
         CoreError::InvalidMultikey("ML-DSA-44 key must be raw bytes or a Multikey string".into())
     })?;
     mldsa44_public_from_multikey(s)
@@ -5418,7 +5421,7 @@ pub fn build_embodiment(agent_seed: &[u8], params: &BuildEmbodiment) -> Result<V
 pub fn verify_embodiment(
     credential: &Value,
     agent_keys: Keys<'_>,
-    body_hardware_roots: Option<&std::collections::BTreeMap<String, String>>,
+    body_hardware_roots: Option<&alloc::collections::BTreeMap<String, String>>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
     let v = match bound(
@@ -5456,7 +5459,7 @@ pub fn verify_continuity_chain(
     embodiments: &[Value],
     agent_keys: Keys<'_>,
     origin_body: Option<&str>,
-    body_hardware_roots: Option<&std::collections::BTreeMap<String, String>>,
+    body_hardware_roots: Option<&alloc::collections::BTreeMap<String, String>>,
     now_iso: &str,
 ) -> Result<(bool, Option<String>)> {
     rv::require_now(now_iso)?;
@@ -5787,13 +5790,13 @@ pub fn check_no_fork_segment(progress: &mut ForkProgress, embodiments: &[Value])
 fn first_forked_index(windows: &[(String, i128, Option<i128>)]) -> Option<usize> {
     let mut times: Vec<i128> = windows
         .iter()
-        .flat_map(|(_, s, e)| std::iter::once(*s).chain(*e))
+        .flat_map(|(_, s, e)| core::iter::once(*s).chain(*e))
         .collect();
     times.sort_unstable();
     times.dedup();
     let size = times.len();
     let rank = |t: i128| times.binary_search(&t).expect("every time is ranked") as i64;
-    let mut body_ids: std::collections::HashMap<&str, i64> = std::collections::HashMap::new();
+    let mut body_ids: crate::collections::HashMap<&str, i64> = crate::collections::HashMap::new();
     let ranked: Vec<(i64, i64, i64)> = windows
         .iter()
         .map(|(b, s, e)| {
@@ -5858,8 +5861,8 @@ impl TopTwo {
             if end > self.other_end {
                 self.other_end = end;
                 if self.other_end > self.end {
-                    std::mem::swap(&mut self.end, &mut self.other_end);
-                    std::mem::swap(&mut self.body, &mut self.other_body);
+                    core::mem::swap(&mut self.end, &mut self.other_end);
+                    core::mem::swap(&mut self.body, &mut self.other_body);
                 }
             }
         } else if end > self.end {
@@ -7441,6 +7444,7 @@ mod tests {
     const PY_HALOS_ROBOT_PUB: &str = "bnoc3Smwt4_ROvTFWY_v9O8qlxZuPKby5Pv8zYBQW_E";
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn build_verify_safety_evidence_roundtrip() {
         let robot_seed = [5u8; 32];
         let robot_kp = Ed25519KeyPair::from_seed(&robot_seed);
@@ -8015,6 +8019,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn blackbox_append_open_and_chain() {
         let key = [0x11u8; 32];
         let mut log = BlackBoxLog::new(&key, None).unwrap();
@@ -8430,6 +8435,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs gzip (std)")]
     fn attach_and_check_credential_status() {
         let seed = [23u8; 32];
         let kp = Ed25519KeyPair::from_seed(&seed);
@@ -9236,7 +9242,7 @@ mod tests {
 
         // A gap (link two without link one) breaks the toOwner -> fromOwner join.
         let (gap, _) = verify_custody_chain(
-            std::slice::from_ref(&t2),
+            core::slice::from_ref(&t2),
             &keys,
             "did:web:robot.example.com",
             Some(owner_a),
@@ -9445,7 +9451,7 @@ mod tests {
                 "motionDigest": {"withinEnvelope": false, "samples": 120}
             }
         });
-        let report = check_conformance(std::slice::from_ref(&breaching), "iso-ts-15066").unwrap();
+        let report = check_conformance(core::slice::from_ref(&breaching), "iso-ts-15066").unwrap();
         let monitoring = report["requirements"]
             .as_array()
             .unwrap()
@@ -9675,6 +9681,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn pq_sign_verify_roundtrip_and_rejects() {
         let issuer = "did:web:robot.example.com";
         let seed = [21u8; 32];
@@ -9809,6 +9816,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn migrate_to_pq_resigns_classical_credential() {
         let issuer = "did:web:robot.example.com";
         let seed = [23u8; 32];
@@ -10517,7 +10525,7 @@ mod tests {
             &evidence,
             kd(&evidence, &robot_pub),
             Some(capture),
-            Some(std::slice::from_ref(&token)),
+            Some(core::slice::from_ref(&token)),
             Some(&keys),
             "2026-01-01T00:05:00Z",
         )
@@ -11061,7 +11069,7 @@ mod fork_check_tests {
             run(&list),
             (false, Some(("body-a".into(), "body-b".into())))
         );
-        assert!(began.elapsed() < std::time::Duration::from_secs(10));
+        assert!(began.elapsed() < core::time::Duration::from_secs(10));
 
         let clean: Vec<Value> = (0..n)
             .map(|i| {
@@ -11074,7 +11082,7 @@ mod fork_check_tests {
             .collect();
         let began = std::time::Instant::now();
         assert_eq!(run(&clean), (true, None));
-        assert!(began.elapsed() < std::time::Duration::from_secs(10));
+        assert!(began.elapsed() < core::time::Duration::from_secs(10));
     }
 
     #[test]

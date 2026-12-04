@@ -11,8 +11,11 @@
 //! Cross-implementation interop is REQUIRED: this MUST produce byte-identical
 //! output to the TypeScript and Python implementations for the same input.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use core::cmp::Ordering;
 use serde_json::Value;
-use std::cmp::Ordering;
 
 /// Canonicalize a JSON value to its RFC 8785 UTF-8 byte sequence (for hashing
 /// and signing).

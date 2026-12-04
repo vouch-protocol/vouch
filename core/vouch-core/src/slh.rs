@@ -14,7 +14,9 @@
 //! [`SlhDsa128KeyPair::sign_deterministic`] is the deterministic variant, for
 //! reproducible test vectors.
 
-use rand_core::OsRng;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use slh_dsa::signature::{Keypair, RandomizedSigner, Signer, Verifier};
 use slh_dsa::{Sha2_128s, Signature, SigningKey, VerifyingKey};
 
@@ -39,7 +41,7 @@ pub struct SlhDsa128KeyPair {
 impl SlhDsa128KeyPair {
     /// Generate a fresh key pair using the platform CSPRNG.
     pub fn generate() -> Result<Self> {
-        let sk = SigningKey::<Sha2_128s>::new(&mut OsRng);
+        let sk = SigningKey::<Sha2_128s>::new(&mut crate::random::rng()?);
         Self::from_signing_key(&sk)
     }
 
@@ -122,11 +124,12 @@ impl SlhDsa128KeyPair {
     /// Sign a message (pure SLH-DSA, empty context, hedged), returning the
     /// 7856-byte signature.
     pub fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
+        let mut rng = crate::random::rng()?;
         let sig = self
             .signing_key()?
-            .try_sign_with_rng(&mut OsRng, message)
+            .try_sign_with_rng(&mut rng, message)
             .map_err(|e| CoreError::Crypto(format!("slh-dsa sign: {e}")))?;
-        Ok(sig.to_vec())
+        Ok(sig.to_bytes().to_vec())
     }
 
     /// Sign a message with the deterministic variant (pure SLH-DSA, empty
@@ -137,7 +140,7 @@ impl SlhDsa128KeyPair {
             .signing_key()?
             .try_sign(message)
             .map_err(|e| CoreError::Crypto(format!("slh-dsa sign: {e}")))?;
-        Ok(sig.to_vec())
+        Ok(sig.to_bytes().to_vec())
     }
 }
 
@@ -297,6 +300,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn sizes_match_fips_205() {
         let kp = SlhDsa128KeyPair::generate().unwrap();
         assert_eq!(kp.public_key().len(), SLHDSA128_PUBLIC_LEN);
@@ -308,6 +312,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn sign_verify_tamper_wrong_key_truncated() {
         let kp = SlhDsa128KeyPair::generate().unwrap();
         let other = SlhDsa128KeyPair::generate().unwrap();
@@ -323,6 +328,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn hedged_signatures_differ_and_deterministic_ones_repeat() {
         let kp = SlhDsa128KeyPair::generate().unwrap();
         assert_ne!(kp.sign(b"m").unwrap(), kp.sign(b"m").unwrap());
@@ -332,6 +338,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn json_entry_points_round_trip() {
         let made = generate_json(&json!({})).unwrap();
         let secret = made["secretKey"].as_str().unwrap();
@@ -371,6 +378,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn import_refuses_a_pair_that_does_not_belong_together() {
         let kp = SlhDsa128KeyPair::generate().unwrap();
         let other = SlhDsa128KeyPair::generate().unwrap();

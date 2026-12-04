@@ -360,6 +360,7 @@ mod credentials_with_a_log {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "uses the system clock (std)")]
     fn the_key_comes_from_the_latest_verified_state() {
         let v = vector();
         let create = case(&v, "create");
@@ -386,6 +387,7 @@ mod credentials_with_a_log {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "uses the system clock (std)")]
     fn a_later_rotation_and_the_version_seen() {
         let v = vector();
         let update = case(&v, "update");
@@ -414,6 +416,7 @@ mod credentials_with_a_log {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "uses the system clock (std)")]
     fn a_deactivated_did_has_no_key() {
         let v = vector();
         let c = case(&v, "deactivated");
@@ -442,6 +445,7 @@ mod credentials_with_a_log {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "uses the system clock (std)")]
     fn a_published_mldsa44_key_requires_the_post_quantum_proof() {
         let v = vector();
         let c = case(&v, "ed25519-and-mldsa44-assertion-keys");
@@ -495,6 +499,7 @@ mod credentials_with_a_log {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "uses the system clock (std)")]
     fn only_a_did_webvh_issuer_takes_a_log() {
         let v = vector();
         let log = case(&v, "create")["log"].as_str().unwrap();
@@ -522,6 +527,7 @@ mod credentials_with_a_log {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "uses the system clock (std)")]
     fn the_json_request() {
         let v = vector();
         let create = case(&v, "create");
@@ -591,6 +597,7 @@ mod credentials_with_a_log {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "uses the system clock (std)")]
     fn logs_are_checked_against_the_system_clock_not_the_credentials_now() {
         let v = vector();
         let create = case(&v, "create");
@@ -726,6 +733,7 @@ mod credentials_with_a_log {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "uses the system clock (std)")]
     fn a_did_webvh_grant_issuer_takes_its_keys_from_its_log() {
         let v = vector();
         let create = case(&v, "create");
@@ -817,6 +825,7 @@ mod credentials_with_a_log {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "uses the system clock (std)")]
     fn grant_keys_never_make_a_trusted_root() {
         let v = vector();
         let create = case(&v, "create");
@@ -869,6 +878,7 @@ mod credentials_with_a_log {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "uses the system clock (std)")]
     fn a_grant_issuer_that_publishes_an_mldsa44_key_must_sign_post_quantum() {
         let v = vector();
         let c = case(&v, "ed25519-and-mldsa44-assertion-keys");
@@ -925,6 +935,7 @@ mod credentials_with_a_log {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "uses the system clock (std)")]
     fn the_did_webvh_request_takes_grant_logs_too() {
         // A did:webvh issuer whose chain starts at another did:webvh DID.
         let v = vector();

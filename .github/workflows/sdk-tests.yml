@@ -52,6 +52,29 @@ jobs:
       - name: Build the WebAssembly facade
         run: cargo build --manifest-path core/wasm/Cargo.toml --target wasm32-unknown-unknown
 
+  microcontrollers:
+    name: Rust core without std (microcontrollers)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv6m-none-eabi, riscv32imc-unknown-none-elf
+      - name: Build the core for the Raspberry Pi Pico (RP2040, Cortex-M0+)
+        run: cargo build --release --manifest-path core/vouch-core/Cargo.toml --no-default-features --features alloc --target thumbv6m-none-eabi
+      - name: Build the core for the ESP32-C3 (RISC-V)
+        run: cargo build --release --manifest-path core/vouch-core/Cargo.toml --no-default-features --features alloc --target riscv32imc-unknown-none-elf
+      - name: Link the verify example for both boards and print its size
+        run: |
+          for target in thumbv6m-none-eabi riscv32imc-unknown-none-elf; do
+            cargo build --release --manifest-path core/embedded-verify/Cargo.toml --target "$target"
+            size -A "core/embedded-verify/target/$target/release/vouch-core-embedded-verify"
+          done
+      # The same tests and shared vectors as the default build, against the
+      # library compiled without std.
+      - name: Test the core without std on the host
+        run: cargo test --manifest-path core/vouch-core/Cargo.toml --no-default-features --features alloc
+
   typescript:
     name: TypeScript SDK
     runs-on: ubuntu-latest

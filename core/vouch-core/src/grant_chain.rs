@@ -50,7 +50,10 @@
 //! Anything else carries `links` as its `delegationChain`. Hand the delegatee
 //! of a new sub-grant [`grant_chain`]`(parent, sub_grant)`.
 
-use std::fmt;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use core::fmt;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::{json, Map, Value};
@@ -94,7 +97,7 @@ impl fmt::Display for GrantDigestError {
     }
 }
 
-impl std::error::Error for GrantDigestError {}
+impl core::error::Error for GrantDigestError {}
 
 impl From<GrantDigestError> for CoreError {
     fn from(e: GrantDigestError) -> Self {
@@ -113,7 +116,7 @@ impl fmt::Display for GrantChainError {
     }
 }
 
-impl std::error::Error for GrantChainError {}
+impl core::error::Error for GrantChainError {}
 
 impl From<GrantChainError> for CoreError {
     fn from(e: GrantChainError) -> Self {
@@ -1179,7 +1182,7 @@ mod tests {
             Some((1, REASON_MALFORMED))
         );
         assert_eq!(
-            presented_chain_problem(std::slice::from_ref(&bad)),
+            presented_chain_problem(core::slice::from_ref(&bad)),
             Some((0, REASON_MALFORMED))
         );
         // Credentials without a binding are read as before.
@@ -1388,6 +1391,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(feature = "std"),
+        ignore = "member order follows insertion only with std"
+    )]
     fn grant_chains_for_signing() {
         let g = flat3();
         let leaf_intent = json!({"action": "read", "target": "t", "resource": "https://x/a"});
@@ -1792,7 +1799,7 @@ mod tests {
         let leaf = json!({"action": "read", "target": "t", "resource": "https://x/a"});
         let mut root = grant("did:web:root", "did:web:a", json!({}));
         root["issuer"] = json!({"id": "did:web:root", "name": "Root"});
-        let links = check_grant_chain(std::slice::from_ref(&root), &leaf).unwrap();
+        let links = check_grant_chain(core::slice::from_ref(&root), &leaf).unwrap();
         assert_eq!(links[0]["issuer"], json!("did:web:root"));
         assert_eq!(links[0]["parentCredential"], root);
         assert_eq!(chain_binding_problem(&links), None);
@@ -1800,7 +1807,7 @@ mod tests {
         let mut odd = root.clone();
         odd["issuer"] = json!(42);
         assert_eq!(
-            chain_links(std::slice::from_ref(&odd), &leaf).unwrap()[0]["issuer"],
+            chain_links(core::slice::from_ref(&odd), &leaf).unwrap()[0]["issuer"],
             json!("")
         );
     }

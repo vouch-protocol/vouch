@@ -22,6 +22,9 @@
     clippy::implicit_saturating_sub
 )]
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 const MIN_MATCH: usize = 3;
 const MAX_MATCH: usize = 258;
 const W_SIZE: usize = 1 << 15;
@@ -954,9 +957,13 @@ pub fn deflate_raw(input: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "std")]
     use flate2::{Decompress, FlushDecompress};
     use sha2::{Digest, Sha256};
 
+    // The inflater is flate2, part of the std build only. The bytes are
+    // checked against zlib's in both builds.
+    #[cfg(feature = "std")]
     fn inflate(data: &[u8], size: usize) -> Vec<u8> {
         let mut d = Decompress::new(false);
         let mut out = Vec::with_capacity(size + 16);
@@ -1005,6 +1012,7 @@ mod tests {
             let packed = deflate_raw(&input);
             assert_eq!(packed.len(), len);
             assert_eq!(hex::encode(Sha256::digest(&packed)), digest);
+            #[cfg(feature = "std")]
             assert_eq!(inflate(&packed, input.len()), input);
         }
     }

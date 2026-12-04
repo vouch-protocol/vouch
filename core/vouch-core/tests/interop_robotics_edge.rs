@@ -2,6 +2,8 @@
 //! facade, called by name with the Python reference's inputs, must return the
 //! Python reference's result (signed credentials byte for byte).
 
+mod common;
+
 use serde_json::Value;
 use vouch_core::robotics_json as rj;
 
@@ -155,6 +157,7 @@ fn edge_vector_matches_python() {
         );
         let got: Value = match got {
             Ok(s) => serde_json::from_str(&s).unwrap(),
+            Err(e) if common::needs_std(&e.to_string()) => continue,
             Err(e) => {
                 failures.push(format!("{name}: error {e}"));
                 continue;

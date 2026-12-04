@@ -5,6 +5,9 @@
 //! caller supplies the credential id and the validity window (the SDK/wrapper
 //! computes them); verification takes the current instant as a parameter.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use serde_json::{json, Map, Value};
 
 use crate::data_integrity::{self, BuildProofOptions};
@@ -614,13 +617,13 @@ pub struct DidWebvhVerifyOutcome {
     /// The issuer's log: its latest versionId (remember it as the version
     /// seen for this DID), or why it was refused (then the proof is not
     /// valid).
-    pub log: std::result::Result<String, crate::did_webvh::DidWebvhError>,
+    pub log: core::result::Result<String, crate::did_webvh::DidWebvhError>,
     /// The logs of the grant issuers the delegation chain needed, by DID, as
     /// [`crate::did_webvh::LogSet::outcomes`] reports them (the issuer's own
     /// log is in `log`).
-    pub grant_logs: std::collections::BTreeMap<
+    pub grant_logs: alloc::collections::BTreeMap<
         String,
-        std::result::Result<String, crate::did_webvh::DidWebvhError>,
+        core::result::Result<String, crate::did_webvh::DidWebvhError>,
     >,
 }
 
@@ -984,6 +987,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(feature = "std"),
+        ignore = "member order follows insertion only with std"
+    )]
     fn sub_grant_names_its_parent_one_way_only() {
         let digest = "uEiCJcGBDXiN3XLgg5yQXBbX0UV019vMoX1n9_Ttuka1VAQ";
         let sub = build_sub_grant(&opts(), digest).unwrap();
@@ -1322,6 +1329,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn every_proof_shape_through_one_verifier() {
         use crate::delegation::ChainOptions;
         let seed = [5u8; 32];

@@ -16,6 +16,9 @@
 //! `test-vectors/heartbeat-equivocation/`. The validator's lineage registry
 //! and the agent's lineage store live in the reference only.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use serde_json::{Map, Value};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -498,7 +501,7 @@ pub fn rules_json(request: &Value) -> crate::error::Result<Value> {
             let key = public_key_from_text(&text("publicKey")).unwrap_or_default();
             let found = proof_applies_to(&items, &text("did"), &key);
             json!(found
-                .and_then(|p| items.iter().position(|q| std::ptr::eq(q, p)))
+                .and_then(|p| items.iter().position(|q| core::ptr::eq(q, p)))
                 .map_or(-1, |i| i as i64))
         }
         other => {

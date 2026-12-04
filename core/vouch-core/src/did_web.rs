@@ -5,6 +5,9 @@
 //! The core never fetches a DID document; these rules only decide whether an
 //! identifier is well formed and which DID a trusted root names.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use crate::error::{CoreError, Result};
 
 /// A did:web identifier split into its host, optional port and path segments.

@@ -15,6 +15,9 @@
 //! inside the near-human envelope; the recipient signs an acknowledgement bound
 //! to that one handover by its proof value.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use serde_json::{json, Map, Value};
 
 use crate::data_integrity::{self, BuildProofOptions};
@@ -98,7 +101,7 @@ pub fn verify_odd_credential(
     credential: &Value,
     operator_keys: Keys<'_>,
     robot_did: Option<&str>,
-    trusted_operators: Option<&std::collections::HashSet<String>>,
+    trusted_operators: Option<&crate::collections::HashSet<String>>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
     let now = rv::require_now(now_iso)?;
@@ -590,7 +593,7 @@ pub fn verify_swarm_membership(
     let now = rv::require_now(now_iso)?;
     // A named coordinator is a trusted set of one: with no key, a did:key
     // coordinator verifies under its own key only when named here.
-    let named: Option<std::collections::HashSet<String>> =
+    let named: Option<crate::collections::HashSet<String>> =
         coordinator_did.map(|c| [c.to_string()].into_iter().collect());
     let v = match rv::verify_robotics_credential(
         credential,
@@ -692,7 +695,7 @@ pub fn verify_collective_action(
         Some(t) if rv::time_ns(credential.get("validFrom")).is_some() => t.to_string(),
         _ => return Ok((false, Vec::new())),
     };
-    let mut covered = std::collections::HashSet::new();
+    let mut covered = crate::collections::HashSet::new();
     for m in memberships {
         if let Some(sub) = verify_swarm_membership(
             m,
@@ -932,7 +935,7 @@ mod tests {
     use super::*;
     use crate::keys::Ed25519KeyPair;
     use crate::robotics_verify::test_keys::TNOW;
-    use std::collections::BTreeMap;
+    use alloc::collections::BTreeMap;
 
     const T0: &str = "2026-01-01T00:00:00Z";
 

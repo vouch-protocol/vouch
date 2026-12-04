@@ -7,7 +7,10 @@
 //! capability-attenuation rule across the other dimensions lives with the SDKs;
 //! this core provides the link structure plus the deterministic temporal checks.
 
-use std::collections::BTreeMap;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use alloc::collections::BTreeMap;
 
 use serde_json::{json, Map, Value};
 
@@ -960,6 +963,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn post_quantum_profile_requires_a_valid_dual_proof_on_every_grant() {
         let (root, leaf) = (party(3), party(4));
         let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
@@ -1112,6 +1116,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_known_mldsa_key_checks_the_grant_member() {
         let (root, leaf) = (party(9), party(10));
         let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
@@ -1165,6 +1170,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_grant_may_carry_an_slhdsa_proof() {
         let (root, leaf) = (party(21), party(22));
         let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();

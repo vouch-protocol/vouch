@@ -20,6 +20,9 @@
 //! proofs reproducible and interoperable with the Python and TypeScript SDKs
 //! (see `test-vectors/root-of-trust/vector.json`).
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use serde_json::{json, Map, Value};
 
 use crate::credentials::{PROTOCOL_VERSION, VC_CONTEXT_V2, VC_TYPE, VOUCH_CONTEXT_V1};
@@ -549,7 +552,7 @@ fn verify_trust_credential(
     now_iso: &str,
     clock_skew_seconds: i64,
     host: &mut dyn ChainHost,
-) -> std::result::Result<(), Stop> {
+) -> core::result::Result<(), Stop> {
     let reason = |r: &'static str| Err(Stop::Reason(r));
     let Some(obj) = credential.as_object() else {
         return reason("not_a_credential");
@@ -826,7 +829,7 @@ fn walk_json(
     recognized: &Value,
     required_action: &Value,
     has_action: bool,
-) -> Result<std::result::Result<IdentityChainResult, Value>> {
+) -> Result<core::result::Result<IdentityChainResult, Value>> {
     let skew = match request.get("clockSkewSeconds") {
         None | Some(Value::Null) => 30,
         Some(v) => crate::time_json::check_skew(v)?,

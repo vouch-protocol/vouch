@@ -6,6 +6,9 @@
 //! randomized (hedged), so signatures are not byte-reproducible across runs;
 //! interop is asserted by cross-verification, not by signature equality.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use fips204::ml_dsa_44;
 use fips204::traits::{SerDes, Signer, Verifier};
 
@@ -25,7 +28,7 @@ pub struct MlDsa44KeyPair {
 impl MlDsa44KeyPair {
     /// Generate a fresh key pair using the platform CSPRNG.
     pub fn generate() -> Result<Self> {
-        let (pk, sk) = ml_dsa_44::try_keygen()
+        let (pk, sk) = ml_dsa_44::try_keygen_with_rng(&mut crate::random::rng()?)
             .map_err(|e| CoreError::Crypto(format!("ml-dsa keygen: {e}")))?;
         Ok(Self {
             secret_bytes: sk.into_bytes(),
@@ -83,7 +86,7 @@ impl MlDsa44KeyPair {
         let sk = ml_dsa_44::PrivateKey::try_from_bytes(self.secret_bytes)
             .map_err(|e| CoreError::Crypto(format!("bad ml-dsa secret key: {e}")))?;
         let sig = sk
-            .try_sign(message, &[])
+            .try_sign_with_rng(&mut crate::random::rng()?, message, &[])
             .map_err(|e| CoreError::Crypto(format!("ml-dsa sign: {e}")))?;
         Ok(sig.to_vec())
     }
@@ -123,6 +126,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn keygen_sign_verify_roundtrip() {
         let kp = MlDsa44KeyPair::generate().unwrap();
         let msg = b"vouch pq";
@@ -142,6 +146,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn from_bytes_accepts_a_matching_pair() {
         let kp = MlDsa44KeyPair::generate().unwrap();
         let back = MlDsa44KeyPair::from_bytes(&kp.secret_key(), &kp.public_key()).unwrap();
@@ -150,6 +155,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn from_bytes_refuses_halves_of_two_different_keys() {
         let a = MlDsa44KeyPair::generate().unwrap();
         let b = MlDsa44KeyPair::generate().unwrap();
@@ -158,6 +164,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn from_bytes_refuses_a_damaged_t0() {
         // t0 starts at byte 128 + 8 * 96 = 896 and runs to the end.
         let kp = MlDsa44KeyPair::generate().unwrap();
@@ -169,6 +176,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn from_bytes_refuses_a_damaged_public_key() {
         let kp = MlDsa44KeyPair::generate().unwrap();
         let mut pk = kp.public_key();

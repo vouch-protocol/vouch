@@ -42,7 +42,10 @@
 //! The leaf is returned so the caller can mark it in its replay store; the core
 //! keeps no replay state.
 
-use std::collections::BTreeMap;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use alloc::collections::BTreeMap;
 
 use serde_json::{json, Map, Value};
 
@@ -810,7 +813,7 @@ mod tests {
             reason(check(
                 &[f.grant.clone(), good.clone()],
                 &roots,
-                std::slice::from_ref(&f.device.did)
+                core::slice::from_ref(&f.device.did)
             )),
             format!("credential 1 issuer '{}' is revoked", f.device.did)
         );
@@ -819,7 +822,7 @@ mod tests {
             reason(check(
                 &[f.grant.clone(), good.clone()],
                 &roots,
-                std::slice::from_ref(&leaf_id)
+                core::slice::from_ref(&leaf_id)
             )),
             format!("credential 1 ({leaf_id}) is revoked")
         );
@@ -827,7 +830,7 @@ mod tests {
             reason(check(
                 &[f.grant.clone(), by_impostor],
                 &roots,
-                std::slice::from_ref(&f.device.did)
+                core::slice::from_ref(&f.device.did)
             )),
             format!("link 0: delegatee '{}' is revoked", f.device.did)
         );
@@ -835,7 +838,7 @@ mod tests {
             reason(check(
                 &[f.grant.clone(), good.clone()],
                 &roots,
-                std::slice::from_ref(&f.root.did)
+                core::slice::from_ref(&f.root.did)
             )),
             "credential 0 issuer 'did:web:root.example' is revoked"
         );
@@ -1049,6 +1052,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_post_quantum_root_grant_needs_its_mldsa_key() {
         let f = fleet();
         let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
@@ -1217,7 +1221,7 @@ mod tests {
         let f = fleet();
         let leaf_intent = intent("read", "calendar", "https://cal.example/team", json!({}));
         let links =
-            grant_chain::check_grant_chain(std::slice::from_ref(&f.grant), &leaf_intent).unwrap();
+            grant_chain::check_grant_chain(core::slice::from_ref(&f.grant), &leaf_intent).unwrap();
         let leaf = sign_vouch_credential(
             &opts(
                 &f.device,

@@ -11,7 +11,10 @@
 //! Nothing here does I/O: the host passes the keys, the clock and what its
 //! authority source said.
 
-use std::collections::BTreeMap;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use alloc::collections::BTreeMap;
 
 use serde_json::{json, Map, Value};
 
@@ -420,7 +423,7 @@ fn is_epoch(v: &Value) -> bool {
 
 /// The shape checks both voucher checks share: Err(reason) or the window
 /// in microseconds.
-fn voucher_basics(voucher: &Value, at_us: i128) -> std::result::Result<(i128, i128), String> {
+fn voucher_basics(voucher: &Value, at_us: i128) -> core::result::Result<(i128, i128), String> {
     let Some(obj) = voucher.as_object() else {
         return Err("voucher_malformed:not an object".into());
     };
@@ -565,7 +568,7 @@ pub fn verify_session_voucher(
     clock_skew_seconds: i64,
     allow_self_issued: bool,
     subject_key: Option<&[u8]>,
-) -> Result<std::result::Result<(), String>> {
+) -> Result<core::result::Result<(), String>> {
     let skew = check_clock_skew(clock_skew_seconds)?;
     let agent_keys = subject_keys(Some(voucher), subject_key);
     let (from, until) = match voucher_basics(voucher, at_us) {
@@ -610,7 +613,7 @@ pub fn verify_session_voucher_quorum(
     at_us: i128,
     clock_skew_seconds: i64,
     subject_key: Option<&[u8]>,
-) -> Result<std::result::Result<(), String>> {
+) -> Result<core::result::Result<(), String>> {
     let skew = check_clock_skew(clock_skew_seconds)?;
     if threshold < 1 || threshold as usize > validators.len() {
         return Err(bad(format!(
@@ -869,7 +872,7 @@ fn attached_authority(
     caller: &str,
     now: &str,
     skew: i64,
-) -> Result<std::result::Result<(i64, String), &'static str>> {
+) -> Result<core::result::Result<(i64, String), &'static str>> {
     let keys = match trusted {
         Some(t) if !t.is_null() => authority_state::trusted_authorities_from_json(t)?,
         _ => BTreeMap::new(),

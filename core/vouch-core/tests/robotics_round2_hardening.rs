@@ -3,7 +3,7 @@
 //! findings; these cover the ones the vectors cannot reach: the facade's empty
 //! key, the lease re-check, the ACCEPT session bound and conformance binding.
 
-use std::collections::HashSet;
+use vouch_core::collections::HashSet;
 
 use serde_json::{json, Value};
 

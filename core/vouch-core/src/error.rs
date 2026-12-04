@@ -1,6 +1,9 @@
 //! Error type for the Vouch core.
 
-use std::fmt;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use core::fmt;
 
 /// Errors returned by the protocol core. Kept small and stable so the WASM and
 /// UniFFI/C-FFI wrappers can surface them uniformly across languages.
@@ -50,7 +53,7 @@ impl fmt::Display for CoreError {
     }
 }
 
-impl std::error::Error for CoreError {}
+impl core::error::Error for CoreError {}
 
 /// Convenience alias for results in the core.
-pub type Result<T> = std::result::Result<T, CoreError>;
+pub type Result<T> = core::result::Result<T, CoreError>;

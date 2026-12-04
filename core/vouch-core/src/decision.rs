@@ -27,7 +27,10 @@
 //! 5. the credential's status, then each grant's status;
 //! 6. the replay key ([`ReplayIdentity`]): the host marks it in its store.
 
-use std::collections::BTreeMap;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use alloc::collections::BTreeMap;
 
 use serde_json::{json, Map, Value};
 
@@ -502,7 +505,7 @@ pub fn read_proofs(
     issuer: &str,
     now: i128,
     skew: i128,
-) -> std::result::Result<Proofs, &'static str> {
+) -> core::result::Result<Proofs, &'static str> {
     match cred.get("proof") {
         Some(raw @ Value::Object(_)) => {
             if let Some(problem) = proof_problem(raw, issuer, now, skew) {
@@ -770,7 +773,7 @@ fn strict_signature(sig: &[u8]) -> bool {
 
 /// `Err(exception name)` where the reference raises on a malformed proof
 /// (the verifier then answers "the credential is malformed (<name>)").
-type Checked = std::result::Result<bool, &'static str>;
+type Checked = core::result::Result<bool, &'static str>;
 
 fn context_matches(document: &Value, proof: &Value) -> bool {
     proof
@@ -1273,7 +1276,7 @@ type Precheck<'a> = (Proofs, Option<&'a Vec<Value>>, Vec<String>);
 /// shape, the trusted issuers, every proof's own fields, and for a
 /// delegation chain the size guard and depth budget, the trusted roots and
 /// the link fields. `Ok(Err(reason))` is a refusal.
-fn precheck(input: &DecisionInput) -> Result<std::result::Result<Precheck<'_>, String>> {
+fn precheck(input: &DecisionInput) -> Result<core::result::Result<Precheck<'_>, String>> {
     let skew = check_clock_skew(input.clock_skew_seconds)?;
     let now = parse_protocol_time_ns(&input.now)?;
     if !input.credential.is_object() {
@@ -1592,7 +1595,7 @@ pub struct FetchPlan {
 
 fn push_unique(
     list: &mut Vec<String>,
-    seen: &mut std::collections::BTreeSet<String>,
+    seen: &mut alloc::collections::BTreeSet<String>,
     item: &str,
     cap: usize,
     truncated: &mut bool,
@@ -1655,7 +1658,7 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
                 }
             };
             let known = effective_keys(input);
-            let mut seen = std::collections::BTreeSet::new();
+            let mut seen = alloc::collections::BTreeSet::new();
             let mut wanted: Vec<&str> = Vec::new();
             if input.public_key.is_none() {
                 wanted.extend(issuer_did(&input.credential));
@@ -1688,7 +1691,7 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
             if !input.check_status {
                 return Ok(plan);
             }
-            let mut seen = std::collections::BTreeSet::new();
+            let mut seen = alloc::collections::BTreeSet::new();
             let cred = &input.credential;
             let mut urls = status_urls(cred);
             if let Some(chain) = cred["credentialSubject"]

@@ -24,6 +24,9 @@
 //! refused, so a genuine state of another history cannot be passed off as
 //! this one's.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
@@ -43,11 +46,12 @@ pub const STATE_OTHER_HISTORY: &str = "the segment state belongs to another hist
 
 /// The random key used when the host gives no `stateKey`: made once per
 /// process, never written anywhere.
+#[cfg(feature = "std")]
 fn process_key() -> &'static [u8; 32] {
     static KEY: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
     KEY.get_or_init(|| {
         let mut k = [0u8; 32];
-        if getrandom::getrandom(&mut k).is_err() {
+        if crate::random::fill(&mut k).is_err() {
             // No randomness: derive a key no other process shares from the
             // clock and this process's address space, never a fixed one.
             let seed = format!("{:?}{:p}", std::time::SystemTime::now(), &k as *const _);
@@ -84,7 +88,13 @@ pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
 
 fn state_key(key: Option<&[u8]>) -> Result<Zeroizing<Vec<u8>>> {
     match key {
+        #[cfg(feature = "std")]
         None | Some([]) => Ok(Zeroizing::new(process_key().to_vec())),
+        // No process-wide random key without `std`: the host gives one.
+        #[cfg(not(feature = "std"))]
+        None | Some([]) => Err(CoreError::Json(
+            "stateKey is required in a no_std build (32 bytes)".into(),
+        )),
         Some(k) if k.len() == 32 => Ok(Zeroizing::new(k.to_vec())),
         Some(_) => Err(CoreError::Json("stateKey must be 32 bytes".into())),
     }
@@ -105,7 +115,7 @@ fn seal(mut body: Map<String, Value>, key: &[u8]) -> Value {
 }
 
 /// The state's fields when its check value matches, else [`STATE_CHANGED`].
-fn open(state: &Value, key: &[u8], kind: &str) -> std::result::Result<Map<String, Value>, String> {
+fn open(state: &Value, key: &[u8], kind: &str) -> core::result::Result<Map<String, Value>, String> {
     let mut body = state
         .as_object()
         .cloned()
@@ -143,7 +153,7 @@ fn set_history(body: &mut Map<String, Value>, history: Option<&str>) {
 /// A state opened for a segment of `history`: the id sealed at the first
 /// segment must be the one the host names now. A state with an id is
 /// refused when the host names none, and the other way round.
-pub fn check_history(state: &Value, history: Option<&str>) -> std::result::Result<(), String> {
+pub fn check_history(state: &Value, history: Option<&str>) -> core::result::Result<(), String> {
     let sealed = state.get("history").and_then(Value::as_str);
     if sealed != history {
         return Err(STATE_OTHER_HISTORY.into());
@@ -180,7 +190,7 @@ pub fn chain_state_for(progress: &ChainProgress, history: Option<&str>, key: &[u
 }
 
 /// A log state read back, or the reason it is refused.
-pub fn read_chain_state(state: &Value, key: &[u8]) -> std::result::Result<ChainProgress, String> {
+pub fn read_chain_state(state: &Value, key: &[u8]) -> core::result::Result<ChainProgress, String> {
     let body = open(state, key, "log")?;
     let text = |k: &str| body.get(k).and_then(Value::as_str).map(String::from);
     let bad = || "the segment state is malformed".to_string();
@@ -258,10 +268,10 @@ pub fn fork_state_for(
 pub fn read_fork_state(
     state: &Value,
     key: &[u8],
-) -> std::result::Result<(ForkProgress, String), String> {
+) -> core::result::Result<(ForkProgress, String), String> {
     let body = open(state, key, "fork")?;
     let bad = || "the segment state is malformed".to_string();
-    let opt_time = |k: &str| -> std::result::Result<Option<i128>, String> {
+    let opt_time = |k: &str| -> core::result::Result<Option<i128>, String> {
         match body.get(k) {
             Some(Value::Null) => Ok(None),
             Some(v) => time_of(v).map(Some).ok_or_else(bad),

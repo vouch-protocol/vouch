@@ -21,6 +21,9 @@
 //! different answers and is refused, as is any other trace of a stand-in key
 //! in the output.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
 use zeroize::Zeroizing;
@@ -45,7 +48,7 @@ fn build_once(
     host_now: &str,
 ) -> Result<Value> {
     let mut seed = Zeroizing::new([0u8; 32]);
-    getrandom::getrandom(&mut seed[..]).map_err(|e| CoreError::Crypto(format!("rng: {e}")))?;
+    crate::random::fill(&mut seed[..]).map_err(|e| CoreError::Crypto(format!("rng: {e}")))?;
     let stand_in = Ed25519KeyPair::from_seed(&seed);
     let public = stand_in.public_key();
     let stand_in_mb = multikey::encode_ed25519_public(&public)?;
@@ -207,6 +210,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn prepare_then_finish_equals_signing_with_the_seed() {
         let seed = [7u8; 32];
         let (kp, mut req) = seed_request(&seed);
@@ -247,6 +251,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_key_derived_issuer_takes_the_callers_key() {
         // The halos builder names its issuer after the signing key.
         let kp = Ed25519KeyPair::from_seed(&[9u8; 32]);
@@ -277,6 +282,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn finish_refuses_a_wrong_signature_or_key() {
         let seed = [7u8; 32];
         let (kp, mut req) = seed_request(&seed);
