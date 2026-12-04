@@ -99,7 +99,10 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends python3-pip
           rosdep update --rosdistro "$ROS_DISTRO"
-          rosdep install --from-paths integrations/ros2 --ignore-src -y --rosdistro "$ROS_DISTRO"
+          # ament_python is the build type, which colcon already provides; it
+          # has no rosdep rule. vouch-protocol comes from the wheel below.
+          rosdep install --from-paths integrations/ros2 --ignore-src -y --rosdistro "$ROS_DISTRO" \
+            --skip-keys "ament_python vouch-protocol"
 
       - name: Install vouch-protocol from this commit
         run: |
