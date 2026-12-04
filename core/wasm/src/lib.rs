@@ -2795,3 +2795,207 @@ pub fn default_trusted_roots(request_json: &str) -> Result<String, JsError> {
         .map(|v| v.to_string())
         .map_err(jerr)
 }
+
+// --------------------------------------------------------------------------
+// Rule entry points the TypeScript SDK calls (the SDK keeps only fetching,
+// stores and keys; every rule is here).
+// --------------------------------------------------------------------------
+
+fn json_call(
+    request_json: &str,
+    f: fn(&Value) -> vouch_core::error::Result<Value>,
+) -> Result<String, JsError> {
+    f(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// A credential's shape, dates and proof fields, no signature checked:
+/// {"credential", "now", "clockSkewSeconds", "expectedResource"} to
+/// {"problem"} (null when nothing is wrong).
+#[wasm_bindgen(js_name = checkStructureOnly)]
+pub fn check_structure_only(request_json: &str) -> Result<String, JsError> {
+    json_call(request_json, vouch_core::decision::structure_only_json)
+}
+
+/// Only the embedded delegation chain (a decision request) to {"reason"}.
+#[wasm_bindgen(js_name = verifyDelegationChainRequest)]
+pub fn verify_delegation_chain_request(request_json: &str) -> Result<String, JsError> {
+    vouch_core::decision::delegation_chain_json_with_clock(&parse(request_json)?, log_clock())
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// A trusted root as a DID: {"root"} to {"did"}; throws when it is neither
+/// a DID nor a domain name.
+#[wasm_bindgen(js_name = normalizeTrustedRoot)]
+pub fn normalize_trusted_root(request_json: &str) -> Result<String, JsError> {
+    json_call(request_json, vouch_core::decision::normalize_root_json)
+}
+
+/// The guard's session check (see vouch_core::session_voucher).
+#[wasm_bindgen(js_name = guardSessionRefusal)]
+pub fn guard_session_refusal(request_json: &str) -> Result<String, JsError> {
+    json_call(
+        request_json,
+        vouch_core::session_voucher::session_refusal_json,
+    )
+}
+
+/// The guard's authority check, after the host asked its authority source.
+#[wasm_bindgen(js_name = guardAuthorityRefusal)]
+pub fn guard_authority_refusal(request_json: &str) -> Result<String, JsError> {
+    json_call(
+        request_json,
+        vouch_core::session_voucher::authority_refusal_json,
+    )
+}
+
+/// Verify a SessionVoucher (one validator, or M of N): {"ok", "reason"}.
+#[wasm_bindgen(js_name = verifySessionVoucher)]
+pub fn verify_session_voucher(request_json: &str) -> Result<String, JsError> {
+    json_call(
+        request_json,
+        vouch_core::session_voucher::verify_session_voucher_json,
+    )
+}
+
+/// A SessionVoucher's decayed trust at a moment, against a threshold.
+#[wasm_bindgen(js_name = evaluateTrust)]
+pub fn evaluate_trust(request_json: &str) -> Result<String, JsError> {
+    json_call(
+        request_json,
+        vouch_core::session_voucher::evaluate_trust_json,
+    )
+}
+
+/// Authority Freshness with the caller's own consequence -> rule map:
+/// {"tier", "voucherEpoch", "lastSeenEpoch", "currentStatus",
+/// "liveCosignOk", "policy": {tier: {enforceEpoch, requireLiveCosign}}} to
+/// {allow, tier, reason}.
+#[wasm_bindgen(js_name = evaluateAuthorityFreshnessPolicy)]
+pub fn evaluate_authority_freshness_policy(request_json: &str) -> Result<String, JsError> {
+    let req = parse(request_json)?;
+    let epoch = |name: &str| -> Result<Option<i64>, JsError> {
+        match req.get(name).filter(|v| !v.is_null()) {
+            None => Ok(None),
+            Some(v) => v
+                .as_i64()
+                .filter(|e| (0..=authority_state::MAX_AUTHORITY_EPOCH).contains(e))
+                .map(Some)
+                .ok_or_else(|| {
+                    JsError::new(&format!("{name} must be a whole number from 0 to 2^53-1"))
+                }),
+        }
+    };
+    let mut policy = std::collections::BTreeMap::new();
+    if let Some(map) = req.get("policy").and_then(Value::as_object) {
+        for (tier, rule) in map {
+            let flag = |k: &str| rule.get(k).and_then(Value::as_bool).unwrap_or(false);
+            policy.insert(
+                tier.clone(),
+                authority_state::FreshnessRule {
+                    enforce_epoch: flag("enforceEpoch"),
+                    require_live_cosign: flag("requireLiveCosign"),
+                },
+            );
+        }
+    }
+    let verdict = authority_state::evaluate_authority_freshness_with(
+        req.get("tier").and_then(Value::as_str).unwrap_or(""),
+        epoch("voucherEpoch")?,
+        epoch("lastSeenEpoch")?,
+        req.get("currentStatus").and_then(Value::as_str),
+        req.get("liveCosignOk").and_then(Value::as_bool),
+        &policy,
+    )
+    .map_err(jerr)?;
+    Ok(
+        json!({ "allow": verdict.allow, "tier": verdict.tier, "reason": verdict.reason })
+            .to_string(),
+    )
+}
+
+/// The index of the first equivocation proof in `proofsJson` that holds for
+/// `did` under `publicKey` (a did:key DID or the raw key in base64), or -1.
+#[wasm_bindgen(js_name = equivocationProofAppliesTo)]
+pub fn equivocation_proof_applies_to(
+    proofs_json: &str,
+    did: &str,
+    public_key: &str,
+) -> Result<i32, JsError> {
+    let proofs = parse(proofs_json)?;
+    let items: Vec<Value> = match proofs {
+        Value::Array(a) => a,
+        other => vec![other],
+    };
+    let key = lineage::public_key_from_text(public_key).unwrap_or_default();
+    let found = lineage::proof_applies_to(&items, did, &key);
+    Ok(found
+        .and_then(|p| items.iter().position(|q| std::ptr::eq(q, p)))
+        .map_or(-1, |i| i as i32))
+}
+
+/// Why a heartbeat's predecessor field is malformed, or null.
+#[wasm_bindgen(js_name = lineagePredecessorProblem)]
+pub fn lineage_predecessor_problem(value_json: &str) -> Result<Option<String>, JsError> {
+    Ok(lineage::predecessor_problem(&parse(value_json)?))
+}
+
+/// The predecessor's key ("genesis" or "session:<id>").
+#[wasm_bindgen(js_name = lineagePredecessorKey)]
+pub fn lineage_predecessor_key(value_json: &str) -> Result<String, JsError> {
+    Ok(lineage::predecessor_key(&parse(value_json)?))
+}
+
+/// Why a heartbeat request is malformed, or null.
+#[wasm_bindgen(js_name = heartbeatRequestProblem)]
+pub fn heartbeat_request_problem(value_json: &str) -> Result<Option<String>, JsError> {
+    Ok(lineage::heartbeat_request_problem(&parse(value_json)?))
+}
+
+/// Throws when the text is not JSON or names a key twice in one object
+/// (readers resolve that differently, so every reader must see the same
+/// object). Keys are compared after unescaping, as the reference compares
+/// them.
+#[wasm_bindgen(js_name = checkJsonNoDuplicates)]
+pub fn check_json_no_duplicates(text: &str) -> Result<(), JsError> {
+    authority_state::parse_json_no_duplicates(text)
+        .map(|_| ())
+        .map_err(jerr)
+}
+
+/// True when the text is a DID as heartbeats and their proofs require.
+#[wasm_bindgen(js_name = lineageIsDidSyntax)]
+pub fn lineage_is_did_syntax(s: &str) -> bool {
+    lineage::is_did_syntax(s)
+}
+
+/// True when the JSON value is a canary value (u + 43 base64url characters
+/// of a 32-byte value, unused bits zero).
+#[wasm_bindgen(js_name = lineageIsCanaryValue)]
+pub fn lineage_is_canary_value(value_json: &str) -> Result<bool, JsError> {
+    Ok(lineage::is_canary_value(&parse(value_json)?))
+}
+
+/// The delegation links for signing an intent under a parent grant or grant
+/// chain: {"parentCredential", "intent", "signerDid"} to the links; throws
+/// with the reference's refusal.
+#[wasm_bindgen(js_name = delegationLinks)]
+pub fn delegation_links(request_json: &str) -> Result<String, JsError> {
+    json_call(request_json, vouch_core::issuance::delegation_links_json)
+}
+
+/// The grant chain rules (see vouch_core::grant_chain::rules_json):
+/// {"fn", ...arguments} to {"ok"} or {"error", "kind"}.
+#[wasm_bindgen(js_name = grantChainRules)]
+pub fn grant_chain_rules(request_json: &str) -> Result<String, JsError> {
+    json_call(request_json, vouch_core::grant_chain::rules_json)
+}
+
+/// The capability rules a binding's own walks use (see
+/// vouch_core::attenuation::rules_json): {"fn", ...arguments} to {"ok"}.
+#[wasm_bindgen(js_name = attenuationRules)]
+pub fn attenuation_rules(request_json: &str) -> Result<String, JsError> {
+    json_call(request_json, vouch_core::attenuation::rules_json)
+}

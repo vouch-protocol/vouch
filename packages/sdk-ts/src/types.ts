@@ -89,6 +89,8 @@ export interface CredentialVerificationResult {
   isValid: boolean;
   passport: CredentialPassport | null;
   error?: string;
+  /** The issuer's Ed25519 key (Multikey) the credential verified under, when valid. */
+  issuerKey?: string;
 }
 
 /**

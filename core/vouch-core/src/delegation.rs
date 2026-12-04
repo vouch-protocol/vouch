@@ -514,36 +514,14 @@ pub fn verify_delegation_chain(
     verify_delegation_chain_with(credential, now_iso, clock_skew_seconds, &opts)
 }
 
-/// Verify a credential's embedded `delegationChain` under `opts`. Returns
-/// `None` when the chain is valid (or absent), otherwise the reason code.
-///
-/// Order: first the credential's own binding fields
-/// ([`grant_chain::binding_fields_problem`]: a present `delegationChain` is a
-/// list, so null, `{}`, `""`, 0 or false is malformed; a present
-/// `parentGrantDigest` is a string; and the credential does not carry a digest
-/// together with a non-empty `delegationChain`; else "malformed_delegation").
-/// Every verify path ([`crate::credentials::verify_with_keys`] and the entry
-/// points over it) runs this, so it is the credential shape check for those
-/// fields everywhere. A sub-grant with a string digest and no chain passes
-/// here; its grant chain is checked apart. Then the size guard (1 MiB of JCS)
-/// and any explicit depth
-/// budget, the trusted roots, then a pre-filter from the link fields alone
-/// (each link's issuer is the previous link's subject, and the first issuer
-/// is a trusted root), all before any key is resolved or signature checked.
-/// The pre-filter also checks that the last link's subject is the credential's
-/// issuer and, when every link carries its grant as an object, that every
-/// grant is bound to the grant before it
-/// ([`grant_chain::chain_binding_problem`]: the first grant is a root grant,
-/// and every later grant carries the digest of the grant before it in
-/// `parentGrantDigest`, or embeds a chain equal to the links before it;
-/// otherwise "delegation_parent_mismatch", or "malformed_delegation" for a
-/// binding field of the wrong type or both bindings on one grant). Then each
-/// link's signed grant: issuer, the proof's own fields and
-/// shape (before any key is looked up), the key, the signatures (post-quantum
-/// required with no ML-DSA-44 key known is "delegation_signature_invalid"),
-/// parent binding, delegatee and window; and non-expansion across every
-/// dimension.
-pub fn verify_delegation_chain_with(
+/// The chain checks that need no key, in the reference's order: the
+/// credential's own binding fields, the size guard and any depth budget, the
+/// trusted roots, and the link fields alone (each link continues the one
+/// before it, the last names the credential's issuer, the chain starts at a
+/// trusted root, and every grant is bound to the grant before it). The
+/// reason to refuse, or None (also for a credential with no chain). A host
+/// runs this before it asks for any key or fetches any document.
+pub fn chain_links_problem(
     credential: &Value,
     now_iso: &str,
     clock_skew_seconds: i64,
@@ -578,12 +556,9 @@ pub fn verify_delegation_chain_with(
     let Some(roots) = opts.trusted_roots else {
         return Some(REASON_TRUSTED_ROOTS_REQUIRED.into());
     };
-    let Ok(skew) = check_clock_skew(clock_skew_seconds) else {
+    if check_clock_skew(clock_skew_seconds).is_err() || parse_protocol_time_ns(now_iso).is_err() {
         return malformed();
-    };
-    let Ok(now) = parse_protocol_time_ns(now_iso) else {
-        return malformed();
-    };
+    }
 
     // Pre-filter from the link fields alone, before any key is resolved.
     for link in chain {
@@ -623,6 +598,60 @@ pub fn verify_delegation_chain_with(
             return Some(reason.into());
         }
     }
+
+    None
+}
+
+/// Verify a credential's embedded `delegationChain` under `opts`. Returns
+/// `None` when the chain is valid (or absent), otherwise the reason code.
+///
+/// Order: first the credential's own binding fields
+/// ([`grant_chain::binding_fields_problem`]: a present `delegationChain` is a
+/// list, so null, `{}`, `""`, 0 or false is malformed; a present
+/// `parentGrantDigest` is a string; and the credential does not carry a digest
+/// together with a non-empty `delegationChain`; else "malformed_delegation").
+/// Every verify path ([`crate::credentials::verify_with_keys`] and the entry
+/// points over it) runs this, so it is the credential shape check for those
+/// fields everywhere. A sub-grant with a string digest and no chain passes
+/// here; its grant chain is checked apart. Then the size guard (1 MiB of JCS)
+/// and any explicit depth
+/// budget, the trusted roots, then a pre-filter from the link fields alone
+/// (each link's issuer is the previous link's subject, and the first issuer
+/// is a trusted root), all before any key is resolved or signature checked.
+/// The pre-filter also checks that the last link's subject is the credential's
+/// issuer and, when every link carries its grant as an object, that every
+/// grant is bound to the grant before it
+/// ([`grant_chain::chain_binding_problem`]: the first grant is a root grant,
+/// and every later grant carries the digest of the grant before it in
+/// `parentGrantDigest`, or embeds a chain equal to the links before it;
+/// otherwise "delegation_parent_mismatch", or "malformed_delegation" for a
+/// binding field of the wrong type or both bindings on one grant). Then each
+/// link's signed grant: issuer, the proof's own fields and
+/// shape (before any key is looked up), the key, the signatures (post-quantum
+/// required with no ML-DSA-44 key known is "delegation_signature_invalid"),
+/// parent binding, delegatee and window; and non-expansion across every
+/// dimension.
+pub fn verify_delegation_chain_with(
+    credential: &Value,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    opts: &ChainOptions,
+) -> Option<String> {
+    let malformed = || Some("malformed_delegation".to_string());
+    if let Some(reason) = chain_links_problem(credential, now_iso, clock_skew_seconds, opts) {
+        return Some(reason);
+    }
+    let chain = credential
+        .get("credentialSubject")
+        .and_then(|s| s.get("delegationChain"))
+        .and_then(Value::as_array)
+        .filter(|c| !c.is_empty())?;
+    let (Ok(skew), Ok(now)) = (
+        check_clock_skew(clock_skew_seconds),
+        parse_protocol_time_ns(now_iso),
+    ) else {
+        return malformed();
+    };
 
     let empty = BTreeMap::new();
     let grant_keys = opts.grant_keys.unwrap_or(&empty);

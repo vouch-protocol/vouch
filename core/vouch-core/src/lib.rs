@@ -37,6 +37,7 @@ pub mod robotics_dtn;
 pub mod robotics_json;
 pub mod robotics_verify;
 pub mod root_of_trust;
+pub mod session_voucher;
 pub mod status_list;
 pub mod threshold;
 pub mod threshold_json;

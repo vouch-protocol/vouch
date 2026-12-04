@@ -281,7 +281,7 @@ describe('D32 grant proofs', () => {
     expect(await verifyDelegationChain(chain(root, leaf, dual), { ...known, requirePostQuantum: true })).toBeNull();
   });
 
-  it('an earlier composite grant verifies when its ML-DSA-44 key is known', async () => {
+  it('an earlier composite grant is refused, even when its ML-DSA-44 key is known', async () => {
     const composite = {
       ...grantDoc,
       proof: buildHybridProof(grantDoc, {
@@ -292,7 +292,7 @@ describe('D32 grant proofs', () => {
       }),
     };
     const known = { ...opts, mldsa44KeyResolver: () => ml.publicKey };
-    expect((await verify(chain(root, leaf, composite), undefined, known)).isValid).toBe(true);
+    expect((await verify(chain(root, leaf, composite), undefined, known)).error).toBe('delegation_signature_invalid');
     expect((await verify(chain(root, leaf, composite), undefined, opts)).error).toBe('delegation_signature_invalid');
   });
 

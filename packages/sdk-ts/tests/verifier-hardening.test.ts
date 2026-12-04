@@ -348,17 +348,18 @@ describe('post-quantum shapes and the one-line verify', () => {
     created: new Date(FROM),
   }) };
 
-  it('the earlier composite proof verifies when the ML-DSA-44 key is supplied', async () => {
+  it('the earlier composite proof is refused, even with the ML-DSA-44 key', async () => {
+    // 4.0: only the dual proof set is the post-quantum profile.
     const composite = { ...base, proof: buildHybridProof(base, {
       ed25519PrivateKey: k.priv,
       mldsa44SecretKey: ml.secretKey,
       verificationMethod: vm,
       created: new Date(FROM),
     }) };
-    expect((await Verifier.verify(composite, k.multikey, 30, { ...offline, mldsa44PublicKey: ml.publicKey })).isValid).toBe(true);
-    const noMl = await Verifier.verify(composite, k.multikey, 30, offline);
-    expect(noMl.isValid).toBe(false);
-    expect(noMl.error).toMatch(/ML-DSA-44/);
+    const withMl = await Verifier.verify(composite, k.multikey, 30, { ...offline, mldsa44PublicKey: ml.publicKey });
+    expect(withMl.isValid).toBe(false);
+    expect(withMl.error).toBe('a proof uses an unsupported cryptosuite');
+    expect((await Verifier.verify(composite, k.multikey, 30, offline)).isValid).toBe(false);
   });
 
   it('checks the ML-DSA proof type exactly', async () => {

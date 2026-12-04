@@ -3,32 +3,30 @@
  *
  * Issues Verifiable Credentials with W3C Data Integrity proofs
  * (eddsa-jcs-2022, Specification §3.1) via Signer.sign(). The post-quantum
- * hybrid profile (hybrid-eddsa-mldsa44-jcs-2026) is available via
- * Signer.signHybrid().
+ * profile (a proof set of eddsa-jcs-2022 and mldsa44-jcs-2024) is available
+ * via Signer.signHybrid().
+ *
+ * The credential is built by the Rust core (`./core`), the same code as every
+ * other Vouch Protocol SDK: the intent checks, the lifetime, signing under a
+ * parent grant or grant chain (the delegation links, or a sub-grant's parent
+ * digest, and the window clamped to the parent grant), and the refusals.
+ * This module holds the key: it signs the core's signing input in process,
+ * or hands it to a backend that keeps the key elsewhere.
  */
 
 import * as crypto from 'crypto';
 import * as jose from 'jose';
 
-import { capabilityView, nonExpansion } from './attenuation';
-import {
-  GrantDigestError,
-  PARENT_NOT_PLAIN_JSON,
-  chainCapability,
-  checkGrantChain,
-  grantDigest,
-  isGrantIntent,
-  parentGrants,
-} from './grant-chain';
-import { pyTruthy } from './pycompat';
-import { tryParseProtocolTimeNs } from './timefmt';
+import { core, coreMessage, toJsonText } from './core';
 import { buildProof } from './data-integrity';
 import {
   buildDualProof,
   generateMLDSA44KeyPair,
   hybridVerificationMethodPair,
 } from './data-integrity-hybrid';
+import { PARENT_NOT_PLAIN_JSON } from './grant-chain';
 import {
+  b58encode,
   decode as decodeMultikey,
   encodeEd25519Public,
   encodeMLDSA44Public,
@@ -38,41 +36,42 @@ import type {
   SignerConfig,
   JWKKey,
 } from './types';
-import {
-  buildVouchCredential,
-  type DelegationLink,
-  type Intent,
-  type VouchCredential,
-} from './vc';
+import type { DelegationLink, Intent, VouchCredential } from './vc';
 import { checkValidSeconds } from './lifetime';
 
-// v1.7 removes the fixed delegation depth limit (was 5).
+/** A time as a protocol time (milliseconds kept; the core reads it to the microsecond). */
+function protocolTime(d: Date): string {
+  if (!(d instanceof Date) || Number.isNaN(d.getTime())) throw new TypeError('validFrom must be a valid Date');
+  return d.toISOString();
+}
 
 /**
- * Fit a child credential's window inside its parent grant's window. Throws if
- * the grant has no usable window or has expired.
+ * Ask the core to issue, or to prepare a credential for signing. Its
+ * refusal is an Error with the reference's words.
  */
-function clampToParentWindow(
-  parent: VouchCredential,
-  validFrom: Date | undefined,
-  validSeconds: number
-): [Date, number] {
-  const pfNs = tryParseProtocolTimeNs(parent.validFrom);
-  const puNs = tryParseProtocolTimeNs(parent.validUntil);
-  if (pfNs === null || puNs === null) {
-    throw new Error('Delegation refused: the parent grant has no validity window');
+function issue(request: Record<string, unknown>): Record<string, unknown> {
+  let text: string;
+  try {
+    text = core().issueCredential(JSON.stringify(request));
+  } catch (error) {
+    throw refusal(error);
   }
-  // Whole milliseconds: the start rounds up and the end rounds down, so the
-  // child window stays inside the parent's at full precision.
-  const pf = Number((pfNs + 999_999n) / 1_000_000n);
-  const pu = Number(puNs / 1_000_000n);
-  let start = (validFrom ?? new Date()).getTime();
-  start = Math.max(start, pf);
-  const remaining = Math.floor((pu - start) / 1000);
-  if (remaining <= 0) {
-    throw new Error('Delegation refused: the parent grant has expired');
+  return JSON.parse(text) as Record<string, unknown>;
+}
+
+/** The core's refusal as the reference raises it: a parent of the wrong kind is a TypeError. */
+function refusal(error: unknown): Error {
+  const message = coreMessage(error).replace(/^json error: /, '');
+  return message.startsWith('parent_credential must be') ? new TypeError(message) : new Error(message);
+}
+
+/** A parent grant or grant chain as plain JSON (it must have a JCS form to be named). */
+function plainParent(parent: unknown): unknown {
+  try {
+    return JSON.parse(toJsonText(parent));
+  } catch {
+    throw new Error(PARENT_NOT_PLAIN_JSON);
   }
-  return [new Date(start), Math.min(validSeconds, remaining)];
 }
 
 /**
@@ -333,38 +332,45 @@ export class Signer {
    * in an HTTP body or header.
    */
   async sign(opts: SignOptions): Promise<VouchCredential> {
-    const intent = mergeIntent(opts);
-    let chain: DelegationLink[] | undefined = opts.delegationChain;
-    let parentDigest: string | undefined;
-    checkValidSeconds(opts.validSeconds);
-    let validSeconds = opts.validSeconds ?? this.defaultExpiry;
-    let validFrom = opts.validFrom;
-    if (opts.parentCredential !== undefined && opts.parentCredential !== null) {
-      [chain, parentDigest, validFrom, validSeconds] = this.delegationFromParent(
-        opts.parentCredential,
-        intent,
-        validFrom,
-        validSeconds
-      );
+    if (!this.signFunc) {
+      // The key is here: the core signs with it, as the reference signs.
+      return issue({ ...this.issueRequest(opts), ed25519Seed: await this.seed() }) as unknown as VouchCredential;
     }
+    // The key is elsewhere: the core prepares, the backend signs.
+    const prepared = issue({ ...this.issueRequest(opts), prepare: true });
+    const input = new Uint8Array(Buffer.from(prepared.signingInput as string, 'base64'));
+    const signature = this.signFunc
+      ? this.signFunc(input)
+      : new Uint8Array(crypto.sign(null, input, await this.rawPrivateKeyPromise));
+    const proof = { ...(prepared.proof as Record<string, unknown>), proofValue: 'z' + b58encode(signature) };
+    return { ...(prepared.credential as Record<string, unknown>), proof } as unknown as VouchCredential;
+  }
 
-    const credential = buildVouchCredential({
-      issuerDid: this.did,
-      intent,
-      validSeconds,
-      reputationScore: opts.reputationScore,
-      delegationChain: chain,
-      credentialId: opts.credentialId,
-      validFrom,
-      parentGrantDigest: parentDigest,
-    });
+  /** The Ed25519 seed (base64) of a Signer that holds its key. */
+  private async seed(): Promise<string> {
+    const jwk = (await this.rawPrivateKeyPromise).export({ format: 'jwk' }) as { d?: string };
+    if (!jwk.d) throw new Error('this Signer holds no Ed25519 private key');
+    return Buffer.from(jwk.d, 'base64url').toString('base64');
+  }
 
-    const proof = buildProof(
-      credential as unknown as Record<string, unknown>,
-      await this.proofSignOptions()
-    );
-    credential.proof = proof;
-    return credential;
+  /** The core's issuance request for `opts` (no key in it). */
+  private issueRequest(opts: SignOptions): Record<string, unknown> {
+    checkValidSeconds(opts.validSeconds);
+    const request: Record<string, unknown> = {
+      issuer: this.did,
+      intent: mergeIntent(opts),
+      now: protocolTime(new Date()),
+      validSeconds: opts.validSeconds ?? this.defaultExpiry,
+      verificationMethod: this.verificationMethodId(),
+    };
+    if (opts.validFrom !== undefined) request.validFrom = protocolTime(opts.validFrom);
+    if (opts.reputationScore !== undefined) request.reputationScore = opts.reputationScore;
+    if (opts.credentialId !== undefined) request.credentialId = opts.credentialId;
+    if (opts.delegationChain !== undefined) request.delegationChain = opts.delegationChain;
+    if (opts.parentCredential !== undefined && opts.parentCredential !== null) {
+      request.parentCredential = plainParent(opts.parentCredential);
+    }
+    return request;
   }
 
   /**
@@ -410,45 +416,14 @@ export class Signer {
         'use the eddsa-jcs-2022 path or hold the key locally'
       );
     }
-    const intent = mergeIntent(opts);
-    let chain: DelegationLink[] | undefined = opts.delegationChain;
-    let parentDigest: string | undefined;
-    checkValidSeconds(opts.validSeconds);
-    let validSeconds = opts.validSeconds ?? this.defaultExpiry;
-    let validFrom = opts.validFrom;
-    if (opts.parentCredential !== undefined && opts.parentCredential !== null) {
-      [chain, parentDigest, validFrom, validSeconds] = this.delegationFromParent(
-        opts.parentCredential,
-        intent,
-        validFrom,
-        validSeconds
-      );
-    }
-
-    const credential = buildVouchCredential({
-      issuerDid: this.did,
-      intent,
-      validSeconds,
-      reputationScore: opts.reputationScore,
-      delegationChain: chain,
-      credentialId: opts.credentialId,
-      validFrom,
-      parentGrantDigest: parentDigest,
-    });
-
     this.ensureMldsa44KeyPair();
-    const ed25519PrivateKey = await this.rawPrivateKeyPromise;
-    const pair = hybridVerificationMethodPair(this.verificationMethodId());
-    credential.proof = buildDualProof(
-      credential as unknown as Record<string, unknown>,
-      {
-        ed25519PrivateKey,
-        mldsa44SecretKey: this.mldsa44SecretKey!,
-        ed25519VerificationMethod: pair.ed25519,
-        mldsa44VerificationMethod: pair.mldsa44,
-      }
-    );
-    return credential;
+    return issue({
+      ...this.issueRequest(opts),
+      ed25519Seed: await this.seed(),
+      postQuantum: true,
+      mldsa44SecretKey: Buffer.from(this.mldsa44SecretKey!).toString('base64'),
+      mldsa44PublicKey: Buffer.from(this.mldsa44PublicKey!).toString('base64'),
+    }) as unknown as VouchCredential;
   }
 
   /**
@@ -474,51 +449,6 @@ export class Signer {
     const kp = generateMLDSA44KeyPair();
     this.mldsa44SecretKey = kp.secretKey;
     this.mldsa44PublicKey = kp.publicKey;
-  }
-
-  /**
-   * What signing under `parentCredential` adds to a new credential:
-   * [delegation links, parent grant digest, validFrom, validSeconds].
-   *
-   * A new grant (its intent names a delegatee) is a bare sub-grant: no links,
-   * and the digest of its direct parent grant. Anything else gets one link per
-   * grant of the chain and no digest. Either way the window is clamped to the
-   * direct parent grant, which sits inside every grant above it (the chain
-   * check refuses a grant that outlives, or starts before, a grant above it).
-   *
-   * A parent grant with no JCS form (a NaN or infinite number, a lone
-   * surrogate, or a type JSON cannot carry) has no digest, so a sub-grant
-   * cannot name it: "Delegation refused: the parent grant is not plain JSON,
-   * so it has no digest".
-   */
-  private delegationFromParent(
-    parentCredential: unknown,
-    intent: Intent,
-    validFrom: Date | undefined,
-    validSeconds: number
-  ): [DelegationLink[] | undefined, string | undefined, Date, number] {
-    try {
-      const links = this.extendDelegationChainFromParent(parentCredential, intent);
-      const directParent = links[links.length - 1].parentCredential as unknown as VouchCredential;
-      // A child never outlives, or starts before, the grant it acts under (the
-      // time dimension of the non-expansion rule).
-      const [from, seconds] = clampToParentWindow(directParent, validFrom, validSeconds);
-      if (isGrantIntent(intent)) return [undefined, grantDigest(directParent), from, seconds];
-      return [links, undefined, from, seconds];
-    } catch (e) {
-      // The digest error names only the kind of value; the refusal says what
-      // the signer was handed, and keeps no cause.
-      if (e instanceof GrantDigestError) throw new Error(PARENT_NOT_PLAIN_JSON);
-      throw e;
-    }
-  }
-
-  /** The delegation links for signing under `parentCredential` (see `delegationLinks`). */
-  private extendDelegationChainFromParent(
-    parentCredential: unknown,
-    currentIntent: Intent
-  ): DelegationLink[] {
-    return delegationLinks(parentCredential, currentIntent, this.did);
   }
 }
 
@@ -556,69 +486,15 @@ export function delegationLinks(
   currentIntent: Intent,
   agentDid: string
 ): DelegationLink[] {
-  const grants = parentGrants(parentCredential);
-  const parentObj = grants[grants.length - 1];
-  const parentSubject = parentObj.credentialSubject;
-  const parentIntent =
-    parentSubject && typeof parentSubject === 'object' && !Array.isArray(parentSubject)
-      ? (parentSubject as Record<string, unknown>).intent
-      : undefined;
-  if (!parentIntent || typeof parentIntent !== 'object' || Array.isArray(parentIntent)) {
-    throw new Error('Delegation refused: the parent grant carries no intent object');
-  }
-  const parentFields = parentIntent as Record<string, unknown>;
-
-  // v1.7 removes the fixed depth limit; cost is a verifier-side budget.
-  // Resource first, so the long-standing error message is unchanged.
-  const parentResource = parentFields.resource ?? '';
-  const childResource = currentIntent.resource ?? '';
-  if (
-    typeof parentResource === 'string' &&
-    typeof childResource === 'string' &&
-    parentResource &&
-    childResource &&
-    !isSubResource(childResource, parentResource)
-  ) {
-    throw new Error(
-      'Delegation violates resource-narrowing rule: child resource ' +
-      `${JSON.stringify(childResource)} is not a sub-resource of parent ` +
-      `${JSON.stringify(parentResource)}`
+  let text: string;
+  try {
+    text = core().delegationLinks(
+      JSON.stringify({ parentCredential: plainParent(parentCredential), intent: currentIntent, signerDid: agentDid })
     );
+  } catch (error) {
+    throw refusal(error);
   }
-
-  const proof = parentObj.proof;
-  if (!pyTruthy(parentObj.issuer) || proof === null || typeof proof !== 'object') {
-    throw new Error('Delegation refused: the parent grant is not a signed credential');
-  }
-  const delegatee = parentFields.delegatee;
-  if (!pyTruthy(delegatee)) {
-    throw new Error(
-      "Delegation refused: the parent grant names no delegatee; issue it with the delegatee's DID"
-    );
-  }
-  if (delegatee !== agentDid) {
-    throw new Error(
-      `Delegation refused: the parent grant names delegatee ${JSON.stringify(delegatee)}, ` +
-        `not this signer ${JSON.stringify(agentDid)}`
-    );
-  }
-
-  // The chain from its link fields: every grant signed by a DID, each
-  // delegatee the next grant's issuer, every grant bound to the one before
-  // it and no broader than it. The links are deep copies.
-  const links = checkGrantChain(grants, currentIntent);
-
-  const dimension = nonExpansion(
-    chainCapability(grants, false),
-    capabilityView({ credentialSubject: { intent: currentIntent } }, false)
-  );
-  if (dimension !== null) {
-    throw new Error(
-      'Delegation violates the non-expansion rule: the child is broader than the parent ' +
-        `grant on ${JSON.stringify(dimension)}`
-    );
-  }
-  return links as unknown as DelegationLink[];
+  return JSON.parse(text) as DelegationLink[];
 }
 
 /**
@@ -742,10 +618,4 @@ function base64UrlEncode(bytes: Uint8Array): string {
     .replace(/\+/g, '-')
     .replace(/\//g, '_')
     .replace(/=+$/, '');
-}
-
-function isSubResource(child: string, parent: string): boolean {
-  if (child === parent) return true;
-  const trimmed = parent.replace(/\/+$/, '');
-  return child.startsWith(trimmed + '/');
 }

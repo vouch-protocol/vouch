@@ -247,7 +247,11 @@ pub fn verify(
     }
     read_authority_epoch(credential)?;
     read_authority_status(credential)?;
-    let time_valid = verify_temporal(credential, now_iso, clock_skew_seconds)?;
+    // A window that is missing or not protocol times is not valid (never an
+    // error): only a bad clock skew or `now` is the caller's mistake.
+    crate::time::check_clock_skew(clock_skew_seconds)?;
+    crate::time::parse_protocol_time_ns(now_iso)?;
+    let time_valid = verify_temporal(credential, now_iso, clock_skew_seconds).unwrap_or(false);
     Ok(VerifyResult {
         proof_valid: signature_valid && bound && own_key,
         time_valid,
@@ -850,6 +854,36 @@ pub fn evaluate_authority_freshness(
     current_status: Option<&str>,
     live_cosign_ok: Option<bool>,
 ) -> Result<AuthorityFreshnessVerdict> {
+    let policy: BTreeMap<String, FreshnessRule> = [
+        CONSEQUENCE_ROUTINE,
+        CONSEQUENCE_SENSITIVE,
+        CONSEQUENCE_CRITICAL,
+    ]
+    .iter()
+    .map(|t| (t.to_string(), freshness_rule(t)))
+    .collect();
+    evaluate_authority_freshness_with(
+        tier,
+        voucher_epoch,
+        last_seen_epoch,
+        current_status,
+        live_cosign_ok,
+        &policy,
+    )
+}
+
+/// [`evaluate_authority_freshness`] with the caller's consequence -> rule
+/// map in place of the default one (the reference's `policy` argument). An
+/// unknown tier is read as critical, and a tier the map does not name takes
+/// the strictest rule.
+pub fn evaluate_authority_freshness_with(
+    tier: &str,
+    voucher_epoch: Option<i64>,
+    last_seen_epoch: Option<i64>,
+    current_status: Option<&str>,
+    live_cosign_ok: Option<bool>,
+    policy: &BTreeMap<String, FreshnessRule>,
+) -> Result<AuthorityFreshnessVerdict> {
     for (name, e) in [
         ("voucher_epoch", voucher_epoch),
         ("last_seen_epoch", last_seen_epoch),
@@ -866,7 +900,13 @@ pub fn evaluate_authority_freshness(
         CONSEQUENCE_ROUTINE | CONSEQUENCE_SENSITIVE | CONSEQUENCE_CRITICAL => tier,
         _ => CONSEQUENCE_CRITICAL,
     };
-    let rule = freshness_rule(canonical_tier);
+    let rule = policy
+        .get(canonical_tier)
+        .copied()
+        .unwrap_or(FreshnessRule {
+            enforce_epoch: true,
+            require_live_cosign: true,
+        });
     let mk = |allow: bool, reason: String| AuthorityFreshnessVerdict {
         allow,
         tier: canonical_tier.to_string(),

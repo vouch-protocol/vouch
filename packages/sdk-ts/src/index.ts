@@ -698,6 +698,20 @@ export {
 } from './lineage';
 export type { EquivocationVerdict, EquivocationKey } from './lineage';
 
+// SessionVoucher checks for a verifier: one validator or M of N, the window,
+// no self-issued voucher, and the decayed trust (run in the Rust core).
+export { verifySessionVoucher, evaluateTrust } from './session-voucher';
+export type {
+  TrustedValidators,
+  VerifySessionVoucherOptions,
+  SessionVoucherVerdict,
+  TrustEvaluation as SessionTrustEvaluation,
+} from './session-voucher';
+
+// The Rust core every rule runs in. In Node it loads itself; elsewhere call
+// initCore once with the .wasm bytes before using the SDK.
+export { initCore } from './core';
+
 // BitstringStatusList (VC-BITSTRING-STATUS-LIST, Specification §11.2)
 export {
   StatusList,

@@ -94,7 +94,12 @@ describe('delegation-chain vector', () => {
       expected: string | null;
     }>;
   };
+  // 4.0 refuses the earlier composite proof everywhere; the shared vector
+  // still records the older answer for the runners that have not moved yet
+  // (the Rust and Python runners override it the same way).
+  const PQ_OVERRIDES: Record<string, string | null> = { composite_grant_ml_key_known: 'delegation_signature_invalid' };
   for (const c of PQ.cases) {
+    if (c.name in PQ_OVERRIDES) c.expected = PQ_OVERRIDES[c.name];
     test(`post-quantum grant: ${c.name}`, async () => {
       expect(
         await verifyDelegationChain(c.credential, {

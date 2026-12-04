@@ -5,8 +5,10 @@
  * cryptographic signatures over the canonical form remain valid regardless
  * of how the JSON is parsed and re-serialized between issuers and verifiers.
  *
- * Mirrors `vouch/jcs.py`. Cross-implementation interop is REQUIRED: Python
- * and TypeScript MUST produce byte-identical output for the same input.
+ * The canonical form is written by the Rust core (`./core`), the same code
+ * as every other Vouch Protocol SDK, so Python, TypeScript, Go and Rust are
+ * byte-identical by construction. This module only turns a JavaScript value
+ * into JSON text for it, refusing what has no JSON form.
  *
  * Conformance: RFC 8785 §3.2.3 (object members sorted by their UTF-16 code
  * units, which is what Array.prototype.sort does with no comparator),
@@ -24,6 +26,9 @@
  * form only this one would verify.
  */
 
+import { randomBytes } from 'node:crypto';
+
+import { core } from './core';
 import { isWellFormedText } from './pycompat';
 
 const NOT_UNICODE = 'JCS: the text is not valid Unicode: it holds a lone surrogate';
@@ -43,80 +48,57 @@ export function canonicalize(value: unknown): Uint8Array {
  * test vector comparison.
  */
 export function canonicalizeToString(value: unknown): string {
-    return serialize(value);
-}
-
-function serialize(value: unknown): string {
-    if (value === null) return 'null';
-    if (value === undefined) {
-        throw new TypeError('JCS cannot serialize undefined');
-    }
-
-    const t = typeof value;
-
-    if (t === 'boolean') return value ? 'true' : 'false';
-
-    if (t === 'number') {
-        if (!Number.isFinite(value as number)) {
-            throw new RangeError('JCS cannot serialize NaN or Infinity');
-        }
-        return formatNumber(value as number);
-    }
-
-    if (t === 'bigint') return formatBigInt(value as bigint);
-
-    if (t === 'string') return writeString(value as string);
-
-    if (Array.isArray(value)) {
-        const items = value.map((v) => serialize(v));
-        return '[' + items.join(',') + ']';
-    }
-
-    if (t === 'object') {
-        const obj = value as Record<string, unknown>;
-        // RFC 8785 sorts members by their UTF-16 code units (so a character
-        // above U+FFFF sorts before U+E000..U+FFFF). The default sort compares
-        // UTF-16 code units, which is exactly that.
-        const keys = Object.keys(obj).sort();
-        const parts: string[] = [];
-        for (const k of keys) {
-            const v = obj[k];
-            if (v === undefined) continue; // RFC 8785: omit undefined members
-            parts.push(writeString(k) + ':' + serialize(v));
-        }
-        return '{' + parts.join(',') + '}';
-    }
-
-    throw new TypeError(`JCS cannot serialize value of type ${t}`);
-}
-
-/** A string as RFC 8785 §3.2.2.2 writes it, refused when it is not valid Unicode. */
-function writeString(text: string): string {
-    if (!isWellFormedText(text)) throw new RangeError(NOT_UNICODE);
-    return JSON.stringify(text);
-}
-
-/**
- * Number formatting per RFC 8785 §3.2.2.3: ECMAScript's Number::toString,
- * which is String(n), with -0 written as 0. Every double, integer-valued or
- * not, goes through String(n): toFixed would write the exact binary value
- * (1.8017545327810408e16 as 18017545327810408) where ECMAScript writes the
- * shortest digits (18017545327810410).
- */
-function formatNumber(n: number): string {
-    return Object.is(n, -0) ? '0' : String(n);
+    return core().canonicalize(jsonText(value));
 }
 
 const INT64_MIN = -(BigInt(2) ** BigInt(63));
 const UINT64_MAX = BigInt(2) ** BigInt(64) - BigInt(1);
 
 /**
- * An integer given exactly: written exactly within 64 bits, else as the
- * nearest double, and refused when no double is near it (Python's text).
+ * The value as JSON text, refused when it has no JSON form the other
+ * languages can read: undefined (alone or in a list; an undefined member is
+ * left out), a number that is not finite, text that is not valid Unicode, a
+ * function or a symbol. A bigint is written exactly within 64 bits, else as
+ * the nearest double, and refused when no double is near it.
  */
-function formatBigInt(n: bigint): string {
-    if (n >= INT64_MIN && n <= UINT64_MAX) return n.toString();
-    const nearest = Number(n);
-    if (!Number.isFinite(nearest)) throw new RangeError('JCS: the number is too large to write');
-    return formatNumber(nearest);
+function jsonText(value: unknown): string {
+    if (value === undefined) throw new TypeError('JCS cannot serialize undefined');
+    // An exact integer rides through JSON.stringify as a tagged string, then
+    // is written as bare digits. The tag is fresh and random, so no text can
+    // be mistaken for one.
+    const tag = `jcs-int-${randomBytes(12).toString('hex')}:`;
+    let tagged = false;
+    const text = JSON.stringify(value, function (this: unknown, _key: string, v: unknown) {
+        switch (typeof v) {
+            case 'undefined':
+                if (Array.isArray(this)) throw new TypeError('JCS cannot serialize undefined');
+                return v;
+            case 'number':
+                if (!Number.isFinite(v)) throw new RangeError('JCS cannot serialize NaN or Infinity');
+                return v;
+            case 'bigint': {
+                if (v >= INT64_MIN && v <= UINT64_MAX) {
+                    tagged = true;
+                    return tag + v.toString();
+                }
+                const nearest = Number(v);
+                if (!Number.isFinite(nearest)) throw new RangeError('JCS: the number is too large to write');
+                return nearest;
+            }
+            case 'string':
+                if (!isWellFormedText(v)) throw new RangeError(NOT_UNICODE);
+                return v;
+            case 'boolean':
+                return v;
+            case 'object':
+                if (v !== null && !Array.isArray(v)) {
+                    for (const k of Object.keys(v)) if (!isWellFormedText(k)) throw new RangeError(NOT_UNICODE);
+                }
+                return v;
+            default:
+                throw new TypeError(`JCS cannot serialize value of type ${typeof v}`);
+        }
+    });
+    if (!tagged) return text;
+    return text.replace(new RegExp(`"${tag}(-?[0-9]+)"`, 'g'), '$1');
 }

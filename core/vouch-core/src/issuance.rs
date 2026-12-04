@@ -179,7 +179,12 @@ fn truthy(v: Option<&Value>) -> bool {
 
 /// Check `parent` and build the delegation links for `intent` signed under
 /// it by `signer_did` (the reference's `_extend_delegation_chain_from_parent`).
-fn links_from_parent(parent: &Value, intent: &Value, signer_did: &str) -> Result<Vec<Value>> {
+/// The delegation links for signing `intent` under `parent` (a grant naming
+/// `signer_did` as its delegatee, or a grant chain, root first), with the
+/// reference's checks and refusals: resource narrowing, a signed parent that
+/// names this signer, a chain whose grants follow on from and are bound to
+/// each other, and the non-expansion rule.
+pub fn links_from_parent(parent: &Value, intent: &Value, signer_did: &str) -> Result<Vec<Value>> {
     let grants = grant_chain::parent_grants(parent)?;
     let last = grants.last().expect("parent_grants is never empty");
     let Some(parent_intent) = last
@@ -606,6 +611,18 @@ pub fn issue_json_text(mut request: String) -> Result<Value> {
     let out = issue_json(&parsed);
     wipe_secrets(&mut parsed);
     out
+}
+
+/// [`links_from_parent`] as JSON: `{"parentCredential", "intent",
+/// "signerDid"}` to the list of links.
+pub fn delegation_links_json(request: &Value) -> Result<Value> {
+    let obj = request
+        .as_object()
+        .ok_or_else(|| refused("the request must be a JSON object"))?;
+    let parent = obj.get("parentCredential").unwrap_or(&Value::Null);
+    let intent = obj.get("intent").unwrap_or(&Value::Null);
+    let signer = text(obj, "signerDid")?.unwrap_or_default();
+    Ok(Value::Array(links_from_parent(parent, intent, &signer)?))
 }
 
 #[cfg(test)]

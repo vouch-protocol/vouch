@@ -218,6 +218,10 @@ pub struct Decision {
     pub passport: Option<Value>,
     /// The replay identity (only when valid).
     pub replay: Option<ReplayIdentity>,
+    /// The Ed25519 key the credential verified under (only when valid), so
+    /// a host can check what the issuer's key also signs (a session voucher
+    /// it must not have issued to itself, an equivocation proof).
+    pub issuer_key: Option<Vec<u8>>,
 }
 
 impl Decision {
@@ -227,6 +231,7 @@ impl Decision {
             reason: Some(reason.into()),
             passport: None,
             replay: None,
+            issuer_key: None,
         }
     }
 }
@@ -1175,7 +1180,14 @@ fn precheck(input: &DecisionInput) -> Result<std::result::Result<Precheck<'_>, S
         .get("delegationChain")
         .and_then(Value::as_array)
         .filter(|c| !c.is_empty());
+    // A sub-grant names its parent grant by digest instead of carrying a
+    // chain (the grant chain is handed over beside it), so it is not
+    // refused for having none, as the reference does.
+    let names_parent = cred["credentialSubject"]
+        .as_object()
+        .is_some_and(|s| s.contains_key(grant_chain::PARENT_GRANT_DIGEST));
     if chain.is_none()
+        && !names_parent
         && input.chain_required_outside_roots
         && !root_dids.is_empty()
         && !root_dids.contains(&issuer)
@@ -1358,6 +1370,7 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             input.clock_skew_seconds,
             input.max_replay_window_seconds,
         )?),
+        issuer_key: keys.ed25519.clone(),
     })
 }
 
@@ -1704,6 +1717,11 @@ pub fn decide_json_with_clock(request: &Value, clock: crate::did_webvh::LogClock
             "expiresAt": r.expires_at,
             "singleUse": r.single_use,
         })),
+        "issuerKey": decision
+            .issuer_key
+            .as_deref()
+            .map(multikey::encode_ed25519_public)
+            .transpose()?,
         "didLogVersions": versions,
         "didLogErrors": errors,
     }))
@@ -1944,6 +1962,124 @@ pub fn replay_identity_json(request: &Value) -> Result<Value> {
     };
     let r = replay_identity(credential, now, skew, window)?;
     Ok(json!({"key": r.key, "expiresAt": r.expires_at, "singleUse": r.single_use}))
+}
+
+/// A credential's shape, dates and proof fields, with no signature checked:
+/// `{"credential", "now", "clockSkewSeconds" (default 30),
+/// "expectedResource"}` to `{"problem"}` (null when nothing is wrong). This
+/// never says who made the credential; it is for rejecting junk early or
+/// showing a credential, never for trusting one.
+pub fn structure_only_json(request: &Value) -> Result<Value> {
+    let obj = request
+        .as_object()
+        .ok_or_else(|| bad("the request must be a JSON object"))?;
+    let credential = match obj.get("credential") {
+        Some(Value::String(text)) => serde_json::from_str(text).unwrap_or(Value::Null),
+        Some(v) => v.clone(),
+        None => return Err(bad("credential is required")),
+    };
+    let now = obj
+        .get("now")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("now must be a protocol time"))?;
+    let now = parse_protocol_time_ns(now)?.div_euclid(1000) * 1000;
+    let skew = match obj.get("clockSkewSeconds") {
+        None => DEFAULT_CLOCK_SKEW_SECONDS,
+        Some(v) => crate::time::clock_skew_from_json(v)?,
+    };
+    let skew = check_clock_skew(skew)?;
+    let expected = match present(obj, "expectedResource") {
+        None => None,
+        Some(Value::String(s)) => Some(s.as_str()),
+        Some(_) => return Err(bad("expectedResource must be a string")),
+    };
+    if !credential.is_object() {
+        return Ok(json!({"problem": "the credential is not a JSON object"}));
+    }
+    if let Some(problem) = structure_problem(&credential, now, skew, expected) {
+        return Ok(json!({ "problem": problem }));
+    }
+    let issuer = issuer_did(&credential).unwrap_or_default().to_string();
+    Ok(match read_proofs(&credential, &issuer, now, skew) {
+        Ok(_) => json!({ "problem": null }),
+        Err(problem) => json!({ "problem": problem }),
+    })
+}
+
+/// Only the embedded delegation chain of a credential, as the reference's
+/// `verify_delegation_chain` checks it. The request is a decision request
+/// (see [`decide_json_with_clock`]); the keys, documents, ML-DSA-44 keys,
+/// trusted roots, `requirePostQuantum` and `maxDepth` are read, and
+/// `linksOnly: true` runs only the checks that need no key. The answer is
+/// `{"reason"}`, null when the chain is valid or absent. With no trusted
+/// roots a chain is "untrusted_principal". The credential's own signature,
+/// window and status are not checked.
+pub fn delegation_chain_json_with_clock(
+    request: &Value,
+    clock: crate::did_webvh::LogClock,
+) -> Result<Value> {
+    let obj = request
+        .as_object()
+        .ok_or_else(|| bad("the request must be a JSON object"))?;
+    let (input, _logs) = read_request(obj, clock, &["linksOnly"])?;
+    let input = at_microseconds(&input)?;
+    let cred = &input.credential;
+    if !cred.is_object() {
+        return Ok(json!({ "reason": grant_chain::REASON_MALFORMED }));
+    }
+    let links_only = bool_member(obj, "linksOnly", false)?;
+    let grant_keys: BTreeMap<String, Vec<u8>> = effective_keys(&input)
+        .into_iter()
+        .map(|(did, entry)| {
+            let raw = match entry {
+                KeyEntry::Ed25519(k) => k,
+                // Present but unusable: the only key for the DID, and no key.
+                KeyEntry::Unusable => Vec::new(),
+            };
+            (did, raw)
+        })
+        .collect();
+    let documents: BTreeMap<String, Value> = input
+        .documents
+        .iter()
+        .filter(|(did, _)| has_did_document(did))
+        .map(|(d, v)| (d.clone(), v.clone()))
+        .collect();
+    let roots: Vec<String> = input
+        .trusted_roots
+        .as_ref()
+        .map(|r| r.dids.clone())
+        .unwrap_or_default();
+    let opts = ChainOptions {
+        // No roots named trusts nobody: the chain's start is not trusted.
+        trusted_roots: Some(&roots),
+        grant_keys: Some(&grant_keys),
+        mldsa_keys: Some(&input.mldsa44_keys),
+        grant_documents: Some(&documents),
+        require_pq: input.require_post_quantum,
+        max_depth: input.max_depth,
+        ..Default::default()
+    };
+    // `linksOnly`: only the checks that need no key, so a host asks for no
+    // key and fetches nothing for a chain these refuse.
+    let check = if links_only {
+        crate::delegation::chain_links_problem
+    } else {
+        crate::delegation::verify_delegation_chain_with
+    };
+    let reason = check(cred, &input.now, input.clock_skew_seconds, &opts);
+    Ok(json!({ "reason": reason }))
+}
+
+/// A trusted root as a DID (`{"root"}` to `{"did"}`): a full DID as it is,
+/// a bare domain as its did:web. Errors with the reference's refusal when it
+/// is neither.
+pub fn normalize_root_json(request: &Value) -> Result<Value> {
+    let root = request
+        .get("root")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("a trusted root is a DID or a domain name"))?;
+    Ok(json!({ "did": crate::did_web::normalize_root(root)? }))
 }
 
 #[cfg(test)]

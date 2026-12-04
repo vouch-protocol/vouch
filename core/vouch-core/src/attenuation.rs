@@ -950,6 +950,37 @@ fn reject_to_json(r: &DelegationReject) -> Value {
     v
 }
 
+/// The capability rules a binding's own walks use, as one JSON entry point:
+/// `{"fn": name, ...arguments}` to `{"ok": value}`. The names and arguments:
+///
+/// - `capabilityView` (`credential`, `includeTime`) -> the view;
+/// - `nonExpansion` (`parent`, `child`) -> the broader dimension, or null;
+/// - `inherit` (`parentEffective`, `child`) -> the child's effective view;
+/// - `encodedSize` (`value`) -> the UTF-8 length of its JCS form.
+pub fn rules_json(request: &Value) -> Result<Value> {
+    let arg = |name: &str| request.get(name).unwrap_or(&Value::Null);
+    let name = request.get("fn").and_then(Value::as_str).unwrap_or("");
+    let ok = match name {
+        "capabilityView" => crate::delegation::capability_view(
+            arg("credential"),
+            arg("includeTime").as_bool().unwrap_or(true),
+        ),
+        "nonExpansion" => match non_expansion(arg("parent"), arg("child")) {
+            Ok(()) => Value::Null,
+            Err(dim) => json!(dim.as_str()),
+        },
+        "inherit" => inherit(arg("parentEffective"), arg("child")),
+        "encodedSize" => json!(encoded_size(arg("value"))),
+        other => {
+            return Err(CoreError::Json(format!(
+                "unknown capability rule {:?}",
+                other.chars().take(40).collect::<String>()
+            )))
+        }
+    };
+    Ok(json!({ "ok": ok }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

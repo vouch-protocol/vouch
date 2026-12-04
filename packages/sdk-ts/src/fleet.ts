@@ -165,7 +165,10 @@ export async function verifyDelegatedChain(
       // roots first (did:key issuers resolve offline), and a chain must start
       // at one of them.
       keyResolver: (did: string) => rootKey(trustedRoots, did),
-      trustedRoots,
+      // A presented link carries no chain of its own: the fleet walk below
+      // binds it to its parent. Only an embedded chain is checked against
+      // the trusted roots here.
+      trustedRoots: embedsChain(cred) ? trustedRoots : undefined,
       allowDidResolution: opts.allowDidResolution,
       replayStore: false,
     });
@@ -303,6 +306,13 @@ function issuerOf(cred: VouchCredential | Record<string, unknown>): string | nul
 }
 
 /** The trusted root's key for `did`: an own entry of the map only, never an inherited property. */
+/** True when the credential carries a delegation chain of its own. */
+function embedsChain(cred: unknown): boolean {
+  const subject = (cred as Record<string, unknown> | null)?.credentialSubject as Record<string, unknown> | undefined;
+  const chain = subject && typeof subject === 'object' ? subject.delegationChain : undefined;
+  return Array.isArray(chain) && chain.length > 0;
+}
+
 function rootKey<V>(trustedRoots: Record<string, V>, did: string): V | undefined {
   return Object.prototype.hasOwnProperty.call(trustedRoots, did) ? trustedRoots[did] : undefined;
 }
