@@ -595,7 +595,7 @@ def test_the_replica_vector_matches():
             check_grant_chain(case["grants"], case["intent"])
 
 
-def test_a_chain_past_a_replica_grant_fails_plain_verification(monkeypatch):
+def test_a_chain_past_a_replica_grant_fails_plain_verification():
     import importlib
 
     gc = importlib.import_module("vouch.delegation.grants")
@@ -616,21 +616,28 @@ def test_a_chain_past_a_replica_grant_fails_plain_verification(monkeypatch):
     # Signing a grant under a replica grant is refused.
     with pytest.raises(ValueError, match="replica_chain_too_long"):
         replica.sign(intent=onward_intent, parent_credential=grant)
-    # A signer without the rule (an older SDK) makes the onward chain anyway.
-    with monkeypatch.context() as m:
-        m.setattr(gc, "_replica_failure", lambda chain: None)
-        m.setattr(gc, "is_replica_grant", lambda grant: False)
-        sub = replica.sign(intent=onward_intent, parent_credential=grant)
-        onward = third.sign(
-            action="read",
-            target="inbox",
-            resource="https://mail.example/inbox/2",
-            parent_credential=gc.grant_chain(grant, sub),
-        )
-        ok_without_rule, _ = Verifier.verify(
-            onward, public_key=third.get_public_key_multikey(), trusted_roots=[parent.did]
-        )
-    assert ok_without_rule  # the chain is otherwise sound
+    # A signer without the rule (an older SDK) could make the onward chain
+    # anyway. Build it by hand: a sub-grant that names the replica grant by
+    # digest, then a credential carrying both grants as its links.
+    from vouch.crypto import data_integrity
+
+    root_like = replica.sign(intent=onward_intent)
+    body = {k: v for k, v in root_like.items() if k != "proof"}
+    body["credentialSubject"]["parentGrantDigest"] = gc.grant_digest(grant)
+    body["proof"] = data_integrity.build_proof(
+        body, replica._raw_priv, replica.verification_method_id()
+    )
+    sub = body
+    onward_links = gc.chain_links(
+        [grant, sub],
+        {"action": "read", "target": "inbox", "resource": "https://mail.example/inbox/2"},
+    )
+    onward = third.sign(
+        action="read",
+        target="inbox",
+        resource="https://mail.example/inbox/2",
+        delegation_chain=onward_links,
+    )
     links = onward["credentialSubject"]["delegationChain"]
     assert gc.chain_binding_problem(links) == "replica_chain_too_long"
     # Old: verified (only verify_agent_call looked at replica grants).

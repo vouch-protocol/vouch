@@ -1,20 +1,20 @@
-# Vouch Shield decision vectors
+# Policy rules decision vectors
 
-The cross-language contract for Shield rules. Every implementation loads
-`rules.yaml`, runs the calls in `cases.json`, and must produce the same verdict,
+The cross-language contract for the policy rules matcher. Every implementation
+loads `rules.json`, runs the calls in `cases.json`, and must produce the same verdict,
 the same reason string, and the same rule id.
 
 | File | What it is |
 |---|---|
 | `rules-load.json` | Rules-file load vectors: each case is a file (extension, text) that must load (`ok`) or be refused (`deny_all`), which pins the YAML and JSON dialect the loaders agree on. |
-| `rules.yaml` | The shared rule set. Actions are named after the glob behaviour they exercise, so a failing case names its own cause. |
+| `rules.json` | The shared rule set. Actions are named after the glob behaviour they exercise, so a failing case names its own cause. |
 | `cases.json` | 77 calls with their expected decisions. |
 
 ## Running them
 
 | Language | Command |
 |---|---|
-| Python | `pytest tests/test_shield_vectors.py` |
+| Python | `pytest tests/test_policy_rules_vectors.py tests/test_policy_rules_load_vectors.py` |
 | TypeScript | `cd packages/sdk-ts && npm test` |
 
 Both run in CI wherever the other shared vectors run.
@@ -35,7 +35,7 @@ Both run in CI wherever the other shared vectors run.
 when a case is about a different one. `rule_id` is checked only when the case
 states it, so a case can assert a verdict without pinning which rule produced
 it. A case carrying its own `rules` object uses that document instead of
-`rules.yaml`, which is how load-time behaviour is covered without a file per
+`rules.json`, which is how load-time behaviour is covered without a file per
 case.
 
 ## What the cases cover
@@ -78,7 +78,7 @@ between "you may not do this" and "you may do this, but not there".
 ## Changing these
 
 These are a contract between implementations, so a change to an expectation is
-a change to Shield's behaviour and needs the same scrutiny as a change to the
+a change to the rules matcher's behaviour and needs the same scrutiny as a change to the
 code. Adding cases is cheap and welcome. Editing an expectation to make a
 failing implementation pass is the wrong direction; work out which side is
 wrong first.

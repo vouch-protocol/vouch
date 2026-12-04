@@ -80,6 +80,8 @@ def server_with_identity(tmp_path):
         json.dumps(
             {
                 "version": 1,
+                # The delegate tests need grants turned on.
+                "signing": {"allowGrants": True},
                 "rules": [
                     {"did": kp.did, "allow": _SIGNING_RULES},
                     # The helper the delegate tests hand grants to.

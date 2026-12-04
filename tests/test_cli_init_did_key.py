@@ -592,8 +592,11 @@ def test_sign_and_verify_with_the_saved_did_key(temp_keystore, capsys, tmp_path)
     credential = json.loads(capsys.readouterr().out)
     assert credential["issuer"] == did
 
-    # A verifier with no keystore entry and no network reads the key from the DID.
-    valid, passport = resolve_and_verify(credential, allow_did_resolution=False, replay_store=False)
+    # A verifier with no keystore entry and no network reads the key from the
+    # DID, once it names that DID.
+    valid, passport = resolve_and_verify(
+        credential, trusted_roots=[did], allow_did_resolution=False, replay_store=False
+    )
     assert valid and passport.iss == did
 
 
@@ -641,7 +644,9 @@ def test_sidecar_signs_as_the_saved_did_key(temp_keystore, tmp_path, capsys):
     assert health["did"] == did and health["key"] == "keystore"
     assert health["postQuantumKey"] == "saved"  # the post-quantum key vouch init saved
     assert status == 200
-    valid, passport = resolve_and_verify(credential, allow_did_resolution=False, replay_store=False)
+    valid, passport = resolve_and_verify(
+        credential, trusted_roots=[did], allow_did_resolution=False, replay_store=False
+    )
     assert valid and passport.iss == did
 
 

@@ -18,8 +18,6 @@ from vouch.profiles.robotics import (
 from vouch.profiles.robotics.conformance import (
     CITATION_DESCRIPTIVE,
     CITATION_STATUSES,
-    _path_value,
-    _req,
 )
 from vouch.profiles.robotics.identity import RoboticsError, SoftwareRootOfTrust
 from vouch.profiles.robotics.safety_record import SafetyEventLog
@@ -86,10 +84,6 @@ class TestProfiles(unittest.TestCase):
         for req in PROFILES["ul-3300"]["requirements"]:
             self.assertEqual(req["citation"], CITATION_DESCRIPTIVE)
 
-    def test_unknown_citation_status_is_rejected(self):
-        with self.assertRaises(RoboticsError):
-            _req("x", "clause", "title", "SomeCredential", citation="looks-official")
-
 
 class TestChecker(unittest.TestCase):
     def setUp(self):
@@ -152,12 +146,6 @@ class TestChecker(unittest.TestCase):
         report = check_conformance(self.creds, "ul-3300")
         self.assertEqual(report["citations"][CITATION_DESCRIPTIVE], report["totalCount"])
         self.assertEqual(report["citations"]["verified-primary"], 0)
-
-    def test_path_value_helper(self):
-        subject = {"physicalScope": {"maxForceN": 80.0, "allowedZones": []}}
-        self.assertEqual(_path_value(subject, "physicalScope.maxForceN"), 80.0)
-        self.assertIsNone(_path_value(subject, "physicalScope.missing"))
-        self.assertIsNone(_path_value(subject, "nope.deep"))
 
 
 class TestAttestation(unittest.TestCase):

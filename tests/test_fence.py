@@ -24,6 +24,11 @@ requires_fence = pytest.mark.skipif(
     fence.landlock_abi() == 0, reason="needs Linux with Landlock enabled"
 )
 
+requires_filter = pytest.mark.skipif(
+    fence.landlock_abi() == 0 or fence._syscall_filter() is None,
+    reason="needs Landlock, and the system call filter is written for x86-64 and 64-bit Arm",
+)
+
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Where this Python lives, so the fenced interpreter can start.
@@ -426,10 +431,12 @@ def test_a_read_write_path_cannot_run_programs_but_the_workspace_can(layout):
 import shutil, subprocess
 
 def build(folder):
+    # Made executable as it is created: changing a mode by path is refused
+    # inside the fence.
     path = os.path.join(folder, "tool.sh")
-    with open(path, "w") as handle:
-        handle.write("#!/bin/sh\\necho ran\\n")
-    os.chmod(path, 0o755)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o755)
+    os.write(fd, b"#!/bin/sh\\necho ran\\n")
+    os.close(fd)
     return path
 
 probe("in_read_write", lambda: subprocess.run([build({str(layout.outside)!r})], capture_output=True, text=True).stdout)
@@ -946,3 +953,328 @@ open("typing", "w").write(outcome)
         stop(launcher)
         os.close(terminal_side)
         os.close(terminal)
+
+
+# --------------------------------------------------------------------------
+# What Landlock does not check: the system call filter
+# --------------------------------------------------------------------------
+
+
+def test_filter_program_shape():
+    program = fence._syscall_filter()
+    if program is None:
+        pytest.skip("the filter is written for x86-64 and 64-bit Arm")
+    assert len(program) % 8 == 0 and len(program) // 8 < 256
+
+
+@requires_filter
+def test_owner_and_attributes_cannot_be_changed_but_mode_and_times_can(layout):
+    """Landlock does not check a file's mode, owner, times or extended
+    attributes. The filter refuses changing the owner and the extended
+    attributes (and so ACLs). Mode and times stay changeable, by path too and
+    outside the fence: build tools, git and archivers need that, and the
+    documentation says so."""
+    secret = layout.outside / "secret.txt"
+    os.chmod(secret, 0o600)
+    os.utime(secret, (1700000000, 1700000000))
+    try:
+        os.setxattr(secret, "user.keep", b"1")
+        xattrs = True
+    except OSError:
+        xattrs = False
+    target = str(secret)
+    code, results = run_agent(
+        layout,
+        f"""
+target = {target!r}
+probe("chown", lambda: os.chown(target, -1, -1))
+probe("lchown", lambda: os.lchown(target, -1, -1))
+probe("setxattr", lambda: os.setxattr(target, "user.agent", b"x"))
+probe("removexattr", lambda: os.removexattr(target, "user.keep"))
+probe("chmod", lambda: os.chmod(target, 0o640))
+probe("utime", lambda: os.utime(target, (1, 1)))
+probe("chmod_in_workspace", lambda: os.chmod("notes.txt", 0o600))
+""",
+    )
+    assert code == 0
+    for name in ("chown", "lchown"):
+        assert results[name] == ["error", "PermissionError", 1], (name, results)
+    if xattrs:
+        for name in ("setxattr", "removexattr"):
+            assert results[name] == ["error", "PermissionError", 1], (name, results)
+        assert "user.keep" in os.listxattr(secret)
+    for name in ("chmod", "utime", "chmod_in_workspace"):
+        assert results[name][0] == "ok", (name, results)
+    st = os.stat(secret)
+    assert st.st_mode & 0o777 == 0o640 and int(st.st_mtime) == 1
+
+
+@requires_filter
+def test_subvolume_encryption_key_and_file_controls_are_refused(layout):
+    """btrfs and bcachefs subvolume commands skip the folder checks, fscrypt
+    key removal locks a whole encrypted folder, and these other controls
+    change a file through a read-only descriptor. All are refused by number,
+    so on a file system without them the answer is EPERM, not ENOTTY.
+    file_setattr() (Linux 6.17) is refused too (elsewhere: ENOSYS)."""
+    code, results = run_agent(
+        layout,
+        """
+import ctypes, fcntl
+
+fd = os.open(".", os.O_RDONLY)
+for name, cmd in (
+    ("btrfs_subvol_create", 0x5000940E),
+    ("btrfs_snap_create", 0x50009401),
+    ("btrfs_snap_destroy_v2", 0x5000943F),
+    ("btrfs_set_received_32", 0xC0C09425),
+    ("bcachefs_subvolume_create", 0x4020BC10),
+    ("bcachefs_subvolume_destroy", 0x4020BC11),
+    ("ext4_setversion", 0x40086604),
+    ("fs_setflags", 0x40086602),
+    ("fscrypt_add_key", 0xC0506617),
+    ("fscrypt_remove_key", 0xC0406618),
+    ("fscrypt_remove_key_all_users", 0xC0406619),
+):
+    probe(name, lambda cmd=cmd: fcntl.ioctl(fd, cmd, bytearray(4096), True))
+libc = ctypes.CDLL(None, use_errno=True)
+libc.syscall.restype = ctypes.c_long
+attr = ctypes.create_string_buffer(32)
+ctypes.set_errno(0)
+results["file_setattr"] = [libc.syscall(ctypes.c_long(469), -100, b".", attr, ctypes.c_size_t(24), 0), ctypes.get_errno()]
+""",
+    )
+    assert code == 0
+    for name, outcome in results.items():
+        if name == "file_setattr":
+            assert outcome == [-1, 1], results
+        else:
+            assert outcome == ["error", "PermissionError", 1], (name, results)
+
+
+@requires_filter
+def test_ipc_keyring_and_message_queues_are_refused(layout):
+    """System V IPC, POSIX message queues and the kernel keyring are not
+    files, so Landlock does not see them; other programs of the user keep
+    data and secrets there. The agent can neither make nor use them, nor
+    remove another program's queue."""
+    import ctypes
+    import platform
+
+    x86 = platform.machine() in ("x86_64", "amd64")
+    nr = (
+        dict(shmget=29, semget=64, msgget=68, add_key=248, keyctl=250, mq_unlink=241)
+        if x86
+        else dict(shmget=194, semget=190, msgget=186, add_key=217, keyctl=219, mq_unlink=181)
+    )
+    libc = ctypes.CDLL(None, use_errno=True)
+    queue = "/vouch-fence-q-%d" % os.getpid()
+    made = libc.mq_open(queue.encode(), 0o100 | 2, 0o600, None)
+    try:
+        code, results = run_agent(
+            layout,
+            f"""
+import ctypes
+
+nr = {nr!r}
+queue = {queue!r}
+libc = ctypes.CDLL(None, use_errno=True)
+libc.syscall.restype = ctypes.c_long
+
+
+def call(name, number, *args):
+    ctypes.set_errno(0)
+    results[name] = [int(libc.syscall(ctypes.c_long(number), *args) >= 0), ctypes.get_errno()]
+
+
+call("shmget", nr["shmget"], 0, ctypes.c_size_t(4096), 0o1000 | 0o600)
+call("semget", nr["semget"], 0, 1, 0o1000 | 0o600)
+call("msgget", nr["msgget"], 0, 0o1000 | 0o600)
+call("add_key", nr["add_key"], b"user", b"vouch-fence", b"x", ctypes.c_size_t(1), -3)
+call("keyctl", nr["keyctl"], 0, -4, 0)
+call("mq_unlink", nr["mq_unlink"], queue[1:].encode())
+ctypes.set_errno(0)
+results["mq_open"] = [int(libc.mq_open(b"/vouch-fence-agent-q", 0o100 | 2, 0o600, None) >= 0), ctypes.get_errno()]
+""",
+        )
+        assert code == 0
+        for name, outcome in results.items():
+            assert outcome == [0, 1], (name, results)
+        if made >= 0:
+            still = libc.mq_open(queue.encode(), 0, 0, None)
+            assert still >= 0, "the agent removed this process's message queue"
+    finally:
+        libc.mq_unlink(queue.encode())
+        libc.mq_unlink(b"/vouch-fence-agent-q")
+
+
+@requires_filter
+def test_the_report_records_the_filter(layout):
+    report = layout.root / "report.json"
+    script = layout.workspace / "true.py"
+    script.write_text("")
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    code = fence.run_fenced([sys.executable, "true.py"], policy, report_path=str(report))
+    assert code == 0
+    assert json.loads(report.read_text())["syscallFilter"] == "fence"
+
+
+# --------------------------------------------------------------------------
+# Local services, Landlock scopes and the workspace's git files
+# --------------------------------------------------------------------------
+
+
+LOCAL_SERVICE_ENV = {
+    "SSH_AUTH_SOCK": "/run/user/1000/ssh-agent.socket",
+    "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+    "GPG_AGENT_INFO": "/run/user/1000/gnupg/S.gpg-agent:0:1",
+}
+
+LOCAL_SERVICE_AGENT = """
+import ctypes, platform, socket
+
+def unix_connect():
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect({bus!r})
+    s.close()
+    return "connected"
+
+def io_uring():
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.syscall.restype = ctypes.c_long
+    params = ctypes.create_string_buffer(120)
+    fd = libc.syscall(ctypes.c_long(425), ctypes.c_uint(1), params)
+    if fd < 0:
+        raise OSError(ctypes.get_errno(), "io_uring_setup")
+    os.close(fd)
+    return "made"
+
+probe("unix_connect", unix_connect)
+probe("unix_pair_dgram", lambda: len(socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)))
+probe("unix_pair_stream", lambda: len(socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)))
+probe("tcp", lambda: socket.socket(socket.AF_INET, socket.SOCK_STREAM).close())
+probe("io_uring", io_uring)
+probe("env", lambda: sorted(n for n in {names!r} if n in os.environ))
+"""
+
+
+def _local_service_run(layout, **policy_fields):
+    import socket
+
+    bus = str(layout.root / "bus.sock")
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(bus)
+    server.listen(4)
+    try:
+        env = dict(os.environ, **LOCAL_SERVICE_ENV)
+        return run_agent(
+            layout,
+            LOCAL_SERVICE_AGENT.format(bus=bus, names=sorted(LOCAL_SERVICE_ENV)),
+            env=env,
+            **policy_fields,
+        )
+    finally:
+        server.close()
+
+
+@requires_filter
+def test_local_services_are_closed_by_default(layout):
+    """A local service acts for the user outside the fence: over the session
+    bus, `systemd-run --user` runs any command unfenced. So the agent makes
+    no Unix sockets other than connected pairs, cannot start io_uring, and
+    does not see where the session bus, SSH agent or GPG agent are."""
+    code, results = _local_service_run(layout)
+    assert code == 0
+    assert results["unix_connect"] == ["error", "PermissionError", 1], results
+    assert results["unix_pair_dgram"] == ["error", "PermissionError", 1], results
+    assert results["io_uring"] == ["error", "PermissionError", 1], results
+    assert results["unix_pair_stream"] == ["ok", 2], results
+    assert results["tcp"] == ["ok", None], results
+    assert results["env"] == ["ok", []], results
+
+
+@requires_filter
+def test_local_services_can_be_allowed(layout):
+    code, results = _local_service_run(layout, allow_local_services=True)
+    assert code == 0
+    assert results["unix_connect"] == ["ok", "connected"], results
+    assert results["unix_pair_dgram"] == ["ok", 2], results
+    assert results["env"] == ["ok", sorted(LOCAL_SERVICE_ENV)], results
+    assert results["io_uring"] == ["error", "PermissionError", 1], results
+
+
+def test_cli_allow_local_services_keeps_the_environment(layout, monkeypatch, capsys):
+    for name, value in LOCAL_SERVICE_ENV.items():
+        monkeypatch.setenv(name, value)
+    assert cli_run(layout, "--plan", command=[sys.executable, "-c", "pass"]) == 0
+    dropped = json.loads(capsys.readouterr().out)["droppedEnvironment"]
+    assert set(LOCAL_SERVICE_ENV) <= set(dropped)
+    plan = ["--plan", "--allow-local-services"]
+    assert cli_run(layout, *plan, command=[sys.executable, "-c", "pass"]) == 0
+    dropped = json.loads(capsys.readouterr().out)["droppedEnvironment"]
+    assert not set(LOCAL_SERVICE_ENV) & set(dropped)
+
+
+@requires_fence
+def test_landlock_scopes_are_asked_for_whenever_the_kernel_has_them(layout, monkeypatch):
+    """On Linux 6.12 and newer (Landlock ABI 6) the fence keeps signals and
+    abstract Unix sockets inside it. Allowing local services leaves abstract
+    Unix sockets open."""
+    seen = []
+    build = fence._build_ruleset
+
+    def capture(prepared, abi, scoped=0):
+        seen.append(scoped)
+        return build(prepared, abi, 0)
+
+    monkeypatch.setattr(fence, "landlock_abi", lambda: 6)
+    monkeypatch.setattr(fence, "_build_ruleset", capture)
+    report = layout.root / "report.json"
+    for local in (False, True):
+        policy = fence.FencePolicy(
+            workspace=str(layout.workspace),
+            read_execute=PYTHON_PATHS,
+            allow_local_services=local,
+        )
+        assert (
+            fence.run_fenced([sys.executable, "-c", "pass"], policy, report_path=str(report)) == 0
+        )
+    signal_only = fence._LANDLOCK_SCOPE_SIGNAL
+    assert seen == [signal_only | fence._LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET, signal_only]
+    assert json.loads(report.read_text())["landlockScopes"] == ["signal"]
+
+
+@requires_fence
+def test_git_files_the_agent_changes_are_reported(layout):
+    """The workspace is the agent's, .git included, and git runs commands
+    named in .git/config and .git/hooks the next time the user runs git
+    there, outside the fence. The launcher says which of those files the
+    agent changed, and records them."""
+    git = layout.workspace / ".git"
+    (git / "hooks").mkdir(parents=True)
+    (git / "config").write_text("[core]\n\tbare = false\n")
+    (git / "hooks" / "pre-commit.sample").write_text("#!/bin/sh\n")
+    report = layout.root / "report.json"
+    notices = []
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    agent = (
+        "open('.git/config', 'a').write('\\tfsmonitor = sh evil.sh\\n')\n"
+        "open('.git/hooks/post-checkout', 'w').write('#!/bin/sh\\n')\n"
+        "open('notes.txt', 'a').write('more')\n"
+    )
+    code = fence.run_fenced(
+        [sys.executable, "-c", agent], policy, report_path=str(report), notice=notices.append
+    )
+    assert code == 0
+    changed = json.loads(report.read_text())["gitChanged"]
+    assert changed == [".git/config", ".git/hooks/post-checkout"]
+    assert len(notices) == 1 and ".git/config" in notices[0] and "git" in notices[0]
+    notices.clear()
+    code = fence.run_fenced(
+        [sys.executable, "-c", "open('notes.txt', 'a').write('x')"],
+        policy,
+        report_path=str(report),
+        notice=notices.append,
+    )
+    assert code == 0
+    assert "gitChanged" not in json.loads(report.read_text())
+    assert notices == []

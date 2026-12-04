@@ -2001,6 +2001,755 @@
    "errors": [
     "vouch-policy.json: nested more than 64 levels"
    ]
+  },
+  {
+   "name": "robotics limits at the ceiling",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "robotics": {
+     "maxInputBytes": 1073741824,
+     "maxItems": 50000000
+    }
+   },
+   "errors": []
+  },
+  {
+   "name": "robotics bytes above the ceiling",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "robotics": {
+     "maxInputBytes": 1073741825
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /robotics/maxInputBytes: is above the hard ceiling of 1073741824 bytes; check a longer log in segments"
+   ]
+  },
+  {
+   "name": "robotics items above the ceiling",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "robotics": {
+     "maxItems": 50000001
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /robotics/maxItems: is above the hard ceiling of 50000000 items; check a longer log in segments"
+   ]
+  },
+  {
+   "name": "robotics bytes below the floor",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "robotics": {
+     "maxInputBytes": 1000
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /robotics/maxInputBytes: must be at least 1048576"
+   ]
+  },
+  {
+   "name": "robotics items below the floor",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "robotics": {
+     "maxItems": 9999
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /robotics/maxItems: must be at least 10000"
+   ]
+  },
+  {
+   "name": "robotics items not an integer",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "robotics": {
+     "maxItems": 1.5
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /robotics/maxItems: must be an integer"
+   ]
+  },
+  {
+   "name": "robotics bytes as text",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "robotics": {
+     "maxInputBytes": "1GiB"
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /robotics/maxInputBytes: must be an integer"
+   ]
+  },
+  {
+   "name": "robotics unknown key",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "robotics": {
+     "maxBytes": 5
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /robotics: unknown key \"maxBytes\""
+   ]
+  },
+  {
+   "name": "robotics not an object",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "robotics": 5
+   },
+   "errors": [
+    "vouch-policy.json: /robotics: must be an object"
+   ]
+  },
+  {
+   "name": "requireSuites: one suite",
+   "document": {
+    "version": 1,
+    "credential": {
+     "requireSuites": [
+      "mldsa44-jcs-2024"
+     ]
+    }
+   },
+   "errors": []
+  },
+  {
+   "name": "requireSuites: all three suites",
+   "document": {
+    "version": 1,
+    "credential": {
+     "requireSuites": [
+      "eddsa-jcs-2022",
+      "mldsa44-jcs-2024",
+      "slhdsa128-jcs-2024"
+     ]
+    }
+   },
+   "errors": []
+  },
+  {
+   "name": "requireSuites: an empty list is no rule",
+   "document": {
+    "version": 1,
+    "credential": {
+     "requireSuites": []
+    }
+   },
+   "errors": []
+  },
+  {
+   "name": "requireSuites: not a list",
+   "document": {
+    "version": 1,
+    "credential": {
+     "requireSuites": "mldsa44-jcs-2024"
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/requireSuites: must be a list"
+   ]
+  },
+  {
+   "name": "requireSuites: an unknown suite",
+   "document": {
+    "version": 1,
+    "credential": {
+     "requireSuites": [
+      "eddsa-jcs-2022",
+      "rsa-jcs-2099"
+     ]
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/requireSuites/1: must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\" or \"slhdsa128-jcs-2024\""
+   ]
+  },
+  {
+   "name": "requireSuites: the composite suite",
+   "document": {
+    "version": 1,
+    "credential": {
+     "requireSuites": [
+      "hybrid-eddsa-mldsa44-jcs-2026"
+     ]
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/requireSuites/0: must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\" or \"slhdsa128-jcs-2024\""
+   ]
+  },
+  {
+   "name": "requireSuites: the pre-alignment ML-DSA-44 identifier",
+   "document": {
+    "version": 1,
+    "credential": {
+     "requireSuites": [
+      "mldsa44-jcs-2026"
+     ]
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/requireSuites/0: must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\" or \"slhdsa128-jcs-2024\""
+   ]
+  },
+  {
+   "name": "requireSuites: a suite listed twice",
+   "document": {
+    "version": 1,
+    "credential": {
+     "requireSuites": [
+      "mldsa44-jcs-2024",
+      "mldsa44-jcs-2024"
+     ]
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/requireSuites/1: \"mldsa44-jcs-2024\" is listed twice"
+   ]
+  },
+  {
+   "name": "requireSuites: an item that is not text",
+   "document": {
+    "version": 1,
+    "credential": {
+     "requireSuites": [
+      "eddsa-jcs-2022",
+      7
+     ]
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/requireSuites/1: must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\" or \"slhdsa128-jcs-2024\""
+   ]
+  },
+  {
+   "name": "requireSuites: more than three items",
+   "document": {
+    "version": 1,
+    "credential": {
+     "requireSuites": [
+      "eddsa-jcs-2022",
+      "mldsa44-jcs-2024",
+      "slhdsa128-jcs-2024",
+      "eddsa-jcs-2022"
+     ]
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/requireSuites: must have at most 3 items"
+   ]
+  },
+  {
+   "name": "requireSuites: null",
+   "document": {
+    "version": 1,
+    "credential": {
+     "requireSuites": null
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/requireSuites: must be a list"
+   ]
+  },
+  {
+   "name": "slhdsa128: a pinned SLH-DSA key",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "keys": {
+      "did:web:agents.acme.com:nightly": {
+       "ed25519": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz",
+       "slhdsa128": "uoCSq2-kqBY9QTkSezUI0VBMFgmHRO-8LFDmMi2Vtk5JWhA"
+      }
+     }
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "name": "slhdsa128: an Ed25519 Multikey",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "keys": {
+      "did:web:agents.acme.com:nightly": {
+       "ed25519": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz",
+       "slhdsa128": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz"
+      }
+     }
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly/slhdsa128: is not an SLH-DSA-SHA2-128s Multikey"
+   ]
+  },
+  {
+   "name": "slhdsa128: base64url of another codec",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "keys": {
+      "did:web:agents.acme.com:nightly": {
+       "ed25519": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz",
+       "slhdsa128": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly/slhdsa128: is not an SLH-DSA-SHA2-128s Multikey"
+   ]
+  },
+  {
+   "name": "slhdsa128: too short",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "keys": {
+      "did:web:agents.acme.com:nightly": {
+       "ed25519": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz",
+       "slhdsa128": "uoCSq2-kqBY9QTkSezUI0VBMFgmHRO-8LFDmMi2Vtk5JWh"
+      }
+     }
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly/slhdsa128: is not an SLH-DSA-SHA2-128s Multikey"
+   ]
+  },
+  {
+   "name": "slhdsa128: too long",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "keys": {
+      "did:web:agents.acme.com:nightly": {
+       "ed25519": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz",
+       "slhdsa128": "uoCSq2-kqBY9QTkSezUI0VBMFgmHRO-8LFDmMi2Vtk5JWhAA"
+      }
+     }
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly/slhdsa128: is not an SLH-DSA-SHA2-128s Multikey"
+   ]
+  },
+  {
+   "name": "slhdsa128: base58btc spelling",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "keys": {
+      "did:web:agents.acme.com:nightly": {
+       "ed25519": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz",
+       "slhdsa128": "zoCSq2-kqBY9QTkSezUI0VBMFgmHRO-8LFDmMi2Vtk5JWhA"
+      }
+     }
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly/slhdsa128: is not an SLH-DSA-SHA2-128s Multikey"
+   ]
+  },
+  {
+   "name": "slhdsa128: not text",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "keys": {
+      "did:web:agents.acme.com:nightly": {
+       "ed25519": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz",
+       "slhdsa128": 7
+      }
+     }
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly/slhdsa128: is not an SLH-DSA-SHA2-128s Multikey"
+   ]
+  },
+  {
+   "name": "slhdsa128: null",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "keys": {
+      "did:web:agents.acme.com:nightly": {
+       "ed25519": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz",
+       "slhdsa128": null
+      }
+     }
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly/slhdsa128: is not an SLH-DSA-SHA2-128s Multikey"
+   ]
+  },
+  {
+   "name": "slhdsa128: an SLH-DSA key as the ed25519 key",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "keys": {
+      "did:web:agents.acme.com:nightly": {
+       "ed25519": "uoCSq2-kqBY9QTkSezUI0VBMFgmHRO-8LFDmMi2Vtk5JWhA"
+      }
+     }
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly/ed25519: is not an Ed25519 Multikey"
+   ]
+  },
+  {
+   "name": "slhdsa128: an SLH-DSA key as the mldsa44 key",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "keys": {
+      "did:web:agents.acme.com:nightly": {
+       "ed25519": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz",
+       "mldsa44": "uoCSq2-kqBY9QTkSezUI0VBMFgmHRO-8LFDmMi2Vtk5JWhA"
+      }
+     }
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly/mldsa44: is not an ML-DSA-44 Multikey"
+   ]
+  },
+  {
+   "name": "slhdsa128: without ed25519",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "keys": {
+      "did:web:agents.acme.com:nightly": {
+       "slhdsa128": "uoCSq2-kqBY9QTkSezUI0VBMFgmHRO-8LFDmMi2Vtk5JWhA"
+      }
+     }
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly: ed25519 is required"
+   ]
+  },
+  {
+   "name": "slhdsa128: an SLH-DSA key as the whole entry",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "keys": {
+      "did:web:agents.acme.com:nightly": "uoCSq2-kqBY9QTkSezUI0VBMFgmHRO-8LFDmMi2Vtk5JWhA"
+     }
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly: is not an Ed25519 Multikey"
+   ]
   }
  ]
 }

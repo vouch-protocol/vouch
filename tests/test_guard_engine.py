@@ -20,6 +20,7 @@ from vouch.exceptions import PolicyError
 from vouch.guard import Call, Guard, call_resource
 from vouch.guard._engine import REASONS
 from vouch.replay import MemoryNonceTracker
+from vouch.verifier import REASON_UNPINNED_DID_KEY
 
 ARGS = {"calendar": "work"}
 
@@ -115,7 +116,7 @@ def test_every_guard_shares_the_process_replay_store_by_default():
     assert first.check(cred, call()).allowed
     assert second.check(cred, call()).reason == "credential already used"
     other = signed(signer, resource="calendar/home")
-    assert vouch.verify(other)[0] is True
+    assert vouch.verify(other, trusted_roots=[did])[0] is True
     assert first.check(other, call(resource="calendar/home")).reason == "credential already used"
 
 
@@ -814,8 +815,13 @@ def test_vouch_verify_with_roots_refuses_a_chainless_non_root():
     )
     root = w.company.sign({"action": "a", "target": "t", "resource": "r"})
     assert vouch.verify(root, trusted_roots=[w.company_did], replay_store=False)[0] is True
-    # Without roots named, a chain-less did:key credential verifies as before.
-    assert vouch.verify(cred, replay_store=False)[0] is True
+    # Without roots named, a chain-less did:key credential verifies once its
+    # key is pinned, and is refused when nothing names it.
+    assert vouch.verify(cred, replay_store=False).reason == REASON_UNPINNED_DID_KEY
+    pinned = vouch.verify(
+        cred, key_resolver={w.agent_did: w.agent.get_public_key_multikey()}.get, replay_store=False
+    )
+    assert pinned[0] is True
 
 
 def test_time_is_not_wasted_on_a_clockless_guard():

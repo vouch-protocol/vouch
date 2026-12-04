@@ -101,7 +101,7 @@ def test_large_bomb_is_refused_without_inflating_it():
     chunk = b"\x00" * (1 << 20)
     bomb = b"".join(co.compress(chunk) for _ in range(256)) + co.flush()  # 256 MiB
     started = time.perf_counter()
-    with pytest.raises(StatusListError, match="larger than"):
+    with pytest.raises(StatusListError, match="larger than|exceeds"):
         decode_bitstring("u" + _b64u(bomb))
     assert time.perf_counter() - started < 5
 
@@ -322,14 +322,16 @@ def test_proof_set_with_both_keys_verifies():
         _cred(DID_WEB, 7), lambda u: signed, lambda i, m: keys.get(m), NOW
     )
     assert result.reason == STATUS_REVOKED
-    # Without the ML-DSA key the set cannot be checked.
+    # Without the ML-DSA key, and nothing post-quantum required, the Ed25519
+    # member decides (a verifier that requires post-quantum proofs refuses
+    # such a list: tests/test_verifier_hardening_41.py).
     result = check_credential_status(
         _cred(DID_WEB, 7),
         lambda u: signed,
         lambda i, m: PUB if m.endswith("#ed") else None,
         NOW,
     )
-    assert result.reason == STATUS_UNAVAILABLE
+    assert result.reason == STATUS_REVOKED
 
 
 # ---------------------------------------------------------------------------
@@ -647,3 +649,48 @@ def test_status_size_other_than_one_refuses():
             verify_status(
                 credential_status=dict(entry, statusSize=size), status_list_credential=lst
             )
+
+
+# ---------------------------------------------------------------------------
+# The verifier's cache validator: only lists that pass are cached
+# ---------------------------------------------------------------------------
+
+
+def _verifier_validator(allowed, now=datetime(2026, 1, 10, tzinfo=timezone.utc)):
+    from vouch.verifier import _KeySource, _status_list_passes
+
+    source = _KeySource()
+    return lambda lst: _status_list_passes(lst, source, allowed, now, 30)
+
+
+def test_cache_validator_accepts_a_good_list_and_refuses_bad_ones():
+    vm = DID_KEY + "#" + DID_KEY[len("did:key:") :]
+    good = _signed_list(DID_KEY, vm)
+    passes = _verifier_validator([DID_KEY])
+    assert passes(good) is True
+    tampered = copy.deepcopy(good)
+    tampered["credentialSubject"]["statusPurpose"] = "suspension"
+    assert passes(tampered) is False  # the signature no longer verifies
+    assert _verifier_validator(["did:key:someone-else"])(good) is False  # not the issuer
+    assert passes({"not": "a list"}) is False
+    assert passes(_signed_list(DID_KEY, vm, validUntil="2026-01-05T00:00:00Z")) is False
+
+
+def test_a_list_that_fails_the_validator_is_fetched_again():
+    vm = DID_KEY + "#" + DID_KEY[len("did:key:") :]
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    doc = build_status_list_credential(
+        issuer_did=DID_KEY, status_list=StatusList(status_list_id=URL), valid_from=now
+    )
+    signed = dict(doc, proof=data_integrity.build_proof(doc, KEY, vm, created=now))
+    good = json.dumps(signed).encode()
+    bad_doc = copy.deepcopy(signed)
+    bad_doc["credentialSubject"]["statusPurpose"] = "suspension"
+    bad = json.dumps(bad_doc).encode()
+    for body, expected_calls in ((good, 1), (bad, 2)):
+        calls = []
+        fetcher = _fetcher(lambda u, b=body, c=calls: c.append(u) or b)
+        validate = _verifier_validator([DID_KEY], now=now)
+        fetcher.get(URL, validate=validate)
+        fetcher.get(URL, validate=validate)
+        assert len(calls) == expected_calls

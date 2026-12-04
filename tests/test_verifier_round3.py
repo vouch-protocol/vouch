@@ -52,14 +52,21 @@ def test_the_fetch_budget_also_bounds_status_list_fetches(slow_lists):
     cred = signer.sign(intent=INTENT, credential_status=entries)
 
     started = time.monotonic()
-    outcome = vouch.verify(cred, replay_store=False, fetch_budget_seconds=1.0)
+    outcome = vouch.verify(
+        cred, trusted_roots=[signer.did], replay_store=False, fetch_budget_seconds=1.0
+    )
     elapsed = time.monotonic() - started
     assert outcome[0] is False and outcome.reason == "status_unavailable"
     assert elapsed < 1.8, "the six fetches were not cut off at the budget"
     assert all(t <= 1.0 for t in seen), "each fetch got at most the time left"
 
     status_list_fetcher.default_fetcher().invalidate()
-    assert vouch.verify(cred, replay_store=False, fetch_budget_seconds=20)[0] is True
+    assert (
+        vouch.verify(cred, trusted_roots=[signer.did], replay_store=False, fetch_budget_seconds=20)[
+            0
+        ]
+        is True
+    )
 
 
 def test_the_fastapi_route_guard_runs_verification_off_the_event_loop(monkeypatch):

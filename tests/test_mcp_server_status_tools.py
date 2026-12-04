@@ -151,6 +151,10 @@ def _reasoned(agent, escrow_signer, deposited, exec_at):
 def test_intent_freshness_checks_signature_and_escrow(own):
     _, _, agent = own
     escrow_kp, _, escrow_signer = _did_key_identity()
+    # The escrow must be a party the policy pins.
+    notary._amend_policy(
+        trust={"keys": {escrow_signer.did: escrow_signer.get_public_key_multikey()}}
+    )
     cred = _reasoned(agent, escrow_signer, T(10, 0, 10), T(10, 0, 20))
     kwargs = dict(last_pulse="2026-08-02T10:00:00Z", now_iso="2026-08-02T10:00:20Z")
     ok = notary.check_intent_freshness(
@@ -169,6 +173,10 @@ def test_intent_freshness_checks_signature_and_escrow(own):
 def test_intent_freshness_stale_and_strict_times(own):
     _, _, agent = own
     escrow_kp, _, escrow_signer = _did_key_identity()
+    # The escrow must be a party the policy pins.
+    notary._amend_policy(
+        trust={"keys": {escrow_signer.did: escrow_signer.get_public_key_multikey()}}
+    )
     cred = _reasoned(agent, escrow_signer, T(9, 59, 50), T(10, 0, 20))
     out = notary.check_intent_freshness(
         json.dumps(cred),
@@ -194,7 +202,7 @@ def test_intent_freshness_does_not_fetch_for_untrusted_did_web(own, monkeypatch)
         "type": ["VerifiableCredential", "ReasonedActionCredential"],
     }
     out = notary.check_intent_freshness(json.dumps(cred), last_pulse="2026-08-02T10:00:00Z")
-    assert out.startswith("REJECTED") and calls == []
+    assert out.startswith("UNTRUSTED ISSUER") and calls == []
 
 
 def test_evaluate_freshness_now_is_strict(own):
@@ -338,6 +346,10 @@ def test_freshness_tools_ignore_a_caller_time_in_the_past(own, monkeypatch):
     out = notary.evaluate_freshness(tier="routine", now_iso="2026-01-01T00:30:00Z")
     assert "now_iso was ignored" in out
     escrow_kp, _, escrow_signer = _did_key_identity()
+    # The escrow must be a party the policy pins.
+    notary._amend_policy(
+        trust={"keys": {escrow_signer.did: escrow_signer.get_public_key_multikey()}}
+    )
     cred = _reasoned(signer, escrow_signer, T(10, 0, 10), T(10, 0, 20))
     out = notary.check_intent_freshness(
         json.dumps(cred),

@@ -1,6 +1,11 @@
 {
-  "description": "Cross-implementation interop vector for hybrid-eddsa-mldsa44-jcs-2026. Python, TypeScript, and Go MUST all verify the included signed credential using the documented public keys.",
-  "version": "1.0",
+  "description": "Refusal vector for the v1.6.x composite proof (cryptosuite hybrid-eddsa-mldsa44-jcs-2026, one proofValue holding an Ed25519 and an ML-DSA-44 signature). Both signatures in signed_credential are valid for the published keys. Every verifier refuses the credential as of 4.0, with or without the ML-DSA-44 key, because one proof object must be an eddsa-jcs-2022 proof. Issue such credentials again as a proof set (separate eddsa-jcs-2022 and mldsa44-jcs-2024 proofs). The keys are also used by other vectors.",
+  "version": "2.0",
+  "now": "2026-04-26T10:01:00Z",
+  "expected": {
+    "valid": false,
+    "reason": "a proof uses an unsupported cryptosuite"
+  },
   "spec": "https://vouch-protocol.com/specs/CG-REPORT/2026-04-26/#13-crypto-agility-and-quantum-safe-profile",
   "ed25519": {
     "seed_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE=",

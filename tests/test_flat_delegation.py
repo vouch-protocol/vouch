@@ -15,6 +15,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -712,7 +713,13 @@ def _home(tmp_path, monkeypatch):
 
 
 def _who(signer: Signer):
-    return ["--key", signer._key.export_private(), "--did", signer.did]
+    # --key names where the key is (a key file), never the key itself.
+    import tempfile
+
+    fd, path = tempfile.mkstemp(suffix=".jwk")
+    with os.fdopen(fd, "w") as handle:
+        handle.write(signer._key.export_private())
+    return ["--key", path, "--did", signer.did]
 
 
 def test_cli_issues_a_grant_chain_and_signs_under_it(parties, _home, capsys):

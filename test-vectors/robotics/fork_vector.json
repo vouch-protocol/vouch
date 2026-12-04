@@ -1,0 +1,2855 @@
+{
+  "description": "check_no_fork cases with the pair the pairwise scan reports first. Every implementation must return the same ok and conflict.",
+  "cases": [
+    {
+      "name": "empty",
+      "embodiments": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "one open window",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:00Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "clean handover",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2026-01-01T00:00:10Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:10Z",
+          "validUntil": "2026-01-01T00:00:20Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:20Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "overlap by one second",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2026-01-01T00:00:11Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:10Z",
+          "validUntil": "2026-01-01T00:00:20Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "a",
+          "bodyB": "b"
+        }
+      }
+    },
+    {
+      "name": "same body overlapping is no fork",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2026-01-01T00:00:30Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:10Z",
+          "validUntil": "2026-01-01T00:00:40Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:20Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "two open windows",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:01:40Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "a",
+          "bodyB": "b"
+        }
+      }
+    },
+    {
+      "name": "later window starts first",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:50Z",
+          "validUntil": "2026-01-01T00:01:00Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2026-01-01T00:00:55Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "a",
+          "bodyB": "b"
+        }
+      }
+    },
+    {
+      "name": "inverted window",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:20Z",
+          "validUntil": "2026-01-01T00:00:05Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:10Z",
+          "validUntil": "2026-01-01T00:00:15Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "empty window",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:10Z",
+          "validUntil": "2026-01-01T00:00:10Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2026-01-01T00:00:20Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "a",
+          "bodyB": "b"
+        }
+      }
+    },
+    {
+      "name": "first pair is reported, not the earliest in time",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:01:40Z",
+          "validUntil": "2026-01-01T00:03:20Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2026-01-01T00:00:10Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:05Z",
+          "validUntil": "2026-01-01T00:00:20Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "d"
+          },
+          "validFrom": "2026-01-01T00:02:30Z",
+          "validUntil": "2026-01-01T00:02:40Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "a",
+          "bodyB": "d"
+        }
+      }
+    },
+    {
+      "name": "partner is the first later window that overlaps",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2026-01-01T00:01:40Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:10Z",
+          "validUntil": "2026-01-01T00:00:20Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:01:30Z",
+          "validUntil": "2026-01-01T00:01:35Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:50Z",
+          "validUntil": "2026-01-01T00:01:00Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "a",
+          "bodyB": "b"
+        }
+      }
+    },
+    {
+      "name": "same body hides the latest end",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "x"
+          },
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2026-01-01T00:00:05Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2026-01-01T00:16:40Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2026-01-01T00:15:00Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2026-01-01T00:00:03Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "x",
+          "bodyB": "a"
+        }
+      }
+    },
+    {
+      "name": "random 0",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:22Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:06Z",
+          "validUntil": "2026-01-01T00:00:27Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:23Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:56Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:57Z",
+          "validUntil": "2026-01-01T00:01:03Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:57Z",
+          "validUntil": "2026-01-01T00:01:04Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:29Z",
+          "validUntil": "2026-01-01T00:00:54Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:12Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:57Z",
+          "validUntil": "2026-01-01T00:00:57Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "random 1",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:05Z",
+          "validUntil": "2026-01-01T00:00:29Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:36Z",
+          "validUntil": "2026-01-01T00:00:43Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "random 2",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:08Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:03Z",
+          "validUntil": "2026-01-01T00:00:05Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:41Z",
+          "validUntil": "2026-01-01T00:00:51Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:59Z",
+          "validUntil": "2026-01-01T00:01:23Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:52Z",
+          "validUntil": "2026-01-01T00:01:03Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:53Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:02Z",
+          "validUntil": "2026-01-01T00:00:00Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:57Z",
+          "validUntil": "2026-01-01T00:01:12Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:40Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:54Z",
+          "validUntil": "2026-01-01T00:01:07Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:01Z",
+          "validUntil": "2026-01-01T00:00:03Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "a",
+          "bodyB": "b"
+        }
+      }
+    },
+    {
+      "name": "random 3",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:35Z",
+          "validUntil": "2026-01-01T00:00:43Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:15Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:03Z",
+          "validUntil": "2026-01-01T00:00:14Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:21Z",
+          "validUntil": "2026-01-01T00:00:30Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:48Z",
+          "validUntil": "2026-01-01T00:01:13Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:04Z",
+          "validUntil": "2026-01-01T00:00:02Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:26Z",
+          "validUntil": "2026-01-01T00:00:32Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:16Z",
+          "validUntil": "2026-01-01T00:00:32Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "b",
+          "bodyB": "a"
+        }
+      }
+    },
+    {
+      "name": "random 4",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:58Z",
+          "validUntil": "2026-01-01T00:00:55Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:39Z",
+          "validUntil": "2026-01-01T00:00:47Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:40Z",
+          "validUntil": "2026-01-01T00:00:45Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:09Z",
+          "validUntil": "2026-01-01T00:00:13Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:56Z",
+          "validUntil": "2026-01-01T00:01:11Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:28Z",
+          "validUntil": "2026-01-01T00:00:23Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:48Z",
+          "validUntil": "2026-01-01T00:01:00Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:13Z",
+          "validUntil": "2026-01-01T00:00:10Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "c",
+          "bodyB": "a"
+        }
+      }
+    },
+    {
+      "name": "random 5",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:24Z",
+          "validUntil": "2026-01-01T00:00:38Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:35Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:14Z",
+          "validUntil": "2026-01-01T00:00:32Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:37Z",
+          "validUntil": "2026-01-01T00:00:54Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:33Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:14Z",
+          "validUntil": "2026-01-01T00:00:10Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:24Z",
+          "validUntil": "2026-01-01T00:00:42Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "random 6",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:19Z",
+          "validUntil": "2026-01-01T00:00:14Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:37Z",
+          "validUntil": "2026-01-01T00:00:53Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:03Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:53Z",
+          "validUntil": "2026-01-01T00:01:13Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:22Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:17Z",
+          "validUntil": "2026-01-01T00:00:33Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "d"
+          },
+          "validFrom": "2026-01-01T00:00:42Z",
+          "validUntil": "2026-01-01T00:00:49Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "d"
+          },
+          "validFrom": "2026-01-01T00:00:16Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:12Z",
+          "validUntil": "2026-01-01T00:00:25Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:04Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:50Z",
+          "validUntil": "2026-01-01T00:00:47Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:58Z",
+          "validUntil": "2026-01-01T00:00:57Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "a",
+          "bodyB": "c"
+        }
+      }
+    },
+    {
+      "name": "random 7",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:29Z",
+          "validUntil": "2026-01-01T00:00:46Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:25Z",
+          "validUntil": "2026-01-01T00:00:33Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:42Z",
+          "validUntil": "2026-01-01T00:00:48Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:02Z",
+          "validUntil": "2026-01-01T00:00:24Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:04Z",
+          "validUntil": "2026-01-01T00:00:23Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:25Z",
+          "validUntil": "2026-01-01T00:00:21Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:49Z",
+          "validUntil": "2026-01-01T00:01:02Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:44Z",
+          "validUntil": "2026-01-01T00:00:39Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:53Z",
+          "validUntil": "2026-01-01T00:00:56Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:12Z",
+          "validUntil": "2026-01-01T00:00:31Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "b",
+          "bodyB": "c"
+        }
+      }
+    },
+    {
+      "name": "random 8",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:53Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:40Z",
+          "validUntil": "2026-01-01T00:00:39Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:02Z",
+          "validUntil": "2026-01-01T00:00:27Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:29Z",
+          "validUntil": "2026-01-01T00:00:47Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:50Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "b",
+          "bodyB": "a"
+        }
+      }
+    },
+    {
+      "name": "random 9",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:23Z",
+          "validUntil": "2026-01-01T00:00:32Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:47Z",
+          "validUntil": "2026-01-01T00:01:10Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:41Z",
+          "validUntil": "2026-01-01T00:00:50Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:44Z",
+          "validUntil": "2026-01-01T00:00:58Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:01Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:36Z",
+          "validUntil": "2026-01-01T00:00:55Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:23Z",
+          "validUntil": "2026-01-01T00:00:20Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:48Z",
+          "validUntil": "2026-01-01T00:01:04Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:05Z",
+          "validUntil": "2026-01-01T00:00:28Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:53Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:11Z",
+          "validUntil": "2026-01-01T00:00:25Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:01:00Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "random 10",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:39Z",
+          "validUntil": "2026-01-01T00:00:53Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:25Z",
+          "validUntil": "2026-01-01T00:00:40Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:18Z",
+          "validUntil": "2026-01-01T00:00:26Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:43Z",
+          "validUntil": "2026-01-01T00:01:00Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "random 11",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:52Z",
+          "validUntil": "2026-01-01T00:01:10Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:01Z",
+          "validUntil": "2026-01-01T00:00:00Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:20Z",
+          "validUntil": "2026-01-01T00:00:17Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:55Z",
+          "validUntil": "2026-01-01T00:01:07Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:46Z",
+          "validUntil": "2026-01-01T00:00:54Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:18Z",
+          "validUntil": "2026-01-01T00:00:15Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:20Z",
+          "validUntil": "2026-01-01T00:00:42Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:15Z",
+          "validUntil": "2026-01-01T00:00:22Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "random 12",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "d"
+          },
+          "validFrom": "2026-01-01T00:00:30Z",
+          "validUntil": "2026-01-01T00:00:40Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:53Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:01:00Z",
+          "validUntil": "2026-01-01T00:01:19Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:21Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "d",
+          "bodyB": "c"
+        }
+      }
+    },
+    {
+      "name": "random 13",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "d"
+          },
+          "validFrom": "2026-01-01T00:00:35Z",
+          "validUntil": "2026-01-01T00:00:57Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:23Z",
+          "validUntil": "2026-01-01T00:00:42Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:31Z",
+          "validUntil": "2026-01-01T00:00:52Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:07Z",
+          "validUntil": "2026-01-01T00:00:23Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "d"
+          },
+          "validFrom": "2026-01-01T00:00:19Z",
+          "validUntil": "2026-01-01T00:00:42Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "d"
+          },
+          "validFrom": "2026-01-01T00:00:54Z",
+          "validUntil": "2026-01-01T00:01:17Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:49Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:21Z",
+          "validUntil": "2026-01-01T00:00:19Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:07Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:47Z",
+          "validUntil": "2026-01-01T00:00:47Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "d"
+          },
+          "validFrom": "2026-01-01T00:00:22Z",
+          "validUntil": "2026-01-01T00:00:30Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "d",
+          "bodyB": "b"
+        }
+      }
+    },
+    {
+      "name": "random 14",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:24Z",
+          "validUntil": "2026-01-01T00:00:20Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:02Z",
+          "validUntil": "2026-01-01T00:00:22Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:19Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:35Z",
+          "validUntil": "2026-01-01T00:00:55Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:42Z",
+          "validUntil": "2026-01-01T00:00:53Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:34Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:08Z",
+          "validUntil": "2026-01-01T00:00:07Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:34Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:55Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:28Z",
+          "validUntil": "2026-01-01T00:00:52Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:46Z",
+          "validUntil": "2026-01-01T00:00:57Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "random 15",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:52Z",
+          "validUntil": "2026-01-01T00:01:03Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:42Z",
+          "validUntil": "2026-01-01T00:01:02Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:09Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:22Z",
+          "validUntil": "2026-01-01T00:00:39Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:26Z",
+          "validUntil": "2026-01-01T00:00:31Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:42Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:51Z",
+          "validUntil": "2026-01-01T00:01:04Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:39Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2025-12-31T23:59:59Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:01Z",
+          "validUntil": "2025-12-31T23:59:57Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:48Z",
+          "validUntil": "2026-01-01T00:01:00Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "b",
+          "bodyB": "a"
+        }
+      }
+    },
+    {
+      "name": "random 16",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:22Z",
+          "validUntil": "2026-01-01T00:00:44Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:28Z",
+          "validUntil": "2026-01-01T00:00:46Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:56Z",
+          "validUntil": "2026-01-01T00:00:55Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:26Z",
+          "validUntil": "2026-01-01T00:00:49Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:45Z",
+          "validUntil": "2026-01-01T00:01:04Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "random 17",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:33Z",
+          "validUntil": "2026-01-01T00:00:53Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:19Z",
+          "validUntil": "2026-01-01T00:00:32Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:38Z",
+          "validUntil": "2026-01-01T00:00:37Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:56Z",
+          "validUntil": "2026-01-01T00:00:55Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:13Z",
+          "validUntil": "2026-01-01T00:00:08Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:47Z",
+          "validUntil": "2026-01-01T00:00:55Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:56Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "random 18",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:18Z",
+          "validUntil": "2026-01-01T00:00:30Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:16Z",
+          "validUntil": "2026-01-01T00:00:37Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2026-01-01T00:00:15Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:19Z",
+          "validUntil": "2026-01-01T00:00:24Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:21Z",
+          "validUntil": "2026-01-01T00:00:43Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:39Z",
+          "validUntil": "2026-01-01T00:00:39Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:58Z",
+          "validUntil": "2026-01-01T00:01:11Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:21Z",
+          "validUntil": "2026-01-01T00:00:44Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:17Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:29Z",
+          "validUntil": "2026-01-01T00:00:51Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "b",
+          "bodyB": "a"
+        }
+      }
+    },
+    {
+      "name": "random 19",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:12Z",
+          "validUntil": "2026-01-01T00:00:33Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:15Z",
+          "validUntil": "2026-01-01T00:00:27Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:51Z",
+          "validUntil": "2026-01-01T00:01:08Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "b",
+          "bodyB": "a"
+        }
+      }
+    },
+    {
+      "name": "random 20",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:24Z",
+          "validUntil": "2026-01-01T00:00:31Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:17Z",
+          "validUntil": "2026-01-01T00:00:35Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:10Z",
+          "validUntil": "2026-01-01T00:00:05Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:02Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:11Z",
+          "validUntil": "2026-01-01T00:00:21Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:13Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:48Z",
+          "validUntil": "2026-01-01T00:01:12Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:05Z",
+          "validUntil": "2026-01-01T00:00:22Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:02Z",
+          "validUntil": "2026-01-01T00:00:21Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:02Z",
+          "validUntil": "2026-01-01T00:00:15Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:24Z",
+          "validUntil": "2026-01-01T00:00:41Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:16Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "a",
+          "bodyB": "b"
+        }
+      }
+    },
+    {
+      "name": "random 21",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:29Z",
+          "validUntil": "2026-01-01T00:00:29Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:10Z",
+          "validUntil": "2026-01-01T00:00:17Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:46Z",
+          "validUntil": "2026-01-01T00:00:52Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "random 22",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:53Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:17Z",
+          "validUntil": "2026-01-01T00:00:39Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:32Z",
+          "validUntil": "2026-01-01T00:00:41Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:53Z",
+          "validUntil": "2026-01-01T00:00:59Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:06Z",
+          "validUntil": "2026-01-01T00:00:01Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:20Z",
+          "validUntil": "2026-01-01T00:00:24Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:03Z",
+          "validUntil": "2026-01-01T00:00:02Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "random 23",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:21Z",
+          "validUntil": "2026-01-01T00:00:28Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:40Z",
+          "validUntil": "2026-01-01T00:01:00Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:20Z",
+          "validUntil": "2026-01-01T00:00:19Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "random 24",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:39Z",
+          "validUntil": "2026-01-01T00:00:57Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:41Z",
+          "validUntil": "2026-01-01T00:00:40Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:29Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:48Z",
+          "validUntil": "2026-01-01T00:00:55Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "a",
+          "bodyB": "c"
+        }
+      }
+    },
+    {
+      "name": "random 25",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:19Z",
+          "validUntil": "2026-01-01T00:00:38Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:46Z",
+          "validUntil": "2026-01-01T00:00:52Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:45Z",
+          "validUntil": "2026-01-01T00:00:49Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:22Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:21Z",
+          "validUntil": "2026-01-01T00:00:33Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:11Z",
+          "validUntil": "2026-01-01T00:00:12Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:44Z",
+          "validUntil": "2026-01-01T00:00:45Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:55Z",
+          "validUntil": "2026-01-01T00:01:02Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:34Z",
+          "validUntil": "2026-01-01T00:00:59Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "a",
+          "bodyB": "b"
+        }
+      }
+    },
+    {
+      "name": "random 26",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "d"
+          },
+          "validFrom": "2026-01-01T00:00:35Z",
+          "validUntil": "2026-01-01T00:00:43Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:11Z",
+          "validUntil": "2026-01-01T00:00:30Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:46Z",
+          "validUntil": "2026-01-01T00:00:47Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:50Z",
+          "validUntil": "2026-01-01T00:01:12Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:39Z",
+          "validUntil": "2026-01-01T00:00:51Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "d"
+          },
+          "validFrom": "2026-01-01T00:00:15Z",
+          "validUntil": "2026-01-01T00:00:24Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:10Z",
+          "validUntil": "2026-01-01T00:00:34Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "d"
+          },
+          "validFrom": "2026-01-01T00:00:29Z",
+          "validUntil": "2026-01-01T00:00:54Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:52Z",
+          "validUntil": "2026-01-01T00:01:03Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:12Z",
+          "validUntil": "2026-01-01T00:00:23Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:36Z",
+          "validUntil": "2026-01-01T00:00:38Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "d",
+          "bodyB": "a"
+        }
+      }
+    },
+    {
+      "name": "random 27",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:21Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:50Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "c",
+          "bodyB": "b"
+        }
+      }
+    },
+    {
+      "name": "random 28",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:27Z",
+          "validUntil": "2026-01-01T00:00:51Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:06Z",
+          "validUntil": "2026-01-01T00:00:21Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:55Z",
+          "validUntil": "2026-01-01T00:00:58Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:16Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:27Z",
+          "validUntil": "2026-01-01T00:00:24Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:30Z",
+          "validUntil": "2026-01-01T00:00:29Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:49Z",
+          "validUntil": "2026-01-01T00:01:00Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:06Z",
+          "validUntil": "2026-01-01T00:00:19Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:21Z",
+          "validUntil": "2026-01-01T00:00:36Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:04Z",
+          "validUntil": "2026-01-01T00:00:26Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:24Z",
+          "validUntil": "2026-01-01T00:00:31Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:09Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "random 29",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:30Z",
+          "validUntil": "2026-01-01T00:00:42Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:04Z",
+          "validUntil": "2026-01-01T00:00:27Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:12Z",
+          "validUntil": "2026-01-01T00:00:19Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:19Z",
+          "validUntil": "2026-01-01T00:00:25Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:06Z",
+          "validUntil": "2026-01-01T00:00:29Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:14Z",
+          "validUntil": "2026-01-01T00:00:10Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:25Z",
+          "validUntil": "2026-01-01T00:00:45Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:07Z",
+          "validUntil": "2026-01-01T00:00:19Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:02Z",
+          "validUntil": "2026-01-01T00:00:16Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:21Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:55Z",
+          "validUntil": "2026-01-01T00:01:09Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:07Z",
+          "validUntil": "2026-01-01T00:00:28Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "b",
+          "bodyB": "a"
+        }
+      }
+    },
+    {
+      "name": "random 30",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:07Z",
+          "validUntil": "2026-01-01T00:00:14Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:49Z",
+          "validUntil": "2026-01-01T00:00:59Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:55Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:10Z",
+          "validUntil": "2026-01-01T00:00:23Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:01:00Z",
+          "validUntil": "2026-01-01T00:01:11Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:15Z",
+          "validUntil": "2026-01-01T00:00:39Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "b",
+          "bodyB": "a"
+        }
+      }
+    },
+    {
+      "name": "random 31",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:52Z",
+          "validUntil": "2026-01-01T00:01:01Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:45Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:10Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:33Z",
+          "validUntil": "2026-01-01T00:00:31Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:20Z",
+          "validUntil": "2026-01-01T00:00:30Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:03Z",
+          "validUntil": "2026-01-01T00:00:05Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:18Z",
+          "validUntil": "2026-01-01T00:00:43Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "c"
+          },
+          "validFrom": "2026-01-01T00:00:11Z",
+          "validUntil": "2026-01-01T00:00:17Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:30Z",
+          "validUntil": "2026-01-01T00:00:54Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:41Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "c",
+          "bodyB": "b"
+        }
+      }
+    },
+    {
+      "name": "random 32",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:41Z",
+          "validUntil": "2026-01-01T00:01:05Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:13Z",
+          "validUntil": "2026-01-01T00:00:13Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:35Z",
+          "validUntil": "2026-01-01T00:00:34Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:46Z",
+          "validUntil": "2026-01-01T00:01:09Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:51Z",
+          "validUntil": "2026-01-01T00:00:50Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:29Z",
+          "validUntil": "2026-01-01T00:00:42Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:09Z",
+          "validUntil": "2026-01-01T00:00:19Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:31Z",
+          "validUntil": "2026-01-01T00:00:35Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:03Z",
+          "validUntil": "2026-01-01T00:00:18Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:07Z",
+          "validUntil": "2026-01-01T00:00:07Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "random 33",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:44Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:19Z",
+          "validUntil": "2026-01-01T00:00:32Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:43Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:19Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:03Z",
+          "validUntil": "2026-01-01T00:00:24Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:07Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:25Z",
+          "validUntil": "2026-01-01T00:00:40Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:15Z",
+          "validUntil": "2026-01-01T00:00:22Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:31Z",
+          "validUntil": "2026-01-01T00:00:38Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:50Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:13Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "b",
+          "bodyB": "a"
+        }
+      }
+    },
+    {
+      "name": "random 34",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:52Z",
+          "validUntil": "2026-01-01T00:01:05Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:30Z",
+          "validUntil": "2026-01-01T00:00:52Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:13Z",
+          "validUntil": "2026-01-01T00:00:14Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:31Z",
+          "validUntil": "2026-01-01T00:00:32Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:51Z",
+          "validUntil": "2026-01-01T00:00:51Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "a",
+          "bodyB": "b"
+        }
+      }
+    },
+    {
+      "name": "random 35",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:12Z",
+          "validUntil": "2026-01-01T00:00:21Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:01:00Z",
+          "validUntil": "2026-01-01T00:01:17Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:14Z",
+          "validUntil": "2026-01-01T00:00:13Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:45Z",
+          "validUntil": "2026-01-01T00:00:48Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:44Z",
+          "validUntil": "2026-01-01T00:00:46Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:32Z",
+          "validUntil": "2026-01-01T00:00:27Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:55Z",
+          "validUntil": "2026-01-01T00:01:15Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:13Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:57Z",
+          "validUntil": "2026-01-01T00:01:04Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2026-01-01T00:00:24Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:01Z",
+          "validUntil": "2026-01-01T00:00:11Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:09Z",
+          "validUntil": "2026-01-01T00:00:11Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "random 36",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:07Z",
+          "validUntil": "2026-01-01T00:00:28Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:42Z",
+          "validUntil": "2026-01-01T00:00:57Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "random 37",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:32Z",
+          "validUntil": "2026-01-01T00:00:55Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "d"
+          },
+          "validFrom": "2026-01-01T00:00:32Z",
+          "validUntil": "2026-01-01T00:00:43Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:23Z",
+          "validUntil": "2026-01-01T00:00:46Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "d"
+          },
+          "validFrom": "2026-01-01T00:00:09Z",
+          "validUntil": "2026-01-01T00:00:12Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "b",
+          "bodyB": "d"
+        }
+      }
+    },
+    {
+      "name": "random 38",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2026-01-01T00:00:23Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:46Z",
+          "validUntil": "2026-01-01T00:00:50Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:29Z",
+          "validUntil": "2026-01-01T00:00:40Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:19Z",
+          "validUntil": "2026-01-01T00:00:37Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:01:00Z",
+          "validUntil": "2026-01-01T00:00:55Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:16Z",
+          "validUntil": "2026-01-01T00:00:27Z"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "random 39",
+      "embodiments": [
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:42Z",
+          "validUntil": "2026-01-01T00:01:00Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:45Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:20Z",
+          "validUntil": "2026-01-01T00:00:38Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:37Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:40Z",
+          "validUntil": "2026-01-01T00:00:59Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:56Z",
+          "validUntil": "2026-01-01T00:01:18Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "a"
+          },
+          "validFrom": "2026-01-01T00:00:15Z",
+          "validUntil": "2026-01-01T00:00:27Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:47Z"
+        },
+        {
+          "credentialSubject": {
+            "body": "b"
+          },
+          "validFrom": "2026-01-01T00:00:34Z",
+          "validUntil": "2026-01-01T00:00:57Z"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "a",
+          "bodyB": "b"
+        }
+      }
+    }
+  ]
+}

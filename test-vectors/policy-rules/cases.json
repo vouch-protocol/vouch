@@ -1,6 +1,6 @@
 {
-  "description": "Shared Vouch Shield decision vectors. Every implementation loads rules.yaml and must produce these verdicts exactly, including the reason string. A case carrying its own `rules` object uses that document instead of rules.yaml, which is how load-time behaviour is covered. `rule_id` is only checked when the case states it.",
-  "default_rules": "rules.yaml",
+  "description": "Shared policy rules decision vectors. Every implementation loads rules.json and must produce these verdicts exactly, including the reason string. A case carrying its own `rules` object uses that document instead of rules.json, which is how load-time behaviour is covered. `rule_id` is only checked when the case states it.",
+  "default_rules": "rules.json",
   "did": "did:web:agent.example.com",
   "cases": [
     { "name": "deep: bare prefix matches a trailing /**", "action": "deep", "target": "files", "resource": "reports", "expect": { "allow": true, "reason": "allowed", "rule_id": "deep" } },

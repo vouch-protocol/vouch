@@ -558,3 +558,39 @@ def test_a_proof_for_a_chain_did_with_no_known_key_refuses():
     assert clean.check(
         agent.sign(intent=intent, parent_credential=grant), Call("read", "r")
     ).allowed
+
+
+def test_an_attached_state_that_is_not_utf8_is_refused():
+    from vouch.guard import AuthorityFacts, Call, Guard
+    from vouch.policy import Policy
+    from vouch.replay import MemoryNonceTracker
+
+    ident = generate_identity()
+    agent = Signer(private_key=ident.private_key_jwk, did=ident.did)
+    policy = Policy.from_dict(
+        {
+            "version": 1,
+            "target": "t",
+            "trust": {"issuers": [agent.did]},
+            "checks": {"revocation": False},
+            "rules": [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}],
+        },
+        env={},
+    )
+
+    def guard(state):
+        return Guard(
+            policy,
+            replay_store=MemoryNonceTracker(),
+            authority_source=lambda iss, v: AuthorityFacts(state=state),
+        )
+
+    intent = {"action": "read", "target": "t", "resource": "r"}
+    assert guard(None).check(agent.sign(intent=intent), Call("read", "r")).allowed
+    for state in (b"\xff\xfe{}", bytearray(b'{"a": "\xc3\x28"}')):
+        decision = guard(state).check(agent.sign(intent=intent), Call("read", "r"))
+        assert not decision.allowed
+        assert (decision.reason, decision.note) == (
+            "authority not fresh",
+            "authority_state_missing",
+        )

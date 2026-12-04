@@ -151,9 +151,9 @@ def test_async_verification_resolves_did_key_and_dual_proof_issuers(serve):
         # One credential is checked twice here, so replay protection is off.
         v = Verifier(replay_store=False)
         return (
-            (await v.acheck_vouch_credential(cred))[0],
+            (await v.acheck_vouch_credential(cred, trusted_roots=[signer.did]))[0],
             (await v.acheck_vouch_credential(dual))[0],
-            (await Verifier.averify(cred, replay_store=False))[0],
+            (await Verifier.averify(cred, trusted_roots=[signer.did], replay_store=False))[0],
         )
 
     assert asyncio.run(run()) == (True, True, True)
@@ -646,9 +646,19 @@ def test_shape_rules_refuse_before_any_signature(path, value):
 def test_a_relative_resource_name_is_a_valid_resource():
     signer = _did_key_signer()
     cred = signer.sign(intent=dict(INTENT, resource="reports/q3.txt"))
-    assert Verifier.verify(cred, replay_store=False)[0] is True
-    assert Verifier.verify(cred, expected_resource="reports/q3.txt", replay_store=False)[0] is True
-    assert Verifier.verify(cred, expected_resource="reports/q4.txt", replay_store=False)[0] is False
+    assert Verifier.verify(cred, trusted_roots=[signer.did], replay_store=False)[0] is True
+    assert (
+        Verifier.verify(
+            cred, trusted_roots=[signer.did], expected_resource="reports/q3.txt", replay_store=False
+        )[0]
+        is True
+    )
+    assert (
+        Verifier.verify(
+            cred, trusted_roots=[signer.did], expected_resource="reports/q4.txt", replay_store=False
+        )[0]
+        is False
+    )
 
 
 def test_issuance_refuses_a_resource_that_is_not_a_string():
@@ -769,18 +779,27 @@ def _with_status(signer, bits=(), index=7):
 def test_status_is_checked_by_default():
     signer = _did_key_signer()
     good, fetch = _with_status(signer, bits=())
-    assert Verifier.verify(good, status_fetch=fetch)[0] is True
+    assert Verifier.verify(good, trusted_roots=[signer.did], status_fetch=fetch)[0] is True
     revoked, fetch = _with_status(signer, bits=(7,))
-    outcome = Verifier.verify(revoked, status_fetch=fetch)
+    outcome = Verifier.verify(revoked, trusted_roots=[signer.did], status_fetch=fetch)
     assert outcome == (False, None) and outcome.reason == "revoked"
-    assert Verifier.verify(revoked, status_fetch=fetch, check_status=False)[0] is True
+    assert (
+        Verifier.verify(
+            revoked, trusted_roots=[signer.did], status_fetch=fetch, check_status=False
+        )[0]
+        is True
+    )
 
     def down(url):
         raise OSError("down")
 
-    outcome = Verifier.verify(good, status_fetch=down)
+    outcome = Verifier.verify(good, trusted_roots=[signer.did], status_fetch=down)
     assert outcome.reason == "status_unavailable"
-    assert Verifier(status_fetch=fetch).check_vouch_credential(revoked)[0] is False
+    pinned = {signer.did: signer.get_public_key_jwk()}
+    assert (
+        Verifier(trusted_roots=pinned, status_fetch=fetch).check_vouch_credential(revoked)[0]
+        is False
+    )
 
 
 def test_a_revoked_grant_refuses_the_chain():
@@ -817,17 +836,19 @@ def test_a_revoked_grant_refuses_the_chain():
 
 
 def test_replay_store_accepts_a_credential_once():
-    cred = _did_key_signer().sign(intent=INTENT)
+    signer = _did_key_signer()
+    cred = signer.sign(intent=INTENT)
+    pinned = [signer.did]
     store = MemoryNonceTracker()
-    assert Verifier.verify(cred, replay_store=store)[0] is True
-    second = Verifier.verify(cred, replay_store=store)
+    assert Verifier.verify(cred, trusted_roots=pinned, replay_store=store)[0] is True
+    second = Verifier.verify(cred, trusted_roots=pinned, replay_store=store)
     assert second[0] is False and second.reason == "this credential was already used"
     verifier = Verifier(replay_store=MemoryNonceTracker())
-    assert verifier.check_vouch_credential(cred)[0] is True
-    assert verifier.check_vouch_credential(cred)[0] is False
+    assert verifier.check_vouch_credential(cred, trusted_roots=pinned)[0] is True
+    assert verifier.check_vouch_credential(cred, trusted_roots=pinned)[0] is False
     # Turned off explicitly, there is no replay tracking.
-    assert Verifier.verify(cred, replay_store=False)[0] is True
-    assert Verifier.verify(cred, replay_store=False)[0] is True
+    assert Verifier.verify(cred, trusted_roots=pinned, replay_store=False)[0] is True
+    assert Verifier.verify(cred, trusted_roots=pinned, replay_store=False)[0] is True
 
 
 def test_a_failing_replay_store_refuses():
@@ -1083,4 +1104,4 @@ def test_the_one_line_verify_passes_every_option_through():
     assert full <= one_line
     signer = _did_key_signer()
     good, fetch = _with_status(signer, bits=(7,))
-    assert vouch.verify(good, status_fetch=fetch).reason == "revoked"
+    assert vouch.verify(good, trusted_roots=[signer.did], status_fetch=fetch).reason == "revoked"

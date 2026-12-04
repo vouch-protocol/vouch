@@ -35,7 +35,6 @@ from vouch.profiles.robotics._verify import (
     WINDOW_FROM_REQUIRED,
     WINDOW_IF_PRESENT,
     WINDOW_REQUIRED,
-    collect_verified,
     verify_robotics_credential,
 )
 
@@ -98,6 +97,17 @@ def keymap(*parties):
 
 def jwkmap(*parties):
     return {p.did: p.jwk for p in parties}
+
+
+def _entry_hash(body):
+    """A forger re-hashing an edited black-box entry (multibase SHA-256 of its JCS form)."""
+    import hashlib
+
+    from vouch.crypto.jcs import canonicalize
+
+    clean = {k: v for k, v in body.items() if k != "entryHash"}
+    digest = hashlib.sha256(canonicalize(clean)).digest()
+    return "u" + base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
 def main():
@@ -385,21 +395,16 @@ def main():
 
     def quarantine_case(name, creds, keys, members, threshold, dedupe, trusted=None):
         py_keys = {d: next(p.jwk for p in (a, b, c, sybil) if p.x == x) for d, x in keys.items()}
-        pairs = collect_verified(
-            creds,
-            py_keys,
-            quorum_trust.DISTRESS_TYPE,
-            now=NOW,
-            role_field="observer",
-            trusted_issuers=set(trusted) if trusted is not None else None,
-        )
         expect = quorum_trust.is_quarantined(
-            pairs,
+            creds,
             target_did=target,
             threshold=threshold,
             member_dids=set(members),
             window=(0, 100),
-            keys=py_keys if dedupe else None,
+            public_keys=py_keys,
+            dedupe_by_key=bool(dedupe),
+            trusted_issuers=set(trusted) if trusted is not None else None,
+            now=NOW,
         )
         cases.append(
             {
@@ -626,15 +631,14 @@ def main():
 
     def perception_case(name, claims, keys, tolerance, threshold, trusted=None):
         py_keys = {d: next(p.jwk for p in (a, b, c, sybil) if p.x == x) for d, x in keys.items()}
-        pairs = collect_verified(
+        res = pc.cross_check_perception(
             claims,
-            py_keys,
-            pc.PERCEPTION_CLAIM_TYPE,
-            now=NOW,
-            role_field="id",
+            tolerance=tolerance,
+            threshold=threshold,
+            public_keys=py_keys,
             trusted_issuers=set(trusted) if trusted is not None else None,
+            now=NOW,
         )
-        res = pc.cross_check_perception(pairs, tolerance=tolerance, threshold=threshold)
         cases.append(
             {
                 "name": name,
@@ -689,19 +693,24 @@ def main():
 
     def location_case(name, observations, keys, threshold, trusted=None):
         py_keys = {d: next(p.jwk for p in (a, b, c, sybil) if p.x == x) for d, x in keys.items()}
-        pairs = collect_verified(
-            observations,
-            py_keys,
-            localization.RANGE_OBSERVATION_TYPE,
-            now=NOW,
-            role_field="observer",
-            trusted_issuers=set(trusted) if trusted is not None else None,
-        )
         expect = localization.location_confirmed(
-            pairs, [0.0, 0.0, 0.0], tolerance_m=1.0, threshold=threshold, target_did=target
+            observations,
+            [0.0, 0.0, 0.0],
+            tolerance_m=1.0,
+            threshold=threshold,
+            target_did=target,
+            public_keys=py_keys,
+            trusted_issuers=set(trusted) if trusted is not None else None,
+            now=NOW,
         )
         count = localization.count_consistent(
-            pairs, [0.0, 0.0, 0.0], tolerance_m=1.0, target_did=target
+            observations,
+            [0.0, 0.0, 0.0],
+            tolerance_m=1.0,
+            target_did=target,
+            public_keys=py_keys,
+            trusted_issuers=set(trusted) if trusted is not None else None,
+            now=NOW,
         )
         cases.append(
             {
@@ -753,14 +762,14 @@ def main():
 
     def bundle_case(name, transfers, keys, trusted=None):
         py_keys = {d: next(p.jwk for p in (a, b, c, sybil) if p.x == x) for d, x in keys.items()}
-        pairs = collect_verified(
+        expect = bundle.custody_chain_ok(
             transfers,
-            py_keys,
-            bundle.CUSTODY_TRANSFER_TYPE,
-            now=NOW,
+            bundle_id="bundle-1",
+            originator=originator.did,
+            public_keys=py_keys,
             trusted_issuers=set(trusted) if trusted is not None else None,
+            now=NOW,
         )
-        expect = bundle.custody_chain_ok(pairs, bundle_id="bundle-1", originator=originator.did)
         cases.append(
             {
                 "name": name,
@@ -1336,7 +1345,7 @@ def main():
     head_case("truncated log does not match the signed head", entries[:2])
     relabeled = copy.deepcopy(entries[1])
     relabeled["event"] = "routine"
-    relabeled["entryHash"] = blackbox._entry_hash(relabeled)
+    relabeled["entryHash"] = _entry_hash(relabeled)
     try:
         blackbox.open_entry(relabeled, bb_key)
         opens = True

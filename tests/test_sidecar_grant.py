@@ -71,7 +71,7 @@ def test_delegation_links_applies_the_signing_checks(root):
 
 @pytest.fixture
 def sidecar(tmp_path):
-    with _go_sidecar.running(["--did", AGENT, "--dev"], str(tmp_path)) as url:
+    with _go_sidecar.running(["--did", AGENT, "--key", "ephemeral"], str(tmp_path)) as url:
         yield url, SidecarClient(url, token="")
 
 

@@ -113,6 +113,10 @@ def test_secret_codecs():
     with pytest.raises(keyfile.KeyFileError, match="32 bytes"):
         keyfile.decode_secret("z" + multikey._b58encode(multikey.ED25519_PRIV_PREFIX + seed[:31]))
     with pytest.raises(keyfile.KeyFileError, match="z-prefix"):
+        keyfile.decode_secret("m" + value[1:])
+    # "u" (base64url) is the spelling of an SLH-DSA secret key only: an
+    # Ed25519 key under it is refused.
+    with pytest.raises(keyfile.KeyFileError):
         keyfile.decode_secret("u" + value[1:])
 
 

@@ -1,5 +1,5 @@
 {
-  "description": "Post-quantum delegation grants. Evaluate verify_delegation_chain at `now` with `trustedRoots`, resolving a grant issuer's ML-DSA-44 key from `mldsa44Keys` (a missing DID means no key is known) and requiring post-quantum when `requirePostQuantum` is true. A grant's ML-DSA-44 member is checked whenever its key is known and required when post-quantum is required; the earlier composite profile is accepted only when the ML-DSA-44 key is known. ML-DSA-44 signing is randomized, so regenerating writes new proof values.",
+  "description": "Post-quantum delegation grants. Evaluate verify_delegation_chain at `now` with `trustedRoots`, resolving a grant issuer's ML-DSA-44 key from `mldsa44Keys` (a missing DID means no key is known) and requiring post-quantum when `requirePostQuantum` is true. A grant's ML-DSA-44 member is checked whenever its key is known and required when post-quantum is required; the earlier composite profile is refused. ML-DSA-44 signing is randomized, so regenerating writes new proof values.",
   "spec": "Specification 9.3 and 13, contract D32 and D33",
   "version": "1.0",
   "cases": [
@@ -593,7 +593,7 @@
     },
     {
       "name": "composite_grant_ml_key_known",
-      "note": "the earlier composite profile is accepted when the ML-DSA key is known",
+      "note": "the earlier composite profile is refused, even when the ML-DSA key is known",
       "now": "2026-11-10T12:00:00Z",
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
@@ -679,7 +679,7 @@
           "proofValue": "z5L1YdFLbEDMRnKxXtFpucCLwet82AhhHHaRbuVzwDb3zZqoHt7g5evZaMvKNrtXWounAcgjBmwJBuLiusUvaTpR3"
         }
       },
-      "expected": null
+      "expected": "delegation_signature_invalid"
     },
     {
       "name": "composite_grant_ml_key_unknown",

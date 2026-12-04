@@ -281,8 +281,9 @@ def test_hasura_session_variables_for_a_valid_credential(hook):
     ok, session = webhook.authenticate(hasura_cred(signer, reputation_score=85))
     assert ok is True
     assert session["X-Hasura-User-Id"] == did
-    assert session["X-Hasura-Vouch-Reputation"] == "85"
-    assert session["X-Hasura-Role"] == "agent_admin"
+    # The issuer's own reputationScore is never passed on or used for a role.
+    assert "X-Hasura-Vouch-Reputation" not in session
+    assert session["X-Hasura-Role"] == "agent_minimal"
     assert len(session["X-Hasura-Vouch-Intent"]) == 16
 
 
@@ -323,7 +324,7 @@ def test_hasura_binds_credentials_to_its_endpoint(hook):
     assert (ok, result["error"]) == (False, "credential does not match request")
 
 
-def test_hasura_reputation_roles_only_for_listed_issuers():
+def test_hasura_reputation_never_picks_a_role():
     from vouch.guard.hasura import HasuraWebhook
 
     _, stranger = identity()
@@ -332,10 +333,13 @@ def test_hasura_reputation_roles_only_for_listed_issuers():
     assert ok and session["X-Hasura-Role"] == "agent_minimal"
 
 
-def test_hasura_low_reputation_gets_the_reader_role(hook):
+@pytest.mark.parametrize("score", [None, 35, 50, 100])
+def test_a_trusted_issuer_claiming_a_high_reputation_stays_least_privilege(hook, score):
+    # A listed issuer writing reputationScore 100 into its own credential
+    # must not become agent_admin: the score is its own claim.
     webhook, _, signer = hook
-    ok, session = webhook.authenticate(hasura_cred(signer, reputation_score=35))
-    assert ok and session["X-Hasura-Role"] == "agent_reader"
+    ok, session = webhook.authenticate(hasura_cred(signer, reputation_score=score))
+    assert ok and session["X-Hasura-Role"] == "agent_minimal"
 
 
 def test_hasura_explicit_did_roles():

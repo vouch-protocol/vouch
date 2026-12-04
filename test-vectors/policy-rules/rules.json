@@ -1,0 +1,76 @@
+{
+  "version": 2,
+  "rules": [
+    {
+      "did": "did:web:agent.example.com",
+      "allow": [
+        {
+          "id": "deep",
+          "action": "deep",
+          "target": "files",
+          "resource": "reports/**"
+        },
+        {
+          "id": "shallow",
+          "action": "shallow",
+          "target": "files",
+          "resource": "reports/*"
+        },
+        {
+          "id": "mid",
+          "action": "mid",
+          "target": "files",
+          "resource": "a/**/b"
+        },
+        {
+          "id": "everything",
+          "action": "everything",
+          "target": "files",
+          "resource": "**"
+        },
+        {
+          "id": "dotted",
+          "action": "dotted",
+          "target": "db",
+          "resource": "public.*"
+        },
+        {
+          "id": "literal",
+          "action": "literal",
+          "target": "files",
+          "resource": "a.b"
+        },
+        {
+          "id": "exact",
+          "action": "exact",
+          "target": "files",
+          "resource": "reports/q3.txt"
+        },
+        {
+          "id": "leading-slash",
+          "action": "leadingslash",
+          "target": "files",
+          "resource": "/reports/**"
+        },
+        {
+          "id": "deep-other-target",
+          "action": "deep",
+          "target": "db",
+          "resource": "reports/**"
+        }
+      ]
+    },
+    {
+      "did": "did:key:z6MkfrQ1example",
+      "allow": [
+        {
+          "id": "second-did",
+          "action": "deep",
+          "target": "files",
+          "resource": "logs/**"
+        }
+      ]
+    }
+  ],
+  "deny_default": true
+}

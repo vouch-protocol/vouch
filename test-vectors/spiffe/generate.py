@@ -1,0 +1,319 @@
+"""Regenerate the SPIFFE vectors.
+
+binding.json: one VouchSpiffeBinding signed by a fixed test key at a fixed
+time. Ed25519 signatures are deterministic, so every language that issues the
+same binding from the same inputs must produce these exact bytes.
+
+svid-chains.json: X.509-SVID chains every SDK must accept or refuse alike
+when it checks them against the bundle, at the vector's fixed time. They
+cover who may sign an SVID: a CA, within its path length and name
+constraints. A workload's own SVID key signs nothing. The certificates use
+fresh keys on each run; only the verdicts are fixed.
+
+Run from the repository root: python3 test-vectors/spiffe/generate.py
+"""
+
+import base64
+import json
+import os
+import sys
+from datetime import datetime, timedelta, timezone
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
+from cryptography.hazmat.primitives import serialization  # noqa: E402
+from jwcrypto import jwk  # noqa: E402
+
+from vouch import Signer  # noqa: E402
+from vouch.did.key import did_key_from_ed25519_public  # noqa: E402
+from vouch.identity.spiffe import issue_binding  # noqa: E402
+
+SEED = bytes(range(32))  # a test key: never use it for anything else
+NOW = datetime(2026, 12, 1, 12, 0, 0, tzinfo=timezone.utc)
+SPIFFE_ID = "spiffe://example.org/ns/prod/sa/agent"
+CREDENTIAL_ID = "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42"
+LIFETIME = 86400
+
+
+def main() -> None:
+    key = Ed25519PrivateKey.from_private_bytes(SEED)
+    raw = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    did = did_key_from_ed25519_public(raw)
+    private_jwk = jwk.JWK.from_pyca(key).export_private()
+    signer = Signer(private_key=private_jwk, did=did)
+    binding = issue_binding(
+        signer, SPIFFE_ID, now=NOW, valid_seconds=LIFETIME, credential_id=CREDENTIAL_ID
+    )
+    vector = {
+        "description": "A VouchSpiffeBinding issued from these inputs; every SDK must produce it byte for byte.",
+        "ed25519Seed": base64.b64encode(SEED).decode("ascii"),
+        "did": did,
+        "verificationMethod": signer.verification_method_id(),
+        "now": "2026-12-01T12:00:00Z",
+        "lifetimeSeconds": LIFETIME,
+        "credentialId": CREDENTIAL_ID,
+        "spiffeId": SPIFFE_ID,
+        "binding": binding,
+    }
+    path = os.path.join(os.path.dirname(__file__), "binding.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(vector, f, indent=2)
+        f.write("\n")
+    svid_chains()
+
+
+def _cert(
+    subject,
+    issuer_name,
+    public_key,
+    signing_key,
+    *,
+    ca,
+    path_length=None,
+    usage=None,
+    uri=None,
+    permitted_uris=None,
+    basic_constraints=True,
+    extensions=(),
+):
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.x509.oid import NameOID
+
+    def name(text):
+        return x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, text)])
+
+    builder = (
+        x509.CertificateBuilder()
+        .subject_name(name(subject))
+        .issuer_name(name(issuer_name))
+        .public_key(public_key)
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(NOW - timedelta(days=30))
+        .not_valid_after(NOW + timedelta(days=3650))
+    )
+    if basic_constraints:
+        builder = builder.add_extension(
+            x509.BasicConstraints(ca=ca, path_length=path_length), critical=True
+        )
+    if usage is None:
+        usage = {"key_cert_sign": True, "crl_sign": True} if ca else {"digital_signature": True}
+    flags = dict(
+        digital_signature=False,
+        content_commitment=False,
+        key_encipherment=False,
+        data_encipherment=False,
+        key_agreement=False,
+        key_cert_sign=False,
+        crl_sign=False,
+        encipher_only=False,
+        decipher_only=False,
+    )
+    flags.update(usage)
+    builder = builder.add_extension(x509.KeyUsage(**flags), critical=True)
+    if uri:
+        builder = builder.add_extension(
+            x509.SubjectAlternativeName([x509.UniformResourceIdentifier(uri)]), critical=False
+        )
+    if permitted_uris is not None:
+        builder = builder.add_extension(
+            x509.NameConstraints(
+                permitted_subtrees=[x509.UniformResourceIdentifier(u) for u in permitted_uris],
+                excluded_subtrees=None,
+            ),
+            critical=True,
+        )
+    for value, critical in extensions:
+        builder = builder.add_extension(value, critical=critical)
+    return builder.sign(signing_key, hashes.SHA256())
+
+
+def svid_chains() -> None:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    def key():
+        return ec.generate_private_key(ec.SECP256R1())
+
+    def pem(cert):
+        return cert.public_bytes(serialization.Encoding.PEM).decode("ascii")
+
+    td = "spiffe://example.org"
+    root_key = key()
+    root = _cert("example.org", "example.org", root_key.public_key(), root_key, ca=True)
+    narrow_key = key()
+    narrow_root = _cert(
+        "narrow root", "narrow root", narrow_key.public_key(), narrow_key, ca=True, path_length=0
+    )
+
+    def mid(label, signing_key=root_key, issuer="example.org", **kw):
+        k = key()
+        return k, _cert(label, issuer, k.public_key(), signing_key, **kw)
+
+    def leaf(label, issuer, signing_key, uri=SPIFFE_ID, **kw):
+        k = key()
+        return k, _cert(label, issuer, k.public_key(), signing_key, ca=False, uri=uri, **kw)
+
+    cases = []
+
+    def case(name, chain, bundle, accept, note, reason="svid_untrusted"):
+        entry = {
+            "name": name,
+            "note": note,
+            "chain": [pem(c) for c in chain],
+            "bundle": [pem(c) for c in bundle],
+        }
+        if accept:
+            entry["spiffeId"] = accept
+        else:
+            entry["reason"] = reason
+        cases.append(entry)
+
+    good_mid_key, good_mid = mid("intermediate", ca=True, path_length=0)
+    _, good_leaf = leaf("agent", "intermediate", good_mid_key)
+    case(
+        "intermediate",
+        [good_leaf, good_mid],
+        [root],
+        SPIFFE_ID,
+        "A leaf under a CA intermediate verifies.",
+    )
+
+    workload_key, workload = leaf("attacker", "example.org", root_key, uri=td + "/attacker")
+    _, forged = leaf("victim", "attacker", workload_key, uri=td + "/payments")
+    case(
+        "workload_signs_workload",
+        [forged, workload],
+        [root],
+        None,
+        "A workload's own SVID is not a CA, so a certificate it signs is untrusted.",
+    )
+
+    nobc_key, nobc = mid("no basic constraints", ca=True, basic_constraints=False)
+    _, nobc_leaf = leaf("agent", "no basic constraints", nobc_key)
+    case(
+        "intermediate_without_basic_constraints",
+        [nobc_leaf, nobc],
+        [root],
+        None,
+        "An intermediate must say it is a CA.",
+    )
+
+    deep_key, deep = mid("deep", signing_key=narrow_key, issuer="narrow root", ca=True)
+    _, deep_leaf = leaf("agent", "deep", deep_key)
+    case(
+        "path_length_exceeded",
+        [deep_leaf, deep],
+        [narrow_root],
+        None,
+        "The root allows no intermediate (pathLenConstraint 0).",
+    )
+
+    other_key, other = mid("other.org only", ca=True, permitted_uris=["other.org"])
+    _, other_leaf = leaf("agent", "other.org only", other_key)
+    case(
+        "name_constraints_not_permitted",
+        [other_leaf, other],
+        [root],
+        None,
+        "The intermediate may only sign SPIFFE IDs in other.org.",
+    )
+
+    own_key, own = mid("example.org only", ca=True, permitted_uris=["example.org"])
+    _, own_leaf = leaf("agent", "example.org only", own_key)
+    case(
+        "name_constraints_permitted",
+        [own_leaf, own],
+        [root],
+        SPIFFE_ID,
+        "The intermediate may sign SPIFFE IDs in example.org.",
+    )
+
+    _, signing_leaf = leaf(
+        "agent", "example.org", root_key, usage={"digital_signature": True, "key_cert_sign": True}
+    )
+    case(
+        "leaf_may_sign_certificates",
+        [signing_leaf],
+        [root],
+        None,
+        "An SVID leaf may not carry keyCertSign.",
+    )
+
+    _, other_td = leaf("agent", "example.org", root_key, uri="spiffe://other.org/payments")
+    case(
+        "cross_trust_domain",
+        [other_td],
+        [root],
+        None,
+        "The example.org bundle cannot vouch for a SPIFFE ID in other.org.",
+        reason="trust_domain_not_accepted",
+    )
+
+    _, no_sign = leaf("agent", "example.org", root_key, usage={"key_encipherment": True})
+    case(
+        "leaf_without_digital_signature",
+        [no_sign],
+        [root],
+        None,
+        "An SVID leaf's key must be allowed to sign (digitalSignature).",
+        reason="svid_malformed",
+    )
+
+    from cryptography import x509 as _x509
+
+    policy_key, policy_mid = mid(
+        "explicit policy",
+        ca=True,
+        extensions=[
+            (
+                _x509.PolicyConstraints(require_explicit_policy=0, inhibit_policy_mapping=None),
+                True,
+            )
+        ],
+    )
+    _, policy_leaf = leaf("agent", "explicit policy", policy_key)
+    case(
+        "critical_policy_constraints",
+        [policy_leaf, policy_mid],
+        [root],
+        None,
+        "An intermediate requires an explicit certificate policy no certificate carries.",
+    )
+
+    bare_key = key()
+    bare_root = _cert(
+        "no basic constraints root",
+        "no basic constraints root",
+        bare_key.public_key(),
+        bare_key,
+        ca=True,
+        basic_constraints=False,
+    )
+    _, bare_leaf = leaf("agent", "no basic constraints root", bare_key)
+    case(
+        "root_without_basic_constraints",
+        [bare_leaf],
+        [bare_root],
+        None,
+        "A bundle certificate must say it is a CA, like every other signer.",
+    )
+
+    vector = {
+        "description": (
+            "X.509-SVID chains checked against their bundle at `now`: every SDK must accept "
+            "the ones with a spiffeId and refuse the ones with a reason."
+        ),
+        "now": "2026-12-01T12:00:00Z",
+        "trustDomain": "example.org",
+        "cases": cases,
+    }
+    path = os.path.join(os.path.dirname(__file__), "svid-chains.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(vector, f, indent=2)
+        f.write("\n")
+
+
+if __name__ == "__main__":
+    main()

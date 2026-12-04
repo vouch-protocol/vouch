@@ -46,7 +46,9 @@ def _rules(monkeypatch, tmp_path, did, allow, *others):
     """Rules giving ``did`` (and each DID in ``others``) the same ``allow``."""
     blocks = [{"did": d, "allow": allow} for d in (did,) + others]
     path = tmp_path / "server-rules.json"
-    path.write_text(json.dumps({"version": 1, "rules": blocks}))
+    # The delegate tool issues grants only with signing.allowGrants on.
+    policy = {"version": 1, "signing": {"allowGrants": True}, "rules": blocks}
+    path.write_text(json.dumps(policy))
     notary._use_policy(str(path))
 
 
