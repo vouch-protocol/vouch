@@ -134,7 +134,10 @@ n8n = []
 streamlit = ["streamlit>=1.0.0"]
 # Agent frameworks that need a newer Python than the core package: on an
 # older Python the extra installs nothing and the integration is not usable.
-agent-framework = ["agent-framework-core>=1.26.0; python_version >= '3.11'"]
+agent-framework = [
+    "agent-framework-core>=1.26.0; python_version >= '3.11'",
+    "opentelemetry-api<1.46; python_version >= '3.10'",
+]
 pydantic-ai = ["pydantic-ai-slim>=2.71.0; python_version >= '3.11'"]
 strands = ["strands-agents>=1.65.0; python_version >= '3.10'"]
 llama-index = ["llama-index-core>=0.14.26; python_version >= '3.11'"]

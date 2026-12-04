@@ -33,7 +33,9 @@ jobs:
         python -m pip install --upgrade pip
         # media: image and QR examples. numpy and scipy: the audio example.
         # requests: the Hasura example.
-        pip install -e ".[media]" numpy scipy requests
+        # agent-framework, pydantic-ai, strands, llama-index, claude-agent-sdk:
+        # the framework examples in 05_integrations.
+        pip install -e ".[media,agent-framework,pydantic-ai,strands,llama-index,claude-agent-sdk]" numpy scipy requests
 
     - name: Run every example
       # Fails the job if any example fails or runs past its 60 second limit.
