@@ -6,8 +6,8 @@ carries cryptographic proof of who authorized it.
 
 MCP standardized how agents call tools. It does not say *who* is calling, or on
 *whose authority*. `vouch-mcp-signer` adds that layer: every authorized action carries
-a W3C Verifiable Credential with an `eddsa-jcs-2022` Data Integrity proof (or the
-post-quantum hybrid profile), and any party can verify one over the same MCP
+a W3C Verifiable Credential with an `eddsa-jcs-2022` Data Integrity proof (or a
+post-quantum proof set), and any party can verify one over the same MCP
 connection.
 
 **The key stays out of the model.** MCP already runs this server in its own
@@ -48,8 +48,9 @@ To name another key, set `VOUCH_KEY` (a key file, `keyring:<did>`, or the key
 itself) and `VOUCH_DID`.
 
 Everything else it trusts and allows comes from one policy file,
-`vouch-policy.json` (`--policy`, else `VOUCH_POLICY`, else `./vouch-policy.json`).
-The server will not start without one. `vouch policy init` writes a starter,
+named by `--policy`, else `VOUCH_POLICY`, else your own policy at
+`$VOUCH_DIR/policy.json`. A `vouch-policy.json` in the working folder is never
+read unless you name it. The server will not start without one. `vouch policy init` writes a starter,
 and `vouch policy check` prints every problem in a file. A minimal one:
 
 ```json
@@ -87,7 +88,8 @@ most `12h`); a longer `valid_seconds` is refused, not shortened.
 `verify` and `check_revocation` answer only for issuers this server trusts:
 `trust.issuers`, `trust.keys`, the chain starting points in `trust.roots`, and
 this server's own DID. Anything else is `UNTRUSTED ISSUER`, however valid its
-signature.
+signature. A did:key is no exception: it is trusted only when the policy names
+it.
 
 `create_authority_state` takes an `authority_epoch` that is a whole number from 0
 to 2**53 - 1. Once the server has published a state for a subject, the next epoch

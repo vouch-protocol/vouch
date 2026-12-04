@@ -1,0 +1,110 @@
+/**
+ * Round-two refusals in the TypeScript SDK: the guard hands the core the text
+ * it received, a post-quantum lookup that fails refuses, and a status list
+ * with no validFrom cannot meet a tier's statusMaxAge.
+ */
+
+import * as crypto from 'crypto';
+
+import {
+  Guard,
+  Signer,
+  StatusList,
+  buildStatusListCredential,
+  buildStatusListEntry,
+  buildVouchCredential,
+  encodeEd25519Public,
+  policyFromObject,
+  verify,
+} from '../src';
+
+type Obj = Record<string, unknown>;
+
+function party(): { did: string; signer: Signer } {
+  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  const jwk = privateKey.export({ format: 'jwk' }) as { x: string };
+  const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')))}`;
+  return { did, signer: new Signer({ privateKey: jwk as never, did }) };
+}
+
+const INTENT = { action: 'read', target: 'api.example', resource: 'db/x' };
+
+function policy(did: string, extra: Obj = {}) {
+  return policyFromObject(
+    {
+      version: 1,
+      target: 'api.example',
+      trust: { issuers: [did] },
+      checks: { revocation: false },
+      rules: [{ did, allow: [{ action: 'read', target: 'api.example', resource: 'db/**', tier: 'critical' }] }],
+      ...extra,
+    },
+    { env: {} },
+  );
+}
+
+describe('the guard reads the text it received', () => {
+  it('refuses a member named twice and a rounded number', async () => {
+    const p = party();
+    const fresh = async () => JSON.stringify(await p.signer.sign({ intent: { ...INTENT, amount: 9007199254740992 } as never }));
+    const check = async (text: string) =>
+      (await new Guard(policy(p.did), { log: false }).check(text, { action: 'read', resource: 'db/x' } as never)).allowed;
+    expect(await check(await fresh())).toBe(true);
+    const rounded = (await fresh()).replace('9007199254740992', '9007199254740993');
+    expect(await check(rounded)).toBe(false);
+    const doubled = (await fresh()).replace('"resource":"db/x"', '"resource":"db/admin","resource":"db/x"');
+    expect(doubled).toContain('"resource":"db/admin"');
+    expect(await check(doubled)).toBe(false);
+  });
+});
+
+describe('a post-quantum lookup that fails', () => {
+  it('refuses rather than dropping the requirement', async () => {
+    const p = party();
+    const cred = await p.signer.sign({ intent: INTENT as never });
+    const opts = { replayStore: false as never, trustedRoots: [p.did] };
+    expect((await verify(cred, undefined, { ...opts, mldsa44KeyResolver: () => null })).isValid).toBe(true);
+    const failing = {
+      ...opts,
+      mldsa44KeyResolver: () => {
+        throw new Error('kms down');
+      },
+    };
+    expect((await verify(cred, undefined, failing)).isValid).toBe(false);
+  });
+});
+
+describe('a status list with no validFrom', () => {
+  it("cannot meet a tier's statusMaxAge", async () => {
+    const p = party();
+    const url = 'https://status.example/list/1';
+    const list = new StatusList({ statusListId: url });
+    const index = list.allocateIndex();
+    const entry = buildStatusListEntry({ statusListCredential: url, statusListIndex: index });
+    const signedList = async (drop: boolean) => {
+      const doc = buildStatusListCredential({ issuerDid: p.did, statusList: list }) as unknown as Obj;
+      if (drop) {
+        delete doc.validFrom;
+        delete doc.validUntil;
+      }
+      return p.signer.attachProof(doc);
+    };
+    for (const drop of [false, true]) {
+      const doc = await signedList(drop);
+      const g = new Guard(policy(p.did, { checks: { revocation: true } }), {
+        log: false,
+        statusFetch: async () => doc,
+      });
+      const unsigned = buildVouchCredential({
+        issuerDid: p.did,
+        intent: INTENT as never,
+        validSeconds: 300,
+        credentialStatus: entry as never,
+      }) as unknown as Obj;
+      const cred = await p.signer.attachProof(unsigned);
+      expect(cred.credentialStatus).toBeDefined();
+      const d = await g.check(JSON.stringify(cred), { action: 'read', resource: 'db/x' } as never);
+      expect(d.allowed, String(drop)).toBe(!drop);
+    }
+  });
+});

@@ -13,8 +13,9 @@
 import * as crypto from 'crypto';
 import * as zlib from 'zlib';
 
-import { verifyProof } from './data-integrity';
-import { MLDSA44_CRYPTOSUITE_ID, verifyDualProof } from './data-integrity-hybrid';
+import { core, coreMessage, toJsonText } from './core';
+import { ed25519RawPublicKey } from './data-integrity';
+import { MLDSA44_CRYPTOSUITE_ID } from './data-integrity-hybrid';
 import {
   ed25519KeyFromDidKey,
   ed25519KeyFromDocument,
@@ -24,7 +25,7 @@ import {
 import { DEFAULT_WEBVH_RECORD, isDidWebvh, resolveDidWebvhForVerifier, type DidLogFetcher } from './did-webvh';
 import { decode as decodeMultikey } from './multikey';
 import { safeFetchJson, type JsonFetcher } from './safe-fetch';
-import { checkClockSkew, isProtocolTime, resolveNowNs, windowState, ProtocolTimeError } from './timefmt';
+import { checkClockSkew, resolveNowNs, ProtocolTimeError } from './timefmt';
 import { VC_CONTEXT_V2, VC_TYPE } from './vc';
 import { lifetimeMs } from './lifetime';
 
@@ -58,10 +59,7 @@ export const MULTIBASE_BASE64URL_PREFIX = 'u';
  */
 export const MAX_DECODED_BITSTRING_BYTES = 16 * 1024 * 1024;
 
-// statusListIndex is a decimal string with no sign, spaces or leading zeros.
-const INDEX_RE = /^(0|[1-9][0-9]*)$/;
-const B64URL_RE = /^[A-Za-z0-9_-]*$/;
-
+/** A status list or a status entry cannot be read or used. */
 export class StatusListError extends Error {
   constructor(message: string) {
     super(message);
@@ -79,6 +77,16 @@ export interface StatusListOptions {
  * In-memory bitstring for credential status tracking. Bit ordering follows
  * BitstringStatusList §4.2: bit at index `i` is stored at byte `i >> 3`,
  * with bit position `7 - (i % 8)` (most significant bit first within each byte).
+ *
+ * @example
+ * ```ts
+ * import { StatusList } from '@vouch-protocol-official/sdk';
+ *
+ * const status = new StatusList({ statusListId: 'https://status.example.com/lists/1' });
+ * const index = status.allocateIndex();
+ * status.revoke(index);
+ * console.log(status.isSet(index)); // true
+ * ```
  */
 export class StatusList {
   readonly statusListId: string;
@@ -411,82 +419,62 @@ export interface VerifyStatusOptions {
  * {@link checkCredentialStatus} does all of that, and is what a verifier should
  * call.
  *
- * The strict profile: `statusListIndex` is a string matching
- * `^(0|[1-9][0-9]*)$` inside the bitstring; `statusPurpose` is one of the
- * defined purposes on both sides and the two match; the list's `type` is an
- * array containing `BitstringStatusListCredential`; its `id` equals
+ * The strict profile (checked by the core): `statusListIndex` is a string
+ * matching `^(0|[1-9][0-9]*)$` inside the bitstring; `statusPurpose` is one of
+ * the defined purposes on both sides and the two match; the list's `type` is
+ * an array containing `BitstringStatusListCredential`; its `id` equals
  * `statusListCredential`; and `encodedList` follows {@link decodeBitstring}.
  *
  * @throws StatusListError on any deviation from the profile.
+ *
+ * @example
+ * ```ts
+ * import { StatusList, buildStatusListCredential, verifyStatus } from '@vouch-protocol-official/sdk';
+ *
+ * const status = new StatusList({ statusListId: 'https://status.example.com/lists/1' });
+ * const index = status.allocateIndex();
+ * status.revoke(index);
+ * const statusListCredential = buildStatusListCredential({
+ *   issuerDid: 'did:web:issuer.example.com',
+ *   statusList: status,
+ * });
+ * const credentialStatus = {
+ *   type: 'BitstringStatusListEntry',
+ *   statusPurpose: 'revocation',
+ *   statusListIndex: String(index),
+ *   statusListCredential: 'https://status.example.com/lists/1',
+ * };
+ * console.log(verifyStatus({ credentialStatus, statusListCredential })); // true
+ * ```
  */
 export function verifyStatus(opts: VerifyStatusOptions): boolean {
-  const [bits, index] = locateBit(opts.credentialStatus, opts.statusListCredential);
-  return (bits[index >> 3] & (1 << (7 - (index % 8)))) !== 0;
-}
-
-function locateBit(credentialStatus: unknown, statusListCredential: unknown): [Uint8Array, number] {
-  const cs = asObj(credentialStatus);
-  const sl = asObj(statusListCredential);
-  if (!cs) throw new StatusListError('credentialStatus must be an object');
-  if (!sl) throw new StatusListError('statusListCredential must be an object');
-
-  if (cs.type !== BITSTRING_STATUS_LIST_ENTRY_TYPE) {
-    throw new StatusListError(`credentialStatus.type must be ${BITSTRING_STATUS_LIST_ENTRY_TYPE}`);
-  }
-  const referenced = cs.statusListCredential;
-  if (typeof referenced !== 'string' || !referenced) {
-    throw new StatusListError('credentialStatus.statusListCredential must be a non-empty string');
-  }
-  if (typeof sl.id !== 'string' || sl.id !== referenced) {
-    throw new StatusListError(
-      "status list credential id does not match the credential's statusListCredential"
-    );
-  }
-  const typeField = sl.type;
-  if (!Array.isArray(typeField) || !typeField.includes(BITSTRING_STATUS_LIST_CREDENTIAL_TYPE)) {
-    throw new StatusListError(
-      `status list type must be an array containing ${BITSTRING_STATUS_LIST_CREDENTIAL_TYPE}`
-    );
-  }
-  const subject = asObj(sl.credentialSubject);
-  if (!subject) throw new StatusListError('status list credentialSubject must be an object');
-  if (subject.type !== BITSTRING_STATUS_LIST_SUBJECT_TYPE) {
-    throw new StatusListError(`credentialSubject.type must be ${BITSTRING_STATUS_LIST_SUBJECT_TYPE}`);
-  }
-  const declared = cs.statusPurpose;
-  if (typeof declared !== 'string' || !(VALID_STATUS_PURPOSES as readonly string[]).includes(declared)) {
-    throw new StatusListError(
-      `credentialStatus.statusPurpose must be one of ${VALID_STATUS_PURPOSES.join(', ')}`
-    );
-  }
-  if (declared !== subject.statusPurpose) {
-    throw new StatusListError(
-      'statusPurpose of the credential entry and of the status list do not match'
-    );
-  }
-  // One bit per credential: any other statusSize, on the entry or the list,
-  // is a profile this does not read.
-  if (('statusSize' in cs && cs.statusSize !== 1) || ('statusSize' in subject && subject.statusSize !== 1)) {
-    throw new StatusListError('statusSize other than 1 is not supported');
-  }
-  const rawIndex = cs.statusListIndex;
-  if (typeof rawIndex !== 'string' || !INDEX_RE.test(rawIndex)) {
-    throw new StatusListError(
-      'statusListIndex must be a decimal string with no sign, spaces or leading zeros'
-    );
-  }
-  if (rawIndex.length > 10) throw new StatusListError('statusListIndex is out of range');
-  const index = Number(rawIndex);
-
-  const bits = decodeBitstring(subject.encodedList);
-  if (index >= bits.length * 8) {
-    throw new StatusListError(`statusListIndex ${index} is out of range [0, ${bits.length * 8})`);
-  }
-  return [bits, index];
+  return statusRules<{ set: boolean }>({
+    op: 'bit',
+    credentialStatus: opts.credentialStatus ?? null,
+    list: opts.statusListCredential ?? null,
+  }).set;
 }
 
 /**
- * Decode an `encodedList` under the strict profile.
+ * One status list rule in the core (`statusListRules`). A refusal is a
+ * StatusListError with the core's reason.
+ */
+function statusRules<T>(request: Record<string, unknown>): T {
+  let text: string;
+  try {
+    text = toJsonText(request);
+  } catch (e) {
+    throw new StatusListError(`status input has no JSON form: ${coreMessage(e)}`);
+  }
+  try {
+    return JSON.parse(core().statusListRules(text)) as T;
+  } catch (e) {
+    throw new StatusListError(coreMessage(e).replace(/^json error: /, ''));
+  }
+}
+
+/**
+ * Decode an `encodedList` under the strict profile (checked by the core).
  *
  * The value must be the multibase prefix `u` followed by base64url with no
  * padding and canonical trailing bits. It must hold exactly one gzip member
@@ -501,99 +489,16 @@ export function decodeBitstring(encoded: unknown): Uint8Array {
   if (typeof encoded !== 'string' || !encoded) {
     throw new StatusListError('encodedList must be a non-empty string');
   }
-  if (!encoded.startsWith(MULTIBASE_BASE64URL_PREFIX)) {
-    throw new StatusListError(
-      `encodedList must use multibase prefix '${MULTIBASE_BASE64URL_PREFIX}' (base64url)`
-    );
-  }
-  const payload = encoded.slice(1);
-  if (!B64URL_RE.test(payload) || payload.length % 4 === 1) {
-    throw new StatusListError('encodedList is not base64url without padding');
-  }
-  const gz = Buffer.from(payload, 'base64url');
-  if (gz.toString('base64url') !== payload) {
-    throw new StatusListError('encodedList has non-canonical base64url trailing bits');
-  }
-
-  const headerLength = gzipHeaderLength(gz);
-  let out: Buffer;
-  let consumed: number;
+  let bits: string;
   try {
-    const r = zlib.inflateRawSync(gz.subarray(headerLength), {
-      info: true,
-      maxOutputLength: MAX_DECODED_BITSTRING_BYTES,
-    }) as unknown as { buffer: Buffer; engine: { bytesWritten: number } };
-    out = r.buffer;
-    consumed = r.engine.bytesWritten;
-  } catch (err) {
-    if (err instanceof RangeError) {
-      throw new StatusListError(
-        `decoded bitstring is larger than ${MAX_DECODED_BITSTRING_BYTES} bytes`
-      );
+    bits = statusRules<{ bits: string }>({ op: 'decode', encodedList: encoded }).bits;
+  } catch (e) {
+    if (/exceeds/.test((e as Error).message)) {
+      throw new StatusListError(`decoded bitstring is larger than ${MAX_DECODED_BITSTRING_BYTES} bytes`);
     }
-    throw new StatusListError('encodedList is not a valid gzip member');
+    throw e;
   }
-  const trailerAt = headerLength + consumed;
-  if (gz.length < trailerAt + 8) throw new StatusListError('encodedList gzip member is truncated');
-  if (gz.length > trailerAt + 8) throw new StatusListError('encodedList has data after its gzip member');
-  if (gz.readUInt32LE(trailerAt) !== crc32(out) || gz.readUInt32LE(trailerAt + 4) !== out.length >>> 0) {
-    throw new StatusListError('encodedList gzip member fails its CRC-32 or size check');
-  }
-  if (out.length * 8 < DEFAULT_BITSTRING_LENGTH) {
-    throw new StatusListError(
-      `decoded bitstring length ${out.length * 8} is below the protocol minimum ` +
-        `(${DEFAULT_BITSTRING_LENGTH})`
-    );
-  }
-  return new Uint8Array(out);
-}
-
-/** Length of an RFC 1952 member header, checking every field on the way. */
-function gzipHeaderLength(gz: Buffer): number {
-  const bad = (): never => {
-    throw new StatusListError('encodedList is not a valid gzip member');
-  };
-  if (gz.length < 18 || gz[0] !== 0x1f || gz[1] !== 0x8b || gz[2] !== 8) bad();
-  const flg = gz[3];
-  if (flg & 0xe0) bad(); // reserved flag bits
-  let at = 10;
-  if (flg & 0x04) {
-    // FEXTRA
-    if (gz.length < at + 2) bad();
-    at += 2 + gz.readUInt16LE(at);
-  }
-  for (const bit of [0x08, 0x10]) {
-    // FNAME, FCOMMENT: zero-terminated
-    if (flg & bit) {
-      const end = gz.indexOf(0, at);
-      if (end < 0) bad();
-      at = end + 1;
-    }
-  }
-  if (flg & 0x02) {
-    // FHCRC: low 16 bits of the CRC-32 of the header so far
-    if (gz.length < at + 2) bad();
-    if (gz.readUInt16LE(at) !== (crc32(gz.subarray(0, at)) & 0xffff)) bad();
-    at += 2;
-  }
-  if (at > gz.length) bad();
-  return at;
-}
-
-let CRC_TABLE: Uint32Array | null = null;
-
-function crc32(data: Uint8Array): number {
-  if (!CRC_TABLE) {
-    CRC_TABLE = new Uint32Array(256);
-    for (let n = 0; n < 256; n++) {
-      let c = n;
-      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-      CRC_TABLE[n] = c >>> 0;
-    }
-  }
-  let crc = 0xffffffff;
-  for (let i = 0; i < data.length; i++) crc = CRC_TABLE[(crc ^ data[i]) & 0xff] ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
+  return new Uint8Array(Buffer.from(bits, 'base64'));
 }
 
 function asObj(v: unknown): Record<string, unknown> | null {
@@ -741,106 +646,55 @@ async function resolveKey(resolver: StatusKeyResolver, issuer: string, vm: strin
   }
 }
 
-async function checkListProof(
-  lst: Record<string, unknown>,
-  issuer: string,
-  resolver: StatusKeyResolver
-): Promise<void> {
-  const raw = lst.proof;
-  const proofs: unknown[] = asObj(raw) ? [raw] : Array.isArray(raw) ? raw : [];
-  if (proofs.length === 0 || proofs.length > 2) throw new Unavailable('status list has no usable proof');
-  for (const p of proofs) {
-    const o = asObj(p);
-    if (!o) throw new Unavailable('status list proof is malformed');
-    if (o.proofPurpose !== 'assertionMethod') {
-      throw new Unavailable('status list proof purpose is not assertionMethod');
-    }
-    if (typeof o.verificationMethod !== 'string' || o.verificationMethod.split('#')[0] !== issuer) {
-      throw new Unavailable('status list proof is not made by the credential issuer');
-    }
-  }
-  if (proofs.length === 1) {
-    const vm = (proofs[0] as Record<string, unknown>).verificationMethod as string;
-    const key = coerceEd25519(await resolveKey(resolver, issuer, vm));
-    if (!key) throw new Unavailable('no key to check the status list signature with');
-    let ok = false;
-    try {
-      ok = verifyProof(lst, key);
-    } catch {
-      ok = false;
-    }
-    if (!ok) throw new Unavailable('status list signature does not verify');
-    return;
-  }
-  let ed: crypto.KeyObject | null = null;
-  let ml: Uint8Array | null = null;
-  for (const p of proofs as Record<string, unknown>[]) {
-    const vm = p.verificationMethod as string;
-    if (p.cryptosuite === 'eddsa-jcs-2022' && ed === null) {
-      ed = coerceEd25519(await resolveKey(resolver, issuer, vm));
-    } else if (p.cryptosuite === MLDSA44_CRYPTOSUITE_ID && ml === null) {
-      ml = coerceMlDsa44(await resolveKey(resolver, issuer, vm));
-    } else {
-      throw new Unavailable('status list proof set is not one Ed25519 and one ML-DSA-44 proof');
-    }
-  }
-  if (!ed || !ml) throw new Unavailable('no key to check the status list signature with');
-  let ok = false;
-  try {
-    ok = verifyDualProof(lst, ed, ml);
-  } catch {
-    ok = false;
-  }
-  if (!ok) throw new Unavailable('status list signature does not verify');
-}
-
+/**
+ * Check one fetched status list for `issuer` in the core: the issuer, the
+ * validity window, the proof bounds and purposes, and the signature under the
+ * keys the resolver gives for the list's own verification methods.
+ */
 async function checkList(
   lst: unknown,
   issuer: string,
   resolver: StatusKeyResolver,
-  nowNs: bigint,
-  skew: number
+  now: string,
+  skew: number,
+  purpose: unknown
 ): Promise<void> {
-  const o = asObj(lst);
-  if (!o) throw new Unavailable('status list is not a JSON object');
-  if (issuerId(o.issuer) !== issuer) throw new Unavailable('status list issuer is not the credential issuer');
-  // A bound that is present must be a time: null is malformed, not open.
-  if (('validFrom' in o && o.validFrom === null) || ('validUntil' in o && o.validUntil === null)) {
-    throw new Unavailable('status list validity window is malformed');
-  }
-  let state: string;
+  if (!asObj(lst)) throw new Unavailable('status list is not a JSON object');
+  let needed: { issuer: string | null; proofs: Array<{ cryptosuite: string; verificationMethod: string }> };
   try {
-    state = windowState(nowNs, o.validFrom, o.validUntil, skew);
+    needed = statusRules({ op: 'keysNeeded', list: lst });
   } catch {
-    throw new Unavailable('status list validity window is malformed');
+    throw new Unavailable('status list is malformed');
   }
-  if (state !== 'ok') throw new Unavailable(`status list is ${state.replace(/_/g, ' ')}`);
-  for (const p of (Array.isArray(o.proof) ? o.proof : [o.proof]) as unknown[]) {
-    const proof = asObj(p);
-    if (!proof) continue; // checkListProof refuses it
-    if ('created' in proof) {
-      // A list cannot have been signed after the verifier's now.
-      let c: string;
-      try {
-        if (!isProtocolTime(proof.created)) throw new Error('bad');
-        c = windowState(nowNs, proof.created, null, skew);
-      } catch {
-        throw new Unavailable("status list proof's created is not a valid time");
+  let ed: Uint8Array | null = null;
+  let ml: Uint8Array | null = null;
+  if (needed.issuer === issuer) {
+    for (const p of needed.proofs) {
+      if (p.verificationMethod.split('#')[0] !== issuer) continue;
+      if (p.cryptosuite === 'eddsa-jcs-2022' && ed === null) {
+        const k = coerceEd25519(await resolveKey(resolver, issuer, p.verificationMethod));
+        if (k) ed = ed25519RawPublicKey(k);
+      } else if (p.cryptosuite === MLDSA44_CRYPTOSUITE_ID && ml === null) {
+        ml = coerceMlDsa44(await resolveKey(resolver, issuer, p.verificationMethod));
       }
-      if (c !== 'ok') throw new Unavailable('status list proof was created after now');
-    }
-    if ('expires' in proof) {
-      let s: string;
-      try {
-        if (proof.expires === null) throw new Error('null');
-        s = windowState(nowNs, null, proof.expires, skew);
-      } catch {
-        throw new Unavailable("status list proof's expires is not a valid time");
-      }
-      if (s !== 'ok') throw new Unavailable('status list proof expired');
     }
   }
-  await checkListProof(o, issuer, resolver);
+  let r: { ok: boolean; reason: string | null };
+  try {
+    r = statusRules({
+      op: 'validate',
+      list: lst,
+      issuer,
+      ed25519Key: ed ? Buffer.from(ed).toString('base64') : undefined,
+      mldsa44Key: ml ? Buffer.from(ml).toString('base64') : undefined,
+      purpose: typeof purpose === 'string' ? purpose : undefined,
+      now,
+      clockSkewSeconds: skew,
+    });
+  } catch {
+    throw new Unavailable('status list is malformed');
+  }
+  if (!r.ok) throw new Unavailable(r.reason ?? 'status list does not verify');
 }
 
 /**
@@ -853,10 +707,10 @@ async function checkList(
  *    checked, so the result is `status_unavailable`.
  * 2. The status list credential is fetched (https only, no redirects, a total
  *    deadline and a 5 MiB cap, unless the caller passes its own fetcher).
- * 3. The list's issuer must equal the credential's issuer, now must fall in the
- *    list's validity window, and every proof on the list must use
- *    `proofPurpose: assertionMethod` with a verificationMethod of the issuer's
- *    DID and verify with the key the resolver returns for it.
+ * 3. The core checks the list: its issuer must equal the credential's issuer,
+ *    now must fall in the list's validity window, and every proof on the list
+ *    must use `proofPurpose: assertionMethod` with a verificationMethod of the
+ *    issuer's DID and verify with the key the resolver returns for it.
  * 4. The strict profile of {@link verifyStatus} is applied and the bit read. A
  *    set `revocation` bit gives `revoked`, a set `suspension` bit gives
  *    `suspended`; a `message` bit does not refuse.
@@ -871,7 +725,8 @@ export async function checkCredentialStatus(
   credential: unknown,
   opts: CheckCredentialStatusOptions = {}
 ): Promise<StatusCheckResult> {
-  const nowNs = resolveNowNs(opts.now);
+  resolveNowNs(opts.now);
+  const now = opts.now === undefined || opts.now === null ? new Date().toISOString() : opts.now instanceof Date ? opts.now.toISOString() : opts.now;
   const skew = checkClockSkew(opts.clockSkewSeconds ?? 30);
   const cred = asObj(credential);
   if (!cred) return { ok: false, reason: STATUS_UNAVAILABLE, detail: 'credential is not an object' };
@@ -912,7 +767,7 @@ export async function checkCredentialStatus(
           throw new Unavailable('status list could not be fetched');
         }
         lists.set(url, lst);
-        await checkList(lst, issuer, resolver, nowNs, skew);
+        await checkList(lst, issuer, resolver, now, skew, entry.statusPurpose);
       }
       try {
         isSet = verifyStatus({

@@ -20,7 +20,6 @@ import {
   verifyPq,
   verifyRobotCredential,
   migrateToPq,
-  HYBRID_CRYPTOSUITE,
   PQ_CRYPTOSUITE,
   DATA_INTEGRITY_CRYPTOSUITE,
 } from '../src';
@@ -102,7 +101,7 @@ describe('post-quantum signing round-trip', () => {
       PQ_CRYPTOSUITE,
     ]);
     // The pre-alignment composite is never emitted.
-    expect(proofs.some((p) => p.cryptosuite === HYBRID_CRYPTOSUITE)).toBe(false);
+    expect(proofs.some((p) => p.cryptosuite === 'hybrid-eddsa-mldsa44-jcs-2026')).toBe(false);
     // Rust convention: {issuer}#key-1 for Ed25519, {issuer}#key-2 for ML-DSA.
     expect(proofs[0].verificationMethod).toBe(`${ROBOT}#key-1`);
     expect(proofs[1].verificationMethod).toBe(`${ROBOT}#key-2`);

@@ -273,3 +273,50 @@ describe('authority state on the guard', () => {
     expect(d.note).toBe('TypeError');
   });
 });
+
+describe('numbers with no JSON form never reach the core as null', () => {
+  it('verifySessionVoucher refuses a threshold that is not a whole number', async () => {
+    const { verifySessionVoucher } = await import('../src/session-voucher');
+    const v1 = newKey();
+    const v2 = newKey();
+    const agent = newKey();
+    const doc = voucher(v1, agent.did);
+    const validators = [v1.did, v2.did];
+    expect(verifySessionVoucher(doc, validators).ok).toBe(true);
+    expect(verifySessionVoucher(doc, validators, { threshold: 2 }).ok).toBe(false);
+    for (const threshold of [NaN, Infinity, -Infinity, 1.5]) {
+      expect(() => verifySessionVoucher(doc, validators, { threshold })).toThrow(TypeError);
+    }
+  });
+
+  it('evaluateTrust refuses a threshold that is not a finite number', async () => {
+    const { evaluateTrust } = await import('../src/session-voucher');
+    const doc = voucher(newKey(), newKey().did);
+    expect(evaluateTrust(doc, 0.5).passed).toBe(true);
+    for (const threshold of [NaN, Infinity, -Infinity]) {
+      expect(() => evaluateTrust(doc, threshold)).toThrow();
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(() => evaluateTrust(doc, undefined as any)).toThrow(/threshold/);
+  });
+
+  it('evaluateTrust refuses trust parameters that are not finite', async () => {
+    const { evaluateTrust } = await import('../src/session-voucher');
+    const signer = newKey();
+    for (const extra of [{ initialTrust: 'inf' }, { decayLambda: 'inf' }, { initialTrust: 'nan' }]) {
+      const doc = voucher(signer, newKey().did, { extra });
+      expect(() => evaluateTrust(doc, 0.5)).toThrow(/finite/);
+    }
+  });
+
+  it('signing refuses an intent with a number that is not finite', async () => {
+    const { generateDidKeyIdentity, sign } = await import('../src/signer');
+    const me = await generateDidKeyIdentity();
+    const intent = { action: 'pay', target: 'acct', resource: 'https://bank.example/pay' };
+    await expect(sign(me, { intent })).resolves.toBeTruthy();
+    for (const bad of [NaN, Infinity, -Infinity]) {
+      await expect(sign(me, { intent: { ...intent, limit: bad } })).rejects.toThrow(/finite/);
+      await expect(sign(me, { intent: { ...intent, constraints: { maxAmount: bad } } })).rejects.toThrow(/finite/);
+    }
+  });
+});

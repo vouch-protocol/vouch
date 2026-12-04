@@ -18,16 +18,25 @@
  * reusing the black-box chain semantics.
  */
 
-import * as crypto from 'crypto';
-
+import { coreMessage, type RoboticsLimitsSource } from '../core';
 import type { Signer } from '../signer';
-import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
-import { type Keys, selfAttested, verifyBound } from './verify';
+import type { Keys } from './verify';
+import {
+  b64,
+  defined,
+  isoSeconds,
+  keyArgs,
+  nowArg,
+  rcall,
+  rverify,
+  signedBuild,
+  untilOf,
+  wrapAs,
+} from './core-bridge';
 
-import { GENESIS_PREV_HASH, entryHash, verifyBlackboxChain, verifyChainAgainstHead } from './blackbox';
+import { GENESIS_PREV_HASH } from './blackbox';
 import { RoboticsError } from './identity';
-import { lifetimeMs } from '../lifetime';
 
 export const PERCEPTION_TYPE = 'PerceptionProvenanceCredential';
 export const PERCEPTION_LOG_VERSION = '1.0';
@@ -43,20 +52,16 @@ export const MODALITIES: ReadonlySet<string> = new Set([
   'thermal',
 ]);
 
-function mb64(b: Uint8Array): string {
-  return 'u' + Buffer.from(b).toString('base64url');
-}
-
 function iso(d: Date): string {
   return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-/** Return the multibase (base64url) SHA-256 of a raw sensor frame. */
+/** Multibase SHA-256 of a raw sensor frame (computed by the core). */
 export function hashFrame(frame: Uint8Array): string {
   if (!(frame instanceof Uint8Array) && !Buffer.isBuffer(frame)) {
     throw new RoboticsError('frame must be bytes');
   }
-  return mb64(crypto.createHash('sha256').update(Buffer.from(frame)).digest());
+  return rcall<string>('hash_frame', { frame: b64(frame) });
 }
 
 export interface RecordFrameOptions {
@@ -90,36 +95,25 @@ export class PerceptionLog {
    * `frame` (it is hashed) or a precomputed `frameHash`.
    */
   record(opts: RecordFrameOptions): Record<string, unknown> {
-    const { sensorId, modality, frame, timestamp } = opts;
-    let frameHash = opts.frameHash;
-
-    if (!MODALITIES.has(modality)) {
-      const allowed = [...MODALITIES].sort().join(', ');
-      throw new RoboticsError(`modality must be one of ${allowed}, got ${modality}`);
+    const { sensorId, modality, frame, frameHash, timestamp } = opts;
+    if (frame !== undefined && !(frame instanceof Uint8Array)) throw new RoboticsError('frame must be bytes');
+    let out: { entry: Record<string, unknown>; head: string };
+    try {
+      out = rcall('perception_record_entry', {
+        params: defined({
+          sensorId,
+          modality,
+          frameMb: frame !== undefined ? 'u' + Buffer.from(frame).toString('base64url') : undefined,
+          frameHash,
+          timestamp: timestamp ?? iso(new Date()),
+          prevHash: this._head,
+          seq: this._entries.length,
+        }),
+      });
+    } catch (e) {
+      throw new RoboticsError(coreMessage(e));
     }
-    if (!sensorId) {
-      throw new RoboticsError('sensorId is required');
-    }
-    if (frame !== undefined && frameHash !== undefined) {
-      throw new RoboticsError('provide either frame or frameHash, not both');
-    }
-    if (frame !== undefined) {
-      frameHash = hashFrame(frame);
-    }
-    if (!frameHash) {
-      throw new RoboticsError('frame or frameHash is required');
-    }
-
-    const body: Record<string, unknown> = {
-      version: PERCEPTION_LOG_VERSION,
-      seq: this._entries.length,
-      timestamp: timestamp ?? iso(new Date()),
-      sensorId,
-      modality,
-      frameHash,
-      prevHash: this._head,
-    };
-    body.entryHash = entryHash(body);
+    const body = out.entry;
     this._entries.push(body);
     this._head = body.entryHash as string;
     return body;
@@ -138,12 +132,19 @@ export class PerceptionLog {
   }
 }
 
-/** Verify the hash chain over the perception log entries. Tamper-evident. */
+/** Verify a perception log's hash chain (the rules run in the core). */
 export function verifyPerceptionLog(
   entries: Array<Record<string, unknown>>,
-  genesisPrevHash: string = GENESIS_PREV_HASH
+  genesisPrevHash: string = GENESIS_PREV_HASH,
+  opts: { limits?: RoboticsLimitsSource } = {}
 ): { ok: boolean; reason?: string } {
-  return verifyBlackboxChain(entries, genesisPrevHash);
+  if (!Array.isArray(entries)) return { ok: false, reason: 'entries is not a list' };
+  try {
+    const r = rcall<{ ok: boolean; reason: string | null }>('verify_perception_log', { entries, genesisPrevHash }, opts.limits);
+    return r.ok ? { ok: true } : { ok: false, reason: r.reason ?? undefined };
+  } catch (e) {
+    return { ok: false, reason: coreMessage(e) };
+  }
 }
 
 export interface BuildPerceptionAttestationOptions {
@@ -159,90 +160,61 @@ export interface BuildPerceptionAttestationOptions {
   validFrom?: Date;
 }
 
-/**
- * Build a signed PerceptionProvenanceCredential attesting that a robot's sensor
- * captured a specific frame. When `logHead` is supplied, the attestation also
- * anchors the segment of frames up to that chain head.
- */
+/** Build a signed PerceptionProvenanceCredential for one frame (checked and laid out by the core). */
 export async function buildPerceptionAttestation(
   signer: Signer,
   opts: BuildPerceptionAttestationOptions
 ): Promise<Record<string, unknown>> {
-  if (!MODALITIES.has(opts.modality)) {
-    const allowed = [...MODALITIES].sort().join(', ');
-    throw new RoboticsError(`modality must be one of ${allowed}, got ${opts.modality}`);
+  if (opts.logCount !== undefined && (!Number.isSafeInteger(opts.logCount) || opts.logCount < 0)) {
+    throw new RoboticsError('logCount must be a non-negative integer');
   }
-  if (!opts.frameHash) {
-    throw new RoboticsError('frameHash is required');
-  }
-
   const issued = opts.validFrom ?? new Date();
-  const captured = opts.capturedAt ?? issued;
-  const subject: Record<string, unknown> = {
-    id: opts.robotDid,
-    sensorId: opts.sensorId,
-    modality: opts.modality,
-    frameHash: opts.frameHash,
-    capturedAt: iso(captured),
-  };
-  if (opts.logHead !== undefined) {
-    subject.logHead = opts.logHead;
-  }
-  if (opts.logCount !== undefined) {
-    if (!Number.isSafeInteger(opts.logCount) || opts.logCount < 0) {
-      throw new RoboticsError('logCount must be a non-negative integer');
-    }
-    subject.logCount = opts.logCount;
-  }
-
-  const credential: Record<string, unknown> = {
-    '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-    type: ['VerifiableCredential', PERCEPTION_TYPE],
-    issuer: opts.robotDid,
-    validFrom: iso(issued),
-    credentialSubject: subject,
-  };
-  if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
-  }
-  return signer.attachProof(credential);
+  return signedBuild(
+    'build_perception_attestation',
+    signer,
+    {
+      params: defined({
+        robotDid: opts.robotDid,
+        sensorId: opts.sensorId,
+        modality: opts.modality,
+        frameHash: opts.frameHash,
+        capturedAt: isoSeconds(opts.capturedAt ?? issued),
+        logHead: opts.logHead,
+        logCount: opts.logCount,
+        validFrom: isoSeconds(issued),
+        validUntil: untilOf(issued, opts.validSeconds),
+      }),
+    },
+    wrapAs(RoboticsError)
+  );
 }
 
 /**
- * Verify a PerceptionProvenanceCredential: the proof bound to the robot as
- * issuer (who must also be credentialSubject.id), validFrom present and the
- * window current at `now`, a non-empty frameHash and a known modality, and,
- * when the raw `frame` is supplied, that its hash reproduces frameHash.
- * Returns { ok, subject }.
+ * Verify a PerceptionProvenanceCredential: self-attested by the robot, validFrom
+ * present and current at `now`, a standard modality and a frame hash, and (with
+ * `frame`) the frame hashing to the attested value. The rules run in the core.
  */
 export function verifyPerceptionAttestation(
   credential: Record<string, unknown>,
   keys: Keys,
   opts: { frame?: Uint8Array; now?: Date | string } = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const r = verifyBound(credential, keys, PERCEPTION_TYPE, 'from_required', opts.now);
-  if (!selfAttested(r)) return { ok: false };
-  const subject = r.subject;
-  const frameHash = subject.frameHash;
-  const modality = subject.modality;
-  if (typeof frameHash !== 'string' || !frameHash || typeof modality !== 'string' || !MODALITIES.has(modality)) {
-    return { ok: false };
-  }
-  if (opts.frame !== undefined) {
-    try {
-      if (hashFrame(opts.frame) !== frameHash) return { ok: false };
-    } catch (e) {
-      if (e instanceof RoboticsError) return { ok: false };
-      throw e;
-    }
-  }
-  return { ok: true, subject };
+  const k = keyArgs(credential, keys);
+  if (!k) return { ok: false };
+  if (opts.frame !== undefined && !(opts.frame instanceof Uint8Array)) return { ok: false };
+  const subject = rverify('verify_perception_attestation', {
+    credential,
+    publicKey: k.publicKey,
+    issuerDid: k.issuerDid,
+    frameMb: opts.frame !== undefined ? 'u' + Buffer.from(opts.frame).toString('base64url') : undefined,
+    now: nowArg(opts.now),
+  });
+  return subject ? { ok: true, subject } : { ok: false };
 }
 
 /**
  * Verify a perception log segment against a signed attestation that anchors
- * it: the attestation must verify and carry logHead and logCount, and the
- * entries must link and end at that head with exactly that many entries.
+ * its head and count. The rules run in the core.
  */
 export function verifyPerceptionSegment(
   entries: Array<Record<string, unknown>>,
@@ -250,10 +222,17 @@ export function verifyPerceptionSegment(
   keys: Keys,
   opts: { genesisPrevHash?: string; now?: Date | string } = {}
 ): { ok: boolean; reason?: string } {
-  const res = verifyPerceptionAttestation(attestation, keys, { now: opts.now });
-  if (!res.ok || !res.subject) return { ok: false, reason: 'attestation does not verify' };
-  if (res.subject.logHead === undefined || res.subject.logCount === undefined) {
-    return { ok: false, reason: 'attestation does not anchor a log head and count' };
+  const k = keyArgs(attestation, keys);
+  if (!k) return { ok: false, reason: 'attestation does not verify' };
+  try {
+    const r = rcall<{ ok: boolean; reason: string | null }>('verify_perception_segment', {
+      params: defined({ entries, attestation, genesisPrevHash: opts.genesisPrevHash }),
+      publicKey: k.publicKey,
+      issuerDid: k.issuerDid,
+      now: nowArg(opts.now),
+    });
+    return r.ok ? { ok: true } : { ok: false, reason: r.reason ?? undefined };
+  } catch (e) {
+    return { ok: false, reason: coreMessage(e) };
   }
-  return verifyChainAgainstHead(entries, res.subject.logHead, res.subject.logCount, opts.genesisPrevHash);
 }

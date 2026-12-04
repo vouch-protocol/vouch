@@ -13,6 +13,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
+import { othersCanWrite } from '../file-mode';
 import { b58decode, decode as decodeMultikey } from '../multikey';
 import { normalizeRoot } from '../trusted-roots';
 import { ANY, RuleError, RuleSet, TIERS, loadPolicyRules, normalizePattern } from './rules';
@@ -41,6 +42,13 @@ export const DEFAULT_MAX_LIFETIME = 3600;
 export const MAX_LIFETIME_LIMIT = 12 * 3600;
 export const DEFAULT_MAX_PRESENTATION_LIFETIME = 30 * 86400;
 export const DEFAULT_MAX_BYTES = 262144;
+/** The default `robotics.maxInputBytes`: the largest log or history the robotics log checks and fork check read in one call (64 MiB). */
+export const DEFAULT_ROBOTICS_MAX_INPUT_BYTES = 64 * 1024 * 1024;
+/** The default `robotics.maxItems`: the most items one list may hold there. */
+export const DEFAULT_ROBOTICS_MAX_ITEMS = 1_000_000;
+/** The hard ceilings an operator may raise them to; a longer log is checked in segments. */
+export const ROBOTICS_CEILING_BYTES = 1024 * 1024 * 1024;
+export const ROBOTICS_CEILING_ITEMS = 50_000_000;
 export const DEFAULT_POLICY_FILES = ['vouch-policy.json', 'vouch-policy.yaml', 'vouch-policy.yml'];
 export const MAX_POLICY_BYTES = 1024 * 1024;
 export const CLI_POLICY_FILE = 'policy.json';
@@ -48,6 +56,8 @@ export const CLI_POLICY_FILE = 'policy.json';
 export interface PinnedKey {
   ed25519: string;
   mldsa44?: string;
+  /** An SLH-DSA-SHA2-128s Multikey ("u", base64url). */
+  slhdsa128?: string;
 }
 
 export interface TrustPolicy {
@@ -83,6 +93,11 @@ export interface Policy {
     maxPresentationLifetime: number;
     clockSkew: number;
     requirePostQuantum: boolean;
+    /**
+     * The cryptosuites a credential's proofs must include (requireSuites),
+     * in the order written. Empty: no such rule.
+     */
+    requireSuites: string[];
     maxBytes: number;
   };
   checks: { revocation: boolean; chain: 'auto' | 'required' | 'optional'; requireResource: boolean };
@@ -101,7 +116,14 @@ export interface Policy {
   };
   heartbeat: HeartbeatPolicy;
   signing: SigningPolicy;
+  robotics: RoboticsPolicy;
   source: string;
+}
+
+/** Limits for the robotics log checks and fork check (see `robotics` in vouch-policy.json). */
+export interface RoboticsPolicy {
+  maxInputBytes: number;
+  maxItems: number;
 }
 
 export interface ValidatorPolicy {
@@ -186,11 +208,15 @@ const DID_RE = /^did:[a-z0-9]+:\S+$/;
 const HOST_RE = /^[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
 const ORIGIN_RE = /^(https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?|chrome-extension:\/\/[a-p]{32}|moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const MULTIKEY_RE = /^z[1-9A-HJ-NP-Za-km-z]+$/;
+const SLHDSA128_MULTIKEY_RE = /^u[A-Za-z0-9_-]{46}$/;
 const REPLAY_RE = /^(memory|(redis|rediss|unix):\/\/[\s\S]+)$/;
 const URL_RE = /^https?:\/\//;
 const NAME_MAX = 256;
 const LIST_MAX = 10000;
 const HOSTS_MAX = 1000;
+/** The cryptosuites credential.requireSuites can name. */
+export const REQUIRE_SUITES = ['eddsa-jcs-2022', 'mldsa44-jcs-2024', 'slhdsa128-jcs-2024'];
+const NOT_A_SUITE = 'must be "eddsa-jcs-2022", "mldsa44-jcs-2024" or "slhdsa128-jcs-2024"';
 const DAY = 86400;
 
 /** Duration limits, in seconds, that JSON Schema cannot say on strings. */
@@ -286,6 +312,25 @@ class Reader {
       return fallback;
     }
     return s[key] as boolean;
+  }
+
+  /** An integer from `lo` up to a hard ceiling, refused above it with a fixed reason. */
+  ceiling(s: Obj, key: string, p: string, fallback: number, lo: number, ceiling: number, unit: string): number {
+    if (!own(s, key)) return fallback;
+    const v = s[key];
+    if (typeof v !== 'number' || !Number.isInteger(v) || isDecimal(s, key)) {
+      this.err(`${p}/${key}`, 'must be an integer');
+      return fallback;
+    }
+    if (v < lo) {
+      this.err(`${p}/${key}`, `must be at least ${lo}`);
+      return fallback;
+    }
+    if (v > ceiling) {
+      this.err(`${p}/${key}`, `is above the hard ceiling of ${ceiling} ${unit}; check a longer log in segments`);
+      return fallback;
+    }
+    return v;
   }
 
   int(s: Obj, key: string, p: string, fallback: number, lo: number, hi: number): number {
@@ -427,6 +472,20 @@ class Reader {
     return out;
   }
 
+  suites(s: Obj, key: string, p: string): string[] {
+    const items = this.listOf(s, key, p, REQUIRE_SUITES.length);
+    this.unique(items, `${p}/${key}`);
+    const out: string[] = [];
+    items.forEach((item, i) => {
+      if (typeof item !== 'string' || !REQUIRE_SUITES.includes(item)) {
+        this.err(`${p}/${key}/${i}`, NOT_A_SUITE);
+        return;
+      }
+      if (!out.includes(item)) out.push(item);
+    });
+    return out;
+  }
+
   hosts(s: Obj, key: string, p: string): string[] {
     const items = this.listOf(s, key, p, HOSTS_MAX);
     this.unique(items, `${p}/${key}`);
@@ -455,8 +514,14 @@ class Reader {
     return out;
   }
 
-  multikey(value: unknown, pointer: string, kind: 'Ed25519' | 'ML-DSA-44'): string | undefined {
-    if (typeof value !== 'string' || value.length > 4096 || !MULTIKEY_RE.test(value)) {
+  multikey(
+    value: unknown,
+    pointer: string,
+    kind: 'Ed25519' | 'ML-DSA-44' | 'SLH-DSA-SHA2-128s'
+  ): string | undefined {
+    // An SLH-DSA Multikey is base64url ("u"); the other two are base58btc.
+    const shape = kind === 'SLH-DSA-SHA2-128s' ? SLHDSA128_MULTIKEY_RE : MULTIKEY_RE;
+    if (typeof value !== 'string' || value.length > 4096 || !shape.test(value)) {
       this.err(pointer, `is not an ${kind} Multikey`);
       return undefined;
     }
@@ -481,7 +546,7 @@ function isWeakEd25519(value: string): boolean {
   }
 }
 
-const TOP = ['$schema', 'version', 'description', 'target', 'trust', 'credential', 'checks', 'rules', 'freshness', 'network', 'heartbeat', 'signing'];
+const TOP = ['$schema', 'version', 'description', 'target', 'trust', 'credential', 'checks', 'rules', 'freshness', 'network', 'heartbeat', 'signing', 'robotics'];
 
 function readRules(r: Reader, doc: Obj, target: string | undefined, targetWritten: boolean): RuleSet {
   if (!own(doc, 'rules')) return new RuleSet();
@@ -594,6 +659,20 @@ function readValidator(r: Reader, value: unknown): ValidatorPolicy {
 /**
  * Build a Policy from the JSON document. Every error found is reported
  * together, one line each: `<source>: <JSON pointer>: <message>`.
+ *
+ * @example
+ * ```ts
+ * import { policyFromObject } from '@vouch-protocol-official/sdk';
+ *
+ * const policy = policyFromObject({
+ *   version: 1,
+ *   target: 'billing-api',
+ *   trust: { issuers: ['did:web:agents.acme.com'] },
+ *   rules: [{ did: '*', allow: [{ action: 'charge', resource: 'invoices/**' }] }],
+ *   credential: { maxLifetime: '10m' },
+ * });
+ * console.log(policy.target); // billing-api
+ * ```
  */
 export function policyFromObject(
   document: unknown,
@@ -633,16 +712,20 @@ export function policyFromObject(
     const did = r.did(rawDid, kp, true);
     let ed: string | undefined;
     let ml: string | undefined;
+    let slh: string | undefined;
     if (isObj(rawKey)) {
-      const k = r.obj(rawKey, kp, ['ed25519', 'mldsa44']);
+      const k = r.obj(rawKey, kp, ['ed25519', 'mldsa44', 'slhdsa128']);
       if (!own(k, 'ed25519')) r.err(kp, 'ed25519 is required');
       else ed = r.multikey(k.ed25519, `${kp}/ed25519`, 'Ed25519');
       if (own(k, 'mldsa44')) ml = r.multikey(k.mldsa44, `${kp}/mldsa44`, 'ML-DSA-44');
+      if (own(k, 'slhdsa128')) slh = r.multikey(k.slhdsa128, `${kp}/slhdsa128`, 'SLH-DSA-SHA2-128s');
     } else {
       ed = r.multikey(rawKey, kp, 'Ed25519');
     }
     if (did !== undefined && keys.has(did)) r.err(kp, `"${cut(did)}" is listed twice`);
-    else if (did !== undefined && ed !== undefined) keys.set(did, ml ? { ed25519: ed, mldsa44: ml } : { ed25519: ed });
+    else if (did !== undefined && ed !== undefined) {
+      keys.set(did, { ed25519: ed, ...(ml ? { mldsa44: ml } : {}), ...(slh ? { slhdsa128: slh } : {}) });
+    }
   }
   let acceptDelegates = t.acceptDelegates as boolean | undefined;
   if (acceptDelegates !== undefined && typeof acceptDelegates !== 'boolean') {
@@ -658,12 +741,13 @@ export function policyFromObject(
   };
 
   // credential
-  const c = r.obj(doc.credential, '/credential', ['maxLifetime', 'maxPresentationLifetime', 'clockSkew', 'requirePostQuantum', 'maxBytes']);
+  const c = r.obj(doc.credential, '/credential', ['maxLifetime', 'maxPresentationLifetime', 'clockSkew', 'requirePostQuantum', 'requireSuites', 'maxBytes']);
   const credential = {
     maxLifetime: r.seconds(c, 'maxLifetime', '/credential', DEFAULT_MAX_LIFETIME, 'maxLifetime'),
     maxPresentationLifetime: r.seconds(c, 'maxPresentationLifetime', '/credential', DEFAULT_MAX_PRESENTATION_LIFETIME, 'maxPresentationLifetime'),
     clockSkew: r.seconds(c, 'clockSkew', '/credential', 30, 'clockSkew'),
     requirePostQuantum: r.bool(c, 'requirePostQuantum', '/credential', false),
+    requireSuites: r.suites(c, 'requireSuites', '/credential'),
     maxBytes: r.int(c, 'maxBytes', '/credential', DEFAULT_MAX_BYTES, 1024, 4194304),
   };
 
@@ -787,6 +871,13 @@ export function policyFromObject(
     allowGrants: r.bool(sg, 'allowGrants', '/signing', false),
   };
 
+  // robotics
+  const rb = r.obj(doc.robotics, '/robotics', ['maxInputBytes', 'maxItems']);
+  const robotics: RoboticsPolicy = {
+    maxInputBytes: r.ceiling(rb, 'maxInputBytes', '/robotics', DEFAULT_ROBOTICS_MAX_INPUT_BYTES, 1024 * 1024, ROBOTICS_CEILING_BYTES, 'bytes'),
+    maxItems: r.ceiling(rb, 'maxItems', '/robotics', DEFAULT_ROBOTICS_MAX_ITEMS, 10_000, ROBOTICS_CEILING_ITEMS, 'items'),
+  };
+
   if (checks.chain === 'required' && trust.roots.length === 0) {
     r.err('/checks/chain', 'a chain is required but trust.roots is empty, so nothing says where a chain may start');
   }
@@ -808,6 +899,7 @@ export function policyFromObject(
     network: Object.freeze(network),
     heartbeat: Object.freeze(heartbeat),
     signing: Object.freeze(signing),
+    robotics: Object.freeze(robotics),
     source,
   }) as Policy;
 }
@@ -859,30 +951,6 @@ function noPolicyMessage(cli: boolean): string {
   return `no policy file: ${places}`;
 }
 
-function othersCanWrite(st: fs.Stats): boolean {
-  if (process.platform === 'win32') return false;
-  const uid = typeof process.geteuid === 'function' ? process.geteuid() : undefined;
-  if (uid !== undefined && st.uid !== uid && st.uid !== 0) return true;
-  if (st.mode & 0o002) return true;
-  if (st.mode & 0o020) {
-    // Group write is harmless only on the owner's own private group: the
-    // owner's primary group, which resolves, lists no other member and is no
-    // other user's primary group.
-    try {
-      const users = fs.readFileSync('/etc/passwd', 'utf8').split('\n').map((l) => l.split(':'));
-      const owner = users.find((u) => u.length >= 4 && u[2] === String(st.uid));
-      if (!owner || owner[3] !== String(st.gid)) return true;
-      if (users.some((u) => u.length >= 4 && u[3] === String(st.gid) && u[2] !== String(st.uid))) return true;
-      const line = fs.readFileSync('/etc/group', 'utf8').split('\n').find((l) => l.split(':')[2] === String(st.gid));
-      if (!line) return true;
-      const members = (line.split(':')[3] ?? '').split(',').filter(Boolean);
-      return members.some((m) => m !== owner[0]);
-    } catch {
-      return true;
-    }
-  }
-  return false;
-}
 
 /** Read the policy file under the file rules (regular file, 1 MiB, owner-only writes). */
 export function readPolicyBytes(file: string): Buffer {
@@ -977,6 +1045,20 @@ export function parsePolicyText(raw: Uint8Array, source: string, options: { yaml
  *
  * @throws PolicyError no policy file is found, or it does not load (every
  *   problem at once, one per line).
+ *
+ * @example
+ * ```ts
+ * import { loadPolicy } from '@vouch-protocol-official/sdk';
+ *
+ * import * as fs from 'node:fs';
+ * import * as os from 'node:os';
+ * import * as path from 'node:path';
+ *
+ * const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'policy-')), 'vouch-policy.json');
+ * fs.writeFileSync(file, JSON.stringify({ version: 1, target: 'billing-api' }), { mode: 0o600 });
+ * const policy = loadPolicy(file);
+ * console.log(policy.target); // billing-api
+ * ```
  */
 export function loadPolicy(
   file?: string,

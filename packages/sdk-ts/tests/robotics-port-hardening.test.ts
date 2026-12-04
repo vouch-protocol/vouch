@@ -22,7 +22,7 @@ import {
   attenuates,
   attenuateForWear,
 } from '../src';
-import { nowNs, timeNs, windowReason } from '../src/robotics/verify';
+import { nowNs, timeNs, verifyRoboticsCredential } from '../src/robotics/verify';
 import { kd } from './robotics-test-keys';
 
 const VECTOR = JSON.parse(
@@ -154,10 +154,20 @@ describe('validity windows parse strictly', () => {
     ['validUntil', ['2099-01-01T00:00:00Z']],
     ['validUntil', ''],
     ['validUntil', 'not-a-date'],
-  ])('a %s of %s makes the window invalid', (key, bad) => {
-    const cred = { validFrom: '2026-01-01T00:00:00Z', validUntil: '2026-01-01T01:00:00Z' };
-    const at = BigInt(Date.parse('2026-01-01T00:30:00Z')) * 1_000_000n;
-    expect(windowReason({ ...cred, [key]: bad }, 'if_present', at)).not.toBeNull();
+  ])('a %s of %s makes the window invalid', async (key, bad) => {
+    const did = 'did:web:robot.example.com';
+    const { signer, pub } = await newSigner(did);
+    const cred = await signer.attachProof({
+      '@context': ['https://www.w3.org/ns/credentials/v2'],
+      type: ['VerifiableCredential', 'X'],
+      issuer: did,
+      validFrom: '2026-01-01T00:00:00Z',
+      validUntil: '2026-01-01T01:00:00Z',
+      credentialSubject: { id: did },
+      [key]: bad,
+    });
+    const r = verifyRoboticsCredential(cred, { [did]: pub }, 'X', { window: 'if_present', now: '2026-01-01T00:30:00Z' });
+    expect(r.ok).toBe(false);
   });
 
   it('an invalid clock is never inside a window', () => {

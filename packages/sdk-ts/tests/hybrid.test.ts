@@ -11,12 +11,9 @@ import {
   generateIdentity,
   encodeMLDSA44Public,
   decodeMultikey,
-  HYBRID_CRYPTOSUITE_ID,
   MLDSA44_CRYPTOSUITE_ID,
   DATA_INTEGRITY_CRYPTOSUITE,
   DATA_INTEGRITY_PROOF_TYPE,
-  buildHybridProof,
-  verifyHybridProof,
   verifyDualProof,
   generateMLDSA44KeyPair,
   hybridVerificationMethodPair,
@@ -27,6 +24,8 @@ import {
   VOUCH_CREDENTIAL_TYPE,
 } from '../src';
 import type { Intent, VouchCredential } from '../src';
+import * as sdk from '../src';
+import { COMPOSITE_CRYPTOSUITE, REFUSAL_REASON, buildCompositeProof } from './composite-helper';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -114,7 +113,7 @@ describe('Signer.signHybrid', () => {
     const cred = await signer.signHybrid({ intent: intent() });
     const proofs = (cred as { proof?: Array<Record<string, unknown>> }).proof!;
     for (const p of proofs) {
-      expect(p.cryptosuite).not.toBe(HYBRID_CRYPTOSUITE_ID);
+      expect(p.cryptosuite).not.toBe(COMPOSITE_CRYPTOSUITE);
     }
   });
 
@@ -265,38 +264,92 @@ describe('hybridVerificationMethodPair', () => {
 // Direct primitive (independent of Signer)
 // ---------------------------------------------------------------------------
 
-describe('buildHybridProof / verifyHybridProof direct usage', () => {
-  test('roundtrip with caller-provided keys', () => {
-    const { secretKey: edSecret, publicKey: edPubBytes } = (() => {
-      const { generateKeyPairSync } = crypto;
-      const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-      return {
-        secretKey: privateKey,
-        publicKey: publicKey,
-      };
-    })();
+describe('the composite proof is refused', () => {
+  test('a valid composite credential is refused by every verifier', async () => {
+    const { privateKey: edSecret, publicKey: edPub } = crypto.generateKeyPairSync('ed25519');
     const mld = generateMLDSA44KeyPair();
+    const did = 'did:web:test.example.com';
 
-    const cred = buildVouchCredential({
-      issuerDid: 'did:web:test.example.com',
-      intent: intent(),
+    const cred = buildVouchCredential({ issuerDid: did, intent: intent() }) as unknown as Record<
+      string,
+      unknown
+    >;
+    cred.proof = buildCompositeProof(cred, {
+      ed25519PrivateKey: edSecret,
+      mldsa44SecretKey: mld.secretKey,
+      verificationMethod: `${did}#key-1`,
     });
+    expect((cred.proof as Record<string, unknown>).cryptosuite).toBe(COMPOSITE_CRYPTOSUITE);
 
-    const proof = buildHybridProof(
-      cred as unknown as Record<string, unknown>,
-      {
-        ed25519PrivateKey: edSecret,
-        mldsa44SecretKey: mld.secretKey,
-        verificationMethod: 'did:web:test.example.com#key-1',
-      }
-    );
-    (cred as unknown as { proof: unknown }).proof = proof;
+    const jwk = edPub.export({ format: 'jwk' });
+    for (const keys of [{ mldsa44PublicKey: mld.publicKey }, {}]) {
+      const outcome = await Verifier.verify(cred, jwk as never, 30, {
+        ...keys,
+        allowDidResolution: false,
+        checkStatus: false,
+        replayStore: false,
+      });
+      expect(outcome.isValid).toBe(false);
+      expect(outcome.error).toBe(REFUSAL_REASON);
+    }
+    // The proof set helpers read arrays only.
+    expect(() => verifyDualProof(cred, edPub, mld.publicKey)).toThrow();
+    expect(sdk.proofSuites(cred)).toEqual([]);
+    expect(sdk.isPq(cred)).toBe(false);
+    expect(sdk.verifyPq(cred, edPub, mld.publicKey)).toBe(false);
+  });
 
-    const ok = verifyHybridProof(
-      cred as unknown as Record<string, unknown>,
-      edPubBytes,
-      mld.publicKey
-    );
-    expect(ok).toBe(true);
+  test('a valid composite proof inside a proof set is refused', () => {
+    // A composite proof with two valid signatures, placed next to a valid
+    // dual pair, makes the array something other than a proof set. The set
+    // primitives refuse it; they do not leave the member out.
+    const { privateKey: edSecret, publicKey: edPub } = crypto.generateKeyPairSync('ed25519');
+    const mld = generateMLDSA44KeyPair();
+    const did = 'did:web:test.example.com';
+    const cred = buildVouchCredential({ issuerDid: did, intent: intent() }) as unknown as Record<
+      string,
+      unknown
+    >;
+    const opts = {
+      ed25519PrivateKey: edSecret,
+      mldsa44SecretKey: mld.secretKey,
+      verificationMethod: `${did}#key-1`,
+    };
+    const pair = sdk.buildDualProof(cred, {
+      ed25519PrivateKey: edSecret,
+      mldsa44SecretKey: mld.secretKey,
+      ed25519VerificationMethod: `${did}#key-1`,
+    }) as unknown as Array<Record<string, unknown>>;
+    const composite = buildCompositeProof(cred, opts) as unknown as Record<string, unknown>;
+    const unknown = { ...pair[0], cryptosuite: 'some-unregistered-suite-2030' };
+    const answers = (proof: unknown[]) => {
+      const signed = { ...cred, proof };
+      return [
+        verifyDualProof(signed, edPub, mld.publicKey),
+        sdk.verifyProofSet(signed, edPub, { mldsa44PublicKey: mld.publicKey }),
+      ];
+    };
+    expect(answers(pair)).toEqual([true, true]);
+    for (const proof of [
+      [...pair, composite],
+      [composite, ...pair],
+      [pair[0], composite],
+      [composite],
+      [...pair, unknown],
+      [pair[0], unknown],
+      [pair[0], pair[0], pair[1]],
+      [pair[0], pair[1], pair[1]],
+      [pair[1]],
+      [pair[0]],
+      [],
+    ]) {
+      expect(answers(proof)).toEqual([false, false]);
+    }
+  });
+
+  test('the SDK has no composite emitter or reader', () => {
+    for (const name of ['buildHybridProof', 'verifyHybridProof', 'HYBRID_CRYPTOSUITE_ID', 'HYBRID_CRYPTOSUITE']) {
+      expect(name in sdk).toBe(false);
+    }
   });
 });

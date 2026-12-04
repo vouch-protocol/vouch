@@ -22,7 +22,7 @@ import { verifyHandoffChain } from '../src/robotics/custody';
 import * as dtn from '../src/robotics/dtn';
 import { verifyCustodyChain, verifyDecommission, verifyKeyRotation } from '../src/robotics/lifecycle';
 import { verifyActionAuthorization } from '../src/robotics/physical_quorum';
-import { type Keys, type Window, collectVerified, verifyRoboticsCredential } from '../src/robotics/verify';
+import { type Keys, type Window, verifyRoboticsCredential } from '../src/robotics/verify';
 
 type Obj = Record<string, any>;
 
@@ -38,8 +38,7 @@ function run(c: Obj): Obj {
   const now: string = c.now ?? '2026-01-01T00:02:00Z';
   // trustedIssuers is the member set a threshold counts when there is no key source.
   const trusted: string[] | null = c.trustedIssuers ?? null;
-  const pairs = (list: Obj[], keys: Record<string, Uint8Array>, type: string, role: string | null) =>
-    collectVerified(list, keys, type, now, 'if_present', role, trusted);
+  const members = trusted ?? undefined;
   switch (c.kind) {
     case 'credential': {
       let keys: Keys = null;
@@ -54,16 +53,15 @@ function run(c: Obj): Obj {
       return r.ok ? { ok: true, issuer: r.issuer } : { ok: false, issuer: null };
     }
     case 'quarantine': {
-      const keys = keyMap(c.keys);
-      const p = pairs(c.credentials, keys, dtn.DISTRESS_TYPE, 'observer');
       return {
         quarantined: dtn.isQuarantined(
-          p,
+          c.credentials,
+          keyMap(c.keys),
           c.targetDid,
           c.threshold,
           new Set(c.members),
           [c.window[0], c.window[1]],
-          c.dedupeByKey ? keys : undefined
+          { dedupeByKey: !!c.dedupeByKey, trustedIssuers: members, now }
         ),
       };
     }
@@ -94,20 +92,23 @@ function run(c: Obj): Obj {
         }),
       };
     case 'perception_cross_check': {
-      const p = pairs(c.claims, keyMap(c.keys), dtn.PERCEPTION_CLAIM_TYPE, 'id');
-      return dtn.crossCheckPerception(p, c.tolerance, c.threshold);
+      return dtn.crossCheckPerception(c.claims, keyMap(c.keys), c.tolerance, c.threshold, {
+        trustedIssuers: members,
+        now,
+      });
     }
     case 'location': {
-      const p = pairs(c.observations, keyMap(c.keys), dtn.RANGE_OBSERVATION_TYPE, 'observer');
-      const target = c.targetDid ?? undefined;
+      const keys = keyMap(c.keys);
+      const opts = { targetDid: c.targetDid ?? undefined, trustedIssuers: members, now };
       return {
-        confirmed: dtn.locationConfirmed(p, c.claimedPosition, c.toleranceM, c.threshold, target),
-        count: dtn.countConsistent(p, c.claimedPosition, c.toleranceM, target),
+        confirmed: dtn.locationConfirmed(c.observations, keys, c.claimedPosition, c.toleranceM, c.threshold, opts),
+        count: dtn.countConsistent(c.observations, keys, c.claimedPosition, c.toleranceM, opts),
       };
     }
     case 'bundle_custody': {
-      const p = pairs(c.transfers, keyMap(c.keys), dtn.CUSTODY_TRANSFER_TYPE, null);
-      return { ok: dtn.custodyChainOk(p, c.bundleId, c.originator) };
+      return {
+        ok: dtn.custodyChainOk(c.transfers, keyMap(c.keys), c.bundleId, c.originator, { trustedIssuers: members, now }),
+      };
     }
     case 'physical_quorum': {
       const [authorized, approvers] = verifyActionAuthorization(c.approvals, {

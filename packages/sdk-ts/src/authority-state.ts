@@ -351,7 +351,7 @@ export function evaluateAuthorityFreshness(
     liveCosignOk: liveCosignOk ?? null,
     policy,
   };
-  return JSON.parse(core().evaluateAuthorityFreshnessPolicy(JSON.stringify(request))) as AuthorityFreshnessVerdict;
+  return JSON.parse(core().evaluateAuthorityFreshnessPolicy(toJsonText(request))) as AuthorityFreshnessVerdict;
 }
 
 // --------------------------------------------------------------------------- //

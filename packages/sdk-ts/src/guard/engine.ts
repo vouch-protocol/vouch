@@ -43,6 +43,19 @@ import {
 } from '../policy';
 import { type ReplayStore } from '../replay';
 import { safeFetchJson, type JsonFetcher } from '../safe-fetch';
+import {
+  ATTR_ACTION,
+  ATTR_CREDENTIAL_ID,
+  ATTR_DID,
+  ATTR_REFUSED_ISSUER,
+  ATTR_RULE_ID,
+  ATTR_TIER,
+  ATTR_TRANSPORT,
+  observe,
+  refusedIssuer,
+  showableAction,
+  telemetryEnabled,
+} from '../telemetry';
 import { tryParseProtocolTimeNs } from '../timefmt';
 import { Verifier, defaultReplayStore, replayIdentity } from '../verifier';
 
@@ -75,11 +88,34 @@ export const DETAIL_FAILED = 'signature, issuer binding, or validity window fail
 export const DETAIL_CHAIN_REQUIRED = 'delegation chain required';
 export const DETAIL_CHAIN_UNTRUSTED = 'delegation chain is not trusted';
 export const DETAIL_SCOPE = 'scope exceeds the delegating grant';
+export const DETAIL_GRANT_EXPIRED = 'a delegating grant has expired';
+export const DETAIL_GRANT_NOT_YET_VALID = 'a delegating grant is not valid yet';
+export const DETAIL_GRANT_WINDOW = "validity window reaches outside the delegating grant's";
 export const DETAIL_LIFETIME = 'validity window is longer than this server accepts';
 export const DETAIL_STORE_UNAVAILABLE = 'replay store unavailable';
 export const DETAIL_GRANT = 'a delegation grant is not a call credential';
 export const DETAIL_NOT_CANONICAL = 'arguments cannot be canonicalized';
 export const DETAIL_RESOURCE = 'intent.resource does not match these arguments';
+
+const FIXED_DETAILS = new Set([
+  DETAIL_NOT_JSON,
+  DETAIL_TOO_DEEP,
+  DETAIL_NOT_OBJECT,
+  DETAIL_TOO_LARGE,
+  DETAIL_NO_ISSUER,
+  DETAIL_FAILED,
+  DETAIL_CHAIN_REQUIRED,
+  DETAIL_CHAIN_UNTRUSTED,
+  DETAIL_SCOPE,
+  DETAIL_GRANT_EXPIRED,
+  DETAIL_GRANT_NOT_YET_VALID,
+  DETAIL_GRANT_WINDOW,
+  DETAIL_LIFETIME,
+  DETAIL_STORE_UNAVAILABLE,
+  DETAIL_GRANT,
+  DETAIL_NOT_CANONICAL,
+  DETAIL_RESOURCE,
+]);
 
 /** Every reason a guard can give (the rules' reasons included). */
 export const REASONS: readonly string[] = [
@@ -193,7 +229,16 @@ export interface GuardOptions {
   didFetch?: JsonFetcher;
   authoritySource?: AuthoritySource;
   now?: () => Date;
+  /**
+   * Where the one line per decision goes. Left out or `true`: stderr, as
+   * before. `false`: nowhere. A function: it gets the line and the decision,
+   * for a host's own logger.
+   */
+  log?: boolean | GuardLogSink;
 }
+
+/** Receives the guard's one line per decision (see `GuardOptions.log`). */
+export type GuardLogSink = (line: string, decision: Decision) => void;
 
 /** The structured refusal a transport sends back. */
 export function refusalPayload(decision: Decision, name: string): Record<string, unknown> {
@@ -205,6 +250,13 @@ export function refusalPayload(decision: Decision, name: string): Record<string,
 /**
  * The resource string a call with `args` binds to: by default the JCS of the
  * arguments (the `credential` key left out), else `resourceFn` of them.
+ *
+ * @example
+ * ```ts
+ * import { callResource } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(callResource({ to: 'bob', amount: 10 })); // {"amount":10,"to":"bob"}
+ * ```
  */
 export function callResource(
   args: Record<string, unknown>,
@@ -274,7 +326,28 @@ function withExtra(decision: Decision, extra: Partial<Decision>): Decision {
   return out;
 }
 
-/** Decides whether a call may run, from one Policy. */
+/**
+ * Decides whether a call may run, from one Policy.
+ *
+ * @example
+ * ```ts
+ * import { Agent, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
+ *
+ * const agent = await Agent.create(undefined, { persist: false });
+ * const guard = new Guard(policyFromObject({
+ *   version: 1,
+ *   target: 'ledger',
+ *   trust: { issuers: [agent.did] },
+ *   rules: [{ did: agent.did, allow: [{ action: 'transfer', resource: 'accounts/**' }] }],
+ * }));
+ * const credential = await agent.sign({
+ *   intent: { action: 'transfer', target: 'ledger', resource: 'accounts/7' },
+ * });
+ * const call = { action: 'transfer', resource: 'accounts/7' };
+ * console.log((await guard.check(credential, call)).allowed); // true
+ * console.log((await guard.check(credential, call)).reason); // credential already used
+ * ```
+ */
 export class Guard {
   readonly policy: Policy;
   private readonly store: ReplayStore;
@@ -291,6 +364,9 @@ export class Guard {
     this.validators = validatorKeys(policy);
     this.policy = policy;
     this.options = options;
+    if (options.log !== undefined && typeof options.log !== 'boolean' && typeof options.log !== 'function') {
+      throw new PolicyError('log must be true, false or a function');
+    }
     if (options.replayStore !== undefined) {
       if (!options.replayStore || typeof (options.replayStore as ReplayStore).checkAndMark !== 'function') {
         throw new PolicyError('replayStore must be a store object; a guard always remembers the credentials it accepts');
@@ -317,8 +393,35 @@ export class Guard {
     );
   }
 
-  /** Decide one call. Never throws; writes exactly one line to stderr. */
+  /**
+   * Decide one call. Never throws; logs exactly one line (to stderr unless
+   * `GuardOptions.log` says otherwise).
+   */
   async check(credential: unknown, call: Call): Promise<Decision> {
+    if (!telemetryEnabled()) return this.checkCore(credential, call);
+    return observe(
+      'vouch.guard',
+      'guard',
+      { [ATTR_ACTION]: showableAction(call.action), [ATTR_TRANSPORT]: call.transport ?? 'function', [ATTR_TIER]: call.tier },
+      async (op) => {
+        const decision = await this.checkCore(credential, call);
+        // The detail only when it is one of the fixed ones (an untrusted
+        // issuer's detail is the DID it claimed); the issuer only when allowed.
+        op.decision(decision.allowed, decision.reason, FIXED_DETAILS.has(decision.detail ?? '') ? decision.detail : undefined);
+        // Only a partner the operator named (enableTelemetry(..., { recordRefusedIssuers })).
+        if (!decision.allowed) op.set(ATTR_REFUSED_ISSUER, refusedIssuer(decision.issuer));
+        if (decision.allowed) {
+          op.set(ATTR_RULE_ID, decision.ruleId);
+          const passport = decision.passport as { iss?: unknown; credentialId?: unknown } | undefined;
+          op.set(ATTR_DID, passport?.iss);
+          op.set(ATTR_CREDENTIAL_ID, passport?.credentialId);
+        }
+        return decision;
+      },
+    );
+  }
+
+  private async checkCore(credential: unknown, call: Call): Promise<Decision> {
     let decision: Decision;
     let hosts: string[] | undefined;
     try {
@@ -373,6 +476,9 @@ export class Guard {
 
     // 1. Read the credential.
     const [credential, problem] = parseCredential(raw, p.credential.maxBytes);
+    // The core decides on the text as it was received, never on JSON.parse's
+    // reading of it (a member named twice, a rounded number).
+    const text = typeof raw === 'string' ? raw : undefined;
     if (!credential) return deny(REASON_NO_CREDENTIAL, problem);
 
     // 2. The claimed issuer, before anything is fetched.
@@ -404,13 +510,13 @@ export class Guard {
     let rules = p.rules.check(claimed, call.action, target ?? '', call.resource);
     let tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
     if (!rules.allow) {
-      const [failed, passport] = await this.verified(credential, claimed, tier);
+      const [failed, passport] = await this.verified(credential, claimed, tier, text);
       if (!failed) return deny(rules.reason, undefined, { passport, issuer: shown });
       return withExtra(failed, { issuer: shown, note: `rules before verification: ${rules.reason}` });
     }
 
     // 6. Verify, without marking.
-    const [failed, passport, issuerKey] = await this.verified(credential, claimed, tier);
+    const [failed, passport, issuerKey] = await this.verified(credential, claimed, tier, text);
     if (failed) return withExtra(failed, { issuer: shown });
     if (!passport) return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown });
 
@@ -493,18 +599,22 @@ export class Guard {
     credential: Record<string, unknown>,
     claimed: string,
     tier: string,
+    text?: string,
   ): Promise<[Decision | undefined, Record<string, unknown> | undefined, string | undefined]> {
     const p = this.policy;
     const pinned = p.trust.keys;
     let result;
     try {
-      result = await Verifier.verify(credential, undefined, p.credential.clockSkew, {
+      result = await Verifier.verify(text ?? credential, undefined, p.credential.clockSkew, {
         keyResolver: (did: string) => pinned.get(did)?.ed25519 ?? null,
         mldsa44KeyResolver: (did: string) => pinned.get(did)?.mldsa44 ?? null,
         mldsa44PublicKey: pinned.get(claimed)?.mldsa44,
+        slhdsa128KeyResolver: (did: string) => pinned.get(did)?.slhdsa128 ?? null,
+        slhdsa128PublicKey: pinned.get(claimed)?.slhdsa128,
         trustedRoots: chainRoots(p.trust),
         now: this.now(),
         requirePostQuantum: p.credential.requirePostQuantum,
+        requireSuites: p.credential.requireSuites,
         allowDidResolution: p.network.didResolution,
         fetchDidDocument: this.options.didFetch,
         checkStatus: p.checks.revocation,
@@ -513,6 +623,8 @@ export class Guard {
         maxFetchMs: p.network.fetchBudget * 1000,
         // This engine applies its own chain rule (step 4).
         chainRequiredOutsideRoots: false,
+        // This engine decides issuer trust itself (step 2).
+        requirePinnedDidKey: false,
       });
     } catch (error) {
       return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { note: error instanceof Error ? error.name : 'Error' }), undefined, undefined];
@@ -540,7 +652,10 @@ export class Guard {
       }
       const document = (base ? await base(url) : await safeFetchJson(url, { maxBytes: 5 * 1024 * 1024 })) as Record<string, unknown>;
       const issued = typeof document?.validFrom === 'string' ? Date.parse(document.validFrom) : NaN;
-      if (!Number.isNaN(issued) && (this.now().getTime() - issued) / 1000 > maxAge) {
+      // A list with no readable validFrom could be any age, so the tier's
+      // statusMaxAge cannot be met.
+      if (Number.isNaN(issued)) throw new Error('the status list has no validFrom, so its age is not known');
+      if ((this.now().getTime() - issued) / 1000 > maxAge) {
         throw new Error('the status list is older than this tier accepts');
       }
       return document;
@@ -623,6 +738,8 @@ export class Guard {
   }
 
   private log(decision: Decision, call: Call): void {
+    const sink = this.options.log;
+    if (sink === false) return;
     const verdict = decision.allowed ? 'ALLOW' : 'DENY ';
     let detail = '';
     if (!decision.allowed) {
@@ -634,9 +751,28 @@ export class Guard {
       const r = call.resource;
       shown = typeof r === 'string' && r.length <= 128 && /^[\x20-\x7e]*$/.test(r) ? r : '-';
     }
+    // The action, the claimed issuer and the detail come from the caller or the
+    // credential: a newline in one would forge a log line.
+    const line =
+      `${verdict}  ${decision.issuer ? loggable(decision.issuer) : '-'}  ${loggable(call.action)}  ${shown}  ${detail ? loggable(detail) : ''}`.trimEnd();
+    if (typeof sink === 'function') {
+      try {
+        sink(line, decision);
+      } catch {
+        // A failing log sink never changes or hides the decision.
+      }
+      return;
+    }
     // eslint-disable-next-line no-console
-    console.error(`${verdict}  ${decision.issuer ?? '-'}  ${call.action}  ${shown}  ${detail}`.trimEnd());
+    console.error(line);
   }
+}
+
+/** `value` when it is plain printable text of at most `limit` characters, else a stand-in. */
+function loggable(value: unknown, limit = 160): string {
+  return typeof value === 'string' && value.length <= limit && /^[\x20-\x7e]*$/.test(value)
+    ? value
+    : '<unprintable>';
 }
 
 /** The policy errors a guard is built against. */
@@ -720,6 +856,9 @@ function verifyRefusal(reason: string | undefined): Decision {
   if (reason !== undefined && Object.prototype.hasOwnProperty.call(STATUS_REFUSALS, reason)) return deny(STATUS_REFUSALS[reason]);
   if (reason !== undefined && STORE_FAILURES.has(reason)) return deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE);
   if (typeof reason === 'string') {
+    if (reason === 'delegation_expired') return deny(REASON_DID_NOT_VERIFY, DETAIL_GRANT_EXPIRED);
+    if (reason === 'delegation_not_yet_valid') return deny(REASON_DID_NOT_VERIFY, DETAIL_GRANT_NOT_YET_VALID);
+    if (reason === 'scope_exceeds_parent:time') return deny(REASON_DID_NOT_VERIFY, DETAIL_GRANT_WINDOW);
     if (reason.startsWith('scope_exceeds_parent:')) return deny(REASON_DID_NOT_VERIFY, DETAIL_SCOPE);
     if (reason.startsWith("the chain's starting point") || reason === 'untrusted_principal') {
       return deny(REASON_DID_NOT_VERIFY, DETAIL_CHAIN_UNTRUSTED);

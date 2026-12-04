@@ -1,0 +1,166 @@
+/**
+ * checkIntentFreshness (the event-triggered intent recheck) against the shared
+ * intent-recheck vector, with the answers the Python SDK's MCP tool gives, and
+ * issueReplicaIdentity (one DID per running copy of an agent).
+ */
+
+import * as fs from 'fs';
+import * as path from 'path';
+
+import { Agent, INTENT_TIERS, Signer, Verifier, checkIntentFreshness, issueReplicaIdentity } from '../src';
+
+const VECTOR = JSON.parse(
+  fs.readFileSync(path.join(__dirname, '..', '..', '..', 'test-vectors', 'intent-recheck', 'vector.json'), 'utf8'),
+) as {
+  public_key_hex: string;
+  escrow_public_key_hex: string;
+  cases: Array<{ name: string; tier: number; last_pulse: string; now: string; credential: Record<string, unknown> }>;
+};
+
+// check_reasoned_action (escrow required from high up), then
+// verify_intent_freshness: what vouch/servers/mcp_signer.py answers.
+const PYTHON: Record<string, string | null> = {
+  accept_fresh_seal_in_window: null,
+  reject_stale_seal_in_gap: 'intent_seal_stale:sealed_at=2026-08-02T09:59:50Z,last_pulse=2026-08-02T10:00:00Z',
+  accept_non_sensitive_tier: null,
+  reject_missing_seal: 'missing_escrow',
+  reject_agent_seal_without_escrow: 'missing_escrow',
+  reject_sealed_at_later_than_deposit: 'seal_after_deposit',
+  reject_deposit_after_execution: 'escrow_after_execution',
+  reject_receipt_for_another_agent: 'escrow_agent_mismatch',
+  reject_receipt_for_another_digest: 'escrow_digest_mismatch',
+  reject_receipt_signed_by_another_key: 'escrow_receipt_invalid',
+  reject_forward_dated_seal: 'seal_in_future',
+  reject_execution_not_current: 'intent_execution_not_current:valid_from=2026-08-02T10:00:20Z',
+  reject_expired_critical_seal: 'intent_seal_expired:sealed_at=2026-08-02T10:00:05Z,max_age=60s',
+  reject_seal_after_execution_without_escrow: 'seal_after_execution',
+  accept_deposit_one_nanosecond_after_pulse: null,
+  reject_deposit_one_nanosecond_before_pulse:
+    'intent_seal_stale:sealed_at=2026-08-02T09:59:59.999999999Z,last_pulse=2026-08-02T10:00:00Z',
+  reject_deposit_one_nanosecond_after_execution: 'escrow_after_execution',
+  reject_seal_age_over_by_one_nanosecond: 'intent_seal_expired:sealed_at=2026-08-02T10:00:10Z,max_age=60s',
+  reject_sealed_at_one_nanosecond_after_deposit: 'seal_after_deposit',
+  reject_null_escrow_receipt: 'escrow_receipt_invalid',
+  reject_receipt_with_proof_context: 'escrow_receipt_invalid',
+};
+
+const TIER_NAMES = Object.fromEntries(Object.entries(INTENT_TIERS).map(([k, v]) => [v, k])) as Record<
+  number,
+  keyof typeof INTENT_TIERS
+>;
+const AGENT = Uint8Array.from(Buffer.from(VECTOR.public_key_hex, 'hex'));
+const ESCROW = Uint8Array.from(Buffer.from(VECTOR.escrow_public_key_hex, 'hex'));
+
+describe('checkIntentFreshness', () => {
+  test('every vector case has a Python answer', () => {
+    expect(VECTOR.cases.map((c) => c.name).sort()).toEqual(Object.keys(PYTHON).sort());
+  });
+
+  test.each(VECTOR.cases.map((c) => [c.name, c] as const))('%s', (name, c) => {
+    const got = checkIntentFreshness(c.credential, {
+      tier: TIER_NAMES[c.tier],
+      lastPulse: c.last_pulse,
+      agentPublicKey: AGENT,
+      escrowPublicKey: ESCROW,
+      now: new Date(c.now),
+      clockSkewSeconds: 30,
+    });
+    expect(got).toBe(PYTHON[name]);
+  });
+
+  test('the wrong agent key refuses before anything else', () => {
+    const c = VECTOR.cases[0];
+    const got = checkIntentFreshness(c.credential, {
+      lastPulse: c.last_pulse,
+      agentPublicKey: ESCROW,
+      escrowPublicKey: ESCROW,
+      now: new Date(c.now),
+    });
+    expect(got).not.toBeNull();
+  });
+
+  test('a tampered credential is refused', () => {
+    const c = VECTOR.cases[0];
+    const changed = JSON.parse(JSON.stringify(c.credential));
+    changed.credentialSubject.intent.resource = 'https://bank.example/v1/other';
+    expect(
+      checkIntentFreshness(changed, { lastPulse: c.last_pulse, agentPublicKey: AGENT, escrowPublicKey: ESCROW, now: new Date(c.now) }),
+    ).not.toBeNull();
+  });
+
+  test('a high tier with no escrow key cannot pass', () => {
+    const c = VECTOR.cases[0];
+    expect(
+      checkIntentFreshness(c.credential, { tier: 'high', lastPulse: c.last_pulse, agentPublicKey: AGENT, now: new Date(c.now) }),
+    ).not.toBeNull();
+  });
+
+  test('bad inputs are errors or refusals, never a pass', () => {
+    const c = VECTOR.cases[0];
+    const base = { lastPulse: c.last_pulse, agentPublicKey: AGENT, escrowPublicKey: ESCROW, now: new Date(c.now) };
+    expect(() => checkIntentFreshness(c.credential, { ...base, tier: 'urgent' as never })).toThrow(/tier must be one of/);
+    expect(() => checkIntentFreshness(c.credential, { ...base, agentPublicKey: new Uint8Array(31) })).toThrow(/32-byte/);
+    expect(() => checkIntentFreshness(c.credential, { ...base, agentPublicKey: 'nope' })).toThrow(/neither a Multikey nor a JWK/);
+    const standardX = Buffer.from('fbff'.repeat(8), 'hex').toString('base64').replace(/=+$/, '');
+    expect(standardX).toMatch(/[+/]/);
+    const standardJwk = { kty: 'OKP', crv: 'Ed25519', x: standardX };
+    expect(() => checkIntentFreshness(c.credential, { ...base, agentPublicKey: standardJwk })).toThrow(/not a base64url/);
+    expect(() => checkIntentFreshness(c.credential, { ...base, clockSkewSeconds: 500 })).toThrow(/clockSkewSeconds/);
+    expect(() => checkIntentFreshness(c.credential, { ...base, now: new Date('x') })).toThrow(/not a valid date/);
+    expect(checkIntentFreshness([], base)).toBe('malformed_credential');
+    expect(checkIntentFreshness(null, base)).toBe('malformed_credential');
+  });
+});
+
+describe('issueReplicaIdentity', () => {
+  test('a replica gets its own DID and signs under the replica grant', async () => {
+    const parent = await Agent.create(undefined, { persist: false });
+    const { replica, grant } = await issueReplicaIdentity(parent, { action: 'read', target: 'cal', resource: 'cal' });
+    expect(replica.getDid()).not.toBe(parent.did);
+    expect(replica.getDid().startsWith('did:key:')).toBe(true);
+    const intent = (grant.credentialSubject as unknown as { intent: Record<string, unknown> }).intent;
+    expect(intent).toMatchObject({ delegatee: replica.getDid(), replicaOf: parent.did });
+    const life = Date.parse(grant.validUntil as string) - Date.parse(grant.validFrom as string);
+    expect(life).toBe(86400 * 1000);
+    const cred = await replica.sign({ intent: { action: 'read', target: 'cal', resource: 'cal/x' }, parentCredential: grant });
+    const result = await Verifier.verify(cred as never, undefined, 30, { trustedRoots: [parent.did] });
+    expect(result.isValid).toBe(true);
+    expect(result.passport?.iss).toBe(replica.getDid());
+    const stranger = await Agent.create(undefined, { persist: false });
+    const untrusted = await Verifier.verify(cred as never, undefined, 30, { trustedRoots: [stranger.did] });
+    expect(untrusted.isValid).toBe(false);
+  });
+
+  test('a replica cannot pass its authority on', async () => {
+    const parent = await Agent.create(undefined, { persist: false });
+    const { replica, grant } = await issueReplicaIdentity(parent, { action: 'read', target: 'cal', resource: 'cal' });
+    const helper = await Agent.create(undefined, { persist: false });
+    await expect(
+      replica.sign({
+        intent: { action: 'read', target: 'cal', resource: 'cal/x', delegatee: helper.did } as never,
+        parentCredential: grant,
+      }),
+    ).rejects.toThrow();
+  });
+
+  test('a replica cannot reach past the grant', async () => {
+    const parent = await Agent.create(undefined, { persist: false });
+    const { replica, grant } = await issueReplicaIdentity(parent, { action: 'read', target: 'cal', resource: 'cal' });
+    await expect(
+      replica.sign({ intent: { action: 'write', target: 'cal', resource: 'cal/x' }, parentCredential: grant }),
+    ).rejects.toThrow();
+  });
+
+  test('a given replica is used, and the parent DID is refused as a replica', async () => {
+    const parent = await Agent.create(undefined, { persist: false });
+    const keys = await (await import('../src')).generateIdentity('replica.example.com');
+    const mine = new Signer({ privateKey: keys.privateKeyJwk, did: 'did:web:replica.example.com' });
+    const { replica } = await issueReplicaIdentity(parent, { action: 'a', target: 't', resource: 'r', replica: mine, validSeconds: 60 });
+    expect(replica).toBe(mine);
+    const same = new Signer({ privateKey: keys.privateKeyJwk, did: parent.did });
+    await expect(issueReplicaIdentity(parent, { action: 'a', target: 't', resource: 'r', replica: same })).rejects.toThrow(
+      /a DID of its own/,
+    );
+    await expect(issueReplicaIdentity(parent, { action: '', target: 't', resource: 'r' })).rejects.toThrow(/needs action/);
+  });
+});

@@ -13,6 +13,7 @@
  */
 
 import { core, coreJson, coreMessage, toJsonText } from './core';
+import { ATTR_DID, ATTR_SESSION_ID, observeSync, telemetryEnabled } from './telemetry';
 
 /**
  * The validators a verifier trusts: `{validator DID: key}` (a Multikey, a
@@ -60,6 +61,24 @@ export function verifySessionVoucher(
   voucher: unknown,
   validators: TrustedValidators,
   opts: VerifySessionVoucherOptions = {},
+): SessionVoucherVerdict {
+  if (!telemetryEnabled()) return verifySessionVoucherCore(voucher, validators, opts);
+  return observeSync('vouch.voucher.verify', 'voucher.verify', {}, (op) => {
+    const verdict = verifySessionVoucherCore(voucher, validators, opts);
+    op.decision(verdict.ok, verdict.reason);
+    const subject = verdict.ok && voucher && typeof voucher === 'object'
+      ? (voucher as { credentialSubject?: { id?: unknown; sessionId?: unknown } }).credentialSubject
+      : undefined;
+    op.set(ATTR_DID, typeof subject?.id === 'string' ? subject.id : undefined);
+    op.set(ATTR_SESSION_ID, typeof subject?.sessionId === 'string' ? subject.sessionId : undefined);
+    return verdict;
+  });
+}
+
+function verifySessionVoucherCore(
+  voucher: unknown,
+  validators: TrustedValidators,
+  opts: VerifySessionVoucherOptions,
 ): SessionVoucherVerdict {
   let text: unknown;
   try {

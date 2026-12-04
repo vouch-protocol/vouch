@@ -48,19 +48,18 @@ export interface AttestOptions {
   /**
    * 'eddsa-jcs-2022' (classical, the default) or 'mldsa44-jcs-2024'
    * (post-quantum). The post-quantum choice attaches a proof SET: an
-   * `eddsa-jcs-2022` proof alongside an `mldsa44-jcs-2024` proof.
-   *
-   * 'hybrid-eddsa-mldsa44-jcs-2026' is the pre-alignment composite identifier.
-   * It is still accepted here and treated as a request for the post-quantum
-   * profile, so existing callers keep working, but the composite proof itself
-   * is verify-only and is no longer emitted.
+   * `eddsa-jcs-2022` proof alongside an `mldsa44-jcs-2024` proof. Any other
+   * name, the earlier composite identifier included, is refused.
    */
-  cryptosuite?:
-    | 'eddsa-jcs-2022'
-    | 'mldsa44-jcs-2024'
-    | 'hybrid-eddsa-mldsa44-jcs-2026';
+  cryptosuite?: 'eddsa-jcs-2022' | 'mldsa44-jcs-2024';
   /** Extra `@context` entries appended to the VC. */
   extraContexts?: string[];
+  /**
+   * How long the attestation stays valid, in whole seconds (`validUntil`).
+   * Left out, no end is set: an audit record stays checkable. The start
+   * (`validFrom`) is the signing time.
+   */
+  validSeconds?: number;
 }
 
 export interface AmnesiaEgressAttestation {
@@ -85,6 +84,17 @@ export async function attestDecision(
   validateDecision(decision);
 
   const cryptosuite = options.cryptosuite ?? 'eddsa-jcs-2022';
+  if (cryptosuite !== 'eddsa-jcs-2022' && cryptosuite !== 'mldsa44-jcs-2024') {
+    throw new Error(`unsupported cryptosuite: ${String(cryptosuite)}`);
+  }
+  const validSeconds = options.validSeconds;
+  if (
+    validSeconds !== undefined &&
+    (typeof validSeconds !== 'number' || !Number.isSafeInteger(validSeconds) || validSeconds <= 0)
+  ) {
+    throw new Error('validSeconds must be a whole number of seconds above zero');
+  }
+  const now = new Date(Math.floor(Date.now() / 1000) * 1000);
   const issuer = options.issuer ?? signer.getDid();
   const matched = decision.rule_decisions.filter((r) => r.matched);
 
@@ -95,7 +105,7 @@ export async function attestDecision(
     '@context': contexts,
     type: ['VerifiableCredential', 'AmnesiaEgressAttestation'],
     issuer,
-    issuanceDate: nowIso(),
+    validFrom: isoSeconds(now),
     credentialSubject: {
       type: 'AmnesiaEgressAttestation',
       policyVersion: decision.policy_hash,
@@ -108,17 +118,15 @@ export async function attestDecision(
       evaluator: 'amnesia-cortex/0.1',
     },
   };
+  if (validSeconds !== undefined) {
+    vc.validUntil = isoSeconds(new Date(now.getTime() + validSeconds * 1000));
+  }
 
   let credential: Record<string, unknown>;
   if (cryptosuite === 'eddsa-jcs-2022') {
     credential = await signer.attachProof(vc);
-  } else if (
-    cryptosuite === 'mldsa44-jcs-2024' ||
-    cryptosuite === 'hybrid-eddsa-mldsa44-jcs-2026'
-  ) {
-    // Both requests mean "post-quantum": attach the proof set. The composite
-    // identifier is honoured rather than ignored, but its wire format is
-    // verify-only and is never emitted.
+  } else if (cryptosuite === 'mldsa44-jcs-2024') {
+    // Post-quantum: attach the proof set.
     credential = await signer.attachProofHybrid(vc);
   } else {
     throw new Error(`unsupported cryptosuite: ${String(cryptosuite)}`);
@@ -186,6 +194,6 @@ function validateDecision(d: AmnesiaEgressDecision): void {
   }
 }
 
-function nowIso(): string {
-  return new Date().toISOString().replace(/\.\d+/, '');
+function isoSeconds(moment: Date): string {
+  return moment.toISOString().replace(/\.\d+/, '');
 }

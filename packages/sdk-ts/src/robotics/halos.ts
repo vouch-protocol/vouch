@@ -27,12 +27,11 @@
  */
 
 import type { Signer } from '../signer';
-import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
-import { type Keys, selfAttested, strictInt, verifyBound } from './verify';
+import { defined, isoSeconds, keyArgs, nowArg, rcall, signedBuild, wrapAs } from './core-bridge';
+import type { Keys } from './verify';
 
-import { GENESIS_PREV_HASH, BlackBoxLog, verifyBlackboxChain } from './blackbox';
-import { lifetimeMs } from '../lifetime';
+import { BlackBoxLog } from './blackbox';
 
 export const HALOS_SAFETY_EVIDENCE_TYPE = 'HalosSafetyEvidenceCredential';
 
@@ -52,10 +51,6 @@ export const HALOS_EVENT_SOURCES: ReadonlySet<string> = new Set([
 ]);
 
 export class HalosError extends Error {}
-
-function iso(d: Date): string {
-  return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
 
 /**
  * Records the Halos safety-event stream into the tamper-evident black-box.
@@ -116,90 +111,66 @@ export interface BuildSafetyEvidenceOptions {
 
 /**
  * Seal a robot's Halos safety-event record into a signed
- * HalosSafetyEvidenceCredential.
- *
- * The robot signs a credential that binds the black-box chain head and entry
- * count to its identity, to the Halos stack elements it ran on, and to the time
- * window. Pass either a `recorder` or an explicit `blackboxHead` + `entryCount`.
+ * HalosSafetyEvidenceCredential: the black-box head and entry count (from the
+ * recorder, or given), the Halos stack and the window. Checked and laid out
+ * by the core; signed by the robot's Signer.
  */
 export async function buildSafetyEvidence(
   robotSigner: Signer,
   opts: BuildSafetyEvidenceOptions
 ): Promise<Record<string, unknown>> {
-  const { halosStack, window } = opts;
-  if (!halosStack || Object.keys(halosStack).length === 0) {
-    throw new HalosError('halosStack is required');
-  }
-  if (!window || window.from === undefined || window.to === undefined) {
-    throw new HalosError("window with 'from' and 'to' is required");
-  }
-
-  let head: string;
-  let count: number;
+  let head = opts.blackboxHead;
+  let count = opts.entryCount;
   if (opts.recorder !== undefined) {
     head = opts.recorder.head();
     count = opts.recorder.count();
-  } else {
-    if (opts.blackboxHead === undefined || opts.entryCount === undefined) {
-      throw new HalosError('pass a recorder, or both blackboxHead and entryCount');
-    }
-    head = opts.blackboxHead;
-    count = opts.entryCount;
+  } else if (head === undefined || count === undefined) {
+    throw new HalosError('pass a recorder, or both blackboxHead and entryCount');
   }
-  if (count < 0) {
-    throw new HalosError('entryCount cannot be negative');
-  }
-
-  const robotDid = robotSigner.getDid();
   const issued = opts.validFrom ?? new Date();
-  const subject: Record<string, unknown> = {
-    id: robotDid,
-    blackboxHead: head,
-    entryCount: count,
-    halosStack,
-    window: { from: window.from, to: window.to },
-  };
-  if (opts.robotIdentity !== undefined) subject.robotIdentity = opts.robotIdentity;
-
-  const credential: Record<string, unknown> = {
-    '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-    type: ['VerifiableCredential', HALOS_SAFETY_EVIDENCE_TYPE],
-    issuer: robotDid,
-    validFrom: iso(issued),
-    credentialSubject: subject,
-  };
-  if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
-  }
-  return robotSigner.attachProof(credential, { created: opts.created });
+  return signedBuild(
+    'build_safety_evidence',
+    robotSigner,
+    {
+      params: defined({
+        robotDid: robotSigner.getDid(),
+        halosStack: opts.halosStack,
+        window: opts.window,
+        blackboxHead: head,
+        entryCount: count,
+        robotIdentity: opts.robotIdentity,
+        validSeconds: opts.validSeconds,
+        validFrom: isoSeconds(issued),
+        created: isoSeconds(opts.created ?? new Date()),
+      }),
+    },
+    wrapAs(HalosError)
+  );
 }
 
 /**
- * Verify a HalosSafetyEvidenceCredential: the proof bound to the robot as
- * issuer (who must also be credentialSubject.id), validFrom present and the
- * window current, and entryCount a non-negative integer. When `entries` are
- * supplied, also checks that the black-box chain is intact, that its length
- * matches the sealed entry count, and that its head matches the sealed head, so
- * a truncated, extended, reordered, or tampered record is rejected. Returns
- * `{ ok, subject }`.
+ * Verify a HalosSafetyEvidenceCredential: self-attested by the robot, validFrom
+ * present and current at `now`, a whole entry count and, with `entries`, the
+ * black-box log chaining to the sealed head with that many entries. The rules
+ * run in the core.
  */
 export function verifySafetyEvidence(
   credential: Record<string, any>,
   robotKeys: Keys,
   opts: { entries?: Array<Record<string, any>>; now?: Date | string } = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const r = verifyBound(credential, robotKeys, HALOS_SAFETY_EVIDENCE_TYPE, 'from_required', opts.now);
-  if (!selfAttested(r)) return { ok: false };
-  const subject = r.subject;
-  const count = strictInt(subject.entryCount);
-  if (count === null || count < 0) return { ok: false };
-  const entries = opts.entries;
-  if (entries !== undefined) {
-    if (!verifyBlackboxChain(entries).ok) return { ok: false };
-    if (entries.length !== count) return { ok: false };
-    const head =
-      entries.length > 0 ? (entries[entries.length - 1].entryHash as string) : GENESIS_PREV_HASH;
-    if (head !== subject.blackboxHead) return { ok: false };
+  const k = keyArgs(credential, robotKeys);
+  if (!k) return { ok: false };
+  try {
+    const r = rcall<{ ok: boolean; subject: Record<string, unknown> | null }>('verify_safety_evidence', {
+      credential,
+      robotPub: k.publicKey,
+      issuerDid: k.issuerDid,
+      entries: opts.entries,
+      now: nowArg(opts.now),
+    });
+    return r.ok && r.subject ? { ok: true, subject: r.subject } : { ok: false };
+  } catch {
+    return { ok: false };
   }
-  return { ok: true, subject };
 }

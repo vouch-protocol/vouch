@@ -22,7 +22,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { Agent } from '../src/agent';
 import { buildProof, hashData } from '../src/data-integrity';
-import { buildDualProof, buildHybridProof, generateMLDSA44KeyPair } from '../src/data-integrity-hybrid';
+import { buildDualProof, generateMLDSA44KeyPair } from '../src/data-integrity-hybrid';
+import { buildCompositeProof } from './composite-helper';
 import { didWebToUrl } from '../src/did-resolve';
 import { b58encode, encodeEd25519Public, encodeMLDSA44Public } from '../src/multikey';
 import { DEFAULT_REPLAY_STORE_ENTRIES, MemoryReplayStore, ReplayStoreError } from '../src/replay';
@@ -30,6 +31,7 @@ import { buildStatusListCredential, buildStatusListEntry, StatusList } from '../
 import { ProtocolTimeError } from '../src/timefmt';
 import {
   REASON_NO_KEY,
+  REASON_UNPINNED_DID_KEY,
   REASON_START_NOT_LISTED,
   REASON_UNTRUSTED_START,
   untrustedRootReason,
@@ -118,7 +120,10 @@ function signWithProofFields(cred: Obj, key: Key, vm: string, fields: Obj): Obj 
   return { ...doc, proof: { ...unsignedProof, proofValue: 'z' + b58encode(new Uint8Array(sig)) } };
 }
 
-const offline = { now: NOW, allowDidResolution: false };
+// These tests check other rules, so the caller vouches for every did:key; the
+// did:key pin rule has its own tests ('a did:key is accepted only when pinned').
+const offline = { now: NOW, allowDidResolution: false, requirePinnedDidKey: false };
+const unpinned = { now: NOW, allowDidResolution: false };
 
 // ---------------------------------------------------------------------------
 
@@ -144,6 +149,31 @@ describe('no key, no pass', () => {
     expect(viaFetch.error).toBe(REASON_NO_KEY);
     expect((await verify(forged, undefined, offline)).isValid).toBe(false);
     expect((await new Verifier().checkVouchCredential(forged, offline)).error).toBe(REASON_NO_KEY);
+  });
+
+  it('a did:key is accepted only when pinned or listed', async () => {
+    const k = newKey();
+    const did = k.didKey;
+    const fresh = () => signedDidKey(k);
+    const refused = await Verifier.verify(fresh(), undefined, 30, unpinned);
+    expect(refused.isValid).toBe(false);
+    expect(refused.error).toBe(REASON_UNPINNED_DID_KEY);
+    expect((await verify(fresh(), undefined, unpinned)).error).toBe(REASON_UNPINNED_DID_KEY);
+    expect((await new Verifier().checkVouchCredential(fresh(), unpinned)).error).toBe(REASON_UNPINNED_DID_KEY);
+    // Pinned: its key handed over, a resolver that names it, or the instance's trusted keys.
+    expect((await Verifier.verify(fresh(), k.multikey, 30, unpinned)).isValid).toBe(true);
+    expect((await Verifier.verify(fresh(), undefined, 30, { ...unpinned, keyResolver: (d: string) => (d === did ? k.multikey : null) })).isValid).toBe(true);
+    expect((await new Verifier({ trustedRoots: { [did]: k.jwk } }).checkVouchCredential(fresh(), unpinned)).isValid).toBe(true);
+    // Listed: named as a trusted root.
+    expect((await Verifier.verify(fresh(), undefined, 30, { ...unpinned, trustedRoots: [did] })).isValid).toBe(true);
+    // A resolver that names someone else, or another root, does not pin it.
+    expect((await Verifier.verify(fresh(), undefined, 30, { ...unpinned, keyResolver: () => null })).isValid).toBe(false);
+    const other = newKey();
+    expect((await Verifier.verify(fresh(), undefined, 30, { ...unpinned, trustedRoots: [other.didKey] })).isValid).toBe(false);
+    // A forged or tampered credential still gets its own reason first.
+    const bad = fresh() as { credentialSubject: { intent: { resource: string } } };
+    bad.credentialSubject.intent.resource = 'https://evil.example.com';
+    expect((await Verifier.verify(bad, undefined, 30, unpinned)).error).toBe('the signature does not verify');
   });
 
   it('a genuine did:key credential verifies with no key, a tampered one does not', async () => {
@@ -348,9 +378,10 @@ describe('post-quantum shapes and the one-line verify', () => {
     created: new Date(FROM),
   }) };
 
-  it('the earlier composite proof is refused, even with the ML-DSA-44 key', async () => {
-    // 4.0: only the dual proof set is the post-quantum profile.
-    const composite = { ...base, proof: buildHybridProof(base, {
+  it('a valid composite credential is refused, even with the ML-DSA-44 key', async () => {
+    // 4.0: one proof object is an eddsa-jcs-2022 proof or it is refused. The
+    // composite proof here carries two valid signatures.
+    const composite = { ...base, proof: buildCompositeProof(base, {
       ed25519PrivateKey: k.priv,
       mldsa44SecretKey: ml.secretKey,
       verificationMethod: vm,
@@ -359,7 +390,9 @@ describe('post-quantum shapes and the one-line verify', () => {
     const withMl = await Verifier.verify(composite, k.multikey, 30, { ...offline, mldsa44PublicKey: ml.publicKey });
     expect(withMl.isValid).toBe(false);
     expect(withMl.error).toBe('a proof uses an unsupported cryptosuite');
-    expect((await Verifier.verify(composite, k.multikey, 30, offline)).isValid).toBe(false);
+    const withoutMl = await Verifier.verify(composite, k.multikey, 30, offline);
+    expect(withoutMl.isValid).toBe(false);
+    expect(withoutMl.error).toBe('a proof uses an unsupported cryptosuite');
   });
 
   it('checks the ML-DSA proof type exactly', async () => {
@@ -372,7 +405,7 @@ describe('post-quantum shapes and the one-line verify', () => {
     const extra = JSON.parse(JSON.stringify(set));
     extra.proof.push({ ...extra.proof[0] });
     expect((await Verifier.verify(extra, k.multikey, 30, { ...offline, mldsa44PublicKey: ml.publicKey })).error).toBe(
-      'a proof set must be one eddsa-jcs-2022 proof and one mldsa44-jcs-2024 proof'
+      'a proof set must be one eddsa-jcs-2022 proof and one proof of each post-quantum suite it carries'
     );
   });
 

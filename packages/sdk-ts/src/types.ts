@@ -103,6 +103,18 @@ export interface SignerConfig {
   did: string;
   /** Default token expiry in seconds (default: 300) */
   defaultExpirySeconds?: number;
+  /**
+   * The identity's saved ML-DSA-44 key (a 1312-byte public key and its
+   * 2560-byte secret key), for example from a key file. Without it a key is
+   * made on first post-quantum use and lasts for this process.
+   */
+  mldsa44Key?: { publicKey: Uint8Array; secretKey: Uint8Array };
+  /**
+   * The identity's SLH-DSA-SHA2-128s secret key (64 bytes, the #key-3 slot).
+   * A signer that holds one adds an `slhdsa128-jcs-2024` proof to its
+   * post-quantum proof sets.
+   */
+  slhdsa128SecretKey?: Uint8Array;
 }
 
 /**
@@ -175,4 +187,11 @@ export interface SignOptions {
   parentCredential?: VouchCredential | VouchCredential[];
   /** Pre-built delegation chain to attach (advanced). */
   delegationChain?: DelegationLink[];
+  /**
+   * For signHybrid: the post-quantum proofs of the proof set, by cryptosuite
+   * name (`mldsa44-jcs-2024`, `slhdsa128-jcs-2024` or both). Left out, the
+   * set carries the ML-DSA-44 proof, plus the SLH-DSA proof when the signer
+   * holds an SLH-DSA key. The Ed25519 proof is always there.
+   */
+  postQuantumSuites?: string[];
 }

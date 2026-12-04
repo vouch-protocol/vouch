@@ -256,7 +256,29 @@ describe('flat delegation-chain vectors', () => {
       test(`full verifiers agree: ${c.name}`, async () => {
         const cred = c.credential;
         const leafKey = (cred.issuer as string).slice('did:key:'.length);
-        const opts = { now: new Date(c.now), trustedRoots: c.trustedRoots, replayStore: false as const };
+        const subject = cred.credentialSubject as Obj;
+        // A sub-grant names its parent by digest and carries no chain: with
+        // roots named, from a non-root, the full verifiers refuse it for
+        // having no chain (the grant chain is checked apart).
+        let roots = c.trustedRoots;
+        const chain = subject.delegationChain;
+        if (
+          c.expected === null &&
+          typeof subject.parentGrantDigest === 'string' &&
+          !(Array.isArray(chain) && chain.length > 0) &&
+          roots &&
+          !roots.includes(cred.issuer as string)
+        ) {
+          const withRoots = await Verifier.verify(cred, leafKey, 30, {
+            now: new Date(c.now),
+            trustedRoots: roots,
+            replayStore: false as const,
+          });
+          expect(withRoots.error).toBe('delegation_chain_required');
+          // With its issuer trusted, it verifies on its own.
+          roots = [cred.issuer as string];
+        }
+        const opts = { now: new Date(c.now), trustedRoots: roots, replayStore: false as const };
         const explicit = await Verifier.verify(cred, leafKey, 30, opts);
         const resolved = await Verifier.verify(cred, undefined, 30, { ...opts, allowDidResolution: false });
         const instance = await new Verifier().checkVouchCredential(cred, { ...opts, allowDidResolution: false });

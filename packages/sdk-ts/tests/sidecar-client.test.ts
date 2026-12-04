@@ -133,7 +133,7 @@ describe.skipIf(!binary)('SidecarClient against the Go sidecar', () => {
     fs.writeFileSync(policy, JSON.stringify({ version: 1, signing: { allowAnyAction: true } }), {
       mode: 0o600,
     });
-    child = spawn(binary as string, ['--did', AGENT, '--dev', '--port', String(port)], {
+    child = spawn(binary as string, ['--did', AGENT, '--key', 'ephemeral', '--port', String(port)], {
       stdio: 'ignore',
       env: { PATH: process.env.PATH ?? '', HOME: home, VOUCH_POLICY: policy },
     });

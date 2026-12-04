@@ -94,12 +94,7 @@ describe('delegation-chain vector', () => {
       expected: string | null;
     }>;
   };
-  // 4.0 refuses the earlier composite proof everywhere; the shared vector
-  // still records the older answer for the runners that have not moved yet
-  // (the Rust and Python runners override it the same way).
-  const PQ_OVERRIDES: Record<string, string | null> = { composite_grant_ml_key_known: 'delegation_signature_invalid' };
   for (const c of PQ.cases) {
-    if (c.name in PQ_OVERRIDES) c.expected = PQ_OVERRIDES[c.name];
     test(`post-quantum grant: ${c.name}`, async () => {
       expect(
         await verifyDelegationChain(c.credential, {
@@ -186,4 +181,82 @@ describe('fleet narrows action and target', () => {
       expect(r.reason).toContain('not within the granted');
     });
   }
+});
+
+describe('grant issuers are looked up from the trusted root down', () => {
+  // A chain whose first grant does not verify, naming a did:web further down:
+  // that DID is never handed to the resolver and its document never fetched.
+  async function forgedFirstGrant() {
+    const { generateDidKeyIdentity, sign } = await import('../src/signer');
+    const root = await generateDidKeyIdentity();
+    const agent = await generateDidKeyIdentity();
+    const middle = 'did:web:middle.example';
+    const junkProof = {
+      type: 'DataIntegrityProof',
+      cryptosuite: 'eddsa-jcs-2022',
+      proofPurpose: 'assertionMethod',
+      verificationMethod: `${root.did}#${root.did.slice('did:key:'.length)}`,
+      created: '2026-01-01T00:00:00Z',
+      proofValue: 'z' + '1'.repeat(86),
+    };
+    const intent = { action: 'read', target: 'did:web:t.example', resource: 'https://a.example/x' };
+    const grant0 = {
+      '@context': ['https://www.w3.org/ns/credentials/v2'],
+      type: ['VerifiableCredential', 'VouchCredential'],
+      issuer: root.did,
+      validFrom: '2026-01-01T00:00:00Z',
+      validUntil: '2099-01-01T00:00:00Z',
+      credentialSubject: { id: middle, intent },
+      proof: junkProof,
+    };
+    const link0 = { issuer: root.did, subject: middle, parentCredential: grant0 };
+    const grant1 = {
+      ...grant0,
+      issuer: middle,
+      credentialSubject: { id: agent.did, intent, delegationChain: [link0] },
+      proof: { ...junkProof, verificationMethod: `${middle}#k` },
+    };
+    const link1 = { issuer: middle, subject: agent.did, parentCredential: grant1 };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const cred = await sign(agent, { intent, delegationChain: [link0, link1], validSeconds: 300 } as any);
+    const asked: string[] = [];
+    const fetched: string[] = [];
+    const options = {
+      trustedRoots: { [root.did]: root.publicKeyMultikey },
+      keyResolver: (did: string) => {
+        asked.push(did);
+        return null;
+      },
+      mldsa44KeyResolver: (did: string) => {
+        asked.push(`ml:${did}`);
+        return null;
+      },
+      allowDidResolution: true,
+      fetchDidDocument: async (url: string) => {
+        fetched.push(url);
+        throw new Error('no network in tests');
+      },
+      checkStatus: false,
+      replayStore: false as const,
+    };
+    return { cred, options, asked, fetched };
+  }
+
+  test('the full verifier asks for nothing below a forged grant', async () => {
+    const { cred, options, asked, fetched } = await forgedFirstGrant();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const r = await Verifier.verify(cred as any, undefined, 30, options as any);
+    expect(r.isValid).toBe(false);
+    expect(r.error).toBe('delegation_signature_invalid');
+    expect(asked.filter((d) => d.includes('middle.example'))).toEqual([]);
+    expect(fetched).toEqual([]);
+  });
+
+  test('verifyDelegationChain asks for nothing below a forged grant', async () => {
+    const { cred, options, asked, fetched } = await forgedFirstGrant();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(await verifyDelegationChain(cred as any, options as any)).toBe('delegation_signature_invalid');
+    expect(asked.filter((d) => d.includes('middle.example'))).toEqual([]);
+    expect(fetched).toEqual([]);
+  });
 });

@@ -49,13 +49,48 @@ export function core(): CoreModule {
   return wasm;
 }
 
-/** Call a core function that answers in JSON text, and parse the answer. */
+/**
+ * Call a core function that answers in JSON text, and parse the answer. A
+ * request with no JSON form (see `toJsonText`) is refused before the core is
+ * called.
+ */
 export function coreJson<T = Record<string, unknown>>(
   fn: (request: string) => string,
   request: unknown,
 ): T {
-  return JSON.parse(fn(JSON.stringify(request))) as T;
+  return JSON.parse(fn(toJsonText(request))) as T;
 }
+
+/**
+ * Run one robotics facade of the core (`roboticsCall`): the request holds the
+ * facade's arguments in camelCase (bytes as standard base64, JSON arguments as
+ * JSON values, an optional `now`; the JavaScript clock otherwise). Returns the
+ * parsed answer.
+ */
+export function roboticsCall<T = unknown>(
+  name: string,
+  request: Record<string, unknown>,
+  limits?: RoboticsLimitsSource,
+): T {
+  if (!limits) return JSON.parse(core().roboticsCall(name, toJsonText(request))) as T;
+  const l = 'robotics' in limits ? limits.robotics : limits;
+  return JSON.parse(core().roboticsCallLimited(name, toJsonText(request), l.maxInputBytes, l.maxItems)) as T;
+}
+
+/**
+ * The input limits of the robotics log checks and fork check (the policy's
+ * `robotics` section): 64 MiB and 1,000,000 items by default. In WebAssembly
+ * the core accepts up to 256 MiB and 5,000,000 items (its memory is at most
+ * 4 GiB) and refuses more with a message that says so; a longer log is
+ * checked in segments (`robotics/segments`).
+ */
+export interface RoboticsLimits {
+  maxInputBytes: number;
+  maxItems: number;
+}
+
+/** Limits, or a loaded policy that carries them. */
+export type RoboticsLimitsSource = RoboticsLimits | { robotics: RoboticsLimits };
 
 /** The message of an error the core threw (wasm-bindgen throws `Error`s). */
 export function coreMessage(error: unknown): string {

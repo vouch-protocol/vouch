@@ -8,25 +8,26 @@
  * update via `supersedes`, forming a tamper-evident chain.
  */
 
-import * as crypto from 'crypto';
-
-import { canonicalize } from '../jcs';
 import type { Signer } from '../signer';
-import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
-import { type Keys, timeNs, verifyBound } from './verify';
-import { lifetimeMs } from '../lifetime';
+import {
+  defined,
+  isoSeconds,
+  keyArgs,
+  keyMap,
+  nowArg,
+  rcall,
+  rverify,
+  signedBuild,
+  untilOf,
+} from './core-bridge';
+import type { Keys } from './verify';
 
 export const MODEL_PROVENANCE_TYPE = 'ModelProvenanceAttestation';
 
-function iso(d: Date): string {
-  return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
-
-/** Multibase SHA-256 of the JCS-canonical config object. */
+/** Multibase SHA-256 of the JCS-canonical config object (computed by the core). */
 export function configHash(config: Record<string, unknown>): string {
-  const digest = crypto.createHash('sha256').update(canonicalize(config)).digest();
-  return 'u' + digest.toString('base64url');
+  return rcall<string>('config_hash', { config });
 }
 
 export interface BuildProvenanceOptions {
@@ -41,40 +42,33 @@ export interface BuildProvenanceOptions {
   validFrom?: Date;
 }
 
-/** Build a signed ModelProvenanceAttestation for the software on a robot. */
+/** Build a signed ModelProvenanceAttestation for the software on a robot (laid out by the core). */
 export async function buildProvenanceAttestation(
   signer: Signer,
   opts: BuildProvenanceOptions
 ): Promise<Record<string, unknown>> {
   const issued = opts.validFrom ?? new Date();
-  const vla: Record<string, unknown> = {
-    modelName: opts.modelName,
-    weightsHash: opts.weightsHash,
-    safetyPolicy: opts.safetyPolicy,
-  };
-  if (opts.version !== undefined) vla.version = opts.version;
-  if (opts.config !== undefined) vla.configHash = configHash(opts.config);
-
-  const subject: Record<string, unknown> = { id: opts.robotDid, vla };
-  if (opts.supersedes !== undefined) subject.supersedes = opts.supersedes;
-
-  const credential: Record<string, unknown> = {
-    '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-    type: ['VerifiableCredential', MODEL_PROVENANCE_TYPE],
-    issuer: signer.getDid(),
-    validFrom: iso(issued),
-    credentialSubject: subject,
-  };
-  if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
-  }
-  return signer.attachProof(credential);
+  return signedBuild('build_provenance_attestation', signer, {
+    params: defined({
+      issuerDid: signer.getDid(),
+      robotDid: opts.robotDid,
+      modelName: opts.modelName,
+      weightsHash: opts.weightsHash,
+      safetyPolicy: opts.safetyPolicy,
+      config: opts.config,
+      version: opts.version,
+      supersedes: opts.supersedes,
+      validFrom: isoSeconds(issued),
+      validUntil: untilOf(issued, opts.validSeconds),
+    }),
+  });
 }
 
 /**
  * Verify a ModelProvenanceAttestation bound to its issuer, with validFrom
  * present and the window current at `now`. When `config` is supplied, also
- * check that its hash matches the recorded configHash.
+ * check that its hash matches the recorded configHash. The rules run in the
+ * core.
  */
 export function verifyProvenanceAttestation(
   attestation: Record<string, unknown>,
@@ -82,13 +76,16 @@ export function verifyProvenanceAttestation(
   config?: Record<string, unknown>,
   opts: { now?: Date | string } = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const r = verifyBound(attestation, keys, MODEL_PROVENANCE_TYPE, 'from_required', opts.now);
-  if (!r.ok) return { ok: false };
-  if (config !== undefined) {
-    const vla = (r.subject.vla ?? {}) as Record<string, unknown>;
-    if (vla.configHash !== configHash(config)) return { ok: false };
-  }
-  return { ok: true, subject: r.subject };
+  const k = keyArgs(attestation, keys);
+  if (!k) return { ok: false };
+  const subject = rverify('verify_provenance_attestation', {
+    attestation,
+    publicKey: k.publicKey,
+    issuerDid: k.issuerDid,
+    config,
+    now: nowArg(opts.now),
+  });
+  return subject ? { ok: true, subject } : { ok: false };
 }
 
 /**
@@ -96,7 +93,7 @@ export function verifyProvenanceAttestation(
  * form of the whole signed attestation (proof included).
  */
 export function provenanceAttestationId(attestation: Record<string, unknown>): string {
-  return 'u' + crypto.createHash('sha256').update(canonicalize(attestation)).digest().toString('base64url');
+  return rcall<string>('provenance_attestation_id', { params: { attestation } });
 }
 
 /**
@@ -112,24 +109,8 @@ export function verifyProvenanceChain(
   opts: { robotDid: string; now?: Date | string }
 ): { ok: boolean; latest?: Record<string, unknown> } {
   if (!Array.isArray(attestations) || attestations.length === 0 || !opts?.robotDid) return { ok: false };
-  let prev: Record<string, unknown> | undefined;
-  let latest: Record<string, unknown> | undefined;
-  for (let i = 0; i < attestations.length; i++) {
-    const att = attestations[i];
-    let at: Date | string | undefined = opts.now;
-    if (i + 1 < attestations.length) {
-      const next = attestations[i + 1].validFrom;
-      if (typeof next !== 'string' || timeNs(next) === null) return { ok: false };
-      at = next;
-    }
-    const res = verifyProvenanceAttestation(att, keys, undefined, { now: at });
-    if (!res.ok || !res.subject || res.subject.id !== opts.robotDid) return { ok: false };
-    if (prev !== undefined) {
-      if (res.subject.supersedes !== provenanceAttestationId(prev)) return { ok: false };
-      if ((timeNs(att.validFrom) as bigint) < (timeNs(prev.validFrom) as bigint)) return { ok: false };
-    }
-    prev = att;
-    latest = res.subject;
-  }
-  return { ok: true, latest };
+  const latest = rverify('verify_provenance_chain', {
+    params: { attestations, publicKeys: keyMap(keys, attestations), robotDid: opts.robotDid, now: nowArg(opts.now) },
+  });
+  return latest ? { ok: true, latest } : { ok: false };
 }

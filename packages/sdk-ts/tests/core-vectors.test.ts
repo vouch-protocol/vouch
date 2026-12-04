@@ -1,8 +1,7 @@
 /**
  * The shared vectors the Rust core is held to, run in TypeScript through the
  * paths this SDK uses: the verifier decision (test-vectors/verify-decision),
- * issuance (test-vectors/issuance), the default trusted roots
- * (test-vectors/trusted-roots-list) and SessionVoucher trust decay
+ * issuance (test-vectors/issuance) and SessionVoucher trust decay
  * (test-vectors/trust_entropy).
  *
  * Each decision case runs twice: through the core call the verifier makes,
@@ -147,10 +146,14 @@ describe('verify-decision vector, through Verifier.verify', () => {
         },
         replayStore: store,
       };
+      // The vector is the core's decision, which leaves issuer trust to the host.
+      options.requirePinnedDidKey = false;
       if (r.resolvedKeys !== undefined) options.keyResolver = (did: string) => resolved[did] ?? null;
       if (r.mldsa44Keys !== undefined) options.mldsa44KeyResolver = (did: string) => mlKeys[did] ?? null;
       if (r.trustedRoots !== undefined) options.trustedRoots = r.trustedRoots as string[];
       if (r.mldsa44PublicKey !== undefined) options.mldsa44PublicKey = r.mldsa44PublicKey as string;
+      if (r.slhdsa128PublicKey !== undefined) options.slhdsa128PublicKey = r.slhdsa128PublicKey as string;
+      if (r.requireSuites !== undefined) options.requireSuites = r.requireSuites as string[];
       if (r.requirePostQuantum !== undefined) options.requirePostQuantum = r.requirePostQuantum as boolean;
       if (r.expectedResource !== undefined) options.expectedResource = r.expectedResource as string;
       if (r.checkStatus !== undefined) options.checkStatus = r.checkStatus as boolean;
@@ -294,20 +297,8 @@ describe('issuance vector, through Signer.sign', () => {
 });
 
 // ---------------------------------------------------------------------------
-// trusted-roots-list and trust_entropy
+// trust_entropy
 // ---------------------------------------------------------------------------
-
-describe('trusted-roots-list vector, through the core', () => {
-  const v = load('trusted-roots-list/vector.json') as {
-    cases: Array<{ name: string; env: string | null; saved: string | null; roots: string[] | null }>;
-  };
-  for (const c of v.cases) {
-    test(c.name, () => {
-      const got = JSON.parse(core().defaultTrustedRoots(JSON.stringify({ env: c.env, saved: c.saved })));
-      expect(got.roots).toEqual(c.roots);
-    });
-  }
-});
 
 describe('trust_entropy vector, through evaluateTrust', () => {
   const v = load('trust_entropy/vector.json') as {

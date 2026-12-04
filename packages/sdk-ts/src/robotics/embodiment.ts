@@ -22,18 +22,24 @@
  * migration are out of scope for the open layer.
  */
 
+import type { RoboticsLimitsSource } from '../core';
 import type { Signer } from '../signer';
-import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
 import { RoboticsError } from './identity';
-import { type Keys, selfAttested, timeNs, verifyBound } from './verify';
-import { lifetimeMs } from '../lifetime';
+import {
+  defined,
+  isoSeconds,
+  keyArgs,
+  nowArg,
+  paramsVerify,
+  rcall,
+  signedBuild,
+  untilOf,
+  wrapAs,
+} from './core-bridge';
+import type { Keys } from './verify';
 
 export const EMBODIMENT_TYPE = 'AgentEmbodimentCredential';
-
-function iso(d: Date): string {
-  return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
 
 // ---------------------------------------------------------------------------
 // Embodiment credential + continuity chain
@@ -48,42 +54,27 @@ export interface BuildEmbodimentOptions {
   validSeconds?: number;
 }
 
-/**
- * Build a signed embodiment credential: the agent `agentDid` authorizes running
- * on `bodyDid`, re-binding to that body's hardware root `bodyHardwareRoot`.
- * Signed by the agent's own persistent key, so the whole continuity chain is
- * signed by one accountable identity. `fromBody` links this embodiment to the
- * body the agent left, forming the chain. `validSeconds`, when given, bounds the
- * active window (used by fork detection).
- */
+/** Build a signed EmbodimentCredential: the agent says it runs in `bodyDid` (laid out by the core). */
 export async function buildEmbodiment(
   agentSigner: Signer,
   opts: BuildEmbodimentOptions
 ): Promise<Record<string, unknown>> {
-  if (!opts.agentDid || !opts.bodyDid || !opts.bodyHardwareRoot) {
-    throw new RoboticsError('agentDid, bodyDid, and bodyHardwareRoot are required');
-  }
   const issued = opts.embodiedAt ?? new Date();
-  const subject: Record<string, unknown> = {
-    id: opts.agentDid,
-    body: opts.bodyDid,
-    bodyHardwareRoot: opts.bodyHardwareRoot,
-  };
-  if (opts.fromBody !== undefined) {
-    subject.fromBody = opts.fromBody;
-  }
-
-  const credential: Record<string, unknown> = {
-    '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-    type: ['VerifiableCredential', EMBODIMENT_TYPE],
-    issuer: opts.agentDid,
-    validFrom: iso(issued),
-    credentialSubject: subject,
-  };
-  if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
-  }
-  return agentSigner.attachProof(credential);
+  return signedBuild(
+    'build_embodiment',
+    agentSigner,
+    {
+      params: defined({
+        agentDid: opts.agentDid,
+        body: opts.bodyDid,
+        bodyHardwareRoot: opts.bodyHardwareRoot,
+        fromBody: opts.fromBody,
+        embodiedAt: isoSeconds(issued),
+        validUntil: untilOf(issued, opts.validSeconds),
+      }),
+    },
+    wrapAs(RoboticsError)
+  );
 }
 
 export interface VerifyEmbodimentOptions {
@@ -93,26 +84,24 @@ export interface VerifyEmbodimentOptions {
 }
 
 /**
- * Verify an embodiment credential: the proof bound to the agent as issuer (a
- * mind authorizes its own embodiment, so the issuer is credentialSubject.id),
- * validFrom present and the window current, and body and bodyHardwareRoot
- * non-empty (and pinned, when `bodyHardwareRoots` is given). Returns
- * { ok, subject }.
+ * Verify an EmbodimentCredential: self-attested by the agent, validFrom present
+ * and current at `now`, naming a body and its hardware root, and (with
+ * `bodyHardwareRoots`) the root pinned for that body. The rules run in the
+ * core.
  */
 export function verifyEmbodiment(
   credential: Record<string, unknown>,
   agentKeys: Keys,
   opts: VerifyEmbodimentOptions = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const r = verifyBound(credential, agentKeys, EMBODIMENT_TYPE, 'from_required', opts.now);
-  if (!selfAttested(r)) return { ok: false };
-  const body = r.subject.body;
-  const root = r.subject.bodyHardwareRoot;
-  if (typeof body !== 'string' || !body || typeof root !== 'string' || !root) return { ok: false };
-  if (opts.bodyHardwareRoots !== undefined && opts.bodyHardwareRoots[body] !== root) {
-    return { ok: false };
-  }
-  return { ok: true, subject: r.subject };
+  const subject = paramsVerify(
+    'verify_embodiment_params',
+    credential,
+    agentKeys,
+    { bodyHardwareRoots: opts.bodyHardwareRoots },
+    opts.now
+  );
+  return subject ? { ok: true, subject } : { ok: false };
 }
 
 export interface VerifyContinuityChainOptions {
@@ -122,47 +111,36 @@ export interface VerifyContinuityChainOptions {
 }
 
 /**
- * Verify an ordered list of embodiment credentials forms a valid continuity
- * chain: every link verifies under the same agent (the persistent mind), each
- * link's `fromBody` matches the previous link's `body`, and (when given) the
- * first `fromBody` is `originBody`. Links start in order; each earlier link
- * must still have been valid when the next one started, and the last link at
- * `now`. The verified links are then checked for forks. Returns
- * { ok, currentBody }.
+ * Verify an agent's continuity chain: every embodiment verifies under the one
+ * agent key (each earlier one at the moment the next began), all name the same
+ * agent, start no earlier than the one before, chain `fromBody` to the body
+ * before, and no two overlap in different bodies. Returns the current body.
+ * The rules run in the core.
  */
 export function verifyContinuityChain(
   embodiments: Array<Record<string, unknown>>,
   agentKeys: Keys,
   opts: VerifyContinuityChainOptions = {}
 ): { ok: boolean; currentBody?: string } {
-  let expectedFrom = opts.originBody;
-  let currentBody: string | undefined = opts.originBody;
-  let agent: string | undefined;
-  let prevStart: bigint | null = null;
-  for (let i = 0; i < embodiments.length; i++) {
-    const embodiment = embodiments[i];
-    let at: Date | string | undefined = opts.now;
-    if (i + 1 < embodiments.length) {
-      const next = embodiments[i + 1].validFrom;
-      if (typeof next !== 'string' || timeNs(next) === null) return { ok: false };
-      at = next;
-    }
-    const { ok, subject } = verifyEmbodiment(embodiment, agentKeys, {
-      bodyHardwareRoots: opts.bodyHardwareRoots,
-      now: at,
+  if (!Array.isArray(embodiments)) return { ok: false };
+  if (embodiments.length === 0) return { ok: true, currentBody: opts.originBody };
+  const k = keyArgs(embodiments[0], agentKeys);
+  if (!k) return { ok: false };
+  try {
+    const r = rcall<{ ok: boolean; currentBody: string | null }>('verify_continuity_chain', {
+      params: defined({
+        embodiments,
+        originBody: opts.originBody,
+        agentDid: k.issuerDid,
+        bodyHardwareRoots: opts.bodyHardwareRoots,
+        now: nowArg(opts.now),
+      }),
+      agentPublicKey: k.publicKey,
     });
-    if (!ok || subject === undefined) return { ok: false };
-    if (agent === undefined) agent = subject.id as string;
-    else if (subject.id !== agent) return { ok: false };
-    const t = timeNs(embodiment.validFrom);
-    if (t === null || (prevStart !== null && t < prevStart)) return { ok: false };
-    prevStart = t;
-    if (expectedFrom !== undefined && subject.fromBody !== expectedFrom) return { ok: false };
-    currentBody = subject.body as string;
-    expectedFrom = currentBody;
+    return r.ok ? { ok: true, currentBody: r.currentBody ?? undefined } : { ok: false };
+  } catch {
+    return { ok: false };
   }
-  if (!checkNoFork(embodiments).ok) return { ok: false };
-  return { ok: true, currentBody };
 }
 
 // ---------------------------------------------------------------------------
@@ -175,56 +153,23 @@ export interface CheckNoForkConflict {
 }
 
 /**
- * Half-open intervals [start, end); a missing end is +infinity. A clean handover
- * sets one window's end to the next window's start, which does not overlap.
- */
-function overlaps(
-  startA: bigint,
-  endA: bigint | undefined,
-  startB: bigint,
-  endB: bigint | undefined
-): boolean {
-  const aBeforeB = endA !== undefined && endA <= startB;
-  const bBeforeA = endB !== undefined && endB <= startA;
-  return !(aBeforeB || bBeforeA);
-}
-
-/**
- * Confirm no two embodiments place the agent in different bodies with
- * overlapping active windows. Each embodiment is active from `validFrom` to
- * `validUntil` (a missing `validUntil` is treated as open-ended). Two
- * embodiments on different bodies whose windows overlap are a fork. Returns
- * { ok, conflict } where conflict, when present, names the two conflicting
- * bodies.
+ * Check that no two embodiments place the agent in different bodies with
+ * overlapping active windows (an open end runs for ever). A malformed
+ * embodiment fails. The core checks the set in one sorted pass.
  */
 export function checkNoFork(
-  embodiments: Array<Record<string, unknown>>
+  embodiments: Array<Record<string, unknown>>,
+  opts: { limits?: RoboticsLimitsSource } = {}
 ): { ok: boolean; conflict?: CheckNoForkConflict } {
-  const windows: Array<{ body: string; start: bigint; end: bigint | undefined }> = [];
-  for (const embodiment of embodiments) {
-    const subject = (embodiment.credentialSubject ?? {}) as Record<string, unknown>;
-    const body = subject.body;
-    const start = timeNs(embodiment.validFrom);
-    if (typeof body !== 'string' || !body || start === null) return { ok: false };
-    // A present end must be a strict time; only an absent end is open-ended.
-    let end: bigint | undefined;
-    if (embodiment.validUntil !== undefined) {
-      const e = timeNs(embodiment.validUntil);
-      if (e === null) return { ok: false };
-      end = e;
-    }
-    windows.push({ body, start, end });
+  if (!Array.isArray(embodiments)) return { ok: false };
+  try {
+    const r = rcall<{ ok: boolean; conflict: CheckNoForkConflict | null }>(
+      'check_no_fork',
+      { params: { embodiments } },
+      opts.limits
+    );
+    return r.conflict ? { ok: r.ok, conflict: r.conflict } : { ok: r.ok };
+  } catch {
+    return { ok: false };
   }
-
-  for (let i = 0; i < windows.length; i++) {
-    const wi = windows[i];
-    for (let j = i + 1; j < windows.length; j++) {
-      const wj = windows[j];
-      if (wi.body === wj.body) continue;
-      if (overlaps(wi.start, wi.end, wj.start, wj.end)) {
-        return { ok: false, conflict: { bodyA: wi.body, bodyB: wj.body } };
-      }
-    }
-  }
-  return { ok: true };
 }

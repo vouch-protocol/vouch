@@ -171,6 +171,9 @@ export async function verifyDelegatedChain(
       trustedRoots: embedsChain(cred) ? trustedRoots : undefined,
       allowDidResolution: opts.allowDidResolution,
       replayStore: false,
+      // The fleet walk itself binds each issuer: the first to a trusted root,
+      // every later one to the delegatee the credential before it names.
+      requirePinnedDidKey: false,
     });
     if (!result.isValid || !result.passport) {
       // The key was pinned from trustedRoots, so nothing can supply the

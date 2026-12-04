@@ -37,6 +37,14 @@ const NOT_UNICODE = 'JCS: the text is not valid Unicode: it holds a lone surroga
  * Canonicalize a JSON-serializable value to a UTF-8 byte sequence per
  * RFC 8785. The output is the canonical form suitable for hashing and
  * signing.
+ *
+ * @example
+ * ```ts
+ * import { canonicalize } from '@vouch-protocol-official/sdk';
+ *
+ * const bytes = canonicalize({ b: 2, a: 1 });
+ * console.log(new TextDecoder().decode(bytes)); // {"a":1,"b":2}
+ * ```
  */
 export function canonicalize(value: unknown): Uint8Array {
     const text = canonicalizeToString(value);

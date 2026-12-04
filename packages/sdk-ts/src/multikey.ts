@@ -10,10 +10,17 @@
  * interop with the Python module is REQUIRED.
  *
  * Supported algorithms (Specification §13.5), by multicodec code:
- *   Ed25519     ed25519-pub    0xed    (32-byte key)
- *   ML-DSA-44   mldsa-44-pub   0x1210  (1312-byte key)
- * and the private-key codes ed25519-priv 0x1300 and mldsa-44-priv 0x1317.
- * Each code is written as an unsigned varint in front of the key bytes.
+ *   Ed25519            ed25519-pub           0xed    (32-byte key)
+ *   ML-DSA-44          mldsa-44-pub          0x1210  (1312-byte key)
+ *   SLH-DSA-SHA2-128s  slhdsa-sha2-128s-pub  0x1220  (32-byte key)
+ * and the private-key codes ed25519-priv 0x1300, mldsa-44-priv 0x1317 and
+ * slhdsa-sha2-128s-priv 0x131d. Each code is written as an unsigned varint in
+ * front of the key bytes.
+ *
+ * An SLH-DSA-SHA2-128s key is written the way the W3C Quantum-Resistant
+ * Cryptosuites draft writes it: base64url without padding, with a leading
+ * 'u'. Each algorithm has one spelling: an Ed25519 or ML-DSA-44 key under
+ * 'u', or an SLH-DSA key under 'z', is refused.
  *
  * {@link decode} reads public keys only. A private-key codec, a key of the
  * wrong length, or an Ed25519 key that is not canonical or has small order is
@@ -41,12 +48,25 @@ export const ED25519_PUB_CODE = 0xed;
 export const ED25519_PRIV_CODE = 0x1300;
 export const MLDSA44_PUB_CODE = 0x1210;
 export const MLDSA44_PRIV_CODE = 0x1317;
+export const SLHDSA128_PUB_CODE = 0x1220;
+export const SLHDSA128_PRIV_CODE = 0x131d;
 
 // Multicodec prefixes: each code as a varint (two bytes for these codes).
 export const ED25519_PUB_PREFIX = multicodecVarint(ED25519_PUB_CODE);
 export const ED25519_PRIV_PREFIX = multicodecVarint(ED25519_PRIV_CODE);
 export const MLDSA44_PUB_PREFIX = multicodecVarint(MLDSA44_PUB_CODE);
 export const MLDSA44_PRIV_PREFIX = multicodecVarint(MLDSA44_PRIV_CODE);
+export const SLHDSA128_PUB_PREFIX = multicodecVarint(SLHDSA128_PUB_CODE);
+export const SLHDSA128_PRIV_PREFIX = multicodecVarint(SLHDSA128_PRIV_CODE);
+
+/** The algorithm name of an SLH-DSA-SHA2-128s key, as {@link decode} reports it. */
+export const SLHDSA128 = 'SLH-DSA-SHA2-128s';
+
+/**
+ * An SLH-DSA-SHA2-128s Multikey after its "u": 34 bytes (the 2-byte prefix
+ * and the 32-byte key) in base64url without padding.
+ */
+const SLHDSA128_BODY = /^[A-Za-z0-9_-]{46}$/;
 
 /** Public-key codecs and the exact raw key length each one carries. */
 const PUBLIC_KEY_CODECS: Array<[Uint8Array, string, number]> = [
@@ -84,11 +104,60 @@ export function encodeMLDSA44Public(rawKey: Uint8Array): string {
 }
 
 /**
- * Decode a Multikey string into algorithm + raw key bytes.
+ * Encode a 32-byte SLH-DSA-SHA2-128s public key as a Multikey string: "u"
+ * plus base64url without padding, as the W3C Quantum-Resistant Cryptosuites
+ * draft writes it.
+ *
+ * @example
+ * ```ts
+ * import { encodeSLHDSA128Public, generateSLHDSA128KeyPair } from '@vouch-protocol-official/sdk';
+ *
+ * const multikey = encodeSLHDSA128Public(generateSLHDSA128KeyPair().publicKey);
+ * console.log(multikey.startsWith('u')); // true
+ * ```
+ */
+export function encodeSLHDSA128Public(rawKey: Uint8Array): string {
+  if (rawKey.length !== 32) {
+    throw new Error(`SLH-DSA-SHA2-128s public key must be 32 bytes, got ${rawKey.length}`);
+  }
+  return 'u' + Buffer.from(concat(SLHDSA128_PUB_PREFIX, rawKey)).toString('base64url');
+}
+
+/**
+ * The key in a u-prefixed (base64url) Multikey body. Only an
+ * SLH-DSA-SHA2-128s public key has this spelling.
+ */
+function decodeSlhDsa128(body: string): { algorithm: string; rawKey: Uint8Array } {
+  if (!SLHDSA128_BODY.test(body)) {
+    throw new Error('a base64url Multikey must be an SLH-DSA-SHA2-128s public key');
+  }
+  const decoded = new Uint8Array(Buffer.from(body, 'base64url'));
+  if (Buffer.from(decoded).toString('base64url') !== body) {
+    throw new Error('Multikey is not canonical base64url');
+  }
+  const hex = [decoded[0], decoded[1]].map(b => b.toString(16).padStart(2, '0')).join('');
+  if (decoded[0] === SLHDSA128_PRIV_PREFIX[0] && decoded[1] === SLHDSA128_PRIV_PREFIX[1]) {
+    throw new Error(`multicodec ${hex} is a private-key codec, not a public key`);
+  }
+  if (decoded[0] !== SLHDSA128_PUB_PREFIX[0] || decoded[1] !== SLHDSA128_PUB_PREFIX[1]) {
+    throw new Error('a base64url Multikey must be an SLH-DSA-SHA2-128s public key');
+  }
+  return { algorithm: SLHDSA128, rawKey: decoded.slice(2) };
+}
+
+/**
+ * Decode a Multikey string into algorithm + raw key bytes. An
+ * SLH-DSA-SHA2-128s key is base64url ("u"); the other two are base58btc
+ * ("z").
  */
 export function decode(multikey: string): { algorithm: string; rawKey: Uint8Array } {
+  if (typeof multikey === 'string' && multikey.startsWith('u')) {
+    return decodeSlhDsa128(multikey.slice(1));
+  }
   if (typeof multikey !== 'string' || !multikey.startsWith('z')) {
-    throw new Error('Multikey must use base58btc encoding (z-prefix)');
+    throw new Error(
+      'Multikey must use base58btc encoding (z-prefix), or base64url (u-prefix) for SLH-DSA'
+    );
   }
   const decoded = b58decode(multikey.slice(1));
   if (decoded.length < 2) throw new Error('Multikey too short');
@@ -107,9 +176,13 @@ export function decode(multikey: string): { algorithm: string; rawKey: Uint8Arra
   const hex = [...prefix].map(b => b.toString(16).padStart(2, '0')).join('');
   if (
     (prefix[0] === ED25519_PRIV_PREFIX[0] && prefix[1] === ED25519_PRIV_PREFIX[1]) ||
-    (prefix[0] === MLDSA44_PRIV_PREFIX[0] && prefix[1] === MLDSA44_PRIV_PREFIX[1])
+    (prefix[0] === MLDSA44_PRIV_PREFIX[0] && prefix[1] === MLDSA44_PRIV_PREFIX[1]) ||
+    (prefix[0] === SLHDSA128_PRIV_PREFIX[0] && prefix[1] === SLHDSA128_PRIV_PREFIX[1])
   ) {
     throw new Error(`multicodec ${hex} is a private-key codec, not a public key`);
+  }
+  if (prefix[0] === SLHDSA128_PUB_PREFIX[0] && prefix[1] === SLHDSA128_PUB_PREFIX[1]) {
+    throw new Error('an SLH-DSA-SHA2-128s Multikey is base64url (u-prefix)');
   }
   throw new Error(`Unknown multicodec prefix: ${hex}`);
 }

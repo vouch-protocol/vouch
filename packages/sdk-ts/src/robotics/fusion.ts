@@ -26,32 +26,32 @@
  * scope for the open layer.
  */
 
-import * as crypto from 'crypto';
-
-import { canonicalize } from '../jcs';
+import { coreMessage } from '../core';
 import type { Signer } from '../signer';
-import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
 import { RoboticsError } from './identity';
-import { type Keys, selfAttested, verifyBound } from './verify';
-import { lifetimeMs } from '../lifetime';
+import {
+  b64,
+  defined,
+  isoSeconds,
+  keyArgs,
+  nowArg,
+  rcall,
+  rverify,
+  signedBuild,
+  untilOf,
+  wrapAs,
+} from './core-bridge';
+import type { Keys } from './verify';
 
 export const FUSED_PERCEPTION_TYPE = 'FusedPerceptionAttestation';
 
-function mb64(b: Uint8Array): string {
-  return 'u' + Buffer.from(b).toString('base64url');
-}
-
-function iso(d: Date): string {
-  return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
-
-/** Return the multibase (base64url) SHA-256 of a raw fused output. */
+/** Multibase SHA-256 of a raw fused output (computed by the core). */
 export function hashFusedOutput(output: Uint8Array): string {
   if (!(output instanceof Uint8Array) && !Buffer.isBuffer(output)) {
     throw new RoboticsError('output must be bytes');
   }
-  return mb64(crypto.createHash('sha256').update(Buffer.from(output)).digest());
+  return rcall<string>('hash_fused_output', { output: b64(output) });
 }
 
 /** Input-digest version 1: SHA-256 over the hashes joined by "\n". */
@@ -60,31 +60,19 @@ export const INPUTS_DIGEST_V1 = '1';
 export const INPUTS_DIGEST_V2 = '2';
 
 /**
- * Deterministic multibase digest over an ordered list of input frame hashes,
- * version 2 by default. It commits to the exact inputs and their order.
- * Version 1 refuses a hash containing "\n" (two lists could otherwise share a
- * digest).
+ * The deterministic digest over an ordered list of input frame hashes: version
+ * "2" (default) hashes their JCS array, version "1" (legacy) their newline
+ * join. Computed by the core.
  */
 export function fusionInputsDigest(inputFrameHashes: string[], version: string = INPUTS_DIGEST_V2): string {
   if (!Array.isArray(inputFrameHashes) || inputFrameHashes.length === 0) {
     throw new RoboticsError('inputFrameHashes must be a non-empty list');
   }
-  for (const h of inputFrameHashes) {
-    if (!h || typeof h !== 'string') {
-      throw new RoboticsError('each input frame hash must be a non-empty string');
-    }
+  try {
+    return rcall<string>('fusion_inputs_digest', { params: { inputFrameHashes, version } });
+  } catch (e) {
+    throw new RoboticsError(coreMessage(e));
   }
-  if (version === INPUTS_DIGEST_V2) {
-    return mb64(crypto.createHash('sha256').update(Buffer.from(canonicalize(inputFrameHashes))).digest());
-  }
-  if (version === INPUTS_DIGEST_V1) {
-    if (inputFrameHashes.some((h) => h.includes('\n'))) {
-      throw new RoboticsError('a version 1 input digest cannot carry a hash containing a newline');
-    }
-    const joined = Buffer.from(inputFrameHashes.join('\n'), 'utf-8');
-    return mb64(crypto.createHash('sha256').update(joined).digest());
-  }
-  throw new RoboticsError(`unknown inputs digest version ${JSON.stringify(version)}`);
 }
 
 export interface BuildFusedAttestationOptions {
@@ -98,118 +86,63 @@ export interface BuildFusedAttestationOptions {
   validFrom?: Date;
 }
 
-/**
- * Build a signed FusedPerceptionAttestation: the robot attests that a fused
- * output was produced by `fusionMethod` from the frames named in
- * `inputFrameHashes`. Provide either the raw `fusedOutput` (it is hashed) or a
- * precomputed `fusedOutputHash`. The attestation carries a digest over the
- * ordered inputs, so the set of inputs is tamper-evident.
- */
+/** Build a signed FusedPerceptionAttestation (checked and laid out by the core). */
 export async function buildFusedAttestation(
   signer: Signer,
   opts: BuildFusedAttestationOptions
 ): Promise<Record<string, unknown>> {
-  if (!opts.robotDid) {
-    throw new RoboticsError('robotDid is required');
+  if (opts.fusedOutput !== undefined && !(opts.fusedOutput instanceof Uint8Array)) {
+    throw new RoboticsError('output must be bytes');
   }
-  if (!opts.fusionMethod) {
-    throw new RoboticsError('fusionMethod is required');
-  }
-  if (!opts.inputFrameHashes || opts.inputFrameHashes.length === 0) {
-    throw new RoboticsError('inputFrameHashes must be a non-empty list');
-  }
-  if (opts.fusedOutput !== undefined && opts.fusedOutputHash !== undefined) {
-    throw new RoboticsError('provide either fusedOutput or fusedOutputHash, not both');
-  }
-  let fusedOutputHash = opts.fusedOutputHash;
-  if (opts.fusedOutput !== undefined) {
-    fusedOutputHash = hashFusedOutput(opts.fusedOutput);
-  }
-  if (!fusedOutputHash) {
-    throw new RoboticsError('fusedOutput or fusedOutputHash is required');
-  }
-
   const issued = opts.validFrom ?? new Date();
-  const captured = opts.capturedAt ?? issued;
-  const subject: Record<string, unknown> = {
-    id: opts.robotDid,
-    fusionMethod: opts.fusionMethod,
-    fusedOutputHash,
-    inputFrameHashes: [...opts.inputFrameHashes],
-    inputsDigest: fusionInputsDigest(opts.inputFrameHashes),
-    inputsDigestVersion: INPUTS_DIGEST_V2,
-    capturedAt: iso(captured),
-  };
-
-  const credential: Record<string, unknown> = {
-    '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-    type: ['VerifiableCredential', FUSED_PERCEPTION_TYPE],
-    issuer: opts.robotDid,
-    validFrom: iso(issued),
-    credentialSubject: subject,
-  };
-  if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
-  }
-  return signer.attachProof(credential);
+  return signedBuild(
+    'build_fused_attestation',
+    signer,
+    {
+      params: defined({
+        robotDid: opts.robotDid,
+        fusionMethod: opts.fusionMethod,
+        inputFrameHashes: opts.inputFrameHashes,
+        fusedOutputMb:
+          opts.fusedOutput !== undefined ? 'u' + Buffer.from(opts.fusedOutput).toString('base64url') : undefined,
+        fusedOutputHash: opts.fusedOutputHash,
+        capturedAt: isoSeconds(opts.capturedAt ?? issued),
+        validFrom: isoSeconds(issued),
+        validUntil: untilOf(issued, opts.validSeconds),
+      }),
+    },
+    wrapAs(RoboticsError)
+  );
 }
 
 /**
- * Verify a FusedPerceptionAttestation: the proof bound to the robot as issuer
- * (who must also be credentialSubject.id), validFrom present and the window
- * current at `now`, the digest over the listed inputs under the stated
- * `inputsDigestVersion` (absent = "1") reproduces `inputsDigest`, and, when the
- * raw `fusedOutput` is supplied, its hash reproduces `fusedOutputHash`.
- * Returns { ok, subject }.
+ * Verify a FusedPerceptionAttestation: self-attested by the robot, validFrom
+ * present and current at `now`, the inputs digest recomputed over the named
+ * inputs, and (with `fusedOutput`) the output hashing to the attested value.
+ * The rules run in the core.
  */
 export function verifyFusedAttestation(
   credential: Record<string, unknown>,
   keys: Keys,
   opts: { fusedOutput?: Uint8Array; now?: Date | string } = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const r = verifyBound(credential, keys, FUSED_PERCEPTION_TYPE, 'from_required', opts.now);
-  if (!selfAttested(r)) return { ok: false };
-  const subject = r.subject;
-  const inputs = subject.inputFrameHashes;
-  if (
-    typeof subject.fusedOutputHash !== 'string' ||
-    !subject.fusedOutputHash ||
-    !Array.isArray(inputs) ||
-    inputs.length === 0 ||
-    !inputs.every((x) => typeof x === 'string')
-  ) {
-    return { ok: false };
-  }
-  let version = INPUTS_DIGEST_V1;
-  if (subject.inputsDigestVersion !== undefined) {
-    if (subject.inputsDigestVersion !== INPUTS_DIGEST_V1 && subject.inputsDigestVersion !== INPUTS_DIGEST_V2) {
-      return { ok: false };
-    }
-    version = subject.inputsDigestVersion;
-  }
-  try {
-    if (fusionInputsDigest(inputs as string[], version) !== subject.inputsDigest) return { ok: false };
-  } catch (e) {
-    if (e instanceof RoboticsError) return { ok: false };
-    throw e;
-  }
-  if (opts.fusedOutput !== undefined) {
-    try {
-      if (hashFusedOutput(opts.fusedOutput) !== subject.fusedOutputHash) return { ok: false };
-    } catch (e) {
-      if (e instanceof RoboticsError) return { ok: false };
-      throw e;
-    }
-  }
-  return { ok: true, subject };
+  const k = keyArgs(credential, keys);
+  if (!k) return { ok: false };
+  if (opts.fusedOutput !== undefined && !(opts.fusedOutput instanceof Uint8Array)) return { ok: false };
+  const subject = rverify('verify_fused_attestation', {
+    credential,
+    publicKey: k.publicKey,
+    issuerDid: k.issuerDid,
+    fusedOutputMb:
+      opts.fusedOutput !== undefined ? 'u' + Buffer.from(opts.fusedOutput).toString('base64url') : undefined,
+    now: nowArg(opts.now),
+  });
+  return subject ? { ok: true, subject } : { ok: false };
 }
 
 /**
- * Confirm every input frame the attestation names was actually recorded in the
- * robot's perception log. Returns { ok, missing }, where `missing` lists the
- * input frame hashes that do not appear as a recorded frame, so a dropped or
- * substituted fused input is named rather than hidden. A missing or empty input
- * list is malformed and fails closed.
+ * Confirm every input frame the attestation names was recorded in the robot's
+ * perception log. Returns `{ok, missing}`. Checked by the core.
  */
 export function verifyFusionInputs(
   credential: Record<string, unknown>,
@@ -218,16 +151,9 @@ export function verifyFusionInputs(
   if (!credential || typeof credential !== 'object' || !Array.isArray(logEntries)) {
     return { ok: false, missing: [] };
   }
-  const recorded = new Set<string>();
-  for (const e of logEntries) {
-    const fh = e && typeof e === 'object' ? e.frameHash : undefined;
-    if (typeof fh === 'string' && fh) recorded.add(fh);
+  try {
+    return rcall('verify_fusion_inputs', { params: { credential, logEntries } });
+  } catch {
+    return { ok: false, missing: [] };
   }
-  const subject = (credential.credentialSubject ?? {}) as Record<string, unknown>;
-  const inputs = subject.inputFrameHashes;
-  if (!Array.isArray(inputs) || inputs.length === 0) return { ok: false, missing: [] };
-  const missing = inputs
-    .filter((h) => !(typeof h === 'string' && recorded.has(h)))
-    .map((h) => (typeof h === 'string' ? h : JSON.stringify(h)));
-  return { ok: missing.length === 0, missing };
 }

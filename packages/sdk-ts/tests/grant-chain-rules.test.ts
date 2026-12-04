@@ -207,8 +207,15 @@ describe("the verified credential's own binding fields", () => {
   }
 
   test('a sub-grant alone verifies and its passport names the parent', async () => {
+    // With roots named, a digest is not a chain: from a non-root the full
+    // verifiers refuse it like any credential without one (the grant chain
+    // is checked apart). The chain check and the shape check pass it.
     const reasons = await everyPath(g2, p.a, [p.root.did]);
-    expect(values(reasons), JSON.stringify(reasons)).toEqual(new Set([null]));
+    expect(reasons.verifyDelegationChain).toBe(null);
+    expect(reasons.checkStructureOnly).toBe(null);
+    for (const name of ['Verifier.verify', 'checkVouchCredential', 'verify']) {
+      expect((reasons as Record<string, unknown>)[name], name).toBe('delegation_chain_required');
+    }
     const outcome = await Verifier.verify(g2, p.a.multikey, 30, { replayStore: false });
     expect(outcome.passport!.parentGrantDigest).toBe(grantDigest(g1));
     // Not a sub-grant: a root grant, and a credential with a chain.

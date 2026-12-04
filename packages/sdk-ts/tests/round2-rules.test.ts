@@ -17,7 +17,8 @@ import { describe, expect, it } from 'vitest';
 
 import { validateChainJson } from '../src/attenuation';
 import { buildProof } from '../src/data-integrity';
-import { buildDualProof, buildHybridProof, generateMLDSA44KeyPair } from '../src/data-integrity-hybrid';
+import { buildDualProof, generateMLDSA44KeyPair } from '../src/data-integrity-hybrid';
+import { buildCompositeProof } from './composite-helper';
 import { encodeEd25519Public } from '../src/multikey';
 import { buildStatusListCredential, buildStatusListEntry, checkCredentialStatus, StatusList, verifyStatus } from '../src/status-list';
 import {
@@ -34,7 +35,8 @@ type Obj = Record<string, unknown>;
 const NOW = new Date('2026-06-01T00:02:00Z');
 const FROM = '2026-06-01T00:00:00Z';
 const UNTIL = '2026-06-01T00:05:00Z';
-const base = { now: NOW, allowDidResolution: false, replayStore: false as const };
+// These tests check other rules, so the caller vouches for the did:key issuers.
+const base = { now: NOW, allowDidResolution: false, replayStore: false as const, requirePinnedDidKey: false };
 
 interface Key {
   priv: crypto.KeyObject;
@@ -141,7 +143,7 @@ describe('round 3', () => {
 
   it('only false turns replay protection off; null means the default; anything else is an error', async () => {
     const c = sign(unsigned(k.didKey), k);
-    const o = { now: NOW, allowDidResolution: false };
+    const o = { now: NOW, allowDidResolution: false, requirePinnedDidKey: false };
     expect((await verify(c, undefined, { ...o, replayStore: null })).isValid).toBe(true);
     expect((await verify(c, undefined, { ...o, replayStore: null })).error).toBe('this credential was already used');
     expect((await verify(c, undefined, { ...o, replayStore: false })).isValid).toBe(true);
@@ -281,10 +283,10 @@ describe('D32 grant proofs', () => {
     expect(await verifyDelegationChain(chain(root, leaf, dual), { ...known, requirePostQuantum: true })).toBeNull();
   });
 
-  it('an earlier composite grant is refused, even when its ML-DSA-44 key is known', async () => {
+  it('a valid composite grant is refused, even when its ML-DSA-44 key is known', async () => {
     const composite = {
       ...grantDoc,
-      proof: buildHybridProof(grantDoc, {
+      proof: buildCompositeProof(grantDoc, {
         ed25519PrivateKey: root.priv,
         mldsa44SecretKey: ml.secretKey,
         verificationMethod: `${root.didKey}#key-1`,

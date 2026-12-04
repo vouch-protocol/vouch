@@ -14,10 +14,12 @@
 import * as crypto from 'crypto';
 
 import { canonicalize } from '../jcs';
-import { decode, encodeEd25519Public } from '../multikey';
+import { encodeEd25519Public } from '../multikey';
 import type { Signer } from '../signer';
 
-import { type Keys, resolveIssuerKey, selfAttested, verifyBound } from './verify';
+import { coreMessage } from '../core';
+import { defined, keyArgs, nowArg, rverify, signedBuild } from './core-bridge';
+import type { Keys } from './verify';
 import { lifetimeMs } from '../lifetime';
 
 export const VC_CONTEXT_V2 = 'https://www.w3.org/ns/credentials/v2';
@@ -28,7 +30,6 @@ export class RoboticsError extends Error {}
 
 // Node needs DER-wrapped keys; raw Ed25519 keys get these fixed prefixes.
 const PKCS8_ED25519_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
-const SPKI_ED25519_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 
 function privKeyFromSeed(seed: Uint8Array): crypto.KeyObject {
   if (seed.length !== 32) throw new RoboticsError('Ed25519 seed must be 32 bytes');
@@ -36,14 +37,6 @@ function privKeyFromSeed(seed: Uint8Array): crypto.KeyObject {
     key: Buffer.concat([PKCS8_ED25519_PREFIX, Buffer.from(seed)]),
     format: 'der',
     type: 'pkcs8',
-  });
-}
-
-function pubKeyFromRaw(raw: Uint8Array): crypto.KeyObject {
-  return crypto.createPublicKey({
-    key: Buffer.concat([SPKI_ED25519_PREFIX, Buffer.from(raw)]),
-    format: 'der',
-    type: 'spki',
   });
 }
 
@@ -55,11 +48,6 @@ function rawPublicOf(key: crypto.KeyObject): Uint8Array {
 
 function mb64(b: Uint8Array): string {
   return 'u' + Buffer.from(b).toString('base64url');
-}
-
-function unmb64(s: string): Uint8Array {
-  if (!s.startsWith('u')) throw new RoboticsError("expected multibase 'u' prefix");
-  return new Uint8Array(Buffer.from(s.slice(1), 'base64url'));
 }
 
 /** Canonical bytes the hardware root signs to bind the identity key. */
@@ -138,33 +126,28 @@ export async function mintRobotIdentity(
   const robotDid = robotSigner.getDid();
   const robotKeyMb = await robotSigner.getPublicKeyMultikey();
   const attestation = root.sign(bindingBytes(robotDid, robotKeyMb));
-
   const issued = opts.validFrom ?? new Date();
-  const subject: Record<string, unknown> = {
-    id: robotDid,
-    make: opts.make,
-    model: opts.model,
-    serial: opts.serial,
-    hardwareRoot: {
-      kind: root.kind,
-      publicKeyMultibase: root.publicKeyMultibase(),
-      attestation: mb64(attestation),
+  return signedBuild(
+    'mint_robot_identity',
+    robotSigner,
+    {
+      params: defined({
+        robotDid,
+        make: opts.make,
+        model: opts.model,
+        serial: opts.serial,
+        owner: opts.owner,
+        rootKind: root.kind,
+        rootPublicMultibase: root.publicKeyMultibase(),
+        attestation: mb64(attestation),
+        lifecycle: opts.lifecycle,
+        validFrom: iso(issued),
+        validUntil:
+          opts.validSeconds !== undefined ? iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds))) : undefined,
+      }),
     },
-    lifecycle: opts.lifecycle ?? [{ event: 'commissioned', timestamp: iso(issued) }],
-  };
-  if (opts.owner !== undefined) subject.owner = opts.owner;
-
-  const credential: Record<string, unknown> = {
-    '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-    type: ['VerifiableCredential', ROBOT_IDENTITY_TYPE],
-    issuer: robotDid,
-    validFrom: iso(issued),
-    credentialSubject: subject,
-  };
-  if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
-  }
-  return robotSigner.attachProof(credential);
+    (e) => new RoboticsError(coreMessage(e))
+  );
 }
 
 /**
@@ -173,37 +156,28 @@ export async function mintRobotIdentity(
  * current at `now`, AND the hardware-root attestation binding the robot key to
  * the hardware. `robotKeys` is a `{robotDid: key}` source (or, for a did:key
  * robot, the bare key). When `hardwareRootKey` is given, the credential's
- * hardware-root key must be exactly that key.
+ * hardware-root key must be exactly that key. The rules run in the core.
  */
 export function verifyRobotIdentity(
   credential: Record<string, unknown>,
   robotKeys: Keys,
   opts: { hardwareRootKey?: Uint8Array; now?: Date | string } = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const r = verifyBound(credential, robotKeys, ROBOT_IDENTITY_TYPE, 'from_required', opts.now);
-  if (!selfAttested(r)) return { ok: false };
-  const resolved = resolveIssuerKey(r.issuer, robotKeys, { issuerDid: r.issuer });
-  if ('reason' in resolved) return { ok: false };
-  const subject = r.subject;
-  const hw = (subject.hardwareRoot ?? {}) as Record<string, unknown>;
-  const hwMb = hw.publicKeyMultibase;
-  const attestation = hw.attestation;
-  if (typeof hwMb !== 'string' || typeof attestation !== 'string') return { ok: false };
-  try {
-    const { algorithm, rawKey } = decode(hwMb);
-    if (algorithm !== 'Ed25519' || rawKey.length !== 32) return { ok: false };
-    if (opts.hardwareRootKey !== undefined && !Buffer.from(opts.hardwareRootKey).equals(Buffer.from(rawKey))) {
-      return { ok: false };
-    }
-    const hwPub = pubKeyFromRaw(rawKey);
-    const robotKeyMb = encodeEd25519Public(resolved.key);
-    const binding = bindingBytes(r.issuer, robotKeyMb);
-    const ok = crypto.verify(null, Buffer.from(binding), hwPub, Buffer.from(unmb64(attestation)));
-    if (!ok) return { ok: false };
-  } catch {
-    return { ok: false };
+  const k = keyArgs(credential, robotKeys);
+  if (!k) return { ok: false };
+  let hardwareRootMb: string | undefined;
+  if (opts.hardwareRootKey !== undefined) {
+    if (!(opts.hardwareRootKey instanceof Uint8Array) || opts.hardwareRootKey.length !== 32) return { ok: false };
+    hardwareRootMb = encodeEd25519Public(opts.hardwareRootKey);
   }
-  return { ok: true, subject };
+  const subject = rverify('verify_robot_identity', {
+    credential,
+    robotPub: k.publicKey,
+    issuerDid: k.issuerDid,
+    hardwareRootMb,
+    now: nowArg(opts.now),
+  });
+  return subject ? { ok: true, subject } : { ok: false };
 }
 
 /** Build a lifecycle history entry. */

@@ -103,7 +103,7 @@ function plain(value: unknown): unknown {
 
 /** Ask the core; its refusal is thrown as the reference raises it. */
 function rule<T>(fn: string, args: Obj): T {
-  const answer = JSON.parse(core().grantChainRules(JSON.stringify({ fn, ...args }))) as {
+  const answer = JSON.parse(core().grantChainRules(toJsonText({ fn, ...args }))) as {
     ok?: T;
     error?: string;
     kind?: string;
@@ -132,6 +132,18 @@ function plainList(values: readonly unknown[], what: string): unknown[] {
  * @returns the digest string: "u" and 46 base64url characters.
  * @throws GrantDigestError the grant is not a JSON object, or it is not plain
  *   JSON, so it has no JCS form.
+ *
+ * @example
+ * ```ts
+ * import { Agent, grantDigest } from '@vouch-protocol-official/sdk';
+ *
+ * const root = await Agent.create(undefined, { persist: false });
+ * const helper = await Agent.create(undefined, { persist: false });
+ * const grant = await root.delegate({
+ *   action: 'read', target: 'reports-api', resource: 'reports', to: helper.did,
+ * });
+ * console.log(grantDigest(grant).startsWith('u')); // true
+ * ```
  */
 export function grantDigest(grant: unknown): string {
   if (grant === null || typeof grant !== 'object' || Array.isArray(grant)) {
@@ -378,6 +390,21 @@ export function chainCapability(grants: readonly Obj[], includeTime = true): Obj
  *   rule of {@link checkGrantChain}.
  * @throws TypeError `parent` is neither a grant nor a grant chain, or `grant`
  *   is not an object.
+ *
+ * @example
+ * ```ts
+ * import { Agent, grantChain } from '@vouch-protocol-official/sdk';
+ *
+ * const root = await Agent.create(undefined, { persist: false });
+ * const manager = await Agent.create(undefined, { persist: false });
+ * const worker = await Agent.create(undefined, { persist: false });
+ * const reports = 'https://files.example.com/reports';
+ * const grant = await root.delegate({ action: 'read', target: 'files', resource: reports, to: manager.did });
+ * const sub = await manager.delegate({
+ *   action: 'read', target: 'files', resource: `${reports}/2026`, to: worker.did, parentCredential: grant,
+ * });
+ * console.log(grantChain(grant, sub).length); // 2
+ * ```
  */
 export function grantChain<T extends object>(parent: T | readonly T[], grant: T): T[] {
   const p = plain(parent);

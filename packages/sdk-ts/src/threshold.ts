@@ -42,6 +42,7 @@
 import { core as loadCore, type CoreModule } from './core';
 import { encodeEd25519Public } from './multikey';
 
+/** A threshold signing step was given something it cannot use. */
 export class ThresholdError extends Error {}
 
 /** One participant's share of a threshold key. Secret; keep it only on the participant it was issued to. */

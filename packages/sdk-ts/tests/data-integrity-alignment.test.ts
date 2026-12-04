@@ -354,7 +354,7 @@ describe('dual proof set (eddsa-jcs-2022 + mldsa44-jcs-2024)', () => {
     expect(verifyDualProof(stripped, k.publicKey, ml.publicKey)).toBe(false);
   });
 
-  it('ignores an unrecognized extra proof but still verifies the known members', () => {
+  it('refuses a set that carries a proof of an unrecognized cryptosuite', () => {
     const k = makeKeys();
     const ml = generateMLDSA44KeyPair();
     const signed = signDual(sampleCredential(), {
@@ -365,8 +365,8 @@ describe('dual proof set (eddsa-jcs-2022 + mldsa44-jcs-2024)', () => {
       created: new Date('2026-04-26T10:00:00Z'),
     });
     const proofs = signed.proof as Record<string, unknown>[];
-    // A future cryptosuite added alongside the known members must not break a
-    // verifier that predates it: the set still verifies on its known members.
+    // A proof set is exactly the proofs a verifier knows: a member of any
+    // other cryptosuite makes the array something else, and it is refused.
     const withUnknown = {
       ...signed,
       proof: [
@@ -374,9 +374,10 @@ describe('dual proof set (eddsa-jcs-2022 + mldsa44-jcs-2024)', () => {
         { ...proofs[0], cryptosuite: 'some-unregistered-suite-2030' },
       ],
     };
-    expect(verifyDualProof(withUnknown, k.publicKey, ml.publicKey)).toBe(true);
+    expect(verifyDualProof(signed, k.publicKey, ml.publicKey)).toBe(true);
+    expect(verifyDualProof(withUnknown, k.publicKey, ml.publicKey)).toBe(false);
 
-    // But the unknown proof cannot substitute for a missing known member.
+    // And the unknown proof cannot substitute for a missing known member.
     const edOnlyPlusUnknown = {
       ...signed,
       proof: [

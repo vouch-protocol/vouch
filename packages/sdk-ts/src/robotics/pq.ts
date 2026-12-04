@@ -11,9 +11,11 @@
  *
  *   - signPq: attach a post-quantum proof set to a robot credential.
  *   - verifyRobotCredential: verify a robot credential whether it carries a
- *     classical proof, a proof set, or the pre-alignment composite proof,
- *     auto-detected from the proof, so a fleet can move to PQ gradually without
- *     breaking the credentials already in the field.
+ *     classical proof or a proof set, auto-detected from the proof, so a
+ *     fleet can move to PQ gradually without breaking the classical
+ *     credentials already in the field. The earlier composite proof
+ *     (`hybrid-eddsa-mldsa44-jcs-2026`) is refused by every verifier as of
+ *     4.0; issue such credentials again as a proof set (migrateToPq).
  *   - migrateToPq: re-sign a fielded robot's classical credential under PQ.
  *
  * This is the open layer: post-quantum signing, backward-compatible
@@ -24,39 +26,18 @@
 
 import * as crypto from 'crypto';
 
-import {
-  CRYPTOSUITE_ID as CLASSICAL_CRYPTOSUITE_ID,
-  ed25519PublicKeyFromRaw,
-  verifyProof,
-} from '../data-integrity';
-import {
-  HYBRID_CRYPTOSUITE_ID,
-  MLDSA44_CRYPTOSUITE_ID,
-  hybridVerificationMethodPair,
-  isMlDsaCryptosuite,
-  verifyDualProof,
-  verifyHybridProof,
-} from '../data-integrity-hybrid';
+import { CRYPTOSUITE_ID as CLASSICAL_CRYPTOSUITE_ID } from '../data-integrity';
+import { MLDSA44_CRYPTOSUITE_ID, hybridVerificationMethodPair } from '../data-integrity-hybrid';
 import { decode as decodeMultikey } from '../multikey';
 import type { Signer } from '../signer';
 
 import { RoboticsError } from './identity';
-import {
-  type Keys,
-  inputTooLarge,
-  issuerId,
-  nowNs,
-  proofUnboundReason,
-  resolveIssuerKey,
-  verifyRoboticsCredential,
-  windowReason,
-} from './verify';
+import { b64, keyArgs, nowArg, rbool, rcall } from './core-bridge';
+import { type Keys, issuerId, rawOf } from './verify';
 
 export const CLASSICAL_CRYPTOSUITE = CLASSICAL_CRYPTOSUITE_ID;
 /** The post-quantum member of the proof set robot credentials now carry. */
 export const PQ_CRYPTOSUITE = MLDSA44_CRYPTOSUITE_ID;
-/** The pre-alignment composite cryptosuite, accepted on verification only. */
-export const HYBRID_CRYPTOSUITE = HYBRID_CRYPTOSUITE_ID;
 
 /**
  * Coerce an Ed25519 public key into a Node KeyObject. Accepts a KeyObject as-is,
@@ -131,51 +112,27 @@ export async function signPq(
     if (k !== 'proof') body[k] = v;
   }
   const vms = pqVerificationMethods(body, signer);
+  // A robot credential's proof set is the Ed25519 and ML-DSA-44 pair.
   return signer.attachProofHybrid(body, {
     ed25519VerificationMethod: vms.ed25519,
     mldsa44VerificationMethod: vms.mldsa44,
+    suites: [MLDSA44_CRYPTOSUITE_ID],
   });
 }
 
-/**
- * Return true if `credential` carries a post-quantum proof, in either shape:
- * a `proof` ARRAY holding an ML-DSA-44 proof, or the pre-alignment composite
- * proof object.
- */
+/** True when the credential carries a post-quantum proof (decided by the core). */
 export function isPq(credential: Record<string, unknown>): boolean {
-  const proof = credential.proof;
-  if (Array.isArray(proof)) {
-    return proof.some((p) =>
-      isMlDsaCryptosuite((p as Record<string, unknown> | null)?.cryptosuite)
-    );
+  try {
+    return rcall<boolean>('is_pq', { credential });
+  } catch {
+    return false;
   }
-  if (proof && typeof proof === 'object') {
-    return (proof as Record<string, unknown>).cryptosuite === HYBRID_CRYPTOSUITE;
-  }
-  return false;
 }
 
 /**
- * Verify a post-quantum robot credential in whichever shape it carries: a proof
- * set goes to the dual verifier, a composite proof object to the composite
- * verifier. Both the Ed25519 and the ML-DSA-44 signature must validate in
- * either shape, and no proof present in a set is ever skipped.
- */
-function verifyPqEitherShape(
-  credential: Record<string, unknown>,
-  ed25519PublicKey: crypto.KeyObject,
-  mldsa44PublicKey: Uint8Array
-): boolean {
-  if (Array.isArray(credential.proof)) {
-    return verifyDualProof(credential, ed25519PublicKey, mldsa44PublicKey);
-  }
-  return verifyHybridProof(credential, ed25519PublicKey, mldsa44PublicKey);
-}
-
-/**
- * Verify a post-quantum robot credential. Both the Ed25519 and the ML-DSA-44
- * signature must validate. `mldsa44PublicKey` is raw bytes or a Multikey
- * string.
+ * Verify a post-quantum credential under an Ed25519 key and an ML-DSA-44 key:
+ * both proofs of the proof set must verify. One proof object is refused, the
+ * earlier composite proof included. The core verifies.
  */
 export function verifyPq(
   credential: Record<string, unknown>,
@@ -190,11 +147,9 @@ export function verifyPq(
   } catch {
     return false;
   }
-  try {
-    return verifyPqEitherShape(credential, resolvedEd, resolvedMl);
-  } catch {
-    return false;
-  }
+  const raw = rawOf(resolvedEd);
+  if (!raw) return false;
+  return rbool('verify_pq', { credential, ed25519Public: b64(raw), mldsa44Public: b64(resolvedMl) });
 }
 
 export interface VerifyRobotCredentialOptions {
@@ -206,13 +161,11 @@ export interface VerifyRobotCredentialOptions {
 }
 
 /**
- * Verify a robot credential whether it carries a classical proof, a
- * post-quantum proof set, or the pre-alignment composite proof, auto-detected
- * from the proof, with every proof bound to the issuer (assertionMethod, a
- * verificationMethod on the issuer DID, the Ed25519 key resolved for the issuer
- * from `edKeys`) and any present window current. A post-quantum credential
- * REQUIRES `mldsa44PublicKey`; supplying one for a classical credential refuses
- * it, so a stripped proof set cannot pass as classical.
+ * The backward-compatible robot credential check a fleet uses while migrating
+ * to post-quantum: a classical credential verifies under its issuer's Ed25519
+ * key (and is refused when an ML-DSA-44 key is supplied), a post-quantum one
+ * needs both keys. Every proof is bound to the issuer and present bounds hold
+ * at `now`. The rules run in the core.
  */
 export function verifyRobotCredential(
   credential: Record<string, unknown>,
@@ -220,42 +173,37 @@ export function verifyRobotCredential(
   opts: VerifyRobotCredentialOptions = {}
 ): boolean {
   if (credential === null || typeof credential !== 'object' || Array.isArray(credential)) return false;
-  if (!isPq(credential)) {
-    if (opts.mldsa44PublicKey !== undefined) return false;
-    return verifyRoboticsCredential(credential, edKeys, opts.expectedType ?? null, {
-      window: 'if_present',
-      now: opts.now,
-    }).ok;
-  }
-  if (opts.mldsa44PublicKey === undefined) return false;
   const issuer = issuerId(credential.issuer);
-  if (issuer === null || !issuer.startsWith('did:')) return false;
-  if (inputTooLarge(credential) !== null) return false;
-  const t = credential.type;
-  const types = typeof t === 'string' ? [t] : Array.isArray(t) && t.every((x) => typeof x === 'string') ? t : null;
-  if (types === null) return false;
-  if (opts.expectedType !== undefined && !types.includes(opts.expectedType)) return false;
-  const proof = credential.proof;
-  const members = Array.isArray(proof) ? proof : [proof];
-  if (members.length === 0 || members.some((m) => proofUnboundReason(m, issuer) !== null)) return false;
-  let now: bigint;
-  try {
-    now = nowNs(opts.now);
-  } catch {
-    return false;
-  }
-  if (windowReason(credential, 'if_present', now) !== null) return false;
-  const resolved = resolveIssuerKey(issuer, edKeys);
-  if ('reason' in resolved) return false;
+  const k = keyArgs(credential, edKeys);
+  if (!k) return false;
+  let ml: Uint8Array | undefined;
   const source = opts.mldsa44PublicKey;
-  let ml: Uint8Array | string | undefined;
-  if (source instanceof Uint8Array || typeof source === 'string') ml = source;
-  else if (source && Object.prototype.hasOwnProperty.call(source, issuer)) {
-    // A {did: key} map (as Python accepts) contributes its issuer's entry.
-    ml = source[issuer];
+  if (source !== undefined) {
+    let picked: Uint8Array | string | undefined;
+    if (source instanceof Uint8Array || typeof source === 'string') picked = source;
+    else if (source && issuer !== null && Object.prototype.hasOwnProperty.call(source, issuer)) {
+      // A {did: key} map (as Python accepts) contributes its issuer's entry.
+      picked = source[issuer];
+    }
+    if (picked === undefined) return false;
+    try {
+      ml = coerceMldsa44Public(picked);
+    } catch {
+      return false;
+    }
   }
-  if (ml === undefined) return false;
-  return verifyPq(credential, ed25519PublicKeyFromRaw(resolved.key), ml);
+  if (opts.expectedType !== undefined) {
+    const t = credential.type;
+    const types = typeof t === 'string' ? [t] : Array.isArray(t) ? t : [];
+    if (!types.includes(opts.expectedType)) return false;
+  }
+  return rbool('verify_robot_credential', {
+    credential,
+    ed25519Public: k.publicKey,
+    mldsa44Public: ml !== undefined ? b64(ml) : undefined,
+    issuerDid: k.issuerDid,
+    now: nowArg(opts.now),
+  });
 }
 
 /**

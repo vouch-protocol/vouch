@@ -15,6 +15,21 @@ import type { CredentialVerificationResult } from './types';
 import type { DelegationLink, Intent, VouchCredential } from './vc';
 import { verify } from './verifier';
 
+/**
+ * A signed credential with easy reads of what it allows: its action, target, resource, issuer and time window.
+ *
+ * @example
+ * ```ts
+ * import { Agent, Credential } from '@vouch-protocol-official/sdk';
+ *
+ * const agent = await Agent.create(undefined, { persist: false });
+ * const signed = await agent.sign({
+ *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
+ * });
+ * const credential = new Credential(signed);
+ * console.log(credential.action, credential.issuer === agent.did); // read true
+ * ```
+ */
 export class Credential {
   private readonly cred: Record<string, unknown>;
 
