@@ -58,8 +58,9 @@ media = [
     "base58>=2.1.0",
     "qrcode>=7.4.0",
     # Tested from 0.27.1 through 0.39. The cap keeps an untested release
-    # from changing the reader's behaviour underneath a verifier.
-    "c2pa-python>=0.27.1,<0.40",
+    # from changing the reader's behaviour underneath a verifier. These
+    # releases need Python 3.10, so C2PA is left out on Python 3.9.
+    "c2pa-python>=0.27.1,<0.40; python_version >= '3.10'",
 ]
 # UDNA (Universal DID-Native Addressing) identity-first transport. The
 # distribution `sirraya-udna-sdk` imports as `udna_sdk`.
