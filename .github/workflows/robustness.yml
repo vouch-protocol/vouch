@@ -86,8 +86,9 @@ jobs:
           cargo install wasm-pack --locked --version 0.13.1
           (cd core/wasm && bash build-npm.sh)
           cd packages/sdk-ts
+          # The core comes from this commit's build, not the registry.
+          npm pkg set 'dependencies.@vouch-protocol-official/core-wasm=file:../../core/wasm/pkg'
           npm install --legacy-peer-deps
-          npm install --no-save --legacy-peer-deps ../../core/wasm/pkg
 
       - name: Pick the seed and the profile
         env:

@@ -94,12 +94,11 @@ jobs:
         env:
           VOUCH_SIDECAR_BIN: ${{ runner.temp }}/vouch-sidecar
         run: |
-          # core-wasm is an optional peer dependency, built locally in the step
-          # above rather than resolved from the registry. --legacy-peer-deps
-          # keeps npm from trying to fetch the optional peer, then the local
-          # build is installed for the tests that exercise it.
+          # core-wasm is built from this commit in the step above and installed
+          # from that folder, so the job does not need the version the
+          # registry has. The change to package.json stays in this checkout.
+          npm pkg set 'dependencies.@vouch-protocol-official/core-wasm=file:../../core/wasm/pkg'
           npm install --legacy-peer-deps
-          npm install --no-save --legacy-peer-deps ../../core/wasm/pkg
           npm test
 
   vouch-mcp-ts:
@@ -107,12 +106,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install wasm-pack
+        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
       - uses: actions/setup-node@v6
         with:
           node-version: '20'
+      - name: Build the WASM core the SDK runs on
+        working-directory: core/wasm
+        run: bash build-npm.sh
       - name: Install the SDK it builds on
         working-directory: packages/sdk-ts
-        run: npm install --legacy-peer-deps
+        run: |
+          # The SDK installs the core from this commit's build, not the registry.
+          npm pkg set 'dependencies.@vouch-protocol-official/core-wasm=file:../../core/wasm/pkg'
+          npm install --legacy-peer-deps
       - name: Install and test
         working-directory: packages/vouch-mcp-ts
         run: |
