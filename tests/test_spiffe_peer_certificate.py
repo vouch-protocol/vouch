@@ -405,3 +405,113 @@ def test_a_call_made_by_hand_still_takes_the_peer_as_given():
 def test_the_extension_helper_reports_no_tls_for_no_connection():
     assert sp.tls_extension_from_ssl_object(None) == {"tls_used": False}
     assert peer_reader.read_or_none({"extensions": {"tls": {"tls_used": False}}}) is None
+
+
+def _intermediate_authority():
+    """An Authority whose certificate is an intermediate issued by CA."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    inter = Authority("example.org", now=NOW)
+    inter.key = ec.generate_private_key(ec.SECP256R1())
+    subject = x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, "intermediate")])
+    inter.cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(CA.cert.subject)
+        .public_key(inter.key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(NOW - timedelta(minutes=5))
+        .not_valid_after(NOW + timedelta(days=1))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .add_extension(
+            x509.KeyUsage(False, False, False, False, False, True, True, False, False),
+            critical=True,
+        )
+        .sign(CA.key, hashes.SHA256())
+    )
+    return inter
+
+
+class _FakeSslObject:
+    """What the helper reads of an ssl.SSLObject."""
+
+    def __init__(self, leaf, chain=None):
+        self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.context.verify_mode = ssl.CERT_REQUIRED
+        self._leaf = der(leaf)
+        self._chain = chain
+        if chain is not None:
+            self.get_verified_chain = lambda: [der(c) for c in chain]
+
+    def getpeercert(self, binary_form=False):
+        return self._leaf if binary_form else {"subject": ()}
+
+
+def test_the_extension_carries_the_verified_chain_when_the_connection_has_it():
+    inter = _intermediate_authority()
+    leaf, _ = svid(inter)
+    # Through an intermediate: the leaf alone does not chain to the bundle...
+    alone = sp.tls_extension_from_ssl_object(_FakeSslObject(leaf))
+    assert len(alone["client_cert_chain"]) == 1
+    assert peer_reader.read_or_none({"extensions": {"tls": alone}}) is None
+    # ...but the verified chain does.
+    full = sp.tls_extension_from_ssl_object(_FakeSslObject(leaf, [leaf, inter.cert, CA.cert]))
+    assert len(full["client_cert_chain"]) == 3
+    assert peer_reader.read({"extensions": {"tls": full}}) == PEER
+    # A chain that does not start at the presented leaf is not used.
+    other, _ = svid()
+    wrong = sp.tls_extension_from_ssl_object(_FakeSslObject(leaf, [other, inter.cert]))
+    assert len(wrong["client_cert_chain"]) == 1
+
+
+def test_a_real_handshake_through_an_intermediate():
+    inter = _intermediate_authority()
+    leaf, key = svid(inter)
+
+    async def run():
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "ca.pem").write_text(pem(CA.cert))
+            server_cert, server_key = svid(uris=["spiffe://example.org/server"])
+            server_files = _write(directory, "server", server_cert, server_key)
+            client_files = _write(directory, "client", leaf, key)
+            (directory / "client.pem").write_text(pem(leaf) + pem(inter.cert))
+            server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            server_ctx.load_cert_chain(*server_files)
+            server_ctx.load_verify_locations(str(directory / "ca.pem"))
+            server_ctx.verify_mode = ssl.CERT_REQUIRED
+            client_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            client_ctx.check_hostname = False
+            client_ctx.load_verify_locations(str(directory / "ca.pem"))
+            client_ctx.load_cert_chain(*client_files)
+            got = {}
+            done = asyncio.Event()
+
+            async def handle(reader, writer):
+                extension = sp.tls_extension_from_ssl_object(writer.get_extra_info("ssl_object"))
+                got["id"] = peer_reader.read_or_none({"extensions": {"tls": extension}})
+                got["chain"] = len(extension.get("client_cert_chain", []))
+                done.set()
+                await asyncio.sleep(0.05)
+                writer.close()
+
+            server = await asyncio.start_server(handle, "127.0.0.1", 0, ssl=server_ctx)
+            port = server.sockets[0].getsockname()[1]
+            try:
+                _r, w = await asyncio.open_connection("127.0.0.1", port, ssl=client_ctx)
+                w.write(b"x")
+                await w.drain()
+                await asyncio.wait_for(done.wait(), 5)
+                w.close()
+            finally:
+                server.close()
+            return got
+
+    got = asyncio.run(run())
+    if hasattr(ssl.SSLObject, "get_verified_chain"):
+        assert got["id"] == PEER and got["chain"] >= 2
+    else:
+        # Before Python 3.13 only the leaf is available, so a leaf issued through an intermediate is refused.
+        assert got["id"] is None and got["chain"] == 1

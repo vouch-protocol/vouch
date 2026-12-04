@@ -282,6 +282,36 @@ def svid_chains() -> None:
         "An intermediate requires an explicit certificate policy no certificate carries.",
     )
 
+    odd = (_x509.UnrecognizedExtension(_x509.ObjectIdentifier("1.3.6.1.4.1.99999.1"), b"\x05\x00"), True)
+    odd_key, odd_mid = mid("unknown critical", ca=True, extensions=[odd])
+    _, odd_leaf = leaf("agent", "unknown critical", odd_key)
+    case(
+        "intermediate_unknown_critical_extension",
+        [odd_leaf, odd_mid],
+        [root],
+        None,
+        "An intermediate carries a critical extension this check does not read.",
+    )
+
+    _, odd_svid = leaf("agent", "example.org", root_key, extensions=[odd])
+    case(
+        "leaf_unknown_critical_extension",
+        [odd_svid],
+        [root],
+        None,
+        "A leaf carries a critical extension this check does not read.",
+    )
+
+    nosign_key, nosign = mid("no key cert sign", ca=True, usage={"digital_signature": True})
+    _, nosign_leaf = leaf("agent", "no key cert sign", nosign_key)
+    case(
+        "intermediate_without_key_cert_sign",
+        [nosign_leaf, nosign],
+        [root],
+        None,
+        "An intermediate whose key usage lacks keyCertSign cannot sign certificates.",
+    )
+
     bare_key = key()
     bare_root = _cert(
         "no basic constraints root",

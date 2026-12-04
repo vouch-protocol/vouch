@@ -3014,7 +3014,7 @@ const peer = new PeerSpiffe({ bundles: { 'example.org': [ca] } });
 await checkRequest(guard, request, { action: 'read', peerCertificate: { socket: req.socket, peer } });
 \`\`\`
 
-Go verifies the certificates the client presented against your bundle, so it works with go-spiffe's own mutual TLS server config. Node.js reads the certificate only when \`socket.authorized\` is true. Python reads the ASGI \`tls\` extension, and today uvicorn, Hypercorn, Daphne and Granian do not fill in the client certificate there, so with them the adapter sees no peer and refuses the call. Set the extension from your own TLS layer or a small server hook (\`spiffe.tls_extension_from_ssl_object\` builds it from the connection).
+Go verifies the certificates the client presented against your bundle, so it works with go-spiffe's own mutual TLS server config. Node.js reads the certificate only when \`socket.authorized\` is true. Python reads the ASGI \`tls\` extension, and today uvicorn, Hypercorn, Daphne and Granian do not fill in the client certificate there, so with them the adapter sees no peer and refuses the call. Set the extension from your own TLS layer or a small server hook (\`spiffe.tls_extension_from_ssl_object\` builds it from the connection, with the verified chain on Python 3.13 and later and the leaf alone before that).
 
 ## In TypeScript
 

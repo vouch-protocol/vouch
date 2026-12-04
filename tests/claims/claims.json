@@ -3217,7 +3217,7 @@
       "id": "cl-s12-peercert-sans-trust-domain",
       "source": "CHANGELOG.md",
       "line": 131,
-      "text": "A guard adapter that reads the mTLS peer refuses a certificate with two SPIFFE URI SANs, with none, that is a CA, whose key usage does not allow `digitalSignature` or allows signing certificates, that a CA of another trust domain issued, or whose trust domain has no bundle, and an adapter given no bundle refuses to build.",
+      "text": "A guard adapter that reads the mTLS peer refuses a certificate with two SPIFFE URI SANs, with none, that is a CA, whose key usage does not allow `digitalSignature` or allows signing certificates, that a CA of another trust domain issued, that chains through a CA outside its path length or name constraints or one with a critical extension the check does not read, or whose trust domain has no bundle, and an adapter given no bundle refuses to build.",
       "tests": [
         "tests/test_spiffe_peer_certificate.py::test_two_spiffe_uri_sans_are_refused",
         "tests/test_spiffe_peer_certificate.py::test_a_trust_domain_outside_the_list_is_refused",
@@ -3229,7 +3229,8 @@
         "packages/sdk-ts/tests/spiffe-bridge.test.ts::a leaf with no key usage, or one that may sign certificates, is refused like in Python and Go",
         "packages/sdk-ts/tests/spiffe-bridge.test.ts::a DER length written in a longer form than needed is refused",
         "go-sidecar/spiffe::TestTwoSPIFFESANsAWrongTrustDomainAndACALeafAreRefused",
-        "go-sidecar/spiffe::TestAReaderWithoutABundleRefusesToBuild"
+        "go-sidecar/spiffe::TestAReaderWithoutABundleRefusesToBuild",
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::there are cases for name constraints, path length, critical extensions and key usage"
       ],
       "languages": [
         "python",

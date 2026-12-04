@@ -706,6 +706,11 @@ def tls_extension_from_ssl_object(ssl_object: Any) -> Dict[str, Any]:
     requires one (``CERT_REQUIRED``) and the handshake validated it (so
     ``getpeercert()`` is not empty). Otherwise ``client_cert_chain`` is left
     out and ``client_cert_error`` says why.
+
+    The chain is the verified chain on Python 3.13 and later
+    (``SSLObject.get_verified_chain``). On earlier versions it is the leaf
+    alone, so only a leaf signed directly by an authority in the trust bundle
+    is accepted; a leaf issued through an intermediate is refused.
     """
     import ssl
 
@@ -721,7 +726,21 @@ def tls_extension_from_ssl_object(ssl_object: Any) -> Dict[str, Any]:
         return out
     der = ssl_object.getpeercert(binary_form=True)
     if der:
-        out["client_cert_chain"] = [ssl.DER_cert_to_PEM_cert(der)]
+        chain = [der]
+        # Python 3.13 and later give the whole verified chain, so a workload
+        # certificate issued through an intermediate can be read. Earlier
+        # versions give the leaf alone: then only a leaf signed directly by an
+        # authority in the trust bundle works through this helper.
+        getter = getattr(ssl_object, "get_verified_chain", None)
+        if callable(getter):
+            try:
+                verified = list(getter())
+            except Exception:  # noqa: BLE001 - fall back to the leaf alone
+                verified = []
+            if verified and all(isinstance(item, (bytes, bytearray)) for item in verified):
+                if bytes(verified[0]) == bytes(der):
+                    chain = [bytes(item) for item in verified]
+        out["client_cert_chain"] = [ssl.DER_cert_to_PEM_cert(item) for item in chain]
     return out
 
 

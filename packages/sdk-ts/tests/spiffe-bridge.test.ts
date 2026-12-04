@@ -388,7 +388,8 @@ describe.skipIf(!openssl)('reading the peer from a real TLS connection', () => {
     for (const who of ['nousage', 'certsign']) {
       const got = await connect(who);
       expect(got.socket.authorized, who).toBe(true);
-      expect(() => peerSpiffeIdFromSocket(got.socket, trust), who).toThrowError(/svid_malformed/);
+      // No digitalSignature is malformed; a leaf that may sign certificates is not trusted (Python's verdicts).
+      expect(() => peerSpiffeIdFromSocket(got.socket, trust), who).toThrowError(who === 'nousage' ? /svid_malformed/ : /svid_untrusted/);
     }
   });
 
@@ -487,5 +488,74 @@ describe('the peer certificate without a TLS server', () => {
     expect(noSocket.detail).toBe(DETAIL_NO_PEER);
     const noOptIn = await checkRequest(g, await request(), base);
     expect(noOptIn.detail).toBe(DETAIL_NO_PEER);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The shared chain vector: the same verdicts as Python and Go
+// ---------------------------------------------------------------------------
+
+describe('the shared SVID chain vector', () => {
+  const chains = JSON.parse(
+    fs.readFileSync(path.join(__dirname, '..', '..', '..', 'test-vectors', 'spiffe', 'svid-chains.json'), 'utf8'),
+  );
+  const at = new Date(chains.now);
+  const der = (text: string) => new Uint8Array(new crypto.X509Certificate(text).raw);
+
+  test.each(chains.cases.map((c: { name: string }) => [c.name]))('%s', (name: string) => {
+    const c = chains.cases.find((x: { name: string }) => x.name === name);
+    let verdict: string;
+    try {
+      const reader = new PeerSpiffe({ bundles: { [chains.trustDomain]: c.bundle } });
+      verdict = reader.fromChain(c.chain.map(der), at);
+    } catch (error) {
+      // A bundle certificate that is no CA cannot even build a reader: a refusal like the others.
+      verdict = error instanceof SpiffeError ? error.reason : error instanceof TypeError ? 'svid_untrusted' : String(error);
+    }
+    expect(verdict).toBe(c.spiffeId ?? c.reason);
+  });
+
+  test('there are cases for name constraints, path length, critical extensions and key usage', () => {
+    const names = chains.cases.map((c: { name: string }) => c.name).join(' ');
+    for (const word of ['name_constraints', 'path_length', 'critical', 'key_cert_sign', 'basic_constraints']) {
+      expect(names).toContain(word);
+    }
+  });
+});
+
+describe('a cross-signed intermediate does not hide a valid path', () => {
+  function pem(cert: crypto.X509Certificate) {
+    return cert.toString();
+  }
+
+  test('the chain is searched past an issuer that leads nowhere', () => {
+    if (!openssl) return;
+    // root -> inter; and a second certificate for the same intermediate key issued by an unknown CA.
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'spiffe-cross-'));
+    const run = (...args: string[]) => execFileSync('openssl', args, { cwd: d, stdio: 'ignore' });
+    try {
+      run('req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', 'root.key', '-out', 'root.pem', '-subj', '/CN=root', '-days', '2', '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign');
+      run('req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', 'old.key', '-out', 'old.pem', '-subj', '/CN=old', '-days', '2', '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign');
+      run('req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', 'inter.key', '-out', 'inter.csr', '-subj', '/CN=inter');
+      fs.writeFileSync(path.join(d, 'ca.ext'), 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\n');
+      // The same intermediate key, certified twice: by an unknown CA and by the root.
+      run('x509', '-req', '-in', 'inter.csr', '-CA', 'old.pem', '-CAkey', 'old.key', '-CAcreateserial', '-out', 'inter_old.pem', '-days', '2', '-extfile', 'ca.ext');
+      run('x509', '-req', '-in', 'inter.csr', '-CA', 'root.pem', '-CAkey', 'root.key', '-CAcreateserial', '-out', 'inter_root.pem', '-days', '2', '-extfile', 'ca.ext');
+      run('req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', 'leaf.key', '-out', 'leaf.csr', '-subj', '/CN=leaf');
+      fs.writeFileSync(path.join(d, 'leaf.ext'), `basicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nsubjectAltName=URI:${PEER}\n`);
+      run('x509', '-req', '-in', 'leaf.csr', '-CA', 'inter_root.pem', '-CAkey', 'inter.key', '-CAcreateserial', '-out', 'leaf.pem', '-days', '2', '-extfile', 'leaf.ext');
+      const get = (f: string) => new crypto.X509Certificate(fs.readFileSync(path.join(d, f)));
+      const root = get('root.pem');
+      const reader = new PeerSpiffe({ bundles: { 'example.org': [pem(root)] } });
+      const leaf = new Uint8Array(get('leaf.pem').raw);
+      const viaOld = new Uint8Array(get('inter_old.pem').raw);
+      const viaRoot = new Uint8Array(get('inter_root.pem').raw);
+      // The certificate that leads nowhere comes first.
+      expect(reader.fromChain([leaf, viaOld, viaRoot])).toBe(PEER);
+      expect(reader.fromChain([leaf, viaRoot, viaOld])).toBe(PEER);
+      expect(() => reader.fromChain([leaf, viaOld])).toThrowError(/svid_untrusted/);
+    } finally {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
   });
 });

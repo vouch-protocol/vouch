@@ -450,7 +450,9 @@ ID from the mTLS peer`. Today uvicorn, Hypercorn, Daphne and Granian do not fill
 in the `tls` extension's client certificate, so with them the adapter sees no
 peer and refuses. Set the extension from your own TLS layer or a server hook;
 `spiffe.tls_extension_from_ssl_object(ssl_object)` builds it from a connection
-whose context required and validated a client certificate.
+whose context required and validated a client certificate (on Python 3.13 and
+later with the verified chain; before that with the leaf alone, so only a leaf
+signed directly by a bundle authority works).
 
 ## One agent's history
 

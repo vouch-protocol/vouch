@@ -10091,7 +10091,9 @@ ID from the mTLS peer`. Today uvicorn, Hypercorn, Daphne and Granian do not fill
 in the `tls` extension's client certificate, so with them the adapter sees no
 peer and refuses. Set the extension from your own TLS layer or a server hook;
 `spiffe.tls_extension_from_ssl_object(ssl_object)` builds it from a connection
-whose context required and validated a client certificate.
+whose context required and validated a client certificate (on Python 3.13 and
+later with the verified chain; before that with the leaf alone, so only a leaf
+signed directly by a bundle authority works).
 
 ### One agent's history
 
@@ -10423,7 +10425,9 @@ const decision = await checkRequest(guard, request, {
 `spiffe://` URI SAN on a non-CA leaf whose key usage allows `digitalSignature`.
 The leaf must chain, through the intermediates the peer sent, to an authority in
 the bundle of the trust domain its own ID names (`PeerSpiffe` will not build
-without a bundle), so another domain's CA cannot mint its IDs. Anything else
+without a bundle), so another domain's CA cannot mint its IDs. Every signer on
+the way follows the rules Python and Go apply: a CA, within its path length and
+name constraints, with no unread critical extension. Anything else
 gives no peer, and the guard refuses with `untrusted issuer` and `no SPIFFE ID
 from the mTLS peer`. Without `checkRequest`, pass `peerSpiffeId` on the call, or
 use `peerSpiffeIdFromSocket` and `peerSpiffeIdFromCertificate` (both take `{ bundles }`). `verifyBinding`
