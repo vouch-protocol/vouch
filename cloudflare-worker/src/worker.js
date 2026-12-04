@@ -1,9 +1,9 @@
 /**
  * Vouch Verify API - Cloudflare Worker
- * 
- * Stores and retrieves Vouch signatures with short IDs.
+ *
+ * Stores and retrieves Vouch Protocol signatures with short IDs.
  * Supports free tier (1 year expiry) and pro tier (no expiry).
- * 
+ *
  * Shortlink: vch.sh/{id} -> 301 redirect -> vouch-protocol.com/v/{id}
  */
 
@@ -21,6 +21,10 @@ const VERIFY_PATH = '/v';
 // Legacy domains that should 301 redirect to new shortlink
 const LEGACY_SHORTLINK_DOMAINS = ['v.vouch-protocol.com', 'vouch.me'];
 
+// Browser store links for the extension
+const CHROME_STORE_URL = 'https://chrome.google.com/webstore/detail/geeolhekompbmeheekaaaefiecafhhfb';
+const EDGE_STORE_URL = 'https://microsoftedge.microsoft.com/addons/detail/vouch-protocol/pmplohfpimnakaokhonojcgbdppbnjak';
+
 // Helper: Generate canonical verification URL
 function getVerifyUrl(id) {
     return `https://${VERIFY_DOMAIN}${VERIFY_PATH}/${id}`;
@@ -31,27 +35,269 @@ function getShortlink(id) {
     return `https://${SHORTLINK_DOMAIN}/${id}`;
 }
 
-// CORS headers for browser requests
+// =============================================================================
+// CORS
+// =============================================================================
+
+// Sites that may call the API from a browser: these domains and their subdomains,
+// over https.
+const ALLOWED_ORIGIN_DOMAINS = ['vouch-protocol.com', 'vouch-protocol.org', 'vch.sh'];
+
+// The published browser extension (Chrome Web Store and Edge Add-ons IDs).
+const ALLOWED_EXTENSION_ORIGINS = [
+    'chrome-extension://geeolhekompbmeheekaaaefiecafhhfb',
+    'chrome-extension://pmplohfpimnakaokhonojcgbdppbnjak',
+];
+
+// Method and header lists sent with every CORS answer. The allowed origin is
+// added per request by applyCors().
 const corsHeaders = {
-    'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Vouch-API-Key',
+    'Access-Control-Max-Age': '86400',
 };
 
-// Generate a random 6-character short ID
-function generateShortId() {
-    const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+function extraAllowedOrigins(env) {
+    return String((env && env.EXTRA_ALLOWED_ORIGINS) || '')
+        .split(',')
+        .map((o) => o.trim())
+        .filter((o) => o);
+}
+
+function isAllowedOrigin(origin, env) {
+    if (!origin || typeof origin !== 'string') return false;
+    if (ALLOWED_EXTENSION_ORIGINS.includes(origin)) return true;
+    if (extraAllowedOrigins(env).includes(origin)) return true;
+    let url;
+    try {
+        url = new URL(origin);
+    } catch {
+        return false;
+    }
+    if (url.protocol !== 'https:' || url.port || url.origin !== origin) return false;
+    const host = url.hostname;
+    return ALLOWED_ORIGIN_DOMAINS.some((d) => host === d || host.endsWith('.' + d));
+}
+
+// A web page origin (http or https) that is not on the allow list.
+function isForeignWebOrigin(origin, env) {
+    if (!origin) return false;
+    if (isAllowedOrigin(origin, env)) return false;
+    if (origin === 'null') return true;
+    return /^https?:\/\//i.test(origin);
+}
+
+function applyCors(response, request, env) {
+    const res = new Response(response.body, response);
+    const origin = request.headers.get('Origin');
+    res.headers.delete('Access-Control-Allow-Origin');
+    if (isAllowedOrigin(origin, env)) {
+        res.headers.set('Access-Control-Allow-Origin', origin);
+        for (const [k, v] of Object.entries(corsHeaders)) res.headers.set(k, v);
+    }
+    res.headers.append('Vary', 'Origin');
+    res.headers.set('X-Content-Type-Options', 'nosniff');
+    return res;
+}
+
+// Handle OPTIONS (CORS preflight)
+function handleOptions(request, env) {
+    const origin = request.headers.get('Origin');
+    if (!isAllowedOrigin(origin, env)) {
+        return new Response(null, { status: 403, headers: { Vary: 'Origin' } });
+    }
+    return new Response(null, {
+        status: 204,
+        headers: { ...corsHeaders, 'Access-Control-Allow-Origin': origin, Vary: 'Origin' },
+    });
+}
+
+// =============================================================================
+// Shared helpers
+// =============================================================================
+
+function jsonResponse(data, status, extraHeaders = {}) {
+    return new Response(JSON.stringify(data), {
+        status,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json', ...extraHeaders },
+    });
+}
+
+// Escape a value for HTML text and for quoted attribute values.
+function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+        .replace(/`/g, '&#96;');
+}
+
+// Format date as "10 Jan 2026 10:30:45" (UTC)
+function formatDate(isoString) {
+    const date = new Date(isoString);
+    if (Number.isNaN(date.getTime())) return 'Unknown';
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const day = date.getUTCDate();
+    const month = months[date.getUTCMonth()];
+    const year = date.getUTCFullYear();
+    const hours = date.getUTCHours().toString().padStart(2, '0');
+    const mins = date.getUTCMinutes().toString().padStart(2, '0');
+    const secs = date.getUTCSeconds().toString().padStart(2, '0');
+    return `${day} ${month} ${year} ${hours}:${mins}:${secs}`;
+}
+
+function bytesToHex(bytes) {
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function sha256Bytes(data) {
+    const input = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+    return new Uint8Array(await crypto.subtle.digest('SHA-256', input));
+}
+
+function bytesToBase64(bytes) {
+    let bin = '';
+    for (const b of bytes) bin += String.fromCharCode(b);
+    return btoa(bin);
+}
+
+// Decode hex (exact length) or base64 / base64url. Returns null when the
+// value is not well formed or does not decode to `length` bytes.
+function decodeKeyMaterial(value, length) {
+    if (typeof value !== 'string' || value.length === 0 || value.length > 512) return null;
+    if (value.length === length * 2 && /^[0-9a-fA-F]+$/.test(value)) {
+        const out = new Uint8Array(length);
+        for (let i = 0; i < length; i++) out[i] = parseInt(value.substr(i * 2, 2), 16);
+        return out;
+    }
+    if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(value)) return null;
+    let b64 = value.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+    if (b64.length % 4 === 1) return null;
+    while (b64.length % 4) b64 += '=';
+    let bin;
+    try {
+        bin = atob(b64);
+    } catch {
+        return null;
+    }
+    if (bin.length !== length) return null;
+    return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
+// Short fingerprint of a public key: first 16 hex chars of SHA-256 over the
+// raw key bytes (the same fingerprint the browser extension shows).
+async function keyFingerprint(keyBytes) {
+    return bytesToHex(await sha256Bytes(keyBytes)).slice(0, 16);
+}
+
+// The exact bytes the browser extension signs.
+function signedMessage(text, email) {
+    return email ? `${text}\n---\nBy: ${email}` : text;
+}
+
+async function importEd25519(keyBytes) {
+    try {
+        return await crypto.subtle.importKey('raw', keyBytes, { name: 'Ed25519' }, false, ['verify']);
+    } catch (e) {
+        // Older Workers runtimes name the algorithm NODE-ED25519.
+        return await crypto.subtle.importKey(
+            'raw',
+            keyBytes,
+            { name: 'NODE-ED25519', namedCurve: 'NODE-ED25519' },
+            false,
+            ['verify'],
+        );
+    }
+}
+
+// Check an Ed25519 signature over text (and email, when present).
+// Returns { valid, keyBytes, fingerprint }.
+async function checkTextSignature(text, email, key, sig) {
+    const keyBytes = decodeKeyMaterial(key, 32);
+    const sigBytes = decodeKeyMaterial(sig, 64);
+    if (!keyBytes || !sigBytes || typeof text !== 'string') {
+        return { valid: false, keyBytes: keyBytes || null, fingerprint: null };
+    }
+    const fingerprint = await keyFingerprint(keyBytes);
+    let valid = false;
+    try {
+        const cryptoKey = await importEd25519(keyBytes);
+        const algo = cryptoKey.algorithm && cryptoKey.algorithm.name === 'NODE-ED25519'
+            ? { name: 'NODE-ED25519', namedCurve: 'NODE-ED25519' }
+            : { name: 'Ed25519' };
+        valid = await crypto.subtle.verify(
+            algo,
+            cryptoKey,
+            sigBytes,
+            new TextEncoder().encode(signedMessage(text, email || '')),
+        );
+    } catch {
+        valid = false;
+    }
+    return { valid, keyBytes, fingerprint };
+}
+
+// Read and parse a JSON body with a size cap.
+const MAX_BODY_BYTES = 256 * 1024;
+
+async function readJsonBody(request) {
+    const declared = parseInt(request.headers.get('Content-Length') || '0', 10);
+    if (declared > MAX_BODY_BYTES) return { error: 'Request body too large', status: 413 };
+    const raw = await request.text();
+    if (raw.length > MAX_BODY_BYTES) return { error: 'Request body too large', status: 413 };
+    let body;
+    try {
+        body = JSON.parse(raw);
+    } catch {
+        return { error: 'Invalid JSON body', status: 400 };
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return { error: 'Request body must be a JSON object', status: 400 };
+    }
+    return { body };
+}
+
+// True for strings without control characters (tabs and newlines allowed
+// only when multiline is set).
+function isCleanString(value, maxLength, { multiline = false, minLength = 1 } = {}) {
+    if (typeof value !== 'string') return false;
+    if (value.length < minLength || value.length > maxLength) return false;
+    const pattern = multiline ? /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/ : /[\u0000-\u001F\u007F]/;
+    return !pattern.test(value);
+}
+
+// =============================================================================
+// Short IDs
+// =============================================================================
+
+const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+const ID_LENGTH = 10; // about 59 bits
+
+// Random short ID from crypto.getRandomValues (rejection sampling, no bias).
+function generateShortId(length = ID_LENGTH) {
+    const n = ID_ALPHABET.length; // 62
+    const limit = 256 - (256 % n); // 248
     let id = '';
-    for (let i = 0; i < 6; i++) {
-        id += chars.charAt(Math.floor(Math.random() * chars.length));
+    while (id.length < length) {
+        const buf = new Uint8Array(length * 2);
+        crypto.getRandomValues(buf);
+        for (const b of buf) {
+            if (b < limit) {
+                id += ID_ALPHABET[b % n];
+                if (id.length === length) break;
+            }
+        }
     }
     return id;
 }
 
-// Check if short ID already exists
+// Check if short ID already exists (as a signature or a paper)
 async function idExists(env, id) {
-    const existing = await env.SIGNATURES.get(id);
-    return existing !== null;
+    if ((await env.SIGNATURES.get(id)) !== null) return true;
+    return (await env.SIGNATURES.get(`paper:${id}`)) !== null;
 }
 
 // Generate unique short ID (retry if collision)
@@ -63,31 +309,168 @@ async function generateUniqueId(env, maxRetries = 5) {
         }
     }
     // Fallback to longer ID if too many collisions
-    return generateShortId() + generateShortId();
+    return generateShortId(ID_LENGTH * 2);
 }
 
-// Handle OPTIONS (CORS preflight)
-function handleOptions() {
-    return new Response(null, {
-        status: 204,
-        headers: corsHeaders,
+// =============================================================================
+// Rate limit for write routes
+// =============================================================================
+
+// Approximate per-IP hourly counter in KV (KV is eventually consistent, so the
+// limit is soft). The client IP is stored only as a truncated hash.
+async function isRateLimited(request, env) {
+    const limit = parseInt((env && env.WRITE_RATE_LIMIT_PER_HOUR) || '60', 10);
+    if (!(limit > 0)) return false;
+    const ip = request.headers.get('CF-Connecting-IP');
+    if (!ip) return false;
+    const bucket = Math.floor(Date.now() / 3600000);
+    const ipHash = bytesToHex(await sha256Bytes(`${bucket}:${ip}`)).slice(0, 32);
+    const key = `rl:${ipHash}:${bucket}`;
+    try {
+        const count = parseInt((await env.SIGNATURES.get(key)) || '0', 10) || 0;
+        if (count >= limit) return true;
+        await env.SIGNATURES.put(key, String(count + 1), { expirationTtl: 7200 });
+    } catch (e) {
+        console.error('Rate limit store error:', e);
+    }
+    return false;
+}
+
+// =============================================================================
+// HTML pages
+// =============================================================================
+
+const PAGE_STYLE = `
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 40px auto; padding: 20px; background: #f5f5f5; }
+        .card { background: white; border-radius: 12px; padding: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        .header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+        .logo { width: 40px; height: 40px; border-radius: 8px; }
+        .verified { color: #22c55e; margin: 0; }
+        .unchecked { color: #b45309; margin: 0; }
+        .not-found { color: #ef4444; }
+        .not-found.inline { margin: 0; }
+        h1 { margin-top: 0; }
+        .field { margin: 16px 0; }
+        .label { font-size: 12px; color: #666; text-transform: uppercase; }
+        .value { font-size: 16px; margin-top: 4px; word-break: break-all; }
+        .text-content { background: #f8f9fa; padding: 16px; border-radius: 8px; border-left: 4px solid #22c55e; white-space: pre-wrap; font-family: inherit; word-break: break-word; }
+        .text-content.bad { border-left-color: #ef4444; }
+        .hash { font-family: monospace; font-size: 12px; background: #f0f0f0; padding: 8px; border-radius: 4px; overflow-wrap: break-word; }
+        .note { color: #555; font-size: 14px; }
+        .footer { margin-top: 24px; text-align: center; color: #666; font-size: 14px; }
+        .verify-note { font-style: italic; color: #888; font-size: 13px; margin-top: 16px; text-align: center; }
+        .cta-banner { margin-top: 24px; padding: 16px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 8px; text-align: center; }
+        .cta-banner a { color: white; text-decoration: none; font-weight: 600; }
+        .cta-banner a:hover { text-decoration: underline; }
+        a { color: #3b82f6; }
+        .tier-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; margin-left: 8px; }
+        .tier-free { background: #e5e7eb; color: #374151; }
+        .tier-pro { background: #fef3c7; color: #92400e; }
+    `;
+
+let pageStyleHashPromise = null;
+
+function pageStyleHash() {
+    if (!pageStyleHashPromise) {
+        pageStyleHashPromise = sha256Bytes(PAGE_STYLE).then((h) => `'sha256-${bytesToBase64(h)}'`);
+    }
+    return pageStyleHashPromise;
+}
+
+async function htmlHeaders() {
+    return {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': [
+            "default-src 'none'",
+            "img-src https://vouch-protocol.org",
+            `style-src ${await pageStyleHash()}`,
+            "script-src 'none'",
+            "base-uri 'none'",
+            "form-action 'none'",
+            "frame-ancestors 'none'",
+        ].join('; '),
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+        'Referrer-Policy': 'strict-origin-when-cross-origin',
+        'Cache-Control': 'no-store',
+        Vary: 'User-Agent',
+    };
+}
+
+function storeLinkFor(request) {
+    const ua = (request && request.headers.get('User-Agent')) || '';
+    return ua.indexOf('Edg/') > -1
+        ? { href: EDGE_STORE_URL, edge: true }
+        : { href: CHROME_STORE_URL, edge: false };
+}
+
+function renderPage(title, bodyHtml) {
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>${escapeHtml(title)}</title>
+    <link rel="icon" type="image/png" href="https://vouch-protocol.org/assets/vouch-verified-icon.png?v=2">
+    <style>${PAGE_STYLE}</style>
+</head>
+<body>
+    <div class="card">
+${bodyHtml}
+    </div>
+</body>
+</html>`;
+}
+
+async function htmlResponse(title, bodyHtml, status) {
+    return new Response(renderPage(title, bodyHtml), {
+        status,
+        headers: await htmlHeaders(),
     });
 }
+
+function footerHtml() {
+    return `        <div class="footer">
+            <a href="https://vouch-protocol.org">vouch-protocol.org</a>
+        </div>`;
+}
+
+// =============================================================================
+// Text signatures
+// =============================================================================
+
+const MAX_TEXT_LENGTH = 50000;
+const MAX_EMAIL_LENGTH = 254;
 
 // POST /api/sign - Store a new signature
 async function handleSignature(request, env) {
     try {
-        const body = await request.json();
+        const parsed = await readJsonBody(request);
+        if (parsed.error) return jsonResponse({ error: parsed.error }, parsed.status);
+        const body = parsed.body;
 
-        // Validate required fields
-        const { text, email, key, sig } = body;
-        if (!text || !email || !key || !sig) {
-            return new Response(JSON.stringify({
-                error: 'Missing required fields: text, email, key, sig',
-            }), {
-                status: 400,
-                headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-            });
+        const { text, key, sig } = body;
+        const email = body.email === undefined || body.email === null || body.email === '' ? null : body.email;
+
+        if (!text || !key || !sig) {
+            return jsonResponse({ error: 'Missing required fields: text, key, sig' }, 400);
+        }
+        if (!isCleanString(text, MAX_TEXT_LENGTH, { multiline: true })) {
+            return jsonResponse({ error: `text must be a string of 1-${MAX_TEXT_LENGTH} characters` }, 400);
+        }
+        if (email !== null && !isCleanString(email, MAX_EMAIL_LENGTH)) {
+            return jsonResponse({ error: `email must be a single-line string of at most ${MAX_EMAIL_LENGTH} characters` }, 400);
+        }
+        if (!decodeKeyMaterial(key, 32)) {
+            return jsonResponse({ error: 'key must be a 32-byte Ed25519 public key (base64url or hex)' }, 400);
+        }
+        if (!decodeKeyMaterial(sig, 64)) {
+            return jsonResponse({ error: 'sig must be a 64-byte Ed25519 signature (base64url or hex)' }, 400);
+        }
+
+        const check = await checkTextSignature(text, email, key, sig);
+        if (!check.valid) {
+            return jsonResponse({ error: 'Signature does not verify for this text and key' }, 400);
         }
 
         // Check for pro tier (via API key header)
@@ -109,6 +492,8 @@ async function handleSignature(request, env) {
             email,
             key,
             sig,
+            keyFingerprint: check.fingerprint,
+            signatureChecked: true,
             created: new Date().toISOString(),
             expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
             tier: isPro ? 'pro' : 'free',
@@ -123,25 +508,18 @@ async function handleSignature(request, env) {
 
         // Return success with short ID
         // Use shortlink for sharing, canonical verify URL for SEO
-        return new Response(JSON.stringify({
+        return jsonResponse({
             success: true,
             id: shortId,
             shortlink: getShortlink(shortId),
             url: getVerifyUrl(shortId),
+            keyFingerprint: check.fingerprint,
             expiresAt: signatureData.expiresAt,
-        }), {
-            status: 201,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+        }, 201);
 
     } catch (error) {
-        return new Response(JSON.stringify({
-            error: 'Failed to store signature',
-            details: error.message,
-        }), {
-            status: 500,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+        console.error('Sign endpoint error:', error);
+        return jsonResponse({ error: 'Failed to store signature' }, 500);
     }
 }
 
@@ -151,140 +529,83 @@ async function handleVerify(id, env) {
         const data = await env.SIGNATURES.get(id);
 
         if (!data) {
-            return new Response(JSON.stringify({
-                error: 'Signature not found or expired',
-            }), {
-                status: 404,
-                headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-            });
+            return jsonResponse({ error: 'Signature not found or expired' }, 404);
         }
 
         const signatureData = JSON.parse(data);
+        const check = await checkTextSignature(
+            signatureData.text, signatureData.email, signatureData.key, signatureData.sig,
+        );
 
-        return new Response(JSON.stringify({
+        return jsonResponse({
             success: true,
             ...signatureData,
-        }), {
-            status: 200,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+            keyFingerprint: check.fingerprint,
+            signatureChecked: check.valid,
+        }, 200);
 
     } catch (error) {
-        return new Response(JSON.stringify({
-            error: 'Failed to retrieve signature',
-            details: error.message,
-        }), {
-            status: 500,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+        console.error('Verify endpoint error:', error);
+        return jsonResponse({ error: 'Failed to retrieve signature' }, 500);
     }
 }
 
 // Text signature verification HTML page (for shortlinks)
-async function handleSignaturePage(id, env) {
+async function handleSignaturePage(id, env, request) {
     try {
         const data = await env.SIGNATURES.get(id);
 
-        // Format date as "10 Jan 2026 10:30:45"
-        const formatDate = (isoString) => {
-            const date = new Date(isoString);
-            const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-            const day = date.getDate();
-            const month = months[date.getMonth()];
-            const year = date.getFullYear();
-            const hours = date.getHours().toString().padStart(2, '0');
-            const mins = date.getMinutes().toString().padStart(2, '0');
-            const secs = date.getSeconds().toString().padStart(2, '0');
-            return `${day} ${month} ${year} ${hours}:${mins}:${secs}`;
-        };
-
-        // Escape HTML to prevent XSS
-        const escapeHtml = (str) => {
-            if (!str) return '';
-            return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-        };
-
         if (!data) {
-            const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Vouch Verification - Not Found</title>
-    <link rel="icon" type="image/png" href="https://vouch-protocol.org/assets/vouch-verified-icon.png?v=2">
-    <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 40px auto; padding: 20px; background: #f5f5f5; }
-        .card { background: white; border-radius: 12px; padding: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
-        .not-found { color: #ef4444; }
-        h1 { margin-top: 0; }
-        .footer { margin-top: 24px; text-align: center; color: #666; font-size: 14px; }
-        a { color: #3b82f6; }
-    </style>
-</head>
-<body>
-    <div class="card">
+            return htmlResponse('Vouch Verification - Not Found', `
         <h1 class="not-found">✗ Signature Not Found</h1>
         <p>No signature found with ID: <strong>${escapeHtml(id)}</strong></p>
         <p>The signature may have expired or the link may be incorrect.</p>
-        <div class="footer">
-            <a href="https://vouch-protocol.org">vouch-protocol.org</a>
-        </div>
-    </div>
-</body>
-</html>`;
-            return new Response(html, {
-                status: 404,
-                headers: { 'Content-Type': 'text/html' },
-            });
+${footerHtml()}`, 404);
         }
 
         const signatureData = JSON.parse(data);
-        const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Vouch Signature Verification - ${id}</title>
-    <link rel="icon" type="image/png" href="https://vouch-protocol.org/assets/vouch-verified-icon.png?v=2">
-    <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 40px auto; padding: 20px; background: #f5f5f5; }
-        .card { background: white; border-radius: 12px; padding: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
-        .header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-        .logo { width: 40px; height: 40px; border-radius: 8px; }
-        .verified { color: #22c55e; margin: 0; }
-        h1 { margin-top: 0; }
-        .field { margin: 16px 0; }
-        .label { font-size: 12px; color: #666; text-transform: uppercase; }
-        .value { font-size: 16px; margin-top: 4px; word-break: break-all; }
-        .text-content { background: #f8f9fa; padding: 16px; border-radius: 8px; border-left: 4px solid #22c55e; white-space: pre-wrap; font-family: inherit; }
-        .hash { font-family: monospace; font-size: 12px; background: #f0f0f0; padding: 8px; border-radius: 4px; overflow-wrap: break-word; }
-        .footer { margin-top: 24px; text-align: center; color: #666; font-size: 14px; }
-        .cta-banner { margin-top: 24px; padding: 16px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 8px; text-align: center; }
-        .cta-banner a { color: white; text-decoration: none; font-weight: 600; }
-        .cta-banner a:hover { text-decoration: underline; }
-        a { color: #3b82f6; }
-        .tier-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; margin-left: 8px; }
-        .tier-free { background: #e5e7eb; color: #374151; }
-        .tier-pro { background: #fef3c7; color: #92400e; }
-    </style>
-</head>
-<body>
-    <div class="card">
+        const check = await checkTextSignature(
+            signatureData.text, signatureData.email, signatureData.key, signatureData.sig,
+        );
+        const tier = signatureData.tier === 'pro' ? 'pro' : 'free';
+        const store = storeLinkFor(request);
+
+        const header = check.valid
+            ? `<h1 class="verified">✓ Valid Signature</h1>`
+            : `<h1 class="not-found inline">✗ Signature Does Not Match</h1>`;
+        let summary = check.valid
+            ? 'This text was signed with the key below.'
+            : 'The stored signature does not match this text and key. Do not rely on it.';
+        if (check.valid && signatureData.email) {
+            summary += ' The name shown was given by the signer and has not been checked.';
+        }
+
+        const signerField = check.fingerprint
+            ? `Key <span class="hash">${escapeHtml(check.fingerprint)}</span>`
+            : 'Unknown key';
+
+        const body = `
         <div class="header">
             <img class="logo" src="https://vouch-protocol.org/vouch-logo-icon.jpg" alt="Vouch Protocol">
-            <h1 class="verified">✓ Verified Signature</h1>
+            ${header}
         </div>
+        <p class="note">${escapeHtml(summary)}</p>
         <div class="field">
             <div class="label">Signed Text</div>
-            <div class="text-content">${escapeHtml(signatureData.text)}</div>
+            <div class="text-content${check.valid ? '' : ' bad'}">${escapeHtml(signatureData.text)}</div>
         </div>
         <div class="field">
             <div class="label">Signed By</div>
-            <div class="value">${escapeHtml(signatureData.email)} <span class="tier-badge tier-${signatureData.tier || 'free'}">${signatureData.tier || 'free'}</span></div>
+            <div class="value">${signerField} <span class="tier-badge tier-${tier}">${tier}</span></div>
         </div>
+        ${signatureData.email ? `
+        <div class="field">
+            <div class="label">Name given by the signer (not checked)</div>
+            <div class="value">${escapeHtml(signatureData.email)}</div>
+        </div>` : ''}
         <div class="field">
             <div class="label">Signed On</div>
-            <div class="value">${formatDate(signatureData.created)}</div>
+            <div class="value">${escapeHtml(formatDate(signatureData.created))}</div>
         </div>
         <div class="field">
             <div class="label">Public Key</div>
@@ -297,107 +618,31 @@ async function handleSignaturePage(id, env) {
         ${signatureData.expiresAt ? `
         <div class="field">
             <div class="label">Expires</div>
-            <div class="value">${formatDate(signatureData.expiresAt)}</div>
+            <div class="value">${escapeHtml(formatDate(signatureData.expiresAt))}</div>
         </div>` : ''}
-        <div class="footer">
-            <a href="https://vouch-protocol.org">vouch-protocol.org</a>
-        </div>
-        <div class="cta-banner" id="cta-banner">
-            <a id="cta-link" href="https://chrome.google.com/webstore/detail/geeolhekompbmeheekaaaefiecafhhfb">✍️ Sign your own text with Vouch Protocol → Get the Extension</a>
-        </div>
-    </div>
-    <script>
-        (function() {
-            var ua = navigator.userAgent;
-            var isEdge = ua.indexOf('Edg/') > -1;
-            var link = document.getElementById('cta-link');
-            if (isEdge) {
-                link.href = 'https://microsoftedge.microsoft.com/addons/detail/vouch-protocol/pmplohfpimnakaokhonojcgbdppbnjak';
-                link.textContent = '✍️ Sign your own text → Get Edge Extension';
-            }
-        })();
-    </script>
-</body>
-</html>`;
+${footerHtml()}
+        <div class="cta-banner">
+            <a href="${escapeHtml(store.href)}">${store.edge ? '✍️ Sign your own text → Get Edge Extension' : '✍️ Sign your own text with Vouch Protocol → Get the Extension'}</a>
+        </div>`;
 
-        return new Response(html, {
-            status: 200,
-            headers: { 'Content-Type': 'text/html' },
-        });
+        return htmlResponse(`Vouch Signature Verification - ${id}`, body, 200);
 
     } catch (error) {
-        return new Response(`< h1 > Error</h1> <p>${error.message}</p>`, {
-            status: 500,
-            headers: { 'Content-Type': 'text/html' },
-        });
+        console.error('Signature page error:', error);
+        return htmlResponse('Vouch Verification - Error', `
+        <h1 class="not-found">Error</h1>
+        <p>This signature could not be loaded.</p>
+${footerHtml()}`, 500);
     }
 }
 
-// Pro signers list - GitHub usernames who get custom ID access
-// In production, this could be stored in KV or fetched from a database
-const PRO_SIGNERS = ['rampyg']; // Add more as needed
-
-// Verify Vouch token using GitHub SSH keys (PAD-008 approach)
-async function verifyVouchAuth(request, env, payload) {
-    const vouchToken = request.headers.get('Vouch-Token');
-
-    if (!vouchToken) {
-        // Also support API key as fallback
-        const apiKey = request.headers.get('X-Vouch-API-Key');
-        if (apiKey) {
-            const validKeys = (env.PRO_API_KEYS || '').split(',').filter(k => k);
-            return { isPro: validKeys.includes(apiKey), signer: null };
-        }
-        return { isPro: false, signer: null };
-    }
-
-    try {
-        // Parse the Vouch token (JWS format: header.payload.signature)
-        const parts = vouchToken.split('.');
-        if (parts.length !== 3) {
-            return { isPro: false, signer: null, error: 'Invalid token format' };
-        }
-
-        const [headerB64, payloadB64, signatureB64] = parts;
-        const tokenPayload = JSON.parse(atob(payloadB64.replace(/-/g, '+').replace(/_/g, '/')));
-
-        // Extract signer identity
-        const issuer = tokenPayload.iss || tokenPayload.signer;
-        if (!issuer) {
-            return { isPro: false, signer: null, error: 'No issuer in token' };
-        }
-
-        // Parse issuer format: "github:username" or "did:web:..."
-        let githubUsername = null;
-        if (issuer.startsWith('github:')) {
-            githubUsername = issuer.replace('github:', '');
-        } else if (issuer.startsWith('did:github:')) {
-            githubUsername = issuer.replace('did:github:', '');
-        }
-
-        if (!githubUsername) {
-            return { isPro: false, signer: issuer, error: 'Only GitHub-based identities supported' };
-        }
-
-        // Check if signer is in Pro list
-        // Note: We trust the issuer claim from the signed Vouch token
-        // Full signature verification could be added via WebCrypto when Ed25519 support improves
-        const isPro = PRO_SIGNERS.includes(githubUsername);
-
-        return {
-            isPro,
-            signer: issuer,
-            githubUsername,
-            verified: true,
-            note: 'Issuer from signed Vouch token, on Pro signers list'
-        };
-
-    } catch (error) {
-        return { isPro: false, signer: null, error: error.message };
-    }
+// Pro access for paper registration comes only from a configured API key.
+async function hasProAccess(request, env) {
+    const apiKey = request.headers.get('X-Vouch-API-Key');
+    return Boolean(apiKey) && await validateProKey(env, apiKey);
 }
 
-// Legacy: Validate Pro API key 
+// Legacy: Validate Pro API key
 async function validateProKey(env, apiKey) {
     const validKeys = (env.PRO_API_KEYS || '').split(',').filter(k => k);
     return validKeys.includes(apiKey);
@@ -665,190 +910,222 @@ async function handleC2PAOCSPGet(request, env) {
 
 // Health check endpoint
 function handleHealth() {
-    return new Response(JSON.stringify({
+    return jsonResponse({
         status: 'healthy',
         service: 'vouch-verify-api',
         timestamp: new Date().toISOString(),
-    }), {
-        status: 200,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    }, 200);
+}
+
+const WRITE_ROUTES = ['/api/sign', '/api/paper/register'];
+
+async function route(request, env) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    const method = request.method;
+
+    // Route requests
+    const hostname = url.hostname;
+
+    // =================================================================
+    // Handle vch.sh shortlink domain (301 redirect to main domain for SEO)
+    // =================================================================
+    if (hostname === SHORTLINK_DOMAIN) {
+        const id = path.replace('/', '');
+        if (id && id.match(/^[a-zA-Z0-9_-]+$/)) {
+            // 301 Permanent Redirect to canonical URL (SEO benefit)
+            return Response.redirect(getVerifyUrl(id), 301);
+        }
+        // Root redirects to main site
+        return Response.redirect(`https://${VERIFY_DOMAIN}`, 302);
+    }
+
+    // =================================================================
+    // Handle legacy shortlink domains (301 redirect to vch.sh for migration)
+    // =================================================================
+    if (LEGACY_SHORTLINK_DOMAINS.includes(hostname)) {
+        const id = path.replace(/^\/p\//, '').replace('/', '');
+        if (id && id.match(/^[a-zA-Z0-9_-]+$/)) {
+            // 301 Permanent Redirect to new shortlink
+            return Response.redirect(getShortlink(id), 301);
+        }
+        // Root redirects to main site
+        return Response.redirect(`https://${VERIFY_DOMAIN}`, 302);
+    }
+
+    // =================================================================
+    // Handle main domain (vouch-protocol.com) - serve verification pages
+    // =================================================================
+    if (hostname === VERIFY_DOMAIN || hostname === `api.${VERIFY_DOMAIN}`) {
+        // Handle verification pages at /v/{id}
+        if (path.startsWith(VERIFY_PATH + '/')) {
+            const id = path.replace(VERIFY_PATH + '/', '').split('/')[0];
+            if (id && id.match(/^[a-zA-Z0-9_-]+$/)) {
+                // Check if it's a paper or regular signature
+                const paperData = await env.SIGNATURES.get(`paper:${id}`);
+                if (paperData) {
+                    return handlePaperPage(id, env, request);
+                }
+                return handleSignaturePage(id, env, request);
+            }
+        }
+    }
+
+    // =============================================================
+    // C2PA CA endpoints (served on vouch-protocol.com)
+    // =============================================================
+    if (path === '/.well-known/c2pa-trust-list' && method === 'GET') {
+        return handleC2PATrustList();
+    }
+
+    if (path === '/.well-known/c2pa-crl' && method === 'GET') {
+        return Response.redirect('https://vouch-protocol.com/api/v1/c2pa/crl', 302);
+    }
+
+    if (path === '/api/v1/c2pa/crl' && method === 'GET') {
+        return handleC2PACRL(env);
+    }
+
+    if (path === '/api/v1/c2pa/ocsp') {
+        if (method === 'POST') return handleC2PAOCSPPost(request, env);
+        if (method === 'GET') return handleC2PAOCSPGet(request, env);
+    }
+
+    // Support both /api/* (old) and /* (new api subdomain)
+    const apiPath = path.startsWith('/api') ? path : '/api' + path;
+
+    if (apiPath === '/api/health' && method === 'GET') {
+        return handleHealth();
+    }
+
+    if (WRITE_ROUTES.includes(apiPath) && method === 'POST') {
+        if (isForeignWebOrigin(request.headers.get('Origin'), env)) {
+            return jsonResponse({ error: 'Origin not allowed' }, 403);
+        }
+        if (await isRateLimited(request, env)) {
+            return jsonResponse({ error: 'Too many requests, try again later' }, 429, { 'Retry-After': '3600' });
+        }
+        if (apiPath === '/api/sign') {
+            return handleSignature(request, env);
+        }
+        // Paper registration endpoint - POST /api/paper/register
+        return handlePaperRegister(request, env);
+    }
+
+    // Match /api/verify/:id or /verify/:id
+    const verifyMatch = apiPath.match(/^\/api\/verify\/([a-zA-Z0-9]+)$/);
+    if (verifyMatch && method === 'GET') {
+        return handleVerify(verifyMatch[1], env);
+    }
+
+    // Paper verification endpoint - GET /api/paper/verify/:id
+    const paperVerifyMatch = apiPath.match(/^\/api\/paper\/verify\/([a-zA-Z0-9_-]+)$/);
+    if (paperVerifyMatch && method === 'GET') {
+        return handlePaperVerify(paperVerifyMatch[1], env);
+    }
+
+    // 404 for unmatched routes
+    return jsonResponse({
+        error: 'Not found',
+        endpoints: {
+            'POST /api/sign': 'Store a new signature',
+            'GET /api/verify/:id': 'Retrieve a signature',
+            'POST /api/paper/register': 'Register a paper signature',
+            'GET /api/paper/verify/:id': 'Verify a paper signature',
+            'GET /api/health': 'Health check',
+            'GET /.well-known/c2pa-trust-list': 'C2PA CA trust list',
+            'GET /api/v1/c2pa/crl': 'Certificate Revocation List',
+            'GET /api/v1/c2pa/ocsp?serial=...': 'OCSP status check (GET)',
+            'POST /api/v1/c2pa/ocsp': 'OCSP status check (POST)',
+        },
+    }, 404);
 }
 
 // Main request handler
 export default {
     async fetch(request, env, ctx) {
-        const url = new URL(request.url);
-        const path = url.pathname;
-        const method = request.method;
-
         // Handle CORS preflight
-        if (method === 'OPTIONS') {
-            return handleOptions();
+        if (request.method === 'OPTIONS') {
+            return handleOptions(request, env);
         }
-
-        // Route requests
-        const hostname = url.hostname;
-
-        // =================================================================
-        // Handle vch.sh shortlink domain (301 redirect to main domain for SEO)
-        // =================================================================
-        if (hostname === SHORTLINK_DOMAIN) {
-            const id = path.replace('/', '');
-            if (id && id.match(/^[a-zA-Z0-9_-]+$/)) {
-                // 301 Permanent Redirect to canonical URL (SEO benefit)
-                return Response.redirect(getVerifyUrl(id), 301);
-            }
-            // Root redirects to main site
-            return Response.redirect(`https://${VERIFY_DOMAIN}`, 302);
-        }
-
-        // =================================================================
-        // Handle legacy shortlink domains (301 redirect to vch.sh for migration)
-        // =================================================================
-        if (LEGACY_SHORTLINK_DOMAINS.includes(hostname)) {
-            const id = path.replace(/^\/p\//, '').replace('/', '');
-            if (id && id.match(/^[a-zA-Z0-9_-]+$/)) {
-                // 301 Permanent Redirect to new shortlink
-                return Response.redirect(getShortlink(id), 301);
-            }
-            // Root redirects to main site
-            return Response.redirect(`https://${VERIFY_DOMAIN}`, 302);
-        }
-
-        // =================================================================
-        // Handle main domain (vouch-protocol.com) - serve verification pages
-        // =================================================================
-        if (hostname === VERIFY_DOMAIN || hostname === `api.${VERIFY_DOMAIN}`) {
-            // Handle verification pages at /v/{id}
-            if (path.startsWith(VERIFY_PATH + '/')) {
-                const id = path.replace(VERIFY_PATH + '/', '').split('/')[0];
-                if (id && id.match(/^[a-zA-Z0-9_-]+$/)) {
-                    // Check if it's a paper or regular signature
-                    const paperData = await env.SIGNATURES.get(`paper:${id}`);
-                    if (paperData) {
-                        return handlePaperPage(id, env);
-                    }
-                    return handleSignaturePage(id, env);
-                }
-            }
-        }
-
-        // =============================================================
-        // C2PA CA endpoints (served on vouch-protocol.com)
-        // =============================================================
-        if (path === '/.well-known/c2pa-trust-list' && method === 'GET') {
-            return handleC2PATrustList();
-        }
-
-        if (path === '/.well-known/c2pa-crl' && method === 'GET') {
-            return Response.redirect('https://vouch-protocol.com/api/v1/c2pa/crl', 302);
-        }
-
-        if (path === '/api/v1/c2pa/crl' && method === 'GET') {
-            return handleC2PACRL(env);
-        }
-
-        if (path === '/api/v1/c2pa/ocsp') {
-            if (method === 'POST') return handleC2PAOCSPPost(request, env);
-            if (method === 'GET') return handleC2PAOCSPGet(request, env);
-        }
-
-        // Support both /api/* (old) and /* (new api subdomain)
-        const apiPath = path.startsWith('/api') ? path : '/api' + path;
-
-        if (apiPath === '/api/health' && method === 'GET') {
-            return handleHealth();
-        }
-
-        if (apiPath === '/api/sign' && method === 'POST') {
-            return handleSignature(request, env);
-        }
-
-        // Match /api/verify/:id or /verify/:id
-        const verifyMatch = apiPath.match(/^\/api\/verify\/([a-zA-Z0-9]+)$/);
-        if (verifyMatch && method === 'GET') {
-            return handleVerify(verifyMatch[1], env);
-        }
-
-        // Paper registration endpoint - POST /api/paper/register
-        if (apiPath === '/api/paper/register' && method === 'POST') {
-            return handlePaperRegister(request, env);
-        }
-
-        // Paper verification endpoint - GET /api/paper/verify/:id
-        const paperVerifyMatch = apiPath.match(/^\/api\/paper\/verify\/([a-zA-Z0-9_-]+)$/);
-        if (paperVerifyMatch && method === 'GET') {
-            return handlePaperVerify(paperVerifyMatch[1], env);
-        }
-
-        // 404 for unmatched routes
-        return new Response(JSON.stringify({
-            error: 'Not found',
-            endpoints: {
-                'POST /api/sign': 'Store a new signature',
-                'GET /api/verify/:id': 'Retrieve a signature',
-                'POST /api/paper/register': 'Register a paper signature',
-                'GET /api/paper/verify/:id': 'Verify a paper signature',
-                'GET /api/health': 'Health check',
-                'GET /.well-known/c2pa-trust-list': 'C2PA CA trust list',
-                'GET /api/v1/c2pa/crl': 'Certificate Revocation List',
-                'GET /api/v1/c2pa/ocsp?serial=...': 'OCSP status check (GET)',
-                'POST /api/v1/c2pa/ocsp': 'OCSP status check (POST)',
-            },
-        }), {
-            status: 404,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+        const response = await route(request, env);
+        return applyCors(response, request, env);
     },
 };
 
+// =============================================================================
+// Papers
+// =============================================================================
+
+const PAPER_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
+const SHA256_PATTERN = /^[0-9a-fA-F]{64}$/;
+const PAPER_SIGNATURE_PATTERN = /^[A-Za-z0-9+/=_.:-]{1,2048}$/;
+
+// Check and normalise a paper registration body.
+// Returns { value } with only the accepted fields, or { error }.
+function validatePaperFields(body) {
+    const { sha256, author, signer, signature, title, id } = body;
+
+    if (!sha256 || !author || !signer) {
+        return { error: 'Missing required fields: sha256, author, signer' };
+    }
+    if (typeof sha256 !== 'string' || !SHA256_PATTERN.test(sha256)) {
+        return { error: 'sha256 must be 64 hexadecimal characters' };
+    }
+    if (!isCleanString(author, 200)) {
+        return { error: 'author must be a single-line string of 1-200 characters' };
+    }
+    if (!isCleanString(signer, 200)) {
+        return { error: 'signer must be a single-line string of 1-200 characters' };
+    }
+    if (title !== undefined && title !== null && title !== '' && !isCleanString(title, 500, { multiline: true })) {
+        return { error: 'title must be a string of at most 500 characters' };
+    }
+    if (signature !== undefined && signature !== null && signature !== ''
+        && (typeof signature !== 'string' || !PAPER_SIGNATURE_PATTERN.test(signature))) {
+        return { error: 'signature must be a base64, base64url or hex string of at most 2048 characters' };
+    }
+    if (id !== undefined && id !== null && id !== ''
+        && (typeof id !== 'string' || !PAPER_ID_PATTERN.test(id))) {
+        return { error: 'Invalid ID format. Use 1-64 alphanumeric characters, dashes, and underscores.' };
+    }
+
+    return {
+        value: {
+            sha256: sha256.toLowerCase(),
+            author,
+            signer,
+            signature: signature || null,
+            title: title || null,
+            id: id || null,
+        },
+    };
+}
+
 // POST /api/paper/register - Register a paper signature
 // Free tier: generates random short ID
-// Pro tier (with Vouch token or API key): allows custom ID
+// Pro tier (with API key): allows custom ID
 async function handlePaperRegister(request, env) {
     try {
-        const body = await request.json();
+        const parsed = await readJsonBody(request);
+        if (parsed.error) return jsonResponse({ error: parsed.error }, parsed.status);
 
-        // Validate required fields
-        const { sha256, author, signer, signature, title } = body;
-        let { id } = body; // Optional for free tier, required for pro tier custom IDs
+        const checked = validatePaperFields(parsed.body);
+        if (checked.error) return jsonResponse({ error: checked.error }, 400);
+        const fields = checked.value;
+        let id = fields.id; // Optional for free tier, required for pro tier custom IDs
 
-        if (!sha256 || !author || !signer) {
-            return new Response(JSON.stringify({
-                error: 'Missing required fields: sha256, author, signer',
-            }), {
-                status: 400,
-                headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-            });
-        }
-
-        // Check for pro tier via Vouch token or API key
-        const authResult = await verifyVouchAuth(request, env, body);
-        const isPro = authResult.isPro;
+        // Check for pro tier via API key
+        const isPro = await hasProAccess(request, env);
 
         // Handle ID assignment
         if (id) {
             // Custom ID requested - Pro tier only
             if (!isPro) {
-                return new Response(JSON.stringify({
-                    error: 'Custom paper IDs are a Pro feature. Sign your request with a Vouch token.',
-                    hint: 'Use: vouch sign --json "<payload>" --header, then pass Vouch-Token header',
-                    authResult,
-                }), {
-                    status: 402,
-                    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-                });
-            }
-
-            // Validate custom ID format
-            if (!id.match(/^[a-zA-Z0-9_-]+$/)) {
-                return new Response(JSON.stringify({
-                    error: 'Invalid ID format. Use alphanumeric characters, dashes, and underscores.',
-                }), {
-                    status: 400,
-                    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-                });
+                return jsonResponse({
+                    error: 'Custom paper IDs are a Pro feature.',
+                    hint: 'Pass a valid X-Vouch-API-Key header',
+                }, 402);
             }
         } else {
             // Free tier: generate random ID
@@ -856,234 +1133,161 @@ async function handlePaperRegister(request, env) {
         }
 
         // Check if ID already exists
-        const existing = await env.SIGNATURES.get(`paper:${id} `);
+        const existing = await env.SIGNATURES.get(`paper:${id}`);
         if (existing) {
-            return new Response(JSON.stringify({
-                error: 'Paper ID already registered. Choose a different ID.',
-            }), {
-                status: 409,
-                headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-            });
+            return jsonResponse({ error: 'Paper ID already registered. Choose a different ID.' }, 409);
         }
 
-        // Prepare paper data
+        // Prepare paper data (validated fields only)
         const paperData = {
             id,
-            sha256,
-            author,
-            signer, // e.g., "github:rampyg"
-            signature: signature || null,
-            title: title || null,
+            sha256: fields.sha256,
+            author: fields.author,
+            signer: fields.signer, // e.g., "github:rampyg"
+            signature: fields.signature,
+            title: fields.title,
             registered: new Date().toISOString(),
             type: 'paper',
             tier: isPro ? 'pro' : 'free',
         };
 
         // Store with paper: prefix
-        await env.SIGNATURES.put(`paper:${id} `, JSON.stringify(paperData));
+        await env.SIGNATURES.put(`paper:${id}`, JSON.stringify(paperData));
 
         // Return success with both shortlink and canonical URL
-        return new Response(JSON.stringify({
+        return jsonResponse({
             success: true,
             id,
             shortlink: getShortlink(id),
             verifyUrl: getVerifyUrl(id),
             message: 'Paper signature registered successfully',
-        }), {
-            status: 201,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+        }, 201);
 
     } catch (error) {
-        return new Response(JSON.stringify({
-            error: 'Failed to register paper',
-            details: error.message,
-        }), {
-            status: 500,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+        console.error('Paper register error:', error);
+        return jsonResponse({ error: 'Failed to register paper' }, 500);
     }
+}
+
+// Load a stored paper record.
+async function loadPaper(id, env) {
+    const data = await env.SIGNATURES.get(`paper:${id}`);
+    return data ? JSON.parse(data) : null;
+}
+
+// Only records the project has marked with source: 'project' (set directly in
+// KV by the owner) are shown as verified. Every other record carries details
+// from whoever registered it.
+function paperIsVouched(paperData) {
+    return Boolean(paperData) && paperData.source === 'project';
 }
 
 // GET /api/paper/verify/:id - Get paper signature data
 async function handlePaperVerify(id, env) {
     try {
-        const data = await env.SIGNATURES.get(`paper:${id}`);
+        const paperData = await loadPaper(id, env);
 
-        if (!data) {
-            return new Response(JSON.stringify({
-                error: 'Paper not found',
-                id,
-            }), {
-                status: 404,
-                headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-            });
+        if (!paperData) {
+            return jsonResponse({ error: 'Paper not found', id }, 404);
         }
 
-        const paperData = JSON.parse(data);
-
-        return new Response(JSON.stringify({
+        return jsonResponse({
             success: true,
-            verified: true,
             ...paperData,
-        }), {
-            status: 200,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+            verified: paperIsVouched(paperData),
+        }, 200);
 
     } catch (error) {
-        return new Response(JSON.stringify({
-            error: 'Failed to verify paper',
-            details: error.message,
-        }), {
-            status: 500,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+        console.error('Paper verify error:', error);
+        return jsonResponse({ error: 'Failed to verify paper' }, 500);
     }
 }
 
+// Sanitize title - remove LaTeX commands like \title{...}
+function sanitizeTitle(title) {
+    if (!title || typeof title !== 'string') return null;
+    let clean = title;
+    // Handle: \title{ (literal backslash stored in JSON)
+    if (clean.startsWith('\\title{')) {
+        clean = clean.slice(7); // \title{ = 7 chars
+    }
+    // Handle: TAB + itle{ (when \t was interpreted as tab)
+    // Tab is 1 char, so total = 1 + 5 = 6 chars: \t + i + t + l + e + {
+    else if (clean.startsWith('\title{')) {
+        clean = clean.slice(6);
+    }
+    // Remove trailing }
+    if (clean.endsWith('}')) {
+        clean = clean.slice(0, -1);
+    }
+    return clean.trim() || null;
+}
+
 // Paper verification HTML page
-function handlePaperPage(id, env) {
-    return handlePaperVerify(id, env).then(async (response) => {
-        const data = await response.json();
+async function handlePaperPage(id, env, request) {
+    let data = null;
+    try {
+        data = await loadPaper(id, env);
+    } catch (error) {
+        console.error('Paper page error:', error);
+    }
+    const store = storeLinkFor(request);
+    const cta = `
+        <div class="cta-banner">
+            <a href="${escapeHtml(store.href)}">✍️ Sign your paper using Vouch Protocol for free → Get Started</a>
+        </div>`;
 
-        // Format date as "10 Jan 2026 10:30:45"
-        const formatDate = (isoString) => {
-            const date = new Date(isoString);
-            const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-            const day = date.getDate();
-            const month = months[date.getMonth()];
-            const year = date.getFullYear();
-            const hours = date.getHours().toString().padStart(2, '0');
-            const mins = date.getMinutes().toString().padStart(2, '0');
-            const secs = date.getSeconds().toString().padStart(2, '0');
-            return `${day} ${month} ${year} ${hours}:${mins}:${secs}`;
-        };
+    if (!data) {
+        return htmlResponse(`Vouch Paper Verification - ${id}`, `
+        <h1 class="not-found">✗ Paper Not Found</h1>
+        <p>No paper registered with ID: <strong>${escapeHtml(id)}</strong></p>
+${footerHtml()}${cta}`, 404);
+    }
 
-        // Sanitize title - remove LaTeX commands like \title{...}
-        const sanitizeTitle = (title) => {
-            if (!title) return null;
-            let clean = title;
-            // Handle: \title{ (literal backslash stored in JSON)
-            if (clean.startsWith('\\title{')) {
-                clean = clean.slice(7); // \title{ = 7 chars
-            }
-            // Handle: TAB + itle{ (when \t was interpreted as tab)
-            // Tab is 1 char, so total = 1 + 5 = 6 chars: \t + i + t + l + e + {
-            else if (clean.startsWith('\title{')) {
-                clean = clean.slice(6);
-            }
-            // Remove trailing }
-            if (clean.endsWith('}')) {
-                clean = clean.slice(0, -1);
-            }
-            return clean.trim() || null;
-        };
+    const displayTitle = sanitizeTitle(data.title);
+    const vouched = paperIsVouched(data);
+    const header = vouched
+        ? `<h1 class="verified">✓ Verified Paper</h1>`
+        : `<h1 class="unchecked">Registered Paper</h1>`;
+    const notice = vouched
+        ? ''
+        : `
+        <p class="note">The title, author and signer below were given by whoever registered this paper and have not been checked. Use the hash to check the file itself.</p>`;
 
-        const displayTitle = sanitizeTitle(data.title);
-
-        const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Vouch Paper Verification - ${id}</title>
-    <link rel="icon" type="image/png" href="https://vouch-protocol.org/assets/vouch-verified-icon.png?v=2">
-    <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 40px auto; padding: 20px; background: #f5f5f5; }
-        .card { background: white; border-radius: 12px; padding: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
-        .header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-        .logo { width: 40px; height: 40px; border-radius: 8px; }
-        .verified { color: #22c55e; margin: 0; }
-        .not-found { color: #ef4444; }
-        h1 { margin-top: 0; }
-        .field { margin: 16px 0; }
-        .label { font-size: 12px; color: #666; text-transform: uppercase; }
-        .value { font-size: 16px; margin-top: 4px; word-break: break-all; }
-        .hash { font-family: monospace; font-size: 14px; background: #f0f0f0; padding: 8px; border-radius: 4px; }
-        .footer { margin-top: 24px; text-align: center; color: #666; font-size: 14px; }
-        .verify-note { font-style: italic; color: #888; font-size: 13px; margin-top: 16px; text-align: center; }
-        .cta-banner { margin-top: 24px; padding: 16px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 8px; text-align: center; }
-        .cta-banner a { color: white; text-decoration: none; font-weight: 600; }
-        .cta-banner a:hover { text-decoration: underline; }
-        a { color: #3b82f6; }
-    </style>
-</head>
-<body>
-    <div class="card">
-        ${data.success ? `
+    const body = `
         <div class="header">
             <img class="logo" src="https://vouch-protocol.org/vouch-logo-icon.jpg" alt="Vouch Protocol">
-            <h1 class="verified">✓ Verified Paper</h1>
-        </div>
+            ${header}
+        </div>${notice}
         <div class="field">
             <div class="label">Paper ID</div>
-            <div class="value">${data.id}</div>
+            <div class="value">${escapeHtml(data.id || id)}</div>
         </div>
         ${displayTitle ? `
         <div class="field">
             <div class="label">Title</div>
-            <div class="value">${displayTitle}</div>
+            <div class="value">${escapeHtml(displayTitle)}</div>
         </div>` : ''}
         <div class="field">
             <div class="label">Author</div>
-            <div class="value">${data.author}</div>
+            <div class="value">${escapeHtml(data.author)}</div>
         </div>
         <div class="field">
             <div class="label">Signer</div>
-            <div class="value">${data.signer}</div>
+            <div class="value">${escapeHtml(data.signer)}</div>
         </div>
         <div class="field">
             <div class="label">SHA-256 Hash</div>
-            <div class="value hash">${data.sha256}</div>
+            <div class="value hash">${escapeHtml(data.sha256)}</div>
         </div>
         <div class="field">
             <div class="label">Registered</div>
-            <div class="value">${formatDate(data.registered)}</div>
+            <div class="value">${escapeHtml(formatDate(data.registered))}</div>
         </div>
         <div class="verify-note">
             To verify yourself: compute SHA-256 of the PDF and compare with the hash above.
         </div>
-        <div class="footer">
-            <a href="https://vouch-protocol.org">vouch-protocol.org</a>
-        </div>
-        <div class="cta-banner">
-            <a href="https://chrome.google.com/webstore/detail/geeolhekompbmeheekaaaefiecafhhfb">✍️ Sign your paper using Vouch Protocol for free → Get Started</a>
-        </div>
-        ` : `
-        <h1 class="not-found">✗ Paper Not Found</h1>
-        <p>No paper registered with ID: <strong>${id}</strong></p>
-        <div class="footer">
-            <a href="https://vouch-protocol.org">vouch-protocol.org</a>
-        </div>
-        <div class="cta-banner">
-            <a id="cta-link2" href="https://chrome.google.com/webstore/detail/geeolhekompbmeheekaaaefiecafhhfb">✍️ Sign your paper using Vouch Protocol for free → Get Started</a>
-        </div>
-        `}
-    </div>
-    <script>
-        (function() {
-            var ua = navigator.userAgent;
-            var isEdge = ua.indexOf('Edg/') > -1;
-            var links = document.querySelectorAll('.cta-banner a');
-            links.forEach(function(link) {
-                if (isEdge) {
-                    link.href = 'https://microsoftedge.microsoft.com/addons/detail/vouch-protocol/pmplohfpimnakaokhonojcgbdppbnjak';
-                } else {
-                    link.href = 'https://chrome.google.com/webstore/detail/geeolhekompbmeheekaaaefiecafhhfb';
-                }
-            });
-        })();
-    </script>
-</body>
-</html>`;
+${footerHtml()}${cta}`;
 
-        return new Response(html, {
-            status: data.success ? 200 : 404,
-            headers: { 'Content-Type': 'text/html' },
-        });
-    });
+    return htmlResponse(`Vouch Paper Verification - ${id}`, body, 200);
 }
-
-
-

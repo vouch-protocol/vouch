@@ -2,10 +2,12 @@
     "name": "vouch-verify-api",
     "version": "1.0.0",
     "description": "Cloudflare Worker for Vouch signature storage and verification",
+    "type": "module",
     "main": "src/worker.js",
     "scripts": {
         "deploy": "wrangler deploy",
-        "dev": "wrangler dev"
+        "dev": "wrangler dev",
+        "test": "node --test test/"
     },
     "devDependencies": {
         "wrangler": "^3.0.0"
