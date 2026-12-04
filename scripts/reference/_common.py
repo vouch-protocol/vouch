@@ -116,6 +116,16 @@ def write_or_check(path: Path, text: str, check: bool) -> bool:
     if current == text:
         return True
     if check:
+        import difflib
+
+        diff = difflib.unified_diff(
+            (current or "").splitlines(),
+            text.splitlines(),
+            fromfile=f"{path.name} (committed)",
+            tofile=f"{path.name} (generated)",
+            lineterm="",
+        )
+        print("\n".join(list(diff)[:200]), file=sys.stderr)
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as handle:

@@ -75,17 +75,50 @@ def vouch_parser() -> argparse.ArgumentParser:
     raise SystemExit("vouch.cli.main did not reach its parser")
 
 
+class _StubServer:
+    """Stands in for the MCP SDK's server class, which the signer's parser
+    does not need, so the reference reads the same with or without it."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    def __getattr__(self, name: str) -> Any:
+        return lambda *a, **k: lambda fn: fn
+
+
 def mcp_signer_parser() -> Optional[argparse.ArgumentParser]:
+    import sys
+    import types
+
+    saved = {k: sys.modules.get(k) for k in ("mcp", "mcp.server", "mcp.server.fastmcp")}
+    had_signer = "vouch.servers.mcp_signer" in sys.modules
     try:
-        from vouch.servers import mcp_signer
-    except ImportError:
-        return None
-    with _capture():
         try:
-            mcp_signer.main([])
-        except _Parsed as got:
-            return got.parser
-    return None
+            from vouch.servers import mcp_signer
+        except ImportError:
+            for name in saved:
+                sys.modules.pop(name, None)
+            sys.modules.pop("vouch.servers.mcp_signer", None)
+            fake = {}
+            for name in ("mcp", "mcp.server", "mcp.server.fastmcp"):
+                fake[name] = sys.modules[name] = types.ModuleType(name)
+            fake["mcp.server"].MCPServer = _StubServer  # type: ignore[attr-defined]
+            fake["mcp.server.fastmcp"].FastMCP = _StubServer  # type: ignore[attr-defined]
+            from vouch.servers import mcp_signer
+        with _capture():
+            try:
+                mcp_signer.main([])
+            except _Parsed as got:
+                return got.parser
+        return None
+    finally:
+        for name, mod in saved.items():
+            if mod is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = mod
+        if not had_signer:
+            sys.modules.pop("vouch.servers.mcp_signer", None)
 
 
 def media_serve_parser() -> Optional[argparse.ArgumentParser]:
@@ -110,7 +143,13 @@ def _default(action: argparse.Action) -> Any:
 def _option(action: argparse.Action, parser: argparse.ArgumentParser) -> Dict[str, Any]:
     formatter = parser._get_formatter()
     if action.option_strings:
-        shown = formatter._format_action_invocation(action)
+        # Built here, not by argparse: Python 3.13 prints "-n, --count COUNT"
+        # where 3.12 prints "-n COUNT, --count COUNT".
+        metavar = formatter._format_args(action, action.dest.upper())
+        if action.nargs == 0:
+            shown = ", ".join(action.option_strings)
+        else:
+            shown = ", ".join(action.option_strings) + " " + metavar
     else:
         shown = formatter._metavar_formatter(action, action.dest)(1)[0]
     record: Dict[str, Any] = {
