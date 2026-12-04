@@ -24,7 +24,6 @@ import base64
 import binascii
 import re
 import time
-import zlib
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional, Union
@@ -175,13 +174,13 @@ class StatusList:
         Return the multibase (base64url, no pad) string of the gzip-compressed
         bitstring, per BitstringStatusList §4.2.
 
-        The gzip header is written here byte for byte (no file name, mtime 0,
-        XFL 2 for maximum compression, OS 255 "unknown") so the encoded output
-        is the same across runs, Python versions and language implementations.
+        The Rust core writes it: a fixed gzip header (no file name, mtime 0,
+        XFL 2 for maximum compression, OS 255 "unknown") and zlib's level-9
+        deflate stream, so the encoded output is the same across runs, Python
+        versions and language implementations.
         """
-        compressed = _gzip_member(bytes(self._bits))
-        b64 = base64.urlsafe_b64encode(compressed).rstrip(b"=").decode("ascii")
-        return MULTIBASE_BASE64URL_PREFIX + b64
+        request = {"op": "encode", "bits": base64.b64encode(bytes(self._bits)).decode("ascii")}
+        return str(_rules(request)["encodedList"])
 
     @classmethod
     def decode(
@@ -496,24 +495,6 @@ def _rules(request: Dict[str, Any]) -> Dict[str, Any]:
         raise StatusListError(_corecall.message(exc)) from None
 
 
-# The fixed gzip header (RFC 1952): magic, CM=8, FLG=0, MTIME=0, XFL=2, OS=255.
-_GZIP_HEADER = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff"
-
-
-def _gzip_member(raw: bytes) -> bytes:
-    """One gzip member with a fixed header and a level-9 raw deflate body.
-
-    ``gzip.compress`` writes a different OS byte on some Python versions (3 on
-    3.12, 255 elsewhere), so the header is not left to it.
-    """
-    deflate = zlib.compressobj(9, zlib.DEFLATED, -zlib.MAX_WBITS, zlib.DEF_MEM_LEVEL, 0)
-    body = deflate.compress(raw) + deflate.flush()
-    trailer = (zlib.crc32(raw) & 0xFFFFFFFF).to_bytes(4, "little") + (
-        len(raw) & 0xFFFFFFFF
-    ).to_bytes(4, "little")
-    return _GZIP_HEADER + body + trailer
-
-
 def decode_bitstring(encoded: Any) -> bytes:
     """Decode an ``encodedList`` under the strict profile.
 
@@ -694,81 +675,6 @@ def _resolve(key_resolver: KeyResolver, issuer: str, vm: str) -> Any:
         raise _Unavailable("no key to check the status list signature with") from exc
 
 
-def _check_list_proof(
-    lst: Dict[str, Any],
-    issuer: str,
-    key_resolver: KeyResolver,
-    now: Optional[datetime] = None,
-    clock_skew_seconds: Union[int, float] = 0,
-) -> None:
-    from vouch.crypto import data_integrity
-
-    moment = timefmt.resolve_now(now)
-    raw = lst.get("proof")
-    proofs: List[Any] = [raw] if isinstance(raw, dict) else raw if isinstance(raw, list) else []
-    if not proofs or len(proofs) > 2:
-        raise _Unavailable("status list has no usable proof")
-    for proof in proofs:
-        if not isinstance(proof, dict):
-            raise _Unavailable("status list proof is malformed")
-        if proof.get("proofPurpose") != _ASSERTION_METHOD:
-            raise _Unavailable("status list proof purpose is not assertionMethod")
-        vm = proof.get("verificationMethod")
-        if not isinstance(vm, str) or vm.split("#", 1)[0] != issuer:
-            raise _Unavailable("status list proof is not made by the credential issuer")
-        # created must be a real time no later than now (plus skew), and
-        # expires, when given, must not have passed. Null is malformed.
-        for name in ("created", "expires"):
-            if name in proof and not timefmt.is_protocol_time(proof[name]):
-                raise _Unavailable(f"status list proof {name} is malformed")
-        try:
-            state = timefmt.window_state(
-                moment, proof.get("created"), proof.get("expires"), clock_skew_seconds
-            )
-        except timefmt.ProtocolTimeError as exc:
-            raise _Unavailable("status list proof times are malformed") from exc
-        if state == "not_yet_valid":
-            raise _Unavailable("status list proof is created in the future")
-        if state == "expired":
-            raise _Unavailable("status list proof has expired")
-        if state == "inverted":
-            raise _Unavailable("status list proof expires before it is created")
-
-    if len(proofs) == 1:
-        key = _coerce_ed25519(_resolve(key_resolver, issuer, proofs[0]["verificationMethod"]))
-        if key is None:
-            raise _Unavailable("no key to check the status list signature with")
-        try:
-            verified = data_integrity.verify_proof(lst, key)
-        except Exception as exc:  # noqa: BLE001 - a malformed proof is a failed proof
-            raise _Unavailable("status list signature does not verify") from exc
-        if not verified:
-            raise _Unavailable("status list signature does not verify")
-        return
-
-    from vouch.crypto import data_integrity_hybrid as hybrid
-
-    ed_key = None
-    ml_key = None
-    for proof in proofs:
-        suite = proof.get("cryptosuite")
-        vm = proof["verificationMethod"]
-        if suite == data_integrity.CRYPTOSUITE_ID and ed_key is None:
-            ed_key = _coerce_ed25519(_resolve(key_resolver, issuer, vm))
-        elif suite == hybrid.CRYPTOSUITE_MLDSA44 and ml_key is None:
-            ml_key = _coerce_mldsa44(_resolve(key_resolver, issuer, vm))
-        else:
-            raise _Unavailable("status list proof set is not one Ed25519 and one ML-DSA-44 proof")
-    if ed_key is None or ml_key is None:
-        raise _Unavailable("no key to check the status list signature with")
-    try:
-        verified = hybrid.verify_dual(lst, ed25519_public_key=ed_key, mldsa44_public_key=ml_key)
-    except Exception as exc:  # noqa: BLE001 - a malformed proof is a failed proof
-        raise _Unavailable("status list signature does not verify") from exc
-    if not verified:
-        raise _Unavailable("status list signature does not verify")
-
-
 def _check_list(
     lst: Any,
     issuer: str,
@@ -779,6 +685,36 @@ def _check_list(
     """The core's checks of one fetched list (issuer, window, every proof,
     type, subject, purpose, size and encodedList), with the keys the resolver
     gives for the proofs' verification methods. Raises _Unavailable."""
+    from vouch import _corecall
+
+    ed, ml, missing = _list_keys(lst, issuer, key_resolver)
+    request = {
+        "op": "validate",
+        "list": lst,
+        "issuer": issuer,
+        "now": _time_text(now),
+        "clockSkewSeconds": clock_skew_seconds,
+        "ed25519Key": None if ed is None else base64.b64encode(ed).decode("ascii"),
+        "mldsa44Key": None if ml is None else base64.b64encode(ml).decode("ascii"),
+    }
+    try:
+        res = _corecall.call("status_list_rules", request)
+    except (_corecall.CoreError, TypeError, ValueError, RecursionError) as exc:
+        raise _Unavailable(_corecall.message(exc)) from None
+    if res["ok"]:
+        return
+    reason = res["reason"]
+    if missing and reason == "status list signature does not verify":
+        reason = "no key to check the status list signature with"
+    raise _Unavailable(reason)
+
+
+def _list_keys(
+    lst: Any, issuer: Optional[str], key_resolver: KeyResolver
+) -> "tuple[Optional[bytes], Optional[bytes], bool]":
+    """The issuer's keys for a list's proofs, from the resolver: (Ed25519,
+    ML-DSA-44, whether a key the list names could not be found). Raises
+    _Unavailable for a list that is not a JSON object."""
     from vouch import _corecall
 
     if not isinstance(lst, dict):
@@ -815,25 +751,7 @@ def _check_list(
                 from vouch.crypto.ed25519_check import raw_public_key
 
                 ed = raw_public_key(pk)
-    request = {
-        "op": "validate",
-        "list": lst,
-        "issuer": issuer,
-        "now": _time_text(now),
-        "clockSkewSeconds": clock_skew_seconds,
-        "ed25519Key": None if ed is None else base64.b64encode(ed).decode("ascii"),
-        "mldsa44Key": None if ml is None else base64.b64encode(ml).decode("ascii"),
-    }
-    try:
-        res = _corecall.call("status_list_rules", request)
-    except (_corecall.CoreError, TypeError, ValueError, RecursionError) as exc:
-        raise _Unavailable(_corecall.message(exc)) from None
-    if res["ok"]:
-        return
-    reason = res["reason"]
-    if missing and reason == "status list signature does not verify":
-        reason = "no key to check the status list signature with"
-    raise _Unavailable(reason)
+    return ed, ml, missing
 
 
 def _time_text(moment: datetime) -> str:
@@ -859,31 +777,37 @@ def verify_status_list_signature(
     does not judge the list's validity window; callers that weigh a snapshot's
     age (:func:`evaluate_freshness`) do that themselves.
     """
+    from vouch import _corecall
     from vouch._limits import too_deep
 
     if not isinstance(status_list_credential, dict) or too_deep(status_list_credential):
         return False
-    types = status_list_credential.get("type")
-    if not isinstance(types, list) or BITSTRING_STATUS_LIST_CREDENTIAL_TYPE not in types:
-        return False
-    issuer = _issuer_id(status_list_credential.get("issuer"))
-    if issuer is None:
-        return False
-    for bound in ("validFrom", "validUntil"):
-        if bound in status_list_credential and status_list_credential[bound] is None:
-            return False
     try:
         timefmt.check_clock_skew(clock_skew_seconds)
-        _check_list_proof(
-            status_list_credential,
-            issuer,
-            key_resolver or default_key_resolver,
-            now,
-            clock_skew_seconds,
-        )
-    except (_Unavailable, timefmt.ProtocolTimeError):
+        moment = timefmt.resolve_now(now)
+    except timefmt.ProtocolTimeError:
         return False
-    return True
+    issuer = _issuer_id(status_list_credential.get("issuer"))
+    try:
+        ed, ml, missing = _list_keys(
+            status_list_credential, issuer, key_resolver or default_key_resolver
+        )
+    except _Unavailable:
+        return False
+    if missing:
+        return False  # a key the list's proofs name could not be found
+    request = {
+        "op": "signature",
+        "list": status_list_credential,
+        "now": _time_text(moment),
+        "clockSkewSeconds": clock_skew_seconds,
+        "ed25519Key": None if ed is None else base64.b64encode(ed).decode("ascii"),
+        "mldsa44Key": None if ml is None else base64.b64encode(ml).decode("ascii"),
+    }
+    try:
+        return _corecall.call("status_list_rules", request)["ok"] is True
+    except (_corecall.CoreError, TypeError, ValueError, RecursionError):
+        return False
 
 
 def _default_fetch(

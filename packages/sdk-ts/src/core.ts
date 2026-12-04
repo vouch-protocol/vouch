@@ -40,13 +40,58 @@ export function initCore(source: BufferSource | WebAssembly.Module): void {
   loaded = true;
 }
 
+/**
+ * Set once a call into the core broke off mid-way (the engine's stack ran
+ * out inside it, or it trapped): its memory may then be inconsistent, so no
+ * later call is trusted with it.
+ */
+let stopped: string | null = null;
+
+/** Whether an error thrown from a core call means the call broke off. */
+function brokeOff(e: unknown): boolean {
+  if (typeof WebAssembly !== 'undefined' && e instanceof WebAssembly.RuntimeError) return true;
+  const name = (e as { name?: unknown } | null)?.name;
+  const message = String((e as { message?: unknown } | null)?.message ?? '');
+  return (name === 'RangeError' || name === 'InternalError') && /call stack|recursion/i.test(message);
+}
+
+const guarded = new Map<PropertyKey, unknown>();
+
+/**
+ * The core's functions, each refusing to run once a call has broken off.
+ * The core's deepest walks (a credential nested 500 levels) take about
+ * 300 KiB of the engine's stack: a caller that has already used nearly all
+ * of it can run out inside the core, and that instance is then stopped for
+ * the rest of the process.
+ */
+const coreView = new Proxy(wasm, {
+  get(target, key) {
+    const value = (target as Record<PropertyKey, unknown>)[key];
+    if (typeof value !== 'function') return value;
+    let fn = guarded.get(key);
+    if (!fn) {
+      fn = (...args: unknown[]) => {
+        if (stopped) throw new Error(`the Vouch Protocol core stopped after an earlier call broke off: ${stopped}`);
+        try {
+          return (value as (...a: unknown[]) => unknown)(...args);
+        } catch (e) {
+          if (brokeOff(e)) stopped = String((e as { message?: unknown })?.message ?? e);
+          throw e;
+        }
+      };
+      guarded.set(key, fn);
+    }
+    return fn;
+  },
+}) as CoreModule;
+
 /** The loaded core. Loads it from the installed package on first use (Node). */
 export function core(): CoreModule {
   if (!loaded) {
     wasm.initSync({ module: readFileSync(wasmPath()) });
     loaded = true;
   }
-  return wasm;
+  return coreView;
 }
 
 /**
@@ -91,6 +136,51 @@ export interface RoboticsLimits {
 
 /** Limits, or a loaded policy that carries them. */
 export type RoboticsLimitsSource = RoboticsLimits | { robotics: RoboticsLimits };
+
+/** The rule entries that take one JSON request, by name. */
+export type RuleEntry =
+  | 'proofRules'
+  | 'timeRules'
+  | 'rootOfTrustRules'
+  | 'recoveryRules'
+  | 'reasoningRules'
+  | 'statusListRules';
+
+/**
+ * Run one rule entry of the core (`{op, ...}` in, JSON out; bytes as standard
+ * base64) and parse the answer. A refusal throws an `Error` whose message is
+ * the reference's text (the core's kind prefix, such as "json error: ", is
+ * dropped). A request with no JSON form is refused before the core is called.
+ */
+export function ruleCall<T = Record<string, unknown>>(entry: RuleEntry, request: unknown): T {
+  const text = toJsonText(request);
+  let answer: string;
+  try {
+    answer = (core()[entry] as (request: string) => string)(text);
+  } catch (e) {
+    throw new Error(stripKind(coreMessage(e)));
+  }
+  return JSON.parse(answer) as T;
+}
+
+/** The kind prefixes the core puts in front of a refusal's text. */
+const KINDS = ['json error: ', 'crypto error: ', 'invalid did: ', 'invalid multikey: '];
+
+/** A core refusal's text without its kind prefix. */
+export function stripKind(message: string): string {
+  for (const kind of KINDS) if (message.startsWith(kind)) return message.slice(kind.length);
+  return message;
+}
+
+/** Bytes as standard base64, the form the core's rule entries read. */
+export function b64(bytes: Uint8Array): string {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
+}
+
+/** Standard base64 from the core as bytes. */
+export function unb64(text: string): Uint8Array {
+  return new Uint8Array(Buffer.from(text, 'base64'));
+}
 
 /** The message of an error the core threw (wasm-bindgen throws `Error`s). */
 export function coreMessage(error: unknown): string {

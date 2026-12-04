@@ -13,6 +13,8 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
+use zeroize::Zeroizing;
+
 use crate::error::{CoreError, Result};
 use crate::recovery as r;
 
@@ -26,22 +28,27 @@ fn unb64(s: &str) -> Result<Vec<u8>> {
         .map_err(|e| CoreError::Json(format!("base64: {e}")))
 }
 
-fn share_strings(shares_json: &str) -> Result<Vec<String>> {
-    let v: Value =
+/// The shares as text, wiped when dropped (as is the parsed request).
+fn share_strings(shares_json: &str) -> Result<Zeroizing<Vec<String>>> {
+    let mut v: Value =
         serde_json::from_str(shares_json).map_err(|e| CoreError::Json(format!("json: {e}")))?;
-    let arr = v
-        .as_array()
-        .ok_or_else(|| CoreError::Json("expected a JSON array of shares".into()))?;
-    arr.iter()
-        .map(|item| {
-            item.as_str()
-                .map(str::to_string)
-                .ok_or_else(|| CoreError::Json("each share must be a string".into()))
-        })
-        .collect()
+    let out = match v.as_array() {
+        None => Err(CoreError::Json("expected a JSON array of shares".into())),
+        Some(arr) => arr
+            .iter()
+            .map(|item| {
+                item.as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| CoreError::Json("each share must be a string".into()))
+            })
+            .collect::<Result<Vec<String>>>()
+            .map(Zeroizing::new),
+    };
+    crate::jcs::wipe_strings(&mut v);
+    out
 }
 
-fn shares_from_json(shares_json: &str) -> Result<Vec<Vec<u8>>> {
+fn shares_from_json(shares_json: &str) -> Result<Zeroizing<Vec<Vec<u8>>>> {
     share_strings(shares_json)?
         .iter()
         .map(|item| {
@@ -49,11 +56,12 @@ fn shares_from_json(shares_json: &str) -> Result<Vec<Vec<u8>>> {
                 CoreError::Crypto("a recovery share is damaged: it is not canonical base64".into())
             })
         })
-        .collect()
+        .collect::<Result<Vec<Vec<u8>>>>()
+        .map(Zeroizing::new)
 }
 
 fn shares_to_json(shares: &[Vec<u8>]) -> String {
-    json!(shares.iter().map(|s| b64(s)).collect::<Vec<_>>()).to_string()
+    crate::jcs::secret_json_text(json!(shares.iter().map(|s| b64(s)).collect::<Vec<_>>()))
 }
 
 /// Splits `secret_b64` (a base64-encoded byte string) into `shares` pieces;
@@ -61,7 +69,7 @@ fn shares_to_json(shares: &[Vec<u8>]) -> String {
 /// base64-encoded shares.
 pub fn split_secret(secret_b64: &str, threshold: u16, shares: u16) -> Result<String> {
     let secret = zeroize::Zeroizing::new(unb64(secret_b64)?);
-    let out = r::split_secret(&secret, threshold, shares)?;
+    let out = Zeroizing::new(r::split_secret(&secret, threshold, shares)?);
     Ok(shares_to_json(&out))
 }
 
@@ -80,7 +88,7 @@ pub fn combine_shares(shares_json: &str) -> Result<String> {
 pub fn split_identity(seed_b64: &str, threshold: u16, shares: u16) -> Result<String> {
     let seed = zeroize::Zeroizing::new(unb64(seed_b64)?);
     let out = r::split_backup(&seed, None, &[], threshold, shares)?;
-    Ok(json!(out).to_string())
+    Ok(crate::jcs::secret_json_text(json!(out)))
 }
 
 /// Splits a whole identity into backup shares. `identity_json` is
@@ -89,13 +97,19 @@ pub fn split_identity(seed_b64: &str, threshold: u16, shares: u16) -> Result<Str
 /// "alg": "ML-DSA-44", "public_key": "z...", "private_key": "..."}]}`. Returns a
 /// JSON array of "vouch-recovery-2:" shares.
 pub fn split_identity_keys(identity_json: &str, threshold: u16, shares: u16) -> Result<String> {
-    let v: Value =
+    let mut v: Value =
         serde_json::from_str(identity_json).map_err(|e| CoreError::Json(format!("json: {e}")))?;
-    let seed = unb64(
+    let out = split_parsed_identity(&v, threshold, shares);
+    crate::jcs::wipe_strings(&mut v);
+    out
+}
+
+fn split_parsed_identity(v: &Value, threshold: u16, shares: u16) -> Result<String> {
+    let seed = zeroize::Zeroizing::new(unb64(
         v.get("seed")
             .and_then(|s| s.as_str())
             .ok_or_else(|| CoreError::Json("identity needs a base64 \"seed\"".into()))?,
-    )?;
+    )?);
     let did = match v.get("did") {
         None | Some(Value::Null) => None,
         Some(Value::String(d)) => Some(d.as_str()),
@@ -117,12 +131,12 @@ pub fn split_identity_keys(identity_json: &str, threshold: u16, shares: u16) -> 
                 id: text("id")?,
                 alg: text("alg")?,
                 public_key: text("public_key")?,
-                private_key: unb64(&text("private_key")?)?,
+                private_key: unb64(&Zeroizing::new(text("private_key")?))?,
             });
         }
     }
     let out = r::split_backup(&seed, did, &keys, threshold, shares)?;
-    Ok(json!(out).to_string())
+    Ok(crate::jcs::secret_json_text(json!(out)))
 }
 
 /// Recovers an identity from a JSON array of recovery shares, in the backup
@@ -153,7 +167,7 @@ pub fn recover_identity(shares_json: &str, did: &str) -> Result<String> {
             "public_key": b64(&recovered.public_key),
             "keys": [],
         });
-        return Ok(out.to_string());
+        return Ok(crate::jcs::secret_json_text(out));
     }
     if backup_format != texts.len() {
         return Err(CoreError::Crypto(
@@ -190,7 +204,76 @@ pub fn recover_identity(shares_json: &str, did: &str) -> Result<String> {
         "public_key": b64(&recovered.public_key),
         "keys": keys,
     });
-    Ok(out.to_string())
+    Ok(crate::jcs::secret_json_text(out))
+}
+
+/// The recovery rules on one JSON request text, `{"op": ...}` (binary
+/// values in standard base64). The text holds secrets and is wiped once it is
+/// parsed.
+///
+/// * `splitSecret` `{secret, threshold, shares}` -> `{shares}`.
+/// * `combineShares` `{shares}` -> `{secret}`.
+/// * `splitIdentity` `{identity: {did?, seed, keys?}, threshold, shares}` ->
+///   `{shares}` ("vouch-recovery-2:" strings).
+/// * `recoverIdentity` `{shares, did?}` -> `{did, seed, public_key, keys}`.
+pub fn rules_json_text(request: String) -> Result<Value> {
+    let request = zeroize::Zeroizing::new(request);
+    let mut v: Value =
+        serde_json::from_str(&request).map_err(|e| CoreError::Json(format!("json: {e}")))?;
+    let out = rules_on(&v);
+    crate::jcs::wipe_strings(&mut v);
+    out
+}
+
+fn rules_on(v: &Value) -> Result<Value> {
+    let count = |name: &str| -> Result<u16> {
+        v.get(name)
+            .and_then(Value::as_u64)
+            .and_then(|n| u16::try_from(n).ok())
+            .ok_or_else(|| CoreError::Json(format!("{name} must be a whole number")))
+    };
+    let text = |name: &str| -> Result<&str> {
+        v.get(name)
+            .and_then(Value::as_str)
+            .ok_or_else(|| CoreError::Json(format!("{name} must be text")))
+    };
+    let shares_text = || -> Result<zeroize::Zeroizing<String>> {
+        match v.get("shares") {
+            Some(s @ Value::Array(_)) => Ok(zeroize::Zeroizing::new(s.to_string())),
+            _ => Err(CoreError::Json("expected a JSON array of shares".into())),
+        }
+    };
+    let parse = |out: String| -> Result<Value> {
+        let out = zeroize::Zeroizing::new(out);
+        serde_json::from_str(&out).map_err(|e| CoreError::Json(format!("json: {e}")))
+    };
+    let op = text("op")?;
+    let out = match op {
+        "splitSecret" => json!({
+            "shares": parse(split_secret(text("secret")?, count("threshold")?, count("shares")?)?)?
+        }),
+        "combineShares" => json!({ "secret": combine_shares(&shares_text()?)? }),
+        "splitIdentity" => {
+            let identity = v
+                .get("identity")
+                .filter(|i| i.is_object())
+                .ok_or_else(|| CoreError::Json("identity must be a JSON object".into()))?;
+            let identity = zeroize::Zeroizing::new(identity.to_string());
+            json!({
+                "shares": parse(split_identity_keys(&identity, count("threshold")?, count("shares")?)?)?
+            })
+        }
+        "recoverIdentity" => {
+            let did = match v.get("did") {
+                None | Some(Value::Null) => "",
+                Some(Value::String(d)) => d,
+                Some(_) => return Err(CoreError::Json("did must be text".into())),
+            };
+            parse(recover_identity(&shares_text()?, did)?)?
+        }
+        other => return Err(CoreError::Json(format!("unknown recovery op {other:?}"))),
+    };
+    Ok(out)
 }
 
 #[cfg(test)]

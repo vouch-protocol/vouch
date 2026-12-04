@@ -146,7 +146,12 @@ export function makeProof(entry: Obj, seed: number, opts: ProofOptions = {}): Ob
   }
   const body: Obj = { ...entry };
   delete body.proof;
-  const signature = crypto.sign(null, hashData(body, proof), privateKey(opts.signWith ?? seed));
+  // hashData refuses a proof @context that is not the document's, so a proof
+  // built to carry one anyway is signed without it (the log is refused for
+  // the member before any signature is checked).
+  const signed: Obj = { ...proof };
+  if ('@context' in signed && signed['@context'] !== body['@context']) delete signed['@context'];
+  const signature = crypto.sign(null, hashData(body, signed), privateKey(opts.signWith ?? seed));
   proof.proofValue = 'z' + b58encode(new Uint8Array(signature));
   return proof;
 }

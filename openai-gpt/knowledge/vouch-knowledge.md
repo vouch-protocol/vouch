@@ -1799,11 +1799,11 @@ All three SDKs ship BitstringStatusList:
 - Go: `go-sidecar/signer/status_list.go`
 
 A cross-language test vector lives at
-`test-vectors/bitstring-status-list/vector.json`. Python and TypeScript
-produce byte-identical encoded output (both use zlib's DEFLATE).
-Go's `compress/flate` produces a valid DEFLATE stream that decodes to
-the same bitstring; the spec requires equivalence of the decompressed
-bitstring, not the gzip envelope, so all three interop cleanly.
+`test-vectors/bitstring-status-list/vector.json`. Every SDK writes the
+encoded list through the Rust core, which compresses it exactly as zlib does
+at its highest level, so Python, TypeScript and Go produce byte-identical
+`encodedList` text. A verifier needs only the decompressed bitstring to
+match, so a list from any other conformant writer reads the same.
 
 ### Composition: when to use which
 
@@ -3247,21 +3247,27 @@ the same shared test vectors.
   `import vouch` gives you 42 names. The rest is imported from its module, such as
   `vouch.crypto`, `vouch.profiles` and `vouch.servers`. Its verifier, signer,
   delegation and grant-chain checks, attenuation, authority state, session
-  vouchers and JSON canonicalization run on the Rust core through an extension
+  vouchers and JSON canonicalization,
+  Data Integrity proofs and key formats, protocol times, status lists, the
+  root of trust, recovery, reasoned actions and did:webvh log checks run on the Rust core through an extension
   built into the package. There is one ready-made wheel per platform, covering
   Python 3.9 and later, so `pip install` needs no compiler. A platform without a
   ready-made wheel builds from source, which needs a Rust toolchain, and so does
   an editable install from a checkout (`pip install -e ".[dev]"`).
 - **TypeScript** (`npm install @vouch-protocol-official/sdk`): the full SDK for
   Node and the browser. Its verifier, signer, delegation and grant-chain checks,
-  authority state and the guard's session checks run on the Rust core through
+  authority state and the guard's session checks, Data Integrity proofs and
+  key formats, protocol times, status lists, the root of trust, recovery and
+  did:webvh log checks run on the Rust core through
   `@vouch-protocol-official/core-wasm`, which installs with it. Node loads the
   core on first use. In a browser or an edge runtime, call `initCore(bytes)` once
   with the core's `.wasm` bytes before using the SDK. The TypeScript SDK has the
   same `Guard` and policy file as Python, and `@vouch-protocol-official/mcp-guard`
   guards an MCP server written in TypeScript.
 - **Go** (the Go module and the `vouch-sidecar` binary): the verifier, signer,
-  delegation and grant-chain checks and authority state call the Rust core
+  delegation and grant-chain checks and authority state, Data Integrity proofs
+  and key formats, protocol times, status lists, the root of trust, recovery,
+  reasoned actions and did:webvh log checks call the Rust core
   through cgo. The Go code around them handles keys, stores, fetching and the
   sidecar's HTTP server.
 - **Browser and Node.js, WebAssembly** (`npm install @vouch-protocol-official/core-wasm`):

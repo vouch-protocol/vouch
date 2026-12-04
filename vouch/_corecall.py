@@ -44,8 +44,21 @@ def message(error: BaseException) -> str:
     return text
 
 
-# The deepest nesting handed to the core (its JCS reads up to 512 levels).
+# The deepest nesting json_text writes: canonicalize reads up to 512 levels.
+# The rule entries read a request only 128 levels deep (the root of trust
+# entry reads 512); a deeper value there is refused by the core, or handed
+# over as a readable view (json_view).
 _MAX_DEPTH = 500
+
+# The level a request adds around the values it carries: a value that may
+# nest 500 levels (a document, a credential) still goes over as a member of
+# its request. The core reads 512.
+_REQUEST_LEVELS = 1
+
+# How deep a value handed to a rule entry may nest inside its request.
+_RULE_DEPTH = 100
+# How deep json_view's null copy keeps values.
+_VIEW_DEPTH = 64
 
 
 def _plain(value: Any, depth: int = 0) -> Any:
@@ -82,14 +95,97 @@ def _plain(value: Any, depth: int = 0) -> Any:
     raise TypeError(f"JCS: unsupported type {type(value).__name__}: {value!r}")
 
 
-def json_text(value: Any) -> str:
-    """``value`` as JSON text for the core.
+def _nesting(value: Any, depth: int = 1) -> int:
+    if isinstance(value, Mapping):
+        return max([_nesting(v, depth + 1) for v in value.values()] or [depth])
+    if isinstance(value, (list, tuple)):
+        return max([_nesting(v, depth + 1) for v in value] or [depth])
+    return depth - 1
+
+
+def _wide_int(value: Any) -> bool:
+    """True when an integer the core reads only as a float, or not at all,
+    sits anywhere in ``value``."""
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return not -(2**63) <= value < 2**64
+    if isinstance(value, Mapping):
+        return any(_wide_int(v) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_wide_int(v) for v in value)
+    return False
+
+
+def readable(value: Any, max_depth: int = _MAX_DEPTH) -> bool:
+    """True when the core reads ``value`` exactly as it is: it has a JSON
+    form (no NaN, infinity, lone surrogate or key that is not text), every
+    integer fits 64 bits, and it nests at most ``max_depth`` levels."""
+    try:
+        json_text(value).encode("utf-8")
+    except (TypeError, ValueError, UnicodeError, RecursionError):
+        return False
+    return _nesting(value) <= max_depth and not _wide_int(value)
+
+
+def json_view(value: Any) -> Any:
+    """``value`` when a rule entry can read it, else a copy with every value
+    that has no JSON form (NaN, an infinity, a lone surrogate, a number out of
+    range, a key that is not text) and every level past the first 64 as None.
+
+    Only for rules that read fields and check no signature (a seal time, a
+    proof's suites, a document's key listing). A rule that checks a signature
+    gets the original, or is told the value is unreadable: a copy is never
+    verified, since a signed null could otherwise stand for any value the
+    copy turns into null.
+    """
+    if readable(value, _RULE_DEPTH):
+        return value
+
+    def clean(v: Any, depth: int) -> Any:
+        if depth > _VIEW_DEPTH:
+            return None
+        if isinstance(v, Mapping):
+            return {k: clean(x, depth + 1) for k, x in v.items() if isinstance(k, str) and _utf8(k)}
+        if isinstance(v, (list, tuple)):
+            return [clean(x, depth + 1) for x in v]
+        if isinstance(v, str):
+            return v if _utf8(v) else None
+        if v is None or v is True or v is False:
+            return v
+        if isinstance(v, int):
+            return v if -(2**63) <= v < 2**64 else None
+        if isinstance(v, float):
+            return v if math.isfinite(v) else None
+        return None
+
+    return clean(value, 1)
+
+
+def _utf8(text: str) -> bool:
+    try:
+        text.encode("utf-8")
+    except UnicodeError:
+        return False
+    return True
+
+
+def json_text(value: Any, wrapper: int = 0) -> str:
+    """``value`` as JSON text for the core. ``wrapper`` is how many levels
+    of it are a request around the values it carries, on top of the 500
+    levels a value may nest.
 
     Raises:
       TypeError: a value or object key has no JSON form.
-      ValueError: a number is NaN or infinite.
+      ValueError: a number is NaN or infinite, or the value nests too deeply.
     """
-    return json.dumps(_plain(value), ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    return json.dumps(
+        _plain(value, -wrapper), ensure_ascii=False, allow_nan=False, separators=(",", ":")
+    )
+
+
+def _request_text(request: Any) -> str:
+    return json_text(request, _REQUEST_LEVELS)
 
 
 def call(name: str, request: Any) -> Any:
@@ -100,7 +196,14 @@ def call(name: str, request: Any) -> Any:
       CoreError: the core refused the request (a ValueError).
       TypeError / ValueError: the request has no JSON form.
     """
-    return json.loads(_core.call(name, json_text(request)))
+    return json.loads(_core.call(name, _request_text(request)))
+
+
+def call_secret(name: str, request: Any) -> Any:
+    """:func:`call` for an entry whose request may hold a secret (a seed, a
+    secret key, recovery shares): ``proof_rules``, ``recovery_rules`` and
+    ``reasoning_rules``. The core wipes its copy of the request text."""
+    return json.loads(_core.call_secret(name, _request_text(request)))
 
 
 def call_text(name: str, request_text: str) -> Any:
@@ -127,7 +230,7 @@ def robotics(name: str, request: Any, limits: Any = None) -> Any:
       TypeError / ValueError: the request has no JSON form.
     """
     if limits is None:
-        return json.loads(_core.robotics(name, json_text(request)))
+        return json.loads(_core.robotics(name, _request_text(request)))
     section = getattr(limits, "robotics", limits)
     max_bytes = getattr(section, "max_input_bytes", None)
     max_items = getattr(section, "max_items", None)
@@ -135,7 +238,7 @@ def robotics(name: str, request: Any, limits: Any = None) -> Any:
         raise TypeError("limits must be a Policy or its robotics section")
     if max_bytes < 0 or max_items < 0:
         raise ValueError("limits must not be negative")
-    return json.loads(_core.robotics(name, json_text(request), max_bytes, max_items))
+    return json.loads(_core.robotics(name, _request_text(request), max_bytes, max_items))
 
 
 def canonical_text(value: Any) -> str:
@@ -151,6 +254,7 @@ def canonical_text(value: Any) -> str:
 __all__ = [
     "CoreError",
     "call",
+    "call_secret",
     "call_text",
     "canonical_text",
     "json_text",

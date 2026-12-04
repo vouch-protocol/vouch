@@ -216,8 +216,28 @@ func TestRootOfTrustRejectsTamperedIdentity(t *testing.T) {
 	if res.Ok {
 		t.Fatal("expected verification to reject a tampered identity proofValue")
 	}
-	if res.Reason != "identity_proof_invalid" {
+	// The flipped character lands in S, which is then not below the group
+	// order: a malformed proof, as in the reference.
+	if res.Reason != "identity_proof_malformed" {
 		t.Fatalf("unexpected rejection reason: %s", res.Reason)
+	}
+
+	// An edited signed attribute: the proof no longer matches.
+	edited := copyMap(vec.AgentIdentity)
+	subject := copyMap(edited["credentialSubject"].(map[string]any))
+	identity := copyMap(subject["identity"].(map[string]any))
+	identity["capabilityClass"] = "admin"
+	subject["identity"] = identity
+	edited["credentialSubject"] = subject
+	res = VerifyIdentityChain(VerifyIdentityChainOptions{
+		RequiredAction:             ActionIssueAgentIdentity,
+		IdentityCredential:         edited,
+		RecognizedIssuerCredential: vec.RecognizedIssuer,
+		RootCredential:             vec.RootOfTrust,
+		TrustedRoot:                vec.TrustedRoot,
+	})
+	if res.Ok || res.Reason != "identity_proof_invalid" {
+		t.Fatalf("edited identity: ok=%v reason=%q", res.Ok, res.Reason)
 	}
 }
 
@@ -310,14 +330,5 @@ func TestIdentityChainRefusesASkewOutsideZeroTo120(t *testing.T) {
 		if res.Ok || res.Reason != "invalid_clock_skew" {
 			t.Errorf("skew %d: got ok=%v reason=%q", skew, res.Ok, res.Reason)
 		}
-	}
-}
-
-func TestIdentityChainCountsDistinctTrustTypes(t *testing.T) {
-	if got := countTrustTypes([]any{VCType, AgentIdentityType, AgentIdentityType}); got != 1 {
-		t.Fatalf("a repeated trust type is one type, got %d", got)
-	}
-	if got := countTrustTypes([]any{VCType, AgentIdentityType, RecognizedIssuerType}); got != 2 {
-		t.Fatalf("two different trust types, got %d", got)
 	}
 }

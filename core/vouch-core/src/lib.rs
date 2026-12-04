@@ -27,8 +27,10 @@ pub mod lineage;
 pub mod mldsa_check;
 pub mod multikey;
 pub mod pq;
+pub mod proof_json;
 mod py_printable;
 pub mod reasoning;
+pub mod reasoning_json;
 pub mod recovery;
 pub mod recovery_json;
 pub mod robotics;
@@ -46,5 +48,7 @@ pub mod status_list;
 pub mod threshold;
 pub mod threshold_json;
 pub mod time;
+pub mod time_json;
+pub mod zdeflate;
 
 pub use error::{CoreError, Result};

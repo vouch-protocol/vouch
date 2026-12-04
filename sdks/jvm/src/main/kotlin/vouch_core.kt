@@ -1243,6 +1243,16 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -1308,11 +1318,15 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_presented_chain_problem(`credentials`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_proof_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_reasoning_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_recovery_combine_shares(`sharesJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_recovery_recover_identity(`sharesJson`: RustBuffer.ByValue,`did`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_recovery_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_recovery_split_identity(`seedB64`: RustBuffer.ByValue,`threshold`: Short,`shares`: Short,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1730,6 +1744,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_within_beam(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_root_of_trust_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_sign(`credentialJson`: RustBuffer.ByValue,`seed`: RustBuffer.ByValue,`verificationMethod`: RustBuffer.ByValue,`created`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_sign_authority_state(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1740,6 +1756,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_slhdsa128_verify(`publicKey`: RustBuffer.ByValue,`message`: RustBuffer.ByValue,`signature`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    fun uniffi_vouch_core_uniffi_fn_func_status_list_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_threshold_aggregate(`message`: RustBuffer.ByValue,`commitmentsJson`: RustBuffer.ByValue,`sharesJson`: RustBuffer.ByValue,`groupPublicKeyJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_threshold_commit(`keyShareJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1747,6 +1765,8 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_fn_func_threshold_generate_key(`minSigners`: Short,`maxSigners`: Short,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_threshold_sign_share(`message`: RustBuffer.ByValue,`keyShareJson`: RustBuffer.ByValue,`noncesB64`: RustBuffer.ByValue,`commitmentsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_time_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_validate_delegation_chain(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1952,11 +1972,15 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_presented_chain_problem(
     ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_proof_rules(
+    ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_reasoning_rules(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_recovery_combine_shares(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_recovery_recover_identity(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_recovery_rules(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_recovery_split_identity(
     ): Short
@@ -2374,6 +2398,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_robotics_within_beam(
     ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_root_of_trust_rules(
+    ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_sign(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_sign_authority_state(
@@ -2384,6 +2410,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_slhdsa128_verify(
     ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_status_list_rules(
+    ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_threshold_aggregate(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_threshold_commit(
@@ -2391,6 +2419,8 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_checksum_func_threshold_generate_key(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_threshold_sign_share(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_time_rules(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_validate_delegation_chain(
     ): Short
@@ -2526,6 +2556,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_presented_chain_problem() != 49456.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_proof_rules() != 41748.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_reasoning_rules() != 48718.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2533,6 +2566,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_recovery_recover_identity() != 63715.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_recovery_rules() != 21438.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_recovery_split_identity() != 36521.toShort()) {
@@ -3159,6 +3195,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_within_beam() != 7588.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_root_of_trust_rules() != 44648.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_sign() != 119.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -3174,6 +3213,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_slhdsa128_verify() != 38454.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_status_list_rules() != 58879.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_threshold_aggregate() != 60222.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -3184,6 +3226,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_threshold_sign_share() != 34204.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_time_rules() != 51554.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_validate_delegation_chain() != 4950.toShort()) {
@@ -4195,6 +4240,16 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
+    @Throws(CoreException::class) fun `proofRules`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_proof_rules(
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
+
     @Throws(CoreException::class) fun `reasoningRules`(`requestJson`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(CoreException) { _status ->
@@ -4220,6 +4275,16 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_recovery_recover_identity(
         FfiConverterString.lower(`sharesJson`),FfiConverterString.lower(`did`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `recoveryRules`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_recovery_rules(
+        FfiConverterString.lower(`requestJson`),_status)
 }
     )
     }
@@ -6301,6 +6366,16 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
+    @Throws(CoreException::class) fun `rootOfTrustRules`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_root_of_trust_rules(
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
+
     @Throws(CoreException::class) fun `sign`(`credentialJson`: kotlin.String, `seed`: kotlin.ByteArray, `verificationMethod`: kotlin.String, `created`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(CoreException) { _status ->
@@ -6351,6 +6426,16 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
+    @Throws(CoreException::class) fun `statusListRules`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_status_list_rules(
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
+
     @Throws(CoreException::class) fun `thresholdAggregate`(`message`: kotlin.ByteArray, `commitmentsJson`: kotlin.String, `sharesJson`: kotlin.String, `groupPublicKeyJson`: kotlin.String): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     uniffiRustCallWithError(CoreException) { _status ->
@@ -6386,6 +6471,16 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_threshold_sign_share(
         FfiConverterByteArray.lower(`message`),FfiConverterString.lower(`keyShareJson`),FfiConverterString.lower(`noncesB64`),FfiConverterString.lower(`commitmentsJson`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `timeRules`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_time_rules(
+        FfiConverterString.lower(`requestJson`),_status)
 }
     )
     }

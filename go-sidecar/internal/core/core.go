@@ -598,3 +598,83 @@ func RoboticsLimited(name string, request any, maxInputBytes, maxItems uint64) (
 func StatusListRules(request any) ([]byte, error) {
 	return call1(C.vouch_fn1(C.vouch_status_list_rules), request)
 }
+
+// ---------------------------------------------------------------------------
+// Proofs and key formats, protocol time, root of trust, recovery, reasoned
+// actions and did:webvh logs
+// ---------------------------------------------------------------------------
+
+// callSecret runs an entry whose request may carry secrets: they are
+// base64-encoded into the request, and the request text is wiped after the
+// call (the core wipes its own copy).
+func callSecret(f C.vouch_fn1, request map[string]any, secrets map[string][]byte) ([]byte, error) {
+	if len(secrets) == 0 {
+		b, err := Marshal(request)
+		if err != nil {
+			return nil, err
+		}
+		return call1raw(f, b, true)
+	}
+	b, err := withSecrets(request, secrets)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(b)
+	return call1raw(f, b, true)
+}
+
+// ProofRules runs one Data Integrity proof or key-format rule
+// (vouch_proof_rules): {"op": "hashData" | "prepare" | "attach" | "verify" |
+// "verifySet" | "multikeyDecode" | ...}. secrets (an ML-DSA-44 "secretKey")
+// are spliced into the request and wiped after the call. A refusal of a key
+// or signature by the strict Ed25519 rules starts "crypto error: ".
+func ProofRules(request map[string]any, secrets map[string][]byte) ([]byte, error) {
+	return callSecret(C.vouch_fn1(C.vouch_proof_rules), request, secrets)
+}
+
+// TimeRules runs one protocol time rule (vouch_time_rules): {"op": "parse" |
+// "isTime" | "window" | "checkSkew" | "compare" | "format", ...}.
+func TimeRules(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_time_rules), request)
+}
+
+// RootOfTrustRules runs one root of trust rule (vouch_root_of_trust_rules):
+// {"op": "verifyChain" | "verifyRobotChain" | "build", ...}.
+func RootOfTrustRules(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_root_of_trust_rules), request)
+}
+
+// RecoveryRules runs one recovery rule (vouch_recovery_rules): {"op":
+// "splitSecret" | "combineShares" | "splitIdentity" | "recoverIdentity",
+// ...}. The request text is wiped after the call; secrets are spliced in.
+func RecoveryRules(request map[string]any, secrets map[string][]byte) ([]byte, error) {
+	return callSecret(C.vouch_fn1(C.vouch_recovery_rules), request, secrets)
+}
+
+// ReasoningRules runs one reasoned-action rule (vouch_reasoning_rules):
+// {"fn": ...}. secrets (a "seed" or an "escrowSeed") are spliced in and the
+// request text is wiped after the call.
+func ReasoningRules(request map[string]any, secrets map[string][]byte) ([]byte, error) {
+	return callSecret(C.vouch_fn1(C.vouch_reasoning_rules), request, secrets)
+}
+
+// VerifyDidWebvhLog verifies a did:webvh log (vouch_verify_did_webvh_log):
+// {"did", "log" or "logB64", "now", "options"} to {"document", "metadata",
+// "versionNumber", "latestVersionId"} or {"error": {"code", "text",
+// "entry"}}.
+func VerifyDidWebvhLog(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_verify_did_webvh_log), request)
+}
+
+// ParseDidWebvh splits a did:webvh DID (vouch_parse_did_webvh): {"scid",
+// "host", "port", "path", "url"} or {"error": {"code", "text"}}.
+func ParseDidWebvh(did string) ([]byte, error) {
+	a, err := cText([]byte(did))
+	if err != nil {
+		return nil, err
+	}
+	defer C.free(unsafe.Pointer(a))
+	var cerr *C.char
+	out := C.vouch_parse_did_webvh(a, &cerr)
+	return take(out, cerr)
+}

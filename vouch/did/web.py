@@ -13,7 +13,6 @@ Usage:
 from __future__ import annotations
 
 import asyncio
-import base64
 import concurrent.futures
 import functools
 import json
@@ -112,71 +111,52 @@ class DIDDocument:
         Raises:
           ValueError: with the first rule that failed.
         """
-        if self.id != did:
-            raise ValueError("the DID document's id is not the DID")
-        vm_id = _absolute(verification_method, did)
-        if vm_id is None or vm_id.split("#", 1)[0] != did or "#" not in vm_id:
-            raise ValueError("the verificationMethod is not a key of this DID")
-        matches = [vm for vm in self._all_methods() if _absolute(vm.get("id"), did) == vm_id]
-        if not matches:
-            raise ValueError("the verificationMethod is not in the DID document")
-        if len(matches) > 1:
-            raise ValueError("the DID document lists the verificationMethod more than once")
-        vm = matches[0]
-        if vm.get("controller") != did:
-            raise ValueError("the verificationMethod is not controlled by the DID")
-        if vm_id not in self._assertion_ids(did):
-            raise ValueError("the verificationMethod is not listed in assertionMethod")
-        return _key_material(vm, algorithm)
+        from vouch.crypto._proofcore import proof_rules, unb64
+
+        answer = proof_rules(
+            "documentKey",
+            document=self.raw,
+            did=did,
+            verificationMethod=verification_method,
+            algorithm=algorithm,
+        )
+        return unb64(answer["publicKey"])
+
+    def _publishes(self, did: str) -> Dict[str, bool]:
+        """Which post-quantum assertion keys the document lists for ``did``
+        (the core's rule)."""
+        from vouch.crypto._proofcore import proof_rules
+
+        from vouch import _corecall
+
+        if not isinstance(did, str):
+            # Never the document's id: it lists no key for it.
+            return {"mldsa44": False, "slhdsa128": False}
+        if not _corecall.readable(self.raw, _corecall._RULE_DEPTH):
+            # A document with a value the core cannot be shown (a lone
+            # surrogate in a method id, a NaN): a cleaned copy could drop a
+            # post-quantum key, so both proofs are required (closed by
+            # default, as the TypeScript SDK does).
+            return {"mldsa44": True, "slhdsa128": True}
+        try:
+            return proof_rules("documentPublishes", document=self.raw, did=did)
+        except (TypeError, ValueError):
+            # A document the core cannot read: require the post-quantum
+            # proofs rather than drop them (closed by default).
+            return {"mldsa44": True, "slhdsa128": True}
 
     def publishes_mldsa44_assertion_key(self, did: str) -> bool:
         """True when the document lists, for ``did``'s assertions, a method
         whose Multikey names the ML-DSA-44 codec. A verifier then requires the
         post-quantum proof, so it cannot be dropped from a credential."""
-        from vouch.crypto import multikey
-
-        if self.id != did:
-            return False
-        assertion = self._assertion_ids(did)
-        for vm in self._all_methods():
-            vm_id = _absolute(vm.get("id"), did)
-            if vm_id is None or vm_id not in assertion or vm.get("controller") != did:
-                continue
-            value = vm.get("publicKeyMultibase")
-            if not isinstance(value, str) or not value.startswith("z"):
-                continue
-            try:
-                raw = multikey._b58decode(value[1:])
-            except ValueError:
-                continue
-            if raw[:2] == multikey.MLDSA44_PUB_PREFIX:
-                return True
-        return False
+        return bool(self._publishes(did)["mldsa44"])
 
     def publishes_slhdsa128_assertion_key(self, did: str) -> bool:
         """True when the document lists, for ``did``'s assertions, a method
         whose Multikey is an SLH-DSA-SHA2-128s key. A verifier then requires
         the ``slhdsa128-jcs-2024`` proof, so it cannot be dropped from a
         credential."""
-        from vouch.crypto import multikey
-
-        if self.id != did:
-            return False
-        assertion = self._assertion_ids(did)
-        for vm in self._all_methods():
-            vm_id = _absolute(vm.get("id"), did)
-            if vm_id is None or vm_id not in assertion or vm.get("controller") != did:
-                continue
-            value = vm.get("publicKeyMultibase")
-            if not isinstance(value, str) or not value.startswith("u"):
-                continue
-            try:
-                alg, _raw = multikey.decode(value)
-            except ValueError:
-                continue
-            if alg == multikey.SLHDSA128:
-                return True
-        return False
+        return bool(self._publishes(did)["slhdsa128"])
 
     def _all_methods(self) -> List[Dict[str, Any]]:
         """Every method object: the verificationMethod list, then the methods
@@ -333,11 +313,18 @@ class DIDDocument:
                 return public_key_from_bytes(self.assertion_key(self.id, key_id, "Ed25519"))
             except ValueError:
                 return None
+        from vouch.crypto._proofcore import proof_rules, unb64
+
+        from vouch import _corecall
+
+        # The first method whose key passes the same strict rules a proof's
+        # key does (type, one kind of material, the decoding).
         for vm in self._all_methods():
             try:
-                return public_key_from_bytes(_key_material(vm, "Ed25519"))
-            except ValueError:
+                raw = proof_rules("methodKey", method=_corecall.json_view(vm), algorithm="Ed25519")
+            except (TypeError, ValueError):
                 continue
+            return public_key_from_bytes(unb64(raw["publicKey"]))
         return None
 
 
@@ -350,68 +337,6 @@ def _absolute(ref: Any, did: str) -> Optional[str]:
     if not isinstance(ref, str) or not ref:
         return None
     return did + ref if ref.startswith("#") else ref
-
-
-# The verification method types and the one key property each may carry.
-_MULTIBASE_TYPES = {
-    "Multikey": ("Ed25519", "ML-DSA-44", "SLH-DSA-SHA2-128s"),
-    "Ed25519VerificationKey2020": ("Ed25519",),
-}
-# Ed25519VerificationKey2020 with a JWK is the form earlier Vouch Protocol DID
-# documents published.
-_JWK_TYPES = ("JsonWebKey2020", "JsonWebKey", "Ed25519VerificationKey2020")
-_B64URL_NOPAD = re.compile(r"[A-Za-z0-9_-]*")
-
-
-def _key_material(vm: Dict[str, Any], algorithm: str) -> bytes:
-    """The raw key of a verification method, checked strictly.
-
-    Raises:
-      ValueError: the method has no key, more than one kind of key material,
-        a key of another algorithm, or a malformed key.
-    """
-    from vouch.crypto import multikey
-    from vouch.crypto.ed25519_check import check_public_key
-
-    has_multibase = "publicKeyMultibase" in vm
-    has_jwk = "publicKeyJwk" in vm
-    if has_multibase and has_jwk:
-        raise ValueError("the verificationMethod carries more than one key")
-    vm_type = vm.get("type")
-    if not isinstance(vm_type, str):
-        vm_type = None  # a list, number or object names no key type
-    if has_multibase:
-        if algorithm not in _MULTIBASE_TYPES.get(vm_type, ()):
-            raise ValueError(f"a {vm_type!r} verificationMethod cannot carry this key")
-        alg, raw = multikey.decode(vm.get("publicKeyMultibase"))
-        if alg != algorithm:
-            raise ValueError(f"the verificationMethod holds an {alg} key, not {algorithm}")
-        return raw
-    if has_jwk:
-        if vm_type not in _JWK_TYPES or algorithm != "Ed25519":
-            raise ValueError(f"a {vm_type!r} verificationMethod cannot carry this key")
-        jwk = vm.get("publicKeyJwk")
-        if not isinstance(jwk, dict) or jwk.get("kty") != "OKP" or jwk.get("crv") != "Ed25519":
-            raise ValueError("the publicKeyJwk is not an Ed25519 key")
-        if "d" in jwk:
-            raise ValueError("the publicKeyJwk carries a private key")
-        if "use" in jwk and jwk["use"] != "sig":
-            raise ValueError("the publicKeyJwk is not meant for signatures")
-        if "key_ops" in jwk and (
-            not isinstance(jwk["key_ops"], list) or "verify" not in jwk["key_ops"]
-        ):
-            raise ValueError("the publicKeyJwk is not meant for verifying signatures")
-        if "alg" in jwk and jwk["alg"] not in ("EdDSA", "Ed25519"):
-            raise ValueError("the publicKeyJwk names another algorithm")
-        x = jwk.get("x")
-        if not isinstance(x, str) or len(x) != 43 or not _B64URL_NOPAD.fullmatch(x):
-            raise ValueError("the publicKeyJwk x is not a 32-byte base64url value")
-        raw = base64.urlsafe_b64decode(x + "=")
-        if base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=") != x:
-            raise ValueError("the publicKeyJwk x is not canonical base64url")
-        check_public_key(raw)
-        return raw
-    raise ValueError("the verificationMethod carries no public key")
 
 
 # did:web host and path rules (the method's text is the only input, so every

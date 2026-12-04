@@ -11,8 +11,6 @@
 package signer
 
 import (
-	"bytes"
-	"compress/gzip"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -156,37 +154,23 @@ func (s *StatusList) RawBytes() []byte {
 }
 
 // Encode returns the multibase (base64url, no pad) string of the
-// gzip-compressed bitstring per BitstringStatusList §4.2.
-//
-// The gzip mtime is forced to 0, XFL is forced to best-compression (0x02),
-// and the OS byte is forced to 0xff (unknown) so the encoded output is
-// deterministic across runs and across language implementations.
+// gzip-compressed bitstring per BitstringStatusList §4.2, written by the core
+// (the fixed gzip header and zlib's level-9 deflate bytes), so every SDK
+// writes the same text for the same bits.
 func (s *StatusList) Encode() (string, error) {
-	var buf bytes.Buffer
-	gz, err := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	out, err := core.StatusListRules(map[string]any{
+		"op": "encode", "bits": base64.StdEncoding.EncodeToString(s.bits),
+	})
 	if err != nil {
-		return "", fmt.Errorf("gzip writer: %w", err)
+		return "", coreError(err)
 	}
-	// ModTime zero matches Python's gzip.compress(..., mtime=0) and TS's
-	// normalized header.
-	gz.ModTime = time.Time{}
-	gz.OS = 0xff
-	if _, err := gz.Write(s.bits); err != nil {
-		return "", fmt.Errorf("gzip write: %w", err)
+	var answer struct {
+		EncodedList string `json:"encodedList"`
 	}
-	if err := gz.Close(); err != nil {
-		return "", fmt.Errorf("gzip close: %w", err)
+	if err := core.Into(out, &answer); err != nil {
+		return "", err
 	}
-	compressed := buf.Bytes()
-	if len(compressed) >= 10 {
-		// Force XFL=0x02 (best compression) to match Python's gzip.compress.
-		// Go's compress/gzip writes XFL based on level, but the value can
-		// vary; this guarantees byte-identical output across implementations.
-		compressed[8] = 0x02
-		compressed[9] = 0xff
-	}
-	b64 := base64.RawURLEncoding.EncodeToString(compressed)
-	return MultibaseBase64URLPrefix + b64, nil
+	return answer.EncodedList, nil
 }
 
 // MaxDecodedBitstringBytes caps a decompressed status list at 16 MiB.

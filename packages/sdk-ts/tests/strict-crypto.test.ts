@@ -233,9 +233,9 @@ describe('multikey decoding', () => {
     const k = realKey();
     expect(decode(encodeEd25519Public(k.raw)).algorithm).toBe('Ed25519');
     const priv = 'z' + b58encode(new Uint8Array([...ED25519_PRIV_PREFIX, ...k.raw]));
-    expect(() => decode(priv)).toThrow(/private-key codec/);
+    expect(() => decode(priv)).toThrow(/is a private key, not a public key/);
     const mlPriv = 'z' + b58encode(new Uint8Array([...MLDSA44_PRIV_PREFIX, ...new Uint8Array(1312)]));
-    expect(() => decode(mlPriv)).toThrow(/private-key codec/);
+    expect(() => decode(mlPriv)).toThrow(/is a private key, not a public key/);
   });
 
   it('requires the exact key length', () => {
@@ -254,8 +254,8 @@ describe('multikey decoding', () => {
 
   it('refuses base58 input over the limit before decoding', () => {
     const t = performance.now();
-    expect(() => b58decode('2'.repeat(MAX_BASE58_LEN + 1))).toThrow(/too long/);
-    expect(() => decode('z' + '2'.repeat(500_000))).toThrow(/too long/);
+    expect(() => b58decode('2'.repeat(MAX_BASE58_LEN + 1))).toThrow(/longer than 8192 characters/);
+    expect(() => decode('z' + '2'.repeat(500_000))).toThrow(/longer than 8192 characters/);
     expect(performance.now() - t).toBeLessThan(200);
     expect(() => b58decode('1'.repeat(MAX_BASE58_LEN))).not.toThrow();
   });
@@ -273,7 +273,7 @@ describe('proofValue decoding', () => {
       new Uint8Array([...sig, 0]),
     ]) {
       expect(() => verifyProof({ ...cred, proof: { ...proof, proofValue: 'z' + b58encode(bad) } }, k.pub)).toThrow(
-        /64 bytes/
+        /expected 64/
       );
     }
     expect(() => verifyProof({ ...cred, proof: { ...proof, proofValue: 'u' + Buffer.from(sig).toString('base64url') } }, k.pub)).toThrow();
@@ -349,7 +349,8 @@ describe('ML-DSA-44 proof in a set', () => {
   });
 
   it('refuses a set with a member that is not an object', () => {
-    expect(() => verifyDualProof({ ...DOC, proof: [...proofs, 'junk'] }, ed.pub, ml.publicKey)).toThrow();
+    // Not a proof set (the reference's rule): refused before any signature.
+    expect(verifyDualProof({ ...DOC, proof: [...proofs, 'junk'] }, ed.pub, ml.publicKey)).toBe(false);
   });
 
   it('an unknown cryptosuite member never stands in for the ML-DSA proof, and is refused beside it', () => {

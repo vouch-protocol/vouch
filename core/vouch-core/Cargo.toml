@@ -12,7 +12,10 @@ crate-type = ["lib"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "raw_value"] }
+# unbounded_depth: a root of trust request is read with the reference's
+# nesting allowance (512 levels, checked before parsing), above the reader's
+# default of 128. The same feature core/python already turns on.
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "raw_value", "unbounded_depth"] }
 # ECMAScript-compliant float formatting (RFC 8785 number serialization), so JCS
 # matches JavaScript's Number.prototype.toString byte-for-byte.
 ryu-js = "1"

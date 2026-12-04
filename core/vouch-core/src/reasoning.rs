@@ -129,10 +129,15 @@ fn type_list(credential: &Value) -> Vec<String> {
 /// raw Ed25519 seed and stamping `created`.
 fn attach_proof(
     credential: &mut Value,
-    seed: &[u8],
+    seed: Option<&[u8]>,
     verification_method: &str,
     created: &str,
 ) -> Result<()> {
+    // No seed: the host signs (it attaches a proof with this
+    // verificationMethod and `created` through the proof rules).
+    let Some(seed) = seed else {
+        return Ok(());
+    };
     let opts = BuildProofOptions::new(verification_method, created);
     let proof = data_integrity::build_proof(credential, seed, &opts)?;
     credential
@@ -234,6 +239,32 @@ pub fn build_escrow_receipt(
     deposited_at: &str,
     credential_id: &str,
 ) -> Result<Value> {
+    build_escrow_receipt_with(
+        Some(escrow_seed),
+        escrow_did,
+        escrow_verification_method,
+        agent_did,
+        committed_digest,
+        deposited_at,
+        credential_id,
+        None,
+    )
+}
+
+/// [`build_escrow_receipt`] with the seed optional (without one the receipt
+/// comes back unsigned, for a host whose key lives elsewhere to sign) and the
+/// proof's `created`, the time of signing (None keeps `deposited_at`).
+#[allow(clippy::too_many_arguments)]
+pub fn build_escrow_receipt_with(
+    escrow_seed: Option<&[u8]>,
+    escrow_did: &str,
+    escrow_verification_method: &str,
+    agent_did: &str,
+    committed_digest: &str,
+    deposited_at: &str,
+    credential_id: &str,
+    created: Option<&str>,
+) -> Result<Value> {
     let mut subject = Map::new();
     subject.insert("agent".into(), Value::String(agent_did.to_string()));
     subject.insert(
@@ -270,7 +301,7 @@ pub fn build_escrow_receipt(
         &mut receipt,
         escrow_seed,
         escrow_verification_method,
-        deposited_at,
+        created.unwrap_or(deposited_at),
     )?;
     Ok(receipt)
 }
@@ -349,6 +380,10 @@ pub struct SignReasonedActionOptions {
     /// is used this SHOULD equal the receipt's `depositedAt`; without escrow the
     /// signer stamps it. Absent by default (backward compatible).
     pub sealed_at: Option<String>,
+    /// The proof's `created`: the time of signing, as the reference stamps
+    /// it. None keeps `valid_from` (this call reads no clock; the JSON entry
+    /// gives the host clock).
+    pub created: Option<String>,
 }
 
 impl SignReasonedActionOptions {
@@ -357,6 +392,7 @@ impl SignReasonedActionOptions {
             include_reasoning: true,
             escrow_receipt: None,
             sealed_at: None,
+            created: None,
         }
     }
 }
@@ -366,6 +402,32 @@ impl SignReasonedActionOptions {
 #[allow(clippy::too_many_arguments)]
 pub fn sign_reasoned_action(
     seed: &[u8],
+    issuer_did: &str,
+    verification_method: &str,
+    intent: &Value,
+    justification: &Value,
+    valid_from: &str,
+    credential_id: &str,
+    opts: &SignReasonedActionOptions,
+) -> Result<Value> {
+    sign_reasoned_action_with(
+        Some(seed),
+        issuer_did,
+        verification_method,
+        intent,
+        justification,
+        valid_from,
+        credential_id,
+        opts,
+    )
+}
+
+/// [`sign_reasoned_action`] with the seed optional: without one the
+/// credential comes back unsigned, for a host whose key lives elsewhere to
+/// sign (proof `created` = `valid_from`, verificationMethod as given).
+#[allow(clippy::too_many_arguments)]
+pub fn sign_reasoned_action_with(
+    seed: Option<&[u8]>,
     issuer_did: &str,
     verification_method: &str,
     intent: &Value,
@@ -435,7 +497,8 @@ pub fn sign_reasoned_action(
     credential.insert("credentialSubject".into(), Value::Object(subject));
 
     let mut credential = Value::Object(credential);
-    attach_proof(&mut credential, seed, verification_method, valid_from)?;
+    let created = opts.created.as_deref().unwrap_or(valid_from);
+    attach_proof(&mut credential, seed, verification_method, created)?;
     Ok(credential)
 }
 
@@ -448,6 +511,20 @@ fn time_of(v: Option<&Value>) -> std::result::Result<i128, ()> {
 
 /// The checks of [`check_reasoned_action_at`]; `clock` is the verifier's
 /// `(now, skew)` in nanoseconds, or `None` to skip the clock comparisons.
+/// The answer of [`check_reasoned_action`] for a credential the host could
+/// not hand over as it is (a value with no JSON form): not a reasoned action
+/// when its type says so, else `invalid_proof`, the reference's answer when it
+/// cannot compute the signing input. No signature is checked over the copy.
+pub fn check_unreadable_reasoned_action(credential: &Value) -> String {
+    if !type_list(credential)
+        .iter()
+        .any(|t| t == REASONED_ACTION_TYPE)
+    {
+        return REASON_NOT_REASONED_ACTION.into();
+    }
+    REASON_INVALID_PROOF.into()
+}
+
 fn check_reasoned_action_inner(
     credential: &Value,
     public_key: &[u8],
@@ -714,7 +791,7 @@ pub fn pulse_window(
 }
 
 /// The freshness requirement a consequence tier imposes on an intent seal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FreshnessRequirement {
     /// The seal must post-date the last pulse boundary (be sealed in the current
     /// window), not merely predate execution.
@@ -722,12 +799,27 @@ pub struct FreshnessRequirement {
     /// The seal must be at most this many seconds older than execution. `i64::MAX`
     /// means no age bound.
     pub max_age_seconds: i64,
+    /// A caller's own age limit when it is not a whole number of seconds
+    /// (a fraction, a negative number, a number past i64): it replaces
+    /// `max_age_seconds`.
+    pub max_age: Option<MaxAge>,
+}
+
+/// An age limit as a caller wrote it: the limit in nanoseconds the elapsed
+/// time is compared with (the floor of the reference's `max_age * 1e9`, which
+/// compares the same for a whole number of nanoseconds), and its text for the
+/// refusal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MaxAge {
+    pub limit_ns: i128,
+    pub text: String,
 }
 
 impl FreshnessRequirement {
     pub const NONE: FreshnessRequirement = FreshnessRequirement {
         require_fresh_seal: false,
         max_age_seconds: i64::MAX,
+        max_age: None,
     };
 }
 
@@ -748,10 +840,12 @@ pub fn default_requirement(tier: i64) -> FreshnessRequirement {
         t if t >= TIER_CRITICAL => FreshnessRequirement {
             require_fresh_seal: true,
             max_age_seconds: 60,
+            max_age: None,
         },
         TIER_HIGH => FreshnessRequirement {
             require_fresh_seal: true,
             max_age_seconds: 300,
+            max_age: None,
         },
         _ => FreshnessRequirement::NONE,
     }
@@ -767,17 +861,20 @@ pub fn seal_timestamp(credential: &Value) -> Option<String> {
     let jblock = credential
         .get("credentialSubject")
         .and_then(|s| s.get("justification"))?;
-    let deposited = jblock
-        .get("escrowReceipt")
-        .and_then(|r| r.get("credentialSubject"))
-        .and_then(|s| s.get("depositedAt"))
-        .and_then(|v| v.as_str());
-    if let Some(d) = deposited {
-        return Some(d.to_string());
+    // A receipt (an object) decides: its depositedAt, or nothing when it
+    // carries none, never the agent's own sealedAt.
+    if let Some(receipt) = jblock.get("escrowReceipt").filter(|r| r.is_object()) {
+        return receipt
+            .get("credentialSubject")
+            .and_then(|s| s.get("depositedAt"))
+            .and_then(|v| v.as_str())
+            .filter(|d| !d.is_empty())
+            .map(str::to_string);
     }
     jblock
         .get("sealedAt")
         .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
         .map(|s| s.to_string())
 }
 
@@ -809,6 +906,15 @@ pub fn check_seal_freshness(
         return Ok(Some(format!(
             "{REASON_INTENT_SEAL_STALE}:sealed_at={sealed_at},last_pulse={last_pulse}"
         )));
+    }
+    if let Some(limit) = &requirement.max_age {
+        if exec - sealed > limit.limit_ns {
+            return Ok(Some(format!(
+                "{REASON_INTENT_SEAL_EXPIRED}:sealed_at={sealed_at},max_age={}s",
+                limit.text
+            )));
+        }
+        return Ok(None);
     }
     if requirement.max_age_seconds != i64::MAX
         && exec - sealed > seconds_to_ns(requirement.max_age_seconds)
@@ -882,6 +988,33 @@ pub fn recheck_intent_freshness(
     clock_skew_seconds: i64,
     escrow_public_key: Option<&[u8]>,
 ) -> Result<Option<String>> {
+    recheck_intent_freshness_with(
+        credential,
+        tier,
+        last_pulse,
+        requirement,
+        now_iso,
+        clock_skew_seconds,
+        escrow_public_key,
+        false,
+    )
+}
+
+/// [`recheck_intent_freshness`] for a host whose receipt had no JSON form
+/// (`receipt_unreadable`): the host sends the credential with those values
+/// as null, and the receipt never verifies (`escrow_receipt_invalid` at its
+/// step); its signature is never checked over the changed copy.
+#[allow(clippy::too_many_arguments)]
+pub fn recheck_intent_freshness_with(
+    credential: &Value,
+    tier: i64,
+    last_pulse: &str,
+    requirement: FreshnessRequirement,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    escrow_public_key: Option<&[u8]>,
+    receipt_unreadable: bool,
+) -> Result<Option<String>> {
     if !requirement.require_fresh_seal {
         return Ok(None);
     }
@@ -897,6 +1030,7 @@ pub fn recheck_intent_freshness(
         return Ok(Some(format!("{REASON_INTENT_SEAL_MISSING}:tier={tier}")));
     };
     let (ok, rsubject) = match escrow_public_key {
+        Some(_) if receipt_unreadable => (false, None),
         Some(k) => verify_escrow_receipt(receipt, k),
         None => (false, None),
     };
@@ -973,13 +1107,43 @@ pub fn reseal_intent(
     credential_id: &str,
     include_reasoning: bool,
 ) -> Result<Value> {
+    reseal_intent_with(
+        Some(seed),
+        issuer_did,
+        verification_method,
+        intent,
+        anchors,
+        commitment_level,
+        now,
+        credential_id,
+        include_reasoning,
+        None,
+    )
+}
+
+/// [`reseal_intent`] with the seed optional (unsigned without one) and the
+/// proof's `created`, the time of signing (None keeps `now`).
+#[allow(clippy::too_many_arguments)]
+pub fn reseal_intent_with(
+    seed: Option<&[u8]>,
+    issuer_did: &str,
+    verification_method: &str,
+    intent: &Value,
+    anchors: &[Value],
+    commitment_level: Option<i64>,
+    now: &str,
+    credential_id: &str,
+    include_reasoning: bool,
+    created: Option<&str>,
+) -> Result<Value> {
     let justification = build_justification(intent, anchors, commitment_level)?;
     let opts = SignReasonedActionOptions {
         include_reasoning,
         escrow_receipt: None,
         sealed_at: Some(now.to_string()),
+        created: created.map(str::to_string),
     };
-    sign_reasoned_action(
+    sign_reasoned_action_with(
         seed,
         issuer_did,
         verification_method,
@@ -1094,6 +1258,7 @@ mod tests {
             include_reasoning: true,
             escrow_receipt: None,
             sealed_at: Some(sealed_at.to_string()),
+            created: None,
         };
         sign_reasoned_action(
             &seed(),
@@ -1277,6 +1442,7 @@ mod tests {
             include_reasoning: true,
             escrow_receipt: Some(receipt),
             sealed_at: None,
+            created: None,
         };
         let cred = sign_reasoned_action(
             &seed(),
@@ -1327,6 +1493,7 @@ mod tests {
             include_reasoning: true,
             escrow_receipt: Some(receipt),
             sealed_at: sealed.map(String::from),
+            created: None,
         };
         sign_reasoned_action(
             &seed(),

@@ -98,10 +98,146 @@ fn format_number(n: &serde_json::Number) -> String {
     buf.format(f).to_string()
 }
 
+/// The deepest nesting [`parse_deep`] reads: a value the reference can
+/// canonicalize (up to 500 levels) fits, inside a request, with room.
+pub const MAX_DEEP_NESTING: usize = 512;
+
+/// Read JSON text that may nest deeper than the reader's default of 128
+/// levels, up to [`MAX_DEEP_NESTING`] (checked by a scan before parsing, so
+/// the parser's stack stays bounded). For entries whose values the reference
+/// canonicalizes whatever their depth: proofs, signing inputs, chains of
+/// trust credentials.
+pub fn parse_deep(text: &str) -> crate::error::Result<serde_json::Value> {
+    use crate::error::CoreError;
+    if crate::did_webvh::json_too_deep(text.as_bytes(), MAX_DEEP_NESTING) {
+        return Err(CoreError::Json("the request is nested too deeply".into()));
+    }
+    let mut de = serde_json::Deserializer::from_str(text);
+    de.disable_recursion_limit();
+    let value: serde_json::Value = serde::Deserialize::deserialize(&mut de)
+        .map_err(|e| CoreError::Json(format!("json: {e}")))?;
+    de.end()
+        .map_err(|e| CoreError::Json(format!("json: {e}")))?;
+    Ok(value)
+}
+
+/// How deep a request may nest and still be read on the caller's own stack.
+pub const SHALLOW_NESTING: usize = 128;
+/// The stack a deeper request is read on: the core's walkers (the reader,
+/// canonicalization, comparison, dropping) take about 300 KiB at
+/// [`MAX_DEEP_NESTING`] levels, more than a small thread (a 128 KiB musl
+/// default, a 256 KiB worker) has.
+pub const DEEP_STACK_BYTES: usize = 8 << 20;
+
+/// Whether the request `text` nests deeper than [`SHALLOW_NESTING`] levels,
+/// so it is read on a stack of its own ([`on_deep_stack`]).
+pub fn needs_deep_stack(text: &str) -> bool {
+    crate::did_webvh::json_too_deep(text.as_bytes(), SHALLOW_NESTING)
+}
+
+/// Run `f` (which reads and answers a request) where the request's depth
+/// has the stack it needs: on the caller's thread unless `deep` (see
+/// [`needs_deep_stack`]), else on a thread of its own with
+/// [`DEEP_STACK_BYTES`] of stack, joined before this returns. A panic in `f`
+/// carries on in the caller. In WebAssembly there are no threads: `f` runs
+/// in place (the module's own stack is 1 MiB).
+pub fn on_deep_stack<T: Send>(deep: bool, f: impl FnOnce() -> T + Send) -> T {
+    #[cfg(not(target_arch = "wasm32"))]
+    if deep {
+        let mut f = Some(f);
+        let joined = std::thread::scope(|s| {
+            let run = || (f.take().expect("runs once"))();
+            std::thread::Builder::new()
+                .stack_size(DEEP_STACK_BYTES)
+                .spawn_scoped(s, run)
+                .ok()
+                .map(|handle| handle.join())
+        });
+        return match joined {
+            Some(Ok(out)) => out,
+            Some(Err(panic)) => std::panic::resume_unwind(panic),
+            // No thread to be had: run in place.
+            None => (f.take().expect("not run"))(),
+        };
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = deep;
+    f()
+}
+
+/// Wipe every string of a parsed request (its secrets travel as base64 or
+/// Multikey text) before the value is dropped. Recursion is bounded by the
+/// depth the reader accepted.
+pub fn wipe_strings(value: &mut serde_json::Value) {
+    use zeroize::Zeroize;
+    match value {
+        serde_json::Value::String(s) => s.zeroize(),
+        serde_json::Value::Array(items) => items.iter_mut().for_each(wipe_strings),
+        serde_json::Value::Object(map) => {
+            for (_, v) in map.iter_mut() {
+                wipe_strings(v);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// An answer that may hold a secret (a decoded secret key, a recovered seed,
+/// recovery shares) as JSON text. The text is written into a buffer of
+/// exactly its size, so no growing buffer leaves a copy behind, and every
+/// string in the answer is wiped once it is written. The caller keeps the
+/// text in a `Zeroizing` wrapper while it holds it.
+pub fn secret_json_text(mut value: serde_json::Value) -> String {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0 += buf.len();
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut count = Count(0);
+    // Writing a Value to memory cannot fail.
+    let _ = serde_json::to_writer(&mut count, &value);
+    let mut buf = Vec::with_capacity(count.0);
+    let _ = serde_json::to_writer(&mut buf, &value);
+    wipe_strings(&mut value);
+    String::from_utf8(buf).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_deep_request_is_read_on_a_stack_of_its_own() {
+        // 500 levels inside a request, on a thread far smaller than the
+        // walkers need: parsed, canonicalized and dropped on the deep stack.
+        let text = format!("{{\"x\":{}1{}}}", "[".repeat(500), "]".repeat(500));
+        assert!(needs_deep_stack(&text));
+        assert!(!needs_deep_stack("[[1]]"));
+        let small = std::thread::Builder::new()
+            .stack_size(64 * 1024)
+            .spawn(move || {
+                on_deep_stack(needs_deep_stack(&text), || {
+                    let value = parse_deep(&text).unwrap();
+                    canonicalize_to_string(&value).len()
+                })
+            })
+            .unwrap();
+        assert_eq!(small.join().unwrap(), 1007);
+    }
+
+    #[test]
+    fn a_secret_answer_is_written_at_its_exact_size() {
+        let value = json!({"seed": "c2VjcmV0", "keys": [{"private_key": "a2V5"}], "n": 1});
+        let text = secret_json_text(value.clone());
+        assert_eq!(text, value.to_string());
+        assert_eq!(text.capacity(), text.len());
+    }
 
     #[test]
     fn empty_containers() {

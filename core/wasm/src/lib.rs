@@ -1015,6 +1015,67 @@ pub fn status_list_rules(request_json: &str) -> Result<String, JsError> {
         .map_err(jerr)
 }
 
+/// Data Integrity proofs and key formats (see
+/// `vouch_core::proof_json::rules_json`): `{op, ...}` to that rule's JSON
+/// answer. A refusal's message starts "crypto error: " for a key or signature
+/// the strict Ed25519 rules refuse, "json error: " otherwise.
+#[wasm_bindgen(js_name = proofRules)]
+pub fn proof_rules(request_json: &str) -> Result<String, JsError> {
+    vouch_core::proof_json::rules_json_text(request_json.to_string())
+        // The answer's strings are wiped; the text itself goes to
+        // JavaScript, which keeps its own copy.
+        .map(vouch_core::jcs::secret_json_text)
+        .map_err(jerr)
+}
+
+/// The protocol time rules (see `vouch_core::time_json::rules_json`).
+#[wasm_bindgen(js_name = timeRules)]
+pub fn time_rules(request_json: &str) -> Result<String, JsError> {
+    vouch_core::time_json::rules_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// The authority-state rules as one entry (see
+/// `vouch_core::authority_state::rules_json`): `{fn: "build" | "verify" |
+/// "readEpoch" | "readStatus" | "freshnessRule" | "cosignSigningInput" |
+/// "verifyLiveCosign", ...}`.
+#[wasm_bindgen(js_name = authorityStateRules)]
+pub fn authority_state_rules(request_json: &str) -> Result<String, JsError> {
+    vouch_core::authority_state::rules_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// The root of trust rules (see `vouch_core::root_of_trust::rules_json`).
+#[wasm_bindgen(js_name = rootOfTrustRules)]
+pub fn root_of_trust_rules(request_json: &str) -> Result<String, JsError> {
+    vouch_core::root_of_trust::rules_json_text(request_json)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// The recovery rules (see `vouch_core::recovery_json::rules_json_text`).
+#[wasm_bindgen(js_name = recoveryRules)]
+pub fn recovery_rules(request_json: &str) -> Result<String, JsError> {
+    vouch_core::recovery_json::rules_json_text(request_json.to_string())
+        // The answer's strings are wiped; the text itself goes to
+        // JavaScript, which keeps its own copy.
+        .map(vouch_core::jcs::secret_json_text)
+        .map_err(jerr)
+}
+
+/// The reasoned-action and intent-recheck rules as one entry (see
+/// `vouch_core::reasoning_json::rules`): `{fn, ...}`.
+#[wasm_bindgen(js_name = reasoningRules)]
+pub fn reasoning_rules(request_json: &str) -> Result<String, JsError> {
+    vouch_core::reasoning_json::rules_json_text_at(request_json.to_string(), &host_now_iso())
+        // The answer's strings are wiped; the text itself goes to
+        // JavaScript, which keeps its own copy.
+        .map(vouch_core::jcs::secret_json_text)
+        .map_err(jerr)
+}
+
 /// Every robotics facade through one entry point (see
 /// `vouch_core::robotics_call`): the facade's name and a JSON request with its
 /// arguments in camelCase (bytes as standard base64, JSON arguments as JSON
@@ -2222,6 +2283,8 @@ pub fn reasoning_sign_reasoned_action(
         include_reasoning,
         escrow_receipt,
         sealed_at,
+        // The time of signing, as the reference stamps the proof.
+        created: Some(host_now_iso()),
     };
     let cred = reasoning::sign_reasoned_action(
         &b64d(seed_b64)?,
@@ -2375,8 +2438,9 @@ pub fn reasoning_reseal_intent(
         Value::Array(a) => a,
         _ => return Err(JsError::new("anchors must be a JSON array")),
     };
-    let cred = reasoning::reseal_intent(
-        &b64d(seed_b64)?,
+    let seed = b64d(seed_b64)?;
+    let cred = reasoning::reseal_intent_with(
+        Some(&seed),
         issuer_did,
         verification_method,
         &parse(intent_json)?,
@@ -2385,6 +2449,8 @@ pub fn reasoning_reseal_intent(
         now,
         credential_id,
         include_reasoning,
+        // The proof is stamped with the time of signing, as the reference.
+        Some(&host_now_iso()),
     )
     .map_err(jerr)?;
     Ok(cred.to_string())

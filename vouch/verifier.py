@@ -2747,50 +2747,34 @@ def _coerce_ed25519_public_key(
             return None
         return public_key
 
-    # Multikey string (z-prefixed base58btc)
-    if isinstance(public_key, str) and public_key.startswith("z"):
-        try:
-            alg, raw = multikey.decode(public_key)
-            if alg == "Ed25519":
-                return public_key_from_bytes(raw)
-        except ValueError:
-            return None
+    # Multikey text, or a JWK as JSON text or an object: read in the Rust
+    # core, strictly, the way every SDK reads them.
+    if not isinstance(public_key, (str, dict)):
         return None
+    from vouch.crypto._proofcore import proof_rules, unb64
 
-    # JWK as JSON string or dict
-    jwk_dict: Optional[Dict[str, Any]] = None
-    if isinstance(public_key, str):
+    key: Any = public_key
+    if isinstance(public_key, str) and not public_key.startswith("z"):
+        # JWK text is read as Python reads JSON (NaN and the like included);
+        # only its kty, crv and x decide.
         try:
-            parsed = json.loads(public_key)
+            key = json.loads(public_key)
         except (ValueError, RecursionError):
             return None
-        if not isinstance(parsed, dict):  # JSON text, but not a JWK object
+        if not isinstance(key, dict):  # JSON text, but not a JWK object
             return None
-        jwk_dict = parsed
-    elif isinstance(public_key, dict):
-        jwk_dict = public_key
-
-    if jwk_dict and jwk_dict.get("kty") == "OKP" and jwk_dict.get("crv") == "Ed25519":
-        from jwcrypto.common import base64url_decode
-
-        x = jwk_dict.get("x")
-        if not isinstance(x, str):
-            return None
-        # Base64url with or without its padding: the right number of "="
-        # signs is accepted, any other number refused, the same in every
-        # jwcrypto version (1.6 refuses padding outright). Only the base64url
-        # alphabet is read: "+" and "/" are refused, as in the core.
-        body = x.rstrip("=")
-        if len(x) - len(body) not in (0, (-len(body)) % 4) or len(body) % 4 == 1:
-            return None
-        if not re.fullmatch(r"[A-Za-z0-9_-]*", body, re.ASCII):
-            return None
-        try:
-            return public_key_from_bytes(base64url_decode(body))
-        except Exception:
-            return None
-
-    return None
+    if isinstance(key, dict):
+        key = {k: key[k] for k in ("kty", "crv", "x") if k in key}
+    try:
+        raw = proof_rules("keyFrom", key=key)["publicKey"]
+    except (TypeError, ValueError, RecursionError):
+        return None
+    if raw is None:
+        return None
+    try:
+        return public_key_from_bytes(unb64(raw))
+    except (WeakKeyError, ValueError):
+        return None
 
 
 def _parse_iso8601(value: Optional[str]) -> Optional[datetime]:

@@ -483,6 +483,14 @@
     "meaning": "What was fetched is not a status list credential.",
     "fix": "Point credentialStatus at the status list credential's URL."
   },
+  "status list type is not BitstringStatusListCredential": {
+    "meaning": "The fetched object does not say it is a BitstringStatusListCredential, so its signature is not checked as a status list.",
+    "fix": "Publish the list with a type array that includes BitstringStatusListCredential."
+  },
+  "status list names no issuer": {
+    "meaning": "The status list credential has no issuer DID (as text or as an object with an id), so no key can check its signature.",
+    "fix": "Set the list's issuer to the DID that signs it."
+  },
   "status list issuer is not the credential issuer": {
     "meaning": "The status list was issued by someone other than the credential's issuer.",
     "fix": "Point credentialStatus at the issuer's own status list."

@@ -115,10 +115,12 @@ pub fn mint_robot_identity(robot_seed: &[u8], params: &MintRobotIdentity) -> Res
     );
     cred.insert("issuer".into(), json!(params.robot_did));
     cred.insert("validFrom".into(), json!(params.valid_from));
+    cred.insert("credentialSubject".into(), Value::Object(subject));
+    // After the subject, as the reference writes it (the shared vectors keep
+    // that member order; JCS signing does not depend on it).
     if let Some(vu) = &params.valid_until {
         cred.insert("validUntil".into(), json!(vu));
     }
-    cred.insert("credentialSubject".into(), Value::Object(subject));
 
     let opts = BuildProofOptions::new(
         format!("{}#key-1", params.robot_did),
@@ -387,6 +389,26 @@ pub fn verify_robot_identity_chain(
         now_iso,
         clock_skew_seconds,
     );
+    robot_identity_chain_tail(
+        chain,
+        robot_hardware_credential,
+        trusted_root,
+        robot_public_key,
+        now_iso,
+    )
+}
+
+/// The robot half of [`verify_robot_identity_chain`], after the authority
+/// chain (`chain`, walked for `issueRobotIdentity`): the vouched hardware key,
+/// the robot's own credential under `robot_public_key`, its subject and key,
+/// and the hardware root.
+pub fn robot_identity_chain_tail(
+    chain: root_of_trust::IdentityChainResult,
+    robot_hardware_credential: &Value,
+    trusted_root: &str,
+    robot_public_key: &[u8],
+    now_iso: &str,
+) -> RobotIdentityChainResult {
     if !chain.ok {
         return RobotIdentityChainResult {
             ok: false,

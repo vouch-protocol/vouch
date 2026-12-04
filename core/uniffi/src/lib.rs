@@ -2538,9 +2538,48 @@ pub fn voucher_authority_problem(subject_json: String) -> Result<Option<String>,
 /// Reasoned actions and the event-triggered intent recheck (see
 /// `vouch_reasoning_rules`).
 pub fn reasoning_rules(request_json: String) -> Result<String, CoreError> {
-    c_api::reasoning_rules(&parse(&request_json)?)
-        .map(|v| v.to_string())
-        .map_err(CoreError::Core)
+    let deep = vouch_core::jcs::needs_deep_stack(&request_json);
+    vouch_core::jcs::on_deep_stack(deep, || {
+        Ok(vouch_core::jcs::secret_json_text(
+            vouch_core::reasoning_json::rules_json_text(request_json)?,
+        ))
+    })
+}
+
+/// Data Integrity proofs and key formats (see `vouch_proof_rules`). The core
+/// wipes its copy of the request.
+pub fn proof_rules(request_json: String) -> Result<String, CoreError> {
+    let deep = vouch_core::jcs::needs_deep_stack(&request_json);
+    vouch_core::jcs::on_deep_stack(deep, || {
+        Ok(vouch_core::jcs::secret_json_text(
+            vouch_core::proof_json::rules_json_text(request_json)?,
+        ))
+    })
+}
+
+/// The protocol time rules (see `vouch_time_rules`).
+pub fn time_rules(request_json: String) -> Result<String, CoreError> {
+    Ok(vouch_core::time_json::rules_json(&parse(&request_json)?)?.to_string())
+}
+
+/// The root of trust rules (see `vouch_root_of_trust_rules`).
+pub fn root_of_trust_rules(request_json: String) -> Result<String, CoreError> {
+    vouch_core::jcs::on_deep_stack(vouch_core::jcs::needs_deep_stack(&request_json), || {
+        Ok(vouch_core::root_of_trust::rules_json_text(&request_json)?.to_string())
+    })
+}
+
+/// The recovery rules (see `vouch_recovery_rules`). The core wipes its copy
+/// of the request.
+pub fn recovery_rules(request_json: String) -> Result<String, CoreError> {
+    Ok(vouch_core::jcs::secret_json_text(
+        vouch_core::recovery_json::rules_json_text(request_json)?,
+    ))
+}
+
+/// The status list rules (see `vouch_status_list_rules`).
+pub fn status_list_rules(request_json: String) -> Result<String, CoreError> {
+    Ok(vouch_core::status_list::rules_json(&parse(&request_json)?)?.to_string())
 }
 
 uniffi::include_scaffolding!("vouch_core");

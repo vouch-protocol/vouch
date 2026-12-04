@@ -1,7 +1,7 @@
 /**
  * Data Integrity proof builder and verifier, `eddsa-jcs-2022` cryptosuite.
  *
- * Mirrors `vouch/data_integrity.py`. Implements §3.1 of [VC-DI-EDDSA]:
+ * Thin calls into the Rust core (`proofRules`), the reference's rules. Implements §3.1 of [VC-DI-EDDSA]:
  *   https://www.w3.org/TR/vc-di-eddsa/#eddsa-jcs-2022
  *
  * The cryptosuite produces a `DataIntegrityProof` object that attaches
@@ -26,9 +26,9 @@
  */
 
 import * as crypto from 'crypto';
-import { checkEd25519PublicKey, isStrictEd25519Signature } from './ed25519-strict';
-import { canonicalize } from './jcs';
-import { b58decode, b58encode } from './multikey';
+import { b64, unb64 } from './core';
+import { checkEd25519PublicKey } from './ed25519-strict';
+import { proofCall, proofVerdict } from './proof-rules';
 
 export const CRYPTOSUITE_ID = 'eddsa-jcs-2022';
 export const PROOF_TYPE = 'DataIntegrityProof';
@@ -43,57 +43,19 @@ export interface DataIntegrityProof {
 }
 
 /**
- * Strip any `proof` member, yielding the unsecured document.
- */
-function unsecuredDocument(
-  credential: Record<string, unknown>
-): Record<string, unknown> {
-  const doc: Record<string, unknown> = { ...credential };
-  delete doc.proof;
-  return doc;
-}
-
-/**
- * Build the proof configuration: the unsigned proof carrying the document's
- * `@context`, per the Data Integrity proof configuration algorithm.
- */
-function proofConfiguration(
-  document: Record<string, unknown>,
-  unsignedProof: Record<string, unknown>
-): Record<string, unknown> {
-  const config: Record<string, unknown> = { ...unsignedProof };
-  delete config.proofValue;
-  if (document['@context'] !== undefined) {
-    config['@context'] = document['@context'];
-  }
-  return config;
-}
-
-/**
  * Compute the 64-byte W3C Data Integrity signing input for a JCS cryptosuite:
  * SHA-256 of the canonical proof configuration, joined with SHA-256 of the
- * canonical unsecured document. This is the value that gets signed.
+ * canonical unsecured document. This is the value that gets signed. A proof
+ * `@context` that is not the document's is refused.
  */
 export function hashData(
   credential: Record<string, unknown>,
   unsignedProof: Record<string, unknown>
 ): Uint8Array {
-  const document = unsecuredDocument(credential);
-  const config = proofConfiguration(document, unsignedProof);
-
-  const configHash = crypto
-    .createHash('sha256')
-    .update(canonicalize(config))
-    .digest();
-  const documentHash = crypto
-    .createHash('sha256')
-    .update(canonicalize(document))
-    .digest();
-
-  const out = new Uint8Array(64);
-  out.set(configHash, 0);
-  out.set(documentHash, 32);
-  return out;
+  return unb64(
+    proofCall<{ hashData: string }>({ op: 'hashData', document: credential, proof: unsignedProof })
+      .hashData
+  );
 }
 
 /**
@@ -106,12 +68,9 @@ export function legacyProofDigest(
   credential: Record<string, unknown>,
   unsignedProof: Record<string, unknown>
 ): Uint8Array {
-  const withProof: Record<string, unknown> = {
-    ...credential,
-    proof: unsignedProof,
-  };
-  return new Uint8Array(
-    crypto.createHash('sha256').update(canonicalize(withProof)).digest()
+  return unb64(
+    proofCall<{ digest: string }>({ op: 'legacyDigest', document: credential, proof: unsignedProof })
+      .digest
   );
 }
 
@@ -134,11 +93,40 @@ export interface BuildProofOptions {
 }
 
 /**
+ * The unsigned proof of `cryptosuite` for `credential` and the 64-byte input
+ * to sign, from the core. The signer attaches the signature with
+ * {@link attachSignature}.
+ */
+export function prepareProof(
+  credential: Record<string, unknown>,
+  opts: { cryptosuite?: string; verificationMethod: string; proofPurpose?: string; created?: Date }
+): { proof: DataIntegrityProof; signingInput: Uint8Array } {
+  const out = proofCall<{ proof: DataIntegrityProof; signingInput: string }>({
+    op: 'prepare',
+    document: credential,
+    cryptosuite: opts.cryptosuite ?? CRYPTOSUITE_ID,
+    verificationMethod: opts.verificationMethod,
+    proofPurpose: opts.proofPurpose ?? 'assertionMethod',
+    created: formatIso8601(opts.created ?? new Date()),
+  });
+  return { proof: out.proof, signingInput: unb64(out.signingInput) };
+}
+
+/** Attach a signature to an unsigned proof of its cryptosuite (in the core). */
+export function attachSignature(proof: DataIntegrityProof, signature: Uint8Array): DataIntegrityProof {
+  if (!(signature instanceof Uint8Array)) {
+    throw new Error('the signing backend returned no valid signature');
+  }
+  return proofCall<{ proof: DataIntegrityProof }>({ op: 'attach', proof, signature: b64(signature) }).proof;
+}
+
+/**
  * Generate a Data Integrity proof object for `credential`.
  *
  * Sign either with `opts.privateKey` (in process) or `opts.sign` (a callback
  * that signs the digest without exposing the key). Returns the proof dict
- * (caller attaches it to the credential).
+ * (caller attaches it to the credential). The proof, its signing input and
+ * the proofValue come from the core.
  *
  * Conforms to eddsa-jcs-2022 §3.1.
  */
@@ -146,73 +134,39 @@ export function buildProof(
   credential: Record<string, unknown>,
   opts: BuildProofOptions
 ): DataIntegrityProof {
-  const proof: DataIntegrityProof = {
-    type: PROOF_TYPE,
-    cryptosuite: CRYPTOSUITE_ID,
-    created: formatIso8601(opts.created ?? new Date()),
-    verificationMethod: opts.verificationMethod,
-    proofPurpose: opts.proofPurpose ?? 'assertionMethod',
-  };
-
-  const signingInput = hashData(credential, proof as unknown as Record<string, unknown>);
-
-  let signature: Uint8Array;
-  if (opts.sign) {
-    signature = opts.sign(signingInput);
-  } else if (opts.privateKey) {
-    // Ed25519 signing in Node.js: algorithm parameter is null, the key type
-    // alone determines the algorithm.
-    signature = new Uint8Array(crypto.sign(null, signingInput, opts.privateKey));
-  } else {
+  if (!opts.sign && !opts.privateKey) {
     throw new Error('buildProof needs a privateKey or a sign callback');
   }
-  proof.proofValue = 'z' + b58encode(signature);
-  return proof;
+  const { proof, signingInput } = prepareProof(credential, opts);
+  // Ed25519 signing in Node.js: algorithm parameter is null, the key type
+  // alone determines the algorithm.
+  const signature = opts.sign
+    ? opts.sign(signingInput)
+    : new Uint8Array(crypto.sign(null, signingInput, opts.privateKey as crypto.KeyObject));
+  return attachSignature(proof, signature);
 }
 
 /**
- * Verify a Data Integrity proof attached to `credential`.
+ * Verify a Data Integrity proof attached to `credential` (in the core).
  *
- * Returns true on success, false on signature failure. Throws on malformed
- * proof structure. A signature over the pre-alignment signing input is also
- * accepted, so credentials issued before the Data Integrity alignment keep
- * verifying.
+ * Returns true on success, false on signature failure (a key or signature the
+ * strict Ed25519 rules refuse, or a key that is not Ed25519, does not verify).
+ * Throws on malformed proof structure, with the reference's text. A signature
+ * over the pre-alignment signing input is also accepted, so credentials
+ * issued before the Data Integrity alignment keep verifying.
  */
 export function verifyProof(
   credential: Record<string, unknown>,
   publicKey: crypto.KeyObject
 ): boolean {
-  const proof = (credential as { proof?: DataIntegrityProof }).proof;
-  if (!proof || typeof proof !== 'object' || Array.isArray(proof)) {
-    throw new Error('Credential has no proof object');
-  }
-  if (proof.type !== PROOF_TYPE) {
-    throw new Error(`Unexpected proof type: ${proof.type}`);
-  }
-  if (proof.cryptosuite !== CRYPTOSUITE_ID) {
-    throw new Error(`Unexpected cryptosuite: ${proof.cryptosuite}`);
-  }
-  const signature = decodeEd25519ProofValue(proof.proofValue);
-  checkProofContext(credential, proof as unknown as Record<string, unknown>);
-  // A key that is not canonical or has small order, or a signature whose R is
-  // one of those points, never verifies (the Rust core's verify_strict).
-  if (!isStrictEd25519PublicKeyObject(publicKey) || !isStrictEd25519Signature(signature)) {
-    return false;
-  }
-
-  // Rebuild the signing input from the proof with proofValue removed.
-  const proofWithoutValue: Partial<DataIntegrityProof> = { ...proof };
-  delete proofWithoutValue.proofValue;
-  const unsignedProof = proofWithoutValue as unknown as Record<string, unknown>;
-
-  const signingInput = hashData(credential, unsignedProof);
-  if (crypto.verify(null, signingInput, publicKey, Buffer.from(signature))) {
-    return true;
-  }
-  // Fall back to the pre-alignment signing input so credentials issued before
-  // the Data Integrity alignment still verify.
-  const legacy = legacyProofDigest(credential, unsignedProof);
-  return crypto.verify(null, legacy, publicKey, Buffer.from(signature));
+  const raw = ed25519RawPublicKey(publicKey);
+  // A key that is not Ed25519 is checked against the proof's structure with
+  // a key no proof verifies under (all zero bytes, refused as weak).
+  return proofVerdict({
+    op: 'verify',
+    document: credential,
+    publicKey: b64(raw ?? new Uint8Array(32)),
+  });
 }
 
 /**
@@ -225,20 +179,17 @@ export function verifyEd25519Strict(
   message: Uint8Array,
   signature: Uint8Array
 ): boolean {
-  let key: crypto.KeyObject;
-  if (publicKey instanceof Uint8Array) {
-    try {
-      key = ed25519PublicKeyFromRaw(publicKey);
-    } catch {
-      return false;
-    }
-  } else {
-    if (!isStrictEd25519PublicKeyObject(publicKey)) return false;
-    key = publicKey;
-  }
-  if (!isStrictEd25519Signature(signature)) return false;
+  const raw = publicKey instanceof Uint8Array ? publicKey : ed25519RawPublicKey(publicKey);
+  if (!raw || !(signature instanceof Uint8Array) || !(message instanceof Uint8Array)) return false;
   try {
-    return crypto.verify(null, message, key, Buffer.from(signature));
+    return (
+      proofCall<{ valid: boolean }>({
+        op: 'ed25519Verify',
+        publicKey: b64(raw),
+        message: b64(message),
+        signature: b64(signature),
+      }).valid === true
+    );
   } catch {
     return false;
   }
@@ -246,34 +197,30 @@ export function verifyEd25519Strict(
 
 /**
  * Decode an eddsa-jcs-2022 proofValue: multibase base58btc ('z') that decodes
- * to exactly 64 bytes. Anything else throws.
+ * to exactly 64 bytes, a signature the strict rules accept. Anything else
+ * throws (the reference's text).
  */
 export function decodeEd25519ProofValue(proofValue: unknown): Uint8Array {
-  if (typeof proofValue !== 'string' || !proofValue.startsWith('z')) {
-    throw new Error('Missing or malformed proofValue');
-  }
-  const signature = b58decode(proofValue.slice(1));
-  if (signature.length !== 64) {
-    throw new Error(`Ed25519 proofValue must decode to 64 bytes, got ${signature.length}`);
-  }
-  return signature;
+  return unb64(
+    proofCall<{ signature: string }>({
+      op: 'decodeProofValue',
+      cryptosuite: CRYPTOSUITE_ID,
+      proofValue: proofValue === undefined ? null : proofValue,
+    }).signature
+  );
 }
 
 /**
  * A proof that carries its own `@context` must carry the document's: the
  * signing input always uses the document's, so a different one would be
- * displayed but never signed.
+ * displayed but never signed. Throws otherwise (checked in the core).
  */
 export function checkProofContext(
   credential: Record<string, unknown>,
   proof: Record<string, unknown>
 ): void {
   if (!Object.prototype.hasOwnProperty.call(proof, '@context')) return;
-  const own = proof['@context'];
-  const doc = credential['@context'];
-  if (doc === undefined || !Buffer.from(canonicalize(own)).equals(Buffer.from(canonicalize(doc)))) {
-    throw new Error("the proof's @context differs from the document's");
-  }
+  hashData(credential, proof);
 }
 
 /** The raw 32 bytes of an Ed25519 public KeyObject, or null for any other key. */

@@ -4,8 +4,9 @@
  * Credentials, status lists, delegation grants and every other signed object
  * carry their times as strings. If two modules read the same string
  * differently, a time one of them refuses can pass in another. So every module
- * in this SDK that parses a protocol time goes through this one. Mirrors
- * `vouch/timefmt.py`; the shared cases are in test-vectors/time.
+ * in this SDK that parses a protocol time goes through this one, and the rules
+ * run in the Rust core (`timeRules`); the shared cases are in
+ * test-vectors/time.
  *
  * The grammar (the same in every language):
  *
@@ -29,18 +30,12 @@
  * refused.
  */
 
+import { ruleCall } from './core';
+
 export const MAX_CLOCK_SKEW_SECONDS = 120;
 
 const NS_PER_SECOND = 1_000_000_000n;
 const NS_PER_MS = 1_000_000n;
-
-// ASCII digits only ([0-9], never \d with the u flag), anchored at both ends.
-const GRAMMAR =
-  /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]{1,9}))?(Z|[+-][0-9]{2}:[0-9]{2})$/;
-
-// 0001-01-01T00:00:00Z and 9999-12-31T23:59:59.999999999Z.
-const MIN_NS = -62135596800n * NS_PER_SECOND;
-const MAX_NS = 253402300799n * NS_PER_SECOND + 999_999_999n;
 
 /** A protocol time, a `now` value or a clock skew is not acceptable. */
 export class ProtocolTimeError extends Error {
@@ -50,73 +45,38 @@ export class ProtocolTimeError extends Error {
   }
 }
 
-function daysInMonth(year: number, month: number): number {
-  if (month === 2) {
-    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-    return leap ? 29 : 28;
+/** A value the core cannot be handed (it has no JSON form), named as JavaScript names it. */
+function noJsonForm(value: unknown): string | null {
+  if (value === undefined) return 'undefined';
+  if (typeof value === 'bigint' || typeof value === 'function' || typeof value === 'symbol') {
+    return typeof value;
   }
-  return month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31;
+  return null;
 }
 
-/** Days since 1970-01-01 for a proleptic Gregorian date. */
-function daysFromCivil(year: number, month: number, day: number): number {
-  const y = year - (month <= 2 ? 1 : 0);
-  const era = Math.floor((y >= 0 ? y : y - 399) / 400);
-  const yoe = y - era * 400;
-  const mp = (month + 9) % 12;
-  const doy = Math.floor((153 * mp + 2) / 5) + day - 1;
-  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
-  return era * 146097 + doe - 719468;
-}
-
-function shown(value: string): string {
-  return JSON.stringify(value.slice(0, 64));
+/** One time rule in the core; a refusal is a ProtocolTimeError with the reference's text. */
+function timeCall<T>(request: Record<string, unknown>): T {
+  try {
+    return ruleCall<T>('timeRules', request);
+  } catch (e) {
+    throw new ProtocolTimeError(e instanceof Error ? e.message : String(e));
+  }
 }
 
 /**
  * Parse a protocol time into exact nanoseconds since 1970-01-01T00:00:00Z
- * (negative before 1970).
+ * (negative before 1970). The grammar is the core's, with the reference's
+ * refusal texts.
  *
  * @throws ProtocolTimeError the value is not a string or breaks the grammar.
  */
 export function parseProtocolTimeNs(value: unknown): bigint {
-  if (typeof value !== 'string') {
-    throw new ProtocolTimeError(`a protocol time is a string, not ${value === null ? 'null' : typeof value}`);
+  const odd = noJsonForm(value);
+  if (odd !== null) throw new ProtocolTimeError(`a protocol time is a string, not ${odd}`);
+  if (typeof value === 'number' && !Number.isFinite(value)) {
+    throw new ProtocolTimeError('a protocol time is a string, not float');
   }
-  const m = GRAMMAR.exec(value);
-  if (!m) throw new ProtocolTimeError(`not a protocol time: ${shown(value)}`);
-  const year = Number(m[1]);
-  const month = Number(m[2]);
-  const day = Number(m[3]);
-  const hour = Number(m[4]);
-  const minute = Number(m[5]);
-  const second = Number(m[6]);
-  const fraction = m[7] ?? '';
-  const offset = m[8];
-  if (year < 1 || year > 9999) throw new ProtocolTimeError(`year out of range: ${shown(value)}`);
-  if (month < 1 || month > 12) throw new ProtocolTimeError(`month out of range: ${shown(value)}`);
-  if (day < 1 || day > daysInMonth(year, month)) {
-    throw new ProtocolTimeError(`no such calendar day: ${shown(value)}`);
-  }
-  if (hour > 23 || minute > 59 || second > 59) {
-    throw new ProtocolTimeError(`time of day out of range: ${shown(value)}`);
-  }
-  let offsetSeconds = 0;
-  if (offset !== 'Z') {
-    const offH = Number(offset.slice(1, 3));
-    const offM = Number(offset.slice(4, 6));
-    if (offH > 23 || offM > 59) throw new ProtocolTimeError(`offset out of range: ${shown(value)}`);
-    offsetSeconds = (offH * 3600 + offM * 60) * (offset[0] === '+' ? 1 : -1);
-  }
-  const nanos = fraction ? BigInt(fraction.padEnd(9, '0')) : 0n;
-  const seconds =
-    BigInt(daysFromCivil(year, month, day)) * 86400n +
-    BigInt(hour * 3600 + minute * 60 + second - offsetSeconds);
-  const total = seconds * NS_PER_SECOND + nanos;
-  if (total < MIN_NS || total > MAX_NS) {
-    throw new ProtocolTimeError(`instant out of range once moved to UTC: ${shown(value)}`);
-  }
-  return total;
+  return BigInt(timeCall<{ ns: string }>({ op: 'parse', value }).ns);
 }
 
 /** Like {@link parseProtocolTimeNs}, but null instead of throwing. */
@@ -180,13 +140,12 @@ export function resolveNowNs(now?: Date | string | null, name = 'now'): bigint {
  *   negatives, values above 120).
  */
 export function checkClockSkew(seconds: unknown): number {
-  if (typeof seconds !== 'number' || !Number.isInteger(seconds)) {
-    throw new ProtocolTimeError('clock skew must be a whole number of seconds');
+  const odd = noJsonForm(seconds);
+  if (odd !== null) throw new ProtocolTimeError(`clock skew must be a number of seconds, not ${odd}`);
+  if (typeof seconds === 'number' && !Number.isFinite(seconds)) {
+    throw new ProtocolTimeError('clock skew must be finite');
   }
-  if (seconds < 0 || seconds > MAX_CLOCK_SKEW_SECONDS) {
-    throw new ProtocolTimeError(`clock skew must be between 0 and ${MAX_CLOCK_SKEW_SECONDS} seconds`);
-  }
-  return seconds;
+  return timeCall<{ seconds: number }>({ op: 'checkSkew', seconds }).seconds;
 }
 
 /** Sign of `a - b` at full precision. */

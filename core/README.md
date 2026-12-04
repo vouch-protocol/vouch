@@ -28,8 +28,17 @@ applies).
   proof, an SLH-DSA proof, or both, each an independent proof). The earlier
   composite `hybrid-eddsa-mldsa44-jcs-2026` proof is refused by every
   verifier as of 4.0; issue such credentials again as a proof set
-- **Revocation**: BitstringStatusList status checks, and the rules for reading a
-  status list (`vouch_status_list_rules`)
+- **Revocation**: BitstringStatusList status checks, the rules for reading a
+  status list, its signature check, and the encoder every SDK uses, which writes
+  the same bytes zlib writes at its highest level (`vouch_status_list_rules`)
+- **Proofs and key formats** for the SDKs: signing inputs, proof shapes (the
+  host's key signs), verification, proof sets, Multikey, secret-key Multikeys,
+  base58, the strict Ed25519 checks and ML-DSA-44 key checks
+  (`vouch_proof_rules`)
+- **Protocol times** (`vouch_time_rules`), the **root of trust** with robot
+  identity chains (`vouch_root_of_trust_rules`), **identity recovery**
+  (`vouch_recovery_rules`), and **reasoned actions** with the intent recheck
+  (`vouch_reasoning_rules`)
 - **Robotics**: every robotics check and builder behind one JSON entry point
   (`vouch_robotics_call`, `vouch_robotics_call_limited`), long logs checked in
   segments, and builders for a signer the core does not hold

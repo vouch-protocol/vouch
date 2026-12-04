@@ -1,6 +1,6 @@
 // Root of Trust for robot identity (Vouch Protocol): bind a hardware-rooted
 // robot to a recognized manufacturer, anchored to one pinned Vouch Protocol
-// root. Mirrors vouch/robotics/root_identity.py.
+// root. The rules run in the Rust core (vouch_root_of_trust_rules).
 //
 // The Root of Trust for Machine Identity lets a pinned Vouch root recognize
 // issuers, and a recognized issuer bind a subject DID to attributes, verified
@@ -26,6 +26,7 @@ package robotics
 
 import (
 	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"time"
 
@@ -101,26 +102,20 @@ func BuildRobotIdentity(issuerSigner *signer.Signer, opts BuildRobotIdentityOpti
 	if len(opts.Attributes) == 0 {
 		return nil, errors.New("robotics: attributes must be a non-empty map")
 	}
-
-	bound := make(map[string]any, len(opts.Attributes)+2)
-	for k, v := range opts.Attributes {
-		bound[k] = v
+	request := map[string]any{
+		"kind":                 "robotIdentity",
+		"robotDid":             opts.RobotDID,
+		"hardwareKeyMultibase": opts.HardwareKeyMultibase,
+		"attributes":           opts.Attributes,
 	}
-	bound["kind"] = "robot"
-	bound["hardwareKey"] = opts.HardwareKeyMultibase
 	if opts.HardwareRootKeyMultibase != "" {
-		bound["hardwareRootKey"] = opts.HardwareRootKeyMultibase
+		request["hardwareRootKeyMultibase"] = opts.HardwareRootKeyMultibase
 	}
-
-	return signer.BuildAgentIdentity(issuerSigner, signer.AgentIdentityOptions{
-		SubjectDID:       opts.RobotDID,
-		Attributes:       bound,
-		ValidSeconds:     opts.ValidSeconds,
-		ValidFrom:        opts.ValidFrom,
-		Created:          opts.Created,
-		CredentialStatus: opts.CredentialStatus,
-		CredentialID:     opts.CredentialID,
-	})
+	if opts.CredentialStatus != nil {
+		request["credentialStatus"] = opts.CredentialStatus
+	}
+	return signer.BuildTrustCredential(issuerSigner, request, opts.ValidSeconds,
+		365*24*3600, opts.ValidFrom, opts.Created, opts.CredentialID)
 }
 
 // VerifyRobotIdentityChainOptions configures VerifyRobotIdentityChain.
@@ -169,66 +164,51 @@ func VerifyRobotIdentityChain(
 	robotHardwareCredential map[string]any,
 	opts VerifyRobotIdentityChainOptions,
 ) RobotIdentityChainResult {
-	chain := signer.VerifyIdentityChain(signer.VerifyIdentityChainOptions{
-		IdentityCredential:         authorityIdentity,
-		RecognizedIssuerCredential: recognizedIssuer,
-		TrustedRoot:                opts.TrustedRoot,
-		RequiredAction:             ActionIssueRobotIdentity,
-		RootCredential:             opts.RootCredential,
-		TrustedRoots:               opts.TrustedRoots,
-		ClockSkewSeconds:           opts.ClockSkewSeconds,
-	})
-	if !chain.Ok {
-		return RobotIdentityChainResult{Ok: false, Reason: chain.Reason, RootDID: opts.TrustedRoot}
+	fail := func(reason string) RobotIdentityChainResult {
+		return RobotIdentityChainResult{Ok: false, Reason: reason, RootDID: opts.TrustedRoot}
 	}
-
-	attributes := chain.Attributes
-	if attributes == nil {
-		attributes = map[string]any{}
+	if opts.TrustedRoot == "" {
+		return RobotIdentityChainResult{Ok: false, Reason: "no_trusted_root"}
 	}
-	hardwareKey, _ := attributes["hardwareKey"].(string)
-	if hardwareKey == "" {
-		return RobotIdentityChainResult{Ok: false, Reason: "identity_no_hardware_key", RootDID: opts.TrustedRoot}
+	skew := int64(signer.DefaultIdentityChainClockSkew)
+	if opts.ClockSkewSeconds != nil {
+		skew = *opts.ClockSkewSeconds
 	}
-
-	// The robot's own credential must verify under the supplied key, accepted
-	// for whatever DID the credential names; the next two checks pin that DID
-	// to the manufacturer's subject and the key to the vouched key.
-	hwOk, hwSubject := VerifyRobotIdentity(robotHardwareCredential, AnyDID(opts.RobotPublicKey), VerifyRobotIdentityOptions{Now: opts.Now})
-	if !hwOk || hwSubject == nil {
-		return RobotIdentityChainResult{Ok: false, Reason: "hardware_root_invalid", RootDID: opts.TrustedRoot}
+	if signer.CheckClockSkew(skew) != nil {
+		return fail("invalid_clock_skew")
 	}
-	if hwID, _ := hwSubject["id"].(string); hwID != chain.AgentDID {
-		return RobotIdentityChainResult{Ok: false, Reason: "hardware_subject_mismatch", RootDID: opts.TrustedRoot}
+	// The whole check runs in the core (vouch_root_of_trust_rules
+	// "verifyRobotChain"): the authority chain for issueRobotIdentity, the
+	// vouched hardware key, the robot's own credential under RobotPublicKey,
+	// its subject and key, and the hardware root. Go answers the issuers' keys
+	// (TrustedRoots, else did:key).
+	request := map[string]any{
+		"op":                 "verifyRobotChain",
+		"authorityIdentity":  authorityIdentity,
+		"recognized":         recognizedIssuer,
+		"hardwareCredential": robotHardwareCredential,
+		"robotPublicKey":     base64.StdEncoding.EncodeToString(opts.RobotPublicKey),
+		"trustedRoot":        opts.TrustedRoot,
+		"clockSkewSeconds":   skew,
 	}
-
-	robotKeyMB, err := signer.EncodeEd25519Public(opts.RobotPublicKey)
+	if opts.RootCredential != nil {
+		request["root"] = opts.RootCredential
+	}
+	if !opts.Now.IsZero() {
+		request["now"] = opts.Now.UTC().Format("2006-01-02T15:04:05.999999999Z")
+	}
+	result, err := signer.WalkRootOfTrust(request, opts.TrustedRoots, nil)
 	if err != nil {
-		return RobotIdentityChainResult{Ok: false, Reason: "hardware_key_unresolvable", RootDID: opts.TrustedRoot}
+		return fail("malformed_request")
 	}
-	if robotKeyMB != hardwareKey {
-		return RobotIdentityChainResult{Ok: false, Reason: "hardware_key_mismatch", RootDID: opts.TrustedRoot}
+	if ok, _ := result["ok"].(bool); !ok {
+		reason, _ := result["reason"].(string)
+		return fail(reason)
 	}
-
-	// Hardware-rooted only when the manufacturer bound the hardware-root key and
-	// the robot's attestation was made by exactly that key.
-	hardwareRooted := false
-	if pinned, present := attributes["hardwareRootKey"]; present {
-		hw, _ := hwSubject["hardwareRoot"].(map[string]any)
-		claimed, _ := hw["publicKeyMultibase"].(string)
-		p, ok := pinned.(string)
-		if !ok || claimed != p {
-			return RobotIdentityChainResult{Ok: false, Reason: "hardware_root_mismatch", RootDID: opts.TrustedRoot}
-		}
-		hardwareRooted = true
-	}
-
-	return RobotIdentityChainResult{
-		Ok:             true,
-		RobotDID:       chain.AgentDID,
-		IssuerDID:      chain.IssuerDID,
-		RootDID:        opts.TrustedRoot,
-		Attributes:     attributes,
-		HardwareRooted: hardwareRooted,
-	}
+	out := RobotIdentityChainResult{Ok: true, RootDID: opts.TrustedRoot}
+	out.RobotDID, _ = result["robotDid"].(string)
+	out.IssuerDID, _ = result["issuerDid"].(string)
+	out.Attributes, _ = result["attributes"].(map[string]any)
+	out.HardwareRooted, _ = result["hardwareRooted"].(bool)
+	return out
 }

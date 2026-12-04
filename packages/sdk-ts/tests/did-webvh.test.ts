@@ -1444,7 +1444,9 @@ describe('fetching', () => {
 
   it('checks the deadline after the last entry too', async () => {
     const log = multi();
-    const clock = [0, 1, 2, 3];
+    // The clock reads: the start, before the core checks the log, then past
+    // the deadline once it has checked the last entry.
+    const clock = [0, 1];
     let calls = 0;
     vi.spyOn(performance, 'now').mockImplementation(() => clock[calls++] ?? 11_000);
     const record = new MemoryVersionRecord();

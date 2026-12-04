@@ -7,7 +7,7 @@
  *
  * did:web is resolved through the DID document at the URL the DID names (a
  * did:webvh state goes through the same rules), and a key from it is used only
- * when all of this holds (`assertionKey`, the port of Python's
+ * when all of this holds (`assertionKey`, the core's port of Python's
  * `DIDDocument.assertion_key`):
  *
  * - the document's `id` is the DID;
@@ -29,8 +29,8 @@
 import * as crypto from 'crypto';
 
 import { ed25519PublicKeyFromRaw } from './data-integrity';
-import { checkEd25519PublicKey } from './ed25519-strict';
-import { b58decode, decode as decodeMultikey, MLDSA44_PUB_PREFIX } from './multikey';
+import { decode as decodeMultikey } from './multikey';
+import { proofCall } from './proof-rules';
 import { safeFetchJson, type JsonFetcher } from './safe-fetch';
 
 type Obj = Record<string, unknown>;
@@ -172,136 +172,10 @@ export async function resolveDidWebDocument(did: string, fetchJson?: JsonFetcher
 }
 
 // ---------------------------------------------------------------------------
-// Picking the key a proof names out of a DID document
-//
-// A port of vouch/did_web.py (DIDDocument.assertion_key, _key_material and
-// DIDDocument.publishes_mldsa44_assertion_key), rule for rule, so a did:web
-// document or a did:webvh state gives the same key, or the same refusal, in
-// every language.
+// Keys in a DID document (the rules run in the Rust core)
 // ---------------------------------------------------------------------------
 
-function hasOwn(o: object, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(o, key);
-}
-
-/** The member `key` of `o` when `o` has it as its own, else undefined. */
-function own(o: Obj, key: string): unknown {
-  return hasOwn(o, key) ? o[key] : undefined;
-}
-
-/** A list member of the document. Only a JSON list counts: a single value is no list. */
-function list(doc: Obj, key: string): unknown[] {
-  const v = own(doc, key);
-  return Array.isArray(v) ? v : [];
-}
-
-function absoluteId(ref: unknown, did: string): string | null {
-  if (typeof ref !== 'string' || ref.length === 0) return null;
-  return ref.startsWith('#') ? did + ref : ref;
-}
-
-/**
- * Every method object: the `verificationMethod` list, then the methods
- * embedded in `assertionMethod`.
- */
-function allMethods(doc: Obj): Obj[] {
-  const found: Obj[] = [];
-  for (const vm of list(doc, 'verificationMethod')) {
-    const o = asObj(vm);
-    if (o) found.push(o);
-  }
-  for (const vm of list(doc, 'assertionMethod')) {
-    const o = asObj(vm);
-    if (o) found.push(o);
-  }
-  return found;
-}
-
-/** The absolute ids `assertionMethod` lists, by reference or embedded. */
-function assertionIds(doc: Obj, did: string): string[] {
-  const ids: string[] = [];
-  for (const ref of list(doc, 'assertionMethod')) {
-    const o = asObj(ref);
-    const id = absoluteId(o ? own(o, 'id') : ref, did);
-    if (id) ids.push(id);
-  }
-  return ids;
-}
-
 export type KeyAlgorithm = 'Ed25519' | 'ML-DSA-44';
-
-// The verification method types and the key algorithms each may carry in
-// publicKeyMultibase.
-const MULTIBASE_TYPES: ReadonlyMap<string, readonly KeyAlgorithm[]> = new Map<string, readonly KeyAlgorithm[]>([
-  ['Multikey', ['Ed25519', 'ML-DSA-44']],
-  ['Ed25519VerificationKey2020', ['Ed25519']],
-]);
-// The types that may carry a publicKeyJwk (Ed25519 only).
-// Ed25519VerificationKey2020 with a JWK is the form earlier Vouch Protocol DID
-// documents published.
-const JWK_TYPES: readonly unknown[] = ['JsonWebKey2020', 'JsonWebKey', 'Ed25519VerificationKey2020'];
-const B64URL_NOPAD = /^[A-Za-z0-9_-]*$/;
-
-/**
- * The raw key of a verification method, checked strictly.
- *
- * @throws DidResolutionError the method has no key, more than one kind of key
- *   material, a key of another algorithm, or a malformed key.
- */
-function keyMaterial(vm: Obj, algorithm: KeyAlgorithm): Uint8Array {
-  const hasMultibase = hasOwn(vm, 'publicKeyMultibase');
-  const hasJwk = hasOwn(vm, 'publicKeyJwk');
-  if (hasMultibase && hasJwk) throw new DidResolutionError('the verificationMethod carries more than one key');
-  const vmType = own(vm, 'type');
-  if (hasMultibase) {
-    const allowed = typeof vmType === 'string' ? MULTIBASE_TYPES.get(vmType) ?? [] : [];
-    if (!allowed.includes(algorithm)) {
-      throw new DidResolutionError("the verificationMethod's type cannot carry this key");
-    }
-    let decoded: { algorithm: string; rawKey: Uint8Array };
-    try {
-      decoded = decodeMultikey(own(vm, 'publicKeyMultibase') as string);
-    } catch {
-      throw new DidResolutionError('the publicKeyMultibase is not a well-formed public key');
-    }
-    if (decoded.algorithm !== algorithm) {
-      throw new DidResolutionError(`the verificationMethod holds an ${decoded.algorithm} key, not ${algorithm}`);
-    }
-    return decoded.rawKey;
-  }
-  if (hasJwk) {
-    if (!JWK_TYPES.includes(vmType) || algorithm !== 'Ed25519') {
-      throw new DidResolutionError("the verificationMethod's type cannot carry this key");
-    }
-    const jwk = asObj(own(vm, 'publicKeyJwk'));
-    if (!jwk || own(jwk, 'kty') !== 'OKP' || own(jwk, 'crv') !== 'Ed25519') {
-      throw new DidResolutionError('the publicKeyJwk is not an Ed25519 key');
-    }
-    if (hasOwn(jwk, 'd')) throw new DidResolutionError('the publicKeyJwk carries a private key');
-    if (hasOwn(jwk, 'use') && jwk.use !== 'sig') {
-      throw new DidResolutionError('the publicKeyJwk is not meant for signatures');
-    }
-    if (hasOwn(jwk, 'key_ops') && (!Array.isArray(jwk.key_ops) || !jwk.key_ops.includes('verify'))) {
-      throw new DidResolutionError('the publicKeyJwk is not meant for verifying signatures');
-    }
-    if (hasOwn(jwk, 'alg') && jwk.alg !== 'EdDSA' && jwk.alg !== 'Ed25519') {
-      throw new DidResolutionError('the publicKeyJwk names another algorithm');
-    }
-    const x = own(jwk, 'x');
-    if (typeof x !== 'string' || x.length !== 43 || !B64URL_NOPAD.test(x)) {
-      throw new DidResolutionError('the publicKeyJwk x is not a 32-byte base64url value');
-    }
-    const raw = Buffer.from(x, 'base64url');
-    if (raw.toString('base64url') !== x) throw new DidResolutionError('the publicKeyJwk x is not canonical base64url');
-    try {
-      checkEd25519PublicKey(new Uint8Array(raw));
-    } catch {
-      throw new DidResolutionError('the publicKeyJwk is not a usable Ed25519 key');
-    }
-    return new Uint8Array(raw);
-  }
-  throw new DidResolutionError('the verificationMethod carries no public key');
-}
 
 /**
  * The raw public key a proof names, when `doc` lets `did` use it for
@@ -322,26 +196,25 @@ function keyMaterial(vm: Obj, algorithm: KeyAlgorithm): Uint8Array {
  * - the key is a well-formed `algorithm` key, decoded strictly.
  *
  * `verificationMethod` and `assertionMethod` count only when they are lists.
+ * The rules run in the core, with the reference's refusal texts.
  *
  * @throws DidResolutionError with the first rule that failed.
  */
 export function assertionKey(doc: Obj, did: string, vmRef: unknown, algorithm: KeyAlgorithm): Uint8Array {
-  if (own(doc, 'id') !== did) throw new DidResolutionError("the DID document's id is not the DID");
-  const vmId = absoluteId(vmRef, did);
-  if (vmId === null || vmId.split('#')[0] !== did || !vmId.includes('#')) {
-    throw new DidResolutionError('the verificationMethod is not a key of this DID');
+  if (typeof vmRef !== 'string') throw new DidResolutionError('the verificationMethod is not a key of this DID');
+  let out: { publicKey: string };
+  try {
+    out = proofCall<{ publicKey: string }>({
+      op: 'documentKey',
+      document: doc,
+      did,
+      verificationMethod: vmRef,
+      algorithm,
+    });
+  } catch (e) {
+    throw new DidResolutionError(e instanceof Error ? e.message : String(e));
   }
-  const matches = allMethods(doc).filter((vm) => absoluteId(own(vm, 'id'), did) === vmId);
-  if (matches.length === 0) throw new DidResolutionError('the verificationMethod is not in the DID document');
-  if (matches.length > 1) {
-    throw new DidResolutionError('the DID document lists the verificationMethod more than once');
-  }
-  const vm = matches[0];
-  if (own(vm, 'controller') !== did) throw new DidResolutionError('the verificationMethod is not controlled by the DID');
-  if (!assertionIds(doc, did).includes(vmId)) {
-    throw new DidResolutionError('the verificationMethod is not listed in assertionMethod');
-  }
-  return keyMaterial(vm, algorithm);
+  return new Uint8Array(Buffer.from(out.publicKey, 'base64'));
 }
 
 /**
@@ -376,23 +249,15 @@ export function mldsa44KeyFromDocument(doc: Obj, did: string, vmRef: unknown): U
  * The rule looks at the codec alone: a method listed twice, a method of
  * another type, or a key of the wrong length still counts (the credential then
  * fails for want of a usable post-quantum key, never passes without one). A
- * JWK never counts.
+ * JWK never counts. Decided in the core.
  */
 export function publishesMlDsa44Key(doc: Obj, did: string): boolean {
-  if (own(doc, 'id') !== did) return false;
-  const assertion = assertionIds(doc, did);
-  for (const vm of allMethods(doc)) {
-    const vmId = absoluteId(own(vm, 'id'), did);
-    if (vmId === null || !assertion.includes(vmId) || own(vm, 'controller') !== did) continue;
-    const value = own(vm, 'publicKeyMultibase');
-    if (typeof value !== 'string' || !value.startsWith('z')) continue;
-    let raw: Uint8Array;
-    try {
-      raw = b58decode(value.slice(1));
-    } catch {
-      continue;
-    }
-    if (raw.length >= 2 && raw[0] === MLDSA44_PUB_PREFIX[0] && raw[1] === MLDSA44_PUB_PREFIX[1]) return true;
+  if (typeof did !== 'string') return false;
+  try {
+    return proofCall<{ mldsa44: boolean }>({ op: 'documentPublishes', document: doc, did }).mldsa44 === true;
+  } catch {
+    // A document the core cannot read: require the post-quantum proof rather
+    // than drop it (closed by default).
+    return true;
   }
-  return false;
 }

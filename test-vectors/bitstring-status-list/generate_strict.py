@@ -40,7 +40,6 @@ from cryptography.hazmat.primitives import serialization
 
 from vouch.crypto import data_integrity
 from vouch.status.list import (
-    _gzip_member,
     StatusList,
     StatusListError,
     build_status_list_credential,
@@ -62,8 +61,13 @@ def b64u(b: bytes) -> str:
 
 
 def gz(raw: bytes) -> bytes:
-    # The same fixed header the encoder writes, on every Python version.
-    return _gzip_member(raw)
+    """One gzip member written the way every encoder writes it: the fixed
+    header (MTIME 0, XFL 2, OS 255), zlib's level-9 raw deflate, CRC-32 and
+    size. Written here with zlib, independently of the SDK's encoder."""
+    deflate = zlib.compressobj(9, zlib.DEFLATED, -zlib.MAX_WBITS, zlib.DEF_MEM_LEVEL, 0)
+    body = deflate.compress(raw) + deflate.flush()
+    header = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff"
+    return header + body + struct.pack("<II", zlib.crc32(raw) & 0xFFFFFFFF, len(raw) & 0xFFFFFFFF)
 
 
 def bits_with(n_bytes: int, set_bits) -> bytes:

@@ -11,7 +11,6 @@
  */
 
 import * as crypto from 'crypto';
-import * as zlib from 'zlib';
 
 import { core, coreMessage, toJsonText } from './core';
 import { ed25519RawPublicKey } from './data-integrity';
@@ -182,15 +181,15 @@ export class StatusList {
    * Return the multibase (base64url, no pad) string of the gzip-compressed
    * bitstring per BitstringStatusList §4.2.
    *
-   * The gzip mtime and OS bytes are normalized to fixed values (mtime=0,
-   * OS=255) so the encoded output is deterministic across runs and
-   * platforms, matching the Python and Go reference implementations.
+   * The core writes it (one gzip member with a fixed header and zlib's
+   * level-9 deflate stream), so every SDK gives the same text for the same
+   * bits.
    */
   encode(): string {
-    const compressed = zlib.gzipSync(Buffer.from(this.bits), { level: 9 });
-    normalizeGzipHeader(compressed);
-    const b64 = base64UrlEncodeNoPad(compressed);
-    return MULTIBASE_BASE64URL_PREFIX + b64;
+    return statusRules<{ encodedList: string }>({
+      op: 'encode',
+      bits: Buffer.from(this.bits).toString('base64'),
+    }).encodedList;
   }
 
   /**
@@ -799,32 +798,6 @@ export async function checkCredentialStatus(
 // ---------------------------------------------------------------------------
 // helpers
 // ---------------------------------------------------------------------------
-
-/**
- * Normalize the gzip header for deterministic output across platforms.
- *
- * Bytes 0-3 are magic + CM + FLG (preserved).
- * Bytes 4-7 are MTIME, forced to 0 (Node already defaults to 0; defensive).
- * Byte 8 is XFL (compression flags), preserved as Node produces it.
- * Byte 9 is OS, forced to 0xff (unknown) to match Python's `gzip.compress`
- *  and Go's `compress/gzip` defaults. Node sets this to a platform-specific
- *  value (e.g., 0x03 for Unix) which prevents byte-identical cross-platform
- *  output without normalization.
- */
-function normalizeGzipHeader(buf: Buffer): void {
-  if (buf.length < 10) {
-    return;
-  }
-  buf[4] = 0;
-  buf[5] = 0;
-  buf[6] = 0;
-  buf[7] = 0;
-  buf[9] = 0xff;
-}
-
-function base64UrlEncodeNoPad(buf: Buffer): string {
-  return buf.toString('base64url');
-}
 
 function iso(d: Date): string {
   return d.toISOString().replace(/\.\d{3}Z$/, 'Z');

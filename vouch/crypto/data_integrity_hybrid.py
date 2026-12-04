@@ -28,9 +28,10 @@ Encodings:
     Verification also accepts the pre-alignment `mldsa44-jcs-2026`
     identifier.
 
-SLH-DSA runs on the Rust core (`vouch._core`); ML-DSA-44 uses `pqcrypto`.
-
-Mirrors core/vouch-core/src/hybrid.rs.
+The proof shapes, the encodings and every verification run in the Rust core
+(``proof_rules``). Signing stays with the key: SLH-DSA on the Rust core
+(`vouch._core`), ML-DSA-44 with `pqcrypto`, Ed25519 in process or through a
+callable.
 
 DID Document layout:
   verificationMethod[]:
@@ -43,7 +44,6 @@ from __future__ import annotations
 
 import base64
 import json
-import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -53,6 +53,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 
 from vouch.crypto import data_integrity
+from vouch.crypto._proofcore import b64, proof_rules, unb64
 
 
 # The classical cryptosuite carried alongside the post-quantum one.
@@ -82,11 +83,6 @@ MLDSA44_PUBLIC_KEY_SIZE = 1312
 SLHDSA128_SIGNATURE_SIZE = 7856
 SLHDSA128_PUBLIC_KEY_SIZE = 32
 SLHDSA128_SECRET_KEY_SIZE = 64
-# 2420 bytes in base64url with no padding: 806 full groups and 2 bytes left.
-_MLDSA44_B64U_LENGTH = (MLDSA44_SIGNATURE_SIZE * 4 + 2) // 3
-# 7856 bytes in base64url with no padding.
-_SLHDSA128_B64U_LENGTH = (SLHDSA128_SIGNATURE_SIZE * 4 + 2) // 3
-_B64U_ALPHABET = re.compile(r"[A-Za-z0-9_-]*", re.ASCII)
 
 
 def _import_pqcrypto():
@@ -202,14 +198,17 @@ def build_proof_set(
         )
     ]
 
-    def unsigned(cryptosuite: str, verification_method: str) -> Dict[str, Any]:
-        return {
-            "type": PROOF_TYPE,
-            "cryptosuite": cryptosuite,
-            "created": _format_iso8601(created_at),
-            "verificationMethod": verification_method,
-            "proofPurpose": proof_purpose,
-        }
+    def prepare(cryptosuite: str, verification_method: str) -> Tuple[Dict[str, Any], bytes]:
+        """The unsigned proof of a suite and the signing input to sign."""
+        out = proof_rules(
+            "prepare",
+            document=base,
+            cryptosuite=cryptosuite,
+            verificationMethod=verification_method,
+            proofPurpose=proof_purpose,
+            created=_format_iso8601(created_at),
+        )
+        return out["proof"], unb64(out["signingInput"])
 
     # The Quantum-Resistant Cryptosuites specification encodes proofValue as a
     # base64url-nopad Multibase value ("u"). The classical eddsa-jcs-2022 suite
@@ -220,28 +219,26 @@ def build_proof_set(
             _, mldsa44_verification_method = hybrid_verification_method_pair(
                 ed25519_verification_method
             )
-        ml_proof = unsigned(CRYPTOSUITE_MLDSA44, mldsa44_verification_method)
-        ml_sig = ml_dsa_44.sign(mldsa44_secret_key, data_integrity.hash_data(base, ml_proof))
+        ml_proof, ml_input = prepare(CRYPTOSUITE_MLDSA44, mldsa44_verification_method)
+        ml_sig = ml_dsa_44.sign(mldsa44_secret_key, ml_input)
         if len(ml_sig) != MLDSA44_SIGNATURE_SIZE:
             raise RuntimeError(
                 f"unexpected ML-DSA-44 sig size {len(ml_sig)}, want {MLDSA44_SIGNATURE_SIZE}"
             )
-        ml_proof["proofValue"] = "u" + _b64u_encode(ml_sig)
-        proofs.append(ml_proof)
+        proofs.append(proof_rules("attach", proof=ml_proof, signature=b64(ml_sig))["proof"])
 
     if slhdsa128_secret_key is not None:
         if slhdsa128_verification_method is None:
             slhdsa128_verification_method = slhdsa128_verification_method_for(
                 ed25519_verification_method
             )
-        slh_proof = unsigned(CRYPTOSUITE_SLHDSA128, slhdsa128_verification_method)
-        slh_sig = slhdsa128_sign(slhdsa128_secret_key, data_integrity.hash_data(base, slh_proof))
+        slh_proof, slh_input = prepare(CRYPTOSUITE_SLHDSA128, slhdsa128_verification_method)
+        slh_sig = slhdsa128_sign(slhdsa128_secret_key, slh_input)
         if len(slh_sig) != SLHDSA128_SIGNATURE_SIZE:
             raise RuntimeError(
                 f"unexpected SLH-DSA sig size {len(slh_sig)}, want {SLHDSA128_SIGNATURE_SIZE}"
             )
-        slh_proof["proofValue"] = "u" + _b64u_encode(slh_sig)
-        proofs.append(slh_proof)
+        proofs.append(proof_rules("attach", proof=slh_proof, signature=b64(slh_sig))["proof"])
 
     return proofs
 
@@ -311,97 +308,29 @@ def sign_dual(
     return signed
 
 
-def _verify_members(
+def _verify_set(
     credential: Dict[str, Any],
     ed25519_public_key: Ed25519PublicKey,
     mldsa44_public_key: Optional[bytes],
     slhdsa128_public_key: Optional[bytes],
-) -> Optional[Dict[str, bool]]:
-    """Check every member of a proof set. Returns which suites verified, or
-    None when the array is not a proof set, a member did not verify, or its
-    key is not known."""
-    proofs = credential.get("proof")
-    if not isinstance(proofs, list):
-        raise ValueError("A dual proof requires a proof array")
-    # The array must be a proof set and nothing else: exactly one
-    # eddsa-jcs-2022 proof, at least one post-quantum proof, at most one of
-    # each post-quantum suite, and no member of any other suite (the v1.6.x
-    # composite included). Anything else is refused before a signature is
-    # checked, so no member is ever left out of the answer.
-    if len(proof_suites(credential)) < 2:
-        return None
-    base = data_integrity.unsecured_document(credential)
+    dual: bool,
+) -> bool:
+    """Check every member of a proof set in the core. A post-quantum member
+    with no key to check it with fails the set."""
+    from vouch.crypto.ed25519_check import raw_public_key
 
-    # Every recognized proof in the set must verify, so a set carrying a good
-    # proof next to a bad one of the same kind is rejected.
-    seen = {CRYPTOSUITE_EDDSA: False, CRYPTOSUITE_MLDSA44: False, CRYPTOSUITE_SLHDSA128: False}
-    for proof in proofs:
-        if not isinstance(proof, dict):
+    request: Dict[str, Any] = {
+        "document": credential,
+        "ed25519Key": b64(raw_public_key(ed25519_public_key)),
+        "dual": dual,
+    }
+    for name, key in (("mldsa44Key", mldsa44_public_key), ("slhdsa128Key", slhdsa128_public_key)):
+        if key is None:
             continue
-        cryptosuite = proof.get("cryptosuite")
-        if cryptosuite == CRYPTOSUITE_EDDSA:
-            candidate = dict(base)
-            candidate["proof"] = proof
-            if not data_integrity.verify_proof(candidate, ed25519_public_key):
-                return None
-            seen[CRYPTOSUITE_EDDSA] = True
-        elif cryptosuite in (CRYPTOSUITE_MLDSA44, CRYPTOSUITE_MLDSA44_LEGACY):
-            # A post-quantum member with no key to check it with fails the
-            # set: a proof this verifier knows is never skipped.
-            if mldsa44_public_key is None:
-                return None
-            # The type and the cryptosuite are matched exactly: a proof that
-            # names the suite under another type is not an ML-DSA-44 proof.
-            if proof.get("type") != PROOF_TYPE:
-                raise ValueError(f"Unexpected proof type: {proof.get('type')}")
-            if (
-                not isinstance(mldsa44_public_key, (bytes, bytearray))
-                or len(mldsa44_public_key) != MLDSA44_PUBLIC_KEY_SIZE
-            ):
-                raise ValueError(f"ML-DSA-44 public key must be {MLDSA44_PUBLIC_KEY_SIZE} bytes")
-            ml_dsa_44 = _import_pqcrypto()
-            ml_sig = decode_mldsa44_proof_value(proof.get("proofValue"))
-            unsigned = {k: v for k, v in proof.items() if k != "proofValue"}
-            # A proof @context that is not the document's is refused.
-            data_integrity.proof_configuration(base, unsigned)
-            verified = _mldsa44_verify(
-                ml_dsa_44,
-                mldsa44_public_key,
-                data_integrity.hash_data(base, unsigned),
-                ml_sig,
-            )
-            if not verified:
-                # Fall back to the pre-alignment signing input.
-                verified = _mldsa44_verify(
-                    ml_dsa_44,
-                    mldsa44_public_key,
-                    data_integrity.legacy_proof_digest(base, unsigned),
-                    ml_sig,
-                )
-            if not verified:
-                return None
-            seen[CRYPTOSUITE_MLDSA44] = True
-        elif cryptosuite == CRYPTOSUITE_SLHDSA128:
-            if slhdsa128_public_key is None:
-                return None
-            if proof.get("type") != PROOF_TYPE:
-                raise ValueError(f"Unexpected proof type: {proof.get('type')}")
-            if (
-                not isinstance(slhdsa128_public_key, (bytes, bytearray))
-                or len(slhdsa128_public_key) != SLHDSA128_PUBLIC_KEY_SIZE
-            ):
-                raise ValueError(
-                    f"SLH-DSA-SHA2-128s public key must be {SLHDSA128_PUBLIC_KEY_SIZE} bytes"
-                )
-            slh_sig = decode_slhdsa128_proof_value(proof.get("proofValue"))
-            unsigned = {k: v for k, v in proof.items() if k != "proofValue"}
-            data_integrity.proof_configuration(base, unsigned)
-            if not slhdsa128_verify(
-                bytes(slhdsa128_public_key), data_integrity.hash_data(base, unsigned), slh_sig
-            ):
-                return None
-            seen[CRYPTOSUITE_SLHDSA128] = True
-    return seen
+        # A key that is not bytes is refused, as one of the wrong length is,
+        # when the set has a member for it.
+        request[name] = b64(key if isinstance(key, (bytes, bytearray)) else b"")
+    return bool(proof_rules("verifySet", **request)["valid"])
 
 
 def verify_proof_set(
@@ -427,10 +356,9 @@ def verify_proof_set(
     ML-DSA-44, 7856 for SLH-DSA-SHA2-128s).
 
     Raises ValueError on a malformed proof structure."""
-    seen = _verify_members(credential, ed25519_public_key, mldsa44_public_key, slhdsa128_public_key)
-    if seen is None:
-        return False
-    return seen[CRYPTOSUITE_EDDSA] and (seen[CRYPTOSUITE_MLDSA44] or seen[CRYPTOSUITE_SLHDSA128])
+    return _verify_set(
+        credential, ed25519_public_key, mldsa44_public_key, slhdsa128_public_key, False
+    )
 
 
 def verify_dual(
@@ -447,10 +375,9 @@ def verify_dual(
     Raises ValueError on a malformed proof structure."""
     # The ML-DSA-44 library is needed whatever the set holds, as before.
     _import_pqcrypto()
-    seen = _verify_members(credential, ed25519_public_key, mldsa44_public_key, None)
     # Both members must be PRESENT: a set carrying only the classical proof does
     # not verify, so a credential cannot silently drop the post-quantum proof.
-    return seen is not None and seen[CRYPTOSUITE_EDDSA] and seen[CRYPTOSUITE_MLDSA44]
+    return _verify_set(credential, ed25519_public_key, mldsa44_public_key, None, True)
 
 
 def proof_suites(credential: Dict[str, Any]) -> List[str]:
@@ -459,22 +386,13 @@ def proof_suites(credential: Dict[str, Any]) -> List[str]:
     `eddsa-jcs-2022` proof, at least one post-quantum proof, at most one of
     each) is its members' suites, in the order of PROOF_SET_SUITES; anything
     else is none."""
-    proof = credential.get("proof") if isinstance(credential, dict) else None
-    if isinstance(proof, dict):
-        return [CRYPTOSUITE_EDDSA] if proof.get("cryptosuite") == CRYPTOSUITE_EDDSA else []
-    if not isinstance(proof, list):
+    if not isinstance(credential, dict):
         return []
-    found: List[str] = []
-    for member in proof:
-        suite = member.get("cryptosuite") if isinstance(member, dict) else None
-        if suite == CRYPTOSUITE_MLDSA44_LEGACY:
-            suite = CRYPTOSUITE_MLDSA44
-        if suite not in PROOF_SET_SUITES or suite in found:
-            return []
-        found.append(suite)
-    if CRYPTOSUITE_EDDSA not in found or len(found) < 2:
-        return []
-    return [suite for suite in PROOF_SET_SUITES if suite in found]
+    from vouch import _corecall
+
+    # The suites are read from the proof alone: a value with no JSON form
+    # elsewhere in the credential does not change them.
+    return list(proof_rules("proofSuites", document=_corecall.json_view(credential))["suites"])
 
 
 def hybrid_verification_method_pair(verification_method: str) -> Tuple[str, str]:
@@ -482,23 +400,25 @@ def hybrid_verification_method_pair(verification_method: str) -> Tuple[str, str]
     single identifier. The convention is that the proof's verificationMethod
     points at the Ed25519 key (#key-1) and the ML-DSA-44 key sits at the
     parallel slot (#key-2) on the same DID."""
-    if verification_method.endswith("#key-1"):
-        base = verification_method[: -len("#key-1")]
-        return verification_method, base + "#key-2"
-    if "#" in verification_method:
-        idx = verification_method.index("#")
-        return verification_method, verification_method[:idx] + "#key-2"
-    return verification_method, verification_method + "#key-2"
+    return verification_method, _paired(verification_method, "mldsa44")
 
 
 def slhdsa128_verification_method_for(verification_method: str) -> str:
     """The SLH-DSA verificationMethod that pairs with an Ed25519 one: the
     `#key-3` slot of the same DID."""
-    if verification_method.endswith("#key-1"):
-        return verification_method[: -len("#key-1")] + "#key-3"
-    if "#" in verification_method:
-        return verification_method[: verification_method.index("#")] + "#key-3"
-    return verification_method + "#key-3"
+    return _paired(verification_method, "slhdsa128")
+
+
+def _paired(verification_method: str, slot: str) -> str:
+    """The core's paired method, keeping the caller's own text for the DID
+    part (the core reads lone surrogates as U+FFFD; the answer is a prefix of
+    the input with the slot's fragment)."""
+    if not isinstance(verification_method, str) or verification_method.isascii():
+        return proof_rules("pairedMethods", verificationMethod=verification_method)[slot]
+    readable = "".join("\ufffd" if "\ud800" <= c <= "\udfff" else c for c in verification_method)
+    answer = proof_rules("pairedMethods", verificationMethod=readable)[slot]
+    fragment = answer[answer.rindex("#") :]
+    return verification_method[: len(answer) - len(fragment)] + fragment
 
 
 def decode_slhdsa128_proof_value(proof_value: Any) -> bytes:
@@ -509,17 +429,11 @@ def decode_slhdsa128_proof_value(proof_value: Any) -> bytes:
     Raises:
       ValueError: for anything else.
     """
-    if not isinstance(proof_value, str) or not proof_value:
-        raise ValueError("SLH-DSA proof missing proofValue")
-    if not proof_value.startswith("u"):
-        raise ValueError("an SLH-DSA proofValue is multibase base64url (u)")
-    body = proof_value[1:]
-    if len(body) != _SLHDSA128_B64U_LENGTH or not _B64U_ALPHABET.fullmatch(body):
-        raise ValueError("SLH-DSA proofValue is not a 7856-byte base64url value")
-    signature = _b64u_decode(body)
-    if _b64u_encode(signature) != body or len(signature) != SLHDSA128_SIGNATURE_SIZE:
-        raise ValueError("SLH-DSA proofValue is not canonical base64url")
-    return signature
+    return unb64(
+        proof_rules("decodeProofValue", cryptosuite=CRYPTOSUITE_SLHDSA128, proofValue=proof_value)[
+            "signature"
+        ]
+    )
 
 
 def decode_mldsa44_proof_value(proof_value: Any) -> bytes:
@@ -532,17 +446,11 @@ def decode_mldsa44_proof_value(proof_value: Any) -> bytes:
     Raises:
       ValueError: for anything else.
     """
-    if not isinstance(proof_value, str) or not proof_value:
-        raise ValueError("ML-DSA proof missing proofValue")
-    if not proof_value.startswith("u"):
-        raise ValueError("an ML-DSA-44 proofValue is multibase base64url (u)")
-    body = proof_value[1:]
-    if len(body) != _MLDSA44_B64U_LENGTH or not _B64U_ALPHABET.fullmatch(body):
-        raise ValueError("ML-DSA-44 proofValue is not a 2420-byte base64url value")
-    signature = _b64u_decode(body)
-    if _b64u_encode(signature) != body or len(signature) != MLDSA44_SIGNATURE_SIZE:
-        raise ValueError("ML-DSA-44 proofValue is not canonical base64url")
-    return signature
+    return unb64(
+        proof_rules("decodeProofValue", cryptosuite=CRYPTOSUITE_MLDSA44, proofValue=proof_value)[
+            "signature"
+        ]
+    )
 
 
 def _b64u_encode(raw: bytes) -> str:

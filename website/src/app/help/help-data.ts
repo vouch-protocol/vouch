@@ -3324,7 +3324,7 @@ TypeScript and Go callers fetch the published status credential using their plat
 
 ## Cross-language interop
 
-Python and TypeScript produce byte-identical encoded output (both use zlib's DEFLATE encoder). Go's \`compress/flate\` produces a valid DEFLATE stream that decodes to the same bitstring; BitstringStatusList §4.2 requires equivalence of the **decompressed** bitstring, not the gzip envelope, so all three implementations interop cleanly. The canonical test vector at \`test-vectors/bitstring-status-list/vector.json\` is exercised by all three test suites.
+Every SDK writes the encoded list through the Rust core, which compresses it exactly as zlib does at its highest level, so Python, TypeScript and Go produce byte-identical \`encodedList\` text. BitstringStatusList §4.2 asks only that the **decompressed** bitstring match, so a list from any other conformant writer reads the same. The canonical test vector at \`test-vectors/bitstring-status-list/vector.json\` is exercised by all three test suites.
 
 ## Sizing
 

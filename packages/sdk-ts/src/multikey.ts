@@ -28,7 +28,7 @@
  * refused before any decoding work (the same limit as the Rust core).
  */
 
-import { checkEd25519PublicKey } from './ed25519-strict';
+import { b64, ruleCall, unb64 } from './core';
 
 /** The unsigned varint (LEB128) form of a multicodec code. */
 export function multicodecVarint(code: number): Uint8Array {
@@ -62,33 +62,25 @@ export const SLHDSA128_PRIV_PREFIX = multicodecVarint(SLHDSA128_PRIV_CODE);
 /** The algorithm name of an SLH-DSA-SHA2-128s key, as {@link decode} reports it. */
 export const SLHDSA128 = 'SLH-DSA-SHA2-128s';
 
-/**
- * An SLH-DSA-SHA2-128s Multikey after its "u": 34 bytes (the 2-byte prefix
- * and the 32-byte key) in base64url without padding.
- */
-const SLHDSA128_BODY = /^[A-Za-z0-9_-]{46}$/;
-
-/** Public-key codecs and the exact raw key length each one carries. */
-const PUBLIC_KEY_CODECS: Array<[Uint8Array, string, number]> = [
-  [ED25519_PUB_PREFIX, 'Ed25519', 32],
-  [MLDSA44_PUB_PREFIX, 'ML-DSA-44', 1312],
-];
-
 /** The longest base58 string decoded anywhere (the Rust core's MAX_BASE58_LEN). */
 export const MAX_BASE58_LEN = 8192;
 
-const B58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+
+/** A raw public key as a Multikey, written by the core. */
+function encodeWith(algorithm: string, rawKey: Uint8Array): string {
+  return ruleCall<{ multikey: string }>('proofRules', {
+    op: 'multikeyEncode',
+    algorithm,
+    publicKey: b64(rawKey),
+  }).multikey;
+}
 
 /**
  * Encode a 32-byte Ed25519 public key as a Multikey string (z-prefixed
  * base58btc).
  */
 export function encodeEd25519Public(rawKey: Uint8Array): string {
-  if (rawKey.length !== 32) {
-    throw new Error(`Ed25519 public key must be 32 bytes, got ${rawKey.length}`);
-  }
-  const buf = concat(ED25519_PUB_PREFIX, rawKey);
-  return 'z' + b58encode(buf);
+  return encodeWith('Ed25519', rawKey);
 }
 
 /**
@@ -96,11 +88,7 @@ export function encodeEd25519Public(rawKey: Uint8Array): string {
  * the hybrid post-quantum profile (Specification §13.2).
  */
 export function encodeMLDSA44Public(rawKey: Uint8Array): string {
-  if (rawKey.length !== 1312) {
-    throw new Error(`ML-DSA-44 public key must be 1312 bytes, got ${rawKey.length}`);
-  }
-  const buf = concat(MLDSA44_PUB_PREFIX, rawKey);
-  return 'z' + b58encode(buf);
+  return encodeWith('ML-DSA-44', rawKey);
 }
 
 /**
@@ -117,74 +105,20 @@ export function encodeMLDSA44Public(rawKey: Uint8Array): string {
  * ```
  */
 export function encodeSLHDSA128Public(rawKey: Uint8Array): string {
-  if (rawKey.length !== 32) {
-    throw new Error(`SLH-DSA-SHA2-128s public key must be 32 bytes, got ${rawKey.length}`);
-  }
-  return 'u' + Buffer.from(concat(SLHDSA128_PUB_PREFIX, rawKey)).toString('base64url');
+  return encodeWith(SLHDSA128, rawKey);
 }
 
 /**
- * The key in a u-prefixed (base64url) Multikey body. Only an
- * SLH-DSA-SHA2-128s public key has this spelling.
- */
-function decodeSlhDsa128(body: string): { algorithm: string; rawKey: Uint8Array } {
-  if (!SLHDSA128_BODY.test(body)) {
-    throw new Error('a base64url Multikey must be an SLH-DSA-SHA2-128s public key');
-  }
-  const decoded = new Uint8Array(Buffer.from(body, 'base64url'));
-  if (Buffer.from(decoded).toString('base64url') !== body) {
-    throw new Error('Multikey is not canonical base64url');
-  }
-  const hex = [decoded[0], decoded[1]].map(b => b.toString(16).padStart(2, '0')).join('');
-  if (decoded[0] === SLHDSA128_PRIV_PREFIX[0] && decoded[1] === SLHDSA128_PRIV_PREFIX[1]) {
-    throw new Error(`multicodec ${hex} is a private-key codec, not a public key`);
-  }
-  if (decoded[0] !== SLHDSA128_PUB_PREFIX[0] || decoded[1] !== SLHDSA128_PUB_PREFIX[1]) {
-    throw new Error('a base64url Multikey must be an SLH-DSA-SHA2-128s public key');
-  }
-  return { algorithm: SLHDSA128, rawKey: decoded.slice(2) };
-}
-
-/**
- * Decode a Multikey string into algorithm + raw key bytes. An
- * SLH-DSA-SHA2-128s key is base64url ("u"); the other two are base58btc
- * ("z").
+ * Decode a Multikey string into algorithm + raw key bytes (in the core, with
+ * the reference's refusals). An SLH-DSA-SHA2-128s key is base64url ("u"); the
+ * other two are base58btc ("z").
  */
 export function decode(multikey: string): { algorithm: string; rawKey: Uint8Array } {
-  if (typeof multikey === 'string' && multikey.startsWith('u')) {
-    return decodeSlhDsa128(multikey.slice(1));
-  }
-  if (typeof multikey !== 'string' || !multikey.startsWith('z')) {
-    throw new Error(
-      'Multikey must use base58btc encoding (z-prefix), or base64url (u-prefix) for SLH-DSA'
-    );
-  }
-  const decoded = b58decode(multikey.slice(1));
-  if (decoded.length < 2) throw new Error('Multikey too short');
-  const prefix = decoded.slice(0, 2);
-
-  for (const [pat, alg, size] of PUBLIC_KEY_CODECS) {
-    if (prefix[0] === pat[0] && prefix[1] === pat[1]) {
-      const rawKey = decoded.slice(2);
-      if (rawKey.length !== size) {
-        throw new Error(`${alg} public key must be ${size} bytes, got ${rawKey.length}`);
-      }
-      if (alg === 'Ed25519') checkEd25519PublicKey(rawKey);
-      return { algorithm: alg, rawKey };
-    }
-  }
-  const hex = [...prefix].map(b => b.toString(16).padStart(2, '0')).join('');
-  if (
-    (prefix[0] === ED25519_PRIV_PREFIX[0] && prefix[1] === ED25519_PRIV_PREFIX[1]) ||
-    (prefix[0] === MLDSA44_PRIV_PREFIX[0] && prefix[1] === MLDSA44_PRIV_PREFIX[1]) ||
-    (prefix[0] === SLHDSA128_PRIV_PREFIX[0] && prefix[1] === SLHDSA128_PRIV_PREFIX[1])
-  ) {
-    throw new Error(`multicodec ${hex} is a private-key codec, not a public key`);
-  }
-  if (prefix[0] === SLHDSA128_PUB_PREFIX[0] && prefix[1] === SLHDSA128_PUB_PREFIX[1]) {
-    throw new Error('an SLH-DSA-SHA2-128s Multikey is base64url (u-prefix)');
-  }
-  throw new Error(`Unknown multicodec prefix: ${hex}`);
+  const out = ruleCall<{ algorithm: string; publicKey: string }>('proofRules', {
+    op: 'multikeyDecode',
+    multikey: typeof multikey === 'string' ? multikey : null,
+  });
+  return { algorithm: out.algorithm, rawKey: unb64(out.publicKey) };
 }
 
 /**
@@ -195,32 +129,11 @@ export function algorithmOf(multikey: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// base58btc primitive (vendored to avoid dependencies)
+// base58btc (in the core, with the reference's refusals)
 // ---------------------------------------------------------------------------
 
 export function b58encode(data: Uint8Array): string {
-  if (data.length === 0) return '';
-
-  let nZero = 0;
-  for (const b of data) {
-    if (b === 0) nZero++;
-    else break;
-  }
-
-  // Convert bytes to a big integer
-  let num = 0n;
-  for (const b of data) {
-    num = (num << 8n) + BigInt(b);
-  }
-
-  let encoded = '';
-  while (num > 0n) {
-    const rem = Number(num % 58n);
-    num = num / 58n;
-    encoded = B58_ALPHABET[rem] + encoded;
-  }
-
-  return '1'.repeat(nZero) + encoded;
+  return ruleCall<{ text: string }>('proofRules', { op: 'base58Encode', bytes: b64(data) }).text;
 }
 
 /**
@@ -229,39 +142,6 @@ export function b58encode(data: Uint8Array): string {
  * the length.
  */
 export function b58decode(s: string): Uint8Array {
-  if (typeof s !== 'string') throw new Error('base58 input must be a string');
-  if (s.length > MAX_BASE58_LEN) {
-    throw new Error(`base58 input too long: ${s.length} > ${MAX_BASE58_LEN}`);
-  }
-  if (s.length === 0) return new Uint8Array();
-
-  let nZero = 0;
-  for (const ch of s) {
-    if (ch === '1') nZero++;
-    else break;
-  }
-
-  let num = 0n;
-  for (const ch of s) {
-    const idx = B58_ALPHABET.indexOf(ch);
-    if (idx < 0) throw new Error(`Invalid base58 character: ${ch}`);
-    num = num * 58n + BigInt(idx);
-  }
-
-  const bytes: number[] = [];
-  while (num > 0n) {
-    bytes.unshift(Number(num & 0xffn));
-    num = num >> 8n;
-  }
-
-  const out = new Uint8Array(nZero + bytes.length);
-  for (let i = 0; i < bytes.length; i++) out[nZero + i] = bytes[i];
-  return out;
-}
-
-function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
-  const out = new Uint8Array(a.length + b.length);
-  out.set(a, 0);
-  out.set(b, a.length);
-  return out;
+  if (typeof s !== 'string') throw new Error('base58 value must be text');
+  return unb64(ruleCall<{ bytes: string }>('proofRules', { op: 'base58Decode', text: s }).bytes);
 }

@@ -1702,25 +1702,19 @@ def test_resolve_has_one_deadline_for_fetching_and_verifying(monkeypatch):
     assert (caught.value.code, str(caught.value)) == ("timeout", "resolving the DID took too long")
 
 
-def test_the_deadline_is_checked_before_each_entry(monkeypatch):
-    """A long log cannot run past the deadline: the clock is read before each
-    entry, and the entry it passes at is never checked."""
+def test_the_deadline_is_checked_around_the_log_check(monkeypatch):
+    """A long log cannot run past the deadline: the clock is read before the
+    core checks the log and again once it answers, and a log whose check
+    ended late is refused."""
     log = gen.multi()
     _serve(monkeypatch, log.bytes())
-    checked = []
-    real = did_webvh._check_proofs
-    monkeypatch.setattr(
-        did_webvh, "_check_proofs", lambda entry, keys, number: checked.append(number)
-    )
-    # The start, then entries 1 and 2 in time, entry 3 late.
-    clock = iter([0.0, 1.0, 2.0])
+    # The start, then the check before verifying in time, the one after late.
+    clock = iter([0.0, 1.0])
     monkeypatch.setattr(did_webvh.time, "monotonic", lambda: next(clock, 11.0))
     with pytest.raises(DIDWebVHError) as caught:
         did_webvh.resolve_did_webvh_sync(log.did, timeout=10.0, now=NOW)
     assert (caught.value.code, str(caught.value)) == ("timeout", "resolving the DID took too long")
-    assert checked == [1, 2]
     # Offline verification has no deadline.
-    monkeypatch.setattr(did_webvh, "_check_proofs", real)
     assert _ok(log.did, log.bytes()).version_number == 3
 
 
@@ -1735,9 +1729,9 @@ def test_the_timeout_must_be_a_positive_number(monkeypatch):
             did_webvh.resolve_did_webvh_sync(log.did, timeout=bad, now=NOW)
 
 
-def test_every_proof_shares_one_hash_of_the_entry(monkeypatch):
-    """The entry is canonicalized once for its proofs, however many there
-    are: the SCID, the entry hash and the proofs make three in all."""
+def test_the_log_is_checked_in_the_core(monkeypatch):
+    """Every hash and proof of the log is checked by the Rust core: Python
+    canonicalizes no log entry while a log with four proofs verifies."""
     from vouch.crypto import jcs
 
     log = gen.Log().create([1, 2, 3, 4], at(0), gen.genesis([1, 2, 3, 4]))
@@ -1752,7 +1746,8 @@ def test_every_proof_shares_one_hash_of_the_entry(monkeypatch):
 
     monkeypatch.setattr(jcs, "canonicalize", counting)
     assert _ok(log.did, log.bytes()).version_number == 1
-    assert calls == ["{SCID}", log.scid, entry["versionId"]]
+    assert entry["versionId"].startswith("1-")
+    assert calls == []
 
 
 def test_async_resolve(monkeypatch):

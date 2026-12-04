@@ -417,3 +417,28 @@ func TestDefaultPolicyBands(t *testing.T) {
 		t.Fatal("critical tier policy wrong")
 	}
 }
+
+// The proof of a reasoned action is stamped with the time of signing, as the
+// reference stamps it, not with the action's own validFrom.
+func TestReasonedActionProofIsStampedWhenSigned(t *testing.T) {
+	priv, _ := testKey(t)
+	level := TierHigh
+	just, _ := BuildJustification(testIntent(), testAnchors(t), &level)
+	before := time.Now().UTC().Add(-2 * time.Second)
+	cred, err := SignReasonedAction(priv, testAgentDID, testAgentDID+"#key-1",
+		testIntent(), just, "2026-08-02T10:00:20Z", "urn:uuid:stamp", SignReasonedActionOptions{IncludeReasoning: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof, _ := cred["proof"].(map[string]any)
+	created, err := time.Parse(time.RFC3339, proof["created"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Before(before) || created.After(time.Now().UTC().Add(2*time.Second)) {
+		t.Fatalf("proof created %v is not the time of signing", proof["created"])
+	}
+	if cred["validFrom"] != "2026-08-02T10:00:20Z" {
+		t.Fatalf("validFrom changed: %v", cred["validFrom"])
+	}
+}

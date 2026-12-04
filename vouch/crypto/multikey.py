@@ -32,7 +32,6 @@ This module provides encode/decode helpers and is dependency-free.
 from __future__ import annotations
 
 import base64
-import re
 from typing import Tuple
 
 
@@ -81,25 +80,21 @@ _PREFIX_TO_ALG = {
 # The exact public key length for each algorithm.
 PUBLIC_KEY_LENGTHS = {"Ed25519": 32, "ML-DSA-44": 1312, SLHDSA128: 32}
 
-# An SLH-DSA-SHA2-128s Multikey after its "u": 34 bytes (the 2-byte prefix and
-# the 32-byte key) in base64url without padding.
-_SLHDSA128_BODY = re.compile(r"[A-Za-z0-9_-]{46}", re.ASCII)
-
 # The longest base58 text decoded anywhere (the Rust core's MAX_BASE58_LEN).
 # Decoding base58 costs time that grows with the square of its length, so a
 # longer value is refused before it is decoded.
 MAX_BASE58_LEN = 8192
 
-# base58btc alphabet (Bitcoin's standard alphabet)
-_B58_ALPHABET = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-_B58_INDEX = {c: i for i, c in enumerate(_B58_ALPHABET)}
+
+def _encode(algorithm: str, raw_key: bytes) -> str:
+    from vouch.crypto._proofcore import b64, proof_rules
+
+    return proof_rules("multikeyEncode", algorithm=algorithm, publicKey=b64(raw_key))["multikey"]
 
 
 def encode_ed25519_public(raw_key: bytes) -> str:
     """Encode a 32-byte Ed25519 public key as a Multikey string (z-prefixed base58btc)."""
-    if len(raw_key) != 32:
-        raise ValueError(f"Ed25519 public key must be 32 bytes, got {len(raw_key)}")
-    return "z" + _b58encode(ED25519_PUB_PREFIX + raw_key)
+    return _encode("Ed25519", raw_key)
 
 
 def encode_mldsa44_public(raw_key: bytes) -> str:
@@ -109,38 +104,18 @@ def encode_mldsa44_public(raw_key: bytes) -> str:
     DID Document publishes this alongside an Ed25519 Multikey under a
     parallel `verificationMethod` slot.
     """
-    if len(raw_key) != 1312:
-        raise ValueError(f"ML-DSA-44 public key must be 1312 bytes, got {len(raw_key)}")
-    return "z" + _b58encode(MLDSA44_PUB_PREFIX + raw_key)
+    return _encode("ML-DSA-44", raw_key)
 
 
 def encode_slhdsa128_public(raw_key: bytes) -> str:
     """Encode an SLH-DSA-SHA2-128s public key (32 bytes) as a Multikey string:
     "u" plus base64url without padding, as the W3C Quantum-Resistant
     Cryptosuites draft writes it."""
-    if len(raw_key) != 32:
-        raise ValueError(f"SLH-DSA-SHA2-128s public key must be 32 bytes, got {len(raw_key)}")
-    return "u" + _b64u_encode(SLHDSA128_PUB_PREFIX + raw_key)
+    return _encode(SLHDSA128, raw_key)
 
 
 def _b64u_encode(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-
-
-def _decode_slhdsa128(body: str) -> Tuple[str, bytes]:
-    """The key in a u-prefixed (base64url) Multikey body. Only an
-    SLH-DSA-SHA2-128s public key has this spelling."""
-    if not _SLHDSA128_BODY.fullmatch(body):
-        raise ValueError("a base64url Multikey must be an SLH-DSA-SHA2-128s public key")
-    decoded = base64.urlsafe_b64decode(body + "==")
-    if _b64u_encode(decoded) != body:
-        raise ValueError("Multikey is not canonical base64url")
-    prefix = decoded[:2]
-    if prefix == SLHDSA128_PRIV_PREFIX:
-        raise ValueError(f"multicodec {prefix.hex()} is a private key, not a public key")
-    if prefix != SLHDSA128_PUB_PREFIX:
-        raise ValueError("a base64url Multikey must be an SLH-DSA-SHA2-128s public key")
-    return SLHDSA128, decoded[2:]
 
 
 def decode(multikey: str) -> Tuple[str, bytes]:
@@ -152,39 +127,18 @@ def decode(multikey: str) -> Tuple[str, bytes]:
     its algorithm's length (Ed25519 32 bytes, ML-DSA-44 1312 bytes,
     SLH-DSA-SHA2-128s 32 bytes), and an Ed25519 key must pass the strict checks
     of :mod:`vouch.crypto.ed25519_check`. An SLH-DSA-SHA2-128s key is base64url
-    ("u"); the other two are base58btc ("z").
+    ("u"); the other two are base58btc ("z"). The Rust core decides.
 
     Raises ValueError if the format is unrecognized or the key is malformed.
     """
-    if isinstance(multikey, str) and multikey.startswith("u"):
-        return _decode_slhdsa128(multikey[1:])
-    if not isinstance(multikey, str) or not multikey.startswith("z"):
+    from vouch.crypto._proofcore import proof_rules, unb64
+
+    if not isinstance(multikey, str):
         raise ValueError(
             "Multikey must use base58btc encoding (z-prefix), or base64url (u-prefix) for SLH-DSA"
         )
-    decoded = _b58decode(multikey[1:])
-    if len(decoded) < 2:
-        raise ValueError("Multikey too short")
-    prefix = decoded[:2]
-    if prefix not in _PREFIX_TO_ALG:
-        raise ValueError(f"Unknown multicodec prefix: {prefix.hex()}")
-    alg, kind = _PREFIX_TO_ALG[prefix]
-    if kind != "public":
-        raise ValueError(f"multicodec {prefix.hex()} is a private key, not a public key")
-    if alg == SLHDSA128:
-        raise ValueError("an SLH-DSA-SHA2-128s Multikey is base64url (u-prefix)")
-    raw = decoded[2:]
-    if len(raw) != PUBLIC_KEY_LENGTHS[alg]:
-        raise ValueError(
-            f"{alg} public key must be {PUBLIC_KEY_LENGTHS[alg]} bytes, got {len(raw)}"
-        )
-    if alg == "Ed25519":
-        # A non-canonical, off-curve or small-order key is refused here, as
-        # the Rust core refuses it when decoding (vouch.crypto.ed25519_check).
-        from vouch.crypto.ed25519_check import check_public_key
-
-        check_public_key(raw)
-    return alg, raw
+    out = proof_rules("multikeyDecode", multikey=multikey)
+    return out["algorithm"], unb64(out["publicKey"])
 
 
 def algorithm_of(multikey: str) -> str:
@@ -193,26 +147,16 @@ def algorithm_of(multikey: str) -> str:
     return alg
 
 
-# ---- base58btc primitive (vendored to avoid a dependency) ----
+# ---- base58btc (the Rust core reads and writes it) ----
 
 
 def _b58encode(data: bytes) -> str:
+    """base58btc text of ``data`` (the Rust core writes it)."""
+    from vouch.crypto._proofcore import b64, proof_rules
+
     if not data:
         return ""
-    n_zero = 0
-    for byte in data:
-        if byte == 0:
-            n_zero += 1
-        else:
-            break
-    num = int.from_bytes(data, "big")
-    encoded = bytearray()
-    while num > 0:
-        num, rem = divmod(num, 58)
-        encoded.append(_B58_ALPHABET[rem])
-    encoded.extend(b"1" * n_zero)
-    encoded.reverse()
-    return encoded.decode("ascii")
+    return str(proof_rules("base58Encode", bytes=b64(data))["text"])
 
 
 def b58decode_exact(s: str, size: int) -> bytes:
@@ -228,23 +172,10 @@ def b58decode_exact(s: str, size: int) -> bytes:
 
 
 def _b58decode(s: str) -> bytes:
+    """The bytes of base58btc text (the Rust core reads it, refusing text
+    longer than MAX_BASE58_LEN or with a character outside the alphabet)."""
+    from vouch.crypto._proofcore import proof_rules, unb64
+
     if not isinstance(s, str):
         raise ValueError("base58 value must be text")
-    if len(s) > MAX_BASE58_LEN:
-        raise ValueError(f"base58 value is longer than {MAX_BASE58_LEN} characters")
-    if not s:
-        return b""
-    n_zero = 0
-    for ch in s:
-        if ch == "1":
-            n_zero += 1
-        else:
-            break
-    num = 0
-    for ch in s:
-        idx = _B58_INDEX.get(ord(ch))
-        if idx is None:
-            raise ValueError(f"Invalid base58 character: {ch!r}")
-        num = num * 58 + idx
-    body = num.to_bytes((num.bit_length() + 7) // 8, "big") if num else b""
-    return b"\x00" * n_zero + body
+    return unb64(proof_rules("base58Decode", text=s)["bytes"])

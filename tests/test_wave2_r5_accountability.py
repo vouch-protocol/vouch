@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.crypto import data_integrity
+from vouch.crypto import data_integrity, jcs
 from vouch.profiles import budgets as bud
 from vouch._limits import MAX_NESTING
 from vouch.profiles.pacing import (
@@ -136,7 +136,7 @@ def test_a_record_is_placed_by_its_signed_form():
     odd["proof"]["@context"] = ["https://example.org/other"]
     assert ordering_mod.position_key(odd) != key
     # The canonical JSON text of the record is the record.
-    text = data_integrity.jcs.canonicalize(record).decode("utf-8")
+    text = jcs.canonicalize(record).decode("utf-8")
     assert ordering_mod.position_key(text) == key
 
 
@@ -362,7 +362,7 @@ def test_the_challenge_window_opens_when_the_signed_registration_is_logged():
 def test_a_scan_marks_entries_it_cannot_read():
     operator_kp, _, evaluator_kp, lax, strict, m = _policies()
     text = json.dumps(strict)
-    canonical = data_integrity.jcs.canonicalize(strict).decode("utf-8")
+    canonical = jcs.canonicalize(strict).decode("utf-8")
     ledger = Ledger([lax, entry_digest(strict), text, canonical, "plain", m])
     scan = ordering_mod.LogScan(
         ledger.trusted(ledger.head()),
