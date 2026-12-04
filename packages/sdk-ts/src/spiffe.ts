@@ -219,14 +219,28 @@ interface CertInfo {
   unhandledCritical: boolean;
 }
 
+// The GeneralName tags a name constraint may be based on (RFC 5280).
+const GENERAL_NAME_TAGS = new Set([0xa0, 0x81, 0x82, 0xa3, 0xa4, 0xa5, 0x86, 0x87, 0x88]);
+
+/**
+ * One GeneralSubtrees list. Strict, as Python's `cryptography` is: the list is not
+ * empty, each subtree has a known kind of base name, a `minimum` is zero, and a
+ * `maximum` is not allowed (RFC 5280 4.2.1.10).
+ */
 function readSubtrees(der: Uint8Array, container: Tlv): Subtree[] {
   const out: Subtree[] = [];
   for (const tree of children(der, container)) {
     if (tree.tag !== 0x30) throw new SpiffeError(REASON_SVID_MALFORMED);
-    const base = children(der, tree)[0];
-    if (!base) throw new SpiffeError(REASON_SVID_MALFORMED);
+    const [base, ...rest] = children(der, tree);
+    if (!base || !GENERAL_NAME_TAGS.has(base.tag)) throw new SpiffeError(REASON_SVID_MALFORMED);
+    for (const extra of rest) {
+      // [0] minimum must be zero; [1] maximum must be absent.
+      if (extra.tag === 0x80 && extra.end - extra.start === 1 && der[extra.start] === 0) continue;
+      throw new SpiffeError(REASON_SVID_MALFORMED);
+    }
     out.push({ tag: base.tag, value: Buffer.from(der.subarray(base.start, base.end)).toString('latin1') });
   }
+  if (out.length === 0) throw new SpiffeError(REASON_SVID_MALFORMED);
   return out;
 }
 
@@ -294,8 +308,9 @@ function certificateInfo(der: Uint8Array): CertInfo {
         const body = readTlv(der, value.start, value.end);
         if (body.tag !== 0x30 || body.end !== value.end) throw new SpiffeError(REASON_SVID_MALFORMED);
         for (const item of children(der, body)) {
-          if (item.tag === 0xa0) info.permitted = readSubtrees(der, item);
-          else if (item.tag === 0xa1) info.excluded = readSubtrees(der, item);
+          if (item.tag === 0xa0 && info.permitted === null) info.permitted = readSubtrees(der, item);
+          else if (item.tag === 0xa1 && info.excluded === null) info.excluded = readSubtrees(der, item);
+          else throw new SpiffeError(REASON_SVID_MALFORMED);
         }
       } else if (critical && !sameBytes(der, oid, EKU_OID) && !sameBytes(der, oid, AKI_OID) && !sameBytes(der, oid, SKI_OID)) {
         // A critical extension this module does not read (a policy extension, say).
@@ -338,7 +353,8 @@ function fitsNameConstraints(leaf: CertInfo, leafHost: string, signer: CertInfo)
     for (const [tag, constraints] of byKind) {
       const names = tag === TAG_URI ? [leafHost] : leaf.dns;
       for (const host of names) {
-        if (!host) return false;
+        // An empty name, or one with a trailing dot, cannot be placed in a subtree: refuse (as Python and Go do).
+        if (!host || host.endsWith('.')) return false;
         if (constraints.some((c) => domainFits(host, c)) !== permitted) return false;
       }
     }
@@ -390,6 +406,14 @@ function toCertificate(value: BundleCertificate): crypto.X509Certificate {
 }
 
 const MAX_CHAIN_DEPTH = 8;
+/** The most signature checks one chain may cost. */
+const MAX_SIGNATURE_CHECKS = 64;
+
+/** A certificate's subject and public key: what makes two certificates the same signer. */
+function identity(cert: crypto.X509Certificate): string {
+  const key = cert.publicKey.export({ type: 'spki', format: 'der' });
+  return `${cert.subject}\n${Buffer.from(key).toString('hex')}`;
+}
 const KEY_USAGE_DIGITAL_SIGNATURE = 0x80;
 const KEY_USAGE_CERT_OR_CRL_SIGN = 0x04 | 0x02;
 
@@ -442,6 +466,8 @@ export class PeerSpiffe {
     if (!Array.isArray(chain) || chain.length === 0 || !(chain[0] instanceof Uint8Array) || chain[0].length === 0) {
       throw new SpiffeError(REASON_SVID_MALFORMED);
     }
+    // A leaf, up to MAX_CHAIN_DEPTH intermediates and a root: a longer chain is not one to search.
+    if (chain.length > MAX_CHAIN_DEPTH + 1) throw new SpiffeError(REASON_SVID_MALFORMED);
     const leafDer = chain[0];
     const info = certificateInfo(leafDer);
     if (info.uris.length !== 1 || info.basic?.ca === true) throw new SpiffeError(REASON_SVID_MALFORMED);
@@ -459,7 +485,20 @@ export class PeerSpiffe {
     let sent: Entry[];
     try {
       leaf = new crypto.X509Certificate(Buffer.from(leafDer));
-      sent = chain.slice(1).map((der) => ({ cert: new crypto.X509Certificate(Buffer.from(der)), info: certificateInfo(der) }));
+      // Each certificate once: a copy (same bytes) or a re-issue (same subject, public key and issuer) adds no new path.
+      const seenCerts = new Set<string>();
+      sent = [];
+      for (const der of chain.slice(1)) {
+        const cert = new crypto.X509Certificate(Buffer.from(der));
+        const entry = { cert, info: certificateInfo(der) };
+        // The issuer is part of it: one key certified by two CAs (cross-signing) is two paths.
+        const key = `${identity(cert)}\n${cert.issuer}`;
+        const bytes = crypto.createHash('sha256').update(der).digest('hex');
+        if (seenCerts.has(key) || seenCerts.has(bytes)) continue;
+        seenCerts.add(key);
+        seenCerts.add(bytes);
+        sent.push(entry);
+      }
     } catch (error) {
       if (error instanceof SpiffeError) throw error;
       throw new SpiffeError(REASON_SVID_MALFORMED);
@@ -471,8 +510,14 @@ export class PeerSpiffe {
 
     // Depth-first over every certificate that could have issued the current one,
     // so a cross-signed intermediate tried first cannot hide a valid path.
-    const issuedBy = (below: crypto.X509Certificate, signer: crypto.X509Certificate) =>
-      below.checkIssued(signer) && below.verify(signer.publicKey);
+    let budget = MAX_SIGNATURE_CHECKS;
+    const issuedBy = (below: crypto.X509Certificate, signer: crypto.X509Certificate) => {
+      if (!below.checkIssued(signer)) return false;
+      // Signature checks are the cost of the search: stop after a fixed number of them.
+      if (budget-- <= 0) throw new SpiffeError(REASON_SVID_UNTRUSTED);
+      return below.verify(signer.publicKey);
+    };
+    const onPath = new Set<string>([identity(leaf)]);
     const search = (current: crypto.X509Certificate, path: Entry[]): boolean => {
       for (const anchor of anchors) {
         if (validAt(anchor.cert, now) && issuedBy(current, anchor.cert)) {
@@ -481,8 +526,13 @@ export class PeerSpiffe {
       }
       if (path.length >= MAX_CHAIN_DEPTH) return false;
       for (const candidate of sent) {
-        if (path.includes(candidate) || !candidate.info.basic?.ca || !validAt(candidate.cert, now)) continue;
-        if (issuedBy(current, candidate.cert) && search(candidate.cert, [...path, candidate])) return true;
+        const key = identity(candidate.cert);
+        if (onPath.has(key) || !candidate.info.basic?.ca || !validAt(candidate.cert, now)) continue;
+        if (!issuedBy(current, candidate.cert)) continue;
+        onPath.add(key);
+        const found = search(candidate.cert, [...path, candidate]);
+        onPath.delete(key);
+        if (found) return true;
       }
       return false;
     };

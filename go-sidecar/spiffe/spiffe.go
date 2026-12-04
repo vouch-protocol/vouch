@@ -185,11 +185,34 @@ func anyChainReadable(chains [][]*x509.Certificate) bool {
 				}
 			}
 		}
-		if ok {
+		if ok && leafFitsUnreadConstraints(chain) {
 			return true
 		}
 	}
 	return false
+}
+
+// leafFitsUnreadConstraints is the Python and TypeScript rule for name
+// constraints on kinds of name the SPIFFE check does not read: when a signer
+// constrains IP addresses or email addresses and the leaf carries a name of that
+// kind, the chain is refused, whatever the constraint says. Go's own verifier
+// would place the name inside or outside the subtree; the other SDKs refuse it
+// either way, so a chain every SDK judges alike is not one that depends on how
+// each reads those names.
+func leafFitsUnreadConstraints(chain []*x509.Certificate) bool {
+	if len(chain) < 2 {
+		return true
+	}
+	leaf := chain[0]
+	for _, signer := range chain[1:] {
+		if (len(signer.PermittedIPRanges) > 0 || len(signer.ExcludedIPRanges) > 0) && len(leaf.IPAddresses) > 0 {
+			return false
+		}
+		if (len(signer.PermittedEmailAddresses) > 0 || len(signer.ExcludedEmailAddresses) > 0) && len(leaf.EmailAddresses) > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // PeerID returns the SPIFFE ID of an mTLS peer, from a connection whose TLS

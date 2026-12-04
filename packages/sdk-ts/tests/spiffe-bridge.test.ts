@@ -559,3 +559,133 @@ describe('a cross-signed intermediate does not hide a valid path', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// A chain built to be expensive, and name constraints written loosely
+// ---------------------------------------------------------------------------
+
+describe.skipIf(!openssl)('hostile chains', () => {
+  let work = '';
+  const sh = (...args: string[]) => execFileSync('openssl', args, { cwd: work, stdio: 'ignore' });
+  const raw = (f: string) => new Uint8Array(new crypto.X509Certificate(fs.readFileSync(path.join(work, f))).raw);
+
+  beforeAll(() => {
+    work = fs.mkdtempSync(path.join(os.tmpdir(), 'spiffe-hostile-'));
+    // The example.org bundle's CA, and an unrelated self-signed CA "I" that issues the leaf.
+    for (const name of ['anchor', 'I']) {
+      sh('req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', `${name}.key`, '-out', `${name}.pem`, '-subj', `/CN=${name}`, '-days', '2', '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign');
+    }
+    sh('req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', 'leaf.key', '-out', 'leaf.csr', '-subj', '/CN=leaf');
+    fs.writeFileSync(path.join(work, 'leaf.ext'), `basicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nsubjectAltName=URI:${PEER}\n`);
+    sh('x509', '-req', '-in', 'leaf.csr', '-CA', 'I.pem', '-CAkey', 'I.key', '-CAcreateserial', '-out', 'leaf.pem', '-days', '2', '-extfile', 'leaf.ext');
+    // Eight re-issues of I: same subject, key and issuer, different bytes.
+    for (let i = 1; i <= 8; i++) sh('x509', '-in', 'I.pem', '-signkey', 'I.key', '-set_serial', String(100 + i), '-days', '2', '-out', `I${i}.pem`);
+  });
+  afterAll(() => {
+    if (work) fs.rmSync(work, { recursive: true, force: true });
+  });
+
+  const timed = (reader: PeerSpiffe, chain: Uint8Array[]) => {
+    const start = Date.now();
+    let reason = 'accepted';
+    try {
+      reader.fromChain(chain);
+    } catch (error) {
+      reason = error instanceof SpiffeError ? error.reason : String(error);
+    }
+    return { reason, ms: Date.now() - start };
+  };
+
+  test('copies of a self-signed CA cannot make the search explode', () => {
+    const reader = new PeerSpiffe({ bundles: { 'example.org': [fs.readFileSync(path.join(work, 'anchor.pem'), 'utf8')] } });
+    const leaf = raw('leaf.pem');
+    const I = raw('I.pem');
+    // Nine copies of the same certificate: collapsed to one, and never a long search.
+    let result = timed(reader, [leaf, ...Array.from({ length: 8 }, () => I.slice())]);
+    expect(result.reason).toBe('svid_untrusted');
+    expect(result.ms).toBeLessThan(500);
+    // Eight distinct re-issues with the same subject, key and issuer.
+    result = timed(reader, [leaf, ...Array.from({ length: 8 }, (_, i) => raw(`I${i + 1}.pem`))]);
+    expect(result.reason).toBe('svid_untrusted');
+    expect(result.ms).toBeLessThan(500);
+    // A chain longer than any real one is refused outright.
+    result = timed(reader, [leaf, ...Array.from({ length: 40 }, () => I.slice())]);
+    expect(result.reason).toBe('svid_malformed');
+    expect(result.ms).toBeLessThan(500);
+  });
+
+  // --- name constraints written loosely --------------------------------------
+
+  /** A tiny DER tree, to rewrite one extension and leave the rest alone. */
+  type Node = { tag: number; kids?: Node[]; value?: Uint8Array };
+  const parse = (buf: Uint8Array, start = 0, end = buf.length): Node[] => {
+    const out: Node[] = [];
+    let at = start;
+    while (at < end) {
+      const tag = buf[at];
+      let len = buf[at + 1];
+      let hdr = 2;
+      if (len & 0x80) {
+        const n = len & 0x7f;
+        len = 0;
+        for (let i = 0; i < n; i++) len = len * 256 + buf[at + 2 + i];
+        hdr = 2 + n;
+      }
+      const body = buf.subarray(at + hdr, at + hdr + len);
+      const constructed = (tag & 0x20) !== 0 && tag !== 0x04;
+      out.push(constructed ? { tag, kids: parse(buf, at + hdr, at + hdr + len) } : { tag, value: body });
+      at += hdr + len;
+    }
+    return out;
+  };
+  const enc = (n: Node): Buffer => {
+    const body = n.kids ? Buffer.concat(n.kids.map(enc)) : Buffer.from(n.value ?? []);
+    const len = body.length < 128 ? Buffer.from([body.length]) : body.length < 256 ? Buffer.from([0x81, body.length]) : Buffer.from([0x82, body.length >> 8, body.length & 0xff]);
+    return Buffer.concat([Buffer.from([n.tag]), len, body]);
+  };
+  const NC_OID = Buffer.from([0x55, 0x1d, 0x1e]);
+  /** The intermediate certificate with its NameConstraints value replaced. */
+  const withNameConstraints = (der: Uint8Array, body: Node): Uint8Array => {
+    const [cert] = parse(der);
+    const tbs = cert.kids![0];
+    const exts = tbs.kids!.find((k) => k.tag === 0xa3)!.kids![0];
+    const ext = exts.kids!.find((e) => Buffer.from(e.kids![0].value!).equals(NC_OID))!;
+    ext.kids![ext.kids!.length - 1] = { tag: 0x04, value: enc(body) };
+    return new Uint8Array(enc(cert));
+  };
+  const uri = (text: string): Node => ({ tag: 0x86, value: Buffer.from(text) });
+  const tree = (base: Node, ...more: Node[]): Node => ({ tag: 0x30, kids: [base, ...more] });
+
+  test('name constraints are read strictly', () => {
+    sh('req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', 'inter.key', '-out', 'inter.csr', '-subj', '/CN=inter');
+    fs.writeFileSync(path.join(work, 'inter.ext'), 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\nnameConstraints=critical,permitted;URI:example.org\n');
+    sh('x509', '-req', '-in', 'inter.csr', '-CA', 'anchor.pem', '-CAkey', 'anchor.key', '-CAcreateserial', '-out', 'inter.pem', '-days', '2', '-extfile', 'inter.ext');
+    fs.writeFileSync(path.join(work, 'nc.ext'), `basicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nsubjectAltName=URI:${PEER}\n`);
+    sh('x509', '-req', '-in', 'leaf.csr', '-CA', 'inter.pem', '-CAkey', 'inter.key', '-CAcreateserial', '-out', 'ncleaf.pem', '-days', '2', '-extfile', 'nc.ext');
+    const reader = new PeerSpiffe({ bundles: { 'example.org': [fs.readFileSync(path.join(work, 'anchor.pem'), 'utf8')] } });
+    const leaf = raw('ncleaf.pem');
+    const inter = raw('inter.pem');
+    expect(reader.fromChain([leaf, inter])).toBe(PEER);
+    const permitted = (...trees: Node[]): Node => ({ tag: 0x30, kids: [{ tag: 0xa0, kids: trees }] });
+    const cases: Record<string, Node> = {
+      'an empty permitted list': permitted(),
+      'an unknown tag in the extension': { tag: 0x30, kids: [{ tag: 0xa0, kids: [tree(uri('example.org'))] }, { tag: 0xa2, kids: [] }] },
+      'the permitted list twice': { tag: 0x30, kids: [{ tag: 0xa0, kids: [tree(uri('example.org'))] }, { tag: 0xa0, kids: [tree(uri('example.org'))] }] },
+      'a minimum above zero': permitted(tree(uri('example.org'), { tag: 0x80, value: Buffer.from([1]) })),
+      'a maximum': permitted(tree(uri('example.org'), { tag: 0x81, value: Buffer.from([0]) })),
+      'an unknown kind of name': permitted(tree({ tag: 0x89, value: Buffer.from('example.org') })),
+    };
+    for (const [name, body] of Object.entries(cases)) {
+      let reason = 'accepted';
+      try {
+        reader.fromChain([leaf, withNameConstraints(inter, body)]);
+      } catch (error) {
+        reason = error instanceof SpiffeError ? error.reason : String(error);
+      }
+      expect(reason, name).toBe('svid_malformed');
+    }
+    // A minimum of zero is allowed.
+    const zero = permitted(tree(uri('example.org'), { tag: 0x80, value: Buffer.from([0]) }));
+    expect(() => reader.fromChain([leaf, withNameConstraints(inter, zero)])).toThrowError(/svid_untrusted/); // the signature no longer matches
+  });
+});
