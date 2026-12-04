@@ -16,3 +16,14 @@ pub fn needs_std(message: &str) -> bool {
         .iter()
         .any(|m| message.contains(m))
 }
+
+/// True when this is a build without the `std` feature and `message` is its
+/// refusal of JSON nested past `vouch_core::nesting::NO_STD_MAX_NESTING`
+/// (or a did:webvh log line past it). Vector cases built to test deeper
+/// nesting are refused there, before anything recursive reads them.
+#[allow(dead_code)]
+pub fn past_no_std_nesting(message: &str) -> bool {
+    !cfg!(feature = "std")
+        && (message.contains("levels deep, the limit of the no_std build")
+            || message.contains("a DID log line is nested too deeply"))
+}

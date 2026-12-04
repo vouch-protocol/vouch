@@ -3468,6 +3468,18 @@
       "languages": [
         "rust"
       ]
+    },
+    {
+      "id": "cl-170-json-nested-more-than-32-levels-deep-is-refused-in",
+      "source": "CHANGELOG.md",
+      "line": 21,
+      "text": "JSON nested more than 32 levels deep is refused in that build before it is parsed, so a hostile input cannot run a small stack out.",
+      "tests": [
+        "tests/claims/test_claims_microcontrollers.py::test_a_no_std_build_refuses_deep_json_before_parsing"
+      ],
+      "languages": [
+        "rust"
+      ]
     }
   ]
 }

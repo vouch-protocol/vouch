@@ -41,7 +41,35 @@ fn allowed(credential: &Value, issuer_key: &[u8], now: &str) -> bool {
 }
 ```
 
-Use the `serde_json` that `vouch-core` re-exports, so your `Value`s and the core's match.
+Read JSON with `vouch_core::nesting::parse`, so it gets the depth check below. If you build `Value`s yourself, use the `serde_json` that `vouch-core` re-exports, so your `Value`s and the core's match.
+
+## Deeply nested JSON is refused
+
+Reading JSON is recursive: every level of `[` or `{` takes another slice of stack. A laptop has megabytes of stack and a guard page under it. A microcontroller has a few kilobytes and nothing under it, so running off the end quietly overwrites other memory.
+
+So the no_std build refuses JSON that nests more than 32 levels deep (`vouch_core::nesting::NO_STD_MAX_NESTING`). It checks with a plain scan of the text, before anything recursive reads it. It does the same for a `Value` you hand to the credential and proof checks. The error says `nested more than 32 levels deep, the limit of the no_std build`.
+
+A credential nests 3 to 12 levels, even with a flat delegation chain of any length, so this does not get in the way of normal use. The one thing to know: a delegation chain in the older nested form gets 4 levels deeper with every link, so a nested chain of more than seven links is refused here. Use the flat form on a chip.
+
+JCS itself walks a value with its own stack, so canonicalizing needs the same small stack at any depth.
+
+## How much stack it needs
+
+I measured the deepest stack each check touches, in a release build of the no_std library (`opt-level = "s"`), by filling the stack with a pattern first and looking at how much of it was overwritten:
+
+| Check | Stack |
+| --- | --- |
+| Parse a credential (`nesting::parse`) | 4 KiB |
+| Parse JSON nested right at the 32-level limit | 21 KiB |
+| Canonicalize a credential (JCS) | 2 KiB |
+| Verify a proof (`data_integrity::verify_proof`) | 14 KiB |
+| Verify a credential (`credentials::verify`) | 15 KiB |
+| Verify a six-link delegation chain | 16 KiB |
+| Check a robot command (`check_physical_action`) | 2 KiB |
+| Check a non-revocation proof | 2 KiB |
+| Build a revocation tree root over 64 ids (issuer side) | 50 KiB |
+
+These numbers come from an x86-64 host. Arm and RISC-V frames are a bit different, so give your main stack about twice the largest number for the checks you run: 48 KiB covers everything a verifier does, including input at the nesting limit. Building a revocation tree is issuer work and needs more.
 
 ## What stays in the std build
 
@@ -55,7 +83,7 @@ Some things need an operating system, so they are only in the default `std` buil
 
 Each of those errors says what is missing, so nothing fails silently.
 
-One small difference to know about: JSON text the no_std build hands back lists object members in sorted order, where the std build keeps the order they were written in. The canonical bytes, and so every signature, are the same.
+Both builds keep object members in the order they were written, so the JSON the core hands back reads the same too.
 
 ## How big is it
 
@@ -63,8 +91,8 @@ The `core/embedded-verify` example verifies one signed credential and links for 
 
 | What it checks | Raspberry Pi Pico (`thumbv6m-none-eabi`) | ESP32-C3 (`riscv32imc-unknown-none-elf`) |
 | --- | --- | --- |
-| The proof only (`data_integrity::verify_proof`) | 145 KiB | 185 KiB |
-| The full credential (`credentials::verify`: proof, issuer, time window, chain) | 274 KiB | 342 KiB |
+| The proof only (`data_integrity::verify_proof`) | 152 KiB | 194 KiB |
+| The full credential (`credentials::verify`: proof, issuer, time window, chain) | 279 KiB | 347 KiB |
 
 The Pico has 2 MiB of flash and ESP32-C3 boards usually have 4 MiB, so both fit with room to spare. The heap holds the parsed credential while it is checked; the example sets aside 96 KiB for it.
 
@@ -77,6 +105,6 @@ cargo build --release --manifest-path core/embedded-verify/Cargo.toml --target r
 cargo test --manifest-path core/vouch-core/Cargo.toml --no-default-features --features alloc
 ```
 
-The last line runs the whole test suite against the no_std library on your own machine. `tests/no_std_path.rs` walks through the flow a chip runs: verify, check a grant, check a robot command, all with a caller's seed and a caller's time.
+The last line runs the whole test suite against the no_std library on your own machine. `tests/no_std_path.rs` walks through the flow a chip runs: verify, check a grant, check a robot command, all with a caller's seed and a caller's time. It also checks that 127-level JSON is refused on a 32 KiB thread stack.
 
 The example uses a tiny linker script and a heap that never frees, so it shows that the build links and how big it is. In real firmware, keep the same calls and bring your board's runtime crate, a real allocator and your own time source.

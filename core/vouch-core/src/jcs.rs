@@ -30,36 +30,68 @@ pub fn canonicalize_to_string(value: &Value) -> String {
     out
 }
 
+/// Writes `value` in canonical form. It walks the value with its own stack
+/// instead of recursing, so the call stack it needs does not grow with how
+/// deeply the value nests (on a microcontroller that matters).
 fn serialize(value: &Value, out: &mut String) {
-    match value {
-        Value::Null => out.push_str("null"),
-        Value::Bool(true) => out.push_str("true"),
-        Value::Bool(false) => out.push_str("false"),
-        Value::Number(n) => out.push_str(&format_number(n)),
-        Value::String(s) => escape_string(s, out),
-        Value::Array(items) => {
-            out.push('[');
-            for (i, v) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
+    enum Frame<'a> {
+        Array(core::slice::Iter<'a, Value>, bool),
+        Object(&'a serde_json::Map<String, Value>, Vec<&'a String>, usize),
+    }
+    let mut stack: Vec<Frame<'_>> = Vec::new();
+    let mut next: Option<&Value> = Some(value);
+    loop {
+        if let Some(v) = next.take() {
+            match v {
+                Value::Null => out.push_str("null"),
+                Value::Bool(true) => out.push_str("true"),
+                Value::Bool(false) => out.push_str("false"),
+                Value::Number(n) => out.push_str(&format_number(n)),
+                Value::String(s) => escape_string(s, out),
+                Value::Array(items) => {
+                    out.push('[');
+                    stack.push(Frame::Array(items.iter(), true));
                 }
-                serialize(v, out);
+                Value::Object(map) => {
+                    let mut keys: Vec<&String> = map.keys().collect();
+                    keys.sort_by(|a, b| utf16_cmp(a, b));
+                    out.push('{');
+                    stack.push(Frame::Object(map, keys, 0));
+                }
             }
-            out.push(']');
         }
-        Value::Object(map) => {
-            let mut keys: Vec<&String> = map.keys().collect();
-            keys.sort_by(|a, b| utf16_cmp(a, b));
-            out.push('{');
-            for (i, k) in keys.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
+        let Some(top) = stack.last_mut() else {
+            break;
+        };
+        match top {
+            Frame::Array(items, first) => match items.next() {
+                Some(item) => {
+                    if !*first {
+                        out.push(',');
+                    }
+                    *first = false;
+                    next = Some(item);
                 }
-                escape_string(k, out);
-                out.push(':');
-                serialize(&map[*k], out);
+                None => {
+                    out.push(']');
+                    stack.pop();
+                }
+            },
+            Frame::Object(map, keys, i) => {
+                if *i < keys.len() {
+                    if *i > 0 {
+                        out.push(',');
+                    }
+                    let k = keys[*i];
+                    escape_string(k, out);
+                    out.push(':');
+                    next = Some(&map[k]);
+                    *i += 1;
+                } else {
+                    out.push('}');
+                    stack.pop();
+                }
             }
-            out.push('}');
         }
     }
 }
@@ -104,6 +136,32 @@ fn format_number(n: &serde_json::Number) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The walk keeps its own stack: a value nested 10,000 deep canonicalizes
+    /// on a 64 KiB thread stack, the same bytes as a plain string build.
+    #[test]
+    fn deep_nesting_needs_no_deep_call_stack() {
+        let depth = 10_000;
+        let out = std::thread::Builder::new()
+            .stack_size(64 * 1024)
+            .spawn(move || {
+                let mut v = json!(1);
+                for _ in 0..depth {
+                    let mut m = serde_json::Map::new();
+                    m.insert("a".into(), v);
+                    v = Value::Object(m);
+                }
+                let text = canonicalize_to_string(&v);
+                // Dropping the value recurses (serde_json), so it is left.
+                core::mem::forget(v);
+                text
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        let want = format!("{}1{}", "{\"a\":".repeat(depth), "}".repeat(depth));
+        assert_eq!(out, want);
+    }
     use serde_json::json;
 
     #[test]

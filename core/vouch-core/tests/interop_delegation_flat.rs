@@ -5,6 +5,8 @@
 //! the same file: grant digests, chain verdicts, chains rebuilt from the
 //! `generator` entry, and the presented-chain (fleet) binding rule.
 
+mod common;
+
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -420,6 +422,11 @@ fn generated_chains_match_reference() {
     assert!(generated.len() >= 3);
     for g in generated {
         let name = g["name"].as_str().unwrap();
+        // A nested chain of more than seven links nests past the no_std limit
+        // and is refused there (no_std_path.rs checks that refusal).
+        if !cfg!(feature = "std") && g["form"] == "nested" && g["links"].as_u64().unwrap() > 7 {
+            continue;
+        }
         let cred = generate(
             g["form"].as_str().unwrap(),
             g["links"].as_u64().unwrap() as usize,

@@ -705,6 +705,9 @@ pub fn key_entry_from_json(v: &Value) -> KeyEntry {
                 _ => KeyEntry::Unusable,
             };
         }
+        Value::String(s) if crate::nesting::check_text(s.as_bytes()).is_err() => {
+            return KeyEntry::Unusable
+        }
         Value::String(s) => match serde_json::from_str::<Value>(s) {
             Ok(Value::Object(o)) => o,
             _ => return KeyEntry::Unusable,

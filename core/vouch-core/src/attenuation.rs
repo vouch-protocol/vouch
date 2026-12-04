@@ -824,6 +824,9 @@ pub fn validate_chain(
 ///
 /// Response: `{"valid": true}` or `{"valid": false, "code": "..", ..detail..}`.
 pub fn validate_chain_json(request_json: &str) -> String {
+    if let Err(e) = crate::nesting::check_text(request_json.as_bytes()) {
+        return verdict_malformed(&format!("request {e}"));
+    }
     let req: Value = match serde_json::from_str(request_json) {
         Ok(v) => v,
         Err(e) => return verdict_malformed(&format!("request json: {e}")),

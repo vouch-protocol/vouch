@@ -50,3 +50,9 @@ def test_a_no_std_build_refuses_what_needs_std():
 
 def test_a_no_std_build_verifies_with_caller_time():
     _run_no_std_test("sign_and_verify_with_a_caller_seed_and_caller_time")
+
+
+def test_a_no_std_build_refuses_deep_json_before_parsing():
+    # 127-level JSON is refused on a 32 KiB thread stack; reading it would
+    # need hundreds of KiB.
+    _run_no_std_test("no_std_build_refuses_deep_json_on_a_small_stack")

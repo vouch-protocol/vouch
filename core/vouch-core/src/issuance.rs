@@ -659,6 +659,10 @@ pub fn wipe_secrets(request: &mut Value) {
 /// request's secrets are wiped once the credential is signed, and so is the
 /// text. Errors as [`issue_json`] does, and on text that is not JSON.
 pub fn issue_json_text(mut request: String) -> Result<Value> {
+    if let Err(e) = crate::nesting::check_text(request.as_bytes()) {
+        request.zeroize();
+        return Err(e);
+    }
     let parsed = serde_json::from_str::<Value>(&request);
     request.zeroize();
     let mut parsed = parsed.map_err(|e| refused(format!("the request is not JSON: {e}")))?;

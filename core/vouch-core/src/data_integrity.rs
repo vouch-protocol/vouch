@@ -94,6 +94,7 @@ fn proof_configuration(
 /// SHA-256 of the canonical proof configuration, joined with SHA-256 of the
 /// canonical unsecured document. This is the value that gets signed.
 pub fn hash_data(credential: &Value, unsigned: &Map<String, Value>) -> Result<[u8; 64]> {
+    crate::nesting::check_value(credential)?;
     let document = unsecured_document(credential)?;
     let config = proof_configuration(&document, unsigned)?;
 
@@ -163,6 +164,7 @@ pub fn sign(
 /// binding) so a credential cannot claim one method while being signed by
 /// another key you happen to trust.
 pub fn verify_proof(credential: &Value, raw_public_key: &[u8]) -> Result<bool> {
+    crate::nesting::check_value(credential)?;
     let obj = credential
         .as_object()
         .ok_or_else(|| CoreError::Json("credential must be a JSON object".into()))?;

@@ -1643,6 +1643,7 @@ pub fn open_entry(entry: &Value, key: &[u8]) -> Result<Value> {
             },
         )
         .map_err(|_| CoreError::Crypto("decryption failed".into()))?;
+    crate::nesting::check_text(&pt)?;
     serde_json::from_slice(&pt).map_err(|e| CoreError::Json(format!("payload decode: {e}")))
 }
 
@@ -2259,6 +2260,7 @@ pub fn decode_passport(uri: &str) -> Result<Value> {
         return Err(CoreError::Json("passport URI too large".into()));
     }
     let raw = unmb64(body)?;
+    crate::nesting::check_text(&raw)?;
     let decoded: Value = serde_json::from_slice(&raw)
         .map_err(|e| CoreError::Json(format!("passport decode: {e}")))?;
     if !decoded.is_object() {

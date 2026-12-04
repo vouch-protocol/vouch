@@ -894,44 +894,7 @@ const PARAMETERS: [&str; 9] = [
     "ttl",
 ];
 
-/// Whether JSON text nests objects and lists more than `limit` deep: one scan
-/// of the raw bytes, before parsing. Every `[` or `{` outside a string adds a
-/// level and every `]` or `}` takes one away (escapes inside strings are
-/// honoured, and a string with no closing quote runs to the end), so the
-/// answer does not depend on what else is wrong with the text.
-fn json_too_deep(text: &[u8], limit: usize) -> bool {
-    let mut depth: i64 = 0;
-    let mut i = 0;
-    while i < text.len() {
-        match text[i] {
-            b'"' => {
-                i += 1;
-                while i < text.len() {
-                    match text[i] {
-                        b'"' => {
-                            i += 1;
-                            break;
-                        }
-                        b'\\' if i + 1 < text.len() => i += 2,
-                        b'\\' => break,
-                        _ => i += 1,
-                    }
-                }
-                continue;
-            }
-            b'[' | b'{' => {
-                depth += 1;
-                if depth > limit as i64 {
-                    return true;
-                }
-            }
-            b']' | b'}' => depth -= 1,
-            _ => {}
-        }
-        i += 1;
-    }
-    false
-}
+use crate::nesting::text_too_deep as json_too_deep;
 
 /// Why a log line could not be read as JSON.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1238,7 +1201,12 @@ fn read_line(line: &[u8], number: usize, limits: &Limits) -> Refusal<Value> {
     if line[0] != b'{' || line[line.len() - 1] != b'}' {
         return Err(fail(INVALID_DID, "a DID log line is not one JSON object"));
     }
-    if json_too_deep(line, MAX_LOG_DEPTH) {
+    // The no_std build reads no JSON nested past its own, lower limit.
+    #[cfg(not(feature = "std"))]
+    let max_depth = MAX_LOG_DEPTH.min(crate::nesting::NO_STD_MAX_NESTING);
+    #[cfg(feature = "std")]
+    let max_depth = MAX_LOG_DEPTH;
+    if json_too_deep(line, max_depth) {
         return Err(fail(INVALID_DID, "a DID log line is nested too deeply"));
     }
     let (entry, lone_surrogate) = match read_json_line(line) {

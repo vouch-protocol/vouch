@@ -496,6 +496,7 @@ pub fn verify_with_keys(
     clock_skew_seconds: i64,
     opts: &crate::delegation::ChainOptions,
 ) -> Result<(VerifyResult, Option<String>)> {
+    crate::nesting::check_value(credential)?;
     check_clock_skew(clock_skew_seconds)?;
     if let Some(ml) = mldsa44_key {
         if ml.len() != crate::pq::MLDSA44_PUBLIC_LEN {
@@ -987,10 +988,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(
-        not(feature = "std"),
-        ignore = "member order follows insertion only with std"
-    )]
     fn sub_grant_names_its_parent_one_way_only() {
         let digest = "uEiCJcGBDXiN3XLgg5yQXBbX0UV019vMoX1n9_Ttuka1VAQ";
         let sub = build_sub_grant(&opts(), digest).unwrap();
