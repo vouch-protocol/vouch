@@ -199,12 +199,13 @@ def verify_session_voucher(
             else None
         )
         if isinstance(subject, dict):
-            for attr, name in (
-                (telemetry.ATTR_DID, "id"),
-                (telemetry.ATTR_SESSION_ID, "sessionId"),
+            for attr, name, stand_in in (
+                (telemetry.ATTR_DID, "id", "<did>"),
+                (telemetry.ATTR_SESSION_ID, "sessionId", "<session>"),
             ):
                 value = subject.get(name)
-                op.set(attr, value if isinstance(value, str) else None)
+                if isinstance(value, str):
+                    op.set(attr, telemetry.showable_text(value, stand_in))
         return ok, reason
 
 

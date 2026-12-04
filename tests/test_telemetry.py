@@ -333,3 +333,49 @@ def test_caller_chosen_text_on_spans_is_filtered(spans):
     for s in spans.get_finished_spans():
         for value in dict(s.attributes).values():
             assert not (isinstance(value, str) and ("\n" in value or len(value) > 200)), value
+
+
+def test_credential_and_session_ids_on_spans_are_filtered(spans):
+    """A credential id or a voucher's session id the signer chose goes on a
+    span only as plain printable text of at most 160 characters."""
+    from _heartbeat_keys import resolve, signed_session, signer_for
+
+    from vouch.credential import sign_session_voucher
+    from vouch.heartbeat.validator import HeartbeatValidator
+    from vouch.heartbeat.voucher import verify_session_voucher
+
+    did, signer = identity()
+    odd_id = "urn:x:\nforged log line " + "C" * 300
+    cred = signer.sign({"action": "read", "target": TARGET, "resource": "r"}, credential_id=odd_id)
+    outcome = vouch.verify(json.dumps(cred), trusted_roots=[did], replay_store=False)
+    assert outcome.valid, outcome.reason
+    g = guard({"issuers": [did]})
+    assert g.check(json.dumps(cred), Call("read", "r")).allowed
+
+    plain = signer.sign({"action": "read", "target": TARGET, "resource": "r"})
+    assert vouch.verify(json.dumps(plain), trusted_roots=[did], replay_store=False).valid
+
+    validator_did = "did:web:validator.example.com"
+    validator = HeartbeatValidator(key_resolver=resolve, validator_did=validator_did)
+    result = validator.validate(
+        signed_session("did:web:agent.example.com").build_request().to_dict()
+    )
+    assert result.ok
+    unsigned = json.loads(json.dumps(result.session_voucher))
+    unsigned["credentialSubject"]["sessionId"] = "sess\nforged" + "D" * 300
+    voucher_signer = signer_for(validator_did)
+    voucher = sign_session_voucher(unsigned, voucher_signer)
+    ok, why = verify_session_voucher(voucher, voucher_signer.get_public_key_multikey())
+    assert ok, why
+
+    text = everything(spans)
+    assert "forged" not in text
+    for s in spans.get_finished_spans():
+        for value in dict(s.attributes).values():
+            assert not (isinstance(value, str) and ("\n" in value or len(value) > 200)), value
+    verified = {s.attributes.get("vouch.credential.id") for s in named(spans, "vouch.verify")}
+    assert verified == {"<credential>", plain["id"]}
+    (guarded,) = named(spans, "vouch.guard")
+    assert guarded.attributes["vouch.credential.id"] == "<credential>"
+    (checked,) = named(spans, "vouch.voucher.verify")
+    assert checked.attributes["vouch.heartbeat.session_id"] == "<session>"

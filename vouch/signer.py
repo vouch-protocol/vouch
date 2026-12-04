@@ -451,7 +451,10 @@ class Signer:
             },
         ) as op:
             credential = self._issue_core(intent, **options)
-            op.set(telemetry.ATTR_CREDENTIAL_ID, credential.get("id"))
+            op.set(
+                telemetry.ATTR_CREDENTIAL_ID,
+                telemetry.showable_text(credential.get("id"), "<credential>"),
+            )
             op.set(telemetry.ATTR_PROOF, telemetry.proof_suite(credential))
             return credential
 

@@ -806,7 +806,10 @@ def _span_decision(op: Any, decision: Decision) -> None:
         op.set(telemetry.ATTR_RULE_ID, decision.rule_id)
         if passport is not None:
             op.set(telemetry.ATTR_DID, passport.iss)
-            op.set(telemetry.ATTR_CREDENTIAL_ID, passport.credential_id)
+            op.set(
+                telemetry.ATTR_CREDENTIAL_ID,
+                telemetry.showable_text(passport.credential_id, "<credential>"),
+            )
 
 
 def _registry_refusal(registry: Any, passport: Any) -> Optional[Tuple[str, str]]:
