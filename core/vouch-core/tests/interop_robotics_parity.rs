@@ -238,6 +238,21 @@ fn reads_a_status_list(case: &Value) -> bool {
         )
 }
 
+/// A status-list case that differs from Python in the no_std build must have
+/// failed closed: a status check reports an error, a snapshot denies.
+fn assert_fails_closed(case: &Value, got: &Value) {
+    let name = &case["name"];
+    match case["kind"].as_str() {
+        Some("status_check") => {
+            assert_eq!(got["error"], json!(true), "{name}: must be an error: {got}")
+        }
+        Some("snapshot_freshness") => {
+            assert_eq!(got["allow"], json!(false), "{name}: must deny: {got}")
+        }
+        other => panic!("{name}: kind {other:?} reads no status list"),
+    }
+}
+
 #[test]
 fn every_parity_case_matches_python() {
     let v = vector();
@@ -252,12 +267,7 @@ fn every_parity_case_matches_python() {
             .iter()
             .all(|(k, w)| &got[k] == w);
         if !matches && reads_a_status_list(case) {
-            assert_ne!(
-                got["allow"],
-                json!(true),
-                "{}: must fail closed",
-                case["name"]
-            );
+            assert_fails_closed(case, &got);
             continue;
         }
         for (k, w) in case["expect"].as_object().unwrap() {
@@ -418,12 +428,7 @@ fn every_parity_case_matches_python_through_the_facades() {
             .iter()
             .all(|(k, w)| &got[k] == w);
         if !matches && reads_a_status_list(case) {
-            assert_ne!(
-                got["allow"],
-                json!(true),
-                "{}: must fail closed",
-                case["name"]
-            );
+            assert_fails_closed(case, &got);
             continue;
         }
         for (k, w) in case["expect"].as_object().unwrap() {

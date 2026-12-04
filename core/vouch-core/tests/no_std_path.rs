@@ -159,6 +159,57 @@ fn no_std_build_refuses_what_needs_std() {
     );
 }
 
+/// JSON nested past the no_std limit is refused before serde_json or any
+/// other recursive code reads it. Reading 127 levels would need hundreds of
+/// KiB of stack in this debug build; the refusals all run on a 32 KiB one.
+#[test]
+#[cfg_attr(feature = "std", ignore = "checks the no_std build")]
+fn no_std_build_refuses_deep_json_on_a_small_stack() {
+    use vouch_core::nesting::{self, NO_STD_MAX_NESTING};
+    let deep = |n: usize| format!("{}1{}", "{\"a\":".repeat(n), "}".repeat(n));
+    // The limit itself is accepted (on the test's own, larger stack).
+    assert!(nesting::parse(&deep(NO_STD_MAX_NESTING)).is_ok());
+
+    let refusals = std::thread::Builder::new()
+        .stack_size(32 * 1024)
+        .spawn(move || {
+            let mut out = Vec::new();
+            // Text entry points.
+            out.push(vouch_core::robotics_json::decay_weight(&deep(127), NOW).err());
+            out.push(nesting::parse(&deep(NO_STD_MAX_NESTING + 1)).err());
+            out.push(vouch_core::authority_state::parse_json_no_duplicates(&deep(127)).err());
+            out.push(vouch_core::issuance::issue_json_text(deep(127)).err());
+            // A value the caller built itself, such as a long nested chain,
+            // built here without recursion.
+            let mut inner = json!(1);
+            for _ in 0..127 {
+                let mut m = serde_json::Map::new();
+                m.insert("a".into(), inner);
+                inner = Value::Object(m);
+            }
+            let mut subject = serde_json::Map::new();
+            subject.insert("intent".into(), inner);
+            let mut cred = serde_json::Map::new();
+            cred.insert("issuer".into(), json!("did:example:x"));
+            cred.insert("credentialSubject".into(), Value::Object(subject));
+            let cred = Value::Object(cred);
+            out.push(credentials::verify(&cred, &[0u8; 32], NOW, 30).err());
+            out.push(verify_proof(&cred, &[0u8; 32]).err());
+            // Dropping it recurses (serde_json); the test leaves it.
+            std::mem::forget(cred);
+            out.into_iter()
+                .map(|e| e.map(|e| e.to_string()))
+                .collect::<Vec<_>>()
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    let limit = "levels deep, the limit of the no_std build";
+    for r in &refusals {
+        assert!(r.as_deref().unwrap_or("").contains(limit), "{refusals:?}");
+    }
+}
+
 fn base64_decode(s: &str) -> Vec<u8> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     STANDARD.decode(s).unwrap()

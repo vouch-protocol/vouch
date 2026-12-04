@@ -3,6 +3,8 @@
 //! vector.json`; the Python, Go, and TypeScript SDKs run the same file and MUST
 //! produce identical verdicts.
 
+mod common;
+
 use serde_json::Value;
 use vouch_core::attenuation::validate_chain_json;
 
@@ -65,6 +67,10 @@ fn core_matches_delegation_vectors() {
 
         let verdict: Value =
             serde_json::from_str(&validate_chain_json(&request)).expect("verdict is json");
+        if common::past_no_std_nesting(verdict["detail"].as_str().unwrap_or("")) {
+            assert_eq!(verdict["valid"], false, "case {name}: must fail closed");
+            continue;
+        }
 
         assert_eq!(
             verdict["valid"], expect["valid"],

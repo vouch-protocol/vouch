@@ -7,14 +7,14 @@
 //! CI can prove the no_std build links and see how big it is. Real firmware
 //! keeps the same call and brings its board's runtime, heap and clock.
 
-#![no_std]
-#![no_main]
+// The unit tests build for the host, with std and the test harness.
+#![cfg_attr(not(test), no_std)]
+#![cfg_attr(not(test), no_main)]
 
 extern crate alloc;
 
 use core::alloc::{GlobalAlloc, Layout};
 use core::cell::UnsafeCell;
-use core::panic::PanicInfo;
 
 use vouch_core::credentials;
 use vouch_core::serde_json;
@@ -43,6 +43,7 @@ fn verify(text: &str, key: &[u8], now: &str) -> bool {
     }
 }
 
+#[cfg(not(test))]
 #[no_mangle]
 pub extern "C" fn _start() -> ! {
     let ok = verify(
@@ -54,8 +55,9 @@ pub extern "C" fn _start() -> ! {
     loop {}
 }
 
+#[cfg(not(test))]
 #[panic_handler]
-fn panic(_: &PanicInfo) -> ! {
+fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}
 }
 
@@ -63,31 +65,104 @@ fn panic(_: &PanicInfo) -> ! {
 /// loop. Firmware uses a real allocator (for example embedded-alloc).
 const HEAP_SIZE: usize = 96 * 1024;
 
+/// The heap's bytes, aligned so the start address itself is aligned too.
+#[repr(C, align(16))]
+struct HeapMemory([u8; HEAP_SIZE]);
+
 struct BumpHeap {
-    memory: UnsafeCell<[u8; HEAP_SIZE]>,
+    memory: UnsafeCell<HeapMemory>,
     next: UnsafeCell<usize>,
 }
 
+/// Where an allocation goes in a heap of `heap_size` bytes at address `base`
+/// whose first free byte is at offset `next`: the offset of the first address
+/// at or after it that is a multiple of `align`, and the new `next`. `None`
+/// when it does not fit. It aligns the address, not the offset, so it is right
+/// wherever the linker puts the heap.
+fn place(
+    base: usize,
+    next: usize,
+    size: usize,
+    align: usize,
+    heap_size: usize,
+) -> Option<(usize, usize)> {
+    let addr = base.checked_add(next)?;
+    let aligned = addr.checked_add(align - 1)? & !(align - 1);
+    let start = aligned - base;
+    let end = start.checked_add(size)?;
+    (end <= heap_size).then_some((start, end))
+}
 // One core, no interrupts touching the heap: the probe never shares it.
 unsafe impl Sync for BumpHeap {}
 
 unsafe impl GlobalAlloc for BumpHeap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let next = &mut *self.next.get();
-        let start = (*next + layout.align() - 1) & !(layout.align() - 1);
-        let end = match start.checked_add(layout.size()) {
-            Some(end) if end <= HEAP_SIZE => end,
-            _ => return core::ptr::null_mut(),
-        };
-        *next = end;
-        (self.memory.get() as *mut u8).add(start)
+        let base = self.memory.get() as *mut u8;
+        match place(
+            base as usize,
+            *next,
+            layout.size(),
+            layout.align(),
+            HEAP_SIZE,
+        ) {
+            Some((start, end)) => {
+                *next = end;
+                base.add(start)
+            }
+            None => core::ptr::null_mut(),
+        }
     }
 
     unsafe fn dealloc(&self, _ptr: *mut u8, _layout: Layout) {}
 }
 
+#[cfg(not(test))]
 #[global_allocator]
 static HEAP: BumpHeap = BumpHeap {
-    memory: UnsafeCell::new([0; HEAP_SIZE]),
+    memory: UnsafeCell::new(HeapMemory([0; HEAP_SIZE])),
     next: UnsafeCell::new(0),
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allocations_are_aligned_by_address() {
+        // A heap starting at an odd address still hands out aligned addresses.
+        for base in [0x2000_0000usize, 0x2000_0001, 0x2000_0003, 0x2000_0007] {
+            let mut next = 0;
+            for (size, align) in [(3, 1), (8, 8), (5, 4), (16, 16), (1, 2)] {
+                let (start, end) = place(base, next, size, align, HEAP_SIZE).unwrap();
+                assert_eq!((base + start) % align, 0, "base {base:#x} align {align}");
+                assert!(start >= next && end == start + size);
+                next = end;
+            }
+        }
+        assert_eq!(place(0x1000, HEAP_SIZE - 2, 4, 1, HEAP_SIZE), None);
+        assert_eq!(place(usize::MAX - 1, 0, 1, 8, HEAP_SIZE), None);
+    }
+
+    #[test]
+    fn the_heap_hands_out_aligned_pointers() {
+        assert_eq!(core::mem::align_of::<HeapMemory>(), 16);
+        static TEST_HEAP: BumpHeap = BumpHeap {
+            memory: UnsafeCell::new(HeapMemory([0; HEAP_SIZE])),
+            next: UnsafeCell::new(0),
+        };
+        for (size, align) in [(1, 1), (3, 8), (7, 2), (5, 16), (9, 4), (1, 8)] {
+            let layout = Layout::from_size_align(size, align).unwrap();
+            let p = unsafe { TEST_HEAP.alloc(layout) };
+            assert!(!p.is_null());
+            assert_eq!(p as usize % align, 0, "size {size} align {align}");
+        }
+        let too_big = Layout::from_size_align(HEAP_SIZE, 1).unwrap();
+        assert!(unsafe { TEST_HEAP.alloc(too_big) }.is_null());
+    }
+
+    #[test]
+    fn the_probe_verifies_the_vector() {
+        assert!(verify(VECTOR, &ISSUER_KEY, NOW));
+    }
+}

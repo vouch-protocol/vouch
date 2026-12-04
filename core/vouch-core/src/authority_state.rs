@@ -161,6 +161,7 @@ pub fn check_epoch_literal(credential_text: &str) -> Result<()> {
     use serde_json::value::RawValue;
     type Raw = crate::collections::HashMap<String, Box<RawValue>>;
     let json_err = |e: serde_json::Error| CoreError::Json(e.to_string());
+    crate::nesting::check_text(credential_text.as_bytes())?;
     let top: Raw = serde_json::from_str(credential_text).map_err(json_err)?;
     let Some(subject) = top.get("credentialSubject") else {
         return Ok(());
@@ -367,6 +368,7 @@ pub fn parse_json_no_duplicates(text: &str) -> Result<Value> {
              JSON reading"
         )));
     }
+    crate::nesting::check_text(text.as_bytes())?;
     serde_json::from_str::<NoDup>(text)
         .map(|NoDup(v)| v)
         .map_err(|e| CoreError::Json(e.to_string()))
@@ -1114,6 +1116,7 @@ pub fn rules_json(req: &Value) -> Result<Value> {
             .to_string()
     };
     let parse = |t: &str| -> Result<Value> {
+        crate::nesting::check_text(t.as_bytes())?;
         serde_json::from_str(t).map_err(|e| CoreError::Json(e.to_string()))
     };
     match req.get("fn").and_then(Value::as_str).unwrap_or("") {

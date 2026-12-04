@@ -64,6 +64,8 @@ jobs:
         run: cargo build --release --manifest-path core/vouch-core/Cargo.toml --no-default-features --features alloc --target thumbv6m-none-eabi
       - name: Build the core for the ESP32-C3 (RISC-V)
         run: cargo build --release --manifest-path core/vouch-core/Cargo.toml --no-default-features --features alloc --target riscv32imc-unknown-none-elf
+      - name: Test the verify example's allocator on the host
+        run: cargo test --manifest-path core/embedded-verify/Cargo.toml
       - name: Link the verify example for both boards and print its size
         run: |
           for target in thumbv6m-none-eabi riscv32imc-unknown-none-elf; do

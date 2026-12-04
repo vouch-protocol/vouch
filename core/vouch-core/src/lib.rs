@@ -65,6 +65,7 @@ pub mod keys;
 pub mod lineage;
 pub mod mldsa_check;
 pub mod multikey;
+pub mod nesting;
 pub mod pq;
 pub mod proof_json;
 mod py_printable;

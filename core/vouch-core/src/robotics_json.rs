@@ -163,6 +163,7 @@ fn parse_long_with(s: &str, limits: LogLimits) -> Result<Value> {
             limits.max_bytes
         )));
     }
+    crate::nesting::check_text(s.as_bytes())?;
     let v: Value = serde_json::from_str(s).map_err(|e| CoreError::Json(format!("json: {e}")))?;
     check_lists_capped(&v, limits.max_items)?;
     Ok(v)
@@ -178,6 +179,7 @@ fn parse(s: &str) -> Result<Value> {
             "json: input is larger than {MAX_INPUT_BYTES} bytes"
         )));
     }
+    crate::nesting::check_text(s.as_bytes())?;
     let v: Value = serde_json::from_str(s).map_err(|e| CoreError::Json(format!("json: {e}")))?;
     check_lists(&v)?;
     Ok(v)
@@ -1567,6 +1569,7 @@ pub fn verify_robot_credential(
     if let Some(raw) = mldsa44_public
         .filter(|b| b.len() != crate::pq::MLDSA44_PUBLIC_LEN && b.first() == Some(&b'{'))
     {
+        crate::nesting::check_text(raw)?;
         let m: Value = serde_json::from_slice(raw)
             .map_err(|e| CoreError::Json(format!("mldsa44 key map: {e}")))?;
         let mut map = alloc::collections::BTreeMap::new();

@@ -1672,44 +1672,42 @@ fn revoked_leaf() -> [u8; 32] {
 }
 
 /// Precomputed default (all-empty) subtree hash at each level, defaults[256]=empty.
-fn compute_defaults() -> [[u8; 32]; SMT_DEPTH + 1] {
-    let mut d = [[0u8; 32]; SMT_DEPTH + 1];
+/// The default (all-empty) subtree hash at each level, `[SMT_DEPTH]` the
+/// empty leaf.
+type DefaultTable = [[u8; 32]; SMT_DEPTH + 1];
+
+fn fill_defaults(d: &mut DefaultTable) {
     d[SMT_DEPTH] = empty_leaf();
     for i in (0..SMT_DEPTH).rev() {
         d[i] = sha256(&[&d[i + 1], &d[i + 1]]);
     }
-    d
 }
 
 /// Computed once per process with `std`.
 #[cfg(feature = "std")]
-fn defaults() -> &'static [[u8; 32]; SMT_DEPTH + 1] {
+fn defaults() -> &'static DefaultTable {
     use std::sync::OnceLock;
-    static DEFAULTS: OnceLock<[[u8; 32]; SMT_DEPTH + 1]> = OnceLock::new();
-    DEFAULTS.get_or_init(compute_defaults)
+    static DEFAULTS: OnceLock<DefaultTable> = OnceLock::new();
+    DEFAULTS.get_or_init(|| {
+        let mut d = [[0u8; 32]; SMT_DEPTH + 1];
+        fill_defaults(&mut d);
+        d
+    })
 }
 
-/// Without `std` (no once-cell on every board) the table is rebuilt per call:
-/// 256 SHA-256 hashes, the same values. Callers build it once per proof.
+/// Without `std` there is no once-cell that works on every board, so each
+/// root, proof or proof check builds the table once (256 SHA-256 hashes, the
+/// same values) and passes it down. It is built on the heap: 8 KiB is too much
+/// for a microcontroller's stack.
 #[cfg(not(feature = "std"))]
-fn defaults() -> [[u8; 32]; SMT_DEPTH + 1] {
-    compute_defaults()
-}
-
-/// The default subtree hash at one level.
-#[cfg(feature = "std")]
-fn default_at(level: usize) -> [u8; 32] {
-    defaults()[level]
-}
-
-/// The default subtree hash at one level, hashed up from the empty leaf, so
-/// the tree walk keeps no 8 KiB table in each of its 256 stack frames.
-#[cfg(not(feature = "std"))]
-fn default_at(level: usize) -> [u8; 32] {
-    let mut d = empty_leaf();
-    for _ in level..SMT_DEPTH {
-        d = sha256(&[&d, &d]);
-    }
+fn defaults() -> Box<DefaultTable> {
+    #[cfg(test)]
+    tests::DEFAULT_TABLES_BUILT.with(|n| n.set(n.get() + 1));
+    let mut d: Box<DefaultTable> = vec![[0u8; 32]; SMT_DEPTH + 1]
+        .into_boxed_slice()
+        .try_into()
+        .expect("the table has SMT_DEPTH + 1 entries");
+    fill_defaults(&mut d);
     d
 }
 
@@ -1721,15 +1719,18 @@ fn smt_bit(key: &[u8; 32], level: usize) -> u8 {
     (key[level >> 3] >> (7 - (level & 7))) & 1
 }
 
-fn smt_node(level: usize, keys: &[[u8; 32]]) -> [u8; 32] {
+fn smt_node(level: usize, keys: &[[u8; 32]], defaults: &DefaultTable) -> [u8; 32] {
     if keys.is_empty() {
-        return default_at(level);
+        return defaults[level];
     }
     if level == SMT_DEPTH {
         return revoked_leaf();
     }
     let (left, right): (Vec<_>, Vec<_>) = keys.iter().partition(|k| smt_bit(k, level) == 0);
-    sha256(&[&smt_node(level + 1, &left), &smt_node(level + 1, &right)])
+    sha256(&[
+        &smt_node(level + 1, &left, defaults),
+        &smt_node(level + 1, &right, defaults),
+    ])
 }
 
 /// A dynamic revocation accumulator over the revoked set (PAD-120).
@@ -1753,7 +1754,7 @@ impl SparseMerkleTree {
     }
     pub fn root(&self) -> [u8; 32] {
         let keys: Vec<[u8; 32]> = self.revoked.iter().copied().collect();
-        smt_node(0, &keys)
+        smt_node(0, &keys, &defaults())
     }
     pub fn root_multibase(&self) -> String {
         mb64(&self.root())
@@ -1768,9 +1769,9 @@ impl SparseMerkleTree {
         for level in 0..SMT_DEPTH {
             let (left, right): (Vec<_>, Vec<_>) = keys.iter().partition(|k| smt_bit(k, level) == 0);
             let (sib, next) = if smt_bit(&key, level) == 0 {
-                (smt_node(level + 1, &right), left)
+                (smt_node(level + 1, &right, &defaults), left)
             } else {
-                (smt_node(level + 1, &left), right)
+                (smt_node(level + 1, &left, &defaults), right)
             };
             keys = next;
             if sib != defaults[level + 1] {
@@ -1811,7 +1812,8 @@ pub fn verify_non_revocation_proof(credential_id: &str, proof: &Value, root: &[u
         None => return false,
     };
     // Map siblings to levels (ascending), defaults where bitmap bit unset.
-    let mut sib_by_level = [[0u8; 32]; SMT_DEPTH];
+    // On the heap: 8 KiB is a lot of stack on a microcontroller.
+    let mut sib_by_level = vec![[0u8; 32]; SMT_DEPTH];
     let mut idx = 0usize;
     let defaults = defaults();
     for (level, slot) in sib_by_level.iter_mut().enumerate() {
@@ -3344,6 +3346,54 @@ fn bound_subject(
 mod tests {
     use super::*;
     use crate::keys::Ed25519KeyPair;
+
+    std::thread_local! {
+        /// How many default tables the no_std build has made on this thread.
+        #[allow(dead_code)]
+        pub(super) static DEFAULT_TABLES_BUILT: core::cell::Cell<usize> =
+            const { core::cell::Cell::new(0) };
+    }
+
+    /// Each root, proof and proof check builds the default table once, not
+    /// once per tree node (that made a 500-id root take seconds).
+    #[test]
+    #[cfg_attr(feature = "std", ignore = "the std build keeps one table per process")]
+    fn no_std_builds_the_default_table_once_per_call() {
+        let built = || DEFAULT_TABLES_BUILT.with(|n| n.get());
+        let mut smt = SparseMerkleTree::new();
+        for i in 0..64 {
+            smt.revoke(&format!("urn:x:{i}"));
+        }
+        let before = built();
+        let root = smt.root();
+        assert_eq!(built() - before, 1);
+        let proof = smt.non_revocation_proof("urn:y");
+        assert_eq!(built() - before, 2);
+        assert!(verify_non_revocation_proof("urn:y", &proof, &root));
+        assert_eq!(built() - before, 3);
+    }
+
+    /// Checking a non-revocation proof keeps its 8 KiB tables off the stack,
+    /// so it runs on a small thread stack in both builds.
+    #[test]
+    fn non_revocation_check_runs_on_a_small_stack() {
+        let mut smt = SparseMerkleTree::new();
+        for i in 0..16 {
+            smt.revoke(&format!("urn:x:{i}"));
+        }
+        let proof = smt.non_revocation_proof("urn:y");
+        let root = smt.root();
+        let ok = std::thread::Builder::new()
+            .stack_size(SMALL_STACK)
+            .spawn(move || verify_non_revocation_proof("urn:y", &proof, &root))
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(ok);
+    }
+
+    /// The thread stack for [`non_revocation_check_runs_on_a_small_stack`].
+    const SMALL_STACK: usize = 16 * 1024;
     #[allow(unused_imports)]
     use crate::robotics_verify::test_keys::{any_did, kd, TNOW};
     #[allow(unused_imports)]

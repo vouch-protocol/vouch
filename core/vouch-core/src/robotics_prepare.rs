@@ -74,6 +74,7 @@ fn build_once(
             "this builder derives values from its key; it needs the seed",
         ));
     }
+    crate::nesting::check_text(swapped.as_bytes())?;
     serde_json::from_str(&swapped).map_err(|e| CoreError::Json(format!("json: {e}")))
 }
 
@@ -105,6 +106,7 @@ pub fn prepare(name: &str, request_json: &str, host_now: &str) -> Result<String>
         .find(|(n, _)| *n == name)
         .map(|(_, f)| *f)
         .ok_or_else(|| CoreError::Json(format!("{name:?} is not a robotics builder")))?;
+    crate::nesting::check_text(request_json.as_bytes())?;
     let request: Value =
         serde_json::from_str(request_json).map_err(|e| CoreError::Json(format!("json: {e}")))?;
     let mut request = match request {
@@ -151,6 +153,7 @@ pub fn prepare(name: &str, request_json: &str, host_now: &str) -> Result<String>
 /// must verify under `publicKey`, or the call fails. Answers the signed
 /// credential.
 pub fn finish(request_json: &str) -> Result<String> {
+    crate::nesting::check_text(request_json.as_bytes())?;
     let request: Value =
         serde_json::from_str(request_json).map_err(|e| CoreError::Json(format!("json: {e}")))?;
     let b64 = |k: &str| -> Result<Vec<u8>> {

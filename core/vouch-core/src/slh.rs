@@ -258,6 +258,10 @@ pub fn sign_json(request: &Value) -> Result<Value> {
 /// [`sign_json`] for a request the caller hands over as text: the text and
 /// the parsed secret key are wiped once the message is signed.
 pub fn sign_json_text(mut request: String) -> Result<Value> {
+    if let Err(e) = crate::nesting::check_text(request.as_bytes()) {
+        request.zeroize();
+        return Err(e);
+    }
     let parsed = serde_json::from_str::<Value>(&request);
     request.zeroize();
     let mut parsed = parsed.map_err(|e| refused(format!("the request is not JSON: {e}")))?;

@@ -1391,10 +1391,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(
-        not(feature = "std"),
-        ignore = "member order follows insertion only with std"
-    )]
     fn grant_chains_for_signing() {
         let g = flat3();
         let leaf_intent = json!({"action": "read", "target": "t", "resource": "https://x/a"});
