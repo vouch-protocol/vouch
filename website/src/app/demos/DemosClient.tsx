@@ -4,9 +4,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
  * Interactive demos for the three accountable-autonomy runtime primitives that
- * ship in the SDK: Reasoned Action Proofs (PAD-085 companion, vouch.reasoning),
- * Proof of Deliberation (PAD-085, vouch.deliberation), and Executable Caveats
- * (PAD-086, vouch.caveats). Styled with the site's parchment/burgundy/serif
+ * ship in the SDK: Reasoned Action Proofs (PAD-085 companion, vouch.profiles.reasoning),
+ * Proof of Deliberation (PAD-085, vouch.profiles.reasoning.deliberation), and Executable Caveats
+ * (PAD-086, vouch.profiles.reasoning.caveats). Styled with the site's parchment/burgundy/serif
  * system so it reads as part of the document, light and dark.
  *
  * Semantic colours are demo-local: burgundy (the brand) doubles as deny/veto,
@@ -29,7 +29,7 @@ function useReducedMotion() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Section II - The Deliberation (vouch.deliberation)                  */
+/* Section II - The Deliberation (vouch.profiles.reasoning.deliberation)                  */
 /* ------------------------------------------------------------------ */
 
 type DelibState = 'idle' | 'running' | 'executed' | 'blocked';
@@ -139,7 +139,7 @@ function Deliberation() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Section III - The Envelope (vouch.caveats)                          */
+/* Section III - The Envelope (vouch.profiles.reasoning.caveats)                          */
 /* ------------------------------------------------------------------ */
 
 function Envelope() {
@@ -218,7 +218,7 @@ function Envelope() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Section I - Reasoned Action (vouch.reasoning)                       */
+/* Section I - Reasoned Action (vouch.profiles.reasoning)                       */
 /* ------------------------------------------------------------------ */
 
 function ReasonedAction() {
@@ -260,7 +260,7 @@ function ReasonedAction() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Section IV - Inference provenance (vouch.provenance)                */
+/* Section IV - Inference provenance (vouch.profiles.media.provenance)                */
 /* ------------------------------------------------------------------ */
 
 function Provenance() {
@@ -303,7 +303,7 @@ function Provenance() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Section V - Action transparency (vouch.transparency)                */
+/* Section V - Action transparency (vouch.accountability.transparency)                */
 /* ------------------------------------------------------------------ */
 
 function Transparency() {
@@ -348,7 +348,7 @@ function Transparency() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Section VI - Authority freshness (vouch.freshness)                  */
+/* Section VI - Authority freshness (vouch.status.authority)                  */
 /* ------------------------------------------------------------------ */
 
 function AuthorityFreshness() {
@@ -357,7 +357,7 @@ function AuthorityFreshness() {
 
   // The voucher never changes: it is time-valid the whole time, minted under
   // authority epoch 5. Only the authority's state moves. These verdicts mirror
-  // the reason codes the real verifier emits (vouch.authority_state).
+  // the reason codes the real verifier emits (vouch.status.authority).
   const voucherEpoch = 5;
   const seenEpoch = fired ? 6 : 5; // a mandate suspension bumps the epoch
   const status = fired ? 'suspended' : 'active';
@@ -435,7 +435,7 @@ function AuthorityFreshness() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Section VII - Intent recheck (vouch.reasoning)                      */
+/* Section VII - Intent recheck (vouch.profiles.reasoning)                      */
 /* ------------------------------------------------------------------ */
 
 function IntentRecheck() {
@@ -512,7 +512,7 @@ export default function DemosClient() {
             <span className="num">§ I</span>
             <h2>Reasoned action</h2>
           </div>
-          <p className="eyebrow mb-6">Every action states why, and can&apos;t lie about it · vouch.reasoning</p>
+          <p className="eyebrow mb-6">Every action states why, and can&apos;t lie about it · vouch.profiles.reasoning</p>
           <ReasonedAction />
         </div>
       </section>
@@ -523,7 +523,7 @@ export default function DemosClient() {
             <span className="num">§ II</span>
             <h2>The deliberation</h2>
           </div>
-          <p className="eyebrow mb-6">Irreversible actions wait, and you can veto · vouch.deliberation</p>
+          <p className="eyebrow mb-6">Irreversible actions wait, and you can veto · vouch.profiles.reasoning.deliberation</p>
           <Deliberation />
         </div>
       </section>
@@ -534,7 +534,7 @@ export default function DemosClient() {
             <span className="num">§ III</span>
             <h2>The envelope</h2>
           </div>
-          <p className="eyebrow mb-6">A rule the CEO sets binds an agent two hops down · vouch.caveats</p>
+          <p className="eyebrow mb-6">A rule the CEO sets binds an agent two hops down · vouch.profiles.reasoning.caveats</p>
           <Envelope />
         </div>
       </section>
@@ -545,7 +545,7 @@ export default function DemosClient() {
             <span className="num">§ IV</span>
             <h2>The provenance</h2>
           </div>
-          <p className="eyebrow mb-6">Prove the output came from this model on this context · vouch.provenance</p>
+          <p className="eyebrow mb-6">Prove the output came from this model on this context · vouch.profiles.media.provenance</p>
           <Provenance />
         </div>
       </section>
@@ -556,7 +556,7 @@ export default function DemosClient() {
             <span className="num">§ V</span>
             <h2>The transparency log</h2>
           </div>
-          <p className="eyebrow mb-6">An action can&apos;t be hidden or rewritten · vouch.transparency</p>
+          <p className="eyebrow mb-6">An action can&apos;t be hidden or rewritten · vouch.accountability.transparency</p>
           <Transparency />
         </div>
       </section>
@@ -567,7 +567,7 @@ export default function DemosClient() {
             <span className="num">§ VI</span>
             <h2>Authority freshness</h2>
           </div>
-          <p className="eyebrow mb-6">A change in authority collapses the window to now, not in five minutes · vouch.freshness</p>
+          <p className="eyebrow mb-6">A change in authority collapses the window to now, not in five minutes · vouch.status.authority</p>
           <AuthorityFreshness />
         </div>
       </section>
@@ -578,7 +578,7 @@ export default function DemosClient() {
             <span className="num">§ VII</span>
             <h2>The intent recheck</h2>
           </div>
-          <p className="eyebrow mb-6">Timing the gap between heartbeats does not help · vouch.reasoning</p>
+          <p className="eyebrow mb-6">Timing the gap between heartbeats does not help · vouch.profiles.reasoning</p>
           <IntentRecheck />
         </div>
       </section>

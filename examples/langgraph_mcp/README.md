@@ -138,7 +138,7 @@ For every call, before the tool runs (`server_checks.py`):
 2. It acts under a grant, and the grant was issued by a company this server trusts.
 3. The grant covers this exact tool and resource.
 4. The company has not revoked the grant.
-5. Full verification, by Vouch Protocol's MCP guard (`vouch.mcp.ToolGuard`): the agent is one this server knows, the credential is for this exact call, the server's own rules allow it, the agent's signature and the company's signature on the grant are valid, the chain from the company to the agent holds, the credential is fresh, and it has not been used before.
+5. Full verification, by Vouch Protocol's guard (`vouch.guard.Guard`): the agent is one this server knows, the credential is for this exact call, the server's own rules allow it, the agent's signature and the company's signature on the grant are valid, the chain from the company to the agent holds, the credential is fresh, and it has not been used before.
 
 Steps 2 to 4 read the credential before it is verified. They can only refuse, and they say why in plain words. Only step 5 lets a call through.
 
@@ -177,7 +177,7 @@ def read_events(calendar: str, ctx: Context) -> str:
     ...
 ```
 
-The gate reads the same settings as `vouch.mcp`: `VOUCH_RULES`, `VOUCH_TRUSTED_ISSUERS`, `VOUCH_TRUSTED_ROOTS` and `VOUCH_TARGET`. `setup_demo.py` shows a full set.
+The gate reads the policy file `VOUCH_POLICY` names (`vouch-policy.json`): its `target`, `trust.issuers`, `trust.roots` and `rules`. `setup_demo.py` writes one.
 
 The agent here signs every call and leaves every decision to the server, so you can watch the server make it. If you would rather the agent stop such calls itself, before they are sent, sign with `signer.sign(intent, parent_credential=grant)`: the signer then refuses anything the grant does not cover. The server's answer stays the same either way.
 
@@ -187,9 +187,9 @@ The agent here signs every call and leaves every decision to the server, so you 
 
 **The grant.** The company issues it with `vouch delegate` or `vouch.delegate()` and hands it to the agent. A grant is a signed statement, so it can travel in the clear. Keep it short-lived, and issue a new one when it runs out.
 
-**How the server learns the company's key.** The server operator decides to trust the company, once, by its DID in `VOUCH_TRUSTED_ROOTS`. A `did:key` DID is the public key itself, so nothing is fetched. A `did:web` DID points at a document on the company's own domain, which the server fetches. Either way, the server checks the company's signature on every grant.
+**How the server learns the company's key.** The server operator decides to trust the company, once, by its DID in the policy's `trust.roots`. A `did:key` DID is the public key itself, so nothing is fetched. A `did:web` DID points at a document on the company's own domain, which the server fetches. Either way, the server checks the company's signature on every grant.
 
-**Which agents the server serves.** The server's rules file (`VOUCH_RULES`) names each agent and what the server will ever let it call. `VOUCH_TRUSTED_ISSUERS` lists the same agents. The grant then narrows what each agent may do for its company.
+**Which agents the server serves.** The policy's `rules` name each agent and what the server will ever let it call, and `trust.issuers` lists the same agents. The grant then narrows what each agent may do for its company.
 
 **Revocation.** The company serves its signed revocation list at the https URL each grant points to. The server fetches it there. In this demo the URL (`https://company.example/status/agents`) is a placeholder, and the server reads the list from a local file instead (`STATUS_LIST_URL` and `STATUS_LIST_FILE`). Drop those two settings in a real deployment.
 

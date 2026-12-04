@@ -1,286 +1,132 @@
 /**
- * Example: Background Script Usage
+ * Example: how the extension's background service worker handles messages.
  *
- * Shows how the refactored background.ts handles different operating modes
- * and routes signing requests appropriately.
+ * This mirrors browser-extension/background.js and lib/bridge-migration.js,
+ * the files the extension actually ships:
+ *
+ * 1. Storage is closed to content scripts as soon as the worker starts, so a
+ *    web page cannot read the trusted contacts or the sidecar token.
+ * 2. Every message is checked against its sender. Content scripts run inside
+ *    web pages, so they get a short list of harmless actions. Signing, keys
+ *    and settings are for the extension's own pages (the popup) only.
+ * 3. Signing goes to the local signing sidecar (`vouch sidecar`, port 8877)
+ *    through SidecarClient, with the sidecar's token as a bearer header. The
+ *    sidecar's policy must list the extension's origin under
+ *    network.allowedOrigins.
  */
 
-// ============================================================================
-// Operating Mode Types
-// ============================================================================
+import { SidecarClient, SidecarError } from '@vouch-protocol-official/sdk';
 
-type OperatingMode = 'bridge' | 'local' | 'none';
+declare const chrome: any; // the extension API (install @types/chrome for full types)
 
-interface ExtensionState {
-    mode: OperatingMode;
-    daemonConnected: boolean;
-    lastCheck: number;
-}
+const SIDECAR_URL = 'http://127.0.0.1:8877';
+const TOKEN_KEY = 'vouch_bridge_token'; // where the popup saves the pasted sidecar token
 
-// ============================================================================
-// Example: Complete Message Handler
-// ============================================================================
-
-const state: ExtensionState = {
-    mode: 'none',
-    daemonConnected: false,
-    lastCheck: 0,
-};
-
-// Handler for messages from popup or content scripts
-async function handleMessage(
-    message: any,
-    sender: chrome.runtime.MessageSender
-): Promise<any> {
-    switch (message.action) {
-        case 'getStatus':
-            return getStatus();
-
-        case 'sign':
-            return signContent(message.content, message.origin);
-
-        case 'getPublicKey':
-            return getPublicKey();
-
-        case 'generateKeys':
-            return generateKeys();
-
-        case 'forceRefresh':
-            return checkDaemonStatus();
-
-        default:
-            throw new Error(`Unknown action: ${message.action}`);
-    }
-}
+// Actions a content script (a web page) may ask for. Everything else is
+// refused unless the sender is one of the extension's own pages.
+const CONTENT_SCRIPT_ACTIONS = ['lookupContact'];
 
 // ============================================================================
-// Example: Status Check
+// 1. Keep storage away from content scripts
 // ============================================================================
 
-async function getStatus() {
-    return {
-        mode: state.mode,
-        daemonConnected: state.daemonConnected,
-        lastCheck: state.lastCheck,
-        bridgeUrl: 'http://127.0.0.1:21000',
-    };
-}
-
-// ============================================================================
-// Example: Hybrid Signing Logic
-// ============================================================================
-
-async function signContent(content: string, origin: string) {
-    // Check which mode we're in
-    await checkDaemonStatus();
-
-    if (state.mode === 'bridge') {
-        // Route to daemon
-        return signViaBridge(content, origin);
-    } else if (state.mode === 'local') {
-        // Use local WebCrypto keys
-        return signLocally(content, origin);
-    } else {
-        throw new Error('No signing capability available');
-    }
-}
-
-async function signViaBridge(content: string, origin: string) {
-    const response = await fetch('http://127.0.0.1:21000/sign', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content, origin }),
-    });
-
-    if (response.status === 403) {
-        throw new Error('User denied signature');
-    }
-    if (response.status === 404) {
-        throw new Error('No keys configured in daemon');
-    }
-    if (!response.ok) {
-        throw new Error('Bridge signing failed');
-    }
-
-    return response.json();
-}
-
-async function signLocally(content: string, origin: string) {
-    // Use SecureKeyManager
-    // const keyManager = new SecureKeyManager();
-
-    const contentBytes = new TextEncoder().encode(content);
-    // const signature = await keyManager.sign(contentBytes);
-    // const did = await keyManager.getDID();
-
-    // Mock for example
-    const signature = new ArrayBuffer(64);
-    const did = 'did:key:zExample';
-
-    return {
-        signature: btoa(String.fromCharCode(...new Uint8Array(signature))),
-        timestamp: new Date().toISOString(),
-        did,
-        mode: 'local',
-    };
-}
-
-// ============================================================================
-// Example: Daemon Status Check
-// ============================================================================
-
-async function checkDaemonStatus(): Promise<boolean> {
+async function restrictStorageToExtension(): Promise<boolean> {
+    const area = chrome.storage?.local;
+    if (!area || typeof area.setAccessLevel !== 'function') return false;
     try {
-        const response = await fetch('http://127.0.0.1:21000/status', {
-            signal: AbortSignal.timeout(2000),
-        });
+        await area.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+        return true;
+    } catch (error) {
+        console.error('Could not restrict storage access', error);
+        return false;
+    }
+}
 
-        if (response.ok) {
-            state.daemonConnected = true;
-            state.mode = 'bridge';
-            state.lastCheck = Date.now();
-            updateBadge('bridge');
-            return true;
-        }
+// ============================================================================
+// 2. Who sent the message?
+// ============================================================================
+
+function isExtensionPageSender(sender: any): boolean {
+    // A message from a tab came from a content script in a web page.
+    if (!sender || sender.tab) return false;
+    if (sender.id && sender.id !== chrome.runtime.id) return false;
+    const base = chrome.runtime.getURL('');
+    return typeof sender.url === 'string' && sender.url.startsWith(base);
+}
+
+async function handleMessage(message: any, sender: any): Promise<any> {
+    if (!CONTENT_SCRIPT_ACTIONS.includes(message?.action) && !isExtensionPageSender(sender)) {
+        return { success: false, error: 'Not allowed from a web page' };
+    }
+    switch (message.action) {
+        case 'lookupContact':
+            return lookupContact(message.email);
+        case 'signContent':
+            return signViaSidecar(message.content);
+        case 'checkBridgeStatus':
+            return { success: true, available: await isSidecarAvailable() };
+        default:
+            return { success: false, error: 'Unknown action' };
+    }
+}
+
+async function lookupContact(email: unknown) {
+    const result = await chrome.storage.local.get(['vouch_address_book']);
+    const book = result.vouch_address_book || {};
+    const found = typeof email === 'string' && Object.prototype.hasOwnProperty.call(book, email);
+    return { success: true, found, contact: found ? book[email as string] : null };
+}
+
+// ============================================================================
+// 3. Talk to the sidecar with its token
+// ============================================================================
+
+async function sidecarClient(timeout?: number): Promise<SidecarClient> {
+    const stored = await chrome.storage.local.get([TOKEN_KEY]);
+    const token = typeof stored[TOKEN_KEY] === 'string' ? stored[TOKEN_KEY].trim() : '';
+    return new SidecarClient({ url: SIDECAR_URL, token, timeout });
+}
+
+async function isSidecarAvailable(): Promise<boolean> {
+    try {
+        await (await sidecarClient(2000)).health();
+        return true;
     } catch {
-        // Connection failed
+        return false;
     }
-
-    state.daemonConnected = false;
-
-    // Check if we have local keys
-    // const hasLocalKeys = await keyManager.getDID() !== null;
-    const hasLocalKeys = true; // Mock for example
-
-    if (hasLocalKeys) {
-        state.mode = 'local';
-        updateBadge('local');
-    } else {
-        state.mode = 'none';
-        updateBadge('none');
-    }
-
-    state.lastCheck = Date.now();
-    return false;
 }
 
-// ============================================================================
-// Example: Badge Update
-// ============================================================================
-
-function updateBadge(mode: OperatingMode) {
-    switch (mode) {
-        case 'bridge':
-            chrome.action.setBadgeText({ text: '🔐' });
-            chrome.action.setBadgeBackgroundColor({ color: '#22c55e' }); // Green
-            chrome.action.setTitle({ title: 'Vouch - Connected to Daemon' });
-            break;
-
-        case 'local':
-            chrome.action.setBadgeText({ text: 'L' });
-            chrome.action.setBadgeBackgroundColor({ color: '#f59e0b' }); // Amber
-            chrome.action.setTitle({ title: 'Vouch - Local Mode (Daemon Offline)' });
-            break;
-
-        case 'none':
-            chrome.action.setBadgeText({ text: '!' });
-            chrome.action.setBadgeBackgroundColor({ color: '#ef4444' }); // Red
-            chrome.action.setTitle({ title: 'Vouch - No Identity' });
-            break;
+async function signViaSidecar(content: unknown) {
+    if (typeof content !== 'string' || content.length === 0) {
+        return { success: false, error: 'Nothing to sign' };
+    }
+    try {
+        // A sidecar started with --consent asks the person at the machine
+        // first (naming this extension, from the browser's Origin header), so
+        // give it time to wait for an answer.
+        const signature = await (await sidecarClient(60000)).signContent(content);
+        return { success: true, data: signature };
+    } catch (error) {
+        if (error instanceof SidecarError) {
+            if (error.status === 401) return { success: false, error: 'Set the sidecar token in the popup' };
+            if (error.status === 403) return { success: false, error: 'Signing was declined' };
+        }
+        return { success: false, error: 'Signing failed' };
     }
 }
 
 // ============================================================================
-// Example: Public Key Retrieval
+// Wiring (only inside the extension)
 // ============================================================================
 
-async function getPublicKey() {
-    await checkDaemonStatus();
-
-    if (state.mode === 'bridge') {
-        const response = await fetch('http://127.0.0.1:21000/keys/public');
-        if (!response.ok) throw new Error('Failed to get public key');
-        return response.json();
-    } else if (state.mode === 'local') {
-        // const keyManager = new SecureKeyManager();
-        // return {
-        //   publicKey: await keyManager.getPublicKeyHex(),
-        //   did: await keyManager.getDID(),
-        //   fingerprint: await keyManager.getFingerprint(),
-        // };
-        return { did: 'did:key:zLocal', fingerprint: 'SHA256:local' };
-    } else {
-        throw new Error('No keys available');
-    }
-}
-
-// ============================================================================
-// Example: Key Generation
-// ============================================================================
-
-async function generateKeys() {
-    // Only generate local keys if daemon is offline
-    await checkDaemonStatus();
-
-    if (state.mode === 'bridge') {
-        throw new Error('Use the daemon to generate keys when connected');
-    }
-
-    // const keyManager = new SecureKeyManager();
-    // await keyManager.generateKeys();
-
-    state.mode = 'local';
-    updateBadge('local');
-
-    return {
-        success: true,
-        mode: 'local',
-        // did: await keyManager.getDID(),
-        did: 'did:key:zNewLocal',
-    };
-}
-
-// ============================================================================
-// Example: Extension Initialization
-// ============================================================================
-
-async function initializeExtension() {
-    console.log('Vouch Extension starting...');
-
-    // 1. Check daemon status
-    await checkDaemonStatus();
-    console.log('Mode:', state.mode);
-
-    // 2. Set up periodic daemon check (every 30 seconds)
-    setInterval(checkDaemonStatus, 30000);
-
-    // 3. Perform migration if needed
-    // await performMigrationIfNeeded();
-
-    // 4. Set up message listener
-    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
+    restrictStorageToExtension();
+    chrome.runtime.onMessage.addListener((message: any, sender: any, sendResponse: any) => {
         handleMessage(message, sender)
             .then(sendResponse)
-            .catch(error => sendResponse({ error: error.message }));
-        return true; // Keep channel open for async
+            .catch(() => sendResponse({ success: false, error: 'Request failed' }));
+        return true; // keep the channel open for the async answer
     });
-
-    console.log('Vouch Extension initialized');
 }
 
-// Run on install
-chrome.runtime.onInstalled.addListener(() => {
-    initializeExtension();
-});
-
-// Run on startup
-chrome.runtime.onStartup.addListener(() => {
-    initializeExtension();
-});
-
-export {
-    handleMessage,
-    checkDaemonStatus,
-    signContent,
-    getStatus,
-};
+export { handleMessage, isExtensionPageSender, restrictStorageToExtension, signViaSidecar };

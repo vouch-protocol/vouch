@@ -5,9 +5,9 @@ import React, { useState } from 'react';
 import styles from './IdentityDemos.module.css';
 
 /**
- * Interactive demos for cross-device identity (vouch.fleet: per-device keys and
- * delegation, DeviceRegistry revocation), root recovery (vouch.recovery: Shamir
- * secret sharing), and FROST(Ed25519) threshold signing (vouch.threshold). Each
+ * Interactive demos for cross-device identity (vouch.identity.fleet: per-device keys and
+ * delegation, DeviceRegistry revocation), root recovery (vouch.identity.recovery: Shamir
+ * secret sharing), and FROST(Ed25519) threshold signing (vouch.identity.threshold). Each
  * mirrors the real credential shapes and the real verification logic, rendered
  * as an on-brand illustration rather than a live signature so it runs with no
  * network call. Burgundy doubles as deny/refuse, a parchment-harmonized green
@@ -253,7 +253,7 @@ export default function IdentityDemos() {
             <span className="num">§ I</span>
             <h2>Cross-device enrollment and revocation</h2>
           </div>
-          <p className="eyebrow mb-6">One identity across your devices, and revoking one you lost · vouch.fleet</p>
+          <p className="eyebrow mb-6">One identity across your devices, and revoking one you lost · vouch.identity.fleet</p>
           <Enrollment />
         </div>
       </section>
@@ -264,7 +264,7 @@ export default function IdentityDemos() {
             <span className="num">§ II</span>
             <h2>Root recovery</h2>
           </div>
-          <p className="eyebrow mb-6">Rebuild the root from a threshold of Shamir shares · vouch.recovery</p>
+          <p className="eyebrow mb-6">Rebuild the root from a threshold of Shamir shares · vouch.identity.recovery</p>
           <Recovery />
         </div>
       </section>
@@ -275,7 +275,7 @@ export default function IdentityDemos() {
             <span className="num">§ III</span>
             <h2>Threshold signing</h2>
           </div>
-          <p className="eyebrow mb-6">Any threshold of custodians signs, the full key never exists whole · vouch.threshold</p>
+          <p className="eyebrow mb-6">Any threshold of custodians signs, the full key never exists whole · vouch.identity.threshold</p>
           <ThresholdSigning />
         </div>
       </section>

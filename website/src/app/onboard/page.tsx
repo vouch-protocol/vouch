@@ -5,7 +5,7 @@ import OnboardClient from './OnboardClient';
 export const metadata: Metadata = {
   title: 'Onboard',
   description:
-    'Six-step adoption path for Vouch Protocol: issuer DID, sidecar tier, allow-list, tool-call wiring, verifier middleware, and heartbeat quorum. Driven by the vouch onboard CLI wizard. Every step can be tried locally first, then graduated to a hosted deployment. Roughly thirty interactive minutes for the credential layer.',
+    'Six-step adoption path for Vouch Protocol: issuer DID, sidecar tier, policy file, tool-call wiring, verifier middleware, and heartbeat quorum. Driven by the vouch onboard CLI wizard. Every step can be tried locally first, then graduated to a hosted deployment. Roughly thirty interactive minutes for the credential layer.',
 };
 
 export default function OnboardPage() {
@@ -69,16 +69,16 @@ export default function OnboardPage() {
               body="Persisted wizard state so you can resume across sessions and machines. The private key sits next to it in ~/.vouch/keys/."
             />
             <Artifact
-              name="vouch-allowlist.json"
-              body="The action vocabulary the verifier enforces. Three starter presets cover read-only, scoped read-write, and regulated workloads."
+              name="vouch-policy.json"
+              body="The policy the sidecar and the verifier both read: the actions your agent may sign. Three starter sets cover read-only, scoped read-write, and regulated workloads."
             />
             <Artifact
               name="vouch-toolwire.{py,ts,go}"
-              body="Tool-call wrapper for your agent runtime. Intercepts every call, mints a credential against the Sidecar /sign endpoint, attaches it as Vouch-Token."
+              body="Tool-call wrapper for your agent runtime. Intercepts every call, mints a credential against the Sidecar /sign endpoint, attaches it as the Vouch-Credential header."
             />
             <Artifact
               name="vouch-verifier.{py,ts,go}"
-              body="Drop-in middleware for FastAPI, Express, or Gin. Verifies the Vouch-Token header and rejects calls whose action is not allow-listed."
+              body="Drop-in middleware for FastAPI, Express, or Gin. Verifies the Vouch-Credential header and rejects calls whose action the policy does not allow."
             />
             <Artifact
               name="vouch-heartbeat.yaml"

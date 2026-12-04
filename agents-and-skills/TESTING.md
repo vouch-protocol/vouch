@@ -88,11 +88,11 @@ cd go-sidecar
 go run ./cmd/vouch-sidecar --did did:web:vouch-assistant.fly.dev --port 8877 --dev
 ```
 
-If you don't have Go installed, use the Python bridge:
+If you don't have Go installed, use the Python sidecar:
 
 ```bash
-pip install 'vouch-protocol[server]'
-vouch-bridge --did did:web:vouch-assistant.fly.dev --port 8877
+pip install vouch-protocol
+vouch sidecar --did did:web:vouch-assistant.fly.dev --port 8877
 ```
 
 **Terminal 2: Agent backend**

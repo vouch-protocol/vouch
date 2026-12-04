@@ -325,8 +325,8 @@ function Validity() {
 
         <p className={styles.note}>
           The same two settings on a real sidecar are{' '}
-          <code className="font-mono text-[0.85em]">--default-validity</code> and{' '}
-          <code className="font-mono text-[0.85em]">--max-validity</code>. Verifiers allow {SKEW_SECONDS} seconds for
+          <code className="font-mono text-[0.85em]">signing.defaultValidity</code> and{' '}
+          <code className="font-mono text-[0.85em]">signing.maxValidity</code> in the policy file. Verifiers allow {SKEW_SECONDS} seconds for
           clocks that disagree.
         </p>
       </div>
@@ -456,7 +456,7 @@ export default function ValidityDemos() {
         </div>
         <p className="eyebrow mb-6">
           Each credential carries its own start and end time, and a verifier refuses it once that time is up ·
-          vouch.sidecar
+          vouch-sidecar
         </p>
         <Validity />
       </div>

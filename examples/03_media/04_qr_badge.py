@@ -12,7 +12,7 @@ Run: python 04_qr_badge.py photo.jpg
 
 import sys
 from pathlib import Path
-from vouch.media.badge import BadgeFactory, BadgeOptions
+from vouch.profiles.media.badge import BadgeFactory, BadgeOptions
 
 # =============================================================================
 # Create a BadgeFactory

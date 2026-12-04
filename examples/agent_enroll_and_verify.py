@@ -14,7 +14,7 @@ Run:  python examples/agent_enroll_and_verify.py
 """
 
 from vouch.signer import Signer
-from vouch.root_of_trust import (
+from vouch.identity.root_of_trust import (
     ACTION_ISSUE_AGENT_IDENTITY,
     build_agent_identity,
     build_identity_bundle,

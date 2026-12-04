@@ -35,10 +35,11 @@ services:
       context: ../..
       dockerfile: examples/hasura/Dockerfile
     environment:
-      REDIS_URL: redis://redis:6379
+      VOUCH_REPLAY_STORE: redis://redis:6379
       LOG_LEVEL: INFO
-      # Add trusted DIDs here (JSON format)
-      # VOUCH_TRUSTED_DIDS: '{"did:web:agent.example.com": "{...jwk...}"}'
+      # Who may call, and what each caller may do, live in the policy file:
+      # trust.issuers and trust.keys (Multikeys), and rules.
+      VOUCH_POLICY: /app/vouch-policy.json
     ports:
       - "3000:3000"
     depends_on:

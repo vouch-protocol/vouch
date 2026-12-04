@@ -27,7 +27,7 @@ Autonomous AI agents are now executing real-world actions in regulated sectors, 
 On top of these primitives, Vouch contributes:
 
 1. **Identity Sidecar pattern**, private keys are physically isolated from the LLM context window, neutralizing prompt injection as a key-exfiltration vector.
-2. **Heartbeat Protocol**, continuous credential renewal with adaptive TTL, replacing static session timeouts with risk-proportional trust.
+2. **Heartbeat Protocol**, continuous credential renewal with trust that decays between renewals, replacing static session timeouts with risk-proportional trust.
 3. **Trust Entropy**, deterministic, mathematical decay of credential trust over time, providing an objective alternative to subjective reputation scores.
 4. **Federated Validator Quorum**, independent M-of-N approval across policy, behavioral, and budget validators; no single compromise can issue valid credentials.
 5. **Resource-bound delegation chains**, every delegation link is bound to a specific resource, preventing confused-deputy attacks at the authorization layer.

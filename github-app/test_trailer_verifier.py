@@ -1,5 +1,5 @@
 """The Gatekeeper's trailer mode binds a Vouch-DID to the key that signed the
-commit (vouch.verification.verify_commit_from_github_api): a full did:key
+commit (vouch.tools.git_verify.verify_commit_from_github_api): a full did:key
 trailer must be that key; an older short did:vouch: trailer is legacy and
 never verified."""
 
@@ -22,7 +22,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import main  # noqa: E402
-from vouch import verification  # noqa: E402
+from vouch.tools import git_verify as verification
 
 needs_ssh = pytest.mark.skipif(
     not shutil.which("ssh-keygen") or not shutil.which("git"), reason="needs git and ssh-keygen"

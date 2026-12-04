@@ -27,10 +27,11 @@ proof configuration, so each proof verifies on its own and a verifier that
 understands one of the two cryptosuites can still check that proof. Both proofs
 must verify for the credential to be accepted.
 
-Credentials issued before this alignment keep verifying. The earlier
-`mldsa44-jcs-2026` identifier and the earlier composite
+The earlier `mldsa44-jcs-2026` identifier still verifies and is never emitted. The earlier composite
 `hybrid-eddsa-mldsa44-jcs-2026` proof, whose single `proofValue` concatenated
-the two signatures, are both accepted on verification and are never emitted.
+the two signatures, is refused by every verifier as of release 4.0 (a verifier
+answers that the proof uses an unsupported cryptosuite). Issue those credentials again
+as a proof set.
 
 Binding both proofs to the same document is the property documented in
 [PAD-040](./disclosures/PAD-040-hybrid-composite-signature-same-canonical-bytes.md):

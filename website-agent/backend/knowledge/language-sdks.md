@@ -1,6 +1,6 @@
 # Language SDKs
 
-Vouch has one canonical core written in Rust (`vouch-core`). It does the
+Vouch Protocol has one canonical core written in Rust (`vouch-core`). It does the
 cryptography once: JCS canonicalization, Ed25519, did:key and multikey, Data
 Integrity proofs (eddsa-jcs-2022), credential build and verify, delegation,
 dual-proof ML-DSA-44, and BitstringStatusList revocation. Every language SDK is
@@ -15,8 +15,14 @@ the same shared test vectors.
 ## What is available where
 
 - **Python** (`pip install vouch-protocol`): the original reference SDK. Signer,
-  verifier, async verifier, KMS, reputation, revocation, CLI.
-- **TypeScript and Go**: the existing reference SDKs (npm and Go module).
+  verifier (sync and `averify`), guards, KMS, reputation, revocation, CLI. It is
+  one package with extras (`pip install "vouch-protocol[langchain]"`), and
+  `import vouch` gives you 42 names. The rest is imported from its module, such as
+  `vouch.crypto`, `vouch.profiles` and `vouch.servers`.
+- **TypeScript** (`npm install @vouch-protocol-official/sdk`) and **Go** (the Go
+  module and the `vouch-sidecar` binary): the existing reference SDKs. The
+  TypeScript SDK has the same `Guard` and policy file as Python, and
+  `@vouch-protocol-official/mcp-guard` guards an MCP server written in TypeScript.
 - **Browser and Node.js, WebAssembly** (`npm install @vouch-protocol-official/core-wasm`):
   the Rust core compiled to WASM. Runs in browsers and in Node.
 - **Swift, for iOS and macOS**: the `VouchCore` Swift package. Built as an
@@ -28,16 +34,18 @@ the same shared test vectors.
   library, with a Makefile and CMake example. This is bindings, not a separate
   code SDK.
 
-There are also auto-generated HTTP clients for the Bridge service (sign, verify,
+There are also auto-generated HTTP clients for the media server (sign, verify,
 audio) in TypeScript (`@vouch-protocol-official/api-client`) and Python
-(`vouch-api-client`). Those talk to a running Bridge over HTTP; the SDKs above do
-the crypto locally with no network.
+(`vouch-api-client`). Those talk to a running `vouch media serve` over HTTP, and
+the signing sidecar has its own small clients (`vouch.servers.sidecar.SidecarClient`
+in Python, `SidecarClient` in TypeScript). The SDKs above do the crypto locally
+with no network.
 
 ## What every SDK can do
 
 All of the local SDKs cover the same surface:
 
-- Sign and verify Vouch credentials (eddsa-jcs-2022)
+- Sign and verify Vouch Protocol credentials (eddsa-jcs-2022)
 - Verify a credential's validity window
 - Post-quantum: the proof set (an eddsa-jcs-2022 proof plus an mldsa44-jcs-2024
   proof on the same credential)
@@ -54,7 +62,7 @@ physical capability scope, robot-to-robot handshake, an encrypted black box with
 a kill switch, and a scannable passport) are implemented once in the Rust core and
 exposed through the same UniFFI and WASM wrappers as the rest of the surface, so
 Swift, Kotlin/JVM, .NET, C/C++, and the browser get them too. Python
-(`vouch.robotics`), TypeScript (`packages/sdk-ts/src/robotics`), and Go
+(`vouch.profiles.robotics`), TypeScript (`packages/sdk-ts/src/robotics`), and Go
 (`go-sidecar/robotics`) each carry a byte-identical reference implementation.
 
 The FFI surface is JSON-in / JSON-out, with keys passed as bytes and binary fields

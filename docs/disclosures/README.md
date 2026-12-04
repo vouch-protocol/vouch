@@ -146,7 +146,17 @@ These disclosures establish prior art for novel concepts, preventing others from
 | [PAD-134](./PAD-134-sealed-dissent-registration.md) | Sealed Dissent Registration | 2026-09-10 | Published |
 | [PAD-135](./PAD-135-simultaneous-reveal-comparative-disclosure.md) | Simultaneous-Reveal Comparative Disclosure | 2026-09-10 | Published |
 | [PAD-136](./PAD-136-kernel-enforcement-profile.md) | Kernel Enforcement Profile for Signed Agent Credentials | 2026-11-28 | Published |
+| [PAD-137](./PAD-137-session-lineage-equivocation.md) | Heartbeat Session Lineage and Equivocation Proofs for AI Agents | 2026-12-04 | Published |
 
+
+## December 4, 2026: Session Lineage and Equivocation Proofs (PAD-137)
+
+One disclosure on how an agent's heartbeat sessions form a signed chain, where each new
+session names the one it follows. Two sessions that follow the same earlier session, under
+one key, form a proof that anyone can check that the key is held twice, and the validator
+freezes that key until the agent moves to a new one. It also covers running copies on
+purpose as their own delegated identities, and carrying an authority's state by reference
+so that an agent is never the source of its own standing.
 
 ## November 28, 2026: Kernel Enforcement Profile (PAD-136)
 

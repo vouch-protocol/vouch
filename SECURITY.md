@@ -50,7 +50,7 @@ Or use GitHub's private vulnerability reporting:
 When using Vouch Protocol:
 
 1. **Protect private keys** - Never commit keys to source control
-2. **Use environment variables** - Store `VOUCH_PRIVATE_KEY` securely
+2. **Use environment variables** - Store `VOUCH_KEY` (or the key file it names) securely
 3. **Rotate keys** - Regenerate keys periodically
 4. **Verify signatures** - Always verify tokens server-side
 5. **Check expiration** - Tokens have short expiry for security

@@ -1,7 +1,7 @@
 # Authority Freshness
 
 **Status:** Draft specification (design)
-**Applies to:** `vouch.authority_state`, `vouch.trust_check`, `vouch.heartbeat`
+**Applies to:** `vouch.status.authority`, `vouch.guard` (freshness tiers), `vouch.heartbeat`
 **Companion demo:** the Authority freshness section at [/demos](../website/src/app/demos/DemosClient.tsx) (`vouch.freshness`)
 
 ## 1. Problem
@@ -70,11 +70,12 @@ freshness(action) = f(elapsed_time, authority_state_version, consequence)
   revocation (`routine`, `sensitive`, `critical`), so a deployment carries one
   consequence vocabulary rather than two.
 
-A SessionVoucher (and a heartbeat request) records the `authorityEpoch` it was
-minted under. A verifier tracks the highest epoch it has seen for each authority,
-learned from a status-list refresh or from the heartbeat channel. When an
-authority-relevant transition bumps the epoch, the verifier learns the new,
-higher epoch, and any voucher minted under the old one is now stale.
+A heartbeat request carries the `authorityEpoch` the agent reports, and the
+SessionVoucher records that epoch. A verifier gets each authority's current epoch
+and status from the authority's signed `AuthorityState`, which it verifies and
+passes to the check as `last_seen_authority_epoch` and `current_authority_status`.
+When an authority-relevant transition bumps the epoch, the verifier passes the
+new, higher epoch, and any voucher that reports the old one is now stale.
 
 ## 4. The collapse rule
 
@@ -89,6 +90,13 @@ reads the same whichever SDK produced it. When an epoch is not available at all
 the verifier still fails closed, rendering the absent side as `?`, for example
 `authority_epoch_unknown:voucher=?,seen=9`. Every reason code is pinned by the
 shared interop vector.
+
+An epoch is a whole number from 0 to 2^53 - 1. A guard refuses a
+voucher epoch outside that range with `authority_epoch_unknown`. The functions
+that evaluate freshness directly refuse it with an error in each binding:
+`ValueError` in Python, `RangeError` in TypeScript, an error return in Go
+(`EvaluateAuthorityFreshness` returns the verdict and an error), and a `Result`
+in Rust.
 
 The consequence-to-policy map is:
 
@@ -109,7 +117,7 @@ Being explicit about what needs a network call matters for offline verifiers:
   acceptable window is near zero, a cached epoch is not good enough, because the
   authority could have changed state in the moment between the last refresh and
   this action. So the verifier does not trust any cached epoch. It requires a
-  live co-sign from an M-of-N quorum (`vouch.threshold`, FROST over Ed25519),
+  live co-sign from an M-of-N quorum (`vouch.identity.threshold`, FROST over Ed25519),
   produced at action time and bound to the action by a nonce. The quorum has to
   be reachable and willing to sign at that instant, which is what reads the
   authority's current state at the moment of the action. The aggregated co-sign
@@ -145,23 +153,59 @@ shared interop vector in `test-vectors/authority-state/`.
 
 ## 7. Using it
 
-The gate is folded into the one composed trust check, `verify_agent_call`:
+The gate is folded into the one guard (`vouch.guard.Guard`). The policy says which
+tiers need a live session and what trust they need, the guard is given a source of
+authority facts, and a call names its tier:
 
 ```python
-from vouch.trust_check import verify_agent_call
-from vouch import CONSEQUENCE_SENSITIVE
+import base64, json
+from datetime import datetime, timezone
 
-verdict = verify_agent_call(
-    credential,
-    public_key=caller_key,
-    session_voucher=voucher,          # carries authorityEpoch 5
-    trust_threshold=0.9,
-    consequence=CONSEQUENCE_SENSITIVE,
-    last_seen_authority_epoch=7,      # a suspension already bumped it
-)
-# verdict.ok is False; verdict.authority_reason is
-# "authority_epoch_stale:seen=7,voucher=5", even though verdict.trust_ok is True.
+import vouch
+from vouch import Call, Guard, Policy
+from vouch.autosign import resolve_signer
+from vouch.credential import sign_session_voucher
+from vouch.crypto import multikey
+from vouch.guard import AuthorityFacts
+from vouch.heartbeat.session import HeartbeatSession
+from vouch.heartbeat.validator import HeartbeatValidator
+
+agent = resolve_signer()
+keys = vouch.generate_identity()
+raw = base64.urlsafe_b64decode(json.loads(keys.public_key_jwk)["x"] + "==")
+validator_signer = vouch.Signer(private_key=keys.private_key_jwk, did="did:key:" + multikey.encode_ed25519_public(raw))
+
+# A live session: the validator answers a heartbeat with a voucher
+validator = HeartbeatValidator(validator_did=validator_signer.did)
+beat = HeartbeatSession(subject_did=agent.did, signer=agent).build_request(now=datetime.now(timezone.utc))
+voucher = sign_session_voucher(validator.validate(beat.to_dict()).session_voucher, validator_signer)
+
+policy = Policy.from_dict({
+    "version": 1,
+    "target": "treasury",
+    "trust": {"issuers": [agent.did]},
+    "heartbeat": {"trustedValidators": [validator_signer.did]},
+    "freshness": {"tiers": {"sensitive": {"requireSession": True, "trustThreshold": 0.9}}},
+    "rules": [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}],
+})
+
+def authority(issuer, voucher):
+    # What this verifier knows: it has seen epoch 7 (a suspension bumped it),
+    # and this voucher was minted under epoch 5.
+    return AuthorityFacts(last_seen_epoch=7, voucher_epoch=5)
+
+guard = Guard(policy, authority_source=authority)
+credential = agent.sign(action="pay", target="treasury", resource="invoice/1")
+decision = guard.check(credential, Call("pay", "invoice/1", tier="sensitive", session_voucher=voucher))
+print(decision.allowed, decision.reason)
+# False authority not fresh
+# The log line carries the detail: authority_epoch_stale:seen=7,voucher=5,
+# even though the voucher's trust (1.0) passes the 0.9 threshold.
 ```
 
 The default tier is `routine`, so existing callers see no change until they opt
-a higher tier in.
+a higher tier in. Tiers are set under `freshness.tiers` in the policy
+(`requireSession`, `trustThreshold`, and `authority` with `enforceEpoch` and
+`requireLiveCosign`). When the voucher records a verified state (the validator did
+this for a state it trusted), the guard reads its epoch and status from it, and
+`AuthorityFacts` only needs `last_seen_epoch`.

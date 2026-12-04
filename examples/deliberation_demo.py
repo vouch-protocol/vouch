@@ -14,7 +14,7 @@ Run:
 from datetime import datetime, timedelta, timezone
 
 from vouch import Signer, generate_identity
-from vouch.deliberation import (
+from vouch.profiles.reasoning.deliberation import (
     CLASS_IRREVERSIBLE_FINANCIAL,
     CLASS_REVERSIBLE,
     check_execution,

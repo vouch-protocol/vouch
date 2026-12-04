@@ -3,7 +3,7 @@ Reference driver skeleton for the Vouch disconnected-edge hardware seam.
 
 Copy this file into your platform, rename it, and fill in each `raise
 NotImplementedError` with a real device read. Each class implements one Protocol
-from `vouch.robotics.hardware`; the Protocols are `runtime_checkable`, so you do
+from `vouch.profiles.robotics.hardware`; the Protocols are `runtime_checkable`, so you do
 NOT need to inherit anything — matching the method signatures is enough — but
 inheriting the ABCs below gives you editor help and a clear checklist.
 
@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     TimeQuality,
 )  # dataclass: (source_class, since_discipline_s, uncertainty_s)
 

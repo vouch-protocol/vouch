@@ -12,7 +12,8 @@ from typing import Any
 
 import httpx
 
-from vouch import Verifier, multikey
+from vouch import Verifier
+from vouch.crypto import multikey
 
 from .config import CONFIG
 

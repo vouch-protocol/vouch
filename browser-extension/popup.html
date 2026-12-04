@@ -219,6 +219,16 @@
       background: #dcfce7;
       color: #16a34a;
     }
+    .page-warning {
+      background: #fef2f2;
+      border: 1px solid #ef4444;
+      color: #b91c1c;
+      padding: 10px 12px;
+      border-radius: 6px;
+      margin: 8px 12px;
+      font-size: 0.85em;
+      word-break: break-word;
+    }
   </style>
 </head>
 
@@ -227,6 +237,8 @@
     <h1>✨ Vouch Protocol</h1>
     <p>Trust-On-First-Use Identity</p>
   </div>
+
+  <div id="page-warnings" style="display: none;"></div>
 
   <div class="tabs">
     <button class="tab active" data-tab="me">🔑 Me</button>
@@ -263,6 +275,15 @@
             <div class="identity-value fingerprint" id="my-pubkey" style="font-size: 0.7em; word-break: break-all;">-
             </div>
           </div>
+        </div>
+
+        <div class="identity-row">
+          <div class="identity-label">Sidecar token (optional)</div>
+          <input type="password" id="bridge-token" placeholder="Paste from ~/.vouch/sidecar-token" autocomplete="off"
+            style="width: 100%; box-sizing: border-box;">
+          <div style="font-size: 0.7em; opacity: 0.7; margin-top: 4px;">Only if you sign through the local Vouch
+            Protocol sidecar. Find it in the file ~/.vouch/sidecar-token (or VOUCH_SIDECAR_TOKEN), and start the
+            sidecar with --allow-origin set to this extension's origin and --consent always.</div>
         </div>
 
         <button class="copy-btn" id="save-settings" style="background: #10b981; margin-bottom: 8px;">💾 Save

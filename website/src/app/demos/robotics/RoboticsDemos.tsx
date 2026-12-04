@@ -6,12 +6,12 @@ import styles from './RoboticsDemos.module.css';
 
 /**
  * Interactive demos for ten robotics capabilities: infrastructure access
- * (vouch.robotics.access), fused-sensor provenance (vouch.robotics.fusion), wear
- * and degradation (vouch.robotics.wear), bystander consent (vouch.robotics.consent),
- * teleoperation handoff (vouch.robotics.teleop), operating-domain conformance
- * (vouch.robotics.odd), swarm accountability (vouch.robotics.swarm), safe human
- * handover (vouch.robotics.handover), the regulatory evidence pack
- * (vouch.robotics.conformance across all five built-in profiles), and the VLA
+ * (vouch.profiles.robotics.access), fused-sensor provenance (vouch.profiles.robotics.fusion), wear
+ * and degradation (vouch.profiles.robotics.wear), bystander consent (vouch.profiles.robotics.consent),
+ * teleoperation handoff (vouch.profiles.robotics.teleop), operating-domain conformance
+ * (vouch.profiles.robotics.odd), swarm accountability (vouch.profiles.robotics.swarm), safe human
+ * handover (vouch.profiles.robotics.handover), the regulatory evidence pack
+ * (vouch.profiles.robotics.conformance across all five built-in profiles), and the VLA
  * accountability loop (provenance on load, the pre-actuation scope gate, and the
  * tamper-evident black box). Each mirrors the real credential shapes and the
  * real verification logic, rendered as an on-brand illustration rather than a live
@@ -598,7 +598,7 @@ function DisconnectedEdge() {
         <p className="text-ink-soft leading-relaxed mb-5">
           A disconnected node cannot fetch a live revocation list, so it holds a snapshot synced at last contact. It weighs
           that snapshot&apos;s age against the consequence of the action: a routine beacon tolerates a stale view, a physical
-          maneuver does not. Every ambiguous state fails closed. This mirrors <code className="font-mono text-[0.85em]">vouch.status_list.evaluate_freshness</code>.
+          maneuver does not. Every ambiguous state fails closed. This mirrors <code className="font-mono text-[0.85em]">vouch.status.list.evaluate_freshness</code>.
         </p>
         <div className="eyebrow-faint mb-2">Choose the action and the state of the local snapshot</div>
         <div className={styles.controls}>
@@ -904,7 +904,7 @@ export default function RoboticsDemos() {
             <span className="num">§ I</span>
             <h2>Infrastructure access</h2>
           </div>
-          <p className="eyebrow mb-6">A robot opens a door with a grant the door checks offline · vouch.robotics.access</p>
+          <p className="eyebrow mb-6">A robot opens a door with a grant the door checks offline · vouch.profiles.robotics.access</p>
           <Access />
         </div>
       </section>
@@ -915,7 +915,7 @@ export default function RoboticsDemos() {
             <span className="num">§ II</span>
             <h2>Fused-sensor provenance</h2>
           </div>
-          <p className="eyebrow mb-6">The world model a robot acts on is bound to the frames that made it · vouch.robotics.fusion</p>
+          <p className="eyebrow mb-6">The world model a robot acts on is bound to the frames that made it · vouch.profiles.robotics.fusion</p>
           <Fusion />
         </div>
       </section>
@@ -926,7 +926,7 @@ export default function RoboticsDemos() {
             <span className="num">§ III</span>
             <h2>Wear and degradation</h2>
           </div>
-          <p className="eyebrow mb-6">A worn robot narrows its own envelope, verifiably · vouch.robotics.wear</p>
+          <p className="eyebrow mb-6">A worn robot narrows its own envelope, verifiably · vouch.profiles.robotics.wear</p>
           <Wear />
         </div>
       </section>
@@ -937,7 +937,7 @@ export default function RoboticsDemos() {
             <span className="num">§ IV</span>
             <h2>Bystander consent</h2>
           </div>
-          <p className="eyebrow mb-6">Consent is bound to one capture and cannot be replayed · vouch.robotics.consent</p>
+          <p className="eyebrow mb-6">Consent is bound to one capture and cannot be replayed · vouch.profiles.robotics.consent</p>
           <Consent />
         </div>
       </section>
@@ -948,7 +948,7 @@ export default function RoboticsDemos() {
             <span className="num">§ V</span>
             <h2>Teleoperation handoff</h2>
           </div>
-          <p className="eyebrow mb-6">Who or what was in control of a robot at any moment · vouch.robotics.teleop</p>
+          <p className="eyebrow mb-6">Who or what was in control of a robot at any moment · vouch.profiles.robotics.teleop</p>
           <Teleop />
         </div>
       </section>
@@ -959,7 +959,7 @@ export default function RoboticsDemos() {
             <span className="num">§ VI</span>
             <h2>Operating-domain conformance</h2>
           </div>
-          <p className="eyebrow mb-6">A robot proves it stayed inside its certified domain · vouch.robotics.odd</p>
+          <p className="eyebrow mb-6">A robot proves it stayed inside its certified domain · vouch.profiles.robotics.odd</p>
           <Odd />
         </div>
       </section>
@@ -970,7 +970,7 @@ export default function RoboticsDemos() {
             <span className="num">§ VII</span>
             <h2>Swarm accountability</h2>
           </div>
-          <p className="eyebrow mb-6">A collective action ties to the members that performed it · vouch.robotics.swarm</p>
+          <p className="eyebrow mb-6">A collective action ties to the members that performed it · vouch.profiles.robotics.swarm</p>
           <Swarm />
         </div>
       </section>
@@ -981,7 +981,7 @@ export default function RoboticsDemos() {
             <span className="num">§ VIII</span>
             <h2>Safe human handover</h2>
           </div>
-          <p className="eyebrow mb-6">A robot-to-human release, inside the near-human envelope · vouch.robotics.handover</p>
+          <p className="eyebrow mb-6">A robot-to-human release, inside the near-human envelope · vouch.profiles.robotics.handover</p>
           <Handover />
         </div>
       </section>
@@ -992,7 +992,7 @@ export default function RoboticsDemos() {
             <span className="num">§ IX</span>
             <h2>Disconnected edge, including space</h2>
           </div>
-          <p className="eyebrow mb-6">Revocation that is honest about time, offline · vouch.status_list.evaluate_freshness</p>
+          <p className="eyebrow mb-6">Revocation that is honest about time, offline · vouch.status.list.evaluate_freshness</p>
           <DisconnectedEdge />
         </div>
       </section>
@@ -1003,7 +1003,7 @@ export default function RoboticsDemos() {
             <span className="num">§ X</span>
             <h2>Regulatory evidence pack</h2>
           </div>
-          <p className="eyebrow mb-6">One credential set, five regulations, per-clause verdicts · vouch.robotics.conformance</p>
+          <p className="eyebrow mb-6">One credential set, five regulations, per-clause verdicts · vouch.profiles.robotics.conformance</p>
           <EvidencePack />
         </div>
       </section>
@@ -1014,7 +1014,7 @@ export default function RoboticsDemos() {
             <span className="num">§ XI</span>
             <h2>VLA accountability loop</h2>
           </div>
-          <p className="eyebrow mb-6">Provenance on load, a pre-actuation gate, a tamper-evident black box · vouch.robotics</p>
+          <p className="eyebrow mb-6">Provenance on load, a pre-actuation gate, a tamper-evident black box · vouch.profiles.robotics</p>
           <VlaLoop />
         </div>
       </section>

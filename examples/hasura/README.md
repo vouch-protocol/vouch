@@ -39,14 +39,39 @@ Hasura verifies via Auth Webhook before processing any GraphQL request.
 ### 1. Install
 
 ```bash
-pip install vouch-protocol[server]
+pip install "vouch-protocol[hasura]"
 ```
 
-### 2. Run the Webhook
+### 2. Write the policy and run the webhook
+
+`vouch-policy.json` says who may call. This demo accepts any issuer whose signature verifies, which is for trying things out. For a real deployment list your agents under `trust.issuers` (or pin their keys under `trust.keys`):
+
+```json
+{
+  "version": 1,
+  "target": "hasura",
+  "trust": { "allowAnyIssuer": true },
+  "rules": [
+    { "did": "*", "allow": [{ "action": "hasura.request", "resource": "**" }] }
+  ]
+}
+```
+
+`webhook.py` puts one guard over that policy and serves it at `GET /auth`:
+
+```python
+from vouch.guard import Guard, load_policy
+from vouch.guard.hasura import create_webhook_app
+
+app = create_webhook_app(Guard(load_policy()), resource="http://localhost:8080/v1/graphql")
+app.run(host="127.0.0.1", port=3000)
+```
 
 ```bash
-python -m vouch.integrations.hasura.webhook --port 3000
+python examples/hasura/webhook.py     # port 3000
 ```
+
+Agents sign for the action `hasura.request`, the policy's `target`, and the GraphQL endpoint as the resource. A credential is accepted once, so an agent signs a new one for every request. With several webhook replicas, share the memory of used credentials with `VOUCH_REPLAY_STORE=redis://...`.
 
 ### 3. Configure Hasura
 
@@ -77,7 +102,7 @@ This starts:
 
 | Variable | Description |
 |----------|-------------|
-| `X-Hasura-Role` | Computed from DID + reputation |
+| `X-Hasura-Role` | Computed from the issuer's DID (and its reputation, for issuers the policy lists) |
 | `X-Hasura-User-Id` | Agent's DID |
 | `X-Hasura-Vouch-Reputation` | Agent's reputation score (0-100) |
 | `X-Hasura-Vouch-Intent` | Hash of the stated intent |
@@ -93,12 +118,14 @@ Delegated agent  →  agent_delegated
 Otherwise        →  agent_minimal
 ```
 
+A reputation score is the issuer's own claim, so it gives a role only to an issuer listed in `trust.issuers` or `trust.keys`. Exact DIDs, organisation DIDs and DID prefixes map to roles with `RoleMapping` (`did_roles`, `org_roles`, `org_prefix_roles`).
+
 ---
 
 ## Security Features
 
-✅ **Replay Prevention** - Each token can only be used once  
-✅ **Key Revocation** - Compromised keys can be blocked  
+✅ **Replay Prevention** - Each credential can only be used once  
+✅ **Revocation** - Pass `revocation_registry=` to the guard to block a compromised DID  
 ✅ **Delegation Chains** - Multi-agent workflows with audit trail  
 ✅ **Ed25519 Signatures** - Modern, fast, secure  
 
@@ -115,10 +142,9 @@ agent = vouch.Agent(persist=False)  # a did:key identity, nothing to host
 
 # Sign the intent (every credential names an action, a target and a resource)
 credential = agent.sign({
-    "action": "query_users",
-    "target": "users",
+    "action": "hasura.request",
+    "target": "hasura",
     "resource": "http://localhost:8080/v1/graphql",
-    "query": "...",
 })
 
 # Include in headers

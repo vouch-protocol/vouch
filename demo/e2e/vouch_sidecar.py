@@ -51,7 +51,7 @@ class VouchSidecar:
         }
         params = StdioServerParameters(
             command=sys.executable,
-            args=["-m", "vouch.integrations.mcp.server"],
+            args=["-m", "vouch.servers.mcp_signer"],
             env=child_env,
         )
         self._stack = AsyncExitStack()

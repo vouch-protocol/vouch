@@ -211,19 +211,23 @@ in a package with `"type": "module"`.
 
 Post-quantum signing is built into the sidecar:
 
-**macOS / Linux**
+Turn it on in the sidecar's policy file (`vouch-policy.json`) with
+`signing.hybrid`, then start the sidecar with that policy:
+
+```json
+{
+  "version": 1,
+  "signing": { "hybrid": true }
+}
+```
 
 ```bash
-./vouch-sidecar --hybrid
+vouch-sidecar --did <your DID> --policy vouch-policy.json
 ```
 
-**Windows (PowerShell)**
-
-```powershell
-.\vouch-sidecar.exe --hybrid
-```
-
-All `/sign` requests now produce credentials carrying the proof set. A verifier
+(Your policy also needs the rules that let the sidecar sign, as `vouch onboard`
+writes them. `vouch policy check vouch-policy.json` prints the effective
+policy.) All `/sign` requests now produce credentials carrying the proof set. A verifier
 needs the ML-DSA-44 key to check it: for a did:web identity, host the DID
 document that lists both keys (`vouch did-document --post-quantum` writes it).
 A did:key carries only the Ed25519 key, so a verifier is given the ML-DSA-44
@@ -233,17 +237,22 @@ TypeScript).
 The sidecar signs with the two keys saved in your identity. If the identity is
 locked with a passphrase, the sidecar opens it with `VOUCH_KEY_PASSPHRASE`, or
 asks for the passphrase when you run it in a terminal. A cloud key (`--kms`)
-signs Ed25519 proofs only, so it cannot be combined with `--hybrid`, and
+signs Ed25519 proofs only, so it cannot be combined with `signing.hybrid`, and
 `/sign/hybrid` with a cloud key answers 409. `vouch init`
 creates both keys, the Ed25519 key and the ML-DSA-44 key, and saves them together,
 so the same pair signs on every start and the `#key-2` you publish stays true.
+The sidecar does not add a post-quantum key to an older identity on its own.
 For an identity made before the second key was saved, upgrade the package
-(`pip install -U vouch-protocol`), then run
+(`pip install -U vouch-protocol`), run
 `vouch init --domain <your domain> --add-post-quantum-key` (or
-`--did <your DID>` in place of `--domain`, for any identity). It keeps your
-existing key and adds the new one. The Python sidecar,
-`vouch sidecar --hybrid`, and the TypeScript sidecar, `vouch-sidecar-ts --hybrid`
-(post-quantum support is included), use the same saved keys.
+`--did <your DID>` in place of `--domain`, for any identity), and then set
+`signing.hybrid`. The command keeps your existing key and adds the new one.
+`vouch sidecar` and `vouch-sidecar-ts` only find and start the Go binary, so
+they read the same policy and use the same saved keys.
+
+A policy can also require the proof set from callers with
+`credential.requirePostQuantum`, so a guard refuses a credential that carries
+only the classical proof.
 
 ## Test vector
 
@@ -277,7 +286,7 @@ remains fine for short-lived ephemeral credentials.
 
 | File | Language | Purpose |
 |---|---|---|
-| `vouch/data_integrity_hybrid.py` | Python | Build and verify the proof set |
+| `vouch/crypto/data_integrity_hybrid.py` | Python | Build and verify the proof set |
 | `packages/sdk-ts/src/data-integrity-hybrid.ts` | TypeScript | Same surface |
 | `go-sidecar/signer/data_integrity_hybrid.go` | Go | Same surface, uses Cloudflare CIRCL |
 | `core/vouch-core/src/hybrid.rs` | Rust core | Same surface, feeds the wrapper SDKs and WASM |

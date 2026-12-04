@@ -24,11 +24,12 @@ import os
 import sys
 import urllib.request
 
-from vouch import jcs, keys
-from vouch.audit_trail import AuditTrail
-from vouch.nonce import MemoryNonceTracker
+from vouch.crypto import jcs
+from vouch import keys
+from vouch.accountability.audit_trail import AuditTrail
+from vouch.replay import MemoryNonceTracker
 from vouch.signer import Signer
-from vouch.status_list import StatusList, build_status_list_entry
+from vouch.status.list import StatusList, build_status_list_entry
 from vouch.verifier import Verifier
 
 

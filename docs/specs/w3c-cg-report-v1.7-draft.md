@@ -105,7 +105,7 @@ A verifier MAY keep a verified state and reuse it, for no longer than the log's 
 
 When a log has several problems, the first check that fails decides the error, and every implementation runs the checks in the order of Section 6.1.3.3. The shared vectors are at `test-vectors/did-webvh/vector.json`, and the Python, TypeScript, Go and Rust implementations each run them, matching the code, the text and the entry number of every case.
 
-**Creating a DID.** The Python reference also creates a new `did:webvh` DID for an Ed25519 key (`vouch.did_webvh.create_log`, and `vouch init --webvh` on the command line): one log entry whose `updateKeys` is that key, with `portable: false`, and a state that lists the same key as `<did>#key-1` under `assertionMethod`. The `create` cases in the shared vectors fix its output byte for byte. Later entries (new keys, pre-rotation, deactivation) are made with the Decentralized Identity Foundation's `did:webvh` tools.
+**Creating a DID.** The Python reference also creates a new `did:webvh` DID for an Ed25519 key (`vouch.did.webvh.create_log`, and `vouch init --webvh` on the command line): one log entry whose `updateKeys` is that key, with `portable: false`, and a state that lists the same key as `<did>#key-1` under `assertionMethod`. The `create` cases in the shared vectors fix its output byte for byte. Later entries (new keys, pre-rotation, deactivation) are made with the Decentralized Identity Foundation's `did:webvh` tools.
 
 ---
 
@@ -228,7 +228,7 @@ Delegation links MUST NOT broaden the parent's authority on any dimension. A lin
 
 ### 9.6 Chain-Cascade Revocation
 
-When any link in a delegation chain is revoked, whether through the credential-level BitstringStatusList (`credentialStatus`) or the DID-level `vouch.revocation` registry, every delegation downstream of that link becomes invalid. A verifier that encounters a revoked link MUST reject the chain and all authority derived below that link, reporting `delegation_revoked`.
+When any link in a delegation chain is revoked, whether through the credential-level BitstringStatusList (`credentialStatus`) or the DID-level `vouch.status.registry` registry, every delegation downstream of that link becomes invalid. A verifier that encounters a revoked link MUST reject the chain and all authority derived below that link, reporting `delegation_revoked`.
 
 Key rotation is NOT treated as a cascade trigger. Delegation links SHOULD be issued to a key scoped to the delegation rather than to the issuer's long-lived authentication key, so that routine key rotation does not invalidate active chains. An issuer that prefers bulk revocability MAY instead issue to a long-lived key, accepting that revoking that key invalidates every delegation signed with it.
 

@@ -63,6 +63,19 @@ Data Integrity proof sibling. Human-readable; no opaque envelopes.
 | `credentialStatus` | VC + BitstringStatusList | Optional, for per-credential revocation. Verifiers check it by default. |
 | `proof` | Data Integrity | Sibling object with signature. |
 
+## Lifetime and how a credential travels
+
+A credential's lifetime is a whole number of seconds above zero (the default is
+300). Signing refuses zero, a negative number, or a fraction. A guard accepts a
+credential whose lifetime is at most one hour by default. The cap is
+`credential.maxLifetime` in `vouch-policy.json` and can never be more than 12
+hours.
+
+A guard binds the credential to the exact call it protects: the action, the
+target and the resource are always compared exactly. Each credential it accepts
+is remembered and works once. Over HTTP the credential travels in the
+`Vouch-Credential` header, and a session voucher in `Vouch-Session-Voucher`.
+
 ## The `intent` field
 
 Required. Binds the credential to a specific action on a specific
@@ -174,7 +187,7 @@ trust(t) = initialTrust * exp(-decayLambda * (now - issuedAt_seconds))
 ## Outcome-evidence credential types
 
 Two further types record an agent's track record as evidence rather than a
-mutable score. They ship in the Python SDK as `vouch.accountability`.
+mutable score. They ship in the Python SDK as `vouch.accountability.outcomes`.
 
 - `type: ["VerifiableCredential", "OutcomeCommitmentCredential"]` carries a
   verdict committed before its outcome is known. The subject holds a `commitment`
@@ -186,7 +199,8 @@ mutable score. They ship in the Python SDK as `vouch.accountability`.
   commitment. Signed by the settler (who may differ from the committer), it
   reveals the claim and salt, reproduces the committed digest, and records the
   observed `outcome`. Verification rejects a settlement timestamped before its
-  commitment, so a verdict cannot be backdated.
+  commitment. With a timestamp anchor the verifier has checked, the commitment
+  is also shown to precede the outcome.
 
 See `outcome-evidence.md` for the full flow and code.
 
@@ -245,7 +259,7 @@ Cross-language test vectors at `test-vectors/` in the repo:
 - `test-vectors/data-integrity-eddsa-jcs-2022/` - the `eddsa-jcs-2022` signing input and proofs
 - `test-vectors/proof-set/` - the post-quantum proof set: two separate proofs,
   `eddsa-jcs-2022` and `mldsa44-jcs-2024`, over one credential
-- `test-vectors/hybrid-eddsa-mldsa44/` - the earlier composite
+- `test-vectors/hybrid-eddsa-mldsa44/` - the earlier
   `hybrid-eddsa-mldsa44-jcs-2026` proof, which still verifies
 - `test-vectors/bitstring-status-list/` - BitstringStatusList encoding and the strict profile
 

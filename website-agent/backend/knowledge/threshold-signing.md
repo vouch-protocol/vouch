@@ -6,7 +6,7 @@ without the full private key ever existing whole at any point, not even
 during signing. The resulting signature is a standard Ed25519 signature, so
 it verifies exactly like any other Vouch credential; no new proof type.
 
-This is available in every SDK: Python, TypeScript, Go, JVM, .NET, C, and
+In Python it lives in `vouch.identity.threshold`. This is available in every SDK: Python, TypeScript, Go, JVM, .NET, C, and
 Swift. All seven bind the same audited Rust core (the `frost-ed25519` crate
 from the Zcash Foundation, RFC 9591), so every language produces
 byte-identical results from one implementation, not a separately reviewed
@@ -43,7 +43,7 @@ reimplementation per language.
 ## Generate a threshold identity
 
 ```python
-from vouch import threshold
+from vouch.identity import threshold
 
 generated = threshold.generate_key(min_signers=2, max_signers=3)
 # generated.shares: 3 KeyShare objects, distribute one to each custodian
@@ -59,7 +59,8 @@ ceremony instead calls `commit` / `sign_share` / `aggregate` directly on
 each device, passing commitments and shares over the network.
 
 ```python
-from vouch import Signer, ThresholdSigner
+from vouch import Signer
+from vouch.identity.threshold import ThresholdSigner
 
 threshold_signer = ThresholdSigner(
     generated.shares[:2], generated.group_public_key

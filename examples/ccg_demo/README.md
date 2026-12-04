@@ -9,7 +9,7 @@ outcome.
 ## Install
 
 ```bash
-pip install "vouch-protocol==3.3.0"
+pip install "vouch-protocol>=4.0.0"
 ```
 
 Then, from a checkout of this repository:
@@ -63,7 +63,8 @@ sensitive ones (about 28.8 seconds), then routine ones (about 69.3 seconds).
 |---|---|
 | a1, a2) signed beats on time | ACCEPTED |
 | b) a beat replayed | REJECTED |
-| c) beats delivered out of order | REJECTED |
+| c1) beat 4 delivered before beat 3 | ACCEPTED, beat 3 counts as missed |
+| c2) beat 3 delivered after beat 4 | REJECTED, out of order |
 | d1) a beat after three missed intervals (limit two) | REJECTED, session lapses |
 | d2) a routine action on the last voucher | DENIED, trust has decayed and the voucher expired |
 | d3) an on-time beat after the lapse | REJECTED until the session is reset |

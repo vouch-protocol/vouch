@@ -1,8 +1,8 @@
 # The Vouch robotics evidence pack: a note for assessors
 
 *For compliance, risk, and conformity-assessment readers. This describes what the
-evidence pack is, what it proves, how you verify it yourself, and — just as
-importantly — what it does not prove.*
+evidence pack is, what it proves, how you verify it yourself, and - just as
+importantly - what it does not prove.*
 
 ---
 
@@ -21,16 +21,16 @@ yourself, offline, and get the same answer or you do not.
 The pack is then mapped, clause by clause, onto five regulatory regimes: the
 **EU AI Act** high-risk requirements, **ISO 10218-1/-2**, **ISO/TS 15066**, the
 **EU Machinery Regulation 2023/1230**, and **UL 3300**. The output states, per
-clause, whether the presented evidence satisfies it — or names the exact gap.
+clause, whether the presented evidence satisfies it - or names the exact gap.
 
 ## The six credentials, and what each one attests
 
 | Credential | What it attests | What it cannot tell you |
 |---|---|---|
-| **Robot identity** | This is machine *make / model / serial*, and its software identity key is bound to a specific hardware root (a TPM or secure element) that signed the binding. | That the hardware root itself is genuine — that rests on the silicon vendor's trust chain. |
-| **Model provenance** | The exact vision-language-action model, weights hash, safety policy, and configuration the robot was running. Re-signed on every over-the-air update, forming a chain of what ran when. | Whether the model is *safe* — only which model it was. |
+| **Robot identity** | This is machine *make / model / serial*, and its software identity key is bound to a specific hardware root (a TPM or secure element) that signed the binding. | That the hardware root itself is genuine - that rests on the silicon vendor's trust chain. |
+| **Model provenance** | The exact vision-language-action model, weights hash, safety policy, and configuration the robot was running. Re-signed on every over-the-air update, forming a chain of what ran when. | Whether the model is *safe* - only which model it was. |
 | **Physical capability scope** | The force, speed, near-human speed, zones, and shift windows the robot is permitted. Signed, so the limit is attributable to whoever set it. | That the robot's actuators physically obey it (see "what it does not prove"). |
-| **Safety record** | A tamper-evident, hash-linked ledger of safety events (incidents, near-misses, overrides, envelope breaches), summarised and signed. | That every real-world event was *recorded* — only that recorded entries were not altered or removed. |
+| **Safety record** | A tamper-evident, hash-linked ledger of safety events (incidents, near-misses, overrides, envelope breaches), summarised and signed. | That every real-world event was *recorded* - only that recorded entries were not altered or removed. |
 | **Heartbeat with motion digest** | Over the last interval the robot's actual peak force, speed, near-human speed and zone breaches stayed inside the declared envelope. | Anything about intervals for which no heartbeat was produced. |
 | **Perception provenance** | The sensor frames the robot acted on, bound by hash to the robot's key and hash-linked in sequence. | That the sensors were not physically spoofed upstream of capture. |
 
@@ -39,16 +39,16 @@ clause, whether the presented evidence satisfies it — or names the exact gap.
 No account, no vendor portal, no network call to us. Everything below runs on
 your own machine against the artifact you were given.
 
-1. **Get the artifact.** The pack is JSON — six credentials plus one signed
+1. **Get the artifact.** The pack is JSON - six credentials plus one signed
    conformance attestation per regime.
 2. **Install the open-source reference implementation.** `pip install
    vouch-protocol` (or use the TypeScript, Go, Rust, C, Swift, JVM, .NET or C++
-   implementations — all reproduce identical results byte for byte).
+   implementations - all reproduce identical results byte for byte).
 3. **Check each signature** against the issuer's published public key. The
    format is the W3C Verifiable Credentials Data Integrity standard with the
-   `eddsa-jcs-2022` cryptosuite — not a Vouch-proprietary format.
+   `eddsa-jcs-2022` cryptosuite - not a Vouch-proprietary format.
 4. **Re-run the conformance check** yourself: `check_conformance(credentials,
-   "eu-ai-act-high-risk")`. You get a deterministic report — same inputs, same
+   "eu-ai-act-high-risk")`. You get a deterministic report - same inputs, same
    output, on any implementation.
 5. **Verify the assessor's attestation**, which binds the full report by
    cryptographic digest. Alter one character of the embedded report and
@@ -100,7 +100,7 @@ signed attestations (5 profiles):
 ```
 
 Three things worth noticing. The tool **names the specific open clause** rather
-than failing silently — a missing motion digest is reported as the ISO/TS 15066
+than failing silently - a missing motion digest is reported as the ISO/TS 15066
 continuous-monitoring clause, and missing perception provenance as the UL 3300
 sensing-integrity clause. `reportDigest` binds each attestation to one exact
 report; a later edit to the report invalidates it.
@@ -134,7 +134,7 @@ Stated plainly, because an overstated claim here would be worse than no claim.
   not independently witnessed.
 - **A signature says nothing about the truthfulness of the signer.** If a robot
   is compromised, or an operator signs false data, the credential faithfully
-  records that false claim — attributably. The value is that the claim is
+  records that false claim - attributably. The value is that the claim is
   non-repudiable and traceable to a key, not that it is true.
 - **Absence of evidence is not covered.** The ledger proves recorded entries
   were not tampered with. It cannot prove nothing was omitted before recording.

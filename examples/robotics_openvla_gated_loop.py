@@ -68,7 +68,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     BlackBoxLog,
     PhysicalAction,
     build_physical_scope_credential,
@@ -528,7 +528,7 @@ def load_model_with_provenance(robot, robot_did, public_key, *, weights_hash, co
         config=config,
         version="7b",
     )
-    ok, subject = verify_provenance_attestation(attestation, public_key, config=config)
+    ok, subject = verify_provenance_attestation(attestation, {robot_did: public_key}, config=config)
     return ok, attestation, subject
 
 

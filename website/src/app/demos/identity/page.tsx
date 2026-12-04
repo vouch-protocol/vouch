@@ -25,9 +25,9 @@ export default function IdentityDemosPage() {
           </p>
           <p className="footnote mt-5">
             Every verdict here mirrors the shipped SDK modules
-            {' '}<code className="font-mono text-[0.85em]">vouch.fleet</code>,
-            {' '}<code className="font-mono text-[0.85em]">vouch.recovery</code>, and
-            {' '}<code className="font-mono text-[0.85em]">vouch.threshold</code>. Available in every SDK: Python,
+            {' '}<code className="font-mono text-[0.85em]">vouch.identity.fleet</code>,
+            {' '}<code className="font-mono text-[0.85em]">vouch.identity.recovery</code>, and
+            {' '}<code className="font-mono text-[0.85em]">vouch.identity.threshold</code>. Available in every SDK: Python,
             TypeScript, Go, JVM, .NET, C, and Swift.
           </p>
         </div>

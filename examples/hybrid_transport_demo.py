@@ -10,7 +10,7 @@ Demonstrates the modular, DID-addressed transport layer:
      to standard DNS/IP + HTTP when the peer is not on the UDNA overlay.
   4. The signed payload is preserved byte-for-byte across the transition.
 
-The Sirraya UDNA SDK (``pip install vouch-protocol[udna]``, import ``udna_sdk``)
+The Sirraya UDNA SDK (``pip install vouch-protocol[transport]``, import ``udna_sdk``)
 is optional. In production it provides DID/address creation and the Noise
 handshake + ChaCha20-Poly1305 crypto, while a pluggable ``UdnaChannel`` moves
 the bytes (the SDK ships no production wire transport). To keep this demo
@@ -25,7 +25,7 @@ import asyncio
 import json
 
 from vouch import Signer, generate_identity
-from vouch.transport import TransportManager, UdnaTransport, build_envelope
+from vouch.profiles.transport import TransportManager, UdnaTransport, build_envelope
 
 
 class DemoUdnaNode:

@@ -2,7 +2,7 @@
 Hardware-seam demo: trust decisions driven by (simulated) sensors.
 
 The disconnected-edge trust predicates consume measurements — a range, a clock, a
-network epoch, a position, an integrity reading. `vouch.robotics.hardware` is the
+network epoch, a position, an integrity reading. `vouch.profiles.robotics.hardware` is the
 seam where real devices supply those; this demo drives the whole flow through the
 reference `Simulated*` implementations, so you can see how a platform's drivers
 feed the trust logic without touching it. Swap any `Simulated*` object for a real
@@ -23,8 +23,8 @@ import contextlib
 import socket
 
 from vouch import Signer, generate_identity
-from vouch.status_list import CONSEQUENCE_CRITICAL
-from vouch.robotics import (
+from vouch.status.list import CONSEQUENCE_CRITICAL
+from vouch.profiles.robotics import (
     SimulatedClock,
     SimulatedEpochSource,
     SimulatedIntegrityMonitor,
@@ -108,23 +108,31 @@ def main() -> None:
     # A also attests its clock quality and its key-store integrity (from its own
     # hardware) while it can; B will judge these offline.
     a_clock = capture_time_quality(
-        a, clock=SimulatedClock("gnss", since_discipline_s=8.0, uncertainty_s=0.4)
+        a,
+        clock=SimulatedClock("gnss", since_discipline_s=8.0, uncertainty_s=0.4),
+        epoch_source=epoch,
     )
     a_integrity = capture_integrity_risk(
-        a, monitor=SimulatedIntegrityMonitor(0.12, {"doseRad": 180, "seu": 0})
+        a,
+        monitor=SimulatedIntegrityMonitor(0.12, {"doseRad": 180, "seu": 0}),
+        epoch_source=epoch,
     )
     print("  A attested its time-quality (GNSS, 0.4s) and integrity risk (0.12)")
 
     # ----------------------------------------------------------------------- #
     _rule("Phase 2: DISCONNECTED - B decides whether to trust A, offline")
     # ----------------------------------------------------------------------- #
+    # B's replay cache: every nonce it has accepted in this disconnected period.
+    seen_nonces: set = set()
     with network_disabled():
         # 2a. Freshness: is A's proof of recent contact fresh enough for a maneuver?
         ok_fresh, _ = verify_freshness_token(
             a_freshness,
-            anchors[relay.get_did()],
+            anchors,
             verifier_epoch=epoch.current_epoch(),
             tier=CONSEQUENCE_CRITICAL,
+            expected_subject=a.get_did(),
+            seen_nonces=seen_nonces,
         )
         print(f"  [freshness] A contacted a relay this epoch: fresh_enough={ok_fresh}")
 
@@ -137,9 +145,7 @@ def main() -> None:
             range_sensor=b_radio,
             tolerance_m=1.0,
         )
-        ok_present, _ = verify_presence_live(
-            att, b_kp.public_key_jwk, nav=b_nav, expected_nonce="maneuver-42"
-        )
+        ok_present, _ = verify_presence_live(att, anchors, nav=b_nav, expected_nonce="maneuver-42")
         print(f"  [presence] B's measured range matches A's claimed position: {ok_present}")
 
         # An imposter at the wrong location: B's radio would read a different range.
@@ -152,7 +158,7 @@ def main() -> None:
             range_sensor=b_radio_spoof,
             tolerance_m=1.0,
         )
-        ok_spoof, _ = verify_presence_live(att_spoof, b_kp.public_key_jwk, nav=b_nav)
+        ok_spoof, _ = verify_presence_live(att_spoof, anchors, nav=b_nav, expected_nonce="x")
         print(f"  [presence] an imposter 480 m away claiming A's spot: accepted={ok_spoof}")
 
         # 2c. Proof of location by triangulation: three observers range A.
@@ -183,17 +189,19 @@ def main() -> None:
                 nonce="tri-42",
                 epoch_source=epoch,
             )
-            key = anchors[signer_obs.get_did()]
-            ok, sub = verify_range_observation(o, key)
+            ok, sub = verify_range_observation(o, anchors)
             if ok:
-                subjects.append(sub)
+                # The predicate counts the verified signer, never a name in the body.
+                subjects.append((sub["observer"], sub))
         confirmed = location_confirmed(subjects, A_POSITION, tolerance_m=2.0, threshold=2)
         print(
             f"  [location] {len(subjects)} signed observations, position confirmed (>=2): {confirmed}"
         )
 
         # 2d. Time quality: is A's clock good enough to trust its time-bound claims?
-        _, tq = verify_time_quality_attestation(a_clock, anchors[a.get_did()])
+        _, tq = verify_time_quality_attestation(
+            a_clock, anchors, verifier_epoch=epoch.current_epoch(), seen_nonces=seen_nonces
+        )
         ok_time = time_quality_permits(tq, tier=CONSEQUENCE_CRITICAL)
         print(
             f"  [time] A's attested clock uncertainty {tq['uncertaintyS']}s ok for critical: {ok_time}"
@@ -215,7 +223,9 @@ def main() -> None:
         print(f"  [kinematics] A's current position reachable at <=8 m/s in 10 s: {reachable}")
 
         # 2f. Integrity: what authority does A's key-store integrity justify?
-        _, isub = verify_integrity_risk_attestation(a_integrity, anchors[a.get_did()])
+        _, isub = verify_integrity_risk_attestation(
+            a_integrity, anchors, verifier_epoch=epoch.current_epoch(), seen_nonces=seen_nonces
+        )
         level = integrity_authority_level(isub["cumulativeRisk"])
         print(
             f"  [integrity] A's cumulative risk {isub['cumulativeRisk']} -> authority level '{level}'"

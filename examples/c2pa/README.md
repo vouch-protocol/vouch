@@ -74,7 +74,7 @@ python c2pa_signing_example.py test.jpg --key leaf.key --cert chain.pem
 ## Using with Vouch Protocol's Media Module
 
 ```python
-from vouch.media.c2pa import MediaSigner, VouchIdentity
+from vouch.profiles.media.c2pa import MediaSigner, VouchIdentity
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 # Create identity
@@ -96,6 +96,15 @@ result = signer.sign_image("photo.jpg", "photo_signed.jpg")
 print(f"Signed: {result.output_path}")
 ```
 
+The identity the signer attaches is version 2. It covers the DID, display name,
+email, tier, dates, what the image shows, the certificate that signed the C2PA
+claim, the manifest title and the claim generator, so an identity copied into
+another manifest reads as unverified. When you verify (`vouch media verify
+--c2pa`), the result lists `unverified_fields`, the manifest fields no identity
+covers (the signing time, for a version 2 identity). Only manifests embedded in
+the file are read, and nothing is fetched: a file whose manifest is stored at a
+URL is refused. Audio signing needs a certificate chain and an Ed25519 key too.
+
 ## Verification with Adobe
 
 Upload signed images to [contentcredentials.org/verify](https://contentcredentials.org/verify) to verify they are properly formatted.
@@ -104,3 +113,15 @@ Upload signed images to [contentcredentials.org/verify](https://contentcredentia
 
 - [C2PA Specification](https://c2pa.org/specifications/)
 - [Vouch Protocol Documentation](https://github.com/vouch-protocol/vouch)
+
+## Verifying with trust anchors
+
+Nothing is trusted by default. A manifest whose signing certificate chains to no authority you named is refused (`signingCredential.untrusted`), even when its signature and hashes check out. To check manifests from real cameras and editing tools, pass the PEM file of the C2PA trust list. For local testing, sign with the throwaway certificate and keep its test CA:
+
+```bash
+vouch media sign photo.jpg --c2pa --save-test-ca test-ca.pem -o photo_signed.jpg
+vouch media verify photo_signed.jpg --c2pa                                  # refused: no trusted CA
+vouch media verify photo_signed.jpg --c2pa --trust-anchors test-ca.pem      # trusted
+```
+
+In Python, `MediaVerifier(trust_anchors=open("test-ca.pem").read()).verify_image("photo_signed.jpg")` does the same. Never trust the test CA outside local tests.

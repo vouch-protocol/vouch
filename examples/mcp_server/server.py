@@ -2,15 +2,13 @@
 """A Vouch-protected MCP server.
 
 An ordinary filesystem MCP server. The only thing that makes it Vouch-protected
-is the import on the next line: ``vouch.mcp.FastMCP`` protects every tool it
+is the import on the next line: ``vouch.guard.mcp.FastMCP`` protects every tool it
 registers, so each call must arrive with a Vouch Credential that verifies and
-that Shield permits, before the tool body runs.
+that the policy's rules permit, before the tool body runs.
 
 Run:
     VOUCH_FS_ROOT=/tmp/vouch-demo \\
-    VOUCH_RULES=examples/mcp_server/rules.yaml \\
-    VOUCH_TRUSTED_ISSUERS=did:key:z6Mk... \\
-    VOUCH_TARGET=files \\
+    VOUCH_POLICY=examples/mcp_server/vouch-policy.json \\
     python3 examples/mcp_server/server.py
 
 See README.md for the 30-second setup.
@@ -22,7 +20,7 @@ import os
 import sys
 from pathlib import Path
 
-from vouch.mcp import FastMCP  # the one line that protects everything below
+from vouch.guard.mcp import FastMCP  # the one line that guards everything below
 
 mcp = FastMCP("files")
 
@@ -32,7 +30,7 @@ _ROOT = Path(os.getenv("VOUCH_FS_ROOT", "")).expanduser()
 def _resolve(path: str) -> Path:
     """Resolve a relative path inside the configured root, or refuse.
 
-    Shield already rejects `..` traversal in the *policy* string. This is the
+    The rules already reject `..` traversal in the *policy* string. This is the
     second half of the job: policy matching is lexical, so it cannot see a
     symlink pointing out of the root. Both checks are needed, and neither
     replaces the other.

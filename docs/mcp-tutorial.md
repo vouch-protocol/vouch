@@ -160,10 +160,10 @@ import json
 import os
 
 # Import Vouch
-from vouch import resolve_signer
+from vouch.autosign import resolve_signer
 
-# Load the identity `vouch init` saved (or VOUCH_PRIVATE_KEY and VOUCH_DID,
-# when both are set)
+# Load the identity `vouch init` saved (or the key VOUCH_KEY names, signing
+# as VOUCH_DID)
 signer = resolve_signer()
 VOUCH_DID = signer.did if signer else None
 if signer:
@@ -319,28 +319,26 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send_email
 Vouch includes a ready-to-use MCP server. Just run:
 
 ```bash
-pip install "vouch-protocol[mcp]"
+pip install "vouch-protocol[mcp-signer]"
 ```
 
-The built-in server signs only what its rules allow, and it signs nothing until
-you point `VOUCH_RULES` at a rules file. The [MCP Quickstart](./mcp-quickstart.md)
-has a minimal one. Then configure Claude Desktop to use it:
+The built-in server signs only what its policy's rules allow, and it will not
+start without a policy file. The [MCP Quickstart](./mcp-quickstart.md) has a
+minimal `vouch-policy.json`. Then configure Claude Desktop to use it:
 
 ```json
 {
  "mcpServers": {
   "vouch": {
-   "command": "vouch-mcp",
-   "env": {
-    "VOUCH_RULES": "/path/to/rules.json"
-   }
+   "command": "vouch-mcp-signer",
+   "args": ["--policy", "/path/to/vouch-policy.json"]
   }
  }
 }
 ```
 
-It signs as the identity `vouch init` saved. To use another, add `VOUCH_DID` and
-`VOUCH_PRIVATE_KEY` to `env`.
+It signs as the identity `vouch init` saved. To use another, add an `env` block
+with `VOUCH_DID` and `VOUCH_KEY`.
 
 The built-in server exposes far more than `sign` / `verify`. Beyond issuing and
 verifying credentials, your agent gets tools for the whole trust lifecycle:
@@ -350,7 +348,7 @@ verifying credentials, your agent gets tools for the whole trust lifecycle:
 | `scan` | catch a leaked private key in text before it crosses a boundary |
 | `decode_did` | confirm a peer's key algorithm before trusting it |
 | `delegate` | hand a worker agent one narrowed capability (Spec §9.3) |
-| `check_action` | gate a tool call on the agent's capabilities (Shield) |
+| `check_action` | decide whether a DID may take an action under the policy's rules |
 | `check_trust` | recompute a session's decayed trust before a high-stakes act |
 | `disclose_ai_origin` | sign a verifiable AI-origin claim over your output |
 | `reputation` | score an agent from its history of signed outcomes |

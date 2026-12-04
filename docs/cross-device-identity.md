@@ -26,7 +26,7 @@ Each device mints its own key. The root delegates a scope to that device's DID.
 The root never sees the device's private key.
 
 ```python
-from vouch import enroll_device
+from vouch.identity.fleet import enroll_device
 
 phone = Agent()  # a did:key minted on the phone
 grant = enroll_device(
@@ -44,7 +44,7 @@ The device signs actions with its own key, chained under the grant. A verifier
 checks the whole chain back to the trusted root.
 
 ```python
-from vouch import verify_delegated_chain
+from vouch.identity.fleet import verify_delegated_chain
 
 action = phone.sign(
     action="charge",
@@ -77,7 +77,7 @@ Track devices with a `DeviceRegistry` and revoke one when it is lost. Its action
 stop verifying; other devices are unaffected.
 
 ```python
-from vouch import DeviceRegistry
+from vouch.identity.fleet import DeviceRegistry
 
 registry = DeviceRegistry()
 registry.enroll(phone.did, grant)
@@ -104,7 +104,7 @@ any further keys, such as the ML-DSA-44 post-quantum key in `#key-2`, plus a
 check value. Shares start with `vouch-recovery-2:`.
 
 ```python
-from vouch import split_identity, recover_identity
+from vouch.identity.recovery import split_identity, recover_identity
 from vouch.keys import KeyManager
 
 keys = KeyManager().load_identity("did:web:root.example", password)

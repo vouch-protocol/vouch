@@ -23,12 +23,12 @@ export default function DemosPage() {
           </p>
           <p className="footnote mt-5">
             Every verdict here mirrors the shipped SDK modules
-            {' '}<code className="font-mono text-[0.85em]">vouch.reasoning</code>,
-            {' '}<code className="font-mono text-[0.85em]">vouch.deliberation</code>,
-            {' '}<code className="font-mono text-[0.85em]">vouch.caveats</code>,
-            {' '}<code className="font-mono text-[0.85em]">vouch.provenance</code>,
-            {' '}<code className="font-mono text-[0.85em]">vouch.transparency</code>, and
-            {' '}<code className="font-mono text-[0.85em]">vouch.authority_state</code>. Disclosed as PAD-043, PAD-045, PAD-085, and PAD-086.
+            {' '}<code className="font-mono text-[0.85em]">vouch.profiles.reasoning</code>,
+            {' '}<code className="font-mono text-[0.85em]">vouch.profiles.reasoning.deliberation</code>,
+            {' '}<code className="font-mono text-[0.85em]">vouch.profiles.reasoning.caveats</code>,
+            {' '}<code className="font-mono text-[0.85em]">vouch.profiles.media.provenance</code>,
+            {' '}<code className="font-mono text-[0.85em]">vouch.accountability.transparency</code>, and
+            {' '}<code className="font-mono text-[0.85em]">vouch.status.authority</code>. Disclosed as PAD-043, PAD-045, PAD-085, and PAD-086.
           </p>
         </div>
       </section>

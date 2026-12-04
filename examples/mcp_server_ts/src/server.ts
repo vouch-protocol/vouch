@@ -8,18 +8,19 @@
  * call arrives with a Vouch Credential that verifies, comes from a trusted
  * issuer, authorises that exact call, and passes Shield.
  *
- * Run:
+ * Run (python3 examples/mcp_server/setup_demo.py writes the policy):
  *   VOUCH_FS_ROOT=/tmp/vouch-demo \
- *   VOUCH_RULES=/tmp/vouch-demo/rules.yaml \
- *   VOUCH_TRUSTED_ISSUERS=did:key:z6Mk... \
- *   VOUCH_TARGET=files \
+ *   VOUCH_POLICY=/tmp/vouch-demo/vouch-policy.json \
  *   npm start
+ *
+ * The policy file says who may call (trust), the target ("files") and what
+ * each caller may do (rules).
  */
 
 import { readFileSync, readdirSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
 
-import { McpServer } from '@vouch-protocol-official/mcp';
+import { McpServer } from '@vouch-protocol-official/mcp-guard';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 

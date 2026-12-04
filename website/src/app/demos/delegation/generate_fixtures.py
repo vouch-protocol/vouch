@@ -20,7 +20,8 @@ import json
 import pathlib
 from datetime import datetime, timedelta, timezone
 
-from vouch import Signer, data_integrity, generate_identity, grant_chain, grant_digest, multikey, vc
+from vouch import Signer, generate_identity, grant_chain, grant_digest, credential as vc
+from vouch.crypto import data_integrity, multikey
 
 CALENDAR = "https://calendar.example.com/alice"
 T0 = datetime(2026, 11, 10, 17, 0, 0, tzinfo=timezone.utc)  # fake clock

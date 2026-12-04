@@ -12,10 +12,11 @@ install commands and links below. They are current.
 
 ## Install
 
-- Python: `pip install vouch-protocol`
+- Python: `pip install vouch-protocol` (add an extra for what you use, for example `pip install "vouch-protocol[langchain]"`, `[mcp]`, `[fastapi]`, `[validator]` or `[media-server]`)
 - Browser and Node.js (WebAssembly): `npm install @vouch-protocol-official/core-wasm`
 - .NET: `dotnet add package VouchProtocol.Core`
-- Go: `go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest`
+- Go, and the one signing sidecar for every language: `go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest` (or the container image `ghcr.io/vouch-protocol/sidecar`)
+- TypeScript: `npm install @vouch-protocol-official/sdk` (and `@vouch-protocol-official/mcp-guard` to protect an MCP server)
 - Swift (iOS and macOS): add the `VouchCore` Swift package
 - JVM (Java and Kotlin): the `io.github.vouch-protocol:vouch-core` Gradle module
 - C and C++: the C bindings shipped with the core (header plus prebuilt library)
@@ -26,11 +27,24 @@ test vectors, so output is byte-identical across languages.
 
 ## MCP server (for Cursor, Claude Desktop, and any MCP client)
 
-Vouch ships a standalone Model Context Protocol server. Point your MCP client at
-the `vouch-mcp` command (it comes with `pip install vouch-protocol`). It exposes
+Vouch ships a standalone Model Context Protocol signer. Point your MCP client at
+the `vouch-mcp-signer` command (`pip install vouch-mcp-signer`, the same as
+`pip install "vouch-protocol[mcp-signer]"`). It exposes
 tools to create an identity, sign and verify credentials, scan for leaked keys,
 and decode DIDs, with no extra setup. This is the fastest way for an agent in
 Cursor or Claude Desktop to use Vouch directly.
+
+## Protecting a tool or an endpoint
+
+Every guard (MCP server, FastAPI route, Hasura webhook, OpenAI tool call, A2A
+agent card) runs one engine, `vouch.guard.Guard`, and reads one policy file,
+`vouch-policy.json`. `vouch policy init` writes a starter and `vouch policy check`
+validates it. A signing key is named by the one setting `VOUCH_KEY` (a key file,
+`keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, the key inline, or
+`ephemeral`), and `vouch init` saves one in `~/.vouch/keys` otherwise.
+
+To sign every tool call an agent makes: `from vouch import sign_tools`, then
+`sign_tools([your_tool, ...])`.
 
 ## Core idea, in three steps
 

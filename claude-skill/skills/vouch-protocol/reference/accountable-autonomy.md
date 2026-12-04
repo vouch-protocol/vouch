@@ -7,7 +7,7 @@ accountable-autonomy runtime adds five Python SDK modules that do, each an
 ordinary `eddsa-jcs-2022` Verifiable Credential so it verifies across the
 language SDKs.
 
-## Reasoned Action Proofs (`vouch.reasoning`)
+## Reasoned Action Proofs (`vouch.profiles.reasoning`)
 
 The agent states *why* before it acts, ties each reason to a real artifact by its
 hash, and escrows the justification before executing. An auditor can then prove
@@ -17,7 +17,7 @@ digest), and that it was committed before execution.
 
 ```python
 from vouch import Signer, generate_identity
-from vouch.reasoning import (
+from vouch.profiles.reasoning import (
     build_justification, evidence_anchor, sign_reasoned_action,
     verify_reasoned_action, verify_justification, LocalEscrow, justification_digest,
 )
@@ -33,7 +33,7 @@ good, reason = verify_justification(just, subject, resolver={"msg:1": {"text": "
 Structured reasons: `justification_digest_mismatch`, `evidence_unresolved`,
 `evidence_hash_mismatch`, `escrow_after_execution`.
 
-## Proof of Deliberation (`vouch.deliberation`)
+## Proof of Deliberation (`vouch.profiles.reasoning.deliberation`)
 
 A reversible action runs instantly. An irreversible one (wire funds, delete
 without backup, publish, actuate) must commit and broadcast a signed intent with
@@ -43,7 +43,7 @@ cannot shorten the window (the verifier checks the elapse) and cannot clear its
 own veto (the veto authority is a separate DID).
 
 ```python
-from vouch.deliberation import (
+from vouch.profiles.reasoning.deliberation import (
     commit_intent, execute, veto_intent, check_execution, CLASS_IRREVERSIBLE_FINANCIAL,
 )
 
@@ -57,7 +57,7 @@ reason = check_execution(ex, intent, k.public_key_jwk)   # None, or challenge_wi
 Structured reasons: `challenge_window_not_elapsed`, `vetoed`, `intent_mismatch`,
 `unauthorized_executor`.
 
-## Executable Caveats (`vouch.caveats`)
+## Executable Caveats (`vouch.profiles.reasoning.caveats`)
 
 Delegation narrows static fields (action, target, resource, time, rate). Caveats
 add live conditions ("only for shipped orders", "under the lifetime spend",
@@ -68,11 +68,16 @@ caveat. A standard caveat library evaluates identically across languages; a
 custom module-hash caveat is the escape hatch.
 
 ```python
-from vouch.caveats import build_capability, verify_capability, flag_true, value_ceiling
+from vouch import Signer
+from vouch.identity.root_of_trust import generate_did_key_identity
+from vouch.profiles.reasoning.caveats import build_capability, verify_capability, flag_true, value_ceiling
+
+ceo, mgr, worker = (Signer.from_keypair(generate_did_key_identity()) for _ in range(3))
+keys = {}   # a did:key issuer needs no lookup: its key is in the DID
 
 link1 = build_capability(ceo, to=mgr.get_did(), attenuation={"action": "refund"},
                          caveats=[flag_true("shipped-only", field="shipped")])
-link2 = build_capability(mgr, to=agent.get_did(), attenuation={"action": "refund", "resource": "usd:<=200"},
+link2 = build_capability(mgr, to=worker.get_did(), attenuation={"action": "refund", "resource": "usd:<=200"},
                          caveats=[value_ceiling("under-200", field="amount", limit=200)], parent=link1)
 context = {"action": "refund", "resource": "usd:<=200", "shipped": True, "amount": 120}
 reason = verify_capability([link1, link2], keys.get, context, root_issuer=ceo.get_did())
@@ -98,7 +103,7 @@ Structured reasons: `caveat_denied:<id>`, `outside_capability:<dimension>`,
 `context_missing:<dimension>`, `caveat_malformed`, `capability_malformed`, `unrooted_capability`, `broken_chain`,
 `verifier_budget_exceeded` (only when the caller sets `max_caveats`).
 
-## Inference Provenance (`vouch.provenance`)
+## Inference Provenance (`vouch.profiles.media.provenance`)
 
 Binds an output to a fingerprint of the model weights and a Merkle root over the
 context it was grounded in, plus the sampler settings. An auditor can re-fetch
@@ -106,7 +111,9 @@ the sources to reproduce the context root (catching a fabricated or substituted
 context) and re-run the model on the same seed to byte-compare the output.
 
 ```python
-from vouch.provenance import sign_inference_provenance, verify_context, check_replay, weights_hash
+from vouch.profiles.media.provenance import (
+    sign_inference_provenance, verify_inference_provenance, verify_context, check_replay, weights_hash,
+)
 
 cred = sign_inference_provenance(agent, output={"action": "approve_refund"},
                                  model_weights_hash=weights_hash(b"...weights..."),
@@ -118,7 +125,7 @@ good, reason = verify_context([{"source": "policy://refunds", "text": "..."}], s
 
 Structured reasons: `context_root_mismatch`, `output_mismatch`, `weights_mismatch`.
 
-## Action Transparency (`vouch.transparency`)
+## Action Transparency (`vouch.accountability.transparency`)
 
 Consequential actions are submitted to an append-only RFC 6962 Merkle log that
 signs its size and root as a Signed Tree Head. A verifier can demand an inclusion
@@ -128,13 +135,15 @@ omit an action or rewrite history, and comparing tree heads across observers
 catches a split view.
 
 ```python
-from vouch.transparency import TransparencyLog, sign_tree_head, check_inclusion, check_consistency
+from vouch.accountability.transparency import TransparencyLog, sign_tree_head, check_inclusion, check_consistency
 
+log_operator = Signer.from_keypair(generate_did_key_identity())
+log_keys = log_operator   # its public key is what a verifier pins for this log
 log = TransparencyLog()
 i = log.append({"agent": "did:web:a", "action": "transfer_funds", "amount": "usd:5000"})
-sth = sign_tree_head(log_operator, log)
+sth = sign_tree_head(log_operator, log, log_id="https://log.example.com/actions")   # each log has its own name
 reason = check_inclusion({"agent": "did:web:a", "action": "transfer_funds", "amount": "usd:5000"},
-                         i, sth, log.inclusion_proof(i), log_public_key=log_keys.public_key_jwk)
+                         i, sth, log.inclusion_proof(i), log_public_key=log_keys.get_public_key_multikey())
 ```
 
 Structured reasons: `inclusion_failed`, `consistency_failed`, `tree_shrank`,
@@ -148,7 +157,7 @@ unhidable even for a misaligned agent: it must state a reason on the record
 authority that cannot be broadened (caveats), against a decision that is
 reproducible (provenance), in front of a public append-only log (transparency).
 
-## Event-Triggered Intent Recheck (`vouch.reasoning` / `vouch.intent_recheck`)
+## Event-Triggered Intent Recheck (`vouch.profiles.reasoning` / `vouch.heartbeat.intent`)
 
 A heartbeat proves an agent is still running. It does not prove the agent still
 means to do what it is about to do. A session renews on a fixed interval, so
@@ -178,20 +187,32 @@ checks, in order:
    `intent_seal_expired`).
 
 ```python
-from vouch.intent_recheck import reseal_intent, verify_intent_freshness, TIER_HIGH
-from vouch.reasoning import LocalEscrow
+from datetime import datetime, timedelta, timezone
+from vouch import Signer
+from vouch.identity.root_of_trust import generate_did_key_identity
+from vouch.profiles.reasoning import reseal_intent, LocalEscrow, evidence_anchor
+from vouch.heartbeat.intent import verify_intent_freshness, TIER_HIGH
 
-escrow = LocalEscrow(escrow_signer)   # the witness the verifier trusts
-cred = reseal_intent(agent_signer, intent=intent, anchors=[anchor],
+agent = Signer.from_keypair(generate_did_key_identity())
+escrow_signer = Signer.from_keypair(generate_did_key_identity())   # the witness the verifier trusts
+escrow = LocalEscrow(escrow_signer)
+
+intent = {"action": "transfer_funds", "target": "account:9911", "resource": "/v1/xfer"}
+anchor = evidence_anchor("user asked", ref="msg:1",
+                         evidence={"text": "move $500 to savings"}, anchor_type="user_message")
+
+last_pulse = (datetime.now(timezone.utc) - timedelta(seconds=30)).strftime("%Y-%m-%dT%H:%M:%SZ")  # the last heartbeat time, as a string ending in Z
+
+cred = reseal_intent(agent, intent=intent, anchors=[anchor],
                      commitment_level=TIER_HIGH, escrow=escrow)
 
 reason = verify_intent_freshness(cred, TIER_HIGH, last_pulse,
-                                 escrow_public_key=escrow_public_key)
-# None when fresh, else a stable reason such as "intent_seal_missing:tier=3"
+                                 escrow_public_key=escrow_signer.get_public_key_multikey())
+# reason is None when fresh, else a stable reason such as "intent_seal_missing:tier=3"
 ```
 
 `now=` and `clock_skew_seconds=` (0 to 120) set the verifier's clock. This
-checks the escrow receipt; `vouch.reasoning.check_reasoned_action` checks the
+checks the escrow receipt; `vouch.profiles.reasoning.check_reasoned_action` checks the
 agent's own proof. Routine, low-consequence actions are unaffected. The
 recheck reuses `eddsa-jcs-2022` signing and composes with the Reasoned Action
 Proofs and the Heartbeat Protocol, adding no new cryptography. It is the

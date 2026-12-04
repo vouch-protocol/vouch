@@ -4,10 +4,10 @@ The same one-line integration as `examples/mcp_server/`, on a resource that is
 not a file path.
 
 ```python
-from vouch.mcp import FastMCP          # was: from mcp.server.fastmcp import FastMCP
+from vouch.guard.mcp import FastMCP          # was: from mcp.server.fastmcp import FastMCP
 ```
 
-This example exists to show that `vouch.mcp.FastMCP` does not know or care what
+This example exists to show that `vouch.guard.mcp.FastMCP` does not know or care what
 a resource is. Here the policy unit is a **table name**:
 
 ```python
@@ -31,14 +31,12 @@ any run of characters within it. The `.` is a literal character, not a wildcard.
 ```bash
 pip install "vouch-protocol[mcp]"
 
-export VOUCH_RULES="examples/mcp_server_sqlite/rules.yaml"
-export VOUCH_TRUSTED_ISSUERS="did:key:z6Mk..."
-export VOUCH_TARGET="sqlite"
+export VOUCH_POLICY="examples/mcp_server_sqlite/vouch-policy.json"
 
 python3 examples/mcp_server_sqlite/server.py
 ```
 
-Edit `rules.yaml` to name your agent's DID first. `setup_demo.py` in the
+Edit `vouch-policy.json` to name your agent's DID first. `setup_demo.py` in the
 filesystem example mints one if you need it.
 
 ## One thing worth noticing

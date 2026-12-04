@@ -20,12 +20,12 @@ loudly**. Signing should not be the model's job.
 `vouch.autosign` signs the call in Python, *before* the tool body runs. There is
 nothing for the model to remember. Three tiers, smallest effort first.
 
-### Tier 1 - `protect([...])` (one line)
+### Tier 1 - `sign_tools([...])` (one line)
 
 ```python
-from vouch import protect            # or: from vouch.integrations.crewai import protect
+from vouch import sign_tools         # or: from vouch.integrations.crewai import sign_tools
 
-agent = Agent(role=..., goal=..., tools=protect([charge_invoice, send_email]))
+agent = Agent(role=..., goal=..., tools=sign_tools([charge_invoice, send_email]))
 ```
 
 ### Tier 2 - `@signed` (one decorator)
@@ -59,8 +59,8 @@ vouch init --yes              # provision an identity, no prompts
 a passphrase, and it prints the one line to wire it in:
 
 ```python
-from vouch import protect
-agent.tools = protect([your_tool, another_tool])
+from vouch import sign_tools
+agent.tools = sign_tools([your_tool, another_tool])
 ```
 
 That's the whole setup: identity is resolved automatically from the keystore (see
@@ -68,20 +68,24 @@ below), so no environment variables or key plumbing are needed in agent code.
 
 ## Identity is resolved automatically
 
-You set identity up once with `vouch init` (or `VOUCH_PRIVATE_KEY` /
-`VOUCH_DID`). `resolve_signer()` then finds it in this order:
+You set identity up once with `vouch init`, or point `VOUCH_KEY` at a key (and
+`VOUCH_DID` at the identity it signs as). `vouch.autosign.resolve_signer()` then
+finds it in this order:
 
 1. an explicit `signer=` argument,
-2. the `VOUCH_PRIVATE_KEY` + `VOUCH_DID` environment variables,
-3. the on-disk keystore at `~/.vouch/keys`: the only saved identity, or the one `VOUCH_DID` names. With several saved and none named, the call is refused with a list of them,
-4. an ephemeral key, **only** if `VOUCH_AUTO_IDENTITY` is set (logged loudly).
+2. the key `VOUCH_KEY` names (a key file, `keyring:<did>`, `kms:aws:<key>`,
+   `kms:gcp:<key version>`, the key itself, or `ephemeral` for a throwaway key
+   that is logged loudly),
+3. the on-disk keystore at `~/.vouch/keys`: the only saved identity, or the one `VOUCH_DID` names. With several saved and none named, the call is refused with a list of them.
 
 If no identity is found, calls run **unsigned** with a warning rather than
 crashing the agent - fail-open on availability, never silent on security.
+A key that is only meant for tests is always explicit now: nothing makes up an
+identity unless you ask for `VOUCH_KEY=ephemeral`.
 
 When an identity is saved but cannot be used (several saved and `VOUCH_DID` names
 none, a locked identity with no `VOUCH_KEY_PASSPHRASE` set, or a damaged file),
-`protect` signs nothing and logs the reason. Ask for it in code with
+`sign_tools` signs nothing and logs the reason. Ask for it in code with
 `vouch.autosign.identity_problem()`, which returns the sentence to show the person
 running the agent ("no identity is saved: run `vouch init`" when there is none), or
 `None` when an identity was found:
@@ -97,6 +101,10 @@ if problem:
 `current_credential()` is `None` after a call that could not be signed, so an
 earlier credential is never mistaken for this call's.
 
+`sign_tools` signs sync and async tools alike, and an `async def` tool stays async.
+Each call is signed under the tool's own name, for its own arguments, whether
+they arrive by position or by keyword.
+
 ## Getting the signed credential
 
 The credential signed for the most recent call is published on a context
@@ -108,10 +116,10 @@ from vouch import current_credential
 from vouch.autosign import current_token_header
 
 cred = current_credential()                       # the VC dict
-headers = current_token_header()                  # {"Vouch-Token": "<json>"}
+headers = current_token_header()                  # {"Vouch-Credential": "<json>"}
 ```
 
-Verify it on the receiving end in one line - the counterpart to `protect()`:
+Verify it on the receiving end in one line - the counterpart to `sign_tools()`:
 
 ```python
 import vouch
@@ -123,10 +131,23 @@ ok, passport = vouch.verify()                      # or just verify the last sig
 
 `vouch.verify` finds the issuer's key from its DID automatically (offline for a
 `did:key`, from its DID document for a `did:web`); pass `public_key=` to check
-against a key you already hold, or `credential=None` to verify whatever was most
+against a key you already hold (it is used as it is, so you decide whether to
+trust it, and it is not checked against a `did:web` document), or `credential=None` to verify whatever was most
 recently signed in this context. A verifier accepts each credential once, so a
 second `vouch.verify` of the same credential returns `(False, None)`. In a demo,
 pass `replay_store=False` to check it again.
+
+For a tool signed by `sign_tools` in LangChain or LangGraph,
+`current_credential()` also holds the credential right after `tool.invoke(...)`
+or `await tool.ainvoke(...)`. Inside an agent or a graph, the framework runs each
+tool in a copy of the caller's context, so `current_credential()` there stays
+`None` after the call. Pass `on_signed=` to `sign_tools` to receive each credential
+as it is signed:
+
+```python
+seen = []
+tools = sign_tools([search, fetch_page], on_signed=seen.append)
+```
 
 A tool can also opt in to *seeing* its own credential by declaring a
 `vouch_credential` keyword - the wrapper injects it automatically:
@@ -154,89 +175,151 @@ grant = vouch.delegate(
 )
 
 # The agent's tools are chained under the grant, once:
-agent.tools = vouch.protect([charge_invoice], parent=grant)
+# Name the action, the target and what each call acts on. The resource sits
+# under the grant's resource and is filled from the call's own arguments.
+agent.tools = vouch.sign_tools(
+    [charge_invoice], parent=grant,
+    action="charge", target="api.payments.example.com",
+    resource="invoices/{invoice_id}",
+)
 ```
 
 Now every call the agent makes carries the delegation chain back to the
-principal. A call that tries to act outside the grant (`resource="payroll"` when
-the grant was `"invoices"`) fails the narrowing rule: no widened credential is
-ever minted, so a verifier/gate rejects it. `parent=` works on `protect`,
+principal. Each call is signed for its own arguments, never for the whole grant:
+name what a call acts on with a template such as `resource="invoices/{invoice_id}"`.
+A call that tries to act outside the grant (a tool named `refund` when the grant
+covers `charge`, or `resource="payroll"` when the grant was `"invoices"`) is not
+run. `sign_tools` raises `SigningRefusedError`, and no widened credential is ever
+minted. Leave out `resource=` and the call's resource defaults to its first argument,
+which does not sit under the grant, so `sign_tools` raises `SigningRefusedError` there too.
+Inside LangChain's `create_agent`, the refusal raises out of `agent.invoke` and
+`agent.ainvoke`. It is not handed back to the model as a tool error, so catch it
+around the invoke call. `parent=` works on `sign_tools`,
 `@signed`, and `sign_intent` alike. See `examples/05_integrations/04_delegation.py`.
 
-## Server side: one-line gate
+## Server side: one guard
 
-The production counterpart to `protect()`. Instead of hand-writing header
-parsing + `verify` + 401 in every endpoint, add one dependency:
+The production counterpart to `sign_tools()`. Instead of hand-writing header
+parsing + `verify` + 401 in every endpoint, write a policy that says who may call
+and what they may do, and put one guard in front of the service.
+
+`vouch-policy.json` (`vouch policy init` writes a starter, `vouch policy check`
+lists its problems):
+
+```json
+{
+  "version": 1,
+  "target": "api.example.com",
+  "trust": { "issuers": ["did:key:z6Mk..."] },
+  "rules": [
+    { "did": "did:key:z6Mk...", "allow": [{ "action": "charge", "resource": "invoices/*" }] }
+  ]
+}
+```
+
+Then, in FastAPI (`pip install "vouch-protocol[fastapi]"`):
 
 ```python
+from typing import Annotated, Any
+
 from fastapi import Depends, FastAPI
-from vouch.integrations.fastapi import VouchGate
+from vouch import Guard, load_policy
+from vouch.guard.fastapi import RouteGuard
 
 app = FastAPI()
-gate = VouchGate(require_action="charge")     # auto-resolves issuers via did:web
+route_guard = RouteGuard(Guard(load_policy()))      # ./vouch-policy.json, or the file VOUCH_POLICY names
 
-@app.post("/charge")
-async def charge(passport = Depends(gate)):    # rejects unsigned/untrusted callers
-    return {"agent": passport.iss}
+@app.get("/invoices/{invoice_id}")
+async def charge(passport: Annotated[Any, Depends(route_guard(action="charge"))]):
+    return {"agent": passport.iss}      # rejects unsigned and untrusted callers
 ```
 
-`VouchGate` reads the credential from the `Vouch-Credential` header (falling back
-to the request body), verifies it, optionally enforces intent
-(`require_action` / `require_target` / `require_resource`), and raises 401
-(missing/invalid) or 403 (intent not allowed) before your handler runs. It is a
-thin shell over the framework-agnostic `vouch.gate.CredentialGate`, which any web
-framework can use:
+The caller signs a credential for exactly this request and sends it in the
+`Vouch-Credential` header:
 
 ```python
-from vouch.gate import CredentialGate
+import json
 
-gate = CredentialGate(trusted_keys={issuer_did: issuer_key})  # offline allowlist
-result = gate.check(incoming_credential)
-if not result.ok:
-    reject(result.reason)
-agent_did = result.passport.iss
+from vouch.autosign import resolve_signer
+
+signer = resolve_signer()
+credential = signer.sign(
+    action="charge", target="api.example.com", resource="http://localhost:8000/invoices/42"
+)
+headers = {"Vouch-Credential": json.dumps(credential)}
 ```
 
-## Runtime protection in one line: `Shield.guard`
+A POST, PUT or PATCH credential binds the request body too (and a DELETE does when it has a body): sign for
+`vouch.guard.http_resource("POST", url, body_bytes)`. The guard will not be built
+without a policy, and the policy says who may call under `trust`: `issuers`
+(checked offline for a `did:key`, from the DID document for a `did:web`), pinned
+`keys`, delegation `roots`, or `allowAnyIssuer` for a deliberately open endpoint.
+`target` binds the guard to one service, so only credentials signed for it pass.
 
-The full `Shield` is configurable (trust registry, capability files, per-call
-token threading). For the common case you want none of that - just sign every
-call, allow only the tools you granted, and keep an audit trail:
+The guard reads the credential, verifies it, checks it names this call, and applies
+the rules. It answers 401 (missing or invalid), 403 (not allowed) or 503 (a check
+could not be made) before your handler runs. The same engine sits behind every
+adapter, so a plain function, an MCP server, the Hasura webhook, an A2A card and an
+OpenAI tool call all take the same guard:
 
 ```python
-from vouch.shield import Shield
+from vouch import Guard, load_policy
+from vouch.guard import Refused, require
 
-agent.tools = Shield.guard([charge_invoice, send_email])
+guard = Guard(load_policy())
+
+@require(guard, resource=lambda args: args["invoice_id"])
+def charge(invoice_id: str):
+    ...
+
+try:
+    charge("invoices/42", credential=incoming_credential)
+except Refused as refusal:
+    reject(refusal.decision.reason)
 ```
 
-No config files. Each call is signed (outbound identity), checked against a tool
-allowlist (default: exactly the tools you passed, so the agent can't be steered
-into a tool you never granted), and written to a tamper-evident audit log. A
-disallowed call raises `PermissionError` (or returns `None` with
-`on_block="skip"`). It composes with everything above - pass `sign=False` if the
-tools are already `protect()`-ed.
+A credential is single use. A guard remembers each credential it accepts, so a
+second use is refused with `credential already used`. By default that memory is
+one store per process, shared by every guard in it. With several workers, set
+`VOUCH_REPLAY_STORE=redis://...` (or `network.replayStore` in the policy), or pass
+`replay_store=RedisNonceTracker(...)` from `vouch.replay`.
+
+## Runtime protection for the tools you grant
+
+The old all-in-one wrapper that signed every call, kept a local allow list and wrote
+an audit trail is gone. Its three jobs are now three plain pieces. Sign with
+`sign_tools([...])`. Let the receiving side decide with a guard and its rules. Keep
+the audit trail with `vouch.accountability.audit_trail.AuditTrail`.
 
 ## Coverage
 
 Deterministic signing is wired into every agent-tool integration. `autosign()`
 exists only where a framework exposes a single global tool-decorator to patch;
-for frameworks whose tools are plain functions, `protect([...])` is the
+for frameworks whose tools are plain functions, `sign_tools([...])` is the
 equivalent one-liner.
 
-| Integration | `protect` | `@signed` | `autosign()` | why |
+| Integration | `sign_tools` | `@signed` | `autosign()` | why |
 | --- | --- | --- | --- | --- |
 | CrewAI | ✅ | ✅ | ✅ | patches `crewai.tools.tool` |
-| LangChain | ✅ | ✅ | ✅ | patches `langchain[_core].tools.tool` |
+| LangChain | ✅ (sync and async) | ✅ | ✅ | patches `langchain[_core].tools.tool` |
 | AutoGPT | ✅ | ✅ | ✅ | patches `autogpt.command_decorator.command` |
 | AutoGen | ✅ | ✅ | ✅ | patches `autogen.register_function` |
 | Vertex AI | ✅ | ✅ | - | tools are plain functions; no decorator |
 | Google (Vertex Agent Builder) | ✅ | ✅ | - | tools are plain functions; no decorator |
 | Google ADK | ✅ (`protect_tools`) | - | - | tools are plain functions; no decorator |
+| OpenAI Agents SDK | ✅ | ✅ (`function_tool(signed_tool(fn))`) | - | tools are plain functions |
 
 The old LLM-driven "mint a token" tools (`sign_request`, `VouchSignerTool`,
 `sign_action`, `sign_with_vouch`, `VertexAISigner`, …) have been **removed** -
 they were never depended on, and deterministic signing replaces them entirely.
 
-Verify-side and non-tool-call integrations (Vouch Shield, the MCP server, the
+Verify-side and non-tool-call integrations (the guard, the MCP server, the
 Hasura webhook, n8n, Streamlit) consume these credentials rather than producing
-them, and are unchanged.
+them. For a protected MCP server, the client sends each credential in the MCP
+request's `_meta` under `com.vouch-protocol/credential`; in LangChain and
+LangGraph, `SignEachCall(session, target=...)` does that for every tool call, or
+`SignEachCall(connections=...)` with `MultiServerMCPClient`. It needs
+`langchain-mcp-adapters>=0.3,<0.4`, and its `target=` and `resource=` must match
+the server policy's `target` and `resource=` function (a server's `resource=`
+function is not published). See
+`claude-skill/skills/vouch-protocol/reference/integrations.md`.

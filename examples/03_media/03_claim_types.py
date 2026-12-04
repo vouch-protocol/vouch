@@ -10,7 +10,7 @@ Learn the three claim types and when to use each:
 Run: python 03_claim_types.py
 """
 
-from vouch.media.native import (
+from vouch.profiles.media.native import (
     sign_image_native,
     generate_keypair,
     ClaimType,

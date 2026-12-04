@@ -11,7 +11,7 @@ This walks a single realistic task through those lifecycle tools, in order,
 naming the MCP tool at each step:
 
     delegate            supervisor grants the worker one narrowed capability
-    check_action        the gate confirms the worker may run the tool (Shield)
+    check_action        the gate confirms the worker may run the tool (the rules)
     check_trust         the worker's session is still trusted enough to act
     disclose_ai_origin  the worker signs an AI-origin claim over its output
     scan                the output is checked for leaked keys before release
@@ -35,13 +35,13 @@ import json
 import tempfile
 
 from vouch import Signer, delegate, generate_identity
-from vouch.attribution import AttributionSession, blame, summarize
+from vouch.profiles.media.attribution import AttributionSession, blame, summarize
 from vouch.autosign import sign_intent
-from vouch.heartbeat import build_session_voucher
-from vouch.reputation import MemoryReputationStore, ReputationEngine
-from vouch.scan import scan_text
-from vouch.shield import Shield, ShieldConfig
-from vouch.trust_entropy import evaluate_trust
+from vouch.credential import build_session_voucher
+from vouch.profiles.reputation.engine import MemoryReputationStore, ReputationEngine
+from vouch.tools.scan import scan_text
+from vouch.policy.rules import load_policy_rules
+from vouch.heartbeat.trust import evaluate_trust
 
 
 def ident(domain: str) -> tuple[object, Signer]:
@@ -73,19 +73,20 @@ def main() -> None:
     )
     step(1, "delegate", f"granted write on report:2026-07 -> {grant['type']}")
 
-    # 2) check_action -- before the worker runs its write_report tool, Shield
-    #    confirms the worker may take this action on this exact resource. A
-    #    write to anything outside reports/ would be denied here.
-    shield = Shield(ShieldConfig(require_signature=False))
-    shield.allow(
-        worker.get_did(), action="write_report", target="filesystem", resource="reports/**"
+    # 2) check_action -- before the worker runs its write_report tool, the
+    #    policy's rules confirm the worker may take this action on this exact
+    #    resource. A write to anything outside reports/ would be denied here.
+    rules = load_policy_rules(
+        [
+            {
+                "did": worker.get_did(),
+                "allow": [
+                    {"action": "write_report", "target": "filesystem", "resource": "reports/**"}
+                ],
+            }
+        ]
     )
-    decision = shield.check(
-        worker.get_did(),
-        action="write_report",
-        target="filesystem",
-        resource="reports/q3.txt",
-    )
+    decision = rules.check(worker.get_did(), "write_report", "filesystem", "reports/q3.txt")
     step(2, "check_action", "ALLOW" if decision.allow else f"DENY: {decision.reason}")
     if not decision.allow:
         raise SystemExit("worker not permitted to write -- stopping")

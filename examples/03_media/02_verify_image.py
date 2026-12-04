@@ -12,7 +12,7 @@ Run: python 02_verify_image.py signed_photo.jpg
 
 import sys
 from pathlib import Path
-from vouch.media.native import verify_image_native, truncate_did
+from vouch.profiles.media.native import verify_image_native, truncate_did
 
 # =============================================================================
 # Verify an image

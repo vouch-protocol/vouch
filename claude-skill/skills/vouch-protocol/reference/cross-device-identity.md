@@ -7,7 +7,7 @@ device and you revoke it; lose all of them and you rebuild the root from recover
 shares.
 
 This builds directly on delegation chains (see the Delegation reference). The
-Python and TypeScript SDKs ship the helpers described here; the credential wire
+Python and TypeScript SDKs ship the helpers described here (in Python they live in `vouch.identity.fleet` and `vouch.identity.recovery`); the credential wire
 format is unchanged.
 
 ## When to use it
@@ -32,7 +32,8 @@ What moves between devices is authority (a signed grant), never key material.
 ## Enroll a device
 
 ```python
-from vouch import Agent, enroll_device
+from vouch import Agent
+from vouch.identity.fleet import enroll_device
 
 root = Agent("alice.example")
 trusted_roots = {root.did: root.public_key_jwk}
@@ -50,7 +51,7 @@ grant = enroll_device(
 ## Sign and verify
 
 ```python
-from vouch import verify_delegated_chain
+from vouch.identity.fleet import verify_delegated_chain
 
 action = phone.sign(
     action="charge",
@@ -80,7 +81,7 @@ as before.
 ## Revoke a lost device
 
 ```python
-from vouch import DeviceRegistry
+from vouch.identity.fleet import DeviceRegistry
 
 registry = DeviceRegistry()
 registry.enroll(phone.did, grant)
@@ -108,7 +109,7 @@ any further keys, such as the ML-DSA-44 post-quantum key in `#key-2`, plus a
 check value. Shares start with `vouch-recovery-2:`.
 
 ```python
-from vouch import split_identity, recover_identity
+from vouch.identity.recovery import split_identity, recover_identity
 from vouch.keys import KeyManager
 
 keys = KeyManager().load_identity("did:web:root.example", password)

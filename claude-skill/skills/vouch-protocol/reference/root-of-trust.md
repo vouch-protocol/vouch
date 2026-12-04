@@ -219,7 +219,8 @@ agent identity behind it, not the action alone.
 
 `vouch agent enroll` is the local self-host path: the operator holds the
 recognized issuer key, attests an agent DID, and writes a portable identity
-bundle to a file. A bundle staples together the pieces a verifier needs, the
+bundle to a file. It also creates the agent's heartbeat lineage file, so the
+agent's first session starts at genesis. A bundle staples together the pieces a verifier needs, the
 agent identity credential, the recognized-issuer credential that proves the
 issuer is recognized by a root, and optionally an action credential, so an
 operator can hand off a single file.
@@ -237,8 +238,13 @@ vouch agent enroll \
 
 ```bash
 vouch agent verify --bundle identity-bundle.json --root did:key:z6MkRoot...
-# The root DID can also come from the VOUCH_TRUSTED_ROOT environment variable.
 ```
+
+Leave out `--root` to use the roots you saved with `vouch trust <root DID>`
+(they live in `trust.roots` of `~/.vouch/policy.json`), or point `--policy` at
+a `vouch-policy.json` that lists them under `trust.roots`. A library verifier
+reads no saved list: `verify_bundle` and `verify_identity_chain` take the
+`trusted_root` you hand them.
 
 In the library, `build_identity_bundle(identity=..., recognition=..., action=...)`
 packages the pieces into a portable bundle dict, and `verify_bundle(bundle,

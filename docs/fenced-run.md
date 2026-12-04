@@ -1,6 +1,6 @@
 # Fenced runs: `vouch run`
 
-**Applies to:** `vouch.fence`, the `vouch run` command
+**Applies to:** `vouch.tools.fence`, the `vouch run` command
 **Needs:** Linux 5.13 or newer with Landlock enabled
 
 ## 1. What it does
@@ -54,7 +54,7 @@ vouch run --plan -- python agent.py
 Two more things happen before the agent starts:
 
 - Environment variables named `VOUCH_*` that carry key material or a shared
-  secret (for example `VOUCH_PRIVATE_KEY`) are removed from its environment.
+  secret (for example `VOUCH_KEY`, which can hold a key inline, and `VOUCH_REPLAY_STORE`) are removed from its environment.
 - File descriptors the launcher inherited are closed, so an open handle cannot
   carry a file across the fence.
 
@@ -127,7 +127,7 @@ The record has this shape:
     {"path": "/usr", "access": "read-execute", "directory": true}
   ],
   "protected": ["/home/alice/.vouch", "/home/alice/.ssh/vouch_signing"],
-  "droppedEnvironment": ["VOUCH_PRIVATE_KEY"],
+  "droppedEnvironment": ["VOUCH_KEY"],
   "executable": {"path": "/usr/bin/python3", "sha256": "<SHA-256 of the program file>"},
   "argumentCount": 1,
   "startedAt": "2026-11-27T08:30:00Z",
@@ -142,7 +142,7 @@ Argument values stay out, since they can hold secrets.
 ## 6. From Python
 
 ```python
-from vouch.fence import FencePolicy, run_fenced
+from vouch.tools.fence import FencePolicy, run_fenced
 
 exit_code = run_fenced(
     ["python", "agent.py"],

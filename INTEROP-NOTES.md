@@ -2,7 +2,7 @@
 
 These notes came out of building an interop adapter between Attenuating
 Authorization Tokens and Vouch Protocol. The adapter verifies an AAT chain,
-maps the leaf's authority onto Vouch Shield rules, enforces them before an MCP
+maps the leaf's authority onto Vouch Protocol policy rules, enforces them before an MCP
 tool call runs, and links the resulting Verifiable Credential to the AAT that
 authorised the action. The code is in
 [`integrations/aat/`](integrations/aat/) under Apache-2.0.
@@ -252,7 +252,7 @@ Worth recording, since feedback documents tend to list only friction.
   different dimension set. That the two composed without either side changing
   its semantics is the main result of this exercise.
 - Exact-string tool matching with no normalization is the right call and made
-  the mapping to our Shield rules trivial. The explicit "MUST NOT apply Unicode
+  the mapping to our policy rules trivial. The explicit "MUST NOT apply Unicode
   normalization, URI normalization, case folding, percent decoding, or alias
   resolution" is the kind of sentence that prevents divergent implementations.
 - The fail-closed rule for unknown constraint types, paired with the requirement
@@ -265,7 +265,7 @@ short version, from the AAT side:
 
 - Tool names, the narrow-only invariant, `jti`, and `exp` map cleanly onto Vouch
   concepts.
-- AAT's per-argument constraints have no equivalent in Vouch Shield's rule
+- AAT's per-argument constraints have no equivalent in the policy rule
   model, which is per-DID capability levels and never sees call arguments. I did
   not flatten them, because doing so would widen authority. Argument evaluation
   stays with the reference implementation and runs in the same pre-execution

@@ -14,7 +14,7 @@ Run:
 from datetime import datetime, timedelta, timezone
 
 from vouch import Signer, generate_identity
-from vouch.reasoning import (
+from vouch.profiles.reasoning import (
     LocalEscrow,
     build_justification,
     evidence_anchor,

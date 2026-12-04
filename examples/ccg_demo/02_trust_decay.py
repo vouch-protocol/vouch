@@ -20,10 +20,13 @@ import math
 import sys
 from datetime import datetime, timedelta, timezone
 
-from vouch import Signer, generate_identity, multikey
-from vouch.heartbeat import HeartbeatSession, HeartbeatValidator
-from vouch.trust_entropy import compute_trust_at, time_until_threshold, verify_session_voucher
-from vouch.vc import sign_session_voucher
+from vouch import Signer, generate_identity
+from vouch.crypto import multikey
+from vouch.heartbeat.session import HeartbeatSession
+from vouch.heartbeat.validator import HeartbeatValidator
+from vouch.heartbeat.trust import compute_trust_at, time_until_threshold
+from vouch.heartbeat.voucher import verify_session_voucher
+from vouch.credential import sign_session_voucher
 
 T0 = datetime(2026, 11, 10, 17, 0, 0, tzinfo=timezone.utc)  # fake clock
 TIERS = (("critical", 0.9), ("sensitive", 0.75), ("routine", 0.5))

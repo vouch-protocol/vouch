@@ -93,8 +93,8 @@ if (result.isValid) {
 A verifier never says "valid" without checking the proof: with no key and no
 way to find one, it answers "no key to check the signature with". It also
 checks `credentialStatus` by default (`checkStatus: false` turns that off), a
-credential carrying a delegation chain needs `trustedRoots` (or the list saved
-with `vouch trust`), and it accepts each credential once. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store.
+credential carrying a delegation chain needs `trustedRoots` (a library verifier
+reads only what it is given), and it accepts each credential once. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store.
 `replayStore: false` turns that off for one check, and `replayStore` takes a
 shared store of your own (anything with `checkAndMark`). Single use covers
 credentials valid for 12 hours or less; a longer-lived one, such as a badge,
@@ -151,20 +151,61 @@ await redis.set(`status:${list.statusListId}`, JSON.stringify(state));
 const restored = StatusList.fromStateDict(JSON.parse(await redis.get(...)));
 ```
 
-## Daemon client (talk to a sidecar)
+## Guards
 
-If you run the Go sidecar, the TS SDK has a client:
+To decide whether a call may run, build a `Guard` from a policy file. It is the
+same engine and the same `vouch-policy.json` the Python guards use.
 
 ```ts
-import { VouchClient } from '@vouch-protocol-official/sdk';
+import { Agent, Guard, policyFromObject, requireGuard, callResource } from '@vouch-protocol-official/sdk';
 
-const client = new VouchClient({ endpoint: 'http://localhost:8877' });
-const signed = await client.sign({
-    intent: { action: '...', target: '...', resource: '...' },
+const agent = await Agent.create(undefined, { persist: false });
+const guard = new Guard(policyFromObject({
+  version: 1,
+  target: 'ledger',
+  trust: { issuers: [agent.did] },
+  rules: [{ did: agent.did, allow: [{ action: 'transfer', resource: '**' }] }],
+}));
+
+const transfer = requireGuard(
+  guard,
+  async ({ amount, to }: { amount: number; to: string }) => `sent ${amount} to ${to}`,
+  { action: 'transfer' },
+);
+
+const credential = await agent.sign({
+  intent: { action: 'transfer', target: 'ledger', resource: callResource({ amount: 10, to: 'bob' }) },
+  validSeconds: 60,
 });
+console.log(await transfer({ amount: 10, to: 'bob', credential }));
 ```
 
-This keeps signing keys out of the TS / Node process entirely.
+`loadPolicy()` reads `vouch-policy.json` (a path you pass, then `VOUCH_POLICY`,
+then `./vouch-policy.json`; `.yaml` and `.yml` too). The SDK also has
+`requireAll`, `checkRequest` for a web-standard `Request`, `httpResource`,
+`Refused`, and the types `Policy` and `Decision`. Every guard keeps a credential
+to one hour by default, binds it to the exact call, accepts it once, and always
+applies the rules. For an MCP server, `@vouch-protocol-official/mcp-guard` is a
+thin adapter over `Guard` (`McpServer`, `guardServer`, `VouchRefusedError`).
+
+## Sidecar client (talk to a sidecar)
+
+If you run the Go sidecar (`vouch-sidecar`), the TS SDK has a client:
+
+```ts
+import { SidecarClient } from '@vouch-protocol-official/sdk';
+
+const sidecar = new SidecarClient();   // http://127.0.0.1:8877, or VOUCH_SIDECAR_URL
+const signed = await sidecar.sign(
+    { action: '...', target: '...', resource: '...' },
+    { validSeconds: 300 },
+);
+```
+
+This keeps signing keys out of the TS / Node process entirely. The token comes
+from `VOUCH_SIDECAR_TOKEN`, or from `~/.vouch/sidecar-token` in Node. To act
+under a grant, pass it as `parentCredential`. `npx vouch-sidecar-ts` finds and
+starts the Go binary for you (see `reference/sidecar.md`).
 
 ## Browser specifics
 
@@ -184,5 +225,7 @@ the key in a sidecar and use the daemon client below.
 | `multikey` | Multikey encode / decode |
 | `jcs` | RFC 8785 canonicalization |
 | `status-list` | BitstringStatusList (issuer + verifier) |
-| `vouch-client` | Daemon client for sidecar |
+| `guard` | The guard engine: `Guard`, `requireGuard`, `requireAll`, `checkRequest` |
+| `policy` | The policy file reader and rule matcher |
+| `vouch-client` | `SidecarClient`, the client for the sidecar |
 | `types` | TypeScript types |

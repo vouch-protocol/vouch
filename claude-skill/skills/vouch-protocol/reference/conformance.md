@@ -41,7 +41,7 @@ anywhere after an install:
 
 ```
 pip install vouch-protocol
-python -m vouch.conformance
+python -m vouch.tools.conformance
 ```
 
 It runs the checks in-process against the SDK (canonicalization against

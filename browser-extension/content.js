@@ -13,47 +13,53 @@
 // Vouch logo as Base64 data URI (embedded for cross-origin compatibility)
 const VOUCH_LOGO_DATA_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAABHNCSVQICAgIfAhkiAAAAAlwSFlzAAAAdgAAAHYBTnsmCAAAABl0RVh0U29mdHdhcmUAd3d3Lmlua3NjYXBlLm9yZ5vuPBoAAAGtSURBVDiNpZM9a8JQFIZ9b8wUIoKDg4uD4FR0kC4iCIVOgm5OHV0cXJ0EwcXRpYuji4uLs6OToIuIoCCIIIJKBxERRQwomhgTEzXH6RIJET8qvc7nPOe+l3tHAID/2Py+iOd5KpUKBEGo1+scx6nT6XQ8Hv/1B4vFws3NjdPpdLvdhqqqsVgsk8nALyWTSY7jFolEUqlUJpNpt9ttNpuVSiUcDsM/vl5fX19dXTUajdXV1XA4HI1Go9FoPB4vl8tOp3N7e+t2u7+lEolEq9VqtVobGxuhUEgURUmSJEkKBoNLS0tQXl9f7+zsZLNZq9Xa7XZlWeZ5XhCEUCi0vr4eCAS8Xi8cP3BxcUEQhCzLhUKhXC7H4/FUKhWPx0OhED4hEAi43e5isQjF1dVVu90WRVGSpGw2m81mg8FgMBgMBALr6+tut9vlcsHlcslxnM/n83g8VqvVbrdbrVaXy7Wzs/MDVlZWVlZWEolEJpMpFAocx71+P4FA4PuE/c8FNzc3ZFkulyuVSo7jKpVKuVz2eDxLS0sLvxd8UjweVyqVOEEsFgvhcBh+6C90K3TLWyqqJAAAAABJRU5ErkJggg==';
 
+// Strict shapes for the fields a block may carry. Anything else is not a block.
+const EMAIL_RE = '[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\\.[A-Za-z0-9-]{1,63})*\\.[A-Za-z]{2,24}';
+const B64_KEY_RE = '[A-Za-z0-9_-]{43,44}';      // 32 bytes, base64url
+const B64_SIG_RE = '[A-Za-z0-9_-]{86,88}';      // 64 bytes, base64url
+const HEX_KEY_RE = '[a-fA-F0-9]{64}';
+const HEX_SIG_RE = '[a-fA-F0-9]{128}';
+const SHORT_URL_RE = 'https://[A-Za-z0-9.-]{1,253}/v/[A-Za-z0-9]{4,32}';
+
 // Detection patterns for different signature formats
 const PATTERNS = {
-    // New short URL format: [Signed] ... By: email 🔗 url
-    short: /\[Signed\]\s*([\s\S]*?)\s*---\s*By:\s*(\S+)\s*🔗\s*(https?:\/\/[^\s]+)/g,
-
+    // Short URL format: [Signed] ... By: email 🔗 url
+    short: new RegExp(`\\[Signed\\]\\s*([\\s\\S]*?)\\s*---\\s*By:\\s*(${EMAIL_RE})\\s*🔗\\s*(${SHORT_URL_RE})`),
     // Base64 format: [Signed] ... By: email Key: base64 Sig: base64
-    base64: /\[Signed\]\s*([\s\S]*?)\s*---\s*By:\s*(\S+)\s*Key:\s*([A-Za-z0-9_-]+)\s*Sig:\s*([A-Za-z0-9_-]+)/g,
-
+    base64: new RegExp(`\\[Signed\\]\\s*([\\s\\S]*?)\\s*---\\s*By:\\s*(${EMAIL_RE})\\s*Key:\\s*(${B64_KEY_RE})\\s*Sig:\\s*(${B64_SIG_RE})`),
     // Legacy hex format: [Signed] ... Signed-by: email Key: hex Sig: hex
-    hex: /\[Signed\]\s*([\s\S]*?)\s*---\s*Signed-by:\s*(\S+)\s*Key:\s*([a-fA-F0-9]+)\s*Sig:\s*([a-fA-F0-9]+)/g,
+    hex: new RegExp(`\\[Signed\\]\\s*([\\s\\S]*?)\\s*---\\s*Signed-by:\\s*(${EMAIL_RE})\\s*Key:\\s*(${HEX_KEY_RE})\\s*Sig:\\s*(${HEX_SIG_RE})`),
 };
 
 const VERIFICATION_STATES = {
-    NEW: 'new',           // First time seeing this email
-    VERIFIED: 'verified', // Email + key match Address Book
+    UNKNOWN: 'unknown',   // Signature is valid but the key is not pinned by the user
+    VERIFIED: 'verified', // Email + key match a key the user pinned
     CONFLICT: 'conflict', // Email known but key different
     INVALID: 'invalid',   // Signature doesn't verify
     LOADING: 'loading',   // Fetching from API
 };
 
 const STATE_STYLES = {
-    [VERIFICATION_STATES.NEW]: {
+    [VERIFICATION_STATES.UNKNOWN]: {
         badge: '🔵',
         color: '#6b7280',
         bgColor: 'rgba(107, 114, 128, 0.1)',
-        label: 'New Identity',
-        description: 'First time seeing this signer',
+        label: 'Not verified',
+        description: 'Not verified. Open Vouch Protocol to check this signer',
     },
     [VERIFICATION_STATES.VERIFIED]: {
         badge: '✅',
         color: '#10b981',
         bgColor: 'rgba(16, 185, 129, 0.1)',
         label: 'Verified by Vouch',
-        description: 'This matches a known contact',
+        description: 'This matches a key you trusted',
     },
     [VERIFICATION_STATES.CONFLICT]: {
         badge: '⚠️',
         color: '#ef4444',
         bgColor: 'rgba(239, 68, 68, 0.1)',
         label: 'Identity Changed!',
-        description: 'WARNING: Key different from saved contact',
+        description: 'WARNING: Key different from the key you trusted',
     },
     [VERIFICATION_STATES.INVALID]: {
         badge: '❌',
@@ -151,13 +157,9 @@ function findVouchBlocks() {
 }
 
 function parseVouchBlock(text) {
-    // Try short URL format first
-    const shortPattern = /\[Signed\]\s*([\s\S]*?)\s*---\s*By:\s*(\S+)\s*🔗\s*(https?:\/\/[^\s]+)/;
-    const shortMatch = text.match(shortPattern);
-
+    const shortMatch = text.match(PATTERNS.short);
     if (shortMatch) {
-        // Extract short ID from URL
-        const urlMatch = shortMatch[3].match(/\/v\/([a-zA-Z0-9]+)/);
+        const urlMatch = shortMatch[3].match(/\/v\/([a-zA-Z0-9]+)$/);
         return {
             fullMatch: shortMatch[0],
             format: 'short',
@@ -168,10 +170,7 @@ function parseVouchBlock(text) {
         };
     }
 
-    // Try Base64 format
-    const base64Pattern = /\[Signed\]\s*([\s\S]*?)\s*---\s*By:\s*(\S+)\s*Key:\s*([A-Za-z0-9_-]+)\s*Sig:\s*([A-Za-z0-9_-]+)/;
-    const base64Match = text.match(base64Pattern);
-
+    const base64Match = text.match(PATTERNS.base64);
     if (base64Match) {
         return {
             fullMatch: base64Match[0],
@@ -183,10 +182,7 @@ function parseVouchBlock(text) {
         };
     }
 
-    // Try legacy hex format
-    const hexPattern = /\[Signed\]\s*([\s\S]*?)\s*---\s*Signed-by:\s*(\S+)\s*Key:\s*([a-fA-F0-9]+)\s*Sig:\s*([a-fA-F0-9]+)/;
-    const hexMatch = text.match(hexPattern);
-
+    const hexMatch = text.match(PATTERNS.hex);
     if (hexMatch) {
         return {
             fullMatch: hexMatch[0],
@@ -217,6 +213,13 @@ async function verifyVouchBlock(parsed) {
             });
 
             if (response && response.success) {
+                const keyOk = typeof response.key === 'string' &&
+                    new RegExp(`^(?:${B64_KEY_RE}|${HEX_KEY_RE})$`).test(response.key);
+                const sigOk = typeof response.sig === 'string' &&
+                    new RegExp(`^(?:${B64_SIG_RE}|${HEX_SIG_RE})$`).test(response.sig);
+                if (typeof response.text !== 'string' || !keyOk || !sigOk) {
+                    return { state: VERIFICATION_STATES.INVALID, parsed };
+                }
                 parsed.text = response.text;
                 parsed.publicKey = response.key;
                 parsed.signature = response.sig;
@@ -252,34 +255,22 @@ async function verifyVouchBlock(parsed) {
         }
     }
 
-    // Look up in Address Book
+    // Look up in Address Book. The background compares the keys and answers
+    // only whether they match: the saved key and where it was trusted never
+    // reach this script, so they can never reach the page.
     return new Promise((resolve) => {
         chrome.runtime.sendMessage(
-            { action: 'lookupContact', email: parsed.email },
+            { action: 'lookupContact', email: parsed.email, publicKey: parsed.publicKey },
             (response) => {
                 if (response && response.found) {
-                    // Normalize keys for comparison
-                    const storedKey = response.contact.publicKey.toLowerCase();
-                    const parsedKey = parsed.publicKey.toLowerCase();
-
-                    if (storedKey === parsedKey) {
+                    if (response.matches === true) {
                         resolve({ state: VERIFICATION_STATES.VERIFIED, parsed });
                     } else {
-                        resolve({
-                            state: VERIFICATION_STATES.CONFLICT,
-                            parsed,
-                            savedKey: response.contact.publicKey,
-                        });
+                        resolve({ state: VERIFICATION_STATES.CONFLICT, parsed });
                     }
                 } else {
-                    // New contact - save it
-                    chrome.runtime.sendMessage({
-                        action: 'addContact',
-                        email: parsed.email,
-                        publicKey: parsed.publicKey,
-                    }, () => {
-                        resolve({ state: VERIFICATION_STATES.NEW, parsed });
-                    });
+                    // Never pin automatically. The user has to choose to trust this key.
+                    resolve({ state: VERIFICATION_STATES.UNKNOWN, parsed });
                 }
             }
         );
@@ -290,13 +281,28 @@ async function verifyVouchBlock(parsed) {
 // UI Rendering
 // =============================================================================
 
+function keyFingerprint(key) {
+    const k = String(key || '');
+    return k.length > 24 ? k.substring(0, 12) + '...' + k.substring(k.length - 8) : k;
+}
+
+// What the page is shown for a result. A key that differs from the one the
+// user trusted for this email looks exactly like an unknown signer in the
+// page: the page itself may have posted the block to learn which emails the
+// user trusts. The warning and its details are shown by the extension (its
+// toolbar badge and popup) instead.
+function pageState(state) {
+    return state === VERIFICATION_STATES.CONFLICT ? VERIFICATION_STATES.UNKNOWN : state;
+}
+
 function wrapVouchBlock(textNode, result) {
     const parsed = result.parsed;
-    const stateInfo = STATE_STYLES[result.state];
+    const shown = pageState(result.state);
+    const stateInfo = STATE_STYLES[shown];
 
     // Create wrapper
     const wrapper = document.createElement('div');
-    wrapper.className = `vouch-block vouch-block-${result.state} vouch-processed`;
+    wrapper.className = `vouch-block vouch-block-${shown} vouch-processed`;
     wrapper.style.cssText = `
     border: 2px solid ${stateInfo.color};
     border-radius: 12px;
@@ -317,11 +323,18 @@ function wrapVouchBlock(textNode, result) {
     font-weight: 600;
     color: ${stateInfo.color};
   `;
-    header.innerHTML = `
-    <img src="${VOUCH_LOGO_DATA_URI}" alt="Vouch" style="width: 20px; height: 20px; border-radius: 4px;">
-    <span style="font-size: 1.1em;">${stateInfo.badge}</span>
-    <span>${stateInfo.label}</span>
-  `;
+    const logoImg = document.createElement('img');
+    logoImg.src = VOUCH_LOGO_DATA_URI;
+    logoImg.alt = 'Vouch';
+    logoImg.style.cssText = 'width: 20px; height: 20px; border-radius: 4px;';
+    const badgeSpan = document.createElement('span');
+    badgeSpan.style.cssText = 'font-size: 1.1em;';
+    badgeSpan.textContent = stateInfo.badge;
+    const labelSpan = document.createElement('span');
+    labelSpan.textContent = stateInfo.label;
+    header.appendChild(logoImg);
+    header.appendChild(badgeSpan);
+    header.appendChild(labelSpan);
 
     // Signed content
     const content = document.createElement('div');
@@ -352,26 +365,56 @@ function wrapVouchBlock(textNode, result) {
         ? parsed.publicKey.substring(0, 16) + '...'
         : 'via short link';
 
-    footer.innerHTML = `
-    <div style="margin-bottom: 4px;"><strong>Signed by:</strong> ${parsed.email}</div>
-    <div><strong>Key:</strong> <code style="font-size: 0.85em; background: rgba(0,0,0,0.05); padding: 2px 6px; border-radius: 4px;">${keyDisplay}</code></div>
-  `;
+    const signerLine = document.createElement('div');
+    signerLine.style.cssText = 'margin-bottom: 4px;';
+    const signerLabel = document.createElement('strong');
+    signerLabel.textContent = 'Signed by: ';
+    signerLine.appendChild(signerLabel);
+    signerLine.appendChild(document.createTextNode(parsed.email));
+    footer.appendChild(signerLine);
 
-    // Conflict warning
-    if (result.state === VERIFICATION_STATES.CONFLICT) {
-        const warning = document.createElement('div');
-        warning.style.cssText = `
-      background: #fef2f2;
-      border: 1px solid #ef4444;
-      color: #b91c1c;
-      padding: 10px 12px;
-      border-radius: 6px;
-      margin-top: 12px;
-      font-weight: 500;
-      font-size: 0.9em;
-    `;
-        warning.textContent = '⚠️ WARNING: This key is different from the one saved for this email. This could indicate impersonation.';
-        footer.appendChild(warning);
+    const keyLine = document.createElement('div');
+    const keyLabel = document.createElement('strong');
+    keyLabel.textContent = 'Key: ';
+    const keyCode = document.createElement('code');
+    keyCode.style.cssText = 'font-size: 0.85em; background: rgba(0,0,0,0.05); padding: 2px 6px; border-radius: 4px;';
+    keyCode.textContent = keyDisplay;
+    keyLine.appendChild(keyLabel);
+    keyLine.appendChild(keyCode);
+    footer.appendChild(keyLine);
+
+    // Unknown signer: offer an explicit, user-driven trust step.
+    if (shown === VERIFICATION_STATES.UNKNOWN && parsed.publicKey) {
+        const note = document.createElement('div');
+        note.style.cssText = 'margin-top: 12px; font-size: 0.9em;';
+        note.textContent = 'Not verified. Open Vouch Protocol from the toolbar to check this signer. ' +
+            'Anyone can sign with any email address, so trust this key only if you know it belongs to this person.';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'Trust this key';
+        button.style.cssText = 'margin-top: 8px; padding: 6px 12px; border-radius: 6px; border: 1px solid #6b7280; background: white; color: #1e293b; cursor: pointer;';
+        button.addEventListener('click', (event) => {
+            // A script on the page cannot trigger this: only a real click counts.
+            if (!event.isTrusted) return;
+            const origin = location.origin;
+            const ok = confirm(
+                'Trust this key for ' + parsed.email + '?\n\nKey: ' + keyFingerprint(parsed.publicKey) +
+                '\nSeen on: ' + origin + '\n\nOnly continue if you know this key belongs to that person.'
+            );
+            if (!ok) return;
+            chrome.runtime.sendMessage({
+                action: 'pinContact',
+                email: parsed.email,
+                publicKey: parsed.publicKey,
+            }, (response) => {
+                button.disabled = true;
+                button.textContent = response && response.success
+                    ? 'Trusted (reload to refresh badge)'
+                    : 'Not saved: open Vouch Protocol to check this signer';
+            });
+        });
+        footer.appendChild(note);
+        footer.appendChild(button);
     }
 
     wrapper.appendChild(header);
@@ -424,14 +467,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 function showNotification(message, type = 'info') {
     const notification = document.createElement('div');
-    notification.className = `vouch-notification vouch-notification-${type}`;
+    const safeType = ['success', 'error', 'info'].includes(type) ? type : 'info';
+    notification.className = `vouch-notification vouch-notification-${safeType}`;
     notification.style.cssText = `
     position: fixed;
     top: 20px;
     right: 20px;
     padding: 14px 24px;
     border-radius: 10px;
-    background: ${type === 'success' ? '#10b981' : type === 'error' ? '#ef4444' : '#3b82f6'};
+    background: ${safeType === 'success' ? '#10b981' : safeType === 'error' ? '#ef4444' : '#3b82f6'};
     color: white;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     font-size: 14px;
@@ -444,11 +488,14 @@ function showNotification(message, type = 'info') {
     animation: vouch-slide-in 0.3s ease;
   `;
 
-    // Add Vouch logo to notification
-    notification.innerHTML = `
-    <img src="${VOUCH_LOGO_DATA_URI}" alt="Vouch" style="width: 18px; height: 18px; border-radius: 3px;">
-    <span>${message}</span>
-  `;
+    const logo = document.createElement('img');
+    logo.src = VOUCH_LOGO_DATA_URI;
+    logo.alt = 'Vouch';
+    logo.style.cssText = 'width: 18px; height: 18px; border-radius: 3px;';
+    const label = document.createElement('span');
+    label.textContent = String(message);
+    notification.appendChild(logo);
+    notification.appendChild(label);
 
     document.body.appendChild(notification);
 
@@ -625,7 +672,7 @@ function getPageTextBlocks() {
  */
 function findVerifiedSignatures() {
     const signatures = [];
-    const vouchBlocks = document.querySelectorAll('.vouch-block-verified, .vouch-block-new');
+    const vouchBlocks = document.querySelectorAll('.vouch-block-verified');
 
     vouchBlocks.forEach(block => {
         // Try to extract the signed content from the block

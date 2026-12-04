@@ -1,7 +1,7 @@
 {
   "name": "vouch-vscode",
   "displayName": "Vouch Protocol",
-  "description": "Sign AI agent actions with verifiable credentials. Local-first quickstarts, identity scaffolding, and a one-click link to the Vouch Assistant — without leaving VS Code.",
+  "description": "Sign AI agent actions with verifiable credentials. Local-first quickstarts, identity scaffolding, and a one-click link to the Vouch Assistant - without leaving VS Code.",
   "version": "0.1.0",
   "publisher": "vouch-protocol",
   "license": "Apache-2.0",

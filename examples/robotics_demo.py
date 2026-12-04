@@ -5,7 +5,7 @@ Run it:  python examples/robotics_demo.py
 """
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     PhysicalAction,
     SoftwareRootOfTrust,
     build_physical_scope_credential,
@@ -26,7 +26,7 @@ def main() -> None:
     identity = mint_robot_identity(
         robot, root, make="Acme Robotics", model="AR-7", serial="SN-000123"
     )
-    ok, subject = verify_robot_identity(identity, kp.public_key_jwk)
+    ok, subject = verify_robot_identity(identity, {kp.did: kp.public_key_jwk})
     print(
         f"identity verifies: {ok}  {subject['make']} {subject['model']} (root={subject['hardwareRoot']['kind']})"
     )
@@ -42,7 +42,7 @@ def main() -> None:
         config=config,
         version="2.1.0",
     )
-    ok, psub = verify_provenance_attestation(prov, kp.public_key_jwk, config=config)
+    ok, psub = verify_provenance_attestation(prov, {kp.did: kp.public_key_jwk}, config=config)
     print(
         f"provenance verifies: {ok}  model={psub['vla']['modelName']} configHash={psub['vla']['configHash'][:12]}..."
     )

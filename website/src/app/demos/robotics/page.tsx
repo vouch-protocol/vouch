@@ -24,15 +24,15 @@ export default function RoboticsDemosPage() {
           </p>
           <p className="footnote mt-5">
             Every verdict here mirrors the shipped SDK modules
-            {' '}<code className="font-mono text-[0.85em]">vouch.robotics.access</code>,
-            {' '}<code className="font-mono text-[0.85em]">vouch.robotics.fusion</code>,
-            {' '}<code className="font-mono text-[0.85em]">vouch.robotics.wear</code>,
-            {' '}<code className="font-mono text-[0.85em]">vouch.robotics.consent</code>,
-            {' '}<code className="font-mono text-[0.85em]">vouch.robotics.teleop</code>,
-            {' '}<code className="font-mono text-[0.85em]">vouch.robotics.odd</code>,
-            {' '}<code className="font-mono text-[0.85em]">vouch.robotics.swarm</code>,
-            {' '}<code className="font-mono text-[0.85em]">vouch.robotics.handover</code>, and
-            {' '}<code className="font-mono text-[0.85em]">vouch.robotics.conformance</code>. Disclosed as PAD-087 through PAD-102.
+            {' '}<code className="font-mono text-[0.85em]">vouch.profiles.robotics.access</code>,
+            {' '}<code className="font-mono text-[0.85em]">vouch.profiles.robotics.fusion</code>,
+            {' '}<code className="font-mono text-[0.85em]">vouch.profiles.robotics.wear</code>,
+            {' '}<code className="font-mono text-[0.85em]">vouch.profiles.robotics.consent</code>,
+            {' '}<code className="font-mono text-[0.85em]">vouch.profiles.robotics.teleop</code>,
+            {' '}<code className="font-mono text-[0.85em]">vouch.profiles.robotics.odd</code>,
+            {' '}<code className="font-mono text-[0.85em]">vouch.profiles.robotics.swarm</code>,
+            {' '}<code className="font-mono text-[0.85em]">vouch.profiles.robotics.handover</code>, and
+            {' '}<code className="font-mono text-[0.85em]">vouch.profiles.robotics.conformance</code>. Disclosed as PAD-087 through PAD-102.
           </p>
         </div>
       </section>

@@ -10,7 +10,7 @@ consumer trusts the signatures and the function, never a server's stored number.
 Given the same receipts and the same function version, every party computes the
 same score.
 
-This supersedes a mutable operator-kept score. The existing `vouch.reputation`
+This supersedes a mutable operator-kept score. The existing `vouch.profiles.reputation.engine`
 engine remains as an optional, subjective signal; this system is the
 evidence-backed path.
 

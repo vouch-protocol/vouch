@@ -8,7 +8,7 @@ Run: python 05_caching.py
 """
 
 import vouch
-from vouch import MemoryCache
+from vouch.tools.cache import MemoryCache
 import asyncio
 import time
 

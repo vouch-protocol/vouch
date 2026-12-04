@@ -23,7 +23,7 @@ import hashlib
 import os
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     BlackBoxLog,
     PhysicalAction,
     build_physical_scope_credential,
@@ -77,7 +77,9 @@ def load_model_with_provenance(robot, robot_did, public_key):
         config=VLA_CONFIG,
         version="2.0",
     )
-    ok, subject = verify_provenance_attestation(attestation, public_key, config=VLA_CONFIG)
+    ok, subject = verify_provenance_attestation(
+        attestation, {robot_did: public_key}, config=VLA_CONFIG
+    )
     return ok, attestation, subject
 
 

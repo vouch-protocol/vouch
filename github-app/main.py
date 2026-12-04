@@ -37,7 +37,7 @@ logger = logging.getLogger("vouch-gatekeeper")
 # Import shared verification logic from vouch package
 # This ensures consistent verification between CLI and GitHub App
 try:
-    from vouch.verification import (
+    from vouch.tools.git_verify import (
         extract_vouch_did_from_message,
         verify_commit_from_github_api,
     )
@@ -673,7 +673,7 @@ class VouchTrailerVerifier:
     The trailer is the signing key's full did:key:
         Vouch-DID: did:key:z6Mk...
 
-    Verification flow (vouch.verification.verify_commit_from_github_api):
+    Verification flow (vouch.tools.git_verify.verify_commit_from_github_api):
     1. Extract Vouch-DID trailer from commit message
     2. GitHub has verified the commit's SSH signature
     3. The trailer must be the did:key of the key inside that signature,

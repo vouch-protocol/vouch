@@ -11,7 +11,7 @@ an AI agent never has to leave the editor to figure out the Vouch story.
 
 Ctrl/Cmd-Shift-P → **Vouch: Insert local-first quickstart at cursor**. Pick
 Python, TypeScript, or Go. The extension drops in a working sign + verify
-snippet that runs entirely in your dev env — no domain, no hosting, no
+snippet that runs entirely in your dev env - no domain, no hosting, no
 internet. Replace `domain="localhost"` with your real domain when you graduate
 to production.
 
@@ -73,7 +73,7 @@ Planned for v0.2:
   popular agent frameworks (LangChain, CrewAI, AutoGen, MCP). Opt-in only;
   the extension will ask before enabling.
 - Allow-list autogen: scan a project for `@vouch_tool`-decorated functions
-  and emit `vouch-allowlist.json` from the inventory.
+  and emit the rules of a `vouch-policy.json` from the inventory.
 - Quick-fix code actions to wrap a function with `@vouch_tool`.
 
 ## Contributing

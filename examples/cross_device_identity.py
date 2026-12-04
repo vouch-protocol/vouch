@@ -16,15 +16,9 @@ Shows the whole cross-device custody story end to end:
 Run: python cross_device_identity.py
 """
 
-from vouch import (
-    Agent,
-    DeviceRegistry,
-    Signer,
-    enroll_device,
-    recover_identity,
-    split_identity,
-    verify_delegated_chain,
-)
+from vouch import Agent, Signer
+from vouch.identity.fleet import DeviceRegistry, enroll_device, verify_delegated_chain
+from vouch.identity.recovery import recover_identity, split_identity
 
 
 def rule(title):

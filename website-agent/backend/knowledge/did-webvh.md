@@ -30,7 +30,7 @@ Log location:
 
 ## What Vouch Protocol checks
 
-For every entry, and a failure in any entry refuses the whole log (even when you asked for an earlier version). When a log has several problems, the order of the checks in Section 6.1.3.3 of the v1.7 draft (the same order as `vouch/did_webvh.py`) decides which error is reported. In short:
+For every entry, and a failure in any entry refuses the whole log (even when you asked for an earlier version). When a log has several problems, the order of the checks in Section 6.1.3.3 of the v1.7 draft (the same order as `vouch/did/webvh.py`) decides which error is reported. In short:
 
 - The line is one JSON object with exactly the members `versionId`, `versionTime`, `parameters`, `state`, `proof`, no repeated names, no lone surrogates, no number beyond plus or minus (2^53 - 1), nesting at most 64 levels.
 - `versionId` is `<n>-<entryHash>`, counting up from 1 by one, and the entry hash matches (base58btc multihash of the JCS form of the entry without its proof, with `versionId` set to the previous entry's `versionId`).
@@ -48,7 +48,7 @@ For every entry, and a failure in any entry refuses the whole log (even when you
 - The latest state as the DID document, with metadata: `versionId`, `versionTime`, `created`, `updated`, `scid`, `portable`, `deactivated`, `ttl`, `witness`, `watchers`.
 - Resolver options that pick one version: `versionId`, `versionTime` or `versionNumber`. Credential verification always uses the latest entry.
 - A record of the highest version seen per DID, so a log served later with fewer entries, or a different history, is refused. When a verifier sees a log that ends in a deactivation, it records that version too, so the copy of the log from before the deactivation is refused afterwards. The Python verifiers keep one for the whole program by default.
-- Creating a DID: the first log entry for an Ed25519 key, in Python (`did_webvh.create_log`) and on the command line (`vouch init --webvh`). The log lists `#key-1` only. A post-quantum key is added with a later log entry, which other did:webvh tools can write (https://didwebvh.info).
+- Creating a DID: the first log entry for an Ed25519 key, in Python (`vouch.did.webvh.create_log`) and on the command line (`vouch init --webvh`). The log lists `#key-1` only. A post-quantum key is added with a later log entry, which other did:webvh tools can write (https://didwebvh.info).
 
 ## Refusals (the rules)
 
@@ -72,16 +72,16 @@ The selected (latest) state is the DID document, under the same rules as did:web
 - Post-quantum downgrade rule: when the selected state lists an ML-DSA-44 key under `assertionMethod`, the post-quantum proof is required on the credential and is checked with that key, so it cannot be dropped.
 - The issuer DID and the proof's `verificationMethod` carry no query and no path.
 
-Where it works: `vouch.verify`, `Verifier`, `AsyncVerifier`, delegation chain issuers, status list and revocation checks and the Hasura webhook in Python; `verify`, `Verifier`, status lists and trusted roots in TypeScript; `VerifyWith`, delegation chains and trusted roots in Go. The robotics handshake reads the did:webvh domain for its domain trust policy. It does not fetch the log.
+Where it works: `vouch.verify`, `Verifier` (and `Verifier.averify`), `vouch.resolve_did`, delegation chain issuers, status list and revocation checks and the Hasura webhook in Python; `verify`, `Verifier`, status lists and trusted roots in TypeScript; `VerifyWith`, delegation chains and trusted roots in Go. The robotics handshake reads the did:webvh domain for its domain trust policy. It does not fetch the log.
 
 On the command line, `vouch verify cred.json` checks a did:webvh credential too. On the machine that made the identity with `vouch init --webvh`, it uses the hosted log when it can fetch one, and the log saved beside the identity when nothing is hosted yet. It says which one it used. `vouch verify cred.json --did-log did.jsonl` checks against a log file that is not hosted yet (repeat the option for more than one log). When no log can be read, the refusal names the URL the log must be hosted at and the ways to fix it. When a log file does not verify, it says why.
 
-In Python, `vouch.verify`, `Verifier`, `AsyncVerifier` and `verify_delegation_chain` take two options for did:webvh:
+In Python, `vouch.verify`, `Verifier` and `verify_delegation_chain` take two options for did:webvh:
 
-- `did_webvh_record=`: the record of the highest version seen. By default the process-wide `did_webvh.DEFAULT_RECORD`; pass your own (anything with `get` and `put`, for example a store shared by several servers) or `False` for none. Trusted roots are pinned in it, so they are never forgotten. A record you write yourself and share between servers must keep the higher version when `put` is called (compare, then set), as `MemoryVersionRecord` does. The library also reads the record again just before it puts, and never moves it back.
+- `did_webvh_record=`: the record of the highest version seen. By default the process-wide `vouch.did.webvh.DEFAULT_RECORD`; pass your own (anything with `get` and `put`, for example a store shared by several servers) or `False` for none. Trusted roots are pinned in it, so they are never forgotten. A record you write yourself and share between servers must keep the higher version when `put` is called (compare, then set), as `MemoryVersionRecord` does. The library also reads the record again just before it puts, and never moves it back.
 - `did_log_fetcher=`: a function `url -> bytes` that hands over the log instead of fetching it over HTTPS (a local copy, your own cache). The log is checked in full either way.
 
-A state fetched over HTTPS is reused for up to five minutes, or less when the log's `ttl` asks (`ttl` 0: never). It is reused only while the record has seen nothing newer. A log that comes from your own `did_log_fetcher` is checked in full every time. `AsyncVerifier` resolves did:webvh the same way as `Verifier`.
+A state fetched over HTTPS is reused for up to five minutes, or less when the log's `ttl` asks (`ttl` 0: never). It is reused only while the record has seen nothing newer. A log that comes from your own `did_log_fetcher` is checked in full every time. `Verifier.averify` resolves did:webvh the same way as `Verifier.verify`.
 
 ## Issue as a did:webvh DID
 
@@ -120,7 +120,8 @@ In Python, `did_log_fetcher=` is a function that takes the URL and returns the l
 
 ```python
 import vouch
-from vouch import Signer, did_webvh
+from vouch import Signer
+from vouch.did import webvh as did_webvh
 
 keys = vouch.generate_identity()
 did, log = did_webvh.create_log(keys, "example.com")
@@ -173,6 +174,8 @@ A did:webvh trusted root is the exact DID, SCID included:
 vouch trust did:webvh:QmXhVjFG6EBTosDastaaHMRypm2qSv4SMGctADsx878Yux:example.com
 ```
 
+`vouch trust` writes the root into `trust.roots` of `~/.vouch/policy.json`, which the command-line tools read. A service lists the same DID under `trust.roots` in its `vouch-policy.json`, and a library call passes it as `trusted_roots=[...]`. `vouch.resolve_did(did)` returns the DID document of a did:key (offline), did:web or did:webvh DID.
+
 A bare domain always means its did:web, never a did:webvh DID: `vouch trust example.com` saves `did:web:example.com` and says that a did:webvh issuer is trusted by its exact DID. A root with a query, path or fragment is refused.
 
 ## Error codes
@@ -197,7 +200,7 @@ When a log has several problems, the first check that fails decides the error, a
 from datetime import datetime, timezone
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from vouch import did_webvh
+from vouch.did import webvh as did_webvh
 
 # Make a one-entry log to work with (a fixed key and time, so the output is the same every run).
 key = Ed25519PrivateKey.from_private_bytes((1).to_bytes(32, "big"))

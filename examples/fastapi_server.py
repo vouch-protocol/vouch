@@ -11,14 +11,14 @@ Try it:
        print("PUBKEY:", agent.public_key_jwk)
        print("CRED:", json.dumps(agent.sign(action="read", target="inbox",
              resource="https://example.com/api/inbox")))
-  2. export VOUCH_PUBLIC_KEY='<PUBKEY>'   (optional: a did:key issuer needs none)
-     python fastapi_server.py
+  2. python fastapi_server.py '<PUBKEY>'   (the key is optional: a did:key issuer needs none)
   3. curl -X POST localhost:8000/api/resource -H "Vouch-Credential: <CRED>"
 """
 
 from fastapi import FastAPI, Header, HTTPException
 from typing import Optional
 import os
+import sys
 
 import vouch
 
@@ -30,8 +30,9 @@ app = FastAPI(
 
 # A known public key gives offline verification. Without one, the issuer's key
 # is found from its DID: a did:key carries it, a did:web publishes it.
-# In production, you would load public keys from a trusted source.
-TRUSTED_PUBLIC_KEY = os.getenv("VOUCH_PUBLIC_KEY")
+# In production, pin keys in vouch-policy.json (trust.keys) and use the guard,
+# as fastapi_credential_gate.py does.
+TRUSTED_PUBLIC_KEY = sys.argv[1] if len(sys.argv) > 1 else None
 
 
 def verify_header(vouch_credential: Optional[str]):

@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "target": "hasura",
+  "trust": { "allowAnyIssuer": true },
+  "rules": [
+    { "did": "*", "allow": [{ "action": "hasura.request", "resource": "**" }] }
+  ]
+}

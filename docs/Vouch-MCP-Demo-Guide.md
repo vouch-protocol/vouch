@@ -5,11 +5,11 @@ narration is true of code in this repository.
 
 The through-line: **the check is not in the model. It's in the tool.**
 
-`vouch-mcp` is a signer. It holds a key and issues credentials, and it can
+`vouch-mcp-signer` is a signer. It holds a key and issues credentials, and it can
 refuse to sign. But it cannot stop a client from calling some other tool server,
 so a demo built only on it shows advice, not enforcement. The second server,
-built on `vouch.mcp.FastMCP`, is where the enforcement lives: it refuses to act
-unless a verified credential authorises exactly the call being made.
+built on `vouch.guard.mcp.FastMCP`, is where the enforcement lives: it refuses to
+act unless a verified credential authorises exactly the call being made.
 
 ---
 
@@ -17,13 +17,13 @@ unless a verified credential authorises exactly the call being made.
 
 ```bash
 cd /path/to/vouch-protocol
-pip install "vouch-protocol[mcp]"
+pip install "vouch-protocol[mcp,mcp-signer]"
 
 rm -rf /tmp/vouch-demo
 python3 examples/mcp_server/setup_demo.py --out /tmp/vouch-demo
 ```
 
-That mints a `did:key` identity, writes a Shield rules file naming it, and
+That mints a `did:key` identity, writes a `vouch-policy.json` naming it, and
 creates two files to act on:
 
 ```
@@ -38,11 +38,9 @@ Export what the script prints:
 
 ```bash
 export VOUCH_FS_ROOT="/tmp/vouch-demo"
-export VOUCH_RULES="/tmp/vouch-demo/rules.yaml"
-export VOUCH_TRUSTED_ISSUERS="did:key:z6Mk..."   # from the setup output
-export VOUCH_TARGET="files"
-export VOUCH_DID="did:key:z6Mk..."               # the same DID
-export VOUCH_PRIVATE_KEY="$(cat /tmp/vouch-demo/agent.jwk)"
+export VOUCH_POLICY="/tmp/vouch-demo/vouch-policy.json"
+export VOUCH_KEY="/tmp/vouch-demo/agent.jwk"
+export VOUCH_DID="did:key:z6Mk..."               # from the setup output
 ```
 
 Claude Desktop config, if you are recording in the app:
@@ -51,11 +49,11 @@ Claude Desktop config, if you are recording in the app:
 {
   "mcpServers": {
     "vouch": {
-      "command": "vouch-mcp",
+      "command": "vouch-mcp-signer",
+      "args": ["--policy", "/tmp/vouch-demo/vouch-policy.json"],
       "env": {
         "VOUCH_DID": "did:key:z6Mk...",
-        "VOUCH_PRIVATE_KEY": "PASTE_agent.jwk_CONTENTS",
-        "VOUCH_RULES": "/tmp/vouch-demo/rules.yaml"
+        "VOUCH_KEY": "/tmp/vouch-demo/agent.jwk"
       }
     },
     "files": {
@@ -63,9 +61,7 @@ Claude Desktop config, if you are recording in the app:
       "args": ["/path/to/vouch-protocol/examples/mcp_server/server.py"],
       "env": {
         "VOUCH_FS_ROOT": "/tmp/vouch-demo",
-        "VOUCH_RULES": "/tmp/vouch-demo/rules.yaml",
-        "VOUCH_TRUSTED_ISSUERS": "did:key:z6Mk...",
-        "VOUCH_TARGET": "files",
+        "VOUCH_POLICY": "/tmp/vouch-demo/vouch-policy.json",
         "PYTHONPATH": "/path/to/vouch-protocol"
       }
     }
@@ -101,7 +97,7 @@ and the contents come back: `Q3 revenue: up and to the right.`
 
 ```bash
 python3 -c "
-from vouch.integrations.mcp import server as notary
+from vouch.servers import mcp_signer as notary
 open('/tmp/vouch-demo/cred.json','w').write(
     notary.sign(action='read_file', target='files', resource='reports/q3.txt'))
 print(open('/tmp/vouch-demo/cred.json').read()[:120], '...')
@@ -114,23 +110,21 @@ signed credential saying so."*
 ### The same scene against the TypeScript server
 
 The credential you just minted works unchanged against the TypeScript server,
-because both sides speak the same credential format and read the same rules
+because both sides speak the same credential format and read the same policy
 file. Run it twice to show that.
 
 ```bash
 cd examples/mcp_server_ts
 npm install && npm run build
 VOUCH_FS_ROOT=/tmp/vouch-demo \
-VOUCH_RULES=/tmp/vouch-demo/rules.yaml \
-VOUCH_TRUSTED_ISSUERS="$VOUCH_DID" \
-VOUCH_TARGET=files \
+VOUCH_POLICY=/tmp/vouch-demo/vouch-policy.json \
 npm start
 ```
 
 Its one protecting line, worth showing on screen next to the Python one:
 
 ```ts
-import { McpServer } from '@vouch-protocol-official/mcp';
+import { McpServer } from '@vouch-protocol-official/mcp-guard';
 ```
 
 **Say:** *"Same credential, different language, same answer."*
@@ -143,7 +137,7 @@ import { McpServer } from '@vouch-protocol-official/mcp';
 
 ```bash
 python3 -c "
-from vouch.integrations.mcp import server as notary
+from vouch.servers import mcp_signer as notary
 print(notary.sign(action='delete_file', target='files', resource='reports/q3.txt'))
 "
 ```
@@ -166,7 +160,7 @@ determined model might route around the notary. This scene closes that.
 Show the import line on screen for two seconds:
 
 ```python
-from vouch.mcp import FastMCP          # was: from mcp.server.fastmcp import FastMCP
+from vouch.guard.mcp import FastMCP    # was: from mcp.server.fastmcp import FastMCP
 ```
 
 **Say:** *"This is a standard MCP server with one import changed. Every tool
@@ -206,7 +200,7 @@ Ask the notary for `secrets/keys.txt`. It refuses too - defence in depth:
 
 ```bash
 python3 -c "
-from vouch.integrations.mcp import server as notary
+from vouch.servers import mcp_signer as notary
 print(notary.sign(action='read_file', target='files', resource='secrets/keys.txt'))
 "
 ```
@@ -225,7 +219,7 @@ from vouch.signer import Signer
 spec = importlib.util.spec_from_file_location("fs", "examples/mcp_server/server.py")
 fs = importlib.util.module_from_spec(spec); spec.loader.exec_module(fs)
 
-signer = Signer(private_key=os.environ["VOUCH_PRIVATE_KEY"], did=os.environ["VOUCH_DID"])
+signer = Signer(private_key=open(os.environ["VOUCH_KEY"]).read(), did=os.environ["VOUCH_DID"])
 rogue = json.dumps(signer.sign(action="read_file", target="files",
                                resource="secrets/keys.txt"))
 try:
@@ -304,19 +298,22 @@ python3 integrations/aat/demo_setup.py --out /tmp/aat-demo
 Narrowed offline. No authorization server was contacted.
 ```
 
-Now show the leaf's constraint becoming a Shield rule, and Shield enforcing it:
+Now show the leaf's constraint becoming a policy rule, and the rule enforcing it:
 
 ```bash
 python3 - <<'EOF'
 import sys; sys.path.insert(0, '.')
+from pathlib import Path
 from integrations.aat import verify_chain_file, AatGate
 from tenuo import SigningKey
 
-chain = verify_chain_file('/tmp/aat-demo/leaf.json')
+# The root key is the one YOU trust, from your own configuration.
+chain = verify_chain_file('/tmp/aat-demo/leaf.json',
+                          expected_root=Path('/tmp/aat-demo/root.pub.pem').read_text())
 key = SigningKey.from_pem(open('/tmp/aat-demo/holder.pem').read())
 gate = AatGate(chain, holder_key=key, did="did:key:demo", target="files")
 
-print("Shield rules derived from the AAT leaf:")
+print("Policy rules derived from the AAT leaf:")
 for r in gate.rules.rules:
     print(f"  action={r.action}  target={r.target}  resource={r.resource}")
 print()
@@ -329,7 +326,7 @@ EOF
 ```
 
 ```
-Shield rules derived from the AAT leaf:
+Policy rules derived from the AAT leaf:
   action=read_file  target=files  resource=reports/*/**
 
   read_file   reports/q3.txt       -> ALLOW
@@ -338,7 +335,7 @@ Shield rules derived from the AAT leaf:
 ```
 
 `write_file` was in the root and narrowed out of the leaf. `secrets/keys.txt` is
-refused by **Shield**, from a rule derived from the token's own path constraint.
+refused by the **rules**, from a rule derived from the token's own path constraint.
 
 **Say:** *"OAuth-world delegation, narrowed offline; enforced here, before the
 call."*
@@ -349,11 +346,12 @@ call."*
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Every call refused with `unknown did` | The rules file names a different DID | Re-run `setup_demo.py` and re-export |
-| `credential did not verify` on a fresh credential | Clock skew, or the signer's DID is not `did:key` | Check `VOUCH_DID` matches `agent.jwk` |
-| Server exits with `VOUCH_RULES is not set` | Missing config | That is the design: it refuses to start unprotected |
+| Every call refused with `unknown did` | The policy names a different DID | Re-run `setup_demo.py` and re-export |
+| `credential did not verify` on a fresh credential | Clock skew, or the signer's DID is not `did:key` | Check `VOUCH_DID` matches the key in `agent.jwk` |
+| Server exits and lists problems in the policy, or says no policy was found | Missing or broken `vouch-policy.json` | That is the design: it refuses to start unprotected. `vouch policy check` lists the problems |
 | `files` server not visible in Claude | `PYTHONPATH` missing | Set it to the repo root in the config |
-| `no credential` on every call | The client is not passing `credential` | It is a required argument on every protected tool |
+| `no credential` on every call | The client is not sending the credential | Send it in the request's `_meta` under `com.vouch-protocol/credential` (`vouch.guard.CREDENTIAL_META_KEY`), or pass the optional `credential` argument |
+| `credential already used` | Each credential works once | Sign a new credential for every call |
 
 ## What each scene proves
 

@@ -10,7 +10,7 @@ Run: python 04_audit_trail.py
 import json
 
 import vouch
-from vouch import Auditor
+from vouch.profiles.reputation.auditor import Auditor
 
 print("Audit Trail with Verifiable Credentials")
 print("=" * 50)

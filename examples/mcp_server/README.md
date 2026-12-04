@@ -5,22 +5,22 @@ An ordinary filesystem MCP server exposing `read_file`, `write_file`,
 one import:
 
 ```python
-from vouch.mcp import FastMCP          # was: from mcp.server.fastmcp import FastMCP
+from vouch.guard.mcp import FastMCP          # was: from mcp.server.fastmcp import FastMCP
 ```
 
 Every tool registered on that server is protected by default. Before a tool body
 runs, the call must arrive with a Vouch Credential that verifies, that was
-issued by a trusted DID, that authorises *this exact call*, and that Shield's
+issued by a trusted DID, that authorises *this exact call*, and that the policy's
 rules permit. Any failure is refused and the body is never entered.
 
-This is the receiving side of Vouch. `vouch-mcp` is a **signer**: it holds a key
+This is the receiving side of Vouch Protocol. `vouch-mcp-signer` is a **signer**: it holds a key
 and issues credentials. It cannot stop anyone from calling a different tool
 server. The check has to live where the work happens, which is here.
 
 ## 30-second setup
 
 ```bash
-pip install "vouch-protocol[mcp]"
+pip install "vouch-protocol[mcp,mcp-signer]"
 
 # Mint an identity, write rules, create files to act on.
 python3 examples/mcp_server/setup_demo.py --out /tmp/vouch-demo
@@ -30,9 +30,7 @@ That prints the environment to export. Then:
 
 ```bash
 export VOUCH_FS_ROOT="/tmp/vouch-demo"
-export VOUCH_RULES="/tmp/vouch-demo/rules.yaml"
-export VOUCH_TRUSTED_ISSUERS="did:key:z6Mk..."     # from the setup output
-export VOUCH_TARGET="files"
+export VOUCH_POLICY="/tmp/vouch-demo/vouch-policy.json"
 
 python3 examples/mcp_server/server.py
 ```
@@ -43,11 +41,11 @@ python3 examples/mcp_server/server.py
 {
   "mcpServers": {
     "vouch": {
-      "command": "vouch-mcp",
+      "command": "vouch-mcp-signer",
+      "args": ["--policy", "/tmp/vouch-demo/vouch-policy.json"],
       "env": {
         "VOUCH_DID": "did:key:z6Mk...",
-        "VOUCH_PRIVATE_KEY": "PASTE_THE_CONTENTS_OF_agent.jwk",
-        "VOUCH_RULES": "/tmp/vouch-demo/rules.yaml"
+        "VOUCH_KEY": "/tmp/vouch-demo/agent.jwk"
       }
     },
     "files": {
@@ -55,9 +53,7 @@ python3 examples/mcp_server/server.py
       "args": ["/path/to/vouch-protocol/examples/mcp_server/server.py"],
       "env": {
         "VOUCH_FS_ROOT": "/tmp/vouch-demo",
-        "VOUCH_RULES": "/tmp/vouch-demo/rules.yaml",
-        "VOUCH_TRUSTED_ISSUERS": "did:key:z6Mk...",
-        "VOUCH_TARGET": "files",
+        "VOUCH_POLICY": "/tmp/vouch-demo/vouch-policy.json",
         "PYTHONPATH": "/path/to/vouch-protocol"
       }
     }
@@ -74,9 +70,7 @@ credential it got back.
 | Variable | Required | Meaning |
 |---|---|---|
 | `VOUCH_FS_ROOT` | yes | Directory this server confines itself to |
-| `VOUCH_RULES` | yes | Shield v2 rules file |
-| `VOUCH_TRUSTED_ISSUERS` | yes | Comma-separated DIDs whose credentials are accepted |
-| `VOUCH_TARGET` | no | `intent.target` to require. Defaults to the server name |
+| `VOUCH_POLICY` | yes (or `./vouch-policy.json`) | The policy: who may call (`trust`), the `target`, and the `rules` |
 | `VOUCH_CHECK_REVOCATION` | no | `0` to skip status-list lookups. On by default |
 
 A missing required variable makes the server **refuse to start**. It never
@@ -100,15 +94,18 @@ scope`, `unknown did`, `invalid resource`, `malformed rules`.
 
 ## The rules
 
-`rules.yaml` matches on the same three fields the credential binds:
+The `rules` of `vouch-policy.json` match on the same three fields the
+credential binds. Both servers read the same file:
 
-```yaml
-version: 2
-rules:
-  - did: did:key:z6Mk...
-    allow:
-      - { action: read_file, target: files, resource: "reports/**" }
-deny_default: true
+```json
+{
+  "version": 1,
+  "target": "files",
+  "trust": { "issuers": ["did:key:z6Mk..."] },
+  "rules": [
+    { "did": "did:key:z6Mk...", "allow": [{ "action": "read_file", "resource": "reports/**" }] }
+  ]
+}
 ```
 
 A **segment** is the text between `/` separators. `*` matches exactly one

@@ -2,7 +2,7 @@
 
 Vouch credentials say *what* an agent intends and *who* is accountable. The
 transport layer decides *how* that statement reaches a peer. This document
-describes Vouch's modular, DID-addressed transport layer (`vouch.transport`),
+describes Vouch Protocol's modular, DID-addressed transport layer (`vouch.profiles.transport`),
 which lets an agent dispatch a message to a peer's **identity** and remain
 agnostic about whether it travelled over an identity-first overlay (UDNA) or
 standard DNS/IP + HTTP.
@@ -66,12 +66,16 @@ The envelope carries three compartments verbatim across any transport boundary:
 - `provenance`, provenance metadata (content hashes, C2PA pointers, capture
   context).
 
-Integrity is enforced by `content_digest()`: a SHA-256 over the **JCS
-canonicalization** (RFC 8785) of those three compartments. Because the digest
-is computed over the canonical form rather than the wire bytes, an envelope
-survives a UDNA→HTTP transition, re-indentation, or key reordering with its
-signatures intact. `from_wire()` re-verifies the seal on receipt and raises
-`PayloadIntegrityError` on any mismatch.
+`content_digest()` is a SHA-256 over the **JCS canonicalization** (RFC 8785) of
+those three compartments. It is an unkeyed hash that anyone can recompute, so it
+detects accidental corruption (a flipped bit, a truncated copy) and nothing more:
+the routing fields (`to`, `from`, `created`, `envelope_id`) sit outside it. Because
+the digest is computed over the canonical form rather than the wire bytes, an
+envelope survives a UDNA→HTTP transition, re-indentation, or key reordering with
+its signatures intact. `from_wire()` checks the digest on receipt and raises
+`PayloadIntegrityError` on a mismatch. What authenticates the payload is the Data
+Integrity proof inside it: the receiver verifies it with `vouch.Verifier`, and the
+`from` field is only a label until that check ties it to the credential's issuer.
 
 ### `UdnaTransport`, identity-first
 
@@ -105,7 +109,7 @@ in-memory demo). The adapter splits the two concerns accordingly:
 - **`UdnaChannel`**, the pluggable byte-delivery overlay the deployment
   supplies (a relay, a libp2p/QUIC overlay, a websocket bridge).
 
-The SDK is an **optional dependency** (`pip install vouch-protocol[udna]`). All
+The SDK is an **optional dependency** (`pip install "vouch-protocol[transport]"`). All
 SDK interaction goes through the minimal `UdnaNode` seam, so the transport is
 fully testable without the SDK (see `tests/test_transport.py`) and validated
 against it when present (`tests/test_transport_udna_sdk.py`, auto-skipped
@@ -116,11 +120,12 @@ being unavailable is never an error, that is the point of the hybrid design.
 ### `HttpTransport`, location-first fallback
 
 The universal lowest common denominator. Resolves `did:web` → domain via
-DNS/IP, discovers the peer's inbox (an explicit `VouchInbox` service in the DID
-Document, else the conventional `/.well-known/vouch/inbox`), and POSTs the
-sealed envelope over TLS. Every outbound URL is screened by `vouch.ssrf`
-(https-only, public IPs only, redirects disabled) because the target host is
-derived from a potentially attacker-controlled DID.
+DNS/IP, finds the peer's inbox at the conventional
+`/.well-known/vouch/inbox` on the DID's domain, and POSTs the sealed envelope
+over TLS. Every outbound URL is screened by `vouch.net.ssrf` (https-only, public IPs
+only, redirects disabled) because the target host is derived from a potentially
+attacker-controlled DID. The request goes to the address that was screened, so a
+name that resolves to something else a second time cannot redirect it.
 
 ### `TransportManager`, fallback middleware
 
@@ -142,7 +147,7 @@ credential, proof, attestations, and provenance are never re-signed or stripped.
 
 ```python
 from vouch import Signer, generate_identity
-from vouch.transport import TransportManager, build_envelope
+from vouch.profiles.transport import TransportManager, build_envelope
 
 kp = generate_identity(domain="agent.example.com")
 signer = Signer(private_key=kp.private_key_jwk, did=kp.did)
@@ -205,9 +210,11 @@ Two backends ship, behind the same record format and the same verification:
 The rendezvous is **untrusted**. It stores and serves signed records but never
 has to be believed: the client re-verifies every record's signature locally and
 checks that the record's DID is the one it asked for. A malicious or compromised
-rendezvous can withhold a record or serve a stale one, but it cannot forge a
-route or substitute another identity's, because it does not hold the agent's
-Ed25519 key. That is the property that lets the resolver run on a host the agent
+rendezvous can withhold a record, but it cannot forge a route or substitute
+another identity's, because it does not hold the agent's Ed25519 key. A rendezvous
+keeps a record only when its signed sequence number (`seq`) is newer than the one
+it holds for that DID and facet, and caps a record's lifetime at 24 hours, so
+re-posting an old record changes nothing. That is the property that lets the resolver run on a host the agent
 does not control, and it is why the single fixed host (the rendezvous) does not
 become a single point of trust.
 
@@ -219,7 +226,7 @@ path, network-free, at
 [`examples/http_rendezvous_demo.py`](../examples/http_rendezvous_demo.py).
 
 ```python
-from vouch.transport import (
+from vouch.profiles.transport import (
     HttpRendezvousResolver, HttpRendezvousChannel, build_route_record,
 )
 
@@ -238,7 +245,7 @@ To run the rendezvous itself, mount the FastAPI app under any ASGI server:
 
 ```python
 import uvicorn
-from vouch.transport import build_rendezvous_app
+from vouch.profiles.transport import build_rendezvous_app
 
 uvicorn.run(build_rendezvous_app(), host="0.0.0.0", port=8080)
 ```

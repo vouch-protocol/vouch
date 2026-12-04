@@ -42,10 +42,10 @@ from typing import Any, Callable, Dict, List, Optional
 from mcp.server.fastmcp import Context
 from mcp.server.fastmcp.exceptions import ToolError
 
-from vouch.attenuation import capability_view, non_expansion
-from vouch.grant_chain import chain_capability
-from vouch.mcp import CREDENTIAL_ARG, GuardConfig, ToolGuard
-from vouch.status_list import check_credential_status
+from vouch.delegation.attenuation import capability_view, non_expansion
+from vouch.delegation.grants import chain_capability
+from vouch.guard import Call, Guard, load_policy
+from vouch.status.list import check_credential_status
 
 #: Where the agent puts its credential in the MCP request's ``_meta``.
 CREDENTIAL_META_KEY = "com.vouch-protocol/credential"
@@ -60,38 +60,41 @@ class CallGate:
 
     def __init__(
         self,
-        config: GuardConfig,
+        guard: Guard,
         *,
         status_fetch: Optional[Callable[[str], Dict[str, Any]]] = None,
         log_path: Optional[str] = None,
     ) -> None:
         """
         Args:
-            config: The guard settings: rules, trusted issuers, trusted roots
-                (the companies whose grants count) and target.
+            guard: Vouch Protocol's guard, from the policy (rules, trusted
+                issuers, trusted roots, the companies whose grants count, and
+                the target).
             status_fetch: ``url -> signed revocation list``. Leave it out in
                 production and lists are fetched over https.
             log_path: A file that gets one line per decision.
         """
-        if not config.trusted_roots:
-            raise ValueError("set VOUCH_TRUSTED_ROOTS: the companies whose grants count")
-        self.target = config.target
-        self._roots = frozenset(config.trusted_roots)
+        policy = guard.policy
+        if not policy.trust.roots or not policy.target:
+            raise ValueError(
+                "the policy needs trust.roots (the companies whose grants count) and a target"
+            )
+        self.target = policy.target
+        self._roots = frozenset(policy.trust.roots)
         self._status_fetch = status_fetch
-        self._guard = ToolGuard(config, status_fetch=status_fetch)
+        self._guard = guard
         self._resources: Dict[str, str] = {}
         self._log_path = log_path
 
     @classmethod
     def from_env(cls) -> "CallGate":
-        """Settings from the environment, the same ones ``vouch.mcp`` reads
-        (VOUCH_RULES, VOUCH_TRUSTED_ISSUERS, VOUCH_TRUSTED_ROOTS, VOUCH_TARGET),
-        plus an optional local copy of one revocation list (STATUS_LIST_URL
-        and STATUS_LIST_FILE) and a decision log (CALENDAR_LOG)."""
-        config = GuardConfig.from_env(server_name=os.environ.get("VOUCH_TARGET", "mcp"))
+        """The policy file (VOUCH_POLICY), plus an optional local copy of one
+        revocation list (STATUS_LIST_URL and STATUS_LIST_FILE) and a decision
+        log (CALENDAR_LOG)."""
         url, path = os.environ.get("STATUS_LIST_URL"), os.environ.get("STATUS_LIST_FILE")
         fetch = _local_status_list(url, Path(path)) if url and path else None
-        return cls(config, status_fetch=fetch, log_path=os.environ.get("CALENDAR_LOG"))
+        guard = Guard(load_policy(), status_fetch=fetch)
+        return cls(guard, status_fetch=fetch, log_path=os.environ.get("CALENDAR_LOG"))
 
     # -- registering tools ---------------------------------------------------
 
@@ -169,11 +172,10 @@ class CallGate:
         if not status.ok:
             return "grant revoked" if status.reason == "revoked" else f"grant {status.reason}"
 
-        # 5. Full verification, by Vouch Protocol's MCP guard.
-        call = {**arguments, CREDENTIAL_ARG: credential}
-        refusal = self._guard.check(tool, call, resource_fn=lambda _args: resource)
-        if refusal is not None:
-            return refusal.reason + (f" ({refusal.detail})" if refusal.detail else "")
+        # 5. Full verification, by Vouch Protocol's guard.
+        decision = self._guard.check(credential, Call(tool, resource, transport="mcp"))
+        if not decision.allowed:
+            return decision.reason + (f" ({decision.detail})" if decision.detail else "")
         return None
 
     def _log(self, verdict: str, tool: str, resource: str, reason: str) -> None:

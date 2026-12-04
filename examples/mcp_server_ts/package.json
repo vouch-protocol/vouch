@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
-    "@vouch-protocol-official/mcp": "^2.2.0",
+    "@vouch-protocol-official/mcp-guard": "^4.0.0",
     "zod": "^4.0.0"
   },
   "devDependencies": { "@types/node": "^20.11.0", "typescript": "^5.4.0" }

@@ -13,12 +13,12 @@ Run:
 """
 
 from vouch import Signer, generate_identity
-from vouch.accountability import attest_outcome, commit_outcome
-from vouch.receipts import build_penalty_receipt, build_state_receipt
-from vouch.reputation_disputes import build_dispute, build_dispute_resolution
-from vouch.reputation_ledger import ReputationLedger, verify_reputation_credential
-from vouch.reputation_policy import evaluate_reputation, policy_for_stakes
-from vouch.reputation_portability import build_reputation_proof, verify_reputation_proof
+from vouch.accountability.outcomes import attest_outcome, commit_outcome
+from vouch.profiles.reputation.receipts import build_penalty_receipt, build_state_receipt
+from vouch.profiles.reputation.disputes import build_dispute, build_dispute_resolution
+from vouch.profiles.reputation.ledger import ReputationLedger, verify_reputation_credential
+from vouch.profiles.reputation.policy import evaluate_reputation, policy_for_stakes
+from vouch.profiles.reputation.portability import build_reputation_proof, verify_reputation_proof
 
 
 def ident(domain):
@@ -94,7 +94,7 @@ def main() -> None:
     # 4) A skeptical consumer ignores the number and applies a policy after
     #    verifying the snapshot signature.
     decision = evaluate_reputation(
-        snap, policy_for_stakes("high"), public_key=registry_kp.public_key_jwk
+        snap, policy_for_stakes("high"), subject=agent_did, public_key=registry_kp.public_key_jwk
     )
     print("high-stakes gate allows:", decision.allowed, decision.failures)
 

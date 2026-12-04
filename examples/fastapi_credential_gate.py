@@ -1,43 +1,42 @@
 """
-FastAPI Credential Gate - reject unsigned agent requests in one line.
+FastAPI route guard - reject unsigned agent requests in one line.
 
-Before, every protected endpoint hand-wrote the same boilerplate: read a header,
-call ``vouch.verify`` with a hard-coded public key, raise 401,
-maybe check the intent. ``VouchGate`` collapses that to a single dependency.
+A route runs only when the request carries a Vouch Credential for exactly this
+call: from an issuer the policy trusts, naming this route's action, this
+service as its target, and this request (its URL, and for POST, PUT and PATCH its
+body) as its resource. Each credential is accepted once.
 
 Run & verify:
-  1. Mint a public key + a signed credential (an in-memory did:key identity):
+  1. Write vouch-policy.json next to this file:
+       {"version": 1, "target": "inbox",
+        "trust": {"keys": {"<agent DID>": "<agent Multikey>"}},
+        "rules": [{"did": "*", "allow": [{"action": "read", "resource": "**"}]}]}
+  2. uvicorn fastapi_credential_gate:app --port 8000
+  3. Sign the request on the agent side:
        import json, vouch
-       agent = vouch.Agent(persist=False)
-       print("PUBKEY:", agent.public_key_jwk)
-       cred = agent.sign(action="read", target="inbox",
-                         resource="https://example.com/api/inbox")
-       print("CRED:", json.dumps(cred))
-  2. export VOUCH_PUBLIC_KEY='<PUBKEY>'
-     uvicorn fastapi_credential_gate:app --port 8000
-  3. curl -X POST localhost:8000/api/resource -H "Vouch-Credential: <CRED>"   # 200
-     curl -X POST localhost:8000/api/resource                                 # 401
+       from vouch.guard import http_resource
+       resource = http_resource("POST", "http://localhost:8000/api/resource", b"")
+       cred = agent.sign(action="read", target="inbox", resource=resource)
+     curl -X POST localhost:8000/api/resource -H "Vouch-Credential: <cred JSON>"   # 200
+     curl -X POST localhost:8000/api/resource                                      # 401
 """
 
-import os
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI
 
-from vouch.integrations.fastapi import VouchGate
-from vouch.verifier import CredentialPassport
+from vouch.guard import Guard, load_policy
+from vouch.guard.fastapi import RouteGuard
 
-app = FastAPI(title="Vouch Protocol Credential Gate")
+app = FastAPI(title="Vouch Protocol route guard")
 
-# One gate, configured once. Pass `public_key=` for offline verification against
-# a known issuer, `trusted_keys={did: key}` for an allowlist, or nothing at all
-# to auto-resolve issuers via did:web. Add `require_action=...` to enforce intent.
-gate = VouchGate(public_key=os.getenv("VOUCH_PUBLIC_KEY"))
+# One guard per app, from vouch-policy.json (or the file VOUCH_POLICY names).
+route_guard = RouteGuard(Guard(load_policy()))
 
 
 @app.post("/api/resource")
-async def protected_resource(passport: Annotated[CredentialPassport, Depends(gate)]):
-    """Require a valid Vouch Protocol credential; the gate rejects everything else."""
+async def protected_resource(passport: Annotated[Any, Depends(route_guard(action="read"))]):
+    """Runs only for a credential signed for exactly this request."""
     return {"status": "verified", "agent": passport.sub, "intent": passport.intent}
 
 

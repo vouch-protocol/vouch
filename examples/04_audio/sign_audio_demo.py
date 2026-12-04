@@ -17,12 +17,12 @@ from pathlib import Path
 # Add vouch to path (relative to this script's location)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from vouch.audio import (
+from vouch.profiles.media.audio import (
     AudioSigner,
     VouchCovenant,
     SpreadSpectrumWatermarker,
 )
-from vouch.media.native import generate_keypair
+from vouch.profiles.media.native import generate_keypair
 
 # =============================================================================
 # Generate identity

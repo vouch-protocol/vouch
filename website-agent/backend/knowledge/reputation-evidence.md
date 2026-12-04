@@ -4,11 +4,10 @@ Reputation in Vouch is a verifiable aggregate of signed, interaction-bound
 receipts, computed by a public deterministic function and keyed to the agent's
 DID. A consumer trusts the signatures and the math, never a server's stored
 number: given the same receipts and the same function version, every party
-computes the same score. It ships in the Python SDK across `vouch.receipts`,
-`vouch.reputation_aggregate`, `vouch.reputation_ledger`, `vouch.reputation_policy`,
-`vouch.reputation_portability`, and `vouch.reputation_disputes`.
+computes the same score. It ships in the Python SDK as the package `vouch.profiles.reputation`:
+`receipts`, `aggregate`, `ledger`, `policy`, `portability` and `disputes`.
 
-This is distinct from the older `vouch.reputation` engine, which keeps a mutable
+This is distinct from the older `vouch.profiles.reputation.engine`, which keeps a mutable
 operator-set score. The evidence-backed path is the one to lead with.
 
 ## The signals (objective-first)
@@ -19,7 +18,7 @@ Every input is a signed Verifiable Credential about an agent DID, tied to an
 - `StateReceipt`: the relying party the agent acted on signs the result of an
   action (success or failure, SLA met). The agent cannot withhold it. Objective.
 - `OutcomeAttestationCredential`: a settled commit-before-outcome verdict (from
-  `vouch.accountability`). Objective.
+  `vouch.accountability.outcomes`). Objective.
 - `PenaltyReceipt`: a validator or authority records a violation. Negative.
 - `ReviewCredential`: a human rater's multi-dimensional rating, bound to proof of
   interaction. Subjective, low weight.
@@ -35,19 +34,23 @@ the baseline plus the weighted-mean signal value scaled across the span, clamped
 to [0, 100]; the composite is the support-weighted mean of the dimensions.
 
 ```python
-from vouch.reputation_aggregate import aggregate_receipts
+from vouch.profiles.reputation.aggregate import aggregate_receipts
 
 score = aggregate_receipts(receipts, agent="did:web:agent.example.com")
 print(score.composite, score.dimensions)
 ```
 
+Each signed receipt counts once. A receipt whose issuer and `id` were already
+counted, or whose content (the receipt without its proof) was, is ignored, so
+sending a receipt twice changes nothing.
+
 ## The ledger and a signed snapshot
 
 ```python
-from vouch.reputation_ledger import ReputationLedger, verify_reputation_credential
+from vouch.profiles.reputation.ledger import ReputationLedger, verify_reputation_credential
 
 ledger = ReputationLedger(resolver=lambda did: public_key_for(did))
-ledger.append(state_receipt)   # verifies the signature before admitting it
+ledger.append(state_receipt)   # verifies the signature; False for a receipt it already holds
 snapshot = ledger.snapshot(registry_signer, agent_did)   # a signed ReputationCredential
 ```
 
@@ -58,17 +61,25 @@ snapshot's number.
 ## Policy gate, portability, disputes
 
 ```python
-from vouch.reputation_policy import evaluate_reputation, policy_for_stakes
-decision = evaluate_reputation(snapshot, policy_for_stakes("high"), public_key=registry_pub)
+from vouch.profiles.reputation.policy import evaluate_reputation, policy_for_stakes
+decision = evaluate_reputation(
+    snapshot, policy_for_stakes("high"), subject=agent_did, public_key=registry_pub
+)
+# subject is required: a snapshot about any other DID is refused
 
-from vouch.reputation_portability import build_reputation_proof
+from vouch.profiles.reputation.portability import build_reputation_proof
 proof = build_reputation_proof(registry_signer, agent_did, score,
     predicates=[{"path": "composite", "op": ">=", "value": 75}], audience=verifier_did)
 # proves the threshold without revealing the score
 
-from vouch.reputation_disputes import build_dispute, build_dispute_resolution
-ledger.apply_resolution(resolution, arbiter_pub)   # an upheld dispute drops the receipt
+from vouch.profiles.reputation.disputes import build_dispute, build_dispute_resolution
+ledger.apply_resolution(resolution, arbiter_pub)   # an upheld dispute drops the receipt it names
 ```
+
+An upheld dispute that names the receipt's digest is remembered, so the
+receipt stays out even when it reaches the ledger after the resolution.
+`apply_resolution` returns True only when it matched a receipt the ledger
+already held.
 
 ## Where it sits
 

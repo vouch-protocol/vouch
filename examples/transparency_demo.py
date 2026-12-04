@@ -11,7 +11,7 @@ Run:
 """
 
 from vouch import Signer, generate_identity
-from vouch.transparency import (
+from vouch.accountability.transparency import (
     TransparencyLog,
     check_consistency,
     check_inclusion,
@@ -22,6 +22,7 @@ from vouch.transparency import (
 def main() -> None:
     log_kp = generate_identity(domain="log.example.com")
     log_op = Signer(private_key=log_kp.private_key_jwk, did=log_kp.did)
+    LOG_ID = "https://log.example.com/actions"  # the name of this log; every tree head carries it
 
     log = TransparencyLog()
     actions = [
@@ -32,7 +33,7 @@ def main() -> None:
     for a in actions:
         log.append(a)
 
-    old_sth = sign_tree_head(log_op, log)
+    old_sth = sign_tree_head(log_op, log, log_id=LOG_ID)
     print("logged", old_sth["credentialSubject"]["treeSize"], "actions")
     print("root:", old_sth["credentialSubject"]["rootHash"][:22], "...")
 
@@ -48,7 +49,7 @@ def main() -> None:
     # The log grows. A monitor checks the new head is a prefix of the old one.
     for a in [{"agent": "did:web:agent-c", "action": "email", "target": "vendor"}]:
         log.append(a)
-    new_sth = sign_tree_head(log_op, log)
+    new_sth = sign_tree_head(log_op, log, log_id=LOG_ID)
     cproof = log.consistency_proof(3)
     r = check_consistency(old_sth, new_sth, cproof, log_public_key=log_kp.public_key_jwk)
     print("\nlog appended-only (no rewrite)?", "yes" if r is None else f"no ({r})")
@@ -60,7 +61,7 @@ def main() -> None:
     )  # was 5000
     for a in actions[1:] + [{"agent": "did:web:agent-c", "action": "email", "target": "vendor"}]:
         forged.append(a)
-    forged_sth = sign_tree_head(log_op, forged)
+    forged_sth = sign_tree_head(log_op, forged, log_id=LOG_ID)
     r = check_consistency(old_sth, forged_sth, forged.consistency_proof(3))
     print("log rewrote an old entry?      ", "detected ·", r)
 

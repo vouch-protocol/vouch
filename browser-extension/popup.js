@@ -75,6 +75,15 @@ document.getElementById('save-settings').addEventListener('click', async () => {
         vouch_is_pro: displayName ? true : false,  // Auto-enable pro if name is set
     });
 
+    // Bridge token: only sent when the box was filled in; kept in extension
+    // storage by the background script, never exposed to a web page.
+    const tokenBox = document.getElementById('bridge-token');
+    if (tokenBox && tokenBox.value.trim()) {
+        await chrome.runtime.sendMessage({ action: 'setBridgeToken', token: tokenBox.value });
+        tokenBox.value = '';
+        tokenBox.placeholder = 'Token saved (paste a new one to replace)';
+    }
+
     const btn = document.getElementById('save-settings');
     btn.textContent = '✅ Saved!';
     setTimeout(() => {
@@ -117,8 +126,8 @@ async function loadContacts() {
           <div class="empty-state">
             <div class="empty-state-icon">📭</div>
             <div class="empty-state-text">
-              No contacts yet.<br>
-              Browse pages with Vouch signatures to add contacts.
+              No trusted contacts yet.<br>
+              Use "Trust this key" on a signed block you recognise.
             </div>
           </div>
         `;
@@ -134,7 +143,7 @@ async function loadContacts() {
                 item.innerHTML = `
           <div class="contact-info">
             <div class="contact-email">${escapeHtml(email)}</div>
-            <div class="contact-key">Key: ${contact.publicKey.substring(0, 20)}...</div>
+            <div class="contact-key">Key: ${escapeHtml(String(contact.publicKey).substring(0, 20))}...${contact.origin ? ' (trusted on ' + escapeHtml(String(contact.origin)) + ')' : ''}</div>
           </div>
           <button class="contact-delete" data-email="${escapeHtml(email)}" title="Remove contact">🗑️</button>
         `;
@@ -155,8 +164,45 @@ async function loadContacts() {
             container.innerHTML = `<div class="loading">Error loading contacts</div>`;
         }
     } catch (error) {
-        container.innerHTML = `<div class="loading">Error: ${error.message}</div>`;
+        container.innerHTML = `<div class="loading">Error: ${escapeHtml(error.message)}</div>`;
     }
+}
+
+// =============================================================================
+// Warnings for the current page
+// =============================================================================
+
+// A signed block on this page used a key that differs from the key you trusted
+// for its email. The page shows such a block as "not verified"; the details are
+// shown here only, where the page cannot read them.
+async function loadPageConflicts() {
+    const box = document.getElementById('page-warnings');
+    if (!box) return;
+    box.textContent = '';
+    try {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (!tab || typeof tab.id !== 'number') return;
+        const response = await chrome.runtime.sendMessage({ action: 'getPageConflicts', tabId: tab.id });
+        const conflicts = response && response.success ? response.data : [];
+        for (const c of conflicts) {
+            const item = document.createElement('div');
+            item.className = 'page-warning';
+            item.textContent = 'Warning: a block on this page is signed as ' + c.email +
+                ' with a different key from the one you trusted. This could be impersonation. Saved key: ' +
+                shortKey(c.savedKey) + (c.savedOrigin ? ' (trusted on ' + c.savedOrigin + ')' : '') +
+                '. Key on this page: ' + shortKey(c.blockKey) +
+                '. Remove the saved contact only if you know the key really changed.';
+            box.appendChild(item);
+        }
+        box.style.display = conflicts.length ? 'block' : 'none';
+    } catch (error) {
+        box.style.display = 'none';
+    }
+}
+
+function shortKey(key) {
+    const k = String(key || '');
+    return k.length > 24 ? k.substring(0, 12) + '...' + k.substring(k.length - 8) : k;
 }
 
 // =============================================================================
@@ -174,3 +220,4 @@ function escapeHtml(text) {
 // =============================================================================
 
 document.addEventListener('DOMContentLoaded', loadIdentity);
+document.addEventListener('DOMContentLoaded', loadPageConflicts);

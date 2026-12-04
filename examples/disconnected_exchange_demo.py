@@ -20,8 +20,8 @@ trust anchors *ahead of time*. So the simulation has two phases:
      whole disconnected phase runs with the socket layer disabled: any
      accidental network call raises loudly instead of silently "working."
 
-Everything here is built on primitives that already ship in `vouch.robotics`
-and `vouch.status_list`. There is no new DID method and no new daemon. The
+Everything here is built on primitives that already ship in `vouch.profiles.robotics`
+and `vouch.status.list`. There is no new DID method and no new daemon. The
 "high-latency link" is an in-process channel that reports one-way light-time so
 the transcript reads like a real contact window.
 
@@ -37,12 +37,13 @@ from __future__ import annotations
 
 import contextlib
 import socket
+import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     PhysicalAction,
     TrustPolicy,
     build_accept,
@@ -56,16 +57,15 @@ from vouch.robotics import (
     verify_delegation_lease,
     verify_passport,
 )
-from vouch.robotics.revocation import attach_credential_status
-from vouch.robotics._signing import attach_proof
-from vouch.status_list import (
+from vouch.profiles.robotics.revocation import attach_credential_status
+from vouch.profiles.robotics._signing import attach_proof
+from vouch.status.list import (
     CONSEQUENCE_CRITICAL,
     CONSEQUENCE_ROUTINE,
     CONSEQUENCE_SENSITIVE,
     StatusList,
     build_status_list_credential,
-    evaluate_freshness,
-    verify_status,
+    evaluate_snapshot_freshness,
 )
 
 
@@ -115,7 +115,7 @@ def network_disabled():
 
 
 # The bounded-staleness freshness gate itself now ships in the SDK as
-# `vouch.status_list.evaluate_freshness` (see docs/dtn-bounded-staleness-revocation.md);
+# `vouch.status.list.evaluate_freshness` (see docs/dtn-bounded-staleness-revocation.md);
 # this demo just calls it. It decides whether a locally-held revocation snapshot
 # is fresh enough for the consequence of the action, and fails closed otherwise.
 
@@ -193,6 +193,17 @@ def main() -> None:
         ),
         authority,
     )
+    # The snapshot the authority signed five days earlier, kept to show what an
+    # old view looks like in the field.
+    stale_snapshot = attach_proof(
+        build_status_list_credential(
+            issuer_did=authority.get_did(),
+            status_list=status_list,
+            credential_id="https://control.example.org/status/1",
+            valid_from=now - timedelta(days=5),
+        ),
+        authority,
+    )
     # Bind the lease to that status list so it can be revoked surgically later.
     lease = attach_credential_status(
         lease,
@@ -234,7 +245,7 @@ def main() -> None:
         accept = build_accept(
             node_b,
             hello=hello,
-            hello_public_key=anchors[node_a.get_did()],
+            hello_public_key=anchors,
             policy=b_trust,
             offered_scope=["relay_uplink", "handoff_payload"],  # B won't offer wide_broadcast
             valid_seconds=1800,
@@ -243,8 +254,8 @@ def main() -> None:
 
         ok_accept, session = verify_accept(
             accept,
-            anchors[node_b.get_did()],
-            expected_nonce=hello["nonce"],
+            anchors,
+            hello=hello,
             policy=a_trust,
         )
         assert ok_accept and session is not None
@@ -252,12 +263,7 @@ def main() -> None:
 
         confirm = build_confirm(node_a, session=session)
         link.send("A", confirm)
-        ok_confirm = verify_confirm(
-            confirm,
-            anchors[node_a.get_did()],
-            session_id=session.session_id,
-            expected_nonce=hello["nonce"],
-        )
+        ok_confirm = verify_confirm(confirm, anchors, accept=accept)
         assert ok_confirm
         print("  [handshake] B verified A's CONFIRM. Both hold the same bounded session.")
         print("  [handshake] note the scope narrowed to the intersection, never the union.")
@@ -265,20 +271,22 @@ def main() -> None:
         # --- 2b. A presents its lease; B verifies it and a concrete action -- #
         print("\n  [lease] A presents its authority-issued delegation lease.")
         link.send("A", {"type": "lease_presentation"})
-        ok_lease, subject = verify_delegation_lease(lease, anchors[authority.get_did()])
+        ok_lease, subject = verify_delegation_lease(
+            lease, anchors, expected_robot=node_a.get_did(), trusted_issuers={authority.get_did()}
+        )
         assert ok_lease and subject is not None
         print(f"  [lease] B verified the lease offline. lease_id={subject['leaseId']}")
 
         proposed = PhysicalAction(speed_mps=1.2, zone="sector-7")
-        permitted = lease_permits(subject, proposed, lease)
+        permitted = lease_permits(subject, proposed, lease, public_key=anchors)
         print(f"  [lease] proposed move (1.2 m/s in sector-7): permitted={permitted}")
         too_fast = PhysicalAction(speed_mps=3.0, zone="sector-7")
         print(
-            f"  [lease] proposed move (3.0 m/s): permitted={lease_permits(subject, too_fast, lease)}"
+            f"  [lease] proposed move (3.0 m/s): permitted={lease_permits(subject, too_fast, lease, public_key=anchors)}"
         )
 
         # --- 2c. Passport scan, offline ------------------------------------ #
-        ok_passport, psub = verify_passport(passport, anchors[node_a.get_did()])
+        ok_passport, psub = verify_passport(passport, anchors)
         print(
             f"\n  [passport] B scanned A's passport offline: ok={ok_passport}, "
             f"status={psub.get('status')}"
@@ -289,28 +297,37 @@ def main() -> None:
         # snapshot is a point-in-time copy. Whether that copy is good enough
         # depends on how consequential the action is.
         print("\n  [freshness] B judges its revocation snapshot against action consequence:")
-        revoked = verify_status(
-            credential_status=lease["credentialStatus"],
-            status_list_credential=snapshot,
-        )
+        print("  (signature and issuer first, then the lease's bit, then the snapshot's age)")
+
+        def anchor_key(issuer: str, _vm: str) -> Any:
+            return json.loads(anchors[issuer]) if issuer in anchors else None
+
         tiered_actions = [
             (CONSEQUENCE_ROUTINE, "send a telemetry beacon"),
             (CONSEQUENCE_SENSITIVE, "accept a data-payload handoff"),
             (CONSEQUENCE_CRITICAL, "execute a physical relay maneuver"),
         ]
-        for tier, action_label in tiered_actions:
-            verdict = evaluate_freshness(tier=tier, snapshot=snapshot, now=now)
-            allow = verdict.allow and not revoked
-            mark = "ALLOW" if allow else "DENY "
-            print(f"    {mark} {action_label:<38} - {verdict.reason}")
 
-        # Show the fail-closed edge: pretend last contact was 5 days ago.
+        def judge(snap: Dict[str, Any]) -> None:
+            for tier, action_label in tiered_actions:
+                verdict = evaluate_snapshot_freshness(
+                    tier=tier,
+                    credential_status=lease["credentialStatus"],
+                    snapshot=snap,
+                    credential_issuer=authority.get_did(),
+                    key_resolver=anchor_key,
+                    now=now,
+                )
+                mark = "ALLOW" if verdict.allow else "DENY "
+                print(f"    {mark} {action_label:<38} - {verdict.reason}")
+
+        judge(snapshot)
+
+        # Show the fail-closed edge: the authority's snapshot from 5 days ago. It is a
+        # real signed snapshot (editing the date of a newer one would break its
+        # signature, and an unsigned or edited snapshot counts as no snapshot).
         print("\n  [freshness] same checks, but last contact was 5 DAYS ago:")
-        stale_snapshot = dict(snapshot, validFrom=_iso(now - timedelta(days=5)))
-        for tier, action_label in tiered_actions:
-            verdict = evaluate_freshness(tier=tier, snapshot=stale_snapshot, now=now)
-            mark = "ALLOW" if verdict.allow else "DENY "
-            print(f"    {mark} {action_label:<38} - {verdict.reason}")
+        judge(stale_snapshot)
 
     print(
         f"\nContact window used ~{link.elapsed_s:.2f}s of one-way light-time across "

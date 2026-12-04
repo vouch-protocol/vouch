@@ -26,7 +26,7 @@ from agent_signing import CREDENTIAL_META_KEY  # noqa: E402
 from run_demo import EXPECTED, as_expected, read_decisions, run  # noqa: E402
 from setup_demo import load_signer, read_json, setup  # noqa: E402
 from vouch import Signer  # noqa: E402
-from vouch.grant_chain import chain_links  # noqa: E402
+from vouch.delegation.grants import chain_links  # noqa: E402
 from vouch.keys import generate_identity  # noqa: E402
 
 HERE = Path(__file__).resolve().parent

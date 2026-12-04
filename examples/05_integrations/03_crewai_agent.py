@@ -22,9 +22,9 @@ import os
 
 from vouch import Verifier, generate_identity
 
-# `protect` wraps real tools so each call is signed deterministically;
+# `sign_tools` wraps real tools so each call is signed deterministically;
 # `current_credential` exposes the credential that was signed for the last call.
-from vouch.integrations.crewai import current_credential, protect
+from vouch.integrations.crewai import current_credential, sign_tools
 
 # -----------------------------------------------------------------------------
 # 1. Identity. In production this comes from `vouch init` (env vars or the
@@ -32,7 +32,7 @@ from vouch.integrations.crewai import current_credential, protect
 #    inline here so the example is self-contained.
 # -----------------------------------------------------------------------------
 identity = generate_identity(domain="billing-agent.example.com")
-os.environ["VOUCH_PRIVATE_KEY"] = identity.private_key_jwk
+os.environ["VOUCH_KEY"] = identity.private_key_jwk
 os.environ["VOUCH_DID"] = identity.did
 print(f"Agent identity: {identity.did}")
 
@@ -69,7 +69,7 @@ def charge_invoice(invoice_id: str, amount: float, target: str = "api.payments.e
 #    `charge_invoice` is now signed before the body runs - deterministically, in
 #    code, whether or not the LLM "knows" about signing.
 # -----------------------------------------------------------------------------
-signed_tools = protect([charge_invoice])
+signed_tools = sign_tools([charge_invoice])
 
 
 def run_with_real_crew():
