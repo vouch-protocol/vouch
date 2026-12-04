@@ -188,16 +188,65 @@ function sameBytes(buf: Uint8Array, item: Tlv, want: Uint8Array): boolean {
   return true;
 }
 
-/** The URI SANs of a certificate, from its DER, and whether it says it is a CA. */
-function certificateNames(der: Uint8Array): { uris: string[]; ca: boolean; keyUsage: number | null } {
+const EKU_OID = Uint8Array.from([0x55, 0x1d, 0x25]); // 2.5.29.37
+const NAME_CONSTRAINTS_OID = Uint8Array.from([0x55, 0x1d, 0x1e]); // 2.5.29.30
+const AKI_OID = Uint8Array.from([0x55, 0x1d, 0x23]); // 2.5.29.35
+const SKI_OID = Uint8Array.from([0x55, 0x1d, 0x0e]); // 2.5.29.14
+
+const TAG_DNS = 0x82;
+const TAG_URI = 0x86;
+const TAG_DIRECTORY = 0xa4;
+
+/** One name constraint: a kind of name (its GeneralName tag) and its text. */
+interface Subtree {
+  tag: number;
+  value: string;
+}
+
+/** What this module reads from one certificate's DER. */
+interface CertInfo {
+  uris: string[];
+  dns: string[];
+  /** The GeneralName tags present in the subject alternative name. */
+  sanTags: Set<number>;
+  /** BasicConstraints, or null when the extension is absent. */
+  basic: { ca: boolean; pathLen: number | null } | null;
+  /** The first byte of the KeyUsage bit string, or null when absent. */
+  keyUsage: number | null;
+  permitted: Subtree[] | null;
+  excluded: Subtree[] | null;
+  /** True when a critical extension is not one this module reads. */
+  unhandledCritical: boolean;
+}
+
+function readSubtrees(der: Uint8Array, container: Tlv): Subtree[] {
+  const out: Subtree[] = [];
+  for (const tree of children(der, container)) {
+    if (tree.tag !== 0x30) throw new SpiffeError(REASON_SVID_MALFORMED);
+    const base = children(der, tree)[0];
+    if (!base) throw new SpiffeError(REASON_SVID_MALFORMED);
+    out.push({ tag: base.tag, value: Buffer.from(der.subarray(base.start, base.end)).toString('latin1') });
+  }
+  return out;
+}
+
+/** Read the parts of a certificate this module checks, from its DER. */
+function certificateInfo(der: Uint8Array): CertInfo {
   const cert = readTlv(der, 0, der.length);
   if (cert.tag !== 0x30 || cert.end !== der.length) throw new SpiffeError(REASON_SVID_MALFORMED);
   const tbsItem = children(der, cert)[0];
   if (!tbsItem || tbsItem.tag !== 0x30) throw new SpiffeError(REASON_SVID_MALFORMED);
-  const uris: string[] = [];
-  let sanSeen = false;
-  let ca = false;
-  let keyUsage: number | null = null;
+  const info: CertInfo = {
+    uris: [],
+    dns: [],
+    sanTags: new Set(),
+    basic: null,
+    keyUsage: null,
+    permitted: null,
+    excluded: null,
+    unhandledCritical: false,
+  };
+  const seen = new Set<string>();
   for (const field of children(der, tbsItem)) {
     if (field.tag !== 0xa3) continue; // [3] extensions
     const list = children(der, field)[0];
@@ -208,31 +257,115 @@ function certificateNames(der: Uint8Array): { uris: string[]; ca: boolean; keyUs
       const oid = parts[0];
       const value = parts[parts.length - 1];
       if (!oid || oid.tag !== 0x06 || !value || value.tag !== 0x04) throw new SpiffeError(REASON_SVID_MALFORMED);
+      const critical = parts.length === 3 && parts[1].tag === 0x01 && der[parts[1].start] !== 0;
+      const oidKey = Buffer.from(der.subarray(oid.start, oid.end)).toString('hex');
+      if (seen.has(oidKey)) throw new SpiffeError(REASON_SVID_MALFORMED); // an extension twice
+      seen.add(oidKey);
       if (sameBytes(der, oid, SAN_OID)) {
-        if (sanSeen) throw new SpiffeError(REASON_SVID_MALFORMED); // a second SAN extension
-        sanSeen = true;
         const names = readTlv(der, value.start, value.end);
         if (names.tag !== 0x30 || names.end !== value.end) throw new SpiffeError(REASON_SVID_MALFORMED);
         for (const name of children(der, names)) {
-          if (name.tag !== 0x86) continue; // uniformResourceIdentifier
+          info.sanTags.add(name.tag);
+          if (name.tag !== TAG_URI && name.tag !== TAG_DNS) continue;
           const bytes = der.subarray(name.start, name.end);
           for (const b of bytes) if (b < 0x21 || b > 0x7e) throw new SpiffeError(REASON_SVID_MALFORMED);
-          uris.push(Buffer.from(bytes).toString('latin1'));
+          (name.tag === TAG_URI ? info.uris : info.dns).push(Buffer.from(bytes).toString('latin1'));
         }
       } else if (sameBytes(der, oid, KEY_USAGE_OID)) {
-        if (keyUsage !== null) throw new SpiffeError(REASON_SVID_MALFORMED);
         const bits = readTlv(der, value.start, value.end);
         // BIT STRING: an unused-bits byte, then the first byte holds digitalSignature (0x80), keyCertSign (0x04), cRLSign (0x02).
         if (bits.tag !== 0x03 || bits.end !== value.end || bits.end - bits.start < 2) throw new SpiffeError(REASON_SVID_MALFORMED);
-        keyUsage = der[bits.start + 1];
+        info.keyUsage = der[bits.start + 1];
       } else if (sameBytes(der, oid, BASIC_CONSTRAINTS_OID)) {
         const body = readTlv(der, value.start, value.end);
-        const flag = body.tag === 0x30 ? children(der, body)[0] : undefined;
-        if (flag && flag.tag === 0x01 && der[flag.start] !== 0) ca = true;
+        if (body.tag !== 0x30 || body.end !== value.end) throw new SpiffeError(REASON_SVID_MALFORMED);
+        let ca = false;
+        let pathLen: number | null = null;
+        for (const item of children(der, body)) {
+          if (item.tag === 0x01) ca = der[item.start] !== 0;
+          else if (item.tag === 0x02) {
+            if (item.end - item.start < 1 || item.end - item.start > 4 || (der[item.start] & 0x80) !== 0) throw new SpiffeError(REASON_SVID_MALFORMED);
+            pathLen = 0;
+            for (let i = item.start; i < item.end; i++) pathLen = pathLen * 256 + der[i];
+          }
+        }
+        info.basic = { ca, pathLen };
+      } else if (sameBytes(der, oid, NAME_CONSTRAINTS_OID)) {
+        const body = readTlv(der, value.start, value.end);
+        if (body.tag !== 0x30 || body.end !== value.end) throw new SpiffeError(REASON_SVID_MALFORMED);
+        for (const item of children(der, body)) {
+          if (item.tag === 0xa0) info.permitted = readSubtrees(der, item);
+          else if (item.tag === 0xa1) info.excluded = readSubtrees(der, item);
+        }
+      } else if (critical && !sameBytes(der, oid, EKU_OID) && !sameBytes(der, oid, AKI_OID) && !sameBytes(der, oid, SKI_OID)) {
+        // A critical extension this module does not read (a policy extension, say).
+        info.unhandledCritical = true;
       }
     }
   }
-  return { uris, ca, keyUsage };
+  return info;
+}
+
+/** RFC 5280 domain matching: `example.org` covers itself and its subdomains, `.example.org` only its subdomains. */
+function domainFits(host: string, constraint: string): boolean {
+  const h = host.toLowerCase().replace(/\.$/, '');
+  const c = constraint.toLowerCase();
+  if (c === '') return true;
+  if (c.startsWith('.')) return h.endsWith(c) && h.length > c.length;
+  return h === c || h.endsWith(`.${c}`);
+}
+
+/**
+ * True when the leaf's URI host (its trust domain) and DNS names fit a signer's
+ * name constraints. A constraint on a kind of name this module does not read
+ * refuses the chain when the leaf could carry such a name (and always for a
+ * directory name), so nothing is let through unchecked. As in Python and Go.
+ */
+function fitsNameConstraints(leaf: CertInfo, leafHost: string, signer: CertInfo): boolean {
+  for (const [subtrees, permitted] of [
+    [signer.permitted, true],
+    [signer.excluded, false],
+  ] as const) {
+    if (!subtrees || subtrees.length === 0) continue;
+    const byKind = new Map<number, string[]>();
+    for (const tree of subtrees) {
+      if (tree.tag !== TAG_URI && tree.tag !== TAG_DNS) {
+        if (tree.tag === TAG_DIRECTORY || leaf.sanTags.has(tree.tag)) return false;
+        continue;
+      }
+      byKind.set(tree.tag, [...(byKind.get(tree.tag) ?? []), tree.value]);
+    }
+    for (const [tag, constraints] of byKind) {
+      const names = tag === TAG_URI ? [leafHost] : leaf.dns;
+      for (const host of names) {
+        if (!host) return false;
+        if (constraints.some((c) => domainFits(host, c)) !== permitted) return false;
+      }
+    }
+  }
+  return true;
+}
+
+const KEY_CERT_SIGN = 0x04;
+
+/**
+ * True when every certificate in `path` (the signers above the leaf, nearest
+ * first, ending at the trust anchor) may sign the chain below it: each is a CA
+ * (BasicConstraints present, ca true), allows keyCertSign when it has a key
+ * usage, has a pathLenConstraint at least the number of CAs between it and the
+ * leaf, carries no critical extension this module cannot read, and has name
+ * constraints the leaf's names fit. The same rules as Python's `_may_sign_for`.
+ */
+function maySignFor(path: readonly CertInfo[], leaf: CertInfo, leafHost: string): boolean {
+  for (let below = 0; below < path.length; below++) {
+    const signer = path[below];
+    if (!signer.basic || !signer.basic.ca) return false;
+    if (signer.basic.pathLen !== null && below > signer.basic.pathLen) return false;
+    if (signer.keyUsage !== null && (signer.keyUsage & KEY_CERT_SIGN) === 0) return false;
+    if (signer.unhandledCritical) return false;
+    if (!fitsNameConstraints(leaf, leafHost, signer)) return false;
+  }
+  return true;
 }
 
 /** A trust bundle's authority: a PEM string, DER bytes or a certificate. */
@@ -260,6 +393,11 @@ const MAX_CHAIN_DEPTH = 8;
 const KEY_USAGE_DIGITAL_SIGNATURE = 0x80;
 const KEY_USAGE_CERT_OR_CRL_SIGN = 0x04 | 0x02;
 
+interface Entry {
+  cert: crypto.X509Certificate;
+  info: CertInfo;
+}
+
 function validAt(cert: crypto.X509Certificate, now: Date): boolean {
   return Date.parse(cert.validFrom) <= now.getTime() && now.getTime() <= Date.parse(cert.validTo);
 }
@@ -277,7 +415,7 @@ function validAt(cert: crypto.X509Certificate, now: Date): boolean {
  * true; this adds the rule that the authority belongs to that trust domain.
  */
 export class PeerSpiffe {
-  private readonly anchors = new Map<string, crypto.X509Certificate[]>();
+  private readonly anchors = new Map<string, Entry[]>();
 
   /** @throws TypeError no trust domain, a bad name, or a domain with no CA certificate */
   constructor(options: PeerSpiffeOptions) {
@@ -292,7 +430,7 @@ export class PeerSpiffe {
       if (!Array.isArray(list) || list.length === 0) throw new TypeError(`the bundle for ${domain} holds no authority`);
       const certs = list.map(toCertificate);
       for (const cert of certs) if (!cert.ca) throw new TypeError(`an authority in the bundle for ${domain} is not a CA certificate`);
-      this.anchors.set(domain, certs);
+      this.anchors.set(domain, certs.map((cert) => ({ cert, info: certificateInfo(new Uint8Array(cert.raw)) })));
     }
   }
 
@@ -305,38 +443,50 @@ export class PeerSpiffe {
       throw new SpiffeError(REASON_SVID_MALFORMED);
     }
     const leafDer = chain[0];
-    const { uris, ca, keyUsage } = certificateNames(leafDer);
-    if (uris.length !== 1 || ca) throw new SpiffeError(REASON_SVID_MALFORMED);
-    if (keyUsage === null || (keyUsage & KEY_USAGE_DIGITAL_SIGNATURE) === 0 || (keyUsage & KEY_USAGE_CERT_OR_CRL_SIGN) !== 0) {
-      throw new SpiffeError(REASON_SVID_MALFORMED);
-    }
+    const info = certificateInfo(leafDer);
+    if (info.uris.length !== 1 || info.basic?.ca === true) throw new SpiffeError(REASON_SVID_MALFORMED);
+    // The leaf's key signs the TLS handshake (digitalSignature) and signs nothing else.
+    if (info.keyUsage === null || (info.keyUsage & KEY_USAGE_DIGITAL_SIGNATURE) === 0) throw new SpiffeError(REASON_SVID_MALFORMED);
     let id: SpiffeId;
     try {
-      id = workloadId(uris[0]);
+      id = workloadId(info.uris[0]);
     } catch {
       throw new SpiffeError(REASON_SVID_MALFORMED);
     }
     const anchors = this.anchors.get(id.trustDomain);
     if (!anchors) throw new SpiffeError(REASON_TRUST_DOMAIN);
     let leaf: crypto.X509Certificate;
-    let sent: crypto.X509Certificate[];
+    let sent: Entry[];
     try {
       leaf = new crypto.X509Certificate(Buffer.from(leafDer));
-      sent = chain.slice(1).map((der) => new crypto.X509Certificate(Buffer.from(der)));
-    } catch {
+      sent = chain.slice(1).map((der) => ({ cert: new crypto.X509Certificate(Buffer.from(der)), info: certificateInfo(der) }));
+    } catch (error) {
+      if (error instanceof SpiffeError) throw error;
       throw new SpiffeError(REASON_SVID_MALFORMED);
     }
     if (now.getTime() < Date.parse(leaf.validFrom)) throw new SpiffeError(REASON_SVID_NOT_YET_VALID);
     if (now.getTime() > Date.parse(leaf.validTo)) throw new SpiffeError(REASON_SVID_EXPIRED);
-    let current = leaf;
-    for (let depth = 0; depth <= MAX_CHAIN_DEPTH; depth++) {
+    // The leaf may not sign certificates or lists, or carry a critical extension nobody read.
+    if ((info.keyUsage & KEY_USAGE_CERT_OR_CRL_SIGN) !== 0 || info.unhandledCritical) throw new SpiffeError(REASON_SVID_UNTRUSTED);
+
+    // Depth-first over every certificate that could have issued the current one,
+    // so a cross-signed intermediate tried first cannot hide a valid path.
+    const issuedBy = (below: crypto.X509Certificate, signer: crypto.X509Certificate) =>
+      below.checkIssued(signer) && below.verify(signer.publicKey);
+    const search = (current: crypto.X509Certificate, path: Entry[]): boolean => {
       for (const anchor of anchors) {
-        if (validAt(anchor, now) && current.checkIssued(anchor) && current.verify(anchor.publicKey)) return idText(id);
+        if (validAt(anchor.cert, now) && issuedBy(current, anchor.cert)) {
+          if (maySignFor([...path, anchor].map((e) => e.info), info, id.trustDomain)) return true;
+        }
       }
-      const next = sent.find((c) => c !== current && c.ca && validAt(c, now) && current.checkIssued(c) && current.verify(c.publicKey));
-      if (!next) break;
-      current = next;
-    }
+      if (path.length >= MAX_CHAIN_DEPTH) return false;
+      for (const candidate of sent) {
+        if (path.includes(candidate) || !candidate.info.basic?.ca || !validAt(candidate.cert, now)) continue;
+        if (issuedBy(current, candidate.cert) && search(candidate.cert, [...path, candidate])) return true;
+      }
+      return false;
+    };
+    if (search(leaf, [])) return idText(id);
     throw new SpiffeError(REASON_SVID_UNTRUSTED);
   }
 

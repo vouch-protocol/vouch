@@ -257,7 +257,9 @@ const decision = await checkRequest(guard, request, {
 `spiffe://` URI SAN on a non-CA leaf whose key usage allows `digitalSignature`.
 The leaf must chain, through the intermediates the peer sent, to an authority in
 the bundle of the trust domain its own ID names (`PeerSpiffe` will not build
-without a bundle), so another domain's CA cannot mint its IDs. Anything else
+without a bundle), so another domain's CA cannot mint its IDs. Every signer on
+the way follows the rules Python and Go apply: a CA, within its path length and
+name constraints, with no unread critical extension. Anything else
 gives no peer, and the guard refuses with `untrusted issuer` and `no SPIFFE ID
 from the mTLS peer`. Without `checkRequest`, pass `peerSpiffeId` on the call, or
 use `peerSpiffeIdFromSocket` and `peerSpiffeIdFromCertificate` (both take `{ bundles }`). `verifyBinding`
