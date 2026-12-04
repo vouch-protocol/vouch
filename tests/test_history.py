@@ -823,3 +823,44 @@ def test_the_command_takes_an_mldsa44_key(tmp_path, capsys):
         ["history", did, "--grants", paths["good"], "--key", f"{did}={ml_key}"], capsys
     )
     assert code == 2
+
+
+def test_a_three_proof_set_is_checked_on_its_ed25519_and_mldsa44_proofs(tmp_path):
+    """With an SLH-DSA proof in the set too, the ML-DSA-44 key still checks the
+    Ed25519 and ML-DSA-44 proofs: a broken one fails, and when both hold the
+    record stays unchecked, since the SLH-DSA proof is not checked."""
+    from vouch import Signer, generate_identity
+    from vouch.crypto import data_integrity_hybrid as hy
+
+    k = generate_identity()
+    ml_pub, ml_sec = hy.generate_mldsa44_keypair()
+    signer = Signer(
+        private_key=k.private_key_jwk,
+        did=k.did,
+        mldsa44_keypair=(ml_pub, ml_sec),
+        slhdsa128_keypair=hy.generate_slhdsa128_keypair(),
+    )
+    intent = {"action": "read", "target": "t", "resource": "reports"}
+    intent["delegatee"] = generate_identity().did
+    grant = signer.sign_hybrid(
+        intent, valid_seconds=3600, suites=["mldsa44-jcs-2024", "slhdsa128-jcs-2024"]
+    )
+    assert [p["cryptosuite"] for p in grant["proof"]] == [
+        "eddsa-jcs-2022",
+        "mldsa44-jcs-2024",
+        "slhdsa128-jcs-2024",
+    ]
+    broken = json.loads(json.dumps(grant))
+    broken["proof"][1]["proofValue"] = broken["proof"][1]["proofValue"][:-8] + "AAAAAAAA"
+    no_ml = json.loads(json.dumps(grant))
+    del no_ml["proof"][1]
+    ml_key = signer.public_key_mldsa44_multikey()
+    seen = {}
+    for name, doc in (("good", grant), ("broken", broken), ("no_ml", no_ml)):
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps(doc))
+        with_key = h.build_history(k.did, grants=[str(path)], mldsa44_keys={k.did: ml_key})
+        seen[name] = [(r.status, r.reason) for r in with_key]
+    assert seen["good"] == [(h.UNVERIFIABLE, "post_quantum_proof_not_checked")]
+    assert seen["broken"] == [(h.FAILED, "signature_invalid")]
+    assert seen["no_ml"] == [(h.FAILED, "post_quantum_proof_missing")]

@@ -301,6 +301,7 @@ def _proof_check(
     from vouch.crypto.data_integrity_hybrid import (
         CRYPTOSUITE_EDDSA,
         CRYPTOSUITE_MLDSA44,
+        CRYPTOSUITE_SLHDSA128,
         proof_suites,
         verify_proof_set,
     )
@@ -340,18 +341,28 @@ def _proof_check(
         if mldsa44_key is not None:
             return FAILED, "post_quantum_proof_missing"
         return VERIFIED, None
-    if mldsa44_key is None or set(proof_suites(dict(whole))) != {
-        CRYPTOSUITE_EDDSA,
-        CRYPTOSUITE_MLDSA44,
-    }:
+    if mldsa44_key is None:
         return UNVERIFIABLE, "post_quantum_proof_not_checked"
+    # Check the Ed25519 and ML-DSA-44 proofs together. Each proof signs the
+    # document on its own, so a member left out (an SLH-DSA proof, whose key
+    # history does not take) does not change what the others sign.
+    checked = [
+        p
+        for p in whole["proof"]
+        if isinstance(p, dict) and p.get("cryptosuite") != CRYPTOSUITE_SLHDSA128
+    ]
     try:
-        whole_ok = verify_proof_set(
-            dict(whole), ed25519_public_key=key, mldsa44_public_key=mldsa44_key
+        pair_ok = verify_proof_set(
+            dict(whole, proof=checked), ed25519_public_key=key, mldsa44_public_key=mldsa44_key
         )
     except (ValueError, TypeError):
-        whole_ok = False
-    return (VERIFIED, None) if whole_ok else (FAILED, "signature_invalid")
+        pair_ok = False
+    if not pair_ok:
+        return FAILED, "signature_invalid"
+    if len(checked) != len(whole["proof"]):
+        # Its Ed25519 and ML-DSA-44 proofs hold; the SLH-DSA proof is not checked.
+        return UNVERIFIABLE, "post_quantum_proof_not_checked"
+    return VERIFIED, None
 
 
 # ---------------------------------------------------------------------------
