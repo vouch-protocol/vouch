@@ -298,6 +298,90 @@
       "digest": "uEiDzttOOtKQtv76gy_yKCs_mvIUGqC3XV4J5I72HEIacVg"
     },
     {
+      "name": "ping hosts",
+      "scope": [
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
+        },
+        {
+          "kind": "icmp",
+          "host": "2001:DB8::1",
+          "ops": [
+            "ping"
+          ]
+        },
+        {
+          "kind": "icmp",
+          "host": "Gateway.Example.COM"
+        },
+        {
+          "kind": "icmp",
+          "host": "gateway.example.com"
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 443
+        },
+        {
+          "kind": "file",
+          "path": "/srv",
+          "ops": [
+            "read"
+          ]
+        }
+      ],
+      "ruleSet": {
+        "profile": "vouch-kernel-rules/1",
+        "rules": [
+          {
+            "kind": "connect",
+            "host": "10.0.0.5",
+            "port": 443,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "file",
+            "path": "/srv",
+            "ops": [
+              "read"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "icmp",
+            "host": "10.0.0.5",
+            "ops": [
+              "ping"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "icmp",
+            "host": "2001:db8::1",
+            "ops": [
+              "ping"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "icmp",
+            "host": "gateway.example.com",
+            "ops": [
+              "ping"
+            ],
+            "singleUse": false
+          }
+        ]
+      },
+      "canonical": "{\"profile\":\"vouch-kernel-rules/1\",\"rules\":[{\"host\":\"10.0.0.5\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":443,\"singleUse\":false},{\"kind\":\"file\",\"ops\":[\"read\"],\"path\":\"/srv\",\"singleUse\":false},{\"host\":\"10.0.0.5\",\"kind\":\"icmp\",\"ops\":[\"ping\"],\"singleUse\":false},{\"host\":\"2001:db8::1\",\"kind\":\"icmp\",\"ops\":[\"ping\"],\"singleUse\":false},{\"host\":\"gateway.example.com\",\"kind\":\"icmp\",\"ops\":[\"ping\"],\"singleUse\":false}]}",
+      "digest": "uEiDp2lmJhGswaGHbnVIUJG-14vLQQoWvPSjrbAi7tfqTuQ"
+    },
+    {
       "name": "empty scope",
       "scope": [],
       "ruleSet": {
@@ -545,6 +629,74 @@
           "ops": [
             "read"
           ]
+        }
+      ]
+    },
+    {
+      "name": "icmp with a port",
+      "scope": [
+        {
+          "kind": "icmp",
+          "host": "10.0.0.1",
+          "port": 7
+        }
+      ]
+    },
+    {
+      "name": "icmp single use",
+      "scope": [
+        {
+          "kind": "icmp",
+          "host": "10.0.0.1",
+          "singleUse": true
+        }
+      ]
+    },
+    {
+      "name": "icmp single use false",
+      "scope": [
+        {
+          "kind": "icmp",
+          "host": "10.0.0.1",
+          "singleUse": false
+        }
+      ]
+    },
+    {
+      "name": "icmp connect op",
+      "scope": [
+        {
+          "kind": "icmp",
+          "host": "10.0.0.1",
+          "ops": [
+            "connect"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "icmp no host",
+      "scope": [
+        {
+          "kind": "icmp"
+        }
+      ]
+    },
+    {
+      "name": "icmp bad host",
+      "scope": [
+        {
+          "kind": "icmp",
+          "host": "exa mple.com"
+        }
+      ]
+    },
+    {
+      "name": "icmp mapped address",
+      "scope": [
+        {
+          "kind": "icmp",
+          "host": "::ffff:10.0.0.1"
         }
       ]
     },
@@ -1500,6 +1652,10 @@
           "host": "10.0.0.5",
           "port": 8080,
           "singleUse": true
+        },
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
         }
       ],
       "child": [
@@ -1536,6 +1692,10 @@
           "host": "10.0.0.5",
           "port": 8080,
           "singleUse": true
+        },
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
         }
       ],
       "ok": true
@@ -1576,6 +1736,10 @@
           "host": "10.0.0.5",
           "port": 8080,
           "singleUse": true
+        },
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
         }
       ],
       "child": [],
@@ -1617,6 +1781,10 @@
           "host": "10.0.0.5",
           "port": 8080,
           "singleUse": true
+        },
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
         }
       ],
       "child": [
@@ -1666,6 +1834,10 @@
           "host": "10.0.0.5",
           "port": 8080,
           "singleUse": true
+        },
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
         }
       ],
       "child": [
@@ -1715,6 +1887,10 @@
           "host": "10.0.0.5",
           "port": 8080,
           "singleUse": true
+        },
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
         }
       ],
       "child": [
@@ -1764,6 +1940,10 @@
           "host": "10.0.0.5",
           "port": 8080,
           "singleUse": true
+        },
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
         }
       ],
       "child": [
@@ -1813,6 +1993,10 @@
           "host": "10.0.0.5",
           "port": 8080,
           "singleUse": true
+        },
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
         }
       ],
       "child": [
@@ -1862,6 +2046,10 @@
           "host": "10.0.0.5",
           "port": 8080,
           "singleUse": true
+        },
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
         }
       ],
       "child": [
@@ -1911,6 +2099,10 @@
           "host": "10.0.0.5",
           "port": 8080,
           "singleUse": true
+        },
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
         }
       ],
       "child": [
@@ -1961,6 +2153,10 @@
           "host": "10.0.0.5",
           "port": 8080,
           "singleUse": true
+        },
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
         }
       ],
       "child": [
@@ -2008,6 +2204,10 @@
           "host": "10.0.0.5",
           "port": 8080,
           "singleUse": true
+        },
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
         }
       ],
       "child": [
@@ -2055,6 +2255,10 @@
           "host": "10.0.0.5",
           "port": 8080,
           "singleUse": true
+        },
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
         }
       ],
       "child": [
@@ -2102,6 +2306,10 @@
           "host": "10.0.0.5",
           "port": 8080,
           "singleUse": true
+        },
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
         }
       ],
       "child": [
@@ -2113,6 +2321,156 @@
         }
       ],
       "ok": true
+    },
+    {
+      "name": "a ping the parent allows",
+      "parent": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read",
+            "write"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        },
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
+        }
+      ],
+      "child": [
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
+        }
+      ],
+      "ok": true
+    },
+    {
+      "name": "a ping to another host",
+      "parent": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read",
+            "write"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        },
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
+        }
+      ],
+      "child": [
+        {
+          "kind": "icmp",
+          "host": "10.0.0.6"
+        }
+      ],
+      "ok": false
+    },
+    {
+      "name": "a ping where the parent only connects",
+      "parent": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read",
+            "write"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        },
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
+        }
+      ],
+      "child": [
+        {
+          "kind": "icmp",
+          "host": "api.example.com"
+        }
+      ],
+      "ok": false
     },
     {
       "name": "adding a single-use limit",
@@ -2150,6 +2508,10 @@
           "host": "10.0.0.5",
           "port": 8080,
           "singleUse": true
+        },
+        {
+          "kind": "icmp",
+          "host": "10.0.0.5"
         }
       ],
       "child": [

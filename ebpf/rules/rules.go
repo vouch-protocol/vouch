@@ -6,6 +6,11 @@
 //	{"kind": "file", "path": "/srv/project", "ops": ["read", "write"]}
 //	{"kind": "file", "path": "/srv/project/deploy.sh", "ops": ["write"], "singleUse": true}
 //	{"kind": "connect", "host": "api.example.com", "port": 443}
+//	{"kind": "icmp", "host": "192.0.2.10"}
+//
+// A connect entry allows TCP and UDP to one host and port. An icmp entry
+// allows ICMP echo requests (ping) to one host; without one, an agent sends
+// no ICMP at all.
 //
 // Compile applies a fixed procedure (profile ProfileID) to that list and
 // returns a RuleSet. Canonical writes the rule set in the JSON
@@ -19,9 +24,10 @@
 //     "." or ".." path parts, and malformed hosts or ports are refused.
 //  2. Paths lose repeated slashes and any trailing slash. Host names go to
 //     lower case. IP addresses are written in their standard short form.
-//  3. Entries with the same kind and the same path (or host and port) merge
-//     into one rule: the union of their operations, and single use if any of
-//     them is single use.
+//  3. Entries with the same kind and the same path (or host and port, or
+//     host for icmp) merge into one rule: the union of their operations, and
+//     single use if any of them is single use. An icmp entry is never single
+//     use.
 //  4. Each rule's operations are sorted.
 //  5. Rules are sorted by kind, then path bytes, or host bytes then port.
 //  6. The result is written in canonical form, and its SHA-256 is the digest.
@@ -45,11 +51,13 @@ const ProfileID = "vouch-kernel-rules/1"
 const (
 	KindConnect = "connect"
 	KindFile    = "file"
+	KindICMP    = "icmp"
 )
 
 // Operations.
 const (
 	OpConnect = "connect"
+	OpPing    = "ping"
 	OpRead    = "read"
 	OpWrite   = "write"
 )
@@ -69,7 +77,7 @@ const (
 type Rule struct {
 	Kind      string
 	Path      string // file rules
-	Host      string // connect rules
+	Host      string // connect and icmp rules
 	Port      int    // connect rules
 	Ops       []string
 	SingleUse bool
@@ -148,6 +156,7 @@ func Compile(scope []any) (RuleSet, error) {
 	}
 	files := map[fileKey]*Rule{}
 	nets := map[netKey]*Rule{}
+	pings := map[string]*Rule{}
 	for i, raw := range scope {
 		entry, ok := raw.(map[string]any)
 		if !ok {
@@ -205,8 +214,25 @@ func Compile(scope []any) (RuleSet, error) {
 			} else {
 				nets[key] = &Rule{Kind: KindConnect, Host: host, Port: port, Ops: []string{OpConnect}, SingleUse: single}
 			}
+		case KindICMP:
+			if err := onlyFields(entry, i, "kind", "host", "ops"); err != nil {
+				return RuleSet{}, err
+			}
+			host, err := normalizeHost(entry["host"], i)
+			if err != nil {
+				return RuleSet{}, err
+			}
+			if raw, present := entry["ops"]; present {
+				list, ok := raw.([]any)
+				if !ok || len(list) != 1 || list[0] != OpPing {
+					return RuleSet{}, refuse("kernelScope entry %d: an icmp entry's ops must be [\"ping\"]", i+1)
+				}
+			}
+			if _, seen := pings[host]; !seen {
+				pings[host] = &Rule{Kind: KindICMP, Host: host, Ops: []string{OpPing}}
+			}
 		default:
-			return RuleSet{}, refuse("kernelScope entry %d has kind %q; the kinds are \"file\" and \"connect\"", i+1, kind)
+			return RuleSet{}, refuse("kernelScope entry %d has kind %q; the kinds are \"file\", \"connect\" and \"icmp\"", i+1, kind)
 		}
 	}
 	set := RuleSet{Profile: ProfileID}
@@ -214,6 +240,9 @@ func Compile(scope []any) (RuleSet, error) {
 		set.Rules = append(set.Rules, *r)
 	}
 	for _, r := range files {
+		set.Rules = append(set.Rules, *r)
+	}
+	for _, r := range pings {
 		set.Rules = append(set.Rules, *r)
 	}
 	for i := range set.Rules {

@@ -8,7 +8,12 @@ reach::
         {"kind": "file", "path": "/srv/project", "ops": ["read", "write"]},
         {"kind": "file", "path": "/srv/project/deploy.sh", "ops": ["write"], "singleUse": true},
         {"kind": "connect", "host": "api.example.com", "port": 443},
+        {"kind": "icmp", "host": "192.0.2.10"},
     ]
+
+A ``connect`` entry allows TCP and UDP to one host and port. An ``icmp``
+entry allows ICMP echo requests (ping) to one host; without one, the agent
+sends no ICMP at all.
 
 :func:`compile_scope` applies a fixed procedure (profile ``PROFILE_ID``) and
 returns the rule set. :func:`rule_set_digest` writes it in the JSON
@@ -23,15 +28,17 @@ The procedure:
    ".." path parts, and malformed hosts or ports are refused.
 2. Paths lose repeated slashes and any trailing slash. Host names go to lower
    case. IP addresses are written in their standard short form.
-3. Entries with the same kind and the same path (or host and port) merge into
-   one rule: the union of their operations, and single use if any of them is.
+3. Entries with the same kind and the same path (or host and port, or host
+   for ``icmp``) merge into one rule: the union of their operations, and
+   single use if any of them is. An ``icmp`` entry is never single use.
 4. Each rule's operations are sorted.
 5. Rules are sorted by kind, then path bytes, or host bytes then port.
 6. The result is written in canonical form, and its SHA-256 is the digest.
 
 Everything is denied unless a rule allows it. A file rule covers its path and
 everything beneath it. A single-use rule allows one use, after which the
-kernel refuses it.
+kernel refuses it. The kernel checks network rules when a connection is made
+or a datagram addressed, and again on every packet the agent's sockets send.
 """
 
 from __future__ import annotations
@@ -47,6 +54,7 @@ from vouch.crypto.jcs import canonicalize
 __all__ = [
     "KIND_CONNECT",
     "KIND_FILE",
+    "KIND_ICMP",
     "KernelRuleError",
     "PROFILE_ID",
     "check_narrower",
@@ -60,8 +68,10 @@ PROFILE_ID = "vouch-kernel-rules/1"
 
 KIND_CONNECT = "connect"
 KIND_FILE = "file"
+KIND_ICMP = "icmp"
 
 OP_CONNECT = "connect"
+OP_PING = "ping"
 OP_READ = "read"
 OP_WRITE = "write"
 
@@ -226,6 +236,7 @@ def compile_scope(scope: Sequence[Any]) -> Dict[str, Any]:
         )
     files: Dict[str, Dict[str, Any]] = {}
     nets: Dict[Tuple[str, int], Dict[str, Any]] = {}
+    pings: Dict[str, Dict[str, Any]] = {}
     for i, entry in enumerate(scope):
         if not isinstance(entry, dict):
             raise KernelRuleError("kernelScope entry %d is not an object" % (i + 1))
@@ -262,14 +273,25 @@ def compile_scope(scope: Sequence[Any]) -> Dict[str, Any]:
                     "ops": [OP_CONNECT],
                     "singleUse": single,
                 }
+        elif kind == KIND_ICMP:
+            _only_fields(entry, i, ("kind", "host", "ops"))
+            host = _normalize_host(entry.get("host"), i)
+            if "ops" in entry and entry["ops"] != [OP_PING]:
+                raise KernelRuleError(
+                    'kernelScope entry %d: an icmp entry\'s ops must be ["ping"]' % (i + 1)
+                )
+            pings.setdefault(
+                host, {"kind": KIND_ICMP, "host": host, "ops": [OP_PING], "singleUse": False}
+            )
         else:
             raise KernelRuleError(
-                'kernelScope entry %d has kind %r; the kinds are "file" and "connect"'
+                'kernelScope entry %d has kind %r; the kinds are "file", "connect" and "icmp"'
                 % (i + 1, kind)
             )
     connect_rules = sorted(nets.values(), key=lambda r: (r["host"].encode("utf-8"), r["port"]))
     file_rules = sorted(files.values(), key=lambda r: r["path"].encode("utf-8"))
-    return {"profile": PROFILE_ID, "rules": connect_rules + file_rules}
+    icmp_rules = sorted(pings.values(), key=lambda r: r["host"].encode("utf-8"))
+    return {"profile": PROFILE_ID, "rules": connect_rules + file_rules + icmp_rules}
 
 
 def rule_set_digest(rule_set: Dict[str, Any]) -> str:
@@ -338,4 +360,8 @@ def check_narrower(child: Dict[str, Any], parent: Dict[str, Any]) -> Optional[st
                 "the parent allows connecting to %s once only, and the child asks for it "
                 "without that limit" % where
             )
+    parent_pings = {r["host"] for r in parent["rules"] if r["kind"] == KIND_ICMP}
+    for rule in child["rules"]:
+        if rule["kind"] == KIND_ICMP and rule["host"] not in parent_pings:
+            return "the child asks to ping %s, which the parent does not allow" % rule["host"]
     return None
