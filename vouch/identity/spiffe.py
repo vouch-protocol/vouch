@@ -54,6 +54,7 @@ __all__ = [
     "x509_svid_facts",
     "jwt_svid_facts",
     "peer_spiffe_id",
+    "PeerCertificate",
     "fetch_svid",
     "issue_binding",
     "verify_binding",
@@ -597,6 +598,99 @@ def peer_spiffe_id(
     return x509_svid_facts(
         peer_certificate, bundle=bundle, trust_domain=trust_domain, now=now
     ).spiffe_id
+
+
+class PeerCertificate:
+    """Opt-in: read the mTLS peer's SPIFFE ID from the TLS connection itself.
+
+    Give it to a guard adapter (``RouteGuard(guard, peer_certificate=...)``)
+    and the adapter reads the caller's verified client certificate from the
+    ASGI scope, takes its one SPIFFE URI SAN, and puts that ID on the call.
+    The rules, all of them refusals:
+
+    * The certificate must come from the TLS layer, never from a header. A
+      forwarded header (``X-Forwarded-Client-Cert`` and the like) is not read.
+    * The TLS layer must have verified it. With the ASGI ``tls`` extension, a
+      set ``client_cert_error`` or an empty ``client_cert_chain`` refuses; with
+      a transport that holds an SSL object, the context must require a client
+      certificate and the certificate must be one it validated. Give
+      ``bundle`` to check the chain here as well.
+    * The leaf has exactly one URI SAN, a workload SPIFFE ID, and is no CA.
+    * Its trust domain is one of ``trust_domains``. The list is required.
+
+    Any refusal leaves the call with no peer identity, so a guard given
+    ``spiffe=`` refuses it with ``no SPIFFE ID from the mTLS peer``.
+
+    Args:
+      trust_domains: the trust domains accepted, such as ``["example.org"]``.
+      bundle: optional trust bundle (as in :func:`x509_svid_facts`) to check
+        the presented chain against.
+    """
+
+    def __init__(self, trust_domains: Iterable[str], *, bundle: Any = None) -> None:
+        accepted = _accepted(trust_domains)
+        if not accepted:
+            raise ValueError("trust_domains must name at least one SPIFFE trust domain")
+        self._trust: frozenset = accepted
+        self._bundle = bundle
+
+    def read(self, scope: Any, *, now: Optional[datetime] = None) -> str:
+        """The peer's SPIFFE ID from an ASGI ``scope``.
+
+        Raises:
+          SpiffeError: ``svid_unavailable`` (no TLS or no client certificate),
+            ``svid_untrusted`` (the TLS layer did not verify it), or as
+            :func:`x509_svid_facts`, plus ``trust_domain_not_accepted``.
+        """
+        chain = _scope_certificates(scope)
+        facts = x509_svid_facts(chain, bundle=self._bundle, now=now)
+        if facts.trust_domain not in self._trust:
+            raise SpiffeError(REASON_TRUST_DOMAIN)
+        return facts.spiffe_id
+
+    def read_or_none(self, scope: Any, *, now: Optional[datetime] = None) -> Optional[str]:
+        """:meth:`read`, but None on any refusal (what an adapter uses)."""
+        try:
+            return self.read(scope, now=now)
+        except Exception:  # noqa: BLE001 - any failure means no peer identity
+            return None
+
+
+def _scope_certificates(scope: Any) -> Any:
+    """The verified client certificate chain (leaf first) of an ASGI scope."""
+    if not isinstance(scope, dict):
+        raise SpiffeError(REASON_SVID_UNAVAILABLE)
+    extensions = scope.get("extensions")
+    tls = extensions.get("tls") if isinstance(extensions, dict) else None
+    if tls is not None:
+        if not isinstance(tls, dict) or tls.get("tls_used") is not True:
+            raise SpiffeError(REASON_SVID_UNAVAILABLE)
+        if tls.get("client_cert_error"):
+            raise SpiffeError(REASON_SVID_UNTRUSTED)
+        chain = tls.get("client_cert_chain")
+        if isinstance(chain, (str, bytes)) or not chain:
+            raise SpiffeError(REASON_SVID_UNAVAILABLE)
+        items = list(chain)
+        if not items or not all(isinstance(item, str) for item in items):
+            raise SpiffeError(REASON_SVID_MALFORMED)
+        return items
+    transport = scope.get("transport")
+    getter = getattr(transport, "get_extra_info", None)
+    if not callable(getter):
+        raise SpiffeError(REASON_SVID_UNAVAILABLE)
+    import ssl
+
+    ssl_object = getter("ssl_object")
+    context = getattr(ssl_object, "context", None)
+    if ssl_object is None or getattr(context, "verify_mode", None) != ssl.CERT_REQUIRED:
+        # No TLS, or a context that does not demand and verify a client certificate.
+        raise SpiffeError(REASON_SVID_UNTRUSTED)
+    if not ssl_object.getpeercert():  # empty unless the certificate was validated
+        raise SpiffeError(REASON_SVID_UNTRUSTED)
+    der = ssl_object.getpeercert(binary_form=True)
+    if not der:
+        raise SpiffeError(REASON_SVID_UNAVAILABLE)
+    return der
 
 
 def _py_spiffe() -> Any:

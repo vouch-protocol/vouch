@@ -233,6 +233,35 @@ to one hour by default, binds it to the exact call, accepts it once, and always
 applies the rules. For an MCP server, `@vouch-protocol-official/mcp-guard` is a
 thin adapter over `Guard` (`McpServer`, `guardServer`, `VouchRefusedError`).
 
+## SPIFFE bridge
+
+The SDK ties an agent DID to the SPIFFE ID of the workload it runs as, with no
+new dependency. It does not fetch an SVID from the Workload API (no maintained
+Node.js library exists); Node.js checks the client certificate during TLS.
+
+```ts
+import { Guard, SpiffeBindings, issueBinding, checkRequest } from '@vouch-protocol-official/sdk';
+
+const binding = issueBinding({ did, verificationMethod: `${did}#key-1`, privateKey }, 'spiffe://example.org/ns/prod/sa/agent');
+const guard = new Guard(policy, { spiffe: new SpiffeBindings([binding], { trustDomains: ['example.org'] }) });
+
+// on an https server made with requestCert: true and the trust bundle as ca
+const decision = await checkRequest(guard, request, {
+  action: 'read',
+  peerCertificate: { socket: req.socket, trustDomains: ['example.org'] },
+});
+```
+
+`peerCertificate` is off unless given. It reads the certificate only when
+`socket.authorized` is true, never from a header, and it needs exactly one
+`spiffe://` URI SAN on a non-CA leaf in a listed trust domain. Anything else
+gives no peer, and the guard refuses with `untrusted issuer` and `no SPIFFE ID
+from the mTLS peer`. Without `checkRequest`, pass `peerSpiffeId` on the call, or
+use `peerSpiffeIdFromSocket` and `peerSpiffeIdFromCertificate`. `verifyBinding`
+and `bindingDigest` are there too. A binding made in TypeScript is byte for byte
+the one Python and Go make (`test-vectors/spiffe/binding.json`). The runnable
+example is `packages/sdk-ts/examples/spiffe-peer-guard.ts`.
+
 ## Sidecar client (talk to a sidecar)
 
 If you run the Go sidecar (`vouch-sidecar`), the TS SDK has a client:
@@ -363,6 +392,7 @@ list.
 | `guard` | The guard engine: `Guard`, `requireGuard`, `requireAll`, `checkRequest` |
 | `policy` | The policy file reader and rule matcher |
 | `vouch-client` | `SidecarClient`, the client for the sidecar |
+| `spiffe` | The SPIFFE bridge: `SpiffeBindings`, `issueBinding`, `verifyBinding`, `peerSpiffeIdFromSocket` |
 | `telemetry` | `enableTelemetry`, `disableTelemetry` (OpenTelemetry spans) |
 | `integrations/ai-sdk`, `integrations/mastra` | `signAiSdkTools`, `signMastraTools` |
 | `types` | TypeScript types |

@@ -432,6 +432,22 @@ Go sidecar has the same bridge
 (`go-sidecar/spiffe`), and a binding made in Python is byte for byte the one Go
 makes. The full guide is `docs/spiffe-bridge.md`.
 
+To have the FastAPI or Starlette adapter read the peer for you, give
+`RouteGuard` a `PeerCertificate` (off unless given):
+
+```python
+from vouch.guard.fastapi import RouteGuard
+
+route_guard = RouteGuard(guard, peer_certificate=spiffe.PeerCertificate(["example.org"]))
+```
+
+It reads the verified client certificate from the ASGI `tls` extension (or
+from a transport whose SSL context required and validated one), never from a
+header. A certificate the TLS layer did not verify, two SPIFFE URI SANs, a CA
+leaf, or a trust domain outside the list gives no peer, and the guard refuses
+with `no SPIFFE ID from the mTLS peer`. The trust domain list is required.
+Pass `bundle=` to check the chain here as well.
+
 ## One agent's history
 
 `vouch history <did>` reads what this machine keeps about one agent (the audit

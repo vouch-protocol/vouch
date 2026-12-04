@@ -131,7 +131,9 @@ delegate, verify, guard, heartbeat), with no call arguments or keys on a span.
 `vouch history <did>` reads every local record about one agent and checks
 each one. A team that already runs SPIFFE or SPIRE can tie an agent to the
 workload it runs as, so a stolen credential sent from another workload is
-refused. See python-sdk.md.
+refused. The HTTP guard adapters can read the caller's SPIFFE ID from the
+verified TLS client certificate (Python, TypeScript and Go). See python-sdk.md,
+typescript-sdk.md and go-sidecar.md.
 
 ## Repository
 

@@ -183,7 +183,31 @@ export type {
   GuardOptions,
   RequireOptions,
   CheckRequestOptions,
+  PeerCertificateOptions,
 } from './guard/index';
+// The SPIFFE bridge: an mTLS peer's SPIFFE ID, a signed binding to an agent DID, and the guard's check.
+export {
+  SpiffeBindings,
+  SpiffeError,
+  issueBinding,
+  verifyBinding,
+  bindingDigest,
+  parseSpiffeId,
+  peerSpiffeIdFromCertificate,
+  peerSpiffeIdFromSocket,
+  tryPeerSpiffeId,
+  BINDING_TYPE,
+} from './spiffe';
+export type {
+  BindingCheck,
+  BindingSigner,
+  IssueBindingOptions,
+  PeerSpiffeOptions,
+  SpiffeBindingsOptions,
+  SpiffeId,
+  TlsSocketLike,
+  VerifyBindingOptions,
+} from './spiffe';
 export {
   PolicyError,
   policyFromObject,

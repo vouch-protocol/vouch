@@ -106,6 +106,10 @@ class RouteGuard:
       guard: the guard that decides.
       header: the request header that carries the credential.
       voucher_header: the request header that carries a SessionVoucher.
+      peer_certificate: a :class:`vouch.identity.spiffe.PeerCertificate`. With
+        it, each request's mTLS peer SPIFFE ID is read from the verified client
+        certificate the server reports in the ASGI scope (never from a header)
+        and passed to a guard built with ``spiffe=``. Off unless given.
     """
 
     def __init__(
@@ -114,9 +118,15 @@ class RouteGuard:
         *,
         header: str = "Vouch-Credential",
         voucher_header: str = "Vouch-Session-Voucher",
+        peer_certificate: Optional[Any] = None,
     ) -> None:
         if not isinstance(guard, Guard):
             raise TypeError("RouteGuard takes a vouch.guard.Guard")
+        if peer_certificate is not None and not callable(
+            getattr(peer_certificate, "read_or_none", None)
+        ):
+            raise TypeError("peer_certificate must be a vouch.identity.spiffe.PeerCertificate")
+        self.peer_certificate = peer_certificate
         self.guard = guard
         self.header = header
         self.voucher_header = voucher_header
@@ -170,6 +180,11 @@ class RouteGuard:
             session_voucher=voucher,
             log_resource=f"{request.method} {request.url.path}",
             resource_error=error,
+            peer_spiffe_id=(
+                self.peer_certificate.read_or_none(request.scope)
+                if self.peer_certificate is not None
+                else None
+            ),
         )
         return await self.guard.acheck(credential, call)
 
