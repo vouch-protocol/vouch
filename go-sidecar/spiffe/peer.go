@@ -15,61 +15,82 @@ type PeerOptions struct {
 	// TrustDomains are the only trust domains accepted, for example
 	// []string{"example.org"}. Required: an empty list accepts no peer.
 	TrustDomains []string
-	// Bundles, when set, makes the check verify the chain here as well, against
-	// the trust domain's X.509 authorities. The TLS layer has already verified
-	// it (that is a precondition); this is a second look.
+	// Bundles holds the X.509 authorities of each accepted trust domain
+	// (for example a go-spiffe x509bundle.Set). Required, and it must hold at
+	// least one authority for every trust domain in TrustDomains.
 	Bundles x509bundle.Source
 	// Now is the clock for the certificate windows (default time.Now).
 	Now func() time.Time
 }
 
-// PeerFromRequest returns the SPIFFE ID of the client on an HTTP request, read
-// from the certificate the TLS layer verified (r.TLS.VerifiedChains).
+// PeerReader reads the SPIFFE ID of the mTLS client on an HTTP request.
+type PeerReader struct {
+	trust   map[string]bool
+	bundles x509bundle.Source
+	now     func() time.Time
+}
+
+// NewPeerReader checks the options and builds a PeerReader. It refuses to
+// build without a trust domain, a bundle source, and at least one authority
+// for every trust domain listed.
+func NewPeerReader(opts PeerOptions) (*PeerReader, error) {
+	if opts.Bundles == nil {
+		return nil, refuse(ReasonSVIDUntrusted)
+	}
+	trust := make(map[string]bool, len(opts.TrustDomains))
+	for _, name := range opts.TrustDomains {
+		td, err := spiffeid.TrustDomainFromString(name)
+		if err != nil {
+			return nil, refuse(ReasonTrustDomain)
+		}
+		bundle, err := opts.Bundles.GetX509BundleForTrustDomain(td)
+		if err != nil || bundle == nil || len(bundle.X509Authorities()) == 0 {
+			return nil, refuse(ReasonTrustDomain)
+		}
+		trust[td.Name()] = true
+	}
+	if len(trust) == 0 {
+		return nil, refuse(ReasonTrustDomain)
+	}
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	return &PeerReader{trust: trust, bundles: opts.Bundles, now: now}, nil
+}
+
+// PeerFromRequest returns the SPIFFE ID of the client on an HTTP request.
 //
-// The server's tls.Config must ask for and verify client certificates against
-// the SPIFFE trust bundle (tls.RequireAndVerifyClientCert or
-// tls.VerifyClientCertIfGiven, with ClientCAs, or go-spiffe's
-// tlsconfig.MTLSServerConfig). The rules, all refusals:
+// It takes the certificates the client presented in the TLS handshake
+// (r.TLS.PeerCertificates) and checks them itself with go-spiffe's
+// x509svid.Verify against the bundle of the trust domain the leaf names. So it
+// works with a server that verifies client certificates in crypto/tls
+// (tls.RequireAndVerifyClientCert, VerifyClientCertIfGiven), with go-spiffe's
+// tlsconfig.MTLSServerConfig (which verifies in its own callback and leaves
+// r.TLS.VerifiedChains empty), and with tls.RequestClientCert. The client's
+// proof that it holds the key is the TLS handshake itself.
 //
-//   - r.TLS must be set and r.TLS.VerifiedChains must hold a chain. A
-//     certificate the client only presented (PeerCertificates, as under
-//     tls.RequestClientCert) was not verified and is never read.
-//   - The leaf has exactly one URI SAN, a workload SPIFFE ID, is no CA, and
-//     its key signs (X509SVIDFacts).
-//   - Its trust domain is one of opts.TrustDomains.
+// Refusals, each with a fixed reason code (ReasonOf):
+//
+//   - r.TLS must be a completed handshake with a client certificate.
+//   - The leaf has exactly one URI SAN, a workload SPIFFE ID, is no CA, and its
+//     key signs (X509SVIDFacts).
+//   - It chains to an authority of its own trust domain, so a certificate
+//     authority of another domain (a federated partner, say) cannot mint IDs for it.
+//   - That trust domain is one of the PeerOptions.TrustDomains.
 //   - A header (X-Forwarded-Client-Cert and the like) is never read.
-//
-// The returned error carries a fixed reason code (ReasonOf).
-func PeerFromRequest(r *http.Request, opts PeerOptions) (string, error) {
+func (p *PeerReader) PeerFromRequest(r *http.Request) (string, error) {
 	if r == nil || r.TLS == nil || !r.TLS.HandshakeComplete {
 		return "", refuse(ReasonSVIDUnavailable)
 	}
-	if len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 {
-		return "", refuse(ReasonSVIDUntrusted)
+	if len(r.TLS.PeerCertificates) == 0 {
+		return "", refuse(ReasonSVIDUnavailable)
 	}
-	accepted := make(map[string]bool, len(opts.TrustDomains))
-	for _, td := range opts.TrustDomains {
-		if td != "" {
-			accepted[td] = true
-		}
-	}
-	if len(accepted) == 0 {
-		return "", refuse(ReasonTrustDomain)
-	}
-	chain := r.TLS.VerifiedChains[0]
-	// The verified chain starts with the certificate the client presented.
-	if len(r.TLS.PeerCertificates) == 0 || !r.TLS.PeerCertificates[0].Equal(chain[0]) {
-		return "", refuse(ReasonSVIDUntrusted)
-	}
-	now := time.Now()
-	if opts.Now != nil {
-		now = opts.Now()
-	}
-	facts, err := X509SVIDFacts(chain, opts.Bundles, spiffeid.TrustDomain{}, now)
+	facts, err := X509SVIDFacts(r.TLS.PeerCertificates, p.bundles, spiffeid.TrustDomain{}, p.now())
 	if err != nil {
 		return "", err
 	}
-	if !accepted[facts.ID.TrustDomain().Name()] {
+	if !p.trust[facts.ID.TrustDomain().Name()] {
 		return "", refuse(ReasonTrustDomain)
 	}
 	return facts.ID.String(), nil
@@ -80,8 +101,8 @@ func PeerFromRequest(r *http.Request, opts PeerOptions) (string, error) {
 // PeerSpiffeID the caller put on call is replaced, so a value taken from a
 // header or the body can never stand in for the certificate. A guard built
 // with WithGuardPeerCheck then refuses a call with no peer.
-func CallFromRequest(r *http.Request, call signer.GuardCall, opts PeerOptions) signer.GuardCall {
-	id, err := PeerFromRequest(r, opts)
+func (p *PeerReader) CallFromRequest(r *http.Request, call signer.GuardCall) signer.GuardCall {
+	id, err := p.PeerFromRequest(r)
 	if err != nil {
 		id = ""
 	}

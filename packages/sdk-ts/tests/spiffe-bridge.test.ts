@@ -22,6 +22,7 @@ import {
   Agent,
   Guard,
   MemoryReplayStore,
+  PeerSpiffe,
   PolicyError,
   SpiffeBindings,
   SpiffeError,
@@ -30,6 +31,7 @@ import {
   parseSpiffeId,
   peerSpiffeIdFromCertificate,
   peerSpiffeIdFromSocket,
+  type PeerSpiffeOptions,
   policyFromObject,
   verifyBinding,
 } from '../src';
@@ -236,6 +238,8 @@ let dir = '';
 const files: Record<string, { cert: Buffer; key: Buffer }> = {};
 let ca: Buffer;
 let otherCa: Buffer;
+let fedCa: Buffer;
+let trust: PeerSpiffeOptions;
 
 function run(args: string[]) {
   execFileSync('openssl', args, { cwd: dir, stdio: 'ignore' });
@@ -250,9 +254,9 @@ function authority(name: string): { cert: Buffer } {
   return { cert: fs.readFileSync(path.join(dir, `${name}.pem`)) };
 }
 
-function leaf(name: string, issuer: string, san: string, extra = 'basicConstraints=CA:FALSE') {
+function leaf(name: string, issuer: string, san: string, extra = 'basicConstraints=CA:FALSE', usage: string | null = 'keyUsage=digitalSignature') {
   run(['req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', `${name}.key`, '-out', `${name}.csr`, '-subj', `/CN=${name}`]);
-  fs.writeFileSync(path.join(dir, `${name}.ext`), `${extra}\nkeyUsage=digitalSignature\nextendedKeyUsage=serverAuth,clientAuth\n${san ? `subjectAltName=${san}\n` : ''}`);
+  fs.writeFileSync(path.join(dir, `${name}.ext`), `${extra}\n${usage ?? ''}\nextendedKeyUsage=serverAuth,clientAuth\n${san ? `subjectAltName=${san}\n` : ''}`);
   run(['x509', '-req', '-in', `${name}.csr`, '-CA', `${issuer}.pem`, '-CAkey', `${issuer}.key`, '-CAcreateserial', '-out', `${name}.pem`, '-days', '2', '-extfile', `${name}.ext`]);
   files[name] = { cert: fs.readFileSync(path.join(dir, `${name}.pem`)), key: fs.readFileSync(path.join(dir, `${name}.key`)) };
 }
@@ -266,18 +270,28 @@ beforeAll(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spiffe-ts-'));
   ca = authority('ca').cert;
   otherCa = authority('rogue').cert;
+  // A federated partner whose CA the server also trusts for TLS.
+  fedCa = authority('fed').cert;
+  trust = { bundles: { 'example.org': [ca] } };
+  // An intermediate under the example.org CA, and a workload below it.
+  leaf('inter', 'ca', '', 'basicConstraints=critical,CA:TRUE', 'keyUsage=critical,keyCertSign');
   leaf('good', 'ca', `URI:${PEER}`);
   leaf('two', 'ca', `URI:${PEER},URI:${OTHER}`);
   leaf('evil', 'ca', 'URI:spiffe://evil.org/ns/prod/sa/agent');
   leaf('dnsonly', 'ca', 'DNS:agent.example.org');
   leaf('rogueleaf', 'rogue', `URI:${PEER}`);
   leaf('caleaf', 'ca', `URI:${PEER}`, 'basicConstraints=CA:TRUE');
+  leaf('viainter', 'inter', `URI:${PEER}`);
+  files.viainter.cert = Buffer.concat([files.viainter.cert, files.inter.cert]);
+  leaf('fedleaf', 'fed', `URI:${PEER}`);
+  leaf('nousage', 'ca', `URI:${PEER}`, 'basicConstraints=CA:FALSE', null);
+  leaf('certsign', 'ca', `URI:${PEER}`, 'basicConstraints=CA:FALSE', 'keyUsage=digitalSignature,keyCertSign');
   leaf('serverside', 'ca', 'DNS:localhost');
   server = https.createServer(
     {
       key: files.serverside.key,
       cert: files.serverside.cert,
-      ca: [ca],
+      ca: [ca, fedCa],
       requestCert: true,
       rejectUnauthorized: false,
     },
@@ -322,7 +336,6 @@ async function connect(who?: string, headers: Record<string, string> = {}) {
   return seen[before];
 }
 
-const trust = { trustDomains: ['example.org'] };
 
 describe.skipIf(!openssl)('reading the peer from a real TLS connection', () => {
   test('a certificate the TLS layer verified gives its SPIFFE ID', async () => {
@@ -349,16 +362,58 @@ describe.skipIf(!openssl)('reading the peer from a real TLS connection', () => {
     expect(() => peerSpiffeIdFromSocket(evil.socket, trust)).toThrowError(/trust_domain_not_accepted/);
   });
 
-  test('no client certificate, and an empty trust domain list, give no ID', async () => {
+  test('no client certificate gives no ID', async () => {
     const got = await connect();
     expect(() => peerSpiffeIdFromSocket(got.socket, trust)).toThrow(SpiffeError);
-    const good = await connect('good');
-    expect(() => peerSpiffeIdFromSocket(good.socket, { trustDomains: [] })).toThrow(SpiffeError);
+  });
+
+  test('a federated partner CA the server trusts for TLS cannot mint IDs for another trust domain', async () => {
+    const got = await connect('fedleaf');
+    // The TLS layer accepts it (the server trusts both CAs), and it names example.org.
+    expect(got.socket.authorized).toBe(true);
+    expect(() => peerSpiffeIdFromSocket(got.socket, trust)).toThrowError(/svid_untrusted/);
+    // The partner's own trust domain would accept its own CA.
+    const both = { bundles: { 'example.org': [ca], 'partner.example': [fedCa] } };
+    expect(() => peerSpiffeIdFromSocket(got.socket, both)).toThrowError(/svid_untrusted/);
+  });
+
+  test('a workload below an intermediate is accepted when the chain reaches its own trust domain bundle', async () => {
+    const got = await connect('viainter');
+    expect(got.socket.authorized).toBe(true);
+    expect(peerSpiffeIdFromSocket(got.socket, trust)).toBe(PEER);
+    expect(() => peerSpiffeIdFromSocket(got.socket, { bundles: { 'example.org': [otherCa] } })).toThrowError(/svid_untrusted/);
+  });
+
+  test('a leaf with no key usage, or one that may sign certificates, is refused like in Python and Go', async () => {
+    for (const who of ['nousage', 'certsign']) {
+      const got = await connect(who);
+      expect(got.socket.authorized, who).toBe(true);
+      expect(() => peerSpiffeIdFromSocket(got.socket, trust), who).toThrowError(/svid_malformed/);
+    }
+  });
+
+  test('no trust bundle, or a bundle with no CA, refuses to build', () => {
+    expect(() => new PeerSpiffe({ bundles: {} })).toThrow(TypeError);
+    expect(() => new PeerSpiffe({ bundles: { 'example.org': [] } })).toThrow(TypeError);
+    expect(() => new PeerSpiffe({ bundles: new Map() })).toThrow(TypeError);
+    expect(() => new PeerSpiffe({ bundles: { 'Not A Domain': [ca] } })).toThrow(TypeError);
+    expect(() => new PeerSpiffe({ bundles: { 'example.org': [files.good.cert] } })).toThrow(TypeError);
+    expect(() => new PeerSpiffe(undefined as never)).toThrow(TypeError);
+  });
+
+  test('a DER length written in a longer form than needed is refused', () => {
+    const der = new crypto.X509Certificate(files.good.cert).raw;
+    expect(peerSpiffeIdFromCertificate(der, trust)).toBe(PEER);
+    // Rewrite the outer SEQUENCE length (30 82 hh ll) as 30 83 00 hh ll: same value, longer form.
+    expect(der[0]).toBe(0x30);
+    expect(der[1]).toBe(0x82);
+    const padded = Buffer.concat([Buffer.from([0x30, 0x83, 0x00]), der.subarray(2)]);
+    expect(() => peerSpiffeIdFromCertificate(padded, trust)).toThrowError(/svid_malformed/);
   });
 
   test('the guard adapter: only the verified certificate counts, never a header', async () => {
     const one = await agent();
-    const bindings = new SpiffeBindings([issueBinding(one.signer, PEER)], trust);
+    const bindings = new SpiffeBindings([issueBinding(one.signer, PEER)], { trustDomains: ['example.org'] });
     const g = guardWith(one.did, bindings);
     const decide = async (who: string | undefined, headers: Record<string, string> = {}) => {
       const got = await connect(who, headers);
@@ -370,11 +425,11 @@ describe.skipIf(!openssl)('reading the peer from a real TLS connection', () => {
       return checkRequest(g, request, {
         action: 'read',
         resource: 'GET https://svc.example/charge',
-        peerCertificate: { socket: got.socket, trustDomains: trust.trustDomains },
+        peerCertificate: { socket: got.socket, peer: new PeerSpiffe(trust) },
       });
     };
     expect((await decide('good')).allowed).toBe(true);
-    for (const who of ['rogueleaf', 'two', 'evil', 'dnsonly', 'caleaf', undefined]) {
+    for (const who of ['rogueleaf', 'two', 'evil', 'dnsonly', 'caleaf', 'fedleaf', 'nousage', 'certsign', undefined]) {
       const d = await decide(who);
       expect([who, d.allowed, d.reason, d.detail]).toEqual([who, false, 'untrusted issuer', DETAIL_NO_PEER]);
     }
@@ -428,7 +483,7 @@ describe('the peer certificate without a TLS server', () => {
         },
       });
     const base = { action: 'read', resource: 'GET https://svc.example/charge' };
-    const noSocket = await checkRequest(g, await request(), { ...base, peerCertificate: { socket: undefined, trustDomains: ['example.org'] } });
+    const noSocket = await checkRequest(g, await request(), { ...base, peerCertificate: { socket: undefined, peer: new PeerSpiffe(trust) } });
     expect(noSocket.detail).toBe(DETAIL_NO_PEER);
     const noOptIn = await checkRequest(g, await request(), base);
     expect(noOptIn.detail).toBe(DETAIL_NO_PEER);

@@ -5,8 +5,8 @@
  * An agent signs a binding that says "I am this DID, and I run as this SPIFFE
  * ID". The server gives its guard the bindings it accepts and turns on
  * `peerCertificate`. For each request, the guard then reads the SPIFFE ID from
- * the client certificate Node.js verified (and from nothing else, so a
- * forwarded header is ignored), and allows the call only when that workload is
+ * the client certificate Node.js verified and checks that it chains to its own
+ * trust domain's CA (and nothing else is read, so a forwarded header is ignored), and allows the call only when that workload is
  * the one the verified issuer is bound to.
  *
  * It needs the `openssl` command line tool, to make a throwaway trust domain
@@ -27,6 +27,7 @@ import {
   Agent,
   Guard,
   MemoryReplayStore,
+  PeerSpiffe,
   SpiffeBindings,
   checkRequest,
   issueBinding,
@@ -86,6 +87,8 @@ async function main(): Promise<void> {
   const bindings = new SpiffeBindings([binding], { trustDomains: [DOMAIN] });
   const guard = new Guard(policy, { replayStore: new MemoryReplayStore(), spiffe: bindings, log: false });
 
+  // The trust bundle of each trust domain you accept: a leaf must chain to its own domain's CA.
+  const peer = new PeerSpiffe({ bundles: { [DOMAIN]: [ca] } });
   const resource = 'GET https://127.0.0.1/reports';
   const server$ = https.createServer(
     { key: server.key, cert: server.cert, ca: [ca], requestCert: true, rejectUnauthorized: false },
@@ -97,7 +100,7 @@ async function main(): Promise<void> {
         action: 'read',
         resource,
         // The opt-in: read the peer from this connection's verified certificate.
-        peerCertificate: { socket: req.socket, trustDomains: [DOMAIN] },
+        peerCertificate: { socket: req.socket, peer },
       });
       res.statusCode = decision.allowed ? 200 : 401;
       res.end(decision.allowed ? 'allowed' : `refused: ${decision.reason} (${decision.detail})`);

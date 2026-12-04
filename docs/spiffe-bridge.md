@@ -120,14 +120,14 @@ So far, the server passed the peer's SPIFFE ID to the guard by hand. The HTTP gu
 
 The rules are the same in every language, and every one of them is a refusal:
 
-- The certificate has to come from the TLS layer. A header such as `X-Forwarded-Client-Cert` is never read, because anyone can send one.
-- The TLS layer has to have verified it. A certificate the client only presented does not count, even when it names the right workload.
-- The leaf certificate has exactly one URI SAN, a workload SPIFFE ID with a path, and it is not a CA.
-- The trust domain is in the list you gave the adapter. The list is required, and an empty list accepts nobody.
+- The certificate has to come from the TLS connection. A header such as `X-Forwarded-Client-Cert` is never read, because anyone can send one.
+- The leaf certificate has exactly one URI SAN, a workload SPIFFE ID with a path, and it is not a CA. Its key usage allows `digitalSignature` and not `keyCertSign` or `cRLSign`.
+- The leaf has to chain to an authority of the trust domain its own SPIFFE ID names. You give the adapter the trust bundle of each trust domain you accept. A certificate authority that belongs to another domain, a federated partner for example, cannot mint IDs for yours, even when your server trusts that authority for TLS.
+- No bundle, no reader. An adapter given no bundle, or a trust domain with no authority, refuses to build.
 
 When any rule fails, the call has no peer identity. A guard given the bridge then refuses it with `no SPIFFE ID from the mTLS peer`.
 
-In Python, give the FastAPI or Starlette `RouteGuard` a `PeerCertificate`. It reads the ASGI `tls` extension, which your server fills in from the verified client certificate. An error in `client_cert_error` refuses it. If your server has no `tls` extension, it also reads a transport whose SSL context requires a client certificate and holds one it validated. Pass `bundle=` to check the chain against your trust bundle here as well.
+In Python, give the FastAPI or Starlette `RouteGuard` a `PeerCertificate` made from your bundles. It reads the ASGI `tls` extension: the connection must say `tls_used`, carry a `client_cert_chain`, and have no `client_cert_error`.
 
 ```python
 from vouch.guard.fastapi import RouteGuard
@@ -135,24 +135,27 @@ from vouch.identity import spiffe
 
 route_guard = RouteGuard(
     Guard(policy, spiffe=spiffe.SpiffeBindings([binding], trust_domains=["example.org"])),
-    peer_certificate=spiffe.PeerCertificate(["example.org"]),
+    peer_certificate=spiffe.PeerCertificate({"example.org": [example_org_ca]}),
 )
 ```
 
-In Go, `spiffe.PeerFromRequest` reads `r.TLS.VerifiedChains`. Your `tls.Config` must ask for client certificates and verify them (`tls.RequireAndVerifyClientCert`, or go-spiffe's `tlsconfig.MTLSServerConfig`). `spiffe.CallFromRequest` fills `PeerSpiffeID` on a `GuardCall` and replaces any value that was already there.
+One thing to know before you rely on this. The `tls` extension is part of the ASGI specification, but the common servers do not fill in the client certificate today. I read the source of uvicorn, Hypercorn, Daphne and Granian, and none of them sets `client_cert_chain`. So with those servers the adapter sees no peer, and it refuses the call. That is the safe direction, but it means the feature does nothing until something sets the extension. Two ways to do that, neither with a new dependency: terminate TLS in a layer you control that sets `scope["extensions"]["tls"]`, or subclass your server's protocol and set it from the connection with `spiffe.tls_extension_from_ssl_object(transport.get_extra_info("ssl_object"))`. That helper reports a client certificate only when the connection's SSL context requires one and the handshake validated it.
+
+In Go, build a `spiffe.PeerReader` with `NewPeerReader`, giving it the trust domains and a bundle source such as a go-spiffe `x509bundle.Set`. `PeerFromRequest` takes the certificates the client presented (`r.TLS.PeerCertificates`) and verifies them itself with go-spiffe against the bundle of the leaf's own trust domain. It therefore works with `tls.RequireAndVerifyClientCert`, with `tls.RequestClientCert`, and with go-spiffe's `tlsconfig.MTLSServerConfig`, which verifies in its own callback and leaves `r.TLS.VerifiedChains` empty. `CallFromRequest` fills `PeerSpiffeID` on a `GuardCall` and replaces any value that was already there.
 
 ```go
-opts := spiffe.PeerOptions{TrustDomains: []string{"example.org"}}
-call := spiffe.CallFromRequest(r, signer.GuardCall{Action: "read", Resource: resource}, opts)
+reader, err := spiffe.NewPeerReader(spiffe.PeerOptions{TrustDomains: []string{"example.org"}, Bundles: bundles})
+call := reader.CallFromRequest(r, signer.GuardCall{Action: "read", Resource: resource})
 decision := guard.Check(credential, call)
 ```
 
-In TypeScript, give `checkRequest` the Node.js socket of the request. It reads the certificate only when `socket.authorized` is `true`, which is Node's own verdict that the chain verified against the `ca` you gave `https.createServer`. Set `requestCert: true` there, and `rejectUnauthorized: false` if you want the guard to answer a caller with no certificate instead of the handshake failing.
+In TypeScript, build a `PeerSpiffe` from your bundles and give `checkRequest` the Node.js socket of the request. It reads the certificate only when `socket.authorized` is `true`, which is Node's own verdict that the chain verified against the `ca` you gave `https.createServer`. It then walks the chain the peer sent, with Node's own certificate checks, up to an authority of the leaf's trust domain. Set `requestCert: true` on the server, and `rejectUnauthorized: false` if you want the guard to answer a caller with no certificate instead of the handshake failing.
 
 ```ts
+const peer = new PeerSpiffe({ bundles: { 'example.org': [exampleOrgCa] } });
 const decision = await checkRequest(guard, request, {
   action: 'read',
-  peerCertificate: { socket: req.socket, trustDomains: ['example.org'] },
+  peerCertificate: { socket: req.socket, peer },
 });
 ```
 
@@ -168,7 +171,7 @@ const bindings = new SpiffeBindings([binding], { trustDomains: ['example.org'] }
 const guard = new Guard(policy, { spiffe: bindings });
 ```
 
-Pass the peer with each call as `peerSpiffeId`, or let `checkRequest` read it from the socket as above. `peerSpiffeIdFromSocket(socket, { trustDomains })` and `peerSpiffeIdFromCertificate(der, { trustDomains })` give you the ID directly. Node.js reports the certificate as DER bytes, and the SDK reads the URI SAN from those bytes itself, so a SAN written to look like two entries cannot fool it.
+Pass the peer with each call as `peerSpiffeId`, or let `checkRequest` read it from the socket as above. `peerSpiffeIdFromSocket(socket, { bundles })` and `peerSpiffeIdFromCertificate(chain, { bundles })` give you the ID directly. Node.js reports the certificate as DER bytes, and the SDK reads the URI SAN from those bytes itself, so a SAN written to look like two entries cannot fool it.
 
 A binding made in TypeScript is byte for byte the binding Python and Go make from the same inputs. `test-vectors/spiffe/binding.json` checks all three. A runnable example is `packages/sdk-ts/examples/spiffe-peer-guard.ts`. It makes a small trust domain with `openssl`, starts an https server, and shows the bound workload allowed, another workload refused, and a spoofed header ignored.
 
@@ -185,6 +188,6 @@ Every refusal from the bridge is one of these fixed words, the same in Python, T
 - A binding forged with another key, or edited after signing.
 - A binding for a trust domain the server does not accept.
 - A binding made from an expired SVID.
-- A client identity taken from a forwarded header, or from a certificate the TLS layer did not verify.
+- A client identity taken from a forwarded header, or from a certificate that does not chain to the trust bundle of the domain it names.
 
 The bridge depends on the SPIFFE side being sound. If an attacker can get a valid SVID for the agent's own workload, the bridge cannot tell them apart from the agent, which is the same limit mutual TLS already has.

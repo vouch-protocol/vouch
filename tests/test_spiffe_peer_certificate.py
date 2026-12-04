@@ -54,7 +54,7 @@ def tls_scope(chain, **kw):
     return scope_with(tls)
 
 
-peer_reader = sp.PeerCertificate(["example.org"])
+peer_reader = sp.PeerCertificate({"example.org": [CA.cert]})
 
 
 # ---------------------------------------------------------------------------
@@ -67,14 +67,21 @@ def test_a_verified_client_certificate_gives_its_spiffe_id():
     assert peer_reader.read(tls_scope([cert])) == PEER
 
 
-def test_the_chain_is_checked_here_too_when_a_bundle_is_given():
-    reader = sp.PeerCertificate(["example.org"], bundle=[CA.cert])
-    good, _ = svid()
-    assert reader.read(tls_scope([good])) == PEER
+def test_a_leaf_must_chain_to_the_bundle_of_the_trust_domain_it_names():
+    # A rogue or federated CA mints a leaf that names example.org: it is refused,
+    # even though a server that trusts that CA for TLS would let it connect.
     rogue, _ = svid(ROGUE)
     with pytest.raises(sp.SpiffeError) as info:
-        reader.read(tls_scope([rogue]))
+        peer_reader.read(tls_scope([rogue]))
     assert info.value.reason == sp.REASON_SVID_UNTRUSTED
+    both = sp.PeerCertificate({"example.org": [CA.cert], "partner.example": [ROGUE.cert]})
+    assert both.read_or_none(tls_scope([rogue])) is None
+    # The partner CA is accepted for the partner's own trust domain.
+    partner, _ = svid(ROGUE, uris=["spiffe://partner.example/ns/prod/sa/agent"])
+    assert both.read(tls_scope([partner])) == "spiffe://partner.example/ns/prod/sa/agent"
+    # And the example.org CA cannot mint partner.example IDs.
+    forged, _ = svid(CA, uris=["spiffe://partner.example/ns/prod/sa/agent"])
+    assert both.read_or_none(tls_scope([forged])) is None
 
 
 @pytest.mark.parametrize(
@@ -129,15 +136,25 @@ def test_a_ca_certificate_an_id_without_a_path_and_an_expired_one_are_refused():
         assert peer_reader.read_or_none(tls_scope([cert])) is None, kw
 
 
-def test_the_list_of_trust_domains_is_required():
-    for empty in ([], None, "", ["Not A Domain"]):
+def test_a_trust_bundle_for_every_domain_is_required():
+    for bad in (
+        {},
+        None,
+        [],
+        ["example.org"],
+        {"example.org": []},
+        {"Not A Domain": [CA.cert]},
+        {"example.org": None},
+        {"example.org": ["not a certificate"]},
+    ):
         with pytest.raises((ValueError, TypeError)):
-            sp.PeerCertificate(empty)
+            sp.PeerCertificate(bad)
 
 
-def test_no_scope_no_extension_and_no_transport_give_no_id():
+def test_no_scope_and_no_extension_give_no_id():
     assert peer_reader.read_or_none({"type": "http"}) is None
     assert peer_reader.read_or_none({"type": "http", "extensions": {}}) is None
+    # The server's transport is not a source: only the ASGI tls extension is.
     assert peer_reader.read_or_none({"type": "http", "transport": object()}) is None
     assert peer_reader.read_or_none(None) is None
 
@@ -152,7 +169,7 @@ def test_the_headers_in_a_scope_are_never_the_peer():
 
 
 # ---------------------------------------------------------------------------
-# A transport whose SSL context verified the certificate (real TLS)
+# The tls extension built from a real TLS connection
 # ---------------------------------------------------------------------------
 
 
@@ -192,7 +209,8 @@ async def _handshake(verify_mode, client_cert, trust_server=True):
         done = asyncio.Event()
 
         async def handle(reader, writer):
-            got["scope"] = {"type": "http", "transport": writer.transport}
+            extension = sp.tls_extension_from_ssl_object(writer.get_extra_info("ssl_object"))
+            got["scope"] = {"type": "http", "extensions": {"tls": extension}}
             got["id"] = peer_reader.read_or_none(got["scope"])
             done.set()
             await asyncio.sleep(0.05)
@@ -213,12 +231,12 @@ async def _handshake(verify_mode, client_cert, trust_server=True):
         return got
 
 
-def test_a_transport_whose_context_verified_the_client_gives_its_id():
+def test_the_extension_from_a_connection_that_verified_the_client_gives_its_id():
     got = asyncio.run(_handshake(ssl.CERT_REQUIRED, svid()))
     assert got is not None and got["id"] == PEER
 
 
-def test_a_transport_that_did_not_demand_a_client_certificate_gives_no_id():
+def test_the_extension_from_a_connection_that_did_not_demand_a_certificate_gives_no_id():
     # The client offers a good certificate, but the server never required or
     # validated one, so the certificate is not trusted.
     for mode in (ssl.CERT_NONE, ssl.CERT_OPTIONAL):
@@ -270,10 +288,12 @@ def adapter():
     did, signer = identity()
     binding = sp.issue_binding(signer, PEER)
 
-    def build(tls=None, *, opt_in=True, bundle=None, domains=("example.org",)):
+    def build(tls=None, *, opt_in=True, bundles=None):
         route_guard = RouteGuard(
             spiffe_guard(did, bindings=[binding]),
-            peer_certificate=sp.PeerCertificate(domains, bundle=bundle) if opt_in else None,
+            peer_certificate=(
+                sp.PeerCertificate(bundles or {"example.org": [CA.cert]}) if opt_in else None
+            ),
         )
         api = FastAPI()
 
@@ -329,12 +349,12 @@ def test_two_spiffe_sans_and_a_wrong_trust_domain_are_refused(adapter):
     refused_for_no_peer(
         call(build(tls_ext([svid(uris=["spiffe://evil.org/ns/prod/sa/agent"])[0]])))
     )
-    refused_for_no_peer(call(build(tls_ext([svid()[0]]), domains=("other.org",))))
+    refused_for_no_peer(call(build(tls_ext([svid()[0]]), bundles={"other.org": [CA.cert]})))
 
 
-def test_a_chain_from_another_ca_is_refused_when_a_bundle_is_given(adapter):
+def test_a_leaf_from_a_federated_ca_naming_this_domain_is_refused(adapter):
     build, call, _ = adapter
-    refused_for_no_peer(call(build(tls_ext([svid(ROGUE)[0]]), bundle=[CA.cert])))
+    refused_for_no_peer(call(build(tls_ext([svid(ROGUE)[0]]))))
 
 
 def test_the_right_workload_is_still_checked_against_the_binding(adapter):
@@ -380,3 +400,8 @@ def test_a_call_made_by_hand_still_takes_the_peer_as_given():
     )
     peer = sp.peer_spiffe_id(der(svid()[0]))
     assert g.check(credential, Call("read", "r", peer_spiffe_id=peer)).allowed
+
+
+def test_the_extension_helper_reports_no_tls_for_no_connection():
+    assert sp.tls_extension_from_ssl_object(None) == {"tls_used": False}
+    assert peer_reader.read_or_none({"extensions": {"tls": {"tls_used": False}}}) is None

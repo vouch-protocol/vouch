@@ -240,7 +240,7 @@ new dependency. It does not fetch an SVID from the Workload API (no maintained
 Node.js library exists); Node.js checks the client certificate during TLS.
 
 ```ts
-import { Guard, SpiffeBindings, issueBinding, checkRequest } from '@vouch-protocol-official/sdk';
+import { Guard, PeerSpiffe, SpiffeBindings, issueBinding, checkRequest } from '@vouch-protocol-official/sdk';
 
 const binding = issueBinding({ did, verificationMethod: `${did}#key-1`, privateKey }, 'spiffe://example.org/ns/prod/sa/agent');
 const guard = new Guard(policy, { spiffe: new SpiffeBindings([binding], { trustDomains: ['example.org'] }) });
@@ -248,16 +248,19 @@ const guard = new Guard(policy, { spiffe: new SpiffeBindings([binding], { trustD
 // on an https server made with requestCert: true and the trust bundle as ca
 const decision = await checkRequest(guard, request, {
   action: 'read',
-  peerCertificate: { socket: req.socket, trustDomains: ['example.org'] },
+  peerCertificate: { socket: req.socket, peer: new PeerSpiffe({ bundles: { 'example.org': [exampleOrgCa] } }) },
 });
 ```
 
 `peerCertificate` is off unless given. It reads the certificate only when
 `socket.authorized` is true, never from a header, and it needs exactly one
-`spiffe://` URI SAN on a non-CA leaf in a listed trust domain. Anything else
+`spiffe://` URI SAN on a non-CA leaf whose key usage allows `digitalSignature`.
+The leaf must chain, through the intermediates the peer sent, to an authority in
+the bundle of the trust domain its own ID names (`PeerSpiffe` will not build
+without a bundle), so another domain's CA cannot mint its IDs. Anything else
 gives no peer, and the guard refuses with `untrusted issuer` and `no SPIFFE ID
 from the mTLS peer`. Without `checkRequest`, pass `peerSpiffeId` on the call, or
-use `peerSpiffeIdFromSocket` and `peerSpiffeIdFromCertificate`. `verifyBinding`
+use `peerSpiffeIdFromSocket` and `peerSpiffeIdFromCertificate` (both take `{ bundles }`). `verifyBinding`
 and `bindingDigest` are there too. A binding made in TypeScript is byte for byte
 the one Python and Go make (`test-vectors/spiffe/binding.json`). The runnable
 example is `packages/sdk-ts/examples/spiffe-peer-guard.ts`.
