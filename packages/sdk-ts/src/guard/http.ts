@@ -26,18 +26,19 @@ import {
   type Decision,
   type Guard,
 } from './engine';
-import { tryPeerSpiffeId, type TlsSocketLike } from '../spiffe';
+import { PeerSpiffe, type TlsSocketLike } from '../spiffe';
 
 /**
- * Opt in to reading the caller's SPIFFE ID from the TLS connection. `socket`
- * is the Node.js socket of the request (`req.socket`; with Hono's node server
- * `c.env.incoming.socket`). The ID is read only when `socket.authorized` is
- * true, has exactly one URI SAN, and is in `trustDomains`. A header is never
- * read, and a request with no such certificate has no peer identity.
+ * Opt in to reading the caller's SPIFFE ID from the TLS connection. `socket` is the
+ * Node.js socket of the request (`req.socket`; with Hono's node server
+ * `c.env.incoming.socket`). `peer` is a `PeerSpiffe` built from the trust bundle of
+ * each trust domain you accept. The ID is read only when `socket.authorized` is true,
+ * the leaf has exactly one URI SAN, and it chains to an authority of its own trust
+ * domain. A header is never read, and a request with no such certificate has no peer.
  */
 export interface PeerCertificateOptions {
   socket: TlsSocketLike | null | undefined;
-  trustDomains: readonly string[];
+  peer: PeerSpiffe;
 }
 
 export interface CheckRequestOptions {
@@ -124,6 +125,9 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
       return '-';
     }
   })();
+  if (options.peerCertificate && !(options.peerCertificate.peer instanceof PeerSpiffe)) {
+    throw new TypeError('peerCertificate.peer must be a PeerSpiffe');
+  }
   return guard.check(credential, {
     action: options.action,
     resource,
@@ -132,7 +136,7 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
     logResource: `${request.method} ${path}`,
     resourceError,
     peerSpiffeId: options.peerCertificate
-      ? tryPeerSpiffeId(options.peerCertificate.socket, { trustDomains: options.peerCertificate.trustDomains })
+      ? options.peerCertificate.peer.tryFromSocket(options.peerCertificate.socket)
       : undefined,
   });
 }

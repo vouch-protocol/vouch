@@ -9626,11 +9626,15 @@ decision := guard.Check(credential, signer.GuardCall{Action: "read", Resource: r
 A call whose mTLS peer is not the workload the agent bound itself to is
 refused with `untrusted issuer` and a fixed detail.
 
-For an HTTP server, `spiffe.PeerFromRequest(r, spiffe.PeerOptions{TrustDomains: ...})`
-reads the peer from `r.TLS.VerifiedChains` (the `tls.Config` must verify client
-certificates), and `spiffe.CallFromRequest` puts it on a `GuardCall`, replacing
-any value already there. A certificate that was only presented, a header, two
-SPIFFE URI SANs, a CA leaf or a trust domain outside the list gives no peer. The shared vectors are
+For an HTTP server, `spiffe.NewPeerReader(spiffe.PeerOptions{TrustDomains, Bundles})`
+builds a reader (it refuses to build without a bundle for every trust domain).
+`reader.PeerFromRequest(r)` verifies the certificates the client presented
+(`r.TLS.PeerCertificates`) against the bundle of the leaf's own trust domain, so
+it works with go-spiffe's `tlsconfig.MTLSServerConfig` as well as `crypto/tls`
+client verification. `reader.CallFromRequest(r, call)` puts the peer on a
+`GuardCall`, replacing any value already there. A header, two SPIFFE URI SANs, a
+CA leaf, a certificate from another domain's CA or a trust domain outside the
+list gives no peer. The shared vectors are
 `test-vectors/spiffe/binding.json` and `test-vectors/spiffe/svid-chains.json`.
 
 With `--otel-endpoint`, the sidecar's span for each signing request carries
@@ -9644,7 +9648,7 @@ same attribute names as the Python and TypeScript SDKs.
 | `signer` | Credential issuance and verification (Ed25519 and the post-quantum proof set) |
 | `signer.NewStatusList`, etc. | BitstringStatusList primitives |
 | `cmd/vouch-sidecar` | HTTP daemon entrypoint |
-| `spiffe` | The SPIFFE bridge: SVID checks, bindings, `PeerID`, `PeerFromRequest`, a guard peer check |
+| `spiffe` | The SPIFFE bridge: SVID checks, bindings, `PeerID`, `NewPeerReader`, a guard peer check |
 | `internal/core` | The cgo bridge to the Rust core |
 
 ---
@@ -10084,20 +10088,24 @@ Go sidecar has the same bridge
 makes. The full guide is `docs/spiffe-bridge.md`.
 
 To have the FastAPI or Starlette adapter read the peer for you, give
-`RouteGuard` a `PeerCertificate` (off unless given):
+`RouteGuard` a `PeerCertificate` built from the trust bundle of each trust
+domain you accept (off unless given; no bundle, no reader):
 
 ```python
 from vouch.guard.fastapi import RouteGuard
 
-route_guard = RouteGuard(guard, peer_certificate=spiffe.PeerCertificate(["example.org"]))
+route_guard = RouteGuard(guard, peer_certificate=spiffe.PeerCertificate({"example.org": [ca]}))
 ```
 
-It reads the verified client certificate from the ASGI `tls` extension (or
-from a transport whose SSL context required and validated one), never from a
-header. A certificate the TLS layer did not verify, two SPIFFE URI SANs, a CA
-leaf, or a trust domain outside the list gives no peer, and the guard refuses
-with `no SPIFFE ID from the mTLS peer`. The trust domain list is required.
-Pass `bundle=` to check the chain here as well.
+It reads the client certificate from the ASGI `tls` extension, never from a
+header. The leaf must have exactly one SPIFFE URI SAN, not be a CA, and chain to
+the bundle of the trust domain its own ID names, so another domain's CA cannot
+mint its IDs. Anything else gives no peer, and the guard refuses with `no SPIFFE
+ID from the mTLS peer`. Today uvicorn, Hypercorn, Daphne and Granian do not fill
+in the `tls` extension's client certificate, so with them the adapter sees no
+peer and refuses. Set the extension from your own TLS layer or a server hook;
+`spiffe.tls_extension_from_ssl_object(ssl_object)` builds it from a connection
+whose context required and validated a client certificate.
 
 ### One agent's history
 
@@ -10420,7 +10428,7 @@ new dependency. It does not fetch an SVID from the Workload API (no maintained
 Node.js library exists); Node.js checks the client certificate during TLS.
 
 ```ts
-import { Guard, SpiffeBindings, issueBinding, checkRequest } from '@vouch-protocol-official/sdk';
+import { Guard, PeerSpiffe, SpiffeBindings, issueBinding, checkRequest } from '@vouch-protocol-official/sdk';
 
 const binding = issueBinding({ did, verificationMethod: `${did}#key-1`, privateKey }, 'spiffe://example.org/ns/prod/sa/agent');
 const guard = new Guard(policy, { spiffe: new SpiffeBindings([binding], { trustDomains: ['example.org'] }) });
@@ -10428,16 +10436,19 @@ const guard = new Guard(policy, { spiffe: new SpiffeBindings([binding], { trustD
 // on an https server made with requestCert: true and the trust bundle as ca
 const decision = await checkRequest(guard, request, {
   action: 'read',
-  peerCertificate: { socket: req.socket, trustDomains: ['example.org'] },
+  peerCertificate: { socket: req.socket, peer: new PeerSpiffe({ bundles: { 'example.org': [exampleOrgCa] } }) },
 });
 ```
 
 `peerCertificate` is off unless given. It reads the certificate only when
 `socket.authorized` is true, never from a header, and it needs exactly one
-`spiffe://` URI SAN on a non-CA leaf in a listed trust domain. Anything else
+`spiffe://` URI SAN on a non-CA leaf whose key usage allows `digitalSignature`.
+The leaf must chain, through the intermediates the peer sent, to an authority in
+the bundle of the trust domain its own ID names (`PeerSpiffe` will not build
+without a bundle), so another domain's CA cannot mint its IDs. Anything else
 gives no peer, and the guard refuses with `untrusted issuer` and `no SPIFFE ID
 from the mTLS peer`. Without `checkRequest`, pass `peerSpiffeId` on the call, or
-use `peerSpiffeIdFromSocket` and `peerSpiffeIdFromCertificate`. `verifyBinding`
+use `peerSpiffeIdFromSocket` and `peerSpiffeIdFromCertificate` (both take `{ bundles }`). `verifyBinding`
 and `bindingDigest` are there too. A binding made in TypeScript is byte for byte
 the one Python and Go make (`test-vectors/spiffe/binding.json`). The runnable
 example is `packages/sdk-ts/examples/spiffe-peer-guard.ts`.

@@ -37,6 +37,8 @@ export const MAX_BINDING_SECONDS = 30 * 24 * 3600;
 
 export const REASON_SPIFFE_ID_MALFORMED = 'spiffe_id_malformed';
 export const REASON_SVID_MALFORMED = 'svid_malformed';
+export const REASON_SVID_EXPIRED = 'svid_expired';
+export const REASON_SVID_NOT_YET_VALID = 'svid_not_yet_valid';
 export const REASON_SVID_UNTRUSTED = 'svid_untrusted';
 export const REASON_TRUST_DOMAIN = 'trust_domain_not_accepted';
 export const REASON_BINDING_MALFORMED = 'binding_malformed';
@@ -153,8 +155,11 @@ function readTlv(buf: Uint8Array, offset: number, limit: number): Tlv {
   if (length & 0x80) {
     const count = length & 0x7f;
     if (count === 0 || count > 4 || at + count > limit) throw new SpiffeError(REASON_SVID_MALFORMED);
+    // DER writes the shortest length: no leading zero byte, and the long form only from 128 up.
+    if (buf[at] === 0) throw new SpiffeError(REASON_SVID_MALFORMED);
     length = 0;
     for (let i = 0; i < count; i++) length = length * 256 + buf[at + i];
+    if (length < 0x80) throw new SpiffeError(REASON_SVID_MALFORMED);
     at += count;
   }
   if (at + length > limit) throw new SpiffeError(REASON_SVID_MALFORMED);
@@ -175,6 +180,7 @@ function children(buf: Uint8Array, parent: Tlv): Tlv[] {
 
 const SAN_OID = Uint8Array.from([0x55, 0x1d, 0x11]); // 2.5.29.17
 const BASIC_CONSTRAINTS_OID = Uint8Array.from([0x55, 0x1d, 0x13]); // 2.5.29.19
+const KEY_USAGE_OID = Uint8Array.from([0x55, 0x1d, 0x0f]); // 2.5.29.15
 
 function sameBytes(buf: Uint8Array, item: Tlv, want: Uint8Array): boolean {
   if (item.end - item.start !== want.length) return false;
@@ -183,7 +189,7 @@ function sameBytes(buf: Uint8Array, item: Tlv, want: Uint8Array): boolean {
 }
 
 /** The URI SANs of a certificate, from its DER, and whether it says it is a CA. */
-function certificateNames(der: Uint8Array): { uris: string[]; ca: boolean } {
+function certificateNames(der: Uint8Array): { uris: string[]; ca: boolean; keyUsage: number | null } {
   const cert = readTlv(der, 0, der.length);
   if (cert.tag !== 0x30 || cert.end !== der.length) throw new SpiffeError(REASON_SVID_MALFORMED);
   const tbsItem = children(der, cert)[0];
@@ -191,6 +197,7 @@ function certificateNames(der: Uint8Array): { uris: string[]; ca: boolean } {
   const uris: string[] = [];
   let sanSeen = false;
   let ca = false;
+  let keyUsage: number | null = null;
   for (const field of children(der, tbsItem)) {
     if (field.tag !== 0xa3) continue; // [3] extensions
     const list = children(der, field)[0];
@@ -212,6 +219,12 @@ function certificateNames(der: Uint8Array): { uris: string[]; ca: boolean } {
           for (const b of bytes) if (b < 0x21 || b > 0x7e) throw new SpiffeError(REASON_SVID_MALFORMED);
           uris.push(Buffer.from(bytes).toString('latin1'));
         }
+      } else if (sameBytes(der, oid, KEY_USAGE_OID)) {
+        if (keyUsage !== null) throw new SpiffeError(REASON_SVID_MALFORMED);
+        const bits = readTlv(der, value.start, value.end);
+        // BIT STRING: an unused-bits byte, then the first byte holds digitalSignature (0x80), keyCertSign (0x04), cRLSign (0x02).
+        if (bits.tag !== 0x03 || bits.end !== value.end || bits.end - bits.start < 2) throw new SpiffeError(REASON_SVID_MALFORMED);
+        keyUsage = der[bits.start + 1];
       } else if (sameBytes(der, oid, BASIC_CONSTRAINTS_OID)) {
         const body = readTlv(der, value.start, value.end);
         const flag = body.tag === 0x30 ? children(der, body)[0] : undefined;
@@ -219,36 +232,151 @@ function certificateNames(der: Uint8Array): { uris: string[]; ca: boolean } {
       }
     }
   }
-  return { uris, ca };
+  return { uris, ca, keyUsage };
 }
 
+/** A trust bundle's authority: a PEM string, DER bytes or a certificate. */
+export type BundleCertificate = string | Uint8Array | crypto.X509Certificate;
+
 export interface PeerSpiffeOptions {
-  /** The only trust domains accepted. Required: an empty list accepts nothing. */
-  trustDomains: Iterable<string>;
+  /**
+   * The trust bundle of each trust domain you accept: `{ 'example.org': [ca, ...] }`
+   * or a Map. Required. A leaf is accepted only when it chains to an authority of the
+   * trust domain its own SPIFFE ID names, so a certificate authority of one domain (or a
+   * federated partner) cannot mint IDs for another.
+   */
+  bundles: ReadonlyMap<string, readonly BundleCertificate[]> | Readonly<Record<string, readonly BundleCertificate[]>>;
+}
+
+function toCertificate(value: BundleCertificate): crypto.X509Certificate {
+  try {
+    return value instanceof crypto.X509Certificate ? value : new crypto.X509Certificate(typeof value === 'string' ? value : Buffer.from(value));
+  } catch {
+    throw new TypeError('a bundle authority must be a PEM or DER certificate');
+  }
+}
+
+const MAX_CHAIN_DEPTH = 8;
+const KEY_USAGE_DIGITAL_SIGNATURE = 0x80;
+const KEY_USAGE_CERT_OR_CRL_SIGN = 0x04 | 0x02;
+
+function validAt(cert: crypto.X509Certificate, now: Date): boolean {
+  return Date.parse(cert.validFrom) <= now.getTime() && now.getTime() <= Date.parse(cert.validTo);
 }
 
 /**
- * The SPIFFE ID in a peer certificate (DER): exactly one URI SAN, a workload
- * SPIFFE ID, the certificate not a CA, and its trust domain one of
- * `trustDomains`. The chain is NOT checked here: use this on a certificate
- * the TLS layer verified (see {@link peerSpiffeIdFromSocket}).
+ * Reads the SPIFFE ID of an mTLS peer and ties it to its trust domain's bundle.
+ * It will not build without at least one trust domain that has at least one
+ * authority (a CA certificate).
  *
- * @throws SpiffeError `svid_malformed`, `spiffe_id_malformed` or `trust_domain_not_accepted`
+ * The leaf must: carry exactly one URI SAN that is a workload SPIFFE ID, not be a
+ * CA, allow digitalSignature and not keyCertSign or cRLSign (as in Python and Go),
+ * be inside its validity window, and chain (through the intermediates the peer
+ * sent) to an authority of the trust domain its own ID names. Node.js has already
+ * checked the chain against the server's `ca` list when `socket.authorized` is
+ * true; this adds the rule that the authority belongs to that trust domain.
  */
-export function peerSpiffeIdFromCertificate(der: Uint8Array, options: PeerSpiffeOptions): string {
-  const accepted = acceptedDomains(options?.trustDomains);
-  if (accepted === null || accepted.size === 0) throw new SpiffeError(REASON_TRUST_DOMAIN);
-  if (!(der instanceof Uint8Array) || der.length === 0) throw new SpiffeError(REASON_SVID_MALFORMED);
-  const { uris, ca } = certificateNames(der);
-  if (uris.length !== 1 || ca) throw new SpiffeError(REASON_SVID_MALFORMED);
-  let id: SpiffeId;
-  try {
-    id = workloadId(uris[0]);
-  } catch {
-    throw new SpiffeError(REASON_SVID_MALFORMED);
+export class PeerSpiffe {
+  private readonly anchors = new Map<string, crypto.X509Certificate[]>();
+
+  /** @throws TypeError no trust domain, a bad name, or a domain with no CA certificate */
+  constructor(options: PeerSpiffeOptions) {
+    const bundles = options?.bundles;
+    const entries =
+      bundles instanceof Map ? Array.from(bundles.entries()) : bundles && typeof bundles === 'object' ? Object.entries(bundles) : [];
+    if (entries.length === 0) throw new TypeError('PeerSpiffe needs a trust bundle for each trust domain it accepts');
+    for (const [domain, list] of entries) {
+      if (typeof domain !== 'string' || !TRUST_DOMAIN.test(domain)) {
+        throw new TypeError('bundles must be keyed by SPIFFE trust domain names, such as example.org');
+      }
+      if (!Array.isArray(list) || list.length === 0) throw new TypeError(`the bundle for ${domain} holds no authority`);
+      const certs = list.map(toCertificate);
+      for (const cert of certs) if (!cert.ca) throw new TypeError(`an authority in the bundle for ${domain} is not a CA certificate`);
+      this.anchors.set(domain, certs);
+    }
   }
-  if (!accepted.has(id.trustDomain)) throw new SpiffeError(REASON_TRUST_DOMAIN);
-  return idText(id);
+
+  /**
+   * The SPIFFE ID of a certificate chain (DER, leaf first).
+   * @throws SpiffeError `svid_malformed`, `spiffe_id_malformed`-as-malformed, `trust_domain_not_accepted`, `svid_untrusted`
+   */
+  fromChain(chain: readonly Uint8Array[], now: Date = new Date()): string {
+    if (!Array.isArray(chain) || chain.length === 0 || !(chain[0] instanceof Uint8Array) || chain[0].length === 0) {
+      throw new SpiffeError(REASON_SVID_MALFORMED);
+    }
+    const leafDer = chain[0];
+    const { uris, ca, keyUsage } = certificateNames(leafDer);
+    if (uris.length !== 1 || ca) throw new SpiffeError(REASON_SVID_MALFORMED);
+    if (keyUsage === null || (keyUsage & KEY_USAGE_DIGITAL_SIGNATURE) === 0 || (keyUsage & KEY_USAGE_CERT_OR_CRL_SIGN) !== 0) {
+      throw new SpiffeError(REASON_SVID_MALFORMED);
+    }
+    let id: SpiffeId;
+    try {
+      id = workloadId(uris[0]);
+    } catch {
+      throw new SpiffeError(REASON_SVID_MALFORMED);
+    }
+    const anchors = this.anchors.get(id.trustDomain);
+    if (!anchors) throw new SpiffeError(REASON_TRUST_DOMAIN);
+    let leaf: crypto.X509Certificate;
+    let sent: crypto.X509Certificate[];
+    try {
+      leaf = new crypto.X509Certificate(Buffer.from(leafDer));
+      sent = chain.slice(1).map((der) => new crypto.X509Certificate(Buffer.from(der)));
+    } catch {
+      throw new SpiffeError(REASON_SVID_MALFORMED);
+    }
+    if (now.getTime() < Date.parse(leaf.validFrom)) throw new SpiffeError(REASON_SVID_NOT_YET_VALID);
+    if (now.getTime() > Date.parse(leaf.validTo)) throw new SpiffeError(REASON_SVID_EXPIRED);
+    let current = leaf;
+    for (let depth = 0; depth <= MAX_CHAIN_DEPTH; depth++) {
+      for (const anchor of anchors) {
+        if (validAt(anchor, now) && current.checkIssued(anchor) && current.verify(anchor.publicKey)) return idText(id);
+      }
+      const next = sent.find((c) => c !== current && c.ca && validAt(c, now) && current.checkIssued(c) && current.verify(c.publicKey));
+      if (!next) break;
+      current = next;
+    }
+    throw new SpiffeError(REASON_SVID_UNTRUSTED);
+  }
+
+  /**
+   * The SPIFFE ID of the client on a Node.js TLS socket (`req.socket` of an `https`
+   * server made with `requestCert: true`). It reads the certificate only when
+   * `socket.authorized` is `true`, the TLS layer's own verdict that the chain verified.
+   * Anything else is refused, and no header is ever read.
+   * @throws SpiffeError `svid_untrusted` for a socket that is not an authorized TLS socket, else as {@link PeerSpiffe.fromChain}
+   */
+  fromSocket(socket: TlsSocketLike | null | undefined, now: Date = new Date()): string {
+    if (!socket || socket.encrypted !== true || socket.authorized !== true || typeof socket.getPeerCertificate !== 'function') {
+      throw new SpiffeError(REASON_SVID_UNTRUSTED);
+    }
+    let certificate = socket.getPeerCertificate(true) as DetailedCertificate | null | undefined;
+    const chain: Uint8Array[] = [];
+    for (let i = 0; certificate && i <= MAX_CHAIN_DEPTH; i++) {
+      if (!certificate.raw || certificate.raw.length === 0) break;
+      chain.push(certificate.raw);
+      const issuer: DetailedCertificate | undefined = certificate.issuerCertificate;
+      if (!issuer || issuer === certificate) break;
+      certificate = issuer;
+    }
+    if (chain.length === 0) throw new SpiffeError(REASON_SVID_MALFORMED);
+    return this.fromChain(chain, now);
+  }
+
+  /** {@link PeerSpiffe.fromSocket}, but `undefined` instead of throwing. For adapters. */
+  tryFromSocket(socket: TlsSocketLike | null | undefined, now: Date = new Date()): string | undefined {
+    try {
+      return this.fromSocket(socket, now);
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+interface DetailedCertificate {
+  raw?: Uint8Array;
+  issuerCertificate?: DetailedCertificate;
 }
 
 /** What this module reads from a Node.js `tls.TLSSocket`. */
@@ -258,33 +386,14 @@ export interface TlsSocketLike {
   getPeerCertificate?: (detailed?: boolean) => { raw?: Uint8Array } | null | undefined;
 }
 
-/**
- * The SPIFFE ID of the client on a Node.js TLS socket (`req.socket` of an
- * `https` server made with `requestCert: true` and the trust bundle as `ca`).
- *
- * It reads the certificate only when `socket.authorized` is `true`, the TLS
- * layer's own verdict that the chain verified. Anything else (a plain socket,
- * no certificate, a failed chain) is refused. It never looks at a header.
- *
- * @throws SpiffeError `svid_untrusted` when the socket is not an authorized TLS socket, else as {@link peerSpiffeIdFromCertificate}
- */
-export function peerSpiffeIdFromSocket(socket: TlsSocketLike | null | undefined, options: PeerSpiffeOptions): string {
-  if (!socket || socket.encrypted !== true || socket.authorized !== true || typeof socket.getPeerCertificate !== 'function') {
-    throw new SpiffeError(REASON_SVID_UNTRUSTED);
-  }
-  const certificate = socket.getPeerCertificate(false);
-  const raw = certificate?.raw;
-  if (!raw || raw.length === 0) throw new SpiffeError(REASON_SVID_MALFORMED);
-  return peerSpiffeIdFromCertificate(raw, options);
+/** The SPIFFE ID of a certificate chain (DER, leaf first, or one leaf), checked as {@link PeerSpiffe.fromChain}. */
+export function peerSpiffeIdFromCertificate(chain: Uint8Array | readonly Uint8Array[], options: PeerSpiffeOptions): string {
+  return new PeerSpiffe(options).fromChain(chain instanceof Uint8Array ? [chain] : chain);
 }
 
-/** {@link peerSpiffeIdFromSocket}, but `undefined` instead of throwing. For adapters. */
-export function tryPeerSpiffeId(socket: TlsSocketLike | null | undefined, options: PeerSpiffeOptions): string | undefined {
-  try {
-    return peerSpiffeIdFromSocket(socket, options);
-  } catch {
-    return undefined;
-  }
+/** The SPIFFE ID of the client on a Node.js TLS socket, checked as {@link PeerSpiffe.fromSocket}. */
+export function peerSpiffeIdFromSocket(socket: TlsSocketLike | null | undefined, options: PeerSpiffeOptions): string {
+  return new PeerSpiffe(options).fromSocket(socket);
 }
 
 // ---------------------------------------------------------------------------

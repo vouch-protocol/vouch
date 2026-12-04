@@ -108,7 +108,8 @@ class RouteGuard:
       voucher_header: the request header that carries a SessionVoucher.
       peer_certificate: a :class:`vouch.identity.spiffe.PeerCertificate`. With
         it, each request's mTLS peer SPIFFE ID is read from the verified client
-        certificate the server reports in the ASGI scope (never from a header)
+        certificate the server reports in the ASGI ``tls`` extension (never from
+        a header), and must chain to its own trust domain's bundle
         and passed to a guard built with ``spiffe=``. Off unless given.
     """
 

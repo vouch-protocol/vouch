@@ -2991,10 +2991,9 @@ decision := guard.Check(credential, signer.GuardCall{Action: "read", Resource: r
 
 Instead of passing the peer by hand, you can ask the HTTP guard adapter to read it from the TLS connection. It is off unless you turn it on, and the rules are the same in every language:
 
-- The certificate comes from the TLS layer, never from a header such as \`X-Forwarded-Client-Cert\`.
-- The TLS layer must have verified it. A certificate the client only presented does not count.
-- The leaf has exactly one URI SAN, a workload SPIFFE ID, and is not a CA.
-- Its trust domain is in the list you gave. An empty list accepts nobody.
+- The certificate comes from the TLS connection, never from a header such as \`X-Forwarded-Client-Cert\`.
+- The leaf has exactly one URI SAN, a workload SPIFFE ID, is not a CA, and its key usage allows digitalSignature.
+- It chains to an authority of the trust domain its own ID names, so a certificate authority of another domain cannot mint IDs for yours. You give the adapter the trust bundle of each domain you accept, and with no bundle it refuses to build.
 
 When a rule fails, the call has no peer identity, and the guard refuses it with \`no SPIFFE ID from the mTLS peer\`.
 
@@ -3002,18 +3001,20 @@ When a rule fails, the call has no peer identity, and the guard refuses it with 
 from vouch.guard.fastapi import RouteGuard
 from vouch.identity import spiffe
 
-route_guard = RouteGuard(guard, peer_certificate=spiffe.PeerCertificate(["example.org"]))
+route_guard = RouteGuard(guard, peer_certificate=spiffe.PeerCertificate({"example.org": [ca]}))
 \`\`\`
 
 \`\`\`go
-call := spiffe.CallFromRequest(r, signer.GuardCall{Action: "read", Resource: resource}, spiffe.PeerOptions{TrustDomains: []string{"example.org"}})
+reader, err := spiffe.NewPeerReader(spiffe.PeerOptions{TrustDomains: []string{"example.org"}, Bundles: bundles})
+call := reader.CallFromRequest(r, signer.GuardCall{Action: "read", Resource: resource})
 \`\`\`
 
 \`\`\`ts
-await checkRequest(guard, request, { action: 'read', peerCertificate: { socket: req.socket, trustDomains: ['example.org'] } });
+const peer = new PeerSpiffe({ bundles: { 'example.org': [ca] } });
+await checkRequest(guard, request, { action: 'read', peerCertificate: { socket: req.socket, peer } });
 \`\`\`
 
-Python reads the ASGI \`tls\` extension your server fills in (or a transport whose SSL context verified the client). Go reads \`r.TLS.VerifiedChains\`. Node.js reads the certificate only when \`socket.authorized\` is true.
+Go verifies the certificates the client presented against your bundle, so it works with go-spiffe's own mutual TLS server config. Node.js reads the certificate only when \`socket.authorized\` is true. Python reads the ASGI \`tls\` extension, and today uvicorn, Hypercorn, Daphne and Granian do not fill in the client certificate there, so with them the adapter sees no peer and refuses the call. Set the extension from your own TLS layer or a small server hook (\`spiffe.tls_extension_from_ssl_object\` builds it from the connection).
 
 ## In TypeScript
 

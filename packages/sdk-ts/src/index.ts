@@ -195,11 +195,12 @@ export {
   parseSpiffeId,
   peerSpiffeIdFromCertificate,
   peerSpiffeIdFromSocket,
-  tryPeerSpiffeId,
+  PeerSpiffe,
   BINDING_TYPE,
 } from './spiffe';
 export type {
   BindingCheck,
+  BundleCertificate,
   BindingSigner,
   IssueBindingOptions,
   PeerSpiffeOptions,

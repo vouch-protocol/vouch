@@ -3763,13 +3763,18 @@
       "id": "cl-s12-peercert-verified-only",
       "source": "CHANGELOG.md",
       "line": 130,
-      "text": "A guard adapter reads the mTLS peer only from a connection the TLS layer verified (the ASGI `tls` extension with no `client_cert_error`, a Node.js socket whose `authorized` is true, a Go request with `VerifiedChains`).",
+      "text": "A guard adapter reads the mTLS peer only from the TLS connection (the ASGI `tls` extension with no `client_cert_error`, a Node.js socket whose `authorized` is true, the certificates a Go request presented), and only when the leaf chains to the trust bundle of the domain its own ID names.",
       "tests": [
         "tests/test_spiffe_peer_certificate.py::test_a_certificate_the_tls_layer_did_not_verify_is_refused",
-        "tests/test_spiffe_peer_certificate.py::test_a_transport_that_did_not_demand_a_client_certificate_gives_no_id",
+        "tests/test_spiffe_peer_certificate.py::test_the_extension_from_a_connection_that_did_not_demand_a_certificate_gives_no_id",
+        "tests/test_spiffe_peer_certificate.py::test_a_leaf_must_chain_to_the_bundle_of_the_trust_domain_it_names",
         "packages/sdk-ts/tests/spiffe-bridge.test.ts::a certificate from a CA the server does not trust is not read",
         "packages/sdk-ts/tests/spiffe-bridge.test.ts::a plain socket, a missing socket and an unverified TLS socket give no ID",
-        "go-sidecar/spiffe::TestACertificateTheTLSLayerDidNotVerifyIsNeverRead"
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::a federated partner CA the server trusts for TLS cannot mint IDs for another trust domain",
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::a workload below an intermediate is accepted when the chain reaches its own trust domain bundle",
+        "go-sidecar/spiffe::TestACertificateThatDoesNotChainToTheBundleIsNeverRead",
+        "go-sidecar/spiffe::TestAFederatedCAServerTrustsCannotMintAnotherDomainsIDs",
+        "go-sidecar/spiffe::TestTheGoSpiffeMTLSServerConfig"
       ],
       "languages": [
         "python",
@@ -3781,7 +3786,7 @@
       "id": "cl-s12-peercert-header-no-peer",
       "source": "CHANGELOG.md",
       "line": 130,
-      "text": "A certificate that was only presented, a forwarded header such as `X-Forwarded-Client-Cert`, and a request with no TLS give no peer, so a guard given `spiffe=` refuses the call.",
+      "text": "A certificate that does not chain to the bundle, a forwarded header such as `X-Forwarded-Client-Cert`, and a request with no TLS give no peer, so a guard given `spiffe=` refuses the call.",
       "tests": [
         "tests/test_spiffe_peer_certificate.py::test_a_spoofed_header_is_not_a_peer",
         "tests/test_spiffe_peer_certificate.py::test_the_headers_in_a_scope_are_never_the_peer",
@@ -3789,7 +3794,7 @@
         "packages/sdk-ts/tests/spiffe-bridge.test.ts::the guard adapter: only the verified certificate counts, never a header",
         "packages/sdk-ts/tests/spiffe-bridge.test.ts::the adapter with no socket, or no opt-in, passes no peer",
         "go-sidecar/spiffe::TestNoClientCertificateAndASpoofedHeaderGiveNoPeer",
-        "go-sidecar/spiffe::TestNoTLSAndAnEmptyTrustDomainListGiveNoPeer"
+        "go-sidecar/spiffe::TestNoTLSAndMalformedStatesGiveNoPeer"
       ],
       "languages": [
         "python",
@@ -3801,15 +3806,19 @@
       "id": "cl-s12-peercert-sans-trust-domain",
       "source": "CHANGELOG.md",
       "line": 131,
-      "text": "A guard adapter that reads the mTLS peer refuses a certificate with two SPIFFE URI SANs, with none, that is a CA, or whose trust domain is not in the list the adapter was given, and an empty list accepts no peer.",
+      "text": "A guard adapter that reads the mTLS peer refuses a certificate with two SPIFFE URI SANs, with none, that is a CA, whose key usage does not allow `digitalSignature` or allows signing certificates, that a CA of another trust domain issued, or whose trust domain has no bundle, and an adapter given no bundle refuses to build.",
       "tests": [
         "tests/test_spiffe_peer_certificate.py::test_two_spiffe_uri_sans_are_refused",
         "tests/test_spiffe_peer_certificate.py::test_a_trust_domain_outside_the_list_is_refused",
         "tests/test_spiffe_peer_certificate.py::test_a_ca_certificate_an_id_without_a_path_and_an_expired_one_are_refused",
-        "tests/test_spiffe_peer_certificate.py::test_the_list_of_trust_domains_is_required",
+        "tests/test_spiffe_peer_certificate.py::test_a_trust_bundle_for_every_domain_is_required",
+        "tests/test_spiffe_peer_certificate.py::test_a_leaf_from_a_federated_ca_naming_this_domain_is_refused",
         "packages/sdk-ts/tests/spiffe-bridge.test.ts::two SPIFFE URI SANs, no URI SAN, a CA leaf and a wrong trust domain are refused",
-        "packages/sdk-ts/tests/spiffe-bridge.test.ts::no client certificate, and an empty trust domain list, give no ID",
-        "go-sidecar/spiffe::TestTwoSPIFFESANsAWrongTrustDomainAndACALeafAreRefused"
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::no trust bundle, or a bundle with no CA, refuses to build",
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::a leaf with no key usage, or one that may sign certificates, is refused like in Python and Go",
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::a DER length written in a longer form than needed is refused",
+        "go-sidecar/spiffe::TestTwoSPIFFESANsAWrongTrustDomainAndACALeafAreRefused",
+        "go-sidecar/spiffe::TestAReaderWithoutABundleRefusesToBuild"
       ],
       "languages": [
         "python",
