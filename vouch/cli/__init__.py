@@ -3582,7 +3582,10 @@ def cmd_run(args) -> int:
             )
         return fence.EXIT_CANNOT_START
     except fence.FenceUnavailableError as e:
-        print(f"vouch run: {e}. Pass --allow-unfenced to run without one.", file=sys.stderr)
+        if "--allow-local-services" in str(e):
+            print(f"vouch run: {e}", file=sys.stderr)
+        else:
+            print(f"vouch run: {e}. Pass --allow-unfenced to run without one.", file=sys.stderr)
         return fence.EXIT_LAUNCHER_ERROR
     except fence.FenceError as e:
         print(f"vouch run: {e}", file=sys.stderr)

@@ -48,6 +48,7 @@ import os
 import platform
 import shutil
 import signal
+import socket
 import stat
 import struct
 import subprocess
@@ -154,6 +155,13 @@ _SYSTEM_READ_ONLY = (
     "/etc/hosts",
     "/etc/nsswitch.conf",
     "/etc/localtime",
+    # Who the user is, and which system this is: `whoami`, `ssh`, `id` and
+    # Python's venv read these. They hold no secrets (passwords are in
+    # /etc/shadow, which stays out).
+    "/etc/passwd",
+    "/etc/group",
+    "/etc/os-release",
+    "/etc/debian_version",
     "/dev/zero",
     "/dev/random",
     "/dev/urandom",
@@ -203,6 +211,8 @@ _LANDLOCK_SCOPE_SIGNAL = 1 << 1
 _LANDLOCK_SCOPE_ABI = 6
 _PR_SET_NO_NEW_PRIVS = 38
 _PR_SET_PDEATHSIG = 1
+_PR_SET_CHILD_SUBREAPER = 36
+_PR_GET_CHILD_SUBREAPER = 37
 _PR_SET_SECCOMP = 22
 _SECCOMP_MODE_FILTER = 2
 
@@ -513,6 +523,14 @@ _FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
             "socket": 41,
             "socketpair": 53,
             "io_uring_setup": 425,
+            # Signals and process handles, kept away from the launcher.
+            "kill": 62,
+            "tkill": 200,
+            "tgkill": 234,
+            "rt_sigqueueinfo": 129,
+            "rt_tgsigqueueinfo": 297,
+            "pidfd_open": 434,
+            "pidfd_send_signal": 424,
             "file_setattr": 469,
             # System V IPC, the kernel keyring and POSIX message queues.
             "shared": (29, 30, 31, 64, 65, 66, 67, 68, 69, 70, 71, 220, 248, 249, 250)
@@ -529,6 +547,14 @@ _FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
             "socket": 198,
             "socketpair": 199,
             "io_uring_setup": 425,
+            # Signals and process handles, kept away from the launcher.
+            "kill": 129,
+            "tkill": 130,
+            "tgkill": 131,
+            "rt_sigqueueinfo": 138,
+            "rt_tgsigqueueinfo": 240,
+            "pidfd_open": 434,
+            "pidfd_send_signal": 424,
             "file_setattr": 469,
             # System V IPC, the kernel keyring and POSIX message queues.
             "shared": tuple(range(186, 198)) + (217, 218, 219) + tuple(range(180, 186)),
@@ -587,7 +613,9 @@ class _Filter:
         return b"".join(out)
 
 
-def _syscall_filter(local_services: bool = False) -> Optional[bytes]:
+def _syscall_filter(
+    local_services: bool = False, launcher: Optional[Tuple[int, int]] = None
+) -> Optional[bytes]:
     """The seccomp program for a fenced agent, or None when this machine is
     not one the filter is written for.
 
@@ -614,6 +642,14 @@ def _syscall_filter(local_services: bool = False) -> Optional[bytes]:
       ``AF_UNIX`` stream or sequenced pair), so the agent cannot ask a local
       service such as ``systemd --user`` to act outside the fence.
 
+    With ``launcher`` (its process id and process group id): the agent
+    cannot signal the launcher (``kill``, ``tgkill``, ``rt_sigqueueinfo``,
+    ``rt_tgsigqueueinfo`` naming it, its process group, or every process
+    with -1), nor take a handle to it (``pidfd_open``); ``tkill``, which
+    names a single thread, and ``pidfd_send_signal`` are refused outright.
+    The launcher stops whatever the agent leaves running when it ends, so the
+    agent must not stop the launcher first.
+
     Changing a file's mode and times stays allowed, by path too: build tools,
     git and archivers need it.
     """
@@ -634,6 +670,13 @@ def _syscall_filter(local_services: bool = False) -> Optional[bytes]:
     f.jeq(nr["io_uring_setup"], "deny")
     for number in nr["shared"] + nr["owner_xattr"]:
         f.jeq(number, "deny")
+    if launcher is not None:
+        f.jeq(nr["kill"], "kill")
+        for name in ("tgkill", "rt_sigqueueinfo", "rt_tgsigqueueinfo", "pidfd_open"):
+            f.jeq(nr[name], "launcher_pid")
+        # tkill names a thread, which could be one of the launcher's.
+        f.jeq(nr["tkill"], "deny")
+        f.jeq(nr["pidfd_send_signal"], "deny")
     if not local_services:
         f.jeq(nr["socket"], "socket")
         f.jeq(nr["socketpair"], "socketpair")
@@ -644,6 +687,20 @@ def _syscall_filter(local_services: bool = False) -> Optional[bytes]:
     for cmd in _FILE_IOCTLS:
         f.jeq(cmd, "deny")
     f.ret(_SECCOMP_RET_ALLOW)
+
+    if launcher is not None:
+        launcher_pid, launcher_pgid = launcher
+        # kill(pid, sig): not the launcher, its process group, or everyone.
+        f.label("kill")
+        f.load_arg(0)
+        f.jeq(0xFFFFFFFF, "deny")
+        f.jeq((-launcher_pgid) & 0xFFFFFFFF, "deny")
+        f.jeq((-launcher_pid) & 0xFFFFFFFF, "deny")
+        f.jeq(launcher_pid, "deny", "allow")
+        # The others name one process (or thread group) first.
+        f.label("launcher_pid")
+        f.load_arg(0)
+        f.jeq(launcher_pid, "deny", "allow")
 
     if not local_services:
         # socket(family, ...): anything but a Unix socket.
@@ -1065,10 +1122,19 @@ def _spawn_and_wait(
     argv: Sequence[str],
     env: Mapping[str, str],
     syscall_filter: Optional[bytes] = None,
+    outcome: Optional[Dict[str, Any]] = None,
 ) -> int:
     """Start the agent in a child process and return its exit code. With
     ``syscall_filter``, the child installs that seccomp program last, after
-    the fence."""
+    the fence.
+
+    The launcher makes itself a child subreaper for the run: a process the
+    agent leaves behind (detached, double-forked, in a session of its own)
+    becomes the launcher's child when its parent ends. Once the agent has
+    ended, the launcher stops every such process and reaps it, so nothing
+    the agent started outlives the run, holding the terminal or changing
+    files later. ``outcome["leftovers"]`` says how many there were.
+    """
     if not hasattr(os, "fork"):
         return subprocess.call(list(argv), executable=executable, cwd=workspace, env=dict(env))
 
@@ -1085,6 +1151,7 @@ def _spawn_and_wait(
     if supervising:
         signal_mask = signal.pthread_sigmask(signal.SIG_BLOCK, _forwarded_signals())
     parent_pid = os.getpid()
+    reaper = _Subreaper()
     error_read, error_write = os.pipe()
     restore: Callable[[], None] = lambda: None  # noqa: E731
     try:
@@ -1093,6 +1160,7 @@ def _spawn_and_wait(
         except OSError as exc:
             os.close(error_read)
             os.close(error_write)
+            reaper.finish()
             raise FenceStartError("could not start a process: %s" % exc.strerror)
         if pid == 0:
             _child(
@@ -1118,11 +1186,109 @@ def _spawn_and_wait(
             failure = pipe.read()
         _, status = os.waitpid(pid, 0)
     finally:
+        leftovers = reaper.finish()
         restore()
+    if outcome is not None:
+        outcome["leftovers"] = leftovers
     if failure:
         raise FenceStartError(failure.decode("utf-8", "replace"))
     code = os.waitstatus_to_exitcode(status)
     return 128 - code if code < 0 else code
+
+
+def _children(pid: int) -> Set[int]:
+    """The processes whose parent is ``pid``, read from /proc."""
+    found: Set[int] = set()
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return found
+    for name in names:
+        if not name.isdigit():
+            continue
+        try:
+            with open("/proc/%s/stat" % name, "rb") as handle:
+                data = handle.read()
+        except OSError:
+            continue
+        # The command name is in parentheses and may hold anything, so the
+        # fields are counted from the last closing parenthesis.
+        fields = data[data.rfind(b")") + 2 :].split()
+        if len(fields) > 1 and fields[1] == str(pid).encode():
+            found.add(int(name))
+    return found
+
+
+class _Subreaper:
+    """Make this process the subreaper for the agent's tree while it runs,
+    then stop and reap whatever the tree left behind."""
+
+    def __init__(self) -> None:
+        self.active = False
+        self.previous = 0
+        self.before: Set[int] = set()
+        if not sys.platform.startswith("linux"):
+            return
+        libc = _libc()
+        value = ctypes.c_int(0)
+        libc.prctl(
+            ctypes.c_int(_PR_GET_CHILD_SUBREAPER),
+            ctypes.byref(value),
+            ctypes.c_ulong(0),
+            ctypes.c_ulong(0),
+            ctypes.c_ulong(0),
+        )
+        self.previous = value.value
+        # Children this process had before the run are not the agent's.
+        self.before = _children(os.getpid())
+        ctypes.set_errno(0)
+        result = libc.prctl(
+            ctypes.c_int(_PR_SET_CHILD_SUBREAPER),
+            ctypes.c_ulong(1),
+            ctypes.c_ulong(0),
+            ctypes.c_ulong(0),
+            ctypes.c_ulong(0),
+        )
+        if result != 0:
+            code = ctypes.get_errno()
+            raise FenceStartError("could not watch the agent's processes: %s" % os.strerror(code))
+        self.active = True
+
+    def finish(self) -> int:
+        """Stop and reap every process the agent's tree left behind, and
+        return how many there were."""
+        if not self.active:
+            return 0
+        self.active = False
+        me = os.getpid()
+        ended: Set[int] = set()
+        try:
+            # Each pass stops the processes that became this process's
+            # children; their own children become its children next.
+            for _ in range(100000):
+                left = _children(me) - self.before
+                if not left:
+                    break
+                for pid in left:
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                for pid in left:
+                    try:
+                        os.waitpid(pid, 0)
+                    except ChildProcessError:
+                        pass
+                ended |= left
+        finally:
+            _libc().prctl(
+                ctypes.c_int(_PR_SET_CHILD_SUBREAPER),
+                ctypes.c_ulong(self.previous),
+                ctypes.c_ulong(0),
+                ctypes.c_ulong(0),
+                ctypes.c_ulong(0),
+            )
+        return len(ended)
 
 
 def plan_fence(
@@ -1206,6 +1372,10 @@ def run_fenced(
     argv = [str(part) for part in command]
     if not argv:
         raise FenceCommandNotFoundError("no command given")
+    if not policy.allow_local_services:
+        # A socket handed in on standard input, output or error is one the
+        # agent did not make, so the filter never sees it being made.
+        _refuse_socket_stdio()
     environ = dict(os.environ if env is None else env)
 
     abi_kernel = landlock_abi()
@@ -1221,6 +1391,7 @@ def run_fenced(
     launch_cwd = os.getcwd()
     temp_dir = tempfile.mkdtemp(prefix="vouch-run-")
     ruleset_fd: Optional[int] = None
+    launcher = (os.getpid(), os.getpgrp())
     try:
         prepared = _prepare(policy, abi_used, temp_dir)
         try:
@@ -1239,12 +1410,20 @@ def run_fenced(
             _close_prepared(prepared)
         syscall_filter = None
         if ruleset_fd is not None:
-            syscall_filter = _syscall_filter(local_services=policy.allow_local_services)
+            syscall_filter = _syscall_filter(
+                local_services=policy.allow_local_services, launcher=launcher
+            )
+            if syscall_filter is None and not policy.allow_local_services:
+                raise FenceUnavailableError(
+                    "the system call filter that closes local services (Unix sockets) "
+                    "is written for x86-64 and 64-bit Arm only; on this machine pass "
+                    "--allow-local-services to run with the Landlock fence alone"
+                )
 
         report = plan.to_dict()
         if ruleset_fd is not None:
             report["syscallFilter"] = "off" if syscall_filter is None else "fence"
-            report["localServices"] = policy.allow_local_services
+            report["localServices"] = policy.allow_local_services or syscall_filter is None
             if scoped:
                 report["landlockScopes"] = _scope_names(scoped)
         report["startedAt"] = _now()
@@ -1252,18 +1431,42 @@ def run_fenced(
             _write_report(report_file, report)
 
         git_before = _git_fingerprint(plan.workspace)
+        outcome: Dict[str, Any] = {}
         exit_code = _spawn_and_wait(
-            ruleset_fd, plan.workspace, plan.executable, argv, child_env, syscall_filter
+            ruleset_fd,
+            plan.workspace,
+            plan.executable,
+            argv,
+            child_env,
+            syscall_filter,
+            outcome,
         )
+        if outcome.get("leftovers"):
+            report["leftoverProcessesEnded"] = outcome["leftovers"]
+            (notice or logger.warning)(
+                "the agent left %d process(es) running when it ended; they were stopped"
+                % outcome["leftovers"]
+            )
 
-        git_changed = _git_changes(git_before, _git_fingerprint(plan.workspace))
+        git_after = _git_fingerprint(plan.workspace)
+        git_changed = _git_changes(git_before, git_after)
+        if _GIT_PARTIAL in git_after:
+            report["gitCheck"] = "partial"
+            (notice or logger.warning)(
+                "the workspace holds more files than vouch run checks for git changes, "
+                "so some changes the agent made to git files may not be listed"
+            )
         if git_changed:
             report["gitChanged"] = git_changed
+            shown = ", ".join(git_changed[:6])
+            if len(git_changed) > 6:
+                shown += " and %d more (listed in the report)" % (len(git_changed) - 6)
             (notice or logger.warning)(
-                "the agent changed %s in the workspace. Git runs commands named there "
-                "(hooks, core.fsmonitor, filters) the next time you use git in this "
-                "folder, outside the fence: check them before you do" % ", ".join(git_changed)
+                "the agent changed %s in the workspace. Git runs commands named in "
+                "these files (hooks, core.fsmonitor, filters) the next time you use git "
+                "there, outside the fence: check them before you do" % shown
             )
+
         if report_file is not None:
             report["endedAt"] = _now()
             report["exitCode"] = exit_code
@@ -1284,47 +1487,296 @@ def _scope_names(scoped: int) -> List[str]:
     return names
 
 
-# Files in the workspace that make git run commands: its configuration
-# (core.fsmonitor, core.hooksPath, filters, aliases), its hooks, and the
-# submodule list. Larger files are noted by size and time only.
-_GIT_WATCH_LIMIT = 1 << 20
+# Git runs commands named in a repository's git folder (its configuration,
+# hooks, and the folders its commondir, gitdir file or submodules point to),
+# in files its configuration includes, and in the folder core.hooksPath names.
+# vouch run records those that sit inside the workspace, for every repository
+# in it, before the agent starts and after it ends. The parts of a git folder
+# that hold only data (objects, logs, refs, the index) are left out.
+_GIT_DATA = frozenset({"objects", "logs", "refs", "lfs"})
+_GIT_READ_LIMIT = 1 << 20  # bytes read from one file
+_GIT_FILE_LIMIT = 20000  # files recorded
+_GIT_WALK_LIMIT = 200000  # workspace entries looked at for repositories
+_GIT_PARTIAL = "(more than vouch run checks)"
+
+
+def _file_digest(path: str) -> str:
+    """A short record of one file, read without following a link, without
+    blocking on a pipe or device, and at most ``_GIT_READ_LIMIT`` bytes."""
+    try:
+        st = os.lstat(path)
+    except OSError as exc:
+        return "missing:%d" % exc.errno
+    if stat.S_ISLNK(st.st_mode):
+        try:
+            return "link:" + os.readlink(path)
+        except OSError as exc:
+            return "link-unreadable:%d" % exc.errno
+    if not stat.S_ISREG(st.st_mode):
+        return "type:%o" % stat.S_IFMT(st.st_mode)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags | getattr(os, "O_CLOEXEC", 0))
+    except OSError as exc:
+        return "unreadable:%d" % exc.errno
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return "type:%o" % stat.S_IFMT(st.st_mode)
+        digest = hashlib.sha256()
+        left = _GIT_READ_LIMIT
+        while left > 0:
+            chunk = os.read(fd, min(left, 65536))
+            if not chunk:
+                break
+            digest.update(chunk)
+            left -= len(chunk)
+        return "mode:%o size:%d sha256:%s" % (
+            stat.S_IMODE(st.st_mode),
+            st.st_size,
+            digest.hexdigest(),
+        )
+    except OSError as exc:
+        return "unreadable:%d" % exc.errno
+    finally:
+        os.close(fd)
+
+
+def _read_small(path: str) -> str:
+    """The start of a small text file, or "" when it cannot be read safely."""
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return ""
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        fd = os.open(path, flags | getattr(os, "O_CLOEXEC", 0))
+    except OSError:
+        return ""
+    try:
+        return os.read(fd, 65536).decode("utf-8", "replace")
+    except OSError:
+        return ""
+    finally:
+        os.close(fd)
+
+
+def _git_config_entries(text: str) -> List[Tuple[str, str, str]]:
+    """(section, key, value) for each entry of a git configuration file,
+    sections and keys in lower case (subsections kept)."""
+    entries: List[Tuple[str, str, str]] = []
+    section = ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line[0] in "#;":
+            continue
+        if line.startswith("["):
+            end = line.find("]")
+            if end < 0:
+                continue
+            header = line[1:end].strip()
+            if '"' in header:
+                name, _, sub = header.partition('"')
+                section = name.strip().lower() + "." + sub.rsplit('"', 1)[0]
+            else:
+                section = header.lower()
+            line = line[end + 1 :].strip()
+            if not line or line[0] in "#;":
+                continue
+        key, sep, value = line.partition("=")
+        value = value.strip() if sep else "true"
+        if value.startswith('"'):
+            value = value[1:].split('"', 1)[0]
+        else:
+            for mark in (" #", " ;", "\t#", "\t;"):
+                value = value.split(mark, 1)[0]
+        entries.append((section, key.strip().lower(), value.strip()))
+    return entries
+
+
+def _inside(path: str, workspace: str) -> bool:
+    return _is_within(os.path.realpath(path), workspace)
+
+
+class _GitWatch:
+    """Collects the record of the workspace's git files."""
+
+    def __init__(self, workspace: str) -> None:
+        self.workspace = os.path.realpath(workspace)
+        self.out: Dict[str, str] = {}
+        self.walked: Set[str] = set()
+        self.configs: Set[str] = set()
+
+    def rel(self, path: str) -> str:
+        return os.path.relpath(path, self.workspace)
+
+    def record(self, path: str) -> None:
+        # A file that is not there is left out: one that appears later shows
+        # up as a change.
+        if not os.path.lexists(path):
+            return
+        if len(self.out) >= _GIT_FILE_LIMIT:
+            self.out[_GIT_PARTIAL] = "1"
+            return
+        self.out[self.rel(path)] = _file_digest(path)
+
+    def tree(self, top: str) -> None:
+        """Record every file under ``top``, leaving out the data parts of
+        any git folder in it, without following links."""
+        real = os.path.realpath(top)
+        if real in self.walked or not _is_within(real, self.workspace):
+            return
+        self.walked.add(real)
+        if not os.path.isdir(top) or os.path.islink(top):
+            self.record(top)
+            return
+        for here, dirs, files in os.walk(top, followlinks=False):
+            if "HEAD" in files:
+                dirs[:] = [d for d in dirs if d not in _GIT_DATA]
+                files = [f for f in files if f != "index"]
+            dirs.sort()
+            for name in sorted(files):
+                self.record(os.path.join(here, name))
+            for name in dirs:
+                if os.path.islink(os.path.join(here, name)):
+                    self.record(os.path.join(here, name))
+            if len(self.out) >= _GIT_FILE_LIMIT:
+                self.out[_GIT_PARTIAL] = "1"
+                return
+
+    def config(self, path: str, worktree: str, depth: int = 0) -> None:
+        """Follow core.hooksPath and the include paths of one configuration
+        file to what they name inside the workspace."""
+        if depth > 5 or path in self.configs:
+            return
+        self.configs.add(path)
+        if _inside(path, self.workspace):
+            self.record(path)
+        for section, key, value in _git_config_entries(_read_small(path)):
+            if not value:
+                continue
+            target = os.path.expanduser(value)
+            if section == "core" and key == "hookspath":
+                if not os.path.isabs(target):
+                    target = os.path.join(worktree, target)
+                self.tree(target)
+            elif key == "path" and (section == "include" or section.startswith("includeif.")):
+                if not os.path.isabs(target):
+                    target = os.path.join(os.path.dirname(path), target)
+                self.config(target, worktree, depth + 1)
+
+    def git_dir(self, gitdir: str, worktree: str) -> None:
+        self.tree(gitdir)
+        for name in ("config", "config.worktree"):
+            self.config(os.path.join(gitdir, name), worktree)
+        common = _read_small(os.path.join(gitdir, "commondir")).strip()
+        if common:
+            target = common if os.path.isabs(common) else os.path.join(gitdir, common)
+            self.tree(target)
+            self.config(os.path.join(target, "config"), worktree)
+
+    def repository(self, dotgit: str) -> None:
+        worktree = os.path.dirname(dotgit)
+        self.record(os.path.join(worktree, ".gitmodules"))
+        if os.path.isdir(dotgit) and not os.path.islink(dotgit):
+            self.git_dir(dotgit, worktree)
+            return
+        # A .git file names the git folder (linked worktrees, submodules).
+        self.record(dotgit)
+        text = _read_small(dotgit).strip()
+        if text.startswith("gitdir:"):
+            target = text[len("gitdir:") :].strip()
+            if not os.path.isabs(target):
+                target = os.path.join(worktree, target)
+            self.git_dir(target, worktree)
+
+    def run(self) -> Dict[str, str]:
+        seen = 0
+        for here, dirs, files in os.walk(self.workspace, followlinks=False):
+            seen += len(dirs) + len(files)
+            if seen > _GIT_WALK_LIMIT:
+                self.out[_GIT_PARTIAL] = "1"
+                break
+            if ".git" in dirs or ".git" in files:
+                self.repository(os.path.join(here, ".git"))
+                if ".git" in dirs:
+                    dirs.remove(".git")
+            dirs.sort()
+        # The user's own configuration can point core.hooksPath at a folder
+        # that sits in a repository's work tree.
+        home = os.path.expanduser("~")
+        xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+        for path in (
+            os.path.join(home, ".gitconfig"),
+            os.path.join(xdg, "git", "config"),
+            "/etc/gitconfig",
+        ):
+            if os.path.isfile(path):
+                self.config(path, self.workspace)
+        return self.out
 
 
 def _git_fingerprint(workspace: str) -> Dict[str, str]:
-    """Digests of ``.git/config``, every file under ``.git/hooks`` and
-    ``.gitmodules`` in the workspace, by path relative to it."""
-    out: Dict[str, str] = {}
-    candidates = [os.path.join(".git", "config"), ".gitmodules"]
-    hooks = os.path.join(workspace, ".git", "hooks")
-    if os.path.isdir(hooks) and not os.path.islink(hooks):
-        for top, dirs, files in os.walk(hooks):
-            dirs.sort()
-            for name in sorted(files):
-                candidates.append(os.path.relpath(os.path.join(top, name), workspace))
-    for rel in candidates:
-        path = os.path.join(workspace, rel)
-        try:
-            st = os.lstat(path)
-        except OSError:
-            continue
-        if stat.S_ISLNK(st.st_mode):
-            out[rel] = "link:" + os.readlink(path)
-            continue
-        if not stat.S_ISREG(st.st_mode):
-            out[rel] = "type:%o" % stat.S_IFMT(st.st_mode)
-            continue
-        digest = "mode:%o" % stat.S_IMODE(st.st_mode)
-        if st.st_size > _GIT_WATCH_LIMIT:
-            out[rel] = "%s size:%d mtime:%d" % (digest, st.st_size, st.st_mtime_ns)
-            continue
-        try:
-            with open(path, "rb") as handle:
-                out[rel] = digest + " sha256:" + hashlib.sha256(handle.read()).hexdigest()
-        except OSError as exc:
-            out[rel] = "unreadable:%d" % exc.errno
-    return out
+    """A record of every file in the workspace that can make git run a
+    command: for each repository in it, its git folder (without objects,
+    logs, refs and the index), a .git file and the folder it names, the
+    commondir folder, .gitmodules, and the files and folders that
+    core.hooksPath and include paths name inside the workspace."""
+    try:
+        return _GitWatch(workspace).run()
+    except OSError:
+        return {_GIT_PARTIAL: "1"}
 
 
 def _git_changes(before: Mapping[str, str], after: Mapping[str, str]) -> List[str]:
     """The watched git files that were added, changed or removed."""
-    return sorted(name for name in set(before) | set(after) if before.get(name) != after.get(name))
+    return sorted(
+        name
+        for name in set(before) | set(after)
+        if name != _GIT_PARTIAL and before.get(name) != after.get(name)
+    )
+
+
+_STREAM_NAMES = {0: "standard input", 1: "standard output", 2: "standard error"}
+
+
+def _refuse_socket_stdio(fds: Sequence[int] = (0, 1, 2)) -> None:
+    """Refuse a socket on the agent's standard streams, other than a
+    connected local (Unix) socket such as a link to the system journal.
+
+    The agent inherits these descriptors, and the system call filter never
+    sees such a socket being made: an unconnected local socket could reach a
+    local service.
+
+    Raises:
+        FenceError: One of ``fds`` is such a socket.
+    """
+    for fd in fds:
+        try:
+            if not stat.S_ISSOCK(os.fstat(fd).st_mode):
+                continue
+        except OSError:
+            continue
+        family, connected, listening = -1, False, True
+        copy = os.dup(fd)
+        try:
+            sock = socket.socket(fileno=copy)
+        except OSError:
+            os.close(copy)
+        else:
+            try:
+                family = sock.family
+                listening = bool(sock.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN))
+                try:
+                    sock.getpeername()
+                    connected = True
+                except OSError:
+                    connected = False
+            finally:
+                sock.close()
+        if family == socket.AF_UNIX and connected and not listening:
+            continue
+        name = _STREAM_NAMES.get(fd, "descriptor %d" % fd)
+        raise FenceError(
+            "%s is a socket made outside the fence, through which the agent could "
+            "reach a local service; give the agent a terminal, a pipe or a file "
+            "instead, or pass --allow-local-services" % name
+        )

@@ -375,7 +375,7 @@ Vouch Protocol runs a test registry at [revocation.vouch-protocol.com](https://r
         q: 'Can my agent read its own key from disk?',
         a: `Not through the file system, if you start it with \`vouch run\`. On Linux, \`vouch run -- python agent.py\` starts the agent inside a fence the kernel enforces. The agent can open files in its workspace, the system folders a program needs, and any paths you add. Opening, writing and removing any other file is refused, for the agent and for anything it starts.
 
-The Vouch Protocol key store is always outside the fence. So the sidecar keeps the key away from the model, and the fence keeps it away from the agent on disk. The fence also closes local services by default, such as the session bus and SSH or GPG agents, which could otherwise act for the agent outside it.
+The Vouch Protocol key store is always outside the fence. So the sidecar keeps the key away from the model, and the fence keeps it away from the agent on disk. The fence also closes local services by default, such as the session bus and SSH or GPG agents, which could otherwise act for the agent outside it, and when the agent ends, \`vouch run\` stops anything it left running.
 
 The fence does not close everything. The network stays open, and the agent can still change the permission bits and times of files it can name. The fenced runs guide lists exactly what is refused and what is left open.
 

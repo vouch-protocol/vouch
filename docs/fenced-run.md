@@ -50,6 +50,7 @@ vouch run --plan -- python agent.py
 | The workspace (`--workspace`, default: current folder) | read, write, create, delete, rename, execute |
 | System runtime folders (`/usr`, `/bin`, `/lib` and friends) | read, execute |
 | A few system files (`/etc/ssl`, `/etc/resolv.conf`, `/etc/hosts`, `/dev/null` and similar) | what a program needs to start and resolve names |
+| `/etc/passwd`, `/etc/group`, `/etc/os-release`, `/etc/debian_version` | read. `whoami`, `id`, `ssh` and `python -m venv` need them; they hold no secrets |
 | A private temporary folder, set as `TMPDIR` | read, write. Removed when the agent exits |
 | Paths you add with `--ro`, `--rx`, `--rw` | the access you chose |
 
@@ -59,6 +60,19 @@ Two more things happen before the agent starts:
   secret (for example `VOUCH_KEY`, which can hold a key inline, and `VOUCH_REPLAY_STORE`) are removed from its environment.
 - File descriptors the launcher inherited are closed, so an open handle cannot
   carry a file across the fence.
+- A socket on the agent's standard input, output or error is refused, other
+  than a connected local socket (such as a link to the system journal): an
+  unconnected one would let the agent reach a local service without making a
+  socket. `--allow-local-services` lets one through.
+
+When the agent ends, `vouch run` stops every process it started that is still
+running, before it returns. It watches the agent's whole process tree
+(Linux's child subreaper), so a process that detached itself, in a session of
+its own or by forking twice, is stopped too, and none outlives the run to read
+what you type next in the terminal or to change files after the checks below.
+The report then counts them as `leftoverProcessesEnded`, and `vouch run` says
+so. The agent cannot signal the launcher, or take a handle to it, to stop it
+first.
 
 ### What else the fence refuses
 
@@ -104,7 +118,11 @@ Unix sockets stay open.
 
 The filter is written for x86-64 and 64-bit Arm. It also refuses system calls
 made for another architecture, so 32-bit programs do not run inside the
-fence.
+fence. On other machines (64-bit RISC-V, POWER, IBM Z, LoongArch) there is no
+filter, so local services cannot be closed: `vouch run` stops and says so,
+unless you pass `--allow-local-services`, and the report then says
+`"syscallFilter": "off"` and `"localServices": true`. The Landlock fence still
+governs files there.
 
 Some programs fail inside the fence because of it: the `chown`, `chgrp`,
 `setfacl` and `setfattr` commands; programs that need io_uring and do not fall
@@ -115,6 +133,19 @@ anything that talks to a local service, such as `ssh-add`, git over SSH with
 keys in an SSH agent, `gpg` signing, `docker`, `systemctl --user` or
 `notify-send`. Copying tools that try to keep extended attributes or ACLs (for
 example `cp -a`) may warn that they could not.
+
+Some need a small change to work inside the fence:
+
+- git reads your `~/.gitconfig`, which is outside the fence, and stops when
+  it cannot. Set `GIT_CONFIG_GLOBAL=/dev/null` for the agent, or add
+  `--ro ~/.gitconfig`;
+- Python's `multiprocessing` Manager and the `forkserver` start method use
+  Unix sockets, and `forkserver` is the default from Python 3.14. Call
+  `multiprocessing.set_start_method("fork")`, or pass
+  `--allow-local-services`;
+- `multiprocessing.Pool` and other users of named semaphores need
+  `/dev/shm`. `--rw /dev/shm` gives it, and with it the shared memory of
+  your other programs.
 
 ### What the fence leaves open
 
@@ -137,12 +168,23 @@ These stay open, and the agent can use them:
   with `inotify` and learn the names of files made, opened, changed and
   removed there;
 - the workspace's git files. The workspace is the agent's, `.git` included,
-  and git runs commands named in `.git/config` (such as `core.fsmonitor`),
-  in `.git/hooks` and through `.gitmodules` the next time you use git in that
-  folder, outside the fence. After the agent ends, `vouch run` compares those
-  files with how they were before it started. If any changed, it says so and
-  lists them under `gitChanged` in the report: check them before you run
-  git there.
+  and git runs commands named in a repository's files the next time you use
+  git there, outside the fence. After the agent ends (and once nothing it
+  started is left running), `vouch run` compares those files with how they
+  were before it started. If any changed, it says so and lists them under
+  `gitChanged` in the report: check them before you run git there.
+
+  Watched, for every repository in the workspace (a `.git` folder or file at
+  any depth): its git folder, except the objects, logs, refs, `lfs` and
+  index that hold only data; a `.git` file and the git folder it names; the
+  folder `commondir` names; `.gitmodules`; and the files `include.path` and
+  `includeIf` name and the folder `core.hooksPath` names, in the repository's
+  configuration or in your `~/.gitconfig`, `~/.config/git/config` or
+  `/etc/gitconfig`, when they sit in the workspace. Not watched: anything
+  outside the workspace, and a work tree's `.gitattributes`, which can pick
+  only filters and drivers that your configuration already defines. In a
+  workspace with more than 200,000 files and folders the check is partial,
+  and `vouch run` says so. It reports changes; it does not undo them.
 
 ## 4. Options
 

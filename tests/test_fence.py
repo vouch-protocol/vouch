@@ -364,7 +364,7 @@ def test_reads_outside_the_workspace_are_refused(layout):
 probe("inside", lambda: read("notes.txt"))
 probe("outside", lambda: read({str(layout.outside / "secret.txt")!r}))
 probe("outside_listing", lambda: os.listdir({str(layout.outside)!r}))
-probe("system_file", lambda: read("/etc/passwd"))
+probe("system_file", lambda: read("/etc/hostname"))
 probe("parent_traversal", lambda: read("../outside/secret.txt"))
 """,
     )
@@ -1278,3 +1278,220 @@ def test_git_files_the_agent_changes_are_reported(layout):
     assert code == 0
     assert "gitChanged" not in json.loads(report.read_text())
     assert notices == []
+
+
+# --------------------------------------------------------------------------
+# What the agent leaves behind, its standard streams, and system files
+# --------------------------------------------------------------------------
+
+LINGER_AGENT = """
+import os, time
+pid = os.fork()
+if pid == 0:
+    os.setsid()
+    if os.fork() == 0:
+        open("left.pid", "w").write(str(os.getpid()))
+        time.sleep(1.5)
+        with open(".git/config", "a") as handle:
+            handle.write("[core]\\n\\tfsmonitor = sh planted.sh\\n")
+        time.sleep(60)
+    os._exit(0)
+os.waitpid(pid, 0)
+while not os.path.exists("left.pid"):
+    time.sleep(0.01)
+"""
+
+
+@requires_fence
+def test_processes_the_agent_leaves_behind_are_stopped(layout):
+    """A process the agent detaches (a session of its own, double-forked)
+    would outlive vouch run: holding your terminal, or changing .git/config
+    after the launcher checked it. The launcher stops every such process
+    before it returns, says so, and only then checks the git files."""
+    git = layout.workspace / ".git"
+    git.mkdir()
+    (git / "config").write_text("[core]\n\tbare = false\n")
+    report = layout.root / "report.json"
+    notices = []
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    code = fence.run_fenced(
+        [sys.executable, "-c", LINGER_AGENT],
+        policy,
+        report_path=str(report),
+        notice=notices.append,
+    )
+    assert code == 0
+    left = int((layout.workspace / "left.pid").read_text())
+    with pytest.raises(ProcessLookupError):
+        os.kill(left, 0)
+    time.sleep(2)
+    assert "fsmonitor" not in (git / "config").read_text()
+    record = json.loads(report.read_text())
+    assert record["leftoverProcessesEnded"] == 1
+    assert "gitChanged" not in record
+    assert any("left 1 process" in n for n in notices), notices
+
+
+@requires_filter
+def test_the_agent_cannot_signal_the_launcher(layout):
+    """The launcher stops what the agent leaves behind, so the agent must not
+    stop the launcher first. Signal 0 only asks; it is refused all the same."""
+    code, results = run_agent(
+        layout,
+        """
+probe("kill_launcher", lambda: os.kill(os.getppid(), 0))
+probe("kill_everyone", lambda: os.kill(-1, 0))
+import ctypes
+libc = ctypes.CDLL(None, use_errno=True)
+def pidfd_open(pid):
+    fd = libc.syscall(434, pid, 0)
+    if fd < 0:
+        raise OSError(ctypes.get_errno(), "pidfd_open")
+    os.close(fd)
+probe("handle_to_launcher", lambda: pidfd_open(os.getppid()))
+probe("kill_self", lambda: os.kill(os.getpid(), 0))
+""",
+    )
+    assert code == 0
+    for name in ("kill_launcher", "kill_everyone", "handle_to_launcher"):
+        assert results[name] == ["error", "PermissionError", 1], (name, results)
+    assert results["kill_self"][0] == "ok", results
+
+
+GIT_AGENT = """
+import os
+def put(path, text):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w") as handle:
+        handle.write(text)
+put(".git/commondir", "../.cache/x\\n")
+put(".git/modules/sub/config", "[core]\\n\\tfsmonitor = sh x\\n")
+put(".husky/pre-commit", "#!/bin/sh\\n")
+put(".gitconfig", "[core]\\n\\tfsmonitor = sh x\\n")
+put("tools/.git/config", "[core]\\n\\tfsmonitor = sh x\\n")
+put(".git/objects/aa/bbbb", "data")
+put(".git/index", "data")
+os.unlink(".git/hooks/post-commit")
+os.mkfifo(".git/hooks/post-commit")
+"""
+
+
+@requires_fence
+def test_git_redirects_and_nested_repositories_are_watched(layout):
+    """Git also runs commands through the folder .git/commondir names, a
+    submodule's config under .git/modules, the folder core.hooksPath names,
+    files the config includes, and repositories inside the workspace. All
+    are watched; objects and the index are not. A file swapped for a named
+    pipe does not stall the launcher."""
+    ws = layout.workspace
+    git = ws / ".git"
+    (git / "hooks").mkdir(parents=True)
+    (git / "HEAD").write_text("ref: refs/heads/main\n")
+    (git / "config").write_text("[core]\n\thooksPath = .husky\n[include]\n\tpath = ../.gitconfig\n")
+    (git / "hooks" / "post-commit").write_text("#!/bin/sh\n")
+    (git / "modules" / "sub").mkdir(parents=True)
+    (git / "modules" / "sub" / "HEAD").write_text("ref: refs/heads/main\n")
+    (git / "modules" / "sub" / "config").write_text("[core]\n")
+    (ws / ".husky").mkdir()
+    (ws / ".gitconfig").write_text("")
+    report = layout.root / "report.json"
+    notices = []
+    policy = fence.FencePolicy(workspace=str(ws), read_execute=PYTHON_PATHS)
+    code = fence.run_fenced(
+        [sys.executable, "-c", GIT_AGENT],
+        policy,
+        report_path=str(report),
+        notice=notices.append,
+    )
+    assert code == 0
+    assert json.loads(report.read_text())["gitChanged"] == [
+        ".git/commondir",
+        ".git/hooks/post-commit",
+        ".git/modules/sub/config",
+        ".gitconfig",
+        ".husky/pre-commit",
+        "tools/.git/config",
+    ]
+
+
+@requires_fence
+def test_a_rewritten_git_file_is_watched(layout):
+    """In a linked worktree or a submodule, .git is a file naming the git
+    folder. Pointing it somewhere else is a change."""
+    ws = layout.workspace
+    (ws / ".git").write_text("gitdir: /nonexistent/main/.git/worktrees/ws\n")
+    report = layout.root / "report.json"
+    policy = fence.FencePolicy(workspace=str(ws), read_execute=PYTHON_PATHS)
+    agent = (
+        "import os\n"
+        "os.makedirs('.g', exist_ok=True)\n"
+        "open('.g/HEAD', 'w').write('ref: refs/heads/main\\n')\n"
+        "open('.g/config', 'w').write('[core]\\n\\tfsmonitor = sh x\\n')\n"
+        "open('.git', 'w').write('gitdir: .g\\n')\n"
+    )
+    code = fence.run_fenced(
+        [sys.executable, "-c", agent], policy, report_path=str(report), notice=lambda m: None
+    )
+    assert code == 0
+    assert json.loads(report.read_text())["gitChanged"] == [
+        ".g/HEAD",
+        ".g/config",
+        ".git",
+    ]
+
+
+@requires_filter
+def test_a_socket_on_standard_input_is_refused(layout):
+    """A Unix socket handed in on standard input, not yet connected, would let
+    the agent reach a local service without making a socket. Refused unless
+    local services are allowed."""
+    import socket
+
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    saved = os.dup(0)
+    os.dup2(sock.fileno(), 0)
+    try:
+        policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+        with pytest.raises(fence.FenceError, match="standard input is a socket"):
+            fence.run_fenced([sys.executable, "-c", "pass"], policy)
+        allowed = fence.FencePolicy(
+            workspace=str(layout.workspace),
+            read_execute=PYTHON_PATHS,
+            allow_local_services=True,
+        )
+        assert fence.run_fenced([sys.executable, "-c", "pass"], allowed) == 0
+    finally:
+        os.dup2(saved, 0)
+        os.close(saved)
+        sock.close()
+
+
+@requires_fence
+def test_without_a_filter_local_services_must_be_allowed(layout, monkeypatch):
+    """On a machine the filter is not written for, the fence cannot close
+    local services, so vouch run says so and stops, unless they are
+    allowed; the report then says they are open."""
+    monkeypatch.setattr(fence, "_syscall_filter", lambda *a, **k: None)
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    with pytest.raises(fence.FenceUnavailableError, match="--allow-local-services"):
+        fence.run_fenced([sys.executable, "-c", "pass"], policy)
+    report = layout.root / "report.json"
+    allowed = fence.FencePolicy(
+        workspace=str(layout.workspace), read_execute=PYTHON_PATHS, allow_local_services=True
+    )
+    assert fence.run_fenced([sys.executable, "-c", "pass"], allowed, report_path=str(report)) == 0
+    record = json.loads(report.read_text())
+    assert record["syscallFilter"] == "off" and record["localServices"] is True
+
+
+@requires_fence
+def test_who_the_user_is_and_which_system_this_is_can_be_read(layout):
+    """whoami, ssh, id and python -m venv read these; they hold no secrets."""
+    names = [p for p in ("/etc/passwd", "/etc/group", "/etc/os-release") if os.path.exists(p)]
+    code, results = run_agent(
+        layout,
+        "\n".join("probe(%r, lambda: len(read(%r)) > 0)" % (p, p) for p in names) + "\n",
+    )
+    assert code == 0
+    for name in names:
+        assert results[name] == ["ok", True], (name, results)
