@@ -53,6 +53,10 @@ the same shared test vectors.
 - **C and C++**: the C bindings shipped with the core, a header plus a prebuilt
   library, with a Makefile and CMake example. This is bindings, not a separate
   code SDK.
+- **Microcontrollers, Rust** (`vouch-core` with `default-features = false` and the
+  `alloc` feature): the core without the standard library, for the Raspberry Pi
+  Pico and the ESP32-C3. It verifies credentials and checks grants and robot
+  commands, with the time passed in. See `microcontrollers.md`.
 
 There are also auto-generated HTTP clients for the media server (sign, verify,
 audio) in TypeScript (`@vouch-protocol-official/api-client`) and Python

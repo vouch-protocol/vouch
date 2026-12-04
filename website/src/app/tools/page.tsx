@@ -200,7 +200,7 @@ const GROUPS: Group[] = [
             { name: 'Python', blurb: 'The full reference implementation, running on the shared core.', start: 'pip install vouch-protocol' },
             { name: 'TypeScript', blurb: 'For the browser and Node, running on the shared core.', start: 'npm i @vouch-protocol-official/sdk' },
             { name: 'Go', blurb: 'The one signing sidecar, for every language, running on the shared core.', start: 'docker run ghcr.io/vouch-protocol/sidecar:latest' },
-            { name: 'Rust', blurb: 'The shared core that every wrapper is built on.', start: 'cargo add vouch-core' },
+            { name: 'Rust', blurb: 'The shared core that every wrapper is built on. It also builds for microcontrollers.', start: 'cargo add vouch-core' },
             { name: 'Java and Kotlin', blurb: 'On the JVM.', start: 'io.github.vouch-protocol:vouch-core' },
             { name: '.NET', blurb: 'For C#.', start: 'VouchProtocol.Core', tag: 'Preview' },
             { name: 'Swift', blurb: 'For iOS and macOS.', start: 'github.com/vouch-protocol/vouch-swift', tag: 'Preview' },

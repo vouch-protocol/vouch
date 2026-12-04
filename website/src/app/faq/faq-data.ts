@@ -673,8 +673,19 @@ A fleet does not have to list every planner on every robot. An operator can sign
         q: 'Does Vouch Protocol run on a Raspberry Pi?',
         a: `Yes. There are ready-made wheels for both 64-bit and 32-bit Raspberry Pi OS, so \`pip install vouch-protocol\` needs no compiler. It covers the Pi 2, 3, 4, 5 and Zero 2 W.
 
-Install it into a virtual environment and upgrade pip first, so pip knows the newest wheel names. The original Pi Zero and Pi 1 use an older chip and have no ready-made wheel. The Pico is a microcontroller and does not run Python packages from PyPI.`,
+Install it into a virtual environment and upgrade pip first, so pip knows the newest wheel names. The original Pi Zero and Pi 1 use an older chip and have no ready-made wheel. The Pico is a microcontroller, so it does not run Python packages, but it can run the Rust core directly (see the next question).`,
         helpLinks: [{ label: 'Raspberry Pi', href: '/help/#raspberry-pi' }],
+      },
+      {
+        q: 'Can Vouch Protocol run on a microcontroller?',
+        a: `Yes. The Rust core builds without the standard library, for small chips with no operating system. I build and test it for the Raspberry Pi Pico and the ESP32-C3.
+
+It verifies Ed25519 credentials, canonicalizes JSON, reads did:key, checks that a grant only narrows the one above it, and checks a robot command against its signed limits. You pass in the time. The answers are the same bytes and verdicts as on a laptop.
+
+Verifying one credential takes about 278 KiB of flash on the Pico and 347 KiB on the ESP32-C3. Give the main stack about 48 KiB.
+
+On a board, anything that needs a random source, the system clock, gzip or transcendental math returns an error, and so does JSON nested more than 32 levels deep. Pass in a seed or a nonce where you need one.`,
+        helpLinks: [{ label: 'Microcontrollers', href: '/help/#microcontrollers' }],
       },
       {
         q: 'Which languages can I use for robots?',
