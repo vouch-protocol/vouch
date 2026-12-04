@@ -63,8 +63,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
-      - name: Install wasm-pack
-        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+      - name: Install wasm-pack (pinned, from crates.io with its lockfile)
+        run: cargo install wasm-pack --locked --version 0.13.1
       - uses: actions/setup-node@v7
         with:
           node-version: '20'
@@ -109,8 +109,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
-      - name: Install wasm-pack
-        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+      - name: Install wasm-pack (pinned, from crates.io with its lockfile)
+        run: cargo install wasm-pack --locked --version 0.13.1
       - uses: actions/setup-node@v6
         with:
           node-version: '20'
@@ -176,8 +176,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
-      - name: Install wasm-pack
-        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+      - name: Install wasm-pack (pinned, from crates.io with its lockfile)
+        run: cargo install wasm-pack --locked --version 0.13.1
       - uses: actions/setup-node@v7
         with:
           node-version: '20'
