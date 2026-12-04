@@ -456,8 +456,9 @@ vouch run --grant grant.json --audit ~/agent-logs/run-1.jsonl -- python agent.py
 
 The grant is a signed Vouch Protocol credential. Its
 `credentialSubject.intent.kernelScope` lists the files and folders the agent
-may read and write and the hosts it may connect to. A file access or an
-outbound connection the scope does not list is refused. The kernel also
+may read and write, the hosts it may connect to, and the hosts it may ping. A
+file access, an outbound connection or a ping the scope does not list is
+refused. The kernel also
 refuses the other things listed under "What else the agent cannot do" below.
 What is not on these lists, such as incoming UDP, is not governed by the
 grant.
@@ -467,7 +468,8 @@ grant.
   {"kind": "file", "path": "/srv/project", "ops": ["read", "write"]},
   {"kind": "file", "path": "/usr", "ops": ["read"]},
   {"kind": "file", "path": "/srv/project/deploy.sh", "ops": ["write"], "singleUse": true},
-  {"kind": "connect", "host": "api.example.com", "port": 443}
+  {"kind": "connect", "host": "api.example.com", "port": 443},
+  {"kind": "icmp", "host": "192.0.2.10"}
 ]
 ```
 
@@ -492,6 +494,10 @@ grant.
   not covered: a UDP socket the agent binds to a port receives datagrams from
   any process or machine that can reach that port, and the rules do not
   judge them.
+- An `icmp` entry allows ping (ICMP echo requests) to one host. Without one,
+  the agent sends no ICMP at all and cannot make a ping socket. An `icmp`
+  entry has no port and is never single use. In a grant chain, every grant
+  must list the host for the agent to ping it.
 - `"singleUse": true` allows one use. The kernel spends it on the first use
   and refuses every use after that. A single-use path stays where it is: the
   agent cannot rename or move it, or any folder above it, and cannot remove
@@ -502,9 +508,9 @@ grant.
 Where the kernel runs BPF security programs (see below), these are refused for
 the agent and everything it starts, whatever the grant says:
 
-- sockets other than TCP and UDP over IPv4 and IPv6 and routing netlink. Ping,
-  raw, packet, SCTP, CAN, VSOCK and the other kinds are refused when the agent
-  tries to make one. Unix sockets work only in connected pairs made with
+- sockets other than TCP and UDP over IPv4 and IPv6 and routing netlink, and
+  ping sockets where the grant has an `icmp` entry. Raw, packet, SCTP, CAN,
+  VSOCK and the other kinds are refused when the agent tries to make one. Unix sockets work only in connected pairs made with
   `socketpair()`: connecting a Unix socket, sending on one to an address, and
   giving one a name (`bind`) are refused. So are the two ways a Unix socket
   gets a name without `bind`: turning on `SO_PASSCRED` or `SO_PASSPIDFD`
@@ -565,8 +571,48 @@ There too, a socket made outside the agent's tree and handed in, for example
 an inherited descriptor, is judged by the same connection rules when the
 agent connects it or sends on it to an address.
 
-Ping and SCTP sockets, and every other IPv4 and IPv6 kind besides TCP and
-UDP, are refused on every kernel, with or without BPF security programs.
+SCTP sockets, and every other IPv4 and IPv6 kind besides TCP, UDP and ping,
+are refused on every kernel, with or without BPF security programs. Ping
+sockets are refused the same way unless the grant has an `icmp` entry.
+
+### Every packet is checked again
+
+The checks above judge a connection when the agent makes it and a datagram
+when the agent addresses it. Behind them sits a second check that the kernel
+runs on every packet the agent's sockets send, on its way out, on every
+kernel, BPF security programs or not.
+
+Think of it as a guard at the door as well as one at the desk. The desk
+checks the address on the form. The door checks the address on the envelope
+that actually leaves. If a socket gets past the desk without being asked,
+the door still stops its packets.
+
+So a socket that never passes the connection checks still reaches only what
+the grant lists. A ping socket can send to an address it never connected
+to, and on some kernels a raw socket might be made. Their packets are held
+to the same rules: TCP and UDP to an address and port a `connect` entry
+allows, and ping to a host an `icmp` entry allows. Anything else is dropped
+and the agent gets "operation not permitted".
+
+The check also drops a packet that could travel somewhere other than its
+destination address: one with IPv4 options (which can carry a source route)
+or with IPv6 extension headers (such as a routing header). The one exception
+is the large-packet header the kernel itself adds to very big TCP packets.
+It drops a piece of a fragmented packet too, since only the first piece
+carries a port. The kernel checks packets before it splits them, so the
+agent's own large datagrams are not affected. On a machine that wraps
+traffic in IPsec, the wrapped packets look like a different protocol to the
+check, and are dropped.
+
+Every dropped packet is written to the audit file, with its destination and
+protocol (hooks `egress4` and `egress6`). Allowed packets are not, since
+there are far too many. A single-use `connect` entry is spent by the
+connection checks, never here, so the connection it allowed keeps working.
+
+The packet check is required. If the kernel cannot attach it, the helper
+loads nothing and reports enforcement as off, as it does when any other
+kernel program fails to attach, and `vouch run` refuses to start unless
+`--kernel-optional` is given.
 
 On every kernel, with `--grant`, `vouch run` also:
 
